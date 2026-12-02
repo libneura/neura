@@ -187,6 +187,7 @@ enum class Op : std::uint8_t {
     // Canon of it). Both pure.
     Canon,
     Sqrt,
+    TextEqual,       // whether the validated Text entries operands[0..1] have equal contents
     // Word `imm` (above 0) of the result of the Call operands[0], which follows it in its block: the callee's
     // Return left it in Context::result_words, and nothing else runs between the two. The value of a call's
     // first word is the Call itself.

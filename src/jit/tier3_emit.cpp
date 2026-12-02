@@ -1616,6 +1616,55 @@ private:
         case Kind::LoadVersion:
             a_.mov(S64, gpr(ia.defs[0]), Mem::at(gpr(ia.uses[0]), static_cast<std::int32_t>(H::list_version_offset())));
             return;
+        case Kind::TextEqual: {
+            const auto left = gpr(ia.uses[0]);
+            const auto right = gpr(ia.uses[1]);
+            const auto result = gpr(ia.defs[0]);
+            const Gpr count{ia.temps_gpr[0]}, left_data{ia.temps_gpr[1]}, right_data{ia.temps_gpr[2]};
+            const auto equal = a_.label();
+            const auto unequal = a_.label();
+            const auto words = a_.label();
+            const auto tail = a_.label();
+            const auto bytes = a_.label();
+            const auto done = a_.label();
+            // Text handles each own an entry. Both have already passed the
+            // reference and kind checks, so equal entries imply equal text.
+            a_.alu(Alu::cmp, S64, left, right);
+            a_.jcc(Cond::e, equal);
+            a_.mov(S64, count, Mem::at(left, static_cast<std::int32_t>(H::length_offset())));
+            a_.alu(Alu::cmp, S64, count, Mem::at(right, static_cast<std::int32_t>(H::length_offset())));
+            a_.jcc(Cond::ne, unequal);
+            a_.test(S64, count, count);
+            a_.jcc(Cond::e, equal);
+            a_.mov(S64, left_data, Mem::at(left, static_cast<std::int32_t>(H::data_offset())));
+            a_.mov(S64, right_data, Mem::at(right, static_cast<std::int32_t>(H::data_offset())));
+            // Count backward in words, then compare the remaining leading
+            // bytes. Every load stays inside both sequences.
+            a_.bind(words);
+            a_.alu(Alu::sub, S64, count, imm32(8));
+            a_.jcc(Cond::b, tail);
+            a_.mov(S64, scratch, Mem::at(left_data, count, 1, 0));
+            a_.alu(Alu::cmp, S64, scratch, Mem::at(right_data, count, 1, 0));
+            a_.jcc(Cond::ne, unequal);
+            a_.jmp(words);
+            a_.bind(tail);
+            a_.alu(Alu::add, S64, count, imm32(8));
+            a_.jcc(Cond::e, equal);
+            a_.bind(bytes);
+            a_.alu(Alu::sub, S64, count, imm32(1));
+            a_.mov(S8, scratch, Mem::at(left_data, count, 1, 0));
+            a_.alu(Alu::cmp, S8, scratch, Mem::at(right_data, count, 1, 0));
+            a_.jcc(Cond::ne, unequal);
+            a_.test(S64, count, count);
+            a_.jcc(Cond::ne, bytes);
+            a_.bind(equal);
+            a_.mov(S32, result, imm32(1));
+            a_.jmp(done);
+            a_.bind(unequal);
+            a_.alu(Alu::xor_, S32, result, result);
+            a_.bind(done);
+            return;
+        }
         case Kind::LoadElement:
         case Kind::StoreElement: {
             const auto p = gpr(ia.uses[0]);
@@ -2653,7 +2702,7 @@ Generated generate_units(const nvm::tier3::Function& function, const std::vector
                     "CheckKind", "CheckInit", "CheckIndex", "CheckGlobalInit", "TestKind", "LoadTag", "LoadField",
                     "LoadLength", "LoadData", "LoadStorage", "LoadElement", "LoadVersion", "LoadGlobal", "Select",
                     "StoreField", "StoreElement", "StoreGlobal", "Widen", "AllocObject", "Append", "Convert",
-                    "KernelLoad", "KernelAdd", "Canon", "Sqrt", "Abs", "ResultWord"};
+                    "KernelLoad", "KernelAdd", "Canon", "Sqrt", "Abs", "TextEqual", "ResultWord"};
                 static_assert(std::size(kind_names) == static_cast<std::size_t>(Kind::ResultWord) + 1,
                               "one name for every step kind");
                 const auto text = mir::describe(lowered.function, allocation, [&](std::uint32_t op) {

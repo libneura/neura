@@ -1100,7 +1100,8 @@ bool remove_dead(Function& f, Counts& counts) {
         case Op::Phi:
         case Op::Mask:
         case Op::Gather:
-        case Op::Select: return true;
+        case Op::Select:
+        case Op::TextEqual: return true;
         case Op::Lift: return (in.flags & Checked) == 0;
         default: return is_heap_read(in.op);
         }

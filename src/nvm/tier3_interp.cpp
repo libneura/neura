@@ -430,6 +430,23 @@ Result interpret(Context& context, const Program& program, std::uint32_t entry_i
             case Op::LoadLength: values[id] = load(operand(0) + Heap::length_offset(), 8); break;
             case Op::LoadData: values[id] = load(operand(0) + Heap::data_offset(), 8); break;
             case Op::LoadStorage: values[id] = load(operand(0) + Heap::storage_width_offset(), 1); break;
+            case Op::TextEqual: {
+                const auto left = operand(0);
+                const auto right = operand(1);
+                if (left == right) {
+                    values[id] = 1;
+                    break;
+                }
+                const auto length = load(left + Heap::length_offset(), 8);
+                if (length != load(right + Heap::length_offset(), 8)) {
+                    values[id] = 0;
+                    break;
+                }
+                const auto* a = reinterpret_cast<const void*>(load(left + Heap::data_offset(), 8));
+                const auto* b = reinterpret_cast<const void*>(load(right + Heap::data_offset(), 8));
+                values[id] = length == 0 || std::memcmp(a, b, static_cast<std::size_t>(length)) == 0;
+                break;
+            }
             case Op::LoadElement: {
                 const auto bytes = element_bytes(operand(2), in.imm);
                 values[id] = load(operand(0) + operand(1) * bytes, bytes);

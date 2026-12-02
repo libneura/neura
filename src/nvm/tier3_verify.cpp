@@ -26,6 +26,7 @@ bool has_value(Op op) {
     case Op::Call:
     case Op::Canon:
     case Op::Sqrt:
+    case Op::TextEqual:
     case Op::Lookup:
     case Op::TestKind:
     case Op::LoadTag:
@@ -134,7 +135,7 @@ const char* name_of(Op op) {
                                   "testkind",  "loadtag",  "loadfield", "loadlength", "loaddata",   "loadstorage",
                                   "loadelement", "loadversion", "loadglobal", "select", "storefield", "storeelement",
                                   "storeglobal", "widen", "allocobject", "append", "canon",     "sqrt",
-                                  "resultword"};
+                                  "textequal", "resultword"};
     static_assert(sizeof(names) / sizeof(names[0]) == static_cast<std::size_t>(Op::ResultWord) + 1);
     return names[static_cast<int>(op)];
 }
@@ -545,6 +546,11 @@ private:
             case Op::StoreField:
                 pointer(in.operands[0], "its entry");
                 operand_bits(in.operands[1], "the value");
+                break;
+            case Op::TextEqual:
+                pointer(in.operands[0], "its left text entry");
+                pointer(in.operands[1], "its right text entry");
+                if (in.type != ValueType{Type::Int, 1}) fail("V2", at(id) + " must produce a bool");
                 break;
             case Op::CheckIndex:
                 integer_operand(in.operands[0], "the index");

@@ -144,12 +144,10 @@ void heap_operations_run_inline_and_every_run_matches_tier_0(const Environment& 
                               t3::Op::CheckIndex}) {
             ops[op] += count_ops(*ir, op);
         }
-        // No inline state operation is left to state() but text equality
-        // (the profile and checkable variants write through it).
+        // The profile and checkable variants may still write through state().
         for (const auto& in : ir->insts) {
             if (!t3::standard_variant(ir->variant)) break;
-            if (in.op != t3::Op::StateCall || in.aux == t3::none) continue;
-            check(ir->exits[in.aux]->operation == nvr::StateOp::TextEqual, "only text equality stays a state call");
+            check(in.op != t3::Op::StateCall || in.aux == t3::none, "the heap operations run inline");
         }
     }
     for (const auto& [op, n] : ops) check(n > 0, "the native programs hold heap op " + std::to_string(static_cast<int>(op)));
@@ -162,6 +160,49 @@ void heap_operations_run_inline_and_every_run_matches_tier_0(const Environment& 
 
 NEURA_TEST(tier3, heap_operations_run_inline_and_every_run_matches_tier_0) {
     in_each_mode([&] { heap_operations_run_inline_and_every_run_matches_tier_0(environment); });
+}
+
+NEURA_TEST(tier3, text_equality_compares_only_the_bytes_of_validated_text) {
+    in_each_mode([&] {
+        const auto image = heap_image(environment);
+        nvm::TierCache cache(image, heap_options());
+        const auto compare = [&](const std::vector<std::string>& args, bool equal) {
+            const auto run = same_as_tier_0(image, cache, "text equality", args);
+            check_equal(run.output, std::string(equal ? "text 100\n" : "text 0\n"), "the expected text comparison");
+        };
+        compare({"text", "the same handle"}, true);
+        compare({"text", "short", "longer"}, false);
+        compare({"text", "café", "café"}, true);
+        compare({"text", "café", "cafè"}, false);
+        for (const std::size_t size : {0, 1, 7, 8, 9, 15, 16, 17, 257}) {
+            std::string text(size, 'x');
+            if (!text.empty()) text[size / 2] = '\0';
+            compare({"text", text, text}, true);
+            if (text.empty()) continue;
+            auto different = text;
+            different.front() = 'a';
+            compare({"text", text, different}, false);
+            different = text;
+            different.back() = 'z';
+            compare({"text", text, different}, false);
+        }
+        const std::vector<std::string> boundary{"text", "prefix-é-first", "prefix-é-second"};
+        const auto complete = same_as_tier_0(image, cache, "text comparison step baseline", boundary);
+        const auto steps = complete.result.steps;
+        for (const auto limit : {steps / 2, steps - 1, steps, steps + 1}) {
+            same_as_tier_0(image, cache, "text comparison at a step limit", boundary,
+                           [&](nvm::RunLimits& limits) { limits.max_steps = limit; });
+        }
+        const auto functions = native_functions(image, cache);
+        check(std::ranges::any_of(functions, [](const auto* ir) { return count_ops(*ir, t3::Op::TextEqual) > 0; }),
+              "the native program contains an inline text comparison");
+        const auto stats = cache.statistics();
+        check(stats.native.entered > 0, "the text comparison entered Tier 3");
+        if (heap_mode == nvm::TierOptions::Tier3::Native && machine_code_runs()) {
+            check_equal(stats.native_mode, std::string("native"), "text comparison ran as machine code");
+            check(stats.native_rejections.empty(), "the text comparison lowered: " + nvm::describe(stats));
+        }
+    });
 }
 
 // The traps of the heap checks are tier 1's, at every step limit around them.

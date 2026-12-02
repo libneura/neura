@@ -1588,6 +1588,15 @@ private:
             inst.temps_gpr = 1;
             return;
         }
+        case Op::TextEqual: {
+            step.kind = Kind::TextEqual;
+            auto& inst = emit(std::move(step));
+            use(inst, 0);
+            use(inst, 1);
+            def(inst);
+            inst.temps_gpr = 3;
+            return;
+        }
         case Op::LoadTag:
         case Op::LoadField:
         case Op::LoadLength:

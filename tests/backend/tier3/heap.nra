@@ -284,6 +284,21 @@ let Tier3Heap = module:program.Entry (
         if (args.length > 0) {
             kind = args[0];
         }
+        if (kind == "text" && args.length > 1) {
+            let left = args[1];
+            let right = left;
+            if (args.length > 2) {
+                right = args[2];
+            }
+            let matches: int64 = 0;
+            for (let i = 0; i < 100; i = i + 1) {
+                if (left == right) {
+                    matches = matches + 1;
+                }
+            }
+            report("text", matches);
+            return program.ExitCode.Ok;
+        }
         if (args.length > 1) {
             size = result.value_or<int32>(int32s.parse(args[1]), 100);
         }

@@ -82,6 +82,7 @@ enum class Kind : std::uint8_t {
     Canon,           // defs[0] = uses[0] with a NaN of `width` bits replaced by the canonical NaN
     Sqrt,            // defs[0] = the binary64 square root of uses[0]; canonical unless `checked` is false
     Abs,             // defs[0] = uses[0] with the sign bit of `width` bits cleared
+    TextEqual,       // defs[0] = whether validated Text entries uses[0..1] contain the same bytes
     ResultWord,      // defs[0] = the context's result word imm (a word after the first of a multi-word result)
 };
 

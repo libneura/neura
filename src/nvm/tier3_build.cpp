@@ -1073,6 +1073,7 @@ private:
         case StateOp::ReadGlobal:
         case StateOp::ReadLength:
         case StateOp::ReadElement:
+        case StateOp::TextEqual:
         case StateOp::ReadVersion:
         case StateOp::ReadComponent:
         case StateOp::ClassIs:
@@ -1177,6 +1178,12 @@ private:
             } else {
                 heap_op(Op::StoreElement, {}, data, args[1], storage, args[2], declared, none, bounds);
             }
+            break;
+        }
+        case StateOp::TextEqual: {
+            const auto left = typed_entry(args[0], types[0].type, state);
+            const auto right = typed_entry(args[1], types[1].type, state);
+            result = heap_op(Op::TextEqual, result_type, left, right);
             break;
         }
         case StateOp::ReadVersion: {

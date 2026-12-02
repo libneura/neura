@@ -10,6 +10,7 @@
 
 #include "neura_digest.h"
 #include "neura_hash.h"
+#include "neura_text.h"
 
 #include <algorithm>
 #include <atomic>
@@ -645,6 +646,49 @@ std::vector<std::uint8_t> le_bytes(std::uint64_t bits, unsigned bytes) {
 }
 
 } // namespace
+
+NEURA_TEST(heap, trim_edge_kernels_match_the_c_implementation_and_charge_at_the_exit) {
+    const std::vector<std::string> cases{
+        "", "untouched", "\t\n\v\f\r ", std::string{"\0 \t", 3}, " \té\v", "\xc2\xa0",
+        std::string(64, ' '), "\r" + std::string(126, 'a') + "\n",
+    };
+    for (const auto& bytes : cases) {
+        const neura_text view{reinterpret_cast<const std::uint8_t*>(bytes.data()), bytes.size()};
+        for (const bool prefix : {false, true}) {
+            nvr::Image image;
+            image.types = {{Kind::Void}, {Kind::Text}, {Kind::Signed, 64}};
+            image.graphs = {nvr::Graph{}};
+            image.constants.push_back({1, std::vector<std::uint8_t>(bytes.begin(), bytes.end())});
+            image.kernels = {{prefix ? "neura.text.space_prefix_length" : "neura.text.space_suffix_start", 1, {1}, 2}};
+            nvr::Function function;
+            function.result_type = 2;
+            function.frame_types = {2};
+            function.blocks = {state_block(Op::Kernel, 1, 0, {{ValueKind::Constant, 1, 0}}),
+                               return_block({{ValueKind::Slot, 2, 0}})};
+            image.functions = {std::move(function)};
+            add_entry(image);
+            image = nvr::load(nvr::encode(image));
+            const auto expected = prefix ? neura_k_text_space_prefix_length(view) : neura_k_text_space_suffix_start(view);
+            const std::uint64_t cost = 1 + bytes.size() / 64;
+            for (std::uint64_t budget = 1; budget <= cost + 2; ++budget) {
+                nvm::RunLimits limits;
+                limits.max_steps = budget;
+                nvm::Execution run(image, 0, std::span<const std::uint64_t>{}, limits);
+                const auto event = run.advance();
+                if (budget == cost + 2) {
+                    check(event.kind == nvm::Event::Kind::Completed, describe_event(event, image));
+                    check_equal(event.result, static_cast<std::uint64_t>(expected), "trim edge offset");
+                    check_equal(run.steps(), cost + 2, "two blocks plus the kernel charge");
+                } else {
+                    check(event.kind == nvm::Event::Kind::Trapped && event.trap.kind == nvm::TrapKind::StepLimit,
+                          "trim edge budget trap");
+                    check_equal(event.trap.block, budget <= cost ? 0U : 1U, "trim edge budget location");
+                    check_equal(run.steps(), budget <= cost ? std::uint64_t{1} : cost + 1, "no partial kernel charge");
+                }
+            }
+        }
+    }
+}
 
 NEURA_TEST(heap, narrow_read_only_kernel_views_run_in_place) {
     // types: 0 void, 1 uint8, 2 uint8[list], 3 uint32, 4 uint8[], 5 int64,

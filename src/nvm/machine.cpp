@@ -4528,18 +4528,28 @@ private:
     // launcher. Its observable effects are the steps it charges, the heap
     // storage it writes or allocates, and its result or trap.
 
+    enum class TrimEdge { None, Prefix, Suffix };
+    struct BoundKernel {
+        kernels::Binding binding;
+        TrimEdge trim = TrimEdge::None;
+    };
+
     // The binding of KERN entry `index`, worked out on first use. The loader
     // has checked the entry against the kernel table.
-    const kernels::Binding& kernel_binding(std::uint32_t index) {
+    const BoundKernel& kernel_binding(std::uint32_t index) {
         if (kernel_bindings_.size() != image_.kernels.size()) kernel_bindings_.resize(image_.kernels.size());
         auto& slot = kernel_bindings_[index];
-        if (!slot.info) {
+        if (!slot.binding.info) {
             const auto& entry = image_.kernels[index];
             const auto* info = kernels::find_kernel(entry.name, entry.abi_version);
             if (!info) fault(TrapKind::InvalidCompletion, "no kernel " + entry.name);
-            slot = kernels::plan_binding(*info);
-            if (slot.problem || info->param_count > max_kernel_params) {
+            slot.binding = kernels::plan_binding(*info);
+            if (slot.binding.problem || info->param_count > max_kernel_params) {
                 fault(TrapKind::InvalidCompletion, "kernel " + entry.name + " has no binding");
+            }
+            if (entry.abi_version == 1) {
+                if (entry.name == "neura.text.space_prefix_length") slot.trim = TrimEdge::Prefix;
+                if (entry.name == "neura.text.space_suffix_start") slot.trim = TrimEdge::Suffix;
             }
         }
         return slot;
@@ -4618,9 +4628,32 @@ private:
     }
 
     std::uint64_t run_kernel(const nvr::Exit& exit, const std::vector<std::uint64_t>& args) {
+        const auto& bound = kernel_binding(exit.immediate);
+        if (bound.trim != TrimEdge::None) {
+            // The two scalar text offsets used by Strings.trim need no ABI
+            // frame or temporary buffers. Each exit still checks its input and
+            // charges its own declared formula before inspecting the bytes.
+            const auto text = heap_.text(typed_entry(args[0], exit.arguments[0].type));
+            const std::uint64_t length = text.size();
+            charge_kernel_steps(kernels::evaluate(bound.binding.info->cost, &length));
+            kernel_views_in_place.fetch_add(1, std::memory_order_relaxed);
+            const auto space = [](unsigned char byte) { return byte == 32 || (byte >= 9 && byte <= 13); };
+            if (bound.trim == TrimEdge::Prefix) {
+                std::size_t start = 0;
+                while (start < text.size() && space(text[start])) ++start;
+                return start;
+            }
+            auto end = text.size();
+            while (end != 0 && space(text[end - 1])) --end;
+            return end;
+        }
+        return run_bound_kernel(exit, args, bound.binding);
+    }
+
+    std::uint64_t run_bound_kernel(const nvr::Exit& exit, const std::vector<std::uint64_t>& args,
+                                   const kernels::Binding& binding) {
         using kernels::Kind;
         using kernels::Role;
-        const auto& binding = kernel_binding(exit.immediate);
         const auto& info = *binding.info;
         const auto& entry = image_.kernels[exit.immediate];
         const auto count = info.param_count;
@@ -4916,7 +4949,7 @@ private:
     // Kernel exits: each KERN entry's binding, and the argument and output
     // buffers they reuse, one per kernel parameter.
     static constexpr std::size_t max_kernel_params = 16;
-    std::vector<kernels::Binding> kernel_bindings_;
+    std::vector<BoundKernel> kernel_bindings_;
     std::vector<std::vector<std::uint8_t>> kernel_buffers_;
     std::vector<std::int64_t> inputs_;
     std::vector<std::int64_t> outputs_;

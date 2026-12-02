@@ -231,6 +231,38 @@ NEURA_TEST(heap, text_and_bytes_are_bytes) {
     check_equal(Heap::text_cells(5), std::uint64_t{6}, "text_cells");
 }
 
+NEURA_TEST(heap, text_slice_ownership_survives_free_and_sweep) {
+    for (const bool drop_owner_first : {false, true}) {
+        Heap heap;
+        std::string bytes(267, 'x');
+        for (std::size_t i = 0; i < bytes.size(); ++i) bytes[i] = static_cast<char>('A' + i % 26);
+        const auto original = heap.create_text(EntryKind::Text, 6, bytes);
+        const auto middle = heap.create_text_slice(7, live(heap, original), 8, 230);
+        const auto nested = heap.create_text_slice(7, live(heap, middle), 16, 100);
+        const auto small = heap.create_text_slice(7, live(heap, middle), 3, 64);
+        const auto empty = heap.create_text_slice(7, live(heap, original), bytes.size(), 0);
+        check_equal(heap.type(live(heap, middle)), std::uint32_t{7}, "the slice carries the result type");
+        check_equal(heap.last_handle(), original + 4, "every slice issued a separate handle");
+        check_equal(heap.cells(live(heap, nested)), std::uint64_t{101}, "full logical cell charge");
+        check_equal(heap.text_counters().bytes_copied, std::uint64_t{267 + 64}, "a small fraction was detached");
+        check(heap.text(live(heap, middle)).data() + 16 == heap.text(live(heap, nested)).data(),
+              "nested bytes share their backing");
+        if (drop_owner_first) heap.free(original);
+        heap.free(middle);
+        if (!drop_owner_first) heap.free(original);
+        check(!heap.find(original) && !heap.find(middle), "discarded handles are gone");
+        heap.mark(live(heap, nested));
+        heap.mark(live(heap, small));
+        heap.sweep([](std::uint64_t, std::uint64_t) {});
+        check(!heap.find(empty), "an independent empty slice is collected");
+        check_equal(std::string(heap.text(live(heap, nested))), bytes.substr(24, 100), "nested view after collection");
+        check_equal(std::string(heap.text(live(heap, small))), bytes.substr(11, 64), "copied text after collection");
+        heap.free(nested);
+        check_equal(std::string(heap.text(live(heap, small))), bytes.substr(11, 64), "copied slice owns its bytes");
+        check(heap.check().empty(), "heap after freeing the last view");
+    }
+}
+
 NEURA_TEST(heap, bulk_copies_truncate_and_zero_extend) {
     Heap heap;
     const std::array<std::uint64_t, 3> values{0x0102'0304'0506'0708ULL, 0xffff'ffff'ffff'ffffULL, 0x80};

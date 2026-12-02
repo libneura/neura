@@ -513,9 +513,7 @@ public:
     // A text or bytes entry holding `bytes`.
     std::uint64_t create_text(EntryKind kind, std::uint32_t type, std::string_view bytes) {
         reserve_handle();
-        auto* item = new (blocks_.allocate(inline_bytes(bytes.size(), ElementWidth::W1))) ArrayEntry{};
-        item->head = {kind, inline_flag, ElementWidth::W1, ElementWidth::W1, type, bytes.size()};
-        item->data = reinterpret_cast<unsigned char*>(item + 1);
+        auto* item = new_text(kind, type, bytes.size());
         if (!bytes.empty()) std::memcpy(item->data, bytes.data(), bytes.size());
         ++text_counters_.allocations;
         text_counters_.bytes_copied += bytes.size();
@@ -528,9 +526,7 @@ public:
     // views of live entries: allocating a block never moves an entry.
     std::uint64_t create_text_parts(std::uint32_t type, std::size_t total, std::span<const std::string_view> parts) {
         reserve_handle();
-        auto* item = new (blocks_.allocate(inline_bytes(total, ElementWidth::W1))) ArrayEntry{};
-        item->head = {EntryKind::Text, inline_flag, ElementWidth::W1, ElementWidth::W1, type, total};
-        item->data = reinterpret_cast<unsigned char*>(item + 1);
+        auto* item = new_text(EntryKind::Text, type, total);
         std::size_t at = 0;
         for (const auto part : parts) {
             if (!part.empty()) std::memcpy(item->data + at, part.data(), part.size());
@@ -539,6 +535,26 @@ public:
         ++text_counters_.allocations;
         text_counters_.bytes_copied += total;
         return store_new(&item->head);
+    }
+
+    // A slice has its own handle and full logical cell charge. Share the
+    // immutable backing when the result pays for its descriptor and keeps
+    // at most four times its byte length alive. Nested views refer directly
+    // to the original block, independently of any intermediate handles.
+    std::uint64_t create_text_slice(std::uint32_t type, Ref source, std::size_t start, std::size_t length) {
+        auto& from = sequence(source);
+        auto* owner = (from.head.flags & inline_flag) ? &from : reinterpret_cast<TextView*>(&from)->owner;
+        if (length < shared_text_minimum || length < (owner->head.count + 3) / 4) {
+            return create_text(EntryKind::Text, type, text(source).substr(start, length));
+        }
+        reserve_handle();
+        auto* view = new (blocks_.allocate(sizeof(TextView))) TextView{};
+        view->array.head = {EntryKind::Text, 0, ElementWidth::W1, ElementWidth::W1, type, length};
+        view->array.data = from.data + start;
+        view->owner = owner;
+        set_text_owners(*owner, text_owners(*owner) + 1);
+        ++text_counters_.allocations;
+        return store_new(&view->array.head);
     }
 
     // Test-only counts of the text and bytes entries the heap has created
@@ -967,8 +983,9 @@ public:
     //   ceil(count / 64) uint64 words; then the fields, uint64 each, at
     //   first_field_offset(count). An object never widens.
     // Array, text, bytes: 16 data (a pointer to element 0); 24 the inline
-    //   elements, count of them at the storage width. Text and bytes are
-    //   always inline at W1. An array whose storage widened has flag bit 1
+    //   elements, count of them at the storage width. Bytes are inline at
+    //   W1. Text is W1 and may instead hold a view with flag bit 1 clear.
+    //   Readers always take the data pointer. An array whose storage widened has flag bit 1
     //   clear and data pointing to a separate buffer of count uint64 words.
     // List: 16 data (a pointer to a separate buffer; while the capacity is
     //   zero, to a static block that holds nothing), 24 capacity (uint64, elements the buffer holds at the storage
@@ -1099,6 +1116,12 @@ private:
     struct ArrayEntry {
         Entry head;
         alignas(8) unsigned char* data;
+    };
+    // A shared text slice. Its owner is always an inline text with a
+    // physical reference count trailing its bytes.
+    struct TextView {
+        ArrayEntry array;
+        ArrayEntry* owner;
     };
     // The header of a list; its elements are in a separate buffer.
     struct ListEntry {
@@ -1296,6 +1319,32 @@ private:
         return detail::allocation_bytes(length, static_cast<std::size_t>(width), sizeof(ArrayEntry));
     }
 
+    static constexpr std::size_t shared_text_minimum = 64;
+
+    static std::size_t text_block_bytes(EntryKind kind, std::size_t length) {
+        const auto trailer = kind == EntryKind::Text && length >= shared_text_minimum ? sizeof(std::uint64_t) : 0;
+        return detail::allocation_bytes(length, 1, sizeof(ArrayEntry) + trailer);
+    }
+
+    // The counter may be unaligned. It counts physical references from
+    // the original handle and slice descriptors, never logical GC roots.
+    static std::uint64_t text_owners(const ArrayEntry& owner) {
+        std::uint64_t count;
+        std::memcpy(&count, owner.data + owner.head.count, sizeof count);
+        return count;
+    }
+    static void set_text_owners(ArrayEntry& owner, std::uint64_t count) {
+        std::memcpy(owner.data + owner.head.count, &count, sizeof count);
+    }
+
+    ArrayEntry* new_text(EntryKind kind, std::uint32_t type, std::size_t length) {
+        auto* item = new (blocks_.allocate(text_block_bytes(kind, length))) ArrayEntry{};
+        item->head = {kind, inline_flag, ElementWidth::W1, ElementWidth::W1, type, length};
+        item->data = reinterpret_cast<unsigned char*>(item + 1);
+        if (kind == EntryKind::Text && length >= shared_text_minimum) set_text_owners(*item, 1);
+        return item;
+    }
+
     // A new object block with no field initialized and every field zero.
     ObjectEntry* new_object(std::uint32_t layout, std::size_t fields) {
         auto* item = new (blocks_.allocate(object_bytes(fields))) ObjectEntry{};
@@ -1429,7 +1478,18 @@ private:
                 return;
             }
             break;
-        case EntryKind::Text:
+        case EntryKind::Text: {
+            if (item->count < shared_text_minimum) break;
+            auto* owner = reinterpret_cast<ArrayEntry*>(item);
+            if ((item->flags & inline_flag) == 0) {
+                owner = reinterpret_cast<TextView*>(item)->owner;
+                blocks_.deallocate(item, sizeof(TextView));
+            }
+            const auto remaining = text_owners(*owner) - 1;
+            if (remaining) set_text_owners(*owner, remaining);
+            else blocks_.deallocate(owner, text_block_bytes(EntryKind::Text, static_cast<std::size_t>(owner->head.count)));
+            return;
+        }
         case EntryKind::Bytes:
             break;
         }

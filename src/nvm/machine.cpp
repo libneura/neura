@@ -1766,13 +1766,17 @@ private:
         next_collection_ = live_cells_ + std::min(headroom, std::max<std::uint64_t>(256, live_cells_ / 2));
     }
 
+    bool allocation_may_collect(std::uint64_t cells) const {
+        return cells > next_collection_ - std::min(live_cells_, next_collection_);
+    }
+
     void ensure_heap_cells(std::uint64_t cells, std::string_view action,
                            std::span<const std::uint64_t> temporary_roots = {},
                            const Heap::Builder* allocation = nullptr) {
         if (cells > limits_.max_heap_cells) {
             fault(TrapKind::HeapLimit, std::string(action) + std::to_string(cells) + " cells");
         }
-        if (cells > next_collection_ - std::min(live_cells_, next_collection_)) {
+        if (allocation_may_collect(cells)) {
             collect(temporary_roots, allocation);
         }
         if (cells > limits_.max_heap_cells - live_cells_) {
@@ -1814,6 +1818,53 @@ private:
         const auto cells = Heap::text_cells(bytes.size());
         ensure_heap_cells(cells, "allocation of ", temporary_roots);
         return insert_allocation(heap_.create_text(kind, type_index, bytes), cells);
+    }
+
+    // The caller has validated both byte offsets. Keep the original
+    // allocation's root set when the source could die at this safepoint.
+    std::uint64_t allocate_text_slice(std::uint32_t type_index, Heap::Ref entry, std::size_t offset, std::size_t count) {
+        if (heap_.last_handle() >= limits_.max_handles) fault(TrapKind::HandleLimit);
+        const auto cells = Heap::text_cells(count);
+        if (allocation_may_collect(cells)) {
+            const std::string saved(heap_.text(entry).substr(offset, count));
+            return allocate_text(EntryKind::Text, type_index, saved);
+        }
+        ensure_heap_cells(cells, "allocation of ");
+        return insert_allocation(heap_.create_text_slice(type_index, entry, offset, count), cells);
+    }
+
+    // A mutable byte collection produces an independent immutable snapshot.
+    // A previous snapshot proves validity only after comparing all bytes:
+    // writes through a simple index do not increment a list's version.
+    std::pair<bool, std::uint64_t> utf8_snapshot(std::uint64_t input, std::uint32_t input_type, std::uint32_t text_type) {
+        const auto source = typed_entry(input, input_type);
+        const auto elements = heap_.elements(source);
+        if (elements.length > max_text_bytes) return {false, allocate_text(EntryKind::Text, text_type, {})};
+        std::string saved;
+        std::string_view bytes;
+        if (elements.width == ElementWidth::W1) {
+            bytes = {static_cast<const char*>(elements.data), elements.length};
+        } else {
+            // A widened collection still contributes each word's low byte.
+            saved.resize(elements.length);
+            heap_.copy_out(source, saved.data(), ElementWidth::W1);
+            bytes = saved;
+        }
+        if (input == last_utf8_input_) {
+            const auto previous = heap_.find(last_utf8_text_);
+            if (previous && heap_.type(previous) == text_type && heap_.text(previous) == bytes) {
+                return {true, allocate_text_slice(text_type, previous, 0, bytes.size())};
+            }
+        }
+        if (!nvr::valid_utf8(bytes)) return {false, allocate_text(EntryKind::Text, text_type, {})};
+        if (!bytes.empty() && elements.width == ElementWidth::W1 && allocation_may_collect(Heap::text_cells(bytes.size()))) {
+            saved.assign(bytes);
+            bytes = saved;
+        }
+        const auto handle = allocate_text(EntryKind::Text, text_type, bytes);
+        last_utf8_input_ = input;
+        last_utf8_text_ = handle;
+        return {true, handle};
     }
 
     // Counts the cells of the entry just stored under `handle` as live.
@@ -4416,7 +4467,8 @@ private:
             return allocate(std::move(item));
         }
         case nvr::StateOp::TextSlice: {
-            const auto source = heap_.text(typed_entry(args[0], types[0].type));
+            const auto entry = typed_entry(args[0], types[0].type);
+            const auto source = heap_.text(entry);
             const auto start = args[1];
             const auto end = args[2];
             if (start > end || end > source.size()) {
@@ -4429,25 +4481,21 @@ private:
             if (!boundary(start) || !boundary(end)) {
                 fault(TrapKind::InvalidText, "text slice endpoints must be on UTF-8 boundaries");
             }
-            // Copied before the allocation, which may collect the source.
-            auto text = Heap::Builder::text(EntryKind::Text, types[0].type);
-            text.append(source.substr(static_cast<std::size_t>(start), static_cast<std::size_t>(end - start)));
-            return allocate(std::move(text));
+            return allocate_text_slice(types[0].type, entry, static_cast<std::size_t>(start), static_cast<std::size_t>(end - start));
         }
         case nvr::StateOp::TextFromUtf8: {
-            const auto source = typed_entry(args[0], types[0].type);
-            auto text = Heap::Builder::text(EntryKind::Text, image_.layouts[exit.immediate].fields[1]);
-            bool valid = heap_.length(source) <= max_text_bytes;
-            if (valid) {
-                text.append_elements(heap_, source);
-                valid = nvr::valid_utf8(text.bytes());
-                if (!valid) text.clear_bytes();
-            }
-            const auto handle = allocate(std::move(text));
-            auto result = Heap::Builder::object(exit.immediate, 2);
-            result.set_field(0, static_cast<std::uint64_t>(valid));
-            result.set_field(1, handle);
-            return allocate(std::move(result));
+            const auto [valid, handle] = utf8_snapshot(args[0], types[0].type, image_.layouts[exit.immediate].fields[1]);
+            // The validated image exposes a real, writable two-field result
+            // object. Materialize it directly with the same second safepoint.
+            if (heap_.last_handle() >= limits_.max_handles) fault(TrapKind::HandleLimit);
+            const auto cells = Heap::object_cells(2);
+            const std::array roots{handle};
+            ensure_heap_cells(cells, "allocation of ", roots);
+            const auto result = insert_allocation(heap_.create_object(exit.immediate, 2), cells);
+            const auto fields = heap_.find(result);
+            heap_.set_field(fields, 0, static_cast<std::uint64_t>(valid));
+            heap_.set_field(fields, 1, handle);
+            return result;
         }
         case nvr::StateOp::TextEqual: {
             const auto left = heap_.text(typed_entry(args[0], types[0].type));
@@ -4809,6 +4857,10 @@ private:
     // Handles are monotonically assigned even as storage for dead entries
     // is reclaimed. The table only holds entries that have not been freed.
     Heap heap_;
+    // Weak handles only. Caching this proof must never keep a collection
+    // or its snapshot alive or change the hard heap limit.
+    std::uint64_t last_utf8_input_ = 0;
+    std::uint64_t last_utf8_text_ = 0;
     // Build scanning plans only when a layout or frame participates in GC.
     TracePlans layout_traces_;
     TracePlans frame_traces_;

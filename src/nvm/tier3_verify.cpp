@@ -1040,6 +1040,10 @@ private:
                 }
                 if (!safepoint(f_.insts[insts[k]])) continue;
                 for (const auto v : live_after(live, b, k)) {
+                    // The continuing fast append can grow its data buffer.
+                    // Its header and all other live entry headers keep their
+                    // addresses. A collecting append exits this activation.
+                    if (f_.insts[v].op == Op::Lookup && append_leaves_on_slow_path(f_, f_.insts[insts[k]])) continue;
                     fail("V6", "pointer %" + std::to_string(v) + " is live across " + at(insts[k]));
                 }
             }

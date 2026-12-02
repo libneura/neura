@@ -733,6 +733,7 @@ public:
     // Alias classes.
     static std::uint64_t field(std::uint64_t index) { return (std::uint64_t{1} << 56) | index; }
     static std::uint64_t elements(std::uint64_t width) { return (std::uint64_t{2} << 56) | width; }
+    static constexpr std::uint64_t list_shape = std::uint64_t{7} << 56;
     static constexpr std::uint64_t storage = std::uint64_t{3} << 56;
     static std::uint64_t global(std::uint64_t index) { return (std::uint64_t{4} << 56) | index; }
     // Entries live, and words only helpers and calls write.
@@ -760,7 +761,7 @@ public:
     // the same classes they already invalidated on a straight-line path.
     static constexpr std::uint64_t all = 0;
     template <typename Kill>
-    static void writes(const Inst& in, Kill kill) {
+    static void writes(const Function& f, const Inst& in, Kill kill) {
         switch (in.op) {
         case Op::StoreField: kill(field(in.imm)); break;
         case Op::StoreElement: kill(element_class(in)); break;
@@ -771,8 +772,19 @@ public:
             break;
         case Op::Helper:
         case Op::Call:
-        case Op::AllocObject:
-        case Op::Append: kill(all); break;
+        case Op::AllocObject: kill(all); break;
+        case Op::Append:
+            if (append_leaves_on_slow_path(f, in)) {
+                // Growing capacity can replace the data buffer, and append
+                // mutates the length and structural version. Entry pointers
+                // and object fields stay live on every continuing path.
+                kill(storage);
+                kill(list_shape);
+                for (const std::uint64_t w : {1, 2, 4, 8}) kill(elements(w));
+            } else {
+                kill(all);
+            }
+            break;
         case Op::StateCall:
             if ((in.flags & CheckReference) == 0) kill(all);
             break;
@@ -780,8 +792,8 @@ public:
         }
     }
 
-    void apply(const Inst& in) {
-        writes(in, [&](std::uint64_t cls) { accept_write(cls); });
+    void apply(const Function& f, const Inst& in) {
+        writes(f, in, [&](std::uint64_t cls) { accept_write(cls); });
     }
 
     void accept_write(std::uint64_t cls) {
@@ -809,9 +821,9 @@ std::uint64_t depends_on(const Inst& in) {
     case Op::CheckInit:
     case Op::CheckGlobalInit:
     case Op::TestKind:
-    case Op::LoadTag:
+    case Op::LoadTag: return Memory::entries;
     case Op::LoadLength:
-    case Op::LoadVersion: return Memory::entries;
+    case Op::LoadVersion: return Memory::list_shape;
     default: return none;
     }
 }
@@ -877,7 +889,7 @@ bool number_pure(Function& f, Counts& counts) {
     for (const auto b : cfg.rpo) {
         auto& classes = writes[b];
         for (const auto id : f.blocks[b].insts) {
-            Memory::writes(f.insts[id], [&](std::uint64_t cls) { classes.push_back(cls); });
+            Memory::writes(f, f.insts[id], [&](std::uint64_t cls) { classes.push_back(cls); });
         }
         std::sort(classes.begin(), classes.end());
         classes.erase(std::unique(classes.begin(), classes.end()), classes.end());
@@ -936,7 +948,7 @@ bool number_pure(Function& f, Counts& counts) {
                 continue;
             }
             if (implied_check(in, repl, memory, own)) {
-                memory.apply(in);
+                memory.apply(f, in);
                 // The write's own key: the check after it, under the
                 // versions after the write.
                 implied_check(in, repl, memory, own);
@@ -946,7 +958,7 @@ bool number_pure(Function& f, Counts& counts) {
                 }
                 continue;
             }
-            memory.apply(in);
+            memory.apply(f, in);
             const bool checked = in.op == Op::Lift && (in.flags & Checked) != 0;
             if (!value_key(f, in, repl, checked, own)) continue;
             // An unchecked op may merge into a checked one: after the check

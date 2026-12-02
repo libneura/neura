@@ -428,6 +428,13 @@ struct Function {
     std::vector<std::vector<std::uint32_t>> clean_slots;
 };
 
+// A growing list can move its data. Its entry header stays live on the
+// continuing fast path. A generic append that might collect exits the
+// entire native activation when the append belongs to an inlined frame.
+inline bool append_leaves_on_slow_path(const Function& function, const Inst& in) {
+    return in.op == Op::Append && in.state < function.states.size() && function.states[in.state].caller != none;
+}
+
 struct Context;
 
 // A native program: the IR of one function program and, where tier 3 has a

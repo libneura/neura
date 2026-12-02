@@ -1,3 +1,4 @@
+let array_list = import:Std.Collections.ArrayList;
 // Heap access in tier 3 (docs/runtime/NVM.md, "Execution tiers"): field,
 // element, length, tag and global reads and writes inline, class tests and
 // casts, enum names, objects allocated and lists appended to in loops, a
@@ -204,6 +205,15 @@ let Tier3Heap = module:program.Entry (
         list.append(value);
     };
 
+    let growing_wrapper = func(values: array_list.ArrayList<int64>, n: int32) -> int64 {
+        let total: int64 = 0;
+        for (let i = 0; i < n; i++) {
+            values.add(i as int64);
+            total += values.get(i) + (values.size() as int64);
+        }
+        return total;
+    };
+
     let fresh = func(value: int64) -> Base {
         let item = new Base();
         item.a = value;
@@ -304,6 +314,9 @@ let Tier3Heap = module:program.Entry (
         }
         if (kind == "objects") {
             report("objects", objects(size));
+        } else if (kind == "growing-wrapper") {
+            last values = array_list.create<int64>();
+            report("growing-wrapper", growing_wrapper(values, size));
         } else if (kind == "append") {
             report("append", append(size));
         } else if (kind == "wide") {

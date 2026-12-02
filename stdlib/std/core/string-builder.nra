@@ -1,4 +1,4 @@
-let.promote _ = import:Std.Core.Cell;
+let.promote cell = import:Std.Core.Cell;
 let hash_kernels = import:Std.Internal.Kernels.Hash;
 
 /// @brief Accumulates UTF-8 text (Stdlib.md section 8.2).
@@ -6,7 +6,9 @@ let hash_kernels = import:Std.Internal.Kernels.Hash;
 /// The layout is one built-in uint8 list that always holds valid UTF-8: every append adds whole characters and
 /// truncate cuts only at a character boundary.
 ///
-/// The factory creates a builder with an empty byte list. Its append methods return the receiver.
+/// The language has no expression for a method's own receiver, so a builder returns itself through a link that
+/// its factory fills in. Builders are made with the module function `create`; the constructor takes a token
+/// that only this module can name.
 /// @see [Std.Core.StringBuilder](https://github.com/Kayyo321/neura/wiki/Stdlib-Core-StringBuilder)
 .Since("0.1.0")
 export let StringBuilder = module (
@@ -18,9 +20,12 @@ export let StringBuilder = module (
     export let StringBuilder = class (
         /// @brief Stores the current UTF-8 bytes.
         let bytes: uint8[list] = new;
+        /// @brief Tracks the builder through a shared cell for bound operations that need its identity.
+        last link: Cell<StringBuilder>;
 
-        /// @brief Initializes an empty builder for the module factory.
+        /// @brief Initializes a builder with the supplied backing bytes and construction token.
         export let init = func(seal: Seal, owner: Cell<StringBuilder>) {
+            link = owner;
         };
 
         /// @brief Appends the bytes of `s` and returns this builder.
@@ -29,7 +34,7 @@ export let StringBuilder = module (
             for (let i = 0; i < count; i++) {
                 bytes.append(s.byte_at(i));
             }
-            return instance;
+            return link.value;
         };
 
         /// @brief Appends the UTF-8 encoding of a Unicode scalar value. Traps for a surrogate or a value above
@@ -56,14 +61,14 @@ export let StringBuilder = module (
                 bytes.append((128 | ((scalar >> 6) & 63)) as uint8);
                 bytes.append((128 | (scalar & 63)) as uint8);
             }
-            return instance;
+            return link.value;
         };
 
         /// @brief Appends `s` and one LF.
         export let append_line = func(s: string) -> StringBuilder {
             append(s);
             bytes.append(10);
-            return instance;
+            return link.value;
         };
 
         /// @brief Appends `count` copies of `s`. A negative count traps.
@@ -74,7 +79,7 @@ export let StringBuilder = module (
             for (let i = 0; i < count; i++) {
                 append(s);
             }
-            return instance;
+            return link.value;
         };
 
         /// @brief The scalar appends use the built-in decimal and float text (Stdlib.md sections 5.2 and 7.5).
@@ -166,5 +171,10 @@ export let StringBuilder = module (
 
     /// @brief A new, empty builder.
     .[NoDiscard, Since("0.1.0"), Pure, ThreadSafe]
-    export let create = func -> StringBuilder => new(Seal.Token, nil);
+    export let create = func -> StringBuilder {
+        last owner = cell.of<StringBuilder>(nil);
+        last builder: StringBuilder = new(Seal.Token, owner);
+        owner.value = builder;
+        return builder;
+    };
 );

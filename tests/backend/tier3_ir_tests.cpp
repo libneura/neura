@@ -165,7 +165,7 @@ struct Everything {
     std::vector<Corpus> corpora;
 };
 
-Everything everything(const Environment& environment) {
+Everything everything(const Environment& environment, bool include_checked_writes = false) {
     Everything all;
     all.corpora.push_back(shapes_corpus(environment));
     all.corpora.push_back(corpus_of(environment, "tier", "program-calls",
@@ -173,6 +173,18 @@ Everything everything(const Environment& environment) {
     all.corpora.push_back(corpus_of(environment, "tier", "program-helpers",
                                     {{"alloc", "9"}, {"kernel", "5"}, {"text", "5"}, {"utf8", "4"}, {"free", "4"},
                                      {"remove", "4"}, {"stub", "30"}}));
+    // Checkable programs perform heap writes through StateCall, with the
+    // original block-entry state. Standard programs may inline every read
+    // and write in these fixtures.
+    if (include_checked_writes) {
+        auto& corpus = all.corpora.front();
+        const auto size = corpus.built.size();
+        for (std::size_t i = 0; i < size; ++i) {
+            auto region = corpus.built[i].region;
+            auto result = t3::build(corpus.image, *region, true, t3::Variant::Checkable);
+            corpus.built.push_back({corpus.built[i].function, std::move(region), std::move(result)});
+        }
+    }
     return all;
 }
 
@@ -832,7 +844,7 @@ NEURA_TEST(tier3, the_builder_makes_ssa_with_a_phi_for_every_value_a_loop_carrie
 }
 
 NEURA_TEST(tier3, frame_states_are_the_block_entry_for_checks_and_the_commit_for_helpers_and_calls) {
-    const auto all = everything(environment);
+    const auto all = everything(environment, true);
     std::size_t checked = 0;
     std::size_t helpers = 0;
     std::size_t calls = 0;
@@ -910,7 +922,7 @@ NEURA_TEST(tier3, a_check_in_a_block_that_assigns_a_slot_names_the_slot_before_t
 // --- The verifier ---------------------------------------------------------------
 
 NEURA_TEST(tier3, the_verifier_rejects_a_crafted_violation_of_each_rule) {
-    const auto all = everything(environment);
+    const auto all = everything(environment, true);
     // V1: an operand read before it is defined.
     {
         const auto found = find_ir(all, [](const t3::Function& ir) { return has_checked_lift(ir); });

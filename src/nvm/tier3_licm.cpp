@@ -240,6 +240,38 @@ bool hoistable_pure(const Inst& in) {
     }
 }
 
+std::uint32_t guard_storage_width(Function& f, std::uint32_t preheader, std::uint32_t state,
+                                  std::uint32_t storage, std::uint64_t bytes) {
+    auto& block = f.blocks[preheader];
+    const auto insert = [&](Inst in) {
+        in.origin_block = block.origin_block;
+        in.origin_function = block.origin_function;
+        const auto id = static_cast<std::uint32_t>(f.insts.size());
+        f.insts.push_back(in);
+        block.insts.insert(block.insts.end() - 1, id);
+        return id;
+    };
+    Inst fixed;
+    fixed.op = Op::Const;
+    fixed.type = {Type::Int, 8};
+    fixed.imm = bytes;
+    const auto width = insert(fixed);
+    Inst compare;
+    compare.op = Op::Lift;
+    compare.type = {Type::Int, 1};
+    compare.lifted.op = lift::Opcode::Equal;
+    compare.lifted.width = 8;
+    compare.operands[0] = storage;
+    compare.operands[1] = width;
+    Inst guard;
+    guard.op = Op::Guard;
+    guard.operands[0] = insert(compare);
+    guard.state = state;
+    guard.flags = Checked;
+    insert(guard);
+    return width;
+}
+
 bool hoist_one(const nvr::Image& image, Function& f, const Cfg& cfg, const Loop& loop, Counts& counts,
                std::span<const LoopSite> checked_loops) {
     const Places places(f);
@@ -457,8 +489,25 @@ bool hoist_one(const nvr::Image& image, Function& f, const Cfg& cfg, const Loop&
             }
         }
     }
-    // A preheader only when something moves; the phis alone are not worth one.
-    if (plan.empty()) {
+    // Storage loads that dominate the loop or move to the preheader can
+    // share one guard, provided no path can widen or invalidate the entry.
+    std::map<std::pair<std::uint32_t, std::uint64_t>, std::vector<std::uint32_t>> width_guards;
+    if (has_state && !safepoint && !widens && !loop_preflight_disabled(f, loop, checked_loops)) {
+        for (const auto b : loop.body) {
+            for (const auto id : f.blocks[b].insts) {
+                const auto& access = f.insts[id];
+                if ((access.op != Op::LoadElement && access.op != Op::StoreElement) || access.imm == 8) continue;
+                const auto storage = access.operands[2];
+                if (f.insts[storage].op != Op::LoadStorage) continue;
+                const auto source = places.block[storage];
+                if (outside[storage] || (source != none && !loop.in_body[source] && cfg.dominates(source, loop.header))) {
+                    width_guards[{storage, access.imm}].push_back(id);
+                }
+            }
+        }
+    }
+    // The invariant phis alone are not worth a preheader.
+    if (plan.empty() && width_guards.empty()) {
         if (!first_refusal) first_refusal = invariant_phis.empty() ? "no movable invariant operation" : "only invariant phis";
         ++counts[std::string("licm.skip.") + first_refusal];
         return false;
@@ -505,6 +554,17 @@ bool hoist_one(const nvr::Image& image, Function& f, const Cfg& cfg, const Loop&
             ++counts["licm.pure"];
         }
         target.insert(target.end() - 1, m.id);
+    }
+    if (!width_guards.empty()) {
+        if (preflight_state == none) {
+            preflight_state = preheader_state(f, loop, preheader);
+            f.states[preflight_state].loop_preflight = true;
+        }
+        for (const auto& [shape, accesses] : width_guards) {
+            const auto width = guard_storage_width(f, preheader, preflight_state, shape.first, shape.second);
+            for (const auto id : accesses) f.insts[id].operands[2] = width;
+            ++counts["guard.storage_width"];
+        }
     }
     return true;
 }

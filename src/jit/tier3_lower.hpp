@@ -61,12 +61,12 @@ enum class Kind : std::uint8_t {
     LoadLength,      // defs[0] = the count word of entry uses[0]
     LoadData,        // defs[0] = the data pointer of entry uses[0]
     LoadStorage,     // defs[0] = the storage width of entry uses[0]
-    LoadElement,     // defs[0] = element uses[1] of data uses[0] at storage uses[2]; imm: the declared width
+    LoadElement,     // defs[0] = element uses[1] of data uses[0]; uses[2] is the width when it is dynamic
     LoadVersion,     // defs[0] = the version of list entry uses[0]
     LoadGlobal,      // defs[0] = global imm
     Select,          // defs[0] = uses[1 + uses[0]]
     StoreField,      // field imm of entry uses[0] = uses[1]; index as LoadField
-    StoreElement,    // element uses[1] of data uses[0] at storage uses[2] = uses[3]; imm: the declared width
+    StoreElement,    // element uses[1] of data uses[0] = last use; uses[2] is the width when it is dynamic
     StoreGlobal,     // global imm = uses[0]
     Widen,           // the set_element helper on uses[0..2] (in rsi, rdx, rcx)
     // Inline allocation and append (design 6.7, 6.8): exits[index] inline,
@@ -95,6 +95,8 @@ struct Step {
     std::uint8_t reason = 0;
     std::uint64_t imm = 0;
     std::uint32_t index = 0;
+    // LoadElement and StoreElement: zero for dynamic storage, else the fixed width in bytes.
+    std::uint8_t storage_bytes = 0;
     std::uint8_t width = 0;
     // Lift and CompareBranch: the static widths of the operands (their IR
     // types) and the constant second operand, when it is one.

@@ -1621,13 +1621,14 @@ private:
             const auto p = gpr(ia.uses[0]);
             const auto i = gpr(ia.uses[1]);
             const bool load = step.kind == Kind::LoadElement;
+            const auto value_index = step.storage_bytes ? 2 : 3;
             const auto access = [&](std::uint64_t bytes) {
                 const auto at = Mem::at(p, i, static_cast<unsigned>(bytes), 0);
                 if (load) load_heap_payload(inst.defs[0].vreg.cls, ia.defs[0], at, bytes);
-                else store_heap_payload(inst.uses[3].vreg.cls, ia.uses[3], at, bytes);
+                else store_heap_payload(inst.uses[value_index].vreg.cls, ia.uses[value_index], at, bytes);
             };
-            if (step.imm == 8) {
-                access(8);
+            if (step.storage_bytes) {
+                access(step.storage_bytes);
                 return;
             }
             // The storage is the declared width, or eight bytes once widened.

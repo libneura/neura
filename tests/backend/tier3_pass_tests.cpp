@@ -1731,6 +1731,84 @@ NEURA_TEST(tier3, an_increment_in_a_not_equal_loop_keeps_its_check_when_the_exit
 
 // --- Loop-invariant code motion ------------------------------------------------------------------------------
 
+NEURA_TEST(tier3, stable_narrow_elements_share_a_width_check_at_the_loop_entry) {
+    for (const bool backoff : {false, true}) {
+        std::uint32_t storage = t3::none;
+        std::uint32_t read = t3::none;
+        std::uint32_t write = t3::none;
+        LoopOptions options;
+        options.middle_entry = false;
+        auto l = counted_loop(options, [&](Loop& loop) {
+            auto& ir = loop.ir;
+            t3::Inst lookup;
+            lookup.op = t3::Op::Lookup;
+            lookup.type = {t3::Type::Ptr, 0};
+            lookup.operands[0] = loop.n;
+            lookup.flags = t3::Checked;
+            lookup.state = loop.body_state;
+            const auto entry = ir.add(loop.body, lookup);
+            t3::Inst length;
+            length.op = t3::Op::LoadLength;
+            length.type = {t3::Type::Int, 64};
+            length.operands[0] = entry;
+            const auto limit = ir.add(loop.body, length);
+            t3::Inst index;
+            index.op = t3::Op::CheckIndex;
+            index.operands[0] = loop.i;
+            index.operands[1] = limit;
+            index.flags = t3::Checked;
+            index.state = loop.body_state;
+            const auto bounds = ir.add(loop.body, index);
+            t3::Inst width;
+            width.op = t3::Op::LoadStorage;
+            width.type = {t3::Type::Int, 8};
+            width.operands[0] = entry;
+            storage = ir.add(loop.body, width);
+            t3::Inst data;
+            data.op = t3::Op::LoadData;
+            data.type = {t3::Type::Ptr, 0};
+            data.operands[0] = entry;
+            const auto payload = ir.add(loop.body, data);
+            t3::Inst access;
+            access.op = t3::Op::LoadElement;
+            access.type = {t3::Type::Int, 32};
+            access.operands[0] = payload;
+            access.operands[1] = loop.i;
+            access.operands[2] = storage;
+            access.imm = 4;
+            access.guard = bounds;
+            read = ir.add(loop.body, access);
+            increment(loop, 32);
+            access.op = t3::Op::StoreElement;
+            access.type = {};
+            access.flags = t3::Effect;
+            access.operands[3] = read;
+            write = ir.add(loop.body, access);
+        });
+        auto& ir = l->ir;
+        ir.expect_valid("before");
+        const t3::LoopSite checked[] = {{0, 1}};
+        const auto excluded = backoff ? std::span<const t3::LoopSite>(checked) : std::span<const t3::LoopSite>{};
+        d3::hoist_invariants(ir.image, ir.f, ir.counts, excluded);
+        ir.expect_valid("after");
+        const auto width = ir.f.insts[read].operands[2];
+        check_equal(ir.f.insts[write].operands[2], width, "both accesses use the same width");
+        const auto guards = guards_in(ir);
+        if (backoff) {
+            check(guards.empty(), "back-off keeps the dynamic width");
+            check_equal(width, storage, "the accesses use the loaded backing width");
+        } else {
+            check_equal(guards.size(), std::size_t{1}, "one shared width guard");
+            const auto preheader = preheader_of(ir, l->head);
+            check_equal(ir.block_of(guards[0]), preheader, "the guard is in the preheader");
+            const auto& state = ir.f.states[ir.f.insts[guards[0]].state];
+            check(state.loop_preflight && state.block == 1, "the guard resumes at the original loop header");
+            check(ir.f.insts[width].op == t3::Op::Const && ir.f.insts[width].imm == 4,
+                  "the guarded accesses use the declared width");
+        }
+    }
+}
+
 NEURA_TEST(tier3, an_invariant_pure_op_moves_to_the_preheader_and_a_loop_variant_one_stays) {
     std::uint32_t invariant = 0, variant = 0;
     auto l = counted_loop(LoopOptions{}, [&](Loop& loop) {

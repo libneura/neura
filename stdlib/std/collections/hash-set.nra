@@ -291,23 +291,22 @@ export let HashSet = module (
         /// slot a new entry takes.
         let find = func(value: T, hash: uint32) -> int {
             last slots = core.index;
-            last cached = core.hashes;
             last mask = core.mask;
             let slot = (hash & (mask as uint32)) as int;
             let free = -1;
             do {
-                last entry = slots[slot];
-                if (entry == -1) {
+                last word = slots[slot];
+                if (word == -1) {
                     if (free < 0) {
                         free = slot;
                     }
                     return -free - 1;
                 }
-                if (entry == -2) {
+                if (word == -2) {
                     if (free < 0) {
                         free = slot;
                     }
-                } else if (cached[entry] == hash && same(value, elements[entry])) {
+                } else if (hash_core.hash_of(word) == hash && same(value, elements[hash_core.entry_of(word)])) {
                     return slot;
                 }
                 slot = (slot + 1) & mask;

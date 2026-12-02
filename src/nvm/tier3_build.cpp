@@ -1169,10 +1169,7 @@ private:
                 break;
             }
             const auto data = heap_op(Op::LoadData, {Type::Ptr, 0}, entry);
-            // The validated Text kind always uses immutable byte storage.
-            const auto storage = image_.types[types[0].type].kind == nvr::TypeKind::Text
-                                     ? constant(1, integer(8))
-                                     : heap_op(Op::LoadStorage, integer(8), entry);
+            const auto storage = heap_op(Op::LoadStorage, integer(8), entry);
             if (exit.operation == StateOp::ReadElement) {
                 result = heap_op(Op::LoadElement, result_type, data, args[1], storage, none, declared, none, bounds);
             } else {

@@ -846,13 +846,6 @@ private:
                 }
                 if (in.op == Op::Branch && fused_[in.operands[0]]) continue;
                 if (in.op == Op::WriteBack) continue;
-                if (in.op == Op::LoadElement || in.op == Op::StoreElement) {
-                    // A known backing width is encoded on the machine step.
-                    need(in.operands[0]);
-                    need(in.operands[1]);
-                    need(in.operands[3]);
-                    continue;
-                }
                 for_each_value_use(in, need);
             }
         }
@@ -1619,15 +1612,10 @@ private:
         case Op::StoreElement: {
             if (in.imm != 1 && in.imm != 2 && in.imm != 4 && in.imm != 8) refuse("an element width out of range");
             step.kind = in.op == Op::LoadElement ? Kind::LoadElement : Kind::StoreElement;
-            if (in.imm == 8 || known(in.operands[2])) {
-                step.storage_bytes = static_cast<std::uint8_t>(
-                    in.imm == 8 || known_value(in.operands[2]) != in.imm ? 8 : in.imm);
-            }
-            const bool dynamic = step.storage_bytes == 0;
             auto& inst = emit(std::move(step));
             use(inst, 0);
             use(inst, 1);
-            if (dynamic) inst.uses.push_back(any(value(in.operands[2])));
+            inst.uses.push_back(any(value(in.operands[2])));
             if (in.op == Op::StoreElement) use(inst, 3);
             else def(inst);
             return;

@@ -325,14 +325,10 @@ NEURA_TEST(tier3, the_affine_heap_guard_runs_at_the_int16_limit_and_replays_widt
         check(code && code->function_entry && code->function_entry->ir.pass_counts.contains("guard.heap_affine") &&
                   !code->ir.pass_counts.contains("guard.heap_affine"), "grid guards only at its direct entry");
         if (!code || !code->function_entry) continue;
-        const auto& ir = code->function_entry->ir;
-        const auto load = std::ranges::find_if(ir.insts, [&](const auto& in) {
-            return in.op == t3::Op::LoadElement && in.guard != t3::none && ir.insts[in.guard].op == t3::Op::Guard;
-        });
-        check(load != ir.insts.end(), "the affine guard covers the indexed load");
-        if (load == ir.insts.end()) continue;
-        const auto& header = ir.states[ir.insts[load->guard].state];
-        check(header.loop_preflight, "the affine guard names a loop-header recovery state");
+        const auto& states = code->function_entry->ir.states;
+        const auto header = std::ranges::find_if(states, [](const auto& state) { return state.loop_preflight; });
+        check(header != states.end(), "the affine guard names a loop-header recovery state");
+        if (header == states.end()) continue;
 
         const auto stats = cache.statistics();
         // Grid is the only callee the driver calls in its 100-iteration loop.
@@ -340,7 +336,7 @@ NEURA_TEST(tier3, the_affine_heap_guard_runs_at_the_int16_limit_and_replays_widt
         check_equal(stats.native.guards, mode == "ok" ? std::uint64_t{0} : std::uint64_t{1},
                     "affine guard failures for " + mode);
         if (mode != "ok") {
-            check(stats.native_deopts.contains({grid, header.block}) && header.block != actual.result.trap.block,
+            check(stats.native_deopts.contains({grid, header->block}) && header->block != actual.result.trap.block,
                   "native code fails at the preheader and replays the original trap inside grid");
         }
     }

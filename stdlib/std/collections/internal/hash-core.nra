@@ -3,8 +3,8 @@
 /// key: the owning collection keeps keys and values in its own dense lists,
 /// indexed by entry number, probes the index itself, and compares keys.
 ///
-/// Layout: `index` has T slots (T a power of two, at least 8), each a packed spread hash and
-/// entry number, Empty (-1), or Tombstone (-2). `hashes` and `live` are dense lists
+/// Layout: `index` has T slots (T a power of two, at least 8), each an entry
+/// number, Empty (-1), or Tombstone (-2). `hashes` and `live` are dense lists
 /// in insertion order, each of length `used`. E, the entry capacity, is T/2.
 ///
 /// Owner protocol:
@@ -31,9 +31,9 @@
 /// @see [Standard library design](https://github.com/Kayyo321/neura/wiki/Stdlib-Design#96-hash-collections)
 export let HashCore = module (
     /// @brief An index slot that ends a lookup probe.
-    export const Empty: int64 = -1;
+    export const Empty: int = -1;
     /// @brief A previously occupied slot through which lookup continues.
-    export const Tombstone: int64 = -2;
+    export const Tombstone: int = -2;
     /// @brief The minimum number of index slots.
     export const MinimumSize: int = 8;
     /// @brief 2^30: the largest table. Growing past it traps.
@@ -43,8 +43,8 @@ export let HashCore = module (
 
     /// @brief The index and entry metadata for an open-addressed hash table.
     export let HashCore = class (
-        /// @brief Power-of-two table of packed hashes and entry numbers, empty slots, and tombstones.
-        export let index: int64[list] = new;
+        /// @brief Power-of-two array of dense entry numbers, empty slots, and tombstones.
+        export let index: int[list] = new;
         /// @brief Spread hashes in insertion order.
         export let hashes: uint32[list] = new;
         /// @brief False for a removed entry.
@@ -115,8 +115,7 @@ export let HashCore = module (
         .Pure
         export let slot_of = func(entry: int) -> int {
             let slot = (hashes[entry] & (mask as uint32)) as int;
-            last word = pack(entry, hashes[entry]);
-            while (index[slot] != word) {
+            while (index[slot] != entry) {
                 slot = (slot + 1) & mask;
             }
             return slot;
@@ -129,7 +128,7 @@ export let HashCore = module (
             if (index[slot] == Tombstone) {
                 tombstones -= 1;
             }
-            index[slot] = pack(entry, hash);
+            index[slot] = entry;
             hashes.append(hash);
             live.append(true);
             count += 1;
@@ -141,7 +140,7 @@ export let HashCore = module (
         /// the dead entries before it leave the dense lists. Returns the new
         /// `used` so the owner can shorten its lists.
         export let release = func(slot: int) -> int {
-            last entry = entry_of(index[slot]);
+            last entry = index[slot];
             index[slot] = Tombstone;
             tombstones += 1;
             live[entry] = false;
@@ -241,13 +240,12 @@ export let HashCore = module (
             let stones = 0;
             let slot = 0;
             while (slot < size) {
-                last word = index[slot];
-                if (word == Tombstone) {
+                last value = index[slot];
+                if (value == Tombstone) {
                     stones += 1;
                     filled += 1;
-                } else if (word != Empty) {
-                    last value = entry_of(word);
-                    if (word < 0 || value >= length || not live[value] || seen[value] != 0 || hash_of(word) != hashes[value]) {
+                } else if (value != Empty) {
+                    if (value < 0 || value >= length || not live[value] || seen[value] != 0) {
                         trap_with_message("invalid state: hash table index");
                     }
                     seen[value] = 1;
@@ -296,21 +294,9 @@ export let HashCore = module (
     .Pure
     export let with_capacity = func(capacity: int) -> HashCore => new(table_size_for(capacity));
 
-    // A table of 2^30 slots holds at most 2^29 dense entries. The full
-    // 32-bit hash and the 29-bit index therefore fit below the sign bit.
-    let pack = func(entry: int, hash: uint32) -> int64 => ((hash as int64) << 29) | (entry as int64);
-
-    /// @brief The dense entry number of an occupied slot.
-    .Pure
-    export let entry_of = func(word: int64) -> int => (word & 536870911) as int;
-
-    /// @brief The full spread hash of an occupied slot.
-    .Pure
-    export let hash_of = func(word: int64) -> uint32 => (word >> 29) as uint32;
-
     /// @brief Allocates `size` index slots initialized to `Empty`.
-    let empty_index = func(size: int) -> int64[list] {
-        last slots: int64[list] = new;
+    let empty_index = func(size: int) -> int[list] {
+        last slots: int[list] = new;
         let i = 0;
         while (i < size) {
             slots.append(Empty);
@@ -343,7 +329,7 @@ export let HashCore = module (
     };
 
     /// @brief Reinserts every cached spread hash by linear probing into a fresh index.
-    let filled_index = func(spread_hashes: uint32[list], size: int) -> int64[list] {
+    let filled_index = func(spread_hashes: uint32[list], size: int) -> int[list] {
         last slots = empty_index(size);
         last mask = size - 1;
         last count = spread_hashes.length;
@@ -353,7 +339,7 @@ export let HashCore = module (
             while (slots[slot] != Empty) {
                 slot = (slot + 1) & mask;
             }
-            slots[slot] = pack(entry, spread_hashes[entry]);
+            slots[slot] = entry;
             entry += 1;
         }
         return slots;

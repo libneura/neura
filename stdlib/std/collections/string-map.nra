@@ -58,13 +58,13 @@ export let StringMap = module (
             if (slot < 0) {
                 return optional.Optional<V>.None;
             }
-            return optional.Optional<V>.Some(stored_values[hash_core.entry_of(core.index[slot])]);
+            return optional.Optional<V>.Some(stored_values[core.index[slot]]);
         };
 
         /// @brief Returns the associated value, or `fallback` when the key is absent.
         export let get_or = func(key: string, fallback: V) -> V {
             last slot = find(key, spread(key.hash_code()));
-            return if (slot < 0) -> fallback else -> stored_values[hash_core.entry_of(core.index[slot])];
+            return if (slot < 0) -> fallback else -> stored_values[core.index[slot]];
         };
 
         /// @brief Returns the associated value. Traps with `no such element` when the key is absent.
@@ -73,7 +73,7 @@ export let StringMap = module (
             if (slot < 0) {
                 trap_with_message("no such element");
             }
-            return stored_values[hash_core.entry_of(core.index[slot])];
+            return stored_values[core.index[slot]];
         };
 
         /// @brief Stores the value for `key`. Replacing an existing value preserves the key and iterator validity.
@@ -81,7 +81,7 @@ export let StringMap = module (
             last hash = spread(key.hash_code());
             last slot = find(key, hash);
             if (slot >= 0) {
-                stored_values[hash_core.entry_of(core.index[slot])] = value;
+                stored_values[core.index[slot]] = value;
                 return;
             }
             insert(key, value, hash, -slot - 1);
@@ -92,7 +92,7 @@ export let StringMap = module (
             last hash = spread(key.hash_code());
             last slot = find(key, hash);
             if (slot >= 0) {
-                last entry = hash_core.entry_of(core.index[slot]);
+                last entry = core.index[slot];
                 last previous = stored_values[entry];
                 stored_values[entry] = value;
                 return optional.Optional<V>.Some(previous);
@@ -117,7 +117,7 @@ export let StringMap = module (
             if (slot < 0) {
                 return optional.Optional<V>.None;
             }
-            last value = stored_values[hash_core.entry_of(core.index[slot])];
+            last value = stored_values[core.index[slot]];
             release(slot);
             return optional.Optional<V>.Some(value);
         };
@@ -239,7 +239,7 @@ export let StringMap = module (
             last hash = spread(key.hash_code());
             last slot = find(key, hash);
             if (slot >= 0) {
-                return stored_values[hash_core.entry_of(core.index[slot])];
+                return stored_values[core.index[slot]];
             }
             last expected = core.modifications;
             last value = make();
@@ -259,7 +259,7 @@ export let StringMap = module (
                 insert(key, value, hash, -slot - 1);
                 return value;
             }
-            last entry = hash_core.entry_of(core.index[slot]);
+            last entry = core.index[slot];
             last expected = core.modifications;
             last combined = combine(stored_values[entry], value);
             if (core.modifications != expected) {
@@ -277,7 +277,7 @@ export let StringMap = module (
             last slot = find(key, hash);
             let current = optional.Optional<V>.None;
             if (slot >= 0) {
-                current = optional.Optional<V>.Some(stored_values[hash_core.entry_of(core.index[slot])]);
+                current = optional.Optional<V>.Some(stored_values[core.index[slot]]);
             }
             last expected = core.modifications;
             last outcome = f(key, current);
@@ -287,7 +287,7 @@ export let StringMap = module (
             match (outcome) {
                 optional.Optional.Some(value) => {
                     if (slot >= 0) {
-                        stored_values[hash_core.entry_of(core.index[slot])] = value;
+                        stored_values[core.index[slot]] = value;
                     } else {
                         insert(key, value, hash, -slot - 1);
                     }
@@ -352,7 +352,7 @@ export let StringMap = module (
             while (i < count) {
                 let [key, value] = items[i];
                 last slot = find(key, spread(key.hash_code()));
-                if (slot < 0 || not (stored_values[hash_core.entry_of(core.index[slot])] === value)) {
+                if (slot < 0 || not (stored_values[core.index[slot]] === value)) {
                     return false;
                 }
                 i += 1;
@@ -402,22 +402,23 @@ export let StringMap = module (
         /// that ended the search).
         let find = func(key: string, hash: uint32) -> int {
             last slots = core.index;
+            last cached = core.hashes;
             last mask = core.mask;
             let slot = (hash & (mask as uint32)) as int;
             let free = -1;
             do {
-                last word = slots[slot];
-                if (word == -1) {
+                last entry = slots[slot];
+                if (entry == -1) {
                     if (free < 0) {
                         free = slot;
                     }
                     return -free - 1;
                 }
-                if (word == -2) {
+                if (entry == -2) {
                     if (free < 0) {
                         free = slot;
                     }
-                } else if (hash_core.hash_of(word) == hash && key == stored_keys[hash_core.entry_of(word)]) {
+                } else if (cached[entry] == hash && key == stored_keys[entry]) {
                     return slot;
                 }
                 slot = (slot + 1) & mask;

@@ -17,43 +17,43 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **StringBuilder** · [`export let StringBuilder = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/string-builder.nra#L20)
+- **StringBuilder** · [`export let StringBuilder = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/string-builder.nra#L18)
   Accumulates mutable UTF-8 bytes and produces immutable string snapshots. Tagged `#Final`, `#NotThreadSafe`. Since 0.1.0.
-- **StringBuilder.StringBuilder** · [`export let init = func(seal: Seal, owner: Cell<StringBuilder>)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/string-builder.nra#L27)
-  Initializes a builder with the supplied backing bytes and construction token.
-- **StringBuilder.StringBuilder** · [`export let append = func(s: string) -> StringBuilder`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/string-builder.nra#L32)
+- **StringBuilder.StringBuilder** · [`export let init = func(seal: Seal, owner: Cell<StringBuilder>)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/string-builder.nra#L23)
+  Initializes an empty builder for the module factory.
+- **StringBuilder.StringBuilder** · [`export let append = func(s: string) -> StringBuilder`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/string-builder.nra#L27)
   Appends the bytes of `s` and returns this builder.
-- **StringBuilder.StringBuilder** · [`export let append_scalar = func(scalar: uint32) -> StringBuilder`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/string-builder.nra#L42)
+- **StringBuilder.StringBuilder** · [`export let append_scalar = func(scalar: uint32) -> StringBuilder`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/string-builder.nra#L37)
   Appends the UTF-8 encoding of a Unicode scalar value. Traps for a surrogate or a value above 0x10FFFF.
-- **StringBuilder.StringBuilder** · [`export let append_line = func(s: string) -> StringBuilder`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/string-builder.nra#L68)
+- **StringBuilder.StringBuilder** · [`export let append_line = func(s: string) -> StringBuilder`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/string-builder.nra#L63)
   Appends `s` and one LF.
-- **StringBuilder.StringBuilder** · [`export let append_repeated = func(s: string, count: int) -> StringBuilder`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/string-builder.nra#L75)
+- **StringBuilder.StringBuilder** · [`export let append_repeated = func(s: string, count: int) -> StringBuilder`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/string-builder.nra#L70)
   Appends `count` copies of `s`. A negative count traps.
-- **StringBuilder.StringBuilder** · [`export let append_int = func(v: int64) -> StringBuilder`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/string-builder.nra#L86)
+- **StringBuilder.StringBuilder** · [`export let append_int = func(v: int64) -> StringBuilder`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/string-builder.nra#L81)
   The scalar appends use the built-in decimal and float text (Stdlib.md sections 5.2 and 7.5).
-- **StringBuilder.StringBuilder** · [`export let append_uint = func(v: uint64) -> StringBuilder`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/string-builder.nra#L89)
+- **StringBuilder.StringBuilder** · [`export let append_uint = func(v: uint64) -> StringBuilder`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/string-builder.nra#L84)
   Appends the decimal text of an unsigned integer.
-- **StringBuilder.StringBuilder** · [`export let append_float = func(v: float64) -> StringBuilder`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/string-builder.nra#L92)
+- **StringBuilder.StringBuilder** · [`export let append_float = func(v: float64) -> StringBuilder`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/string-builder.nra#L87)
   Appends the primitive text representation of a floating-point value.
-- **StringBuilder.StringBuilder** · [`export let append_bool = func(v: bool) -> StringBuilder`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/string-builder.nra#L95)
+- **StringBuilder.StringBuilder** · [`export let append_bool = func(v: bool) -> StringBuilder`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/string-builder.nra#L90)
   Appends lowercase Boolean text.
-- **StringBuilder.StringBuilder** · [`export let append_value = func<T>(value: T) -> StringBuilder`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/string-builder.nra#L100)
+- **StringBuilder.StringBuilder** · [`export let append_value = func<T>(value: T) -> StringBuilder`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/string-builder.nra#L95)
   Appends `value.to_string()`.
-- **StringBuilder.StringBuilder** · [`export let byte_length: int { get }`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/string-builder.nra#L105)
+- **StringBuilder.StringBuilder** · [`export let byte_length: int { get }`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/string-builder.nra#L100)
   The number of accumulated UTF-8 bytes. The getter reads the byte list, so the field itself holds nothing. Since 0.2.0.
-- **StringBuilder.StringBuilder** · [`export let is_empty = func -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/string-builder.nra#L110)
+- **StringBuilder.StringBuilder** · [`export let is_empty = func -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/string-builder.nra#L105)
   Reports whether there are any accumulated bytes. Tagged `#Pure`.
-- **StringBuilder.StringBuilder** · [`export let truncate = func(new_length: int)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/string-builder.nra#L114)
+- **StringBuilder.StringBuilder** · [`export let truncate = func(new_length: int)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/string-builder.nra#L109)
   Keeps the first `new_length` bytes. The length must be between 0 and the current byte length and fall on a character boundary.
-- **StringBuilder.StringBuilder** · [`export let clear = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/string-builder.nra#L135)
+- **StringBuilder.StringBuilder** · [`export let clear = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/string-builder.nra#L130)
   Removes all accumulated bytes.
-- **StringBuilder.StringBuilder** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/string-builder.nra#L141)
+- **StringBuilder.StringBuilder** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/string-builder.nra#L136)
   The current UTF-8 bytes determine equality and hashing. Reading the argument can run its class hook.
-- **StringBuilder.StringBuilder** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/string-builder.nra#L150)
+- **StringBuilder.StringBuilder** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/string-builder.nra#L145)
   Hashes the current text contents. Tagged `#Pure`.
-- **StringBuilder.StringBuilder** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/string-builder.nra#L154)
+- **StringBuilder.StringBuilder** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/string-builder.nra#L149)
   The accumulated text. The builder stays usable. Tagged `#Pure`.
-- **StringBuilder** · [`export let create = func -> StringBuilder`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/string-builder.nra#L174)
+- **StringBuilder** · [`export let create = func -> StringBuilder`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/string-builder.nra#L169)
   A new, empty builder. Tagged `#NoDiscard`, `#Pure`, `#ThreadSafe`. Since 0.1.0.
 <!-- END SOURCE API -->
 
@@ -81,7 +81,7 @@ These are the intended source-module contracts. Compiler support for the operati
 
 ### 8.2 `StringBuilder`
 
-A class in `Std.Core` that accumulates text. Needs T1. The module function `create()` makes a builder: a method cannot name its own receiver, so the builder keeps a reference to itself that the factory sets, and `new StringBuilder()` is not available outside the module. Every `append` member returns that same builder.
+A class in `Std.Core` that accumulates text. Needs T1. The module function `create()` constructs a builder with an empty byte list. A private construction token restricts creation to the factory. Every `append` member returns that same builder.
 
 - **Layout.** One built-in `uint8` list, always valid UTF-8 because every append adds whole characters.
 
@@ -105,7 +105,7 @@ A class in `Std.Core` that accumulates text. Needs T1. The module function `crea
 
 ### 18.1 Language and layout
 
-- **Receivers.** A method cannot name its own receiver, so a member that returns "the same object" needs a stored self reference. `StringBuilder` keeps one, set by its factory `create()`. Classes whose invariants need a factory (`StringBuilder`, `Random`, `File`, `TcpStream`, `TcpListener`) take a module-private token or an internal handle in their constructors.
+- **Receivers.** An instance method can return its receiver with `instance`, as the fluent `StringBuilder` append methods do. Classes whose invariants need a factory (`StringBuilder`, `Random`, `File`, `TcpStream`, `TcpListener`) take a module-private token or an internal handle in their constructors.
 - **Constructor visibility.** An unexported `init` is private to its class, not to its module, so a module function cannot call it. `Regex` exports its constructor for that reason; an object built directly with it traps on use.
 - **Module file names.** `Std.Core.UInt8` and `Std.Core.BFloat16` live in `u-int8.nra` and `b-float16.nra`, following the PascalCase to kebab-case mapping of [Project structure](ProjectStructure).
 - **Optional and Result** import each other (`to_result` and `to_optional`); both contain only declarations. Files that import each other initialize as one cycle after the files the cycle imports ([Modules](Modules#initialization)).

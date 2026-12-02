@@ -648,7 +648,7 @@ Functions that return several strings return a built-in list, not an `ArrayList`
 
 ### 8.2 `StringBuilder`
 
-A class in `Std.Core` that accumulates text. Needs T1. The module function `create()` makes a builder: a method cannot name its own receiver, so the builder keeps a reference to itself that the factory sets, and `new StringBuilder()` is not available outside the module. Every `append` member returns that same builder.
+A class in `Std.Core` that accumulates text. Needs T1. The module function `create()` constructs a builder with an empty byte list. A private construction token restricts creation to the factory. Every `append` member returns that same builder.
 
 - **Layout.** One built-in `uint8` list, always valid UTF-8 because every append adds whole characters.
 
@@ -1446,7 +1446,7 @@ These rules complete the contracts of the earlier sections. Where a rule here is
 
 ### 18.1 Language and layout
 
-- **Receivers.** A method cannot name its own receiver, so a member that returns "the same object" needs a stored self reference. `StringBuilder` keeps one, set by its factory `create()`. Classes whose invariants need a factory (`StringBuilder`, `Random`, `File`, `TcpStream`, `TcpListener`) take a module-private token or an internal handle in their constructors.
+- **Receivers.** An instance method can return its receiver with `instance`, as the fluent `StringBuilder` append methods do. Classes whose invariants need a factory (`StringBuilder`, `Random`, `File`, `TcpStream`, `TcpListener`) take a module-private token or an internal handle in their constructors.
 - **Constructor visibility.** An unexported `init` is private to its class, not to its module, so a module function cannot call it. `Regex` exports its constructor for that reason; an object built directly with it traps on use.
 - **Module file names.** `Std.Core.UInt8` and `Std.Core.BFloat16` live in `u-int8.nra` and `b-float16.nra`, following the PascalCase to kebab-case mapping of [Project structure](ProjectStructure.md).
 - **Optional and Result** import each other (`to_result` and `to_optional`); both contain only declarations. Files that import each other initialize as one cycle after the files the cycle imports ([Modules](Modules.md#initialization)).

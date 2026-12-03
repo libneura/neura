@@ -36,6 +36,7 @@ jobs:
       prerelease: ${{ steps.plan.outputs.prerelease }}
       full: ${{ steps.plan.outputs.full }}
       previous: ${{ steps.previous.outputs.tag }}
+      size_reference: ${{ steps.previous.outputs.size_reference }}
     steps:
       - name: Check out the repository with its history
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -82,6 +83,17 @@ jobs:
           fi
           echo "previous release: ${tag:-none}"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          # The size budget (check 14) is measured against the most recent published release other than
+          # this tag. A trial's `previous` skips the releases of its own version so that check 9 updates
+          # from an earlier one; the size reference is still the latest published release.
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            reference=$tag
+          else
+            reference=$(gh release list --repo "$GITHUB_REPOSITORY" --exclude-drafts --limit 20 --json tagName \
+              --jq '.[0].tagName // ""')
+          fi
+          echo "size reference release: ${reference:-none}"
+          echo "size_reference=$reference" >> "$GITHUB_OUTPUT"
 
   build:
     name: Build and test (${{ matrix.triple }})
@@ -532,16 +544,16 @@ jobs:
           path: image-sha256.txt
           if-no-files-found: error
 
-      # The archive sizes against rc.3's archive, before the tests: on the
-      # slower targets the packing below comes hours later. Only a report;
-      # check 14 of packaging/qualify.sh, with its per-target budget, is the
-      # gate.
+      # The archive sizes against the previous published release's SDK archive, before the tests: on
+      # the slower targets the packing below comes hours later. Only a report; check 14 of
+      # packaging/qualify.sh, with its 10% allowance, is the gate.
       - name: Report the archive sizes before the tests
         if: ${{ !cancelled() && steps.build.outcome == 'success' && runner.os != 'Windows' }}
         env:
           GH_TOKEN: ${{ github.token }}
+          SIZE_REFERENCE: ${{ needs.plan.outputs.size_reference }}
         run: |
-          mkdir -p early/dist early/reference
+          mkdir -p early/dist
           for product in sdk runtime legacy; do
             case "$product" in
               runtime) parts="--service stage-service" ;;
@@ -551,14 +563,17 @@ jobs:
               --core stage-core $parts --build "$GITHUB_SHA" early/dist "$FULL" "$TRIPLE" > /dev/null
           done
           ls -l early/dist
-          reference="neura-0.2.1-rc.3-$TRIPLE.tar.gz"
-          if gh release download v0.2.1-rc.3 --repo "$GITHUB_REPOSITORY" --dir early/reference --pattern "$reference"; then
-            size=$(wc -c < "early/reference/$reference" | tr -d ' ')
-            echo "reference $reference: $size bytes"
+          # The reference is read from the release's metadata (name and size); a report that cannot read it says so.
+          if reference=$(sh packaging/previous-sdk-size.sh "$GITHUB_REPOSITORY" "$SIZE_REFERENCE" "$TRIPLE"); then
+            name=${reference% *}
+            size=${reference#* }
+            echo "reference $name: $size bytes"
             for file in early/dist/*.tar.gz; do
               actual=$(wc -c < "$file" | tr -d ' ')
               echo "$(basename "$file"): $actual bytes ($((actual * 100 / size))% of the reference)"
             done
+          else
+            echo "::warning::the size reference could not be read; check 14 will fail for the same reason"
           fi
 
       # Trials only: evidence before the hours of the full suite, whose log
@@ -580,17 +595,19 @@ jobs:
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
+          SIZE_REFERENCE: ${{ needs.plan.outputs.size_reference }}
         run: |
           for tag in v0.2.1-rc.3 v0.2.0; do
             mkdir -p "early/bridge/$tag"
             gh release download "$tag" --repo "$GITHUB_REPOSITORY" --dir "early/bridge/$tag" --pattern "neura-${tag#v}-$TRIPLE.tar.gz"
           done
           rc3="early/bridge/v0.2.1-rc.3/neura-0.2.1-rc.3-$TRIPLE.tar.gz"
+          reference=$(sh packaging/previous-sdk-size.sh "$GITHUB_REPOSITORY" "$SIZE_REFERENCE" "$TRIPLE")
           sh packaging/qualify.sh --archive "early/dist/neura-$FULL-$TRIPLE.tar.gz" \
             --sdk-archive "early/dist/neura-sdk-$FULL-$TRIPLE.tar.gz" \
             --runtime-archive "early/dist/neura-runtime-$FULL-$TRIPLE.tar.gz" --version "$FULL" --triple "$TRIPLE" \
             --examples examples --bridge "$rc3" --bridge "early/bridge/v0.2.0/neura-0.2.0-$TRIPLE.tar.gz" \
-            --size-reference "$rc3" --previous "$rc3" --require-previous --require-bridge --server-components \
+            --size-reference-name "${reference% *}" --size-reference-bytes "${reference#* }" --previous "$rc3" --require-previous --require-bridge --server-components \
             2>&1 | tee early/qualify.txt; test "${PIPESTATUS[0]}" = 0
 
       - name: Upload the early evidence (trials only)
@@ -656,7 +673,7 @@ jobs:
       # are made in scratch/ only to be measured (never uploaded, attached or published; the
       # upload steps name dist/*.tar.gz and sizes.txt). It prints each installed executable's
       # and library's size before and after, each archive's size before and after, and the ten
-      # largest members of each archive (the qualify job checks the archives against rc.3's).
+      # largest members of each archive (the qualify job checks the archives against the previous release's).
       - name: Report the sizes before and after stripping
         if: ${{ runner.os != 'Windows' }}
         run: |
@@ -917,7 +934,7 @@ jobs:
 
       # The 0.2 bridge (docs/design/Lifecycle030.md): the published 0.2
       # clients update into this release with their own neura update, then
-      # migrate. rc.3 is also the size reference of the baseline.
+      # migrate.
       - name: Download the 0.2 archives for the bridge
         if: ${{ runner.os != 'Windows' }}
         env:
@@ -933,11 +950,17 @@ jobs:
 
       - name: Run the lifecycle checks (Linux and macOS)
         if: ${{ runner.os != 'Windows' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SIZE_REFERENCE: ${{ needs.plan.outputs.size_reference }}
         run: |
+          # The size budget's reference, read from the previous published release's metadata; without it
+          # this step stops, so no archive passes a budget that could not be read (check 14).
+          reference=$(sh packaging/previous-sdk-size.sh "$GITHUB_REPOSITORY" "$SIZE_REFERENCE" "$TRIPLE")
           set -- --archive "dist/neura-$FULL-$TRIPLE.tar.gz" --sdk-archive "dist/neura-sdk-$FULL-$TRIPLE.tar.gz" \
             --runtime-archive "dist/neura-runtime-$FULL-$TRIPLE.tar.gz" --version "$FULL" --triple "$TRIPLE" --examples examples \
             --bridge "bridge/v0.2.1-rc.3/neura-0.2.1-rc.3-$TRIPLE.tar.gz" --bridge "bridge/v0.2.0/neura-0.2.0-$TRIPLE.tar.gz" \
-            --size-reference "bridge/v0.2.1-rc.3/neura-0.2.1-rc.3-$TRIPLE.tar.gz"
+            --size-reference-name "${reference% *}" --size-reference-bytes "${reference#* }"
           if [ -f previous/chosen ]; then
             set -- "$@" --previous "previous/$(cat previous/chosen)" --require-previous
           fi

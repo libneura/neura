@@ -683,8 +683,10 @@ jobs:
             done
             for where in scratch dist; do
               for archive in "$where"/*.tar.gz; do
+                # sed reads the whole listing: head would end the pipe early and, under pipefail,
+                # fail the step on its own report.
                 echo "== ten largest members of $archive"
-                "$tar_program" -tvzf "$archive" | awk '{ print $3, $6 }' | sort -rn | head -10
+                "$tar_program" -tvzf "$archive" | awk '{ print $3, $6 }' | sort -rn | sed -n 1,10p
               done
             done
             ls -l dist

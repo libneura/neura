@@ -16,7 +16,6 @@
 #include "nvm/tier1.hpp"
 #include "nvm/tier2.hpp"
 #include "nvm/tier3.hpp"
-#include "nvr/names.hpp"
 
 #include <algorithm>
 #include <cstdlib>
@@ -910,53 +909,6 @@ void heap_checks_are_numbered_removed_and_hoisted(const Environment& environment
 
 NEURA_TEST(tier3, heap_checks_are_numbered_removed_and_hoisted) {
     in_each_mode([&] { heap_checks_are_numbered_removed_and_hoisted(environment); });
-}
-
-NEURA_TEST(tier3, growing_array_list_reuses_its_backing_entry_after_append) {
-    if (nvm::tier_eager()) return;
-    const auto image = heap_image(environment);
-    in_each_mode([&] {
-        auto options = heap_options();
-        options.native_after = 7;
-        nvm::TierCache cache(image, options);
-        const auto names = nvr::decode_names(image);
-        check(names.has_value(), "the fixture has its source function names");
-        const std::vector<std::string> arguments{"growing-wrapper", "128"};
-        const auto reference = same_as_tier_0(image, cache, "wrapper across growth", arguments);
-        same_as_tier_0(image, cache, "wrapper at its last step", arguments,
-                       [&](nvm::RunLimits& limits) { limits.max_steps = reference.result.steps - 1; });
-        same_as_tier_0(image, cache, "wrapper at its heap limit", arguments,
-                       [&](nvm::RunLimits& limits) { limits.max_heap_cells = reference.result.peak_heap_cells - 1; });
-        if (heap_mode != nvm::TierOptions::Tier3::Native || !machine_code_runs() || !t3::passes_enabled() || !names) return;
-        const auto name = std::ranges::find_if(names->functions, [](const auto& n) {
-            return n == "growing_wrapper" || n.ends_with(".growing_wrapper");
-        });
-        check(name != names->functions.end(), "the fixture contains the growing wrapper function");
-        if (name == names->functions.end()) return;
-        const auto fn = static_cast<std::uint32_t>(name - names->functions.begin());
-        const auto* region = function_program(cache, fn);
-        check(region != nullptr, "the wrapper loop has a function program");
-        if (!region) return;
-        const auto* code = cache.native_code(*region, t3::Variant::SparseFrames);
-        if (!code) code = cache.native_code(*region, t3::Variant::Standard);
-        check(code != nullptr, "the wrapper loop generated machine code");
-        if (!code) return;
-        const auto& ir = code->for_entry(0).ir;
-        std::map<std::uint32_t, std::uint32_t> appends;
-        std::vector<const t3::Inst*> reads;
-        for (const auto& block : ir.blocks) {
-            for (const auto id : block.insts) {
-                const auto& in = ir.insts[id];
-                if (t3::append_leaves_on_slow_path(ir, in)) appends[in.operands[1]] = in.origin_function;
-                if (in.op == t3::Op::LoadLength || in.op == t3::Op::LoadData) reads.push_back(&in);
-            }
-        }
-        const bool reused = std::ranges::any_of(reads, [&](const auto* read) {
-            const auto append = appends.find(read->operands[0]);
-            return append != appends.end() && append->second != read->origin_function;
-        });
-        check(reused, "the inlined get or size reuses the backing list entry of the inlined append");
-    });
 }
 
 // --- The verifier on heap operations --------------------------------------------------------

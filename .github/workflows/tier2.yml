@@ -228,6 +228,15 @@ jobs:
       - name: Build
         run: cmake --build build --parallel "$(sysctl -n hw.ncpu)" 2>&1 | tee build/build.log
 
+      # The release build refuses warnings, and some appear only on macOS (code that only
+      # another platform uses), so the macOS build is checked like the Linux and MSVC ones.
+      - name: Require a build of Neura's sources without compiler warnings
+        run: |
+          if grep -F "warning:" build/build.log | grep -v -F "/third_party/"; then
+            echo "::error::The build reported the compiler warnings above in Neura's sources."
+            exit 1
+          fi
+
       - name: Test
         env:
           INVENTORY: ${{ matrix.inventory }}

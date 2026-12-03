@@ -114,7 +114,9 @@ CATEGORIES = {
         skip=HISTORY + ("tests/tags/hash-tags.nra", "tests/tags/mixed-tags.nra", "tests/tags/dot_tags.py",
                         "docs/diagnostics/E0272.md", "docs/lang/Neura0.3.1.md"),
         prose=r"(?<![\w&])#\[?[A-Z][A-Za-z0-9]*",
-        spelling=r"#(?=[\[A-Za-z_])",
+        # A tag name is capitalised, so neither a C preprocessor line nor a
+        # CMake bracket comment (#[[, #[=[) nor an HTML entity matches.
+        spelling=r"(?<![\w&])#(?=\[(?![\[=])|[A-Z])",
     ),
 }
 

@@ -842,6 +842,15 @@ def migrate_reading() -> None:
     same("migrate: a demonstration runs only with --dry-run",
          str(refusal.returncode == 2 and "runs only with --dry-run" in refusal.stderr), "True")
 
+    # The tags category's spelling: '#' before a capitalised name or a tag
+    # group, and not a C preprocessor line, a CMake bracket comment, a
+    # colour, an HTML entity, or a Python comment.
+    tags = re.compile(module.CATEGORIES["tags"].spelling)
+    same("migrate: the tag spelling", str([bool(tags.search(text)) for text in (
+        "#Deprecated", "    #[Final, Since(\"0.3.1\")]", "func(#Note(\"x\") v: int)", "#include <x>", "#endif",
+        "#[[ a bracket comment ]]", "#[=[ another ]=]", "color: #fff;", "&#38;", "# Note: a comment")]),
+         str([True, True, True] + [False] * 7))
+
     # --verify compares blobs of the produced tree and of the commit.
     produced = module.tree_blobs("100644 aaa 0\ta.nra\n100644 bbb 0\tb.nra\n160000 ccc 0\tthird_party/x\n")
     wanted = module.tree_blobs("100644 blob aaa\ta.nra\n100644 blob ddd\tb.nra\n100644 blob eee\tc.nra\n"

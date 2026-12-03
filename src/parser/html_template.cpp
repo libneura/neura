@@ -147,6 +147,8 @@ private:
             auto tokens = neura_tokens(start + 1, *closing);
             return {span(start, offset_), TemplateHole{parse_template_expression(tokens, tag_sigils_)}};
         } catch (const Diagnostic& error) {
+            // The retired tag sigil keeps its own code and its fix.
+            if (error.code() == "E0272") throw;
             throw Diagnostic(span(start, offset_), "malformed template hole").with_code("E0247")
                 .label("write one Neura expression inside the braces").label(error.span, error.what());
         }
@@ -469,7 +471,7 @@ private:
                 try {
                     return parse_template_for_head(control_header(start), tag_sigils_);
                 } catch (const Diagnostic& error) {
-                    if (error.code() == "E0249") throw;
+                    if (error.code() == "E0249" || error.code() == "E0272") throw;
                     bad_control_head(start, error, "write '@for (let item in items; key: expression)'");
                 }
             }();
@@ -487,7 +489,7 @@ private:
                 try {
                     condition = parse_template_expression(control_header(branch), tag_sigils_);
                 } catch (const Diagnostic& error) {
-                    if (error.code() == "E0249") throw;
+                    if (error.code() == "E0249" || error.code() == "E0272") throw;
                     bad_control_head(branch, error, "write one Neura expression in the condition");
                 }
             }

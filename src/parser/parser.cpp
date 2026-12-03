@@ -6,6 +6,7 @@
 #include <charconv>
 #include <functional>
 #include <cstddef>
+#include <set>
 #include <string_view>
 #include <utility>
 
@@ -21,6 +22,7 @@ public:
     Expr template_expression() {
         auto value = expression();
         if (!at_end()) expected("the end of the expression");
+        raise_recorded();
         return value;
     }
 
@@ -37,6 +39,7 @@ public:
         advance();
         expect(":");
         auto key = template_expression();
+        raise_recorded();
         return {constant, binding, std::move(annotation), std::move(input), std::move(key)};
     }
 
@@ -64,9 +67,19 @@ public:
     }
 
 private:
+    // A parse that is not a whole file (a template's expression) has no
+    // caller that collects what it recorded, so it throws them together.
+    void raise_recorded() const {
+        if (errors_.empty()) return;
+        auto first = errors_.front();
+        for (std::size_t i = 1; i < errors_.size(); ++i) first.also(errors_[i]);
+        throw first;
+    }
+
     const std::vector<Token>& tokens_;
     bool template_neura_;
     std::vector<std::size_t>* tag_sigils_;
+    std::set<std::size_t> retired_sigils_;
     std::size_t cursor_{};
     // Syntax errors found so far (Tooling.md, Diagnostics): the parser
     // records an error, skips to the end of the statement or member that
@@ -201,9 +214,10 @@ private:
     // delimiter of the enclosing construct (which is left for the caller), or
     // to a keyword that begins the next statement. A speculative parse
     // never reaches here: it catches errors itself.
-    void recover(const Diagnostic& error, std::size_t start) {
+    void recover(const Diagnostic& thrown, std::size_t start) {
         // Past the limit, the combined error unwinds through every level.
         if (stopped_) throw;
+        const auto error = stray_hash(thrown);
         if (!(skipped_to_end_ && error.span.offset >= tokens_.back().span.offset)) errors_.push_back(error);
         if (errors_.size() >= error_limit()) {
             auto first = errors_.front();
@@ -257,6 +271,16 @@ private:
             advance();
         }
         skipped_to_end_ = true;
+    }
+
+    // '#' is a token of the language only as the retired tag sigil. When
+    // the parse stops at one anywhere else, that is the error (E0272,
+    // without a fix), in place of what the parser expected there.
+    Diagnostic stray_hash(const Diagnostic& error) const {
+        if (current().kind != TokenKind::Symbol || current().text != "#") return error;
+        return Diagnostic(current().span, "'#' is not a token of the language").with_code("E0272")
+            .label("'#' is the retired tag sigil")
+            .help("a tag is written '.Name', before a declaration, a parameter, a variant or a field");
     }
 
     // Records an error that leaves the parse in a known state, so nothing
@@ -766,13 +790,24 @@ private:
                tokens_[cursor_ + offset + 1].kind == TokenKind::Identifier;
     }
 
+    // A tag begins with '.'. The retired sigil '#' is still recognised
+    // here, so that tag_list can report it (E0272) and go on.
     bool at_tag_sigil(std::size_t offset = 0) const {
         return next_is(offset, "#") || next_is(offset, ".");
     }
 
-    // Tag attachment (docs/lang/Tags.md, docs/lang/Neura0.3.1.md):
-    //   tags := ( sigil tag | sigil '[' tag (',' tag)* [','] ']' )+
-    //   sigil := '#' | '.'
+    // The retired '#' before a tag or a tag group (E0272), with the one-byte
+    // fix to '.'. The tags parse as with '.'. A sigil is reported once even
+    // when a speculative parse that is then abandoned read it first.
+    void retired_tag_sigil(const Token& sigil) {
+        if (!retired_sigils_.insert(sigil.span.offset).second) return;
+        record(Diagnostic(sigil.span, "the '#' tag sigil is retired; write '.'").with_code("E0272")
+                   .label("write '.' here")
+                   .suggest("replace '#' with '.'", sigil.span, ".", Applicability::MachineApplicable));
+    }
+
+    // Tag attachment (docs/lang/Tags.md):
+    //   tags := ( '.' tag | '.' '[' tag (',' tag)* [','] ']' )+
     //   tag  := Name [ '(' [ arg (',' arg)* [','] ] ')' ]
     //   arg  := [ident ':'] literal
     // where a literal is a string, a number, true or false, a qualified
@@ -783,6 +818,7 @@ private:
             const auto start = cursor_;
             const auto& sigil = advance();
             if (tag_sigils_) tag_sigils_->push_back(sigil.span.offset);
+            if (sigil.text == "#") retired_tag_sigil(sigil);
             if (match("[")) {
                 do {
                     result.push_back(tag(cursor_));
@@ -802,7 +838,7 @@ private:
             throw Diagnostic(current().span, "expected a tag name").with_code("E0910")
                 .label(current().kind == TokenKind::End ? "expected a tag name before the end of the file"
                                                         : "expected a tag name, " + found_text(current()))
-                .help("a tag is '#Name' or '#Name(arguments)', such as '#Deprecated(use_instead: \"next\")'");
+                .help("a tag is '.Name' or '.Name(arguments)', such as '.Deprecated(use_instead: \"next\")'");
         }
         TagSyntax result{};
         const auto& name = advance();
@@ -3247,6 +3283,7 @@ private:
             if (!nested.at_end())
                 throw Diagnostic(nested.current().span, "expected the end of the hole").with_code("E0202")
                     .label("the hole's expression ends before this");
+            for (const auto& error : nested.errors_) record(error);
             return value;
         };
         std::string text;

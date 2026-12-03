@@ -1299,25 +1299,11 @@ void write(const fs::path& file, const std::string& original, const std::string&
 
 } // namespace
 
-std::optional<TagStyle> parse_tag_style(std::string_view value) {
-    if (value == "keep") return TagStyle::Keep;
-    if (value == "dot") return TagStyle::Dot;
-    if (value == "hash") return TagStyle::Hash;
-    return std::nullopt;
-}
-
 std::string format_source(std::string_view source, const std::string& file, FormatOptions options) {
     if (options.tab_size == 0 || options.tab_size > 16) throw std::invalid_argument("format tab size must be between 1 and 16");
     const auto tokens = lex(source, file);
     std::vector<std::size_t> tag_sigils;
     const auto syntax = parse(tokens, &tag_sigils);
-    if (options.tag_style != TagStyle::Keep) {
-        std::string converted(source);
-        const char sigil = options.tag_style == TagStyle::Dot ? '.' : '#';
-        for (const auto offset : tag_sigils) converted[offset] = sigil;
-        (void)parse(lex(converted, file));
-        return converted;
-    }
     const auto hints = SyntaxHints(tokens, source, tag_sigils).collect(syntax);
     auto formatted = render(source, tokens, hints, options);
     const auto result = lex(formatted, file);
@@ -1363,20 +1349,15 @@ int run_formatter(const std::vector<std::string>& arguments) {
         else if (argument == "--stdin") stdin_source = true;
         else if (argument == "--stdin-filepath") { stdin_path = value(); stdin_source = true; }
         else if (argument == "--use-tabs") options.insert_spaces = false;
-        else if (argument.starts_with("--tag-style=")) {
-            const auto style = parse_tag_style(std::string_view(argument).substr(std::string_view("--tag-style=").size()));
-            if (!style) throw std::invalid_argument("--tag-style expects dot, hash, or keep");
-            options.tag_style = *style;
-        } else if (argument == "--tab-size") {
+        else if (argument == "--tab-size") {
             const auto& number = value();
             const auto [end, error] = std::from_chars(number.data(), number.data() + number.size(), options.tab_size);
             if (error != std::errc{} || end != number.data() + number.size() || options.tab_size == 0 || options.tab_size > 16)
                 throw std::invalid_argument("--tab-size expects an integer between 1 and 16");
         } else if (argument == "--help" || argument == "-h") {
-            std::cout << "usage: neura fmt [--check | --write] [--tag-style=dot|hash|keep] [--tab-size N] [--use-tabs] <file.nra>...\n"
-                         "       neura fmt [--check] [--tag-style=dot|hash|keep] --stdin [--stdin-filepath <file.nra>]\n"
-                         "Without --write or --check, print one formatted source. No files means stdin.\n"
-                         "Tag style defaults to keep. Dot and hash change only tag sigils.\n";
+            std::cout << "usage: neura fmt [--check | --write] [--tab-size N] [--use-tabs] <file.nra>...\n"
+                         "       neura fmt [--check] --stdin [--stdin-filepath <file.nra>]\n"
+                         "Without --write or --check, print one formatted source. No files means stdin.\n";
             return 0;
         } else if (!argument.empty() && argument.front() == '-') throw std::invalid_argument("unknown fmt option: " + argument);
         else files.emplace_back(argument);
@@ -1395,14 +1376,9 @@ int run_formatter(const std::vector<std::string>& arguments) {
         for (const auto& file : files) sources.push_back({file, read(file), {}});
     }
     // Validate the whole batch before changing the first file. Formatting
-    // normalizes CR LF (W08). Explicit tag conversions preserve every byte
-    // except the selected sigils, including the original line endings.
-    const bool convert_tags = options.tag_style != TagStyle::Keep;
-    for (auto& source : sources) {
-        const auto file = source.file.string();
-        source.formatted = convert_tags ? format_source(source.original, file, options)
-                                       : format_source(util::normalize_crlf(source.original), file, options);
-    }
+    // normalizes CR LF (W08).
+    for (auto& source : sources)
+        source.formatted = format_source(util::normalize_crlf(source.original), source.file.string(), options);
     bool changed = false;
     for (const auto& source : sources) {
         const bool different =

@@ -77,6 +77,7 @@ A pull request that changes observable behavior adds a line to **Unreleased** un
 
 ### Changed
 
+- A tag is written with `.` only. The `#` sigil is retired: `#` before a tag or a group of tags is the new error `E0272`, and `neura check --fix` replaces it with `.`, which changes nothing else in the program. A `#` anywhere else in Neura code is `E0272` without a fix. `#` inside an HTML or CSS body is unaffected. [Tags](docs/lang/Tags.md#the-tag-sigil)
 - The reflection universe leaves out every standard library type that a program cannot name: a type that is not exported, or one declared in an `Internal` module and not re-exported by a public alias the program links, and generic instances with such an argument. Such types have no descriptor and `TypeRegistry` does not find them; a member whose signature mentions one is listed with the type `?` and cannot be called, invoked or written dynamically, and a field of such a type is skipped by the codecs. A program that reflects gets a different image, and a program that reaches a library type only through values (for example a `TypeDescriptor` from `TypeRegistry.at` without importing `Std.Reflect.Type.TypeDescriptor`) sees it as `class`. [Reflection universe](docs/design/Reflect030.md#the-descriptor-model)
 - `E0448` is no longer reported: an enum that contains itself is boxed instead. The code stays reserved. The boxes of a recursive enum's payloads join the objects tasks may share, as `#Immutable` instances do, because nothing writes them after the value is built ([Concurrency 8.1](docs/lang/Concurrency.md#81-monitors)).
 - A frame closure that another closure captures needs `new func` (E0453) when a callee keeps what the outer closure reaches, such as a function that calls it and stores its result. Before, only the outer closure itself was checked, and the stored inner closure trapped with released storage when called. [Diagnostic E0453](docs/diagnostics/E0453.md)
@@ -120,6 +121,7 @@ A pull request that changes observable behavior adds a line to **Unreleased** un
 
 ### Removed
 
+- `neura fmt --tag-style` and the editor formatter's `tagStyle` option, with the `#` tag sigil they converted. `--tag-style` is now an unknown option.
 - `Std.Net.Rpc.Grpc.HostTransport`, a stub since 0.3.0 that wrapped a host HTTP/2 connection handle no service provides. `Grpc.H2Transport`, over an `H2Client`, replaces it.
 - `Std.Net.Rpc.GrpcH2`, added earlier in this release: its transport is now `Grpc.H2Transport`, `GrpcH2.channel` is `Grpc.channel_over`, and `GrpcH2.serve` is `GrpcServer.serve_connection`.
 

@@ -1,0 +1,67 @@
+error[E0272]: the '#' tag sigil is retired; write '.'
+ --> $DIR/hash-sigil.nra:4:1
+  |
+4 | #Note("a counter")
+  | ^ write '.' here
+  |
+help: replace '#' with '.'
+  |
+4 | .Note("a counter")
+  | ~
+
+error[E0272]: the '#' tag sigil is retired; write '.'
+ --> $DIR/hash-sigil.nra:7:1
+  |
+7 | #[Since("0.3.1"), Stable]
+  | ^ write '.' here
+  |
+help: replace '#' with '.'
+  |
+7 | .[Since("0.3.1"), Stable]
+  | ~
+
+error[E0272]: the '#' tag sigil is retired; write '.'
+ --> $DIR/hash-sigil.nra:9:5
+  |
+9 |     #Unit("ms")
+  |     ^ write '.' here
+  |
+help: replace '#' with '.'
+  |
+9 |     .Unit("ms")
+  |     ~
+
+error[E0272]: the '#' tag sigil is retired; write '.'
+  --> $DIR/hash-sigil.nra:13:19
+   |
+13 | let State = enum (#Likely Ready, Waiting);
+   |                   ^ write '.' here
+   |
+help: replace '#' with '.'
+   |
+13 | let State = enum (.Likely Ready, Waiting);
+   |                   ~
+
+error[E0272]: the '#' tag sigil is retired; write '.'
+  --> $DIR/hash-sigil.nra:15:17
+   |
+15 | let read = func(#Note("input") value: int32) -> int32 {
+   |                 ^ write '.' here
+   |
+help: replace '#' with '.'
+   |
+15 | let read = func(.Note("input") value: int32) -> int32 {
+   |                 ~
+
+error[E0272]: the '#' tag sigil is retired; write '.'
+  --> $DIR/hash-sigil.nra:16:5
+   |
+16 |     #Note("local")
+   |     ^ write '.' here
+   |
+help: replace '#' with '.'
+   |
+16 |     .Note("local")
+   |     ~
+
+For more information about this error, try `neura explain E0272`.

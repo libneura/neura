@@ -60,9 +60,9 @@ let Ticket = class (
 
 A tag on a member of an anonymous class makes that body a class of its own where it is written, as a method or an accessor does, so two bodies whose fields differ only in their tags are never the same type ([Types](Types.md#anonymous-classes)).
 
-### Dot and hash sigils
+### The tag sigil
 
-`.Pure` is the same tag as `#Pure`, and `.[Final, Since("0.3.1")]` is the same group as `#[Final, Since("0.3.1")]`. The compiler records no difference between them: a program builds to the same image whichever sigil it uses, and one file may use both.
+A tag is written with `.`, as `.Pure`, and a group of tags as `.[Final, Since("0.3.1")]`.
 
 <!-- example: check -->
 ```neura
@@ -70,19 +70,16 @@ let Limits = module (
     .Internal
     export let cache_size: int32 = 64;
 
-    #Internal
-    export let page_size: int32 = 4096;
-
     .[Inline(always: true), Since("0.3.1")]
     export let pages = func(bytes: int32) -> int32 {
-        return bytes / page_size;
+        return bytes / cache_size;
     };
 );
 ```
 
 A `.` starts a tag only where a declaration, an enum variant, or a parameter may begin. After an expression it is still member access, so a call chain continued on the next line with `.method()` is unchanged. A `.` in tag position that is not followed by a tag name or `[` is [E0271](../diagnostics/E0271.md).
 
-The standard library and the examples use dot tags. Diagnostics, `neura tags`, and generated documentation print a tag as `#Name` in this release, whichever sigil the source used. [`neura fmt --tag-style`](Tooling.md#editor-tooling) converts a file between the two.
+Tags could also be written with `#`, which meant the same. That sigil is retired: `#` before a tag or a group is [E0272](../diagnostics/E0272.md), and `neura check --fix` replaces it with `.`, which changes nothing else in the program. `#` is not a token of the language anywhere else. Diagnostics, `neura tags`, and generated documentation still print a tag as `#Name` in this release.
 
 Tags cannot precede a statement such as a loop, a destructuring declaration, or the discard binding `_`; each is error `E0909`. A documentation comment may stand before the tags, among them, or between them and the declaration; the comment closest to the declaration documents it.
 

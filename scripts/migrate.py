@@ -106,6 +106,16 @@ CATEGORIES = {
         skip=HISTORY + ("tests/ui/parser/*", "docs/diagnostics/E0201.md", "tests/frontend.cmake"),
         demonstration=True,
     ),
+    # The retired '#' tag sigil (E0272): '#' before a tag or a group becomes
+    # '.'. The sigil's own tests keep '#': the fixtures of tests/tags, and
+    # the UI tests that expect E0272 (skipped as the category's own).
+    "tags": Category(
+        codes=("E0272",),
+        skip=HISTORY + ("tests/tags/hash-tags.nra", "tests/tags/mixed-tags.nra", "tests/tags/dot_tags.py",
+                        "docs/diagnostics/E0272.md", "docs/lang/Neura0.3.1.md"),
+        prose=r"(?<![\w&])#\[?[A-Z][A-Za-z0-9]*",
+        spelling=r"#(?=[\[A-Za-z_])",
+    ),
 }
 
 # Strings in tests that may hold Neura source, as (pattern, group, raw).

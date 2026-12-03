@@ -1,5 +1,10 @@
 #!/usr/bin/env python3
-"""Require dot tags in standard library sources and examples."""
+"""Check that a commit rewrote only retired '#' tag sigils, to '.'.
+
+`--migration BASE TIP` compares each Neura source the commit changed: the
+same length, no byte changed but '#' to '.', and equal to what
+`neura check --fix --syntax-only --fix-only=E0272` makes of the base text.
+"""
 
 import argparse
 from pathlib import Path
@@ -12,7 +17,7 @@ ROOT = Path(__file__).resolve().parent.parent
 
 def convert(neura: Path, name: str, source: bytes) -> bytes | None:
     result = subprocess.run(
-        [str(neura), "fmt", "--tag-style=dot", "--stdin-filepath", name],
+        [str(neura), "check", "--fix", "--syntax-only", "--fix-only=E0272", "--stdin-filepath", name],
         input=source, capture_output=True, cwd=ROOT, timeout=20,
     )
     if result.returncode != 0:
@@ -43,30 +48,10 @@ def check_migration(neura: Path, base: str, tip: str) -> int:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--neura", required=True, type=Path)
-    parser.add_argument("--migration", nargs=2, metavar=("BASE", "TIP"),
+    parser.add_argument("--migration", nargs=2, metavar=("BASE", "TIP"), required=True,
                         help="verify the source bytes of a migration between two Git revisions")
     options = parser.parse_args()
-    neura = options.neura.resolve()
-    if options.migration:
-        return check_migration(neura, *options.migration)
-
-    paths = sorted(path for directory in ("stdlib", "examples") for path in (ROOT / directory).rglob("*.nra"))
-    problems = 0
-    for path in paths:
-        source = path.read_bytes()
-        if b"#" not in source:
-            continue
-        name = path.relative_to(ROOT).as_posix()
-        converted = convert(neura, name, source)
-        if converted is None:
-            print(f"{name}: could not check tag style", file=sys.stderr)
-            problems += 1
-        elif converted != source:
-            print(f"{name}: use dot tags", file=sys.stderr)
-            problems += 1
-
-    print(f"Checked tag style in {len(paths)} Neura sources; {problems} problems.")
-    return int(problems != 0)
+    return check_migration(options.neura.resolve(), *options.migration)
 
 
 if __name__ == "__main__":

@@ -30,11 +30,12 @@ function freePort() {
 }
 
 // One JSON-message session over a WebSocket: send() resolves with the reply to its id.
-function session(socket) {
+function session(socket, onEvent = () => {}) {
     let next = 0;
     const waiting = new Map();
     socket.addEventListener('message', event => {
         const message = JSON.parse(event.data);
+        if (message.id === undefined) onEvent(message);
         const entry = waiting.get(message.id);
         if (!entry) return;
         waiting.delete(message.id);
@@ -82,7 +83,26 @@ async function attempt(budget) {
     const started = Date.now();
     try {
         const socket = await connect(port, started + Math.min(budget, 60_000));
-        const send = session(socket);
+        // What a page that never reaches its condition leaves behind (Chromium and Edge only): script
+        // exceptions, console errors, and requests that failed or were not answered with success, with the
+        // media type each was served as. Printed to standard error when the wait ends at the deadline.
+        const seen = [];
+        const requests = new Map();
+        const send = session(socket, message => {
+            const { method, params } = message;
+            if (method === 'Runtime.exceptionThrown') {
+                seen.push(`exception: ${params.exceptionDetails.exception?.description ?? params.exceptionDetails.text}`);
+            } else if (method === 'Log.entryAdded' && params.entry.level !== 'info') {
+                seen.push(`${params.entry.level}: ${params.entry.text} ${params.entry.url ?? ''}`.trim());
+            } else if (method === 'Network.responseReceived') {
+                const { url: address, status, mimeType } = params.response;
+                requests.set(params.requestId, address);
+                seen.push(`response ${status} ${mimeType}: ${address}`);
+            } else if (method === 'Network.loadingFailed') {
+                seen.push(`request failed: ${requests.get(params.requestId) ?? params.requestId}: ${params.errorText}` +
+                          `${params.blockedReason ? ` (blocked: ${params.blockedReason})` : ''}`);
+            }
+        });
         let evaluate;
         if (firefox) {
             await send('session.new', { capabilities: {} });
@@ -93,6 +113,7 @@ async function attempt(budget) {
                 expression: `JSON.stringify(${text})`, target: { context }, awaitPromise: false,
             })).result?.value;
         } else {
+            for (const domain of ['Runtime', 'Log', 'Network']) await send(`${domain}.enable`);
             await send('Page.navigate', { url });
             evaluate = async text => (await send('Runtime.evaluate', {
                 expression: `JSON.stringify(${text})`, returnByValue: true,
@@ -110,6 +131,9 @@ async function attempt(budget) {
             await sleep(200);
         }
         const html = JSON.parse(await evaluate('document.documentElement.outerHTML') ?? '""');
+        if (!(value !== null && value !== undefined && value !== false) && seen.length) {
+            console.error(`load-page: ${url} did not reach its condition; the page's own record:\n  ${seen.join('\n  ')}`);
+        }
         socket.close();
         return { value, html };
     } finally {

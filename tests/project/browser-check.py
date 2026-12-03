@@ -41,6 +41,8 @@ MOUNTED = "document.getElementById('add') && document.documentElement.dataset.ne
 def page_text(browser, url, until=MOUNTED, seconds=90):
     result = subprocess.run(['node', WEB_TESTS / 'load-page.mjs', browser, url, str(seconds), until],
                             capture_output=True, text=True, timeout=seconds * 4 + 120)
+    if result.stderr.strip():
+        print(result.stderr.strip()[-6000:], file=sys.stderr, flush=True)
     if result.returncode != 0:
         raise RuntimeError(f'{browser} did not load {url}: {result.stderr.strip()[-500:]}')
     return json.loads(result.stdout)

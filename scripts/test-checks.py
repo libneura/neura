@@ -675,6 +675,26 @@ def emsdk() -> None:
                  and "Running sanity checks" in result.stderr), "True")
 
 
+def web_media_types() -> None:
+    """The web checks' file hosts serve their modules with fixed media types, whatever the machine's tables say."""
+    import mimetypes
+
+    spec = importlib.util.spec_from_file_location("check_host", SCRIPTS.parent / "tests/wasm/check-host.py")
+    host = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(host)
+    saved = dict(mimetypes.types_map)
+    try:
+        for extension in (".js", ".mjs", ".wasm", ".css", ".json", ".html"):
+            mimetypes.add_type("text/plain", extension)  # what a registry entry can do on Windows
+        same("web media types: a machine table that says text/plain",
+             ", ".join(host.Handler.guess_type(None, f"x{extension}") for extension in
+                       (".js", ".MJS", ".wasm", ".css", ".json", ".html")),
+             "text/javascript, text/javascript, application/wasm, text/css, application/json, text/html")
+    finally:
+        mimetypes.types_map.clear()
+        mimetypes.types_map.update(saved)
+
+
 RULESET = {"name": "main", "target": "branch", "enforcement": "active", "bypass_actors": [],
            "rules": [{"type": "deletion"}, {"type": "pull_request", "parameters": {"required_approving_review_count": 0}}]}
 
@@ -935,6 +955,7 @@ def main() -> int:
     inventory_shards()
     windows_binaries()
     emsdk()
+    web_media_types()
 
     site("a site that follows the rules", {}, None)
     home("a missing file", 'src="assets/logo.png"', 'src="assets/none.png"', "site/assets/none.png does not exist")

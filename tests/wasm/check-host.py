@@ -77,7 +77,52 @@ def make_fixtures(neura, wasm, work):
     (work / 'oracles.json').write_text(json.dumps(oracles))
 
 
-class Handler(SimpleHTTPRequestHandler):
+# The media types of the files a page and its modules are made of, fixed here: a test's file host must not take
+# them from the machine's tables (on Windows `mimetypes` reads the registry, where an entry can serve a module
+# script as text/plain, which a browser refuses without any error in the page). The real hosts set these types
+# themselves: the bundle's media table (src/app/project.cpp, `media_types`, recorded in bundle.json) is what
+# `neura dev` sends (src/app/dev.cpp, the Content-Type header of its responses).
+MEDIA_TYPES = {'.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript',
+               '.wasm': 'application/wasm', '.css': 'text/css', '.json': 'application/json'}
+
+
+class FixedMediaTypes:
+    """Mixin for a SimpleHTTPRequestHandler: the types of MEDIA_TYPES, whatever the machine's tables say."""
+
+    def guess_type(self, path):
+        return MEDIA_TYPES.get(os.path.splitext(str(path))[1].lower()) or super().guess_type(path)
+
+
+class Recording:
+    """Mixin for a file host that remembers each response (method, path, status, media type) in
+    `server.served`, so a page that never reports can be told from one whose files were not served as
+    expected (a module script served with a media type a browser refuses is the case this was written
+    for: the media types come from the platform's own tables, which differ on Windows)."""
+
+    def send_response(self, code, message=None):
+        self._recorded = [self.command, self.path, code, '']
+        super().send_response(code, message)
+
+    def send_header(self, keyword, value):
+        if keyword.lower() == 'content-type' and getattr(self, '_recorded', None):
+            self._recorded[3] = value
+        super().send_header(keyword, value)
+
+    def end_headers(self):
+        served = getattr(self.server, 'served', None)
+        if served is not None and getattr(self, '_recorded', None):
+            served.append(tuple(self._recorded))
+        super().end_headers()
+
+
+def served_text(server):
+    """The responses a file host sent, one per line, for a failure message."""
+    lines = [f'{method} {path} -> {code} {kind or "(no media type)"}' for method, path, code, kind in
+             getattr(server, 'served', [])]
+    return 'the host served:\n  ' + ('\n  '.join(lines[-60:]) if lines else '(nothing: the page never asked)')
+
+
+class Handler(FixedMediaTypes, Recording, SimpleHTTPRequestHandler):
     def log_message(self, *_):
         pass
 
@@ -139,6 +184,7 @@ def run_browser(browser, work, timeout=45, path='/', fallback=False, handler=Han
     with ThreadingHTTPServer(('127.0.0.1', 0), partial(handler, directory=work)) as server:
         server.fallback = fallback
         server.reports = Queue()
+        server.served = []
         server.token = secrets.token_hex(20)
         thread = Thread(target=server.serve_forever, daemon=True)
         thread.start()
@@ -164,7 +210,7 @@ def run_browser(browser, work, timeout=45, path='/', fallback=False, handler=Han
                     try:
                         report = server.reports.get(timeout=timeout)
                     except Empty as error:
-                        raise RuntimeError(log.read_text(errors='replace')[-4096:]) from error
+                        raise RuntimeError(f"{log.read_text(errors='replace')[-4096:]}\n{served_text(server)}") from error
                     finally:
                         stop_browser(process)
                 return report

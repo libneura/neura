@@ -411,6 +411,14 @@ jobs:
             "$($info.ProductName) $($info.ProductVersion): $browser" | Tee-Object -Append build/browsers.txt
           }
           "NEURA_TEST_BROWSERS=$($browsers -join ';')" >> $env:GITHUB_ENV
+      # The web checks serve their pages with Python's file host, whose media types come from the
+      # platform's own tables (on Windows, the registry); a module script served as text/plain or
+      # application/octet-stream is refused by every browser. The log shows what this runner serves.
+      - name: Report the media types of Python's file host
+        shell: pwsh
+        run: >
+          python -c "import mimetypes, sys; print(sys.version); [print(e, mimetypes.guess_type('x' + e)) for e in
+          ('.html', '.js', '.mjs', '.wasm', '.css', '.json', '.nvr')]"
       - name: Configure
         shell: pwsh
         run: >

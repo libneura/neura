@@ -113,6 +113,16 @@ class DotTagTests(unittest.TestCase):
         self.diagnostic("let value = #;\n", "E0272", 1, 13, 1)
         result = self.neura("check", "--fix", "--dry-run", "program.nra")
         self.assertNotIn(b"edit ", result.stdout)
+        # Inside an interpolation hole, an HTML hole and an @if condition.
+        self.diagnostic('let f = func() -> string => $"{1 # 2}";\n', "E0272", 1, 34, 1)
+        self.diagnostic("let page = html() { <p>{ 1 # 2 }</p> };\n", "E0272", 1, 28, 1)
+        self.diagnostic("let page = html() { @if (# ready) { <p>x</p> } };\n", "E0272", 1, 26, 1)
+
+    def test_hash_under_typeof_is_reported_once(self):
+        # typeof reads its operand as a type first, speculatively.
+        self.source.write_text('let t = typeof(func(#Note("x") v: int32) -> int32 => v);\n')
+        result = self.neura("check", "program.nra", "--error-format=short")
+        self.assertEqual(result.stderr.count(b"error[E0272]"), 1, result.stderr.decode("utf-8"))
 
     def test_hash_in_an_interpolation_is_reported_and_fixed(self):
         source = 'let f = func() -> string => $"{(func(#Note("x") v: int32) -> int32 => v)(3)}";\n'

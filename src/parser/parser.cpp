@@ -20,13 +20,26 @@ public:
         : tokens_(tokens), template_neura_(template_neura), tag_sigils_(tag_sigils) {}
 
     Expr template_expression() {
-        auto value = expression();
-        if (!at_end()) expected("the end of the expression");
-        raise_recorded();
-        return value;
+        try {
+            auto value = expression();
+            if (!at_end()) expected("the end of the expression");
+            raise_recorded();
+            return value;
+        } catch (const Diagnostic& error) {
+            throw stray_hash(error);
+        }
     }
 
     TemplateForHead template_for_head() {
+        try {
+            return for_head();
+        } catch (const Diagnostic& error) {
+            throw stray_hash(error);
+        }
+    }
+
+private:
+    TemplateForHead for_head() {
         const bool constant = match("const");
         if (!constant) expect("let");
         const auto binding = identifier();
@@ -43,6 +56,7 @@ public:
         return {constant, binding, std::move(annotation), std::move(input), std::move(key)};
     }
 
+public:
     ParsedFile file(std::vector<Diagnostic>* diagnostics = nullptr) {
         ParsedFile result;
         result.file = current().span.file;
@@ -3279,12 +3293,16 @@ private:
         };
         const auto hole_expression = [&](const InterpolationPart& part) {
             Parser nested(part.tokens, false, tag_sigils_);
-            auto value = nested.expression();
-            if (!nested.at_end())
-                throw Diagnostic(nested.current().span, "expected the end of the hole").with_code("E0202")
-                    .label("the hole's expression ends before this");
-            for (const auto& error : nested.errors_) record(error);
-            return value;
+            try {
+                auto value = nested.expression();
+                if (!nested.at_end())
+                    throw Diagnostic(nested.current().span, "expected the end of the hole").with_code("E0202")
+                        .label("the hole's expression ends before this");
+                for (const auto& error : nested.errors_) record(error);
+                return value;
+            } catch (const Diagnostic& error) {
+                throw nested.stray_hash(error);
+            }
         };
         std::string text;
         for (const auto& part : *token.parts) {

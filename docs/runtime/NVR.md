@@ -361,7 +361,7 @@ Ordinary reads of hooked storage are strict. Only the hidden previous-value read
 
 ### Text concatenation (1.9)
 
-`concat-text` (35) is the runtime form of a string chain (`a .. b .. c`, [Expressions030](../design/Expressions030.md#string-chains)). Its arguments are two or more text references, evaluated before the exit runs; its result is a new text whose bytes are the arguments' bytes in order, with no separator and no normalization.
+`concat-text` (35) is the runtime form of a string join (`a .. b .. c`, or string `+` from 0.3.1, [String chains](../lang/CoreLanguage.md#string-chains)). Its arguments are two or more text references, evaluated before the exit runs; its result is a new text whose bytes are the arguments' bytes in order, with no separator and no normalization.
 
 - **One allocation.** The machine sums the argument lengths first and traps `text exceeds the int32 byte length limit` (invalid text) when the total exceeds the text length limit. It then checks the handle limit and reserves the cells of one text entry of the total length, with every argument rooted, so a collection that the reservation causes cannot free an operand. Only then does it read the arguments' bytes and copy each once into its place in the new entry, which it publishes on success. A heap budget that the entry exceeds traps with resource exhaustion as any allocation does, and stores nothing. No intermediate text or byte collection is built: *k* arguments of *B* bytes in total cost one allocation and *B* copied bytes.
 - **Loader.** The immediate is zero, there are at least two arguments, each of kind text, and the result slot has a text type. An image that declares a version before 1.9 and uses the operation is malformed.

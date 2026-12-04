@@ -1970,6 +1970,10 @@ if(BUILD_TESTING AND NEURA_SDK)
     add_test(NAME expressions-range-loop-stack COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/expressions/range-loop-stack.py" "$<TARGET_FILE:neura>")
     set_tests_properties(expressions-range-loop-stack PROPERTIES TIMEOUT 300)
+    # A string join tree is one join: order, heap limit, steps, IR, static constants.
+    add_test(NAME expressions-string-joins COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/expressions/string-joins.py" "$<TARGET_FILE:neura>")
+    set_tests_properties(expressions-string-joins PROPERTIES TIMEOUT 300)
     add_test(NAME records-boundary COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/records/records.py" "$<TARGET_FILE:neura>")
     set_tests_properties(records-boundary PROPERTIES TIMEOUT 300)
@@ -1980,7 +1984,7 @@ if(BUILD_TESTING AND NEURA_SDK)
     # names, deterministically, and across a .nir module.
     add_test(NAME reflect-boundary COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/reflect/reflect.py" "$<TARGET_FILE:neura>")
-    set_tests_properties(reflect-boundary PROPERTIES TIMEOUT 900)
+    set_tests_properties(reflect-boundary PROPERTIES TIMEOUT 1800)
     add_test(NAME reflect-json-bridge-check COMMAND "$<TARGET_FILE:neura>" check --warn-library
         "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/std/reflect/codec/json-bridge.nra")
     set(NEURA_POINTER_NATIVE_TEST)

@@ -37,7 +37,18 @@ def frame(connection):
 
 
 def serve(listener, context, case, release):
-    with listener.accept()[0] as accepted:
+    try:
+        accepted = listener.accept()[0]
+    except TimeoutError:
+        # In cancel-connect the cancel can reach the connect before it has made its TCP connection: the connect's
+        # worker loads the CA bundle first, and checks the cancel before each address it connects to, so a
+        # cancelled connect may never reach this listener. Only there, and only once the client has finished,
+        # does no connection count as the client having cancelled first. cancel-close cancels only after its
+        # connect has completed, so a connection always arrives there.
+        if case == "cancel-connect" and release.is_set():
+            return
+        raise
+    with accepted:
         accepted.settimeout(5)
         accepted.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4096)
         if case in {"handshake-timeout", "cancel-connect"}:

@@ -181,6 +181,14 @@ std::optional<IrNode> Initialization::constant_expression(IrNode value) {
         text.text = first.text + value.operands[1].text;
         return text;
     }
+    // A string join whose operands are all constants is the joined constant,
+    // as a constant `+` above.
+    if (value.op == IrOp::ConcatText &&
+        std::ranges::all_of(value.operands, [](const IrNode& part) { return part.op == IrOp::String; })) {
+        auto text = operation(IrOp::String, value.span, value.type);
+        for (const auto& part : value.operands) text.text += part.text;
+        return text;
+    }
     if (value.op == IrOp::TextEqual && first.op == IrOp::String && value.operands[1].op == IrOp::String)
         return boolean(value.span, (first.text == value.operands[1].text) == (value.text == "=="));
 

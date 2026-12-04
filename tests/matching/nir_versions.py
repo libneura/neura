@@ -4,7 +4,7 @@
 A program that uses no feature of the milestone writes the version it wrote
 before. A program that uses `any` passes the verifier before and after
 optimization and executes as value words. A program whose postfix `?` returns from
-inside a scoped value is written as NeuraIR 1.12 (nir_any_minor), and the same file marked 1.10 is
+inside a scoped value is written as NeuraIR 1.12 (nir_any_minor), and such a file marked 1.10 is
 rejected by the reader.
 
 Usage: nir_versions.py <neura> <directory of programs>
@@ -19,6 +19,37 @@ PROGRAMS = pathlib.Path(sys.argv[2]).resolve()
 EXPRESSIONS_MINOR = 15
 ANY_MINOR = 12
 NARROWING_MINOR = 16
+
+SCOPED = '''let program = import:Std.Program;
+let.promote _ = import:Std.Core.Result;
+let.promote errors = import:Std.Core.Error;
+
+let failure = errors.custom("E1", "bad input");
+
+let parse = func(text: string) -> Result<int> {
+    if (text == "bad") {
+        return Result<int>.Err(failure);
+    }
+    return Result<int>.Ok(1);
+};
+
+let work = func(n: int) -> int => n + 1;
+
+let scoped = func() -> Result<int> {
+    scope {
+        let task = spawn work(1);
+        let value = parse("bad")?;
+        return Result<int>.Ok(value);
+    }
+};
+
+export let Main = module : program.Entry (
+    export let.override main = func(args: string[]) -> program.ExitCode {
+        let result = scoped();
+        return program.ExitCode.Ok;
+    };
+);
+'''
 
 
 def run(*arguments):
@@ -65,7 +96,11 @@ def main():
                                     f'got status {result.returncode}\n{result.stderr}')
             elif not minimum <= minor <= maximum:
                 failures.append(f'{name}: NeuraIR 1.{minor}, expected 1.{minimum} to 1.{maximum}')
-        data = bytearray((scratch / 'propagation.nir').read_bytes())
+        # The scoped return of propagation.nra, without its string joins: the
+        # reader would refuse their `concat text` (NeuraIR 1.15) first.
+        scoped = scratch / 'scoped.nra'
+        scoped.write_text(SCOPED, encoding='utf-8')
+        data = bytearray(emit(scoped, scratch / 'scoped.nir'))
         data[6], data[7] = 10, 0
         (scratch / 'older.nir').write_bytes(data)
         result = run('build', str(scratch / 'older.nir'), '-o', str(scratch / 'older.nvr'))

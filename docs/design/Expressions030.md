@@ -175,6 +175,8 @@ Inclusive ranges lower to the operations of the existing range lowering, so they
 
 ## String chains
 
+Revised in 0.3.1: any nesting of string `+` and `..`, parentheses included, is one join with one allocation, and adjacent constants fold across the nesting ([String chains](../lang/CoreLanguage.md#string-chains)). The Parentheses and `+` rows, the parenthesis limit of Literal folding, the separate parenthesized node below, and edge case 38 describe 0.3.0.
+
 At level 16, a range node whose first operand has static type `string` is a string chain. Lowering decides the role this way: lower the first operand with the expected type when it is `string`, otherwise without one; a `string` result makes a chain; an integer result makes a range, which keeps its contextual typing (an expected collection type still types integer literal bounds).
 
 | Rule | Detail | Status |
@@ -339,7 +341,7 @@ Every other rejection uses an existing code: operand types of `not` and `!==` as
 - **`\u` in character literals up to FF (revised).** The first version of this note had no `\u` escape in character literals. After the owner approved Unicode escapes and asked that strings and character literals share their escapes, `'\u{E9}'` names the byte 0xE9, as `'A'` names 65, and anything above FF stays E0260 pointing to `Std.Core.Character`, so the one-byte rule is unchanged.
 - **`\x` in strings must leave valid UTF-8.** Strings are UTF-8 text, so a `\x` escape is allowed where the bytes together stay valid UTF-8 and is E0270 otherwise; limiting `\x` in strings to 00-7F, as Rust does, was the rejected alternative.
 - **`..=` has two roles.** By the owner's decision of 2026-11-17, `..=` in an expression is the inclusive range, and a statement that is exactly `place ..= text;` is concatenation assignment; an integer place is E0262 explaining both, so neither reading is chosen silently.
-- **Chains are flat and n-ary.** Associativity does not change the text, and a flat chain is what lets the compiler allocate once; parentheses mark a separate allocation.
+- **Chains are flat and n-ary.** Associativity does not change the text, and a flat chain is what lets the compiler allocate once; parentheses mark a separate allocation. (Revised in 0.3.1, see [String chains](#string-chains).)
 - **A new runtime operation for chains.** The existing `+` path builds a byte collection and then the text, so no existing operation can produce the text with one allocation; one state operation with a loader-validated signature is the smallest addition.
 - **`!==` does not chain.** It follows `===`, which does not form comparison chains today; chains for both are a separate change.
 - **The `;` before `else` in `return if` is optional.** The owner's request writes `return if (...) -> a else -> b;` and the module plan writes a `;` after each arm; both read unambiguously.

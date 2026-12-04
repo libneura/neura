@@ -77,8 +77,13 @@ APP_EXPECTED = ('{"owner":{"name":"Ada","age":36},"total":12,"pin":"<redacted>"}
                 'Accounts.Account Sensitive\n')
 
 
-def run(*arguments, cwd=None):
-    return subprocess.run([str(NEURA), *arguments], capture_output=True, text=True, timeout=300, cwd=cwd,
+# A build or check that imports every public module lowers the whole library,
+# which takes minutes on a loaded runner: this limit is there to stop a hang.
+WHOLE_LIBRARY_TIMEOUT = 900
+
+
+def run(*arguments, cwd=None, timeout=300):
+    return subprocess.run([str(NEURA), *arguments], capture_output=True, text=True, timeout=timeout, cwd=cwd,
                           env={'NEURA_GPU': 'off', 'PATH': '/usr/bin:/bin'})
 
 
@@ -230,7 +235,7 @@ class ReflectBoundaryTests(unittest.TestCase):
                                 'let registry = import:Std.Reflect.Core.TypeRegistry;\n' +
                                 ''.join(f'let m{i} = import:{m};\n' for i, m in enumerate(group)) + WALK)
                 image = directory / f'walk{index}.nvr'
-                result = run('build', str(walk), '-o', str(image))
+                result = run('build', str(walk), '-o', str(image), timeout=WHOLE_LIBRARY_TIMEOUT)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 result = run('run', str(image))
                 self.assertEqual(result.returncode, 0, result.stderr)
@@ -262,7 +267,7 @@ class ReflectBoundaryTests(unittest.TestCase):
                             self.assertIn(word, exported, identity)
                 names = directory / f'names{index}.nra'
                 names.write_text(''.join(f'let {b} = import:{m};\n' for m, b in imports.items()) + ''.join(lines))
-                result = run('check', str(names))
+                result = run('check', str(names), timeout=WHOLE_LIBRARY_TIMEOUT)
                 self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_no_seal_has_a_public_alias(self):

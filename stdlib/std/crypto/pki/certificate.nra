@@ -110,6 +110,7 @@ export let Certificate = module (
         export last sct_list: Optional<uint8[list]>;
 
         /// @brief Takes the parts a successful `parse` collected.
+        .Internal
         export let init = func(p: CertificateParts) {
             der_bytes = p.der_bytes;
             tbs_bytes = p.tbs_bytes;

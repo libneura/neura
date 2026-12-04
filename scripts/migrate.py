@@ -131,7 +131,9 @@ EMBEDDED = {
     # space, a "(" or a line start, never inside a quoted regular
     # expression such as "\\[[EW]".
     ".cmake": [re.compile(r"(?<![^\s(#])\[(=*)\[\n?(.*?)\]\1\]", re.DOTALL)],
-    ".py": [re.compile(r'(?<![\w])(r?)"""(.*?)"""', re.DOTALL), re.compile(r"(?<![\w])(r?)'''(.*?)'''", re.DOTALL)],
+    # One pattern for both quotes, so that the text is read left to right
+    # as Python reads it; the content is group 2 or group 3.
+    ".py": [re.compile(r'''(?<![\w])(r?)(?:"""(.*?)"""|\'\'\'(.*?)\'\'\')''', re.DOTALL)],
     ".cpp": [re.compile(r'R"([^(\s]*)\((.*?)\)\1"', re.DOTALL)],
     ".hpp": [re.compile(r'R"([^(\s]*)\((.*?)\)\1"', re.DOTALL)],
 }
@@ -368,13 +370,23 @@ def embedded_blocks(path: str, text: str, spelling: re.Pattern | None = None):
     A literal is a candidate when it looks like Neura or holds the retired
     spelling; whether it is Neura is decided by literal_verdict.
     """
-    for pattern in EMBEDDED.get(Path(path).suffix, []):
-        for match in pattern.finditer(text):
-            content = match.group(2)
-            if not NEURA_HINT.search(content) and not (spelling and spelling.search(content)):
-                continue
-            raw = path.endswith((".cmake", ".cpp", ".hpp")) or match.group(1) == "r" or "\\" not in content
-            yield match.start(2), match.end(2), content, raw
+    # The patterns of one kind of file are read together, left to right, as
+    # the file's own language reads them: a literal that starts inside an
+    # earlier one (a ''' inside a \"\"\" string) is part of it, not a
+    # literal of its own, so no text is ever taken by two literals.
+    matches = sorted((match for pattern in EMBEDDED.get(Path(path).suffix, []) for match in pattern.finditer(text)),
+                     key=lambda match: match.start())
+    taken = 0
+    for match in matches:
+        if match.start() < taken:
+            continue
+        taken = match.end()
+        group = 3 if match.re.groups >= 3 and match.group(3) is not None else 2
+        content = match.group(group)
+        if not NEURA_HINT.search(content) and not (spelling and spelling.search(content)):
+            continue
+        raw = path.endswith((".cmake", ".cpp", ".hpp")) or match.group(1) == "r" or "\\" not in content
+        yield match.start(group), match.end(group), content, raw
 
 
 def fix_embedded(neura: Path, path: str, category: Category, dry_run: bool, report: Report) -> None:

@@ -783,6 +783,9 @@ def migrate_reading() -> None:
     blocks = list(module.embedded_blocks("tests/a.py", python))
     same("migrate: Python strings, with and without escapes",
          str([b[3] for b in blocks]), "[True, False, True]")
+    nested = "A = \'\'\'let a = 1; \"\"\" x\'\'\'\nB = \"\"\"let b = 2;\"\"\"\n"
+    same("migrate: Python literals read left to right, never overlapping",
+         str([b[2] for b in module.embedded_blocks("tests/a.py", nested)]), str(['let a = 1; """ x', 'let b = 2;']))
     cpp = 'auto s = R"neura(let a = 1;)neura"; auto t = R"(func)";\n'
     blocks = list(module.embedded_blocks("tests/a.cpp", cpp))
     same("migrate: C++ raw strings", str([b[2] for b in blocks]), "['let a = 1;', 'func']")

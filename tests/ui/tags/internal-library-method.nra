@@ -1,0 +1,7 @@
+// A method of a standard library class that is tagged #Internal is limited to
+// the standard library (E0911). The class and its other exported members stay
+// usable from a program.
+let arenas = import:Std.DynamicForeign.Arena;
+
+let alive = func(arena: arenas.Arena) -> bool => arena.is_alive();
+let lifetime = func(arena: arenas.Arena) -> string => arena.scope().to_string();

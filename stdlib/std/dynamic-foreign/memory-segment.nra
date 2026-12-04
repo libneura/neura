@@ -47,7 +47,7 @@ export let MemorySegment = module (
         export let is_alive = func -> bool => owner.is_alive();
 
         /// @brief The scope that owns the memory; library code passes it on to derived segments.
-        .Pure
+        .[Internal, Pure]
         export let scope = func -> scopes.Scope => owner;
 
         /// @brief The same address with `size` accessible bytes, for memory whose extent native code defines.

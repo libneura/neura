@@ -1119,15 +1119,15 @@ export let Desktop = module (
         };
 
         /// @brief Where the reader task passes calls, cancels and events. Used once by `run_application`.
-        .Hidden
+        .[Hidden, Internal]
         export let reader_inbound = func -> channels.Sender<Inbound> => inbound_sender;
 
         /// @brief Where the reader task receives host request registrations. Used once by `run_application`.
-        .Hidden
+        .[Hidden, Internal]
         export let reader_waiters = func -> channels.Receiver<Waiter> => waiter_receiver;
 
         /// @brief What the reader task closes at the end of input. Used once by `run_application`.
-        .Hidden
+        .[Hidden, Internal]
         export let reader_waiter_closer = func -> channels.Closer<Waiter> => waiter_closer;
 
         /// @brief The count of open windows the reader task lowers at each Closed. Used once by

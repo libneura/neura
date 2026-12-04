@@ -236,6 +236,27 @@ let f = func() -> int {
 };
 """, {"parameter b": ("present", None, None, None)}, optimize=True)
 
+# An equality operator calls `equals` only with two present values, so a
+# value that can be nil reaches no `equals` parameter through it; a written
+# `a.equals(b)` is listed with its argument's state instead.
+listing = check("equals-calls", """
+let Meta = class (
+    export let when: Box = nil;
+    export let.override equals = func(other: class) -> bool {
+        if (other is not m: Meta) {
+            return false;
+        }
+        return when == nil ? m.when == nil : when === m.when;
+    };
+);
+let written = func(a: Box, b: Box) -> bool => a.equals(b);
+let g = func(m: Meta) -> bool => written(m.when, m.when);
+""", {"field when": ("nil", "compared-with-nil", None, 8), "parameter other": ("present", None, None, None),
+      "parameter b": ("nil", "argument", "field when", None)})
+calls = listing.split("\nnil_equals {\n")[1].split("\n}\n")[0]
+assert re.search(r'^  call operator nil from=%\d+ at "[^"]*":9:', calls, re.MULTILINE), calls
+assert re.search(r'^  call written nil from=%\d+ at "[^"]*":12:', calls, re.MULTILINE), calls
+
 # Values the analysis cannot follow are unknown, not nil.
 check("unknown", """
 let f = func(g: func() -> Box) { let b = g(); };
@@ -273,6 +294,37 @@ let Open = class (
     };
 );
 let Bare = class ( export let count: int; );
+let Base = class (
+    export let seen: int;
+    export let init = func(n: int) { seen = n; };
+);
+let Derived = class : Base (
+    export let tag: int;
+    export let twice = func() -> int => 2;
+    export let init = func(n: int) {
+        super.init(tag + n);
+        tag = 1;
+    } or func(n: int, m: int) {
+        super.init(seen + n);
+        tag = m;
+    } or func(n: int, m: int, k: int) {
+        super.init(n);
+        tag = k;
+    };
+);
+let Holder = class (
+    export let fields: int[list] = new;
+    export let headers: int;
+        | get: fields.length;
+    export let kept: int;
+        | get: kept + 1;
+    export let init = func() { };
+);
+let Helped = class (
+    let key: Box;
+    export let init = func(k: Box) { setup(k); };
+    let setup = func(k: Box) { key = k; };
+);
 let Checked = class (
     export let item: Box;
     export let init = func(ok: bool) {
@@ -288,6 +340,16 @@ account = next(line for line in constructors.splitlines() if '"Account"' in line
 assert ' unassigned=%' in account and '"owner":reference' in account and '"balance":value' in account, account
 assert re.search(r'^  init %\d+ r2 dispatch-on-instance at "[^"]*":\d+:', constructors, re.MULTILINE), constructors
 assert re.search(r'^  init %\d+ r3 dispatch-on-instance at "[^"]*":\d+:', constructors, re.MULTILINE), constructors
+# `instance` in the arguments of super.init, directly or through a field of
+# the class or of its base; a plain argument is no use.
+assert len(re.findall(r'^  init %\d+ r2 in-base-initializer at "[^"]*":(\d+):', constructors, re.MULTILINE)) == 2, constructors
+# A get-only accessor field whose storage the class never names needs no
+# initialization; one whose getter reads its storage does.
+holder = next(line for line in constructors.splitlines() if '"Holder"' in line)
+assert '"headers"' not in holder and '"kept":value' in holder, holder
+# A field a helper method assigns is listed as such.
+helped = next(line for line in constructors.splitlines() if '"Helped"' in line)
+assert '"key":reference:helper' in helped, helped
 checked = next(line for line in constructors.splitlines() if '"Checked"' in line)
 assert " unassigned=" not in checked, checked
 assert re.search(r'^  class %\d+ "Bare" open no-init unassigned=%\d+:"count":value', constructors, re.MULTILINE), constructors
@@ -338,7 +400,7 @@ let keep = func() { let b = make(); let c: Box = new Box(); };
     assert "marked (would become optional): 3\n" in report, report
     assert "  seeds: 2; through a flow: 1\n" in report, report
     assert "need a narrowing, ?. or as C: 1\n" in report, report
-    assert "fields a constructor path leaves unassigned (R1): reference 0, value 1\n" in report, report
+    assert "fields a constructor path leaves unassigned (R1): reference 0, value 1; assigned in a helper (author rows) 0\n" in report, report
 
 # `--only` compares paths after normalizing both sides: on Windows a prefix
 # in another case or with other separators still matches, and on every

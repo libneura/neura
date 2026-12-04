@@ -202,6 +202,27 @@ public:
             output << '\n';
         }
         output << "}\n";
+        output << "nil_equals {\n";
+        for (const auto& call : equals_calls_) {
+            // The argument's state, and the declaration it came through.
+            auto state = State::Present;
+            const Slot* from = nullptr;
+            for (const auto& atom : call.argument.atoms) {
+                const auto atom_state = atom.slot ? slots_[*atom.slot].state : atom.state;
+                const Slot* through = atom.slot ? &slots_[*atom.slot] : nullptr;
+                if (atom_state > state) {
+                    state = atom_state;
+                    from = through;
+                } else if (atom_state == state && !from) {
+                    from = through;
+                }
+            }
+            output << "  call " << call.kind << ' ' << state_name(state);
+            if (from && state != State::Present) output << " from=%" << from->symbol << (from->element ? "[]" : "");
+            print_at(output, call.span);
+            output << '\n';
+        }
+        output << "}\n";
         print_constructors(output);
     }
 
@@ -214,6 +235,13 @@ private:
     std::set<SpanKey> narrowed_;
     std::set<SpanKey> module_spans_;
     std::set<SymbolId> optional_instances_;
+    mutable std::set<SymbolId> helper_stored_;
+    struct EqualsCall {
+        Span span;
+        const char* kind;
+        Value argument;
+    };
+    std::vector<EqualsCall> equals_calls_;
     std::set<std::pair<SymbolId, SpanKey>> generated_sites_;
     bool generated_ = false;
     std::multiset<SymbolId> tested_;
@@ -328,10 +356,33 @@ private:
         if (const auto slot = slot_of(node.symbol)) reads_.emplace_back(node.span, *slot, narrowed_.contains(key_of(node.span)));
     }
 
+    // `equals(other: class)` and its overrides. Under the revised rules an
+    // equality operator tests absence first and calls `equals` only with two
+    // present values, so no argument flows from an operator into `other`; a
+    // written `a.equals(b)` with a `b` that can be absent does not check, so
+    // it is listed instead of marking the parameter.
+    bool equals_method(SymbolId callee) const {
+        if (!valid(callee)) return false;
+        const auto& item = symbol(callee);
+        return item.kind == SymbolKind::Function && item.name == "equals" && item.parameters.size() == 1 &&
+            item.type.kind == TypeKind::Bool && symbol(item.parameters.front()).type.kind == TypeKind::Object &&
+            symbol(item.parameters.front()).type.name == "class";
+    }
+
     void arguments(const IrNode& node, SymbolId callee, std::size_t first) {
         std::vector<Value> values;
         for (const auto& operand : node.operands) values.push_back(visit(operand));
         if (!valid(callee)) return;
+        if (equals_method(callee) && values.size() >= 2) {
+            // `a === b` lowers to the call `a.equals(b)` at the operator's span,
+            // which ends where `b` ends; a written call ends at its `)`.
+            const auto& argument = node.operands.back();
+            const bool operator_call = argument.span.file == node.span.file &&
+                argument.span.offset + argument.span.length == node.span.offset + node.span.length;
+            equals_calls_.push_back({node.span, generated_ ? "generated" : operator_call ? "operator" : "written",
+                                     values.back()});
+            return;
+        }
         const auto& parameters = symbol(callee).parameters;
         auto skip = first;
         if (values.size() == parameters.size() + 1 && skip == 0) skip = 1;
@@ -648,14 +699,30 @@ private:
                 for (const auto& node : body.instructions)
                     if (node.op == IrOp::Initialize) initialized.insert(node.symbol);
             }
+            // The fields the class's own bodies name as storage (`x` or
+            // `instance.x`), and those its methods other than `init` assign.
+            std::set<SymbolId> named;
+            helper_stored_.clear();
+            for (const auto& body : program_.bodies) {
+                if (body.owner != id && (!valid(body.owner) || symbol(body.owner).owner != id)) continue;
+                const bool helper = body.owner != id && symbol(body.owner).name != "init";
+                for (const auto& node : body.instructions) storage_uses(node, named, helper);
+            }
             std::vector<SymbolId> constructors;
             for (SymbolId member = 0; member < program_.symbols.size(); ++member) {
                 const auto& item = symbol(member);
                 if (item.owner != id) continue;
                 // A field of optional type starts absent under the revised rules,
                 // so a constructor need not assign it.
-                const bool optional = item.type.kind == TypeKind::Enum && item.type.name == "Optional";
-                if (item.kind == SymbolKind::Field && !initialized.contains(member) && !optional) required.push_back(member);
+                const bool optional = item.type.kind == TypeKind::Enum &&
+                    (item.type.name == "Optional" || item.type.name.starts_with("Optional<"));
+                // A get-only accessor field whose storage the class never names
+                // has nothing to initialize.
+                const bool storage_unused = item.kind == SymbolKind::Field &&
+                    find_attribute(item, AttributeId::AccessorGet) && !find_attribute(item, AttributeId::AccessorSet) &&
+                    !named.contains(member);
+                if (item.kind == SymbolKind::Field && !initialized.contains(member) && !optional && !storage_unused)
+                    required.push_back(member);
                 if (item.kind == SymbolKind::Function && item.name == "init") constructors.push_back(member);
             }
             const bool open = !has_tag(type, TagId::Final);
@@ -697,6 +764,30 @@ private:
         output << " unassigned=%" << field << ':';
         print_quoted(output, symbol(field).name);
         output << (reference_type(symbol(field).type) ? ":reference" : ":value");
+        if (helper_stored_.contains(field)) output << ":helper";
+    }
+
+    // Collects the fields named as storage through the receiver, and, in a
+    // helper's body, those it assigns.
+    void storage_uses(const IrNode& node, std::set<SymbolId>& named, bool helper) const {
+        if (node.op == IrOp::Field && !node.operands.empty() && is_receiver(node.operands.front())) named.insert(node.symbol);
+        if (helper && node.op == IrOp::Store && node.operands.size() == 2 && node.operands[0].op == IrOp::Field &&
+            !node.operands[0].operands.empty() && is_receiver(node.operands[0].operands.front()))
+            helper_stored_.insert(node.operands[0].symbol);
+        for (const auto& operand : node.operands) storage_uses(operand, named, helper);
+        for (const auto& item : node.body) storage_uses(item, named, helper);
+        for (const auto& item : node.alternative) storage_uses(item, named, helper);
+    }
+
+    static bool contains_receiver(const IrNode& node) {
+        if (is_receiver(node)) return true;
+        for (const auto& operand : node.operands)
+            if (contains_receiver(operand)) return true;
+        for (const auto& item : node.body)
+            if (contains_receiver(item)) return true;
+        for (const auto& item : node.alternative)
+            if (contains_receiver(item)) return true;
+        return false;
     }
 
     static bool is_receiver(const IrNode& node) { return node.op == IrOp::Receiver; }
@@ -747,6 +838,16 @@ private:
             }
             break;
         }
+        case IrOp::BaseInitialize:
+            // In the arguments of `super.init(...)` the instance is not yet
+            // usable at all: no field of the class or its bases is set.
+            for (std::size_t i = 1; i < node.operands.size(); ++i) {
+                if (contains_receiver(node.operands[i])) {
+                    note_use(uses, "r2", "in-base-initializer", constructor, node.span);
+                    break;
+                }
+            }
+            break;
         case IrOp::CallClosure:
         case IrOp::Allocate:
         case IrOp::Spawn:

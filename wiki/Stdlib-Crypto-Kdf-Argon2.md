@@ -18,7 +18,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **Argon2** · [`export let Argon2Params = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/kdf/argon2.nra#L16)
-  The cost parameters of an Argon2id hash. Tagged `#Final`, `#Immutable`. Since 0.3.0.
+  The cost parameters of an Argon2id hash. Tagged `.Final`, `.Immutable`. Since 0.3.0.
 - **Argon2.Argon2Params** · [`export last memory_kib: int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/kdf/argon2.nra#L18)
   Memory in KiB (m), at least 8 per lane.
 - **Argon2.Argon2Params** · [`export last iterations: int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/kdf/argon2.nra#L20)
@@ -33,9 +33,9 @@ The following public declarations are taken from the module source; each links t
 - **Argon2.Argon2Params** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/kdf/argon2.nra#L54)
 - **Argon2.Argon2Params** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/kdf/argon2.nra#L58)
 - **Argon2** · [`export let argon2id = func(password: uint8[list], salt: uint8[list], params: Argon2Params) -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/kdf/argon2.nra#L64)
-  The Argon2id tag of the password with the salt (at least 8 bytes) and parameters. Tagged `#NoDiscard`. Since 0.3.0.
+  The Argon2id tag of the password with the salt (at least 8 bytes) and parameters. Tagged `.NoDiscard`. Since 0.3.0.
 - **Argon2** · [`export let argon2id_with = func(password: uint8[list], salt: uint8[list], secret: uint8[list], associated_data: uint8[list], params: Argon2Params) -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/kdf/argon2.nra#L69)
-  Argon2id with the optional secret value K and associated data X of RFC 9106, section 3.1. Tagged `#NoDiscard`. Since 0.3.0.
+  Argon2id with the optional secret value K and associated data X of RFC 9106, section 3.1. Tagged `.NoDiscard`. Since 0.3.0.
 <!-- END SOURCE API -->
 
 ## Detailed contracts

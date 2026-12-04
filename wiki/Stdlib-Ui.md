@@ -16,7 +16,7 @@ An HTML factory returns a task-local `View` carrying its descriptor and evaluate
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **Ui** · [`export let View = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L15)
-  One rendered fragment and its evaluated slot values. Tagged `#Final`, `#NotThreadSafe`.
+  One rendered fragment and its evaluated slot values. Tagged `.Final`, `.NotThreadSafe`.
 - **Ui.View** · [`export last descriptor: string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L17)
 - **Ui.View** · [`export last fragment: uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L19)
 - **Ui.View** · [`export last last_slot: storage.Slot`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L23)
@@ -27,7 +27,7 @@ The following public declarations are taken from the module source; each links t
 - **Ui.View** · [`export let init = func(descriptor: string, fragment: uint32, last_slot: storage.Slot = nil)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L31)
 - **Ui.View** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L33)
 - **Ui** · [`export let Url = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L38)
-  A URL checked for use in a template attribute. Tagged `#Final`, `#Immutable`.
+  A URL checked for use in a template attribute. Tagged `.Final`, `.Immutable`.
 - **Ui.Url** · [`export last text: string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L40)
 - **Ui.Url** · [`export let init = func(text: string)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L43)
 - **Ui.Url** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L46)
@@ -37,7 +37,7 @@ The following public declarations are taken from the module source; each links t
 - **Ui.Url** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L60)
   Formats the component values.
 - **Ui** · [`export let CssValue = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L68)
-  A numeric CSS custom property value and its unit. Tagged `#Final`, `#Immutable`.
+  A numeric CSS custom property value and its unit. Tagged `.Final`, `.Immutable`.
 - **Ui.CssValue** · [`export last value: float64`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L70)
 - **Ui.CssValue** · [`export last unit: string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L72)
 - **Ui.CssValue** · [`export let init = func(value: float64, unit: string)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L75)
@@ -48,7 +48,7 @@ The following public declarations are taken from the module source; each links t
 - **Ui.CssValue** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L94)
   Formats the component values.
 - **Ui** · [`export let Stylesheet = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L107)
-  A stylesheet that the build wrote beside the image, named by the SHA-256 of its text. The text is not in the image. The bundle links the file from `index.html`; holding the value keeps nothing alive and registers nothing at run time. Tagged `#Final`, `#Immutable`. Since 0.3.0.
+  A stylesheet that the build wrote beside the image, named by the SHA-256 of its text. The text is not in the image. The bundle links the file from `index.html`; holding the value keeps nothing alive and registers nothing at run time. Tagged `.Final`, `.Immutable`. Since 0.3.0.
 - **Ui.Stylesheet** · [`export last digest: string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L109)
   The lowercase hexadecimal SHA-256 of the written file.
 - **Ui.Stylesheet** · [`export let init = func(digest: string)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L112)
@@ -58,7 +58,7 @@ The following public declarations are taken from the module source; each links t
 - **Ui.Stylesheet** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L119)
 - **Ui.Stylesheet** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L126)
 - **Ui** · [`export let StyleModule = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L134)
-  A CSS module the build wrote beside the image, with its class and keyframes names scoped. Use the constant's `class_name("name")` and `keyframes_name("name")`, which the compiler replaces with the scoped names; their argument is a string literal naming a declared export. Tagged `#Final`, `#Immutable`. Since 0.3.0.
+  A CSS module the build wrote beside the image, with its class and keyframes names scoped. Use the constant's `class_name("name")` and `keyframes_name("name")`, which the compiler replaces with the scoped names; their argument is a string literal naming a declared export. Tagged `.Final`, `.Immutable`. Since 0.3.0.
 - **Ui.StyleModule** · [`export last digest: string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L136)
   The lowercase hexadecimal SHA-256 of the written file.
 - **Ui.StyleModule** · [`export let init = func(digest: string)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L139)
@@ -70,7 +70,7 @@ The following public declarations are taken from the module source; each links t
 - **Ui** · [`export let DiagnosticKind = enum (  ViewReused,  DuplicateKey,  LimitExceeded )`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L158)
   Why a commit was refused before anything changed. Since 0.3.0.
 - **Ui** · [`export let Diagnostic = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L170)
-  A refused commit: what, which slot, and for a keyed item its position and key. Tagged `#Final`, `#Immutable`. Since 0.3.0.
+  A refused commit: what, which slot, and for a keyed item its position and key. Tagged `.Final`, `.Immutable`. Since 0.3.0.
 - **Ui.Diagnostic** · [`export last kind: DiagnosticKind`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L171)
 - **Ui.Diagnostic** · [`export last message: string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L172)
 - **Ui.Diagnostic** · [`export last slot: uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L174)
@@ -101,7 +101,7 @@ The following public declarations are taken from the module source; each links t
 - **Ui** · [`export let PointerKind = enum (Mouse, Pen, Touch, Other)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L264)
   The device that supplied a pointer event.
 - **Ui** · [`export let Modifiers = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L267)
-  Tagged `#Final`, `#Immutable`.
+  Tagged `.Final`, `.Immutable`.
 - **Ui.Modifiers** · [`export last alt: bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L268)
 - **Ui.Modifiers** · [`export last ctrl: bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L269)
 - **Ui.Modifiers** · [`export last meta: bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L270)
@@ -114,7 +114,7 @@ The following public declarations are taken from the module source; each links t
 - **Ui.Modifiers** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L297)
   Formats the component values.
 - **Ui** · [`export let ClickEvent = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L310)
-  Tagged `#Final`, `#Immutable`.
+  Tagged `.Final`, `.Immutable`.
 - **Ui.ClickEvent** · [`export last button: uint8`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L311)
 - **Ui.ClickEvent** · [`export last x: float64`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L312)
 - **Ui.ClickEvent** · [`export last y: float64`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L313)
@@ -128,7 +128,7 @@ The following public declarations are taken from the module source; each links t
 - **Ui.ClickEvent** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L343)
   Formats the component values.
 - **Ui** · [`export let InputEvent = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L358)
-  Tagged `#Final`, `#Immutable`.
+  Tagged `.Final`, `.Immutable`.
 - **Ui.InputEvent** · [`export last value: string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L359)
 - **Ui.InputEvent** · [`export last checked: bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L360)
 - **Ui.InputEvent** · [`export last composing: bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L361)
@@ -140,7 +140,7 @@ The following public declarations are taken from the module source; each links t
 - **Ui.InputEvent** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L385)
   Formats the component values.
 - **Ui** · [`export let ChangeEvent = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L396)
-  Tagged `#Final`, `#Immutable`.
+  Tagged `.Final`, `.Immutable`.
 - **Ui.ChangeEvent** · [`export last value: string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L397)
 - **Ui.ChangeEvent** · [`export last checked: bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L398)
 - **Ui.ChangeEvent** · [`export let init = func(value: string, checked: bool)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L401)
@@ -151,7 +151,7 @@ The following public declarations are taken from the module source; each links t
 - **Ui.ChangeEvent** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L420)
   Formats the component values.
 - **Ui** · [`export let SubmitEvent = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L429)
-  Tagged `#Final`, `#Immutable`.
+  Tagged `.Final`, `.Immutable`.
 - **Ui.SubmitEvent** · [`export last submitter: string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L430)
 - **Ui.SubmitEvent** · [`export let init = func(submitter: string)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L433)
 - **Ui.SubmitEvent** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L436)
@@ -161,7 +161,7 @@ The following public declarations are taken from the module source; each links t
 - **Ui.SubmitEvent** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L450)
   Formats the component values.
 - **Ui** · [`export let KeyEvent = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L457)
-  Tagged `#Final`, `#Immutable`.
+  Tagged `.Final`, `.Immutable`.
 - **Ui.KeyEvent** · [`export last key: string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L458)
 - **Ui.KeyEvent** · [`export last code: string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L459)
 - **Ui.KeyEvent** · [`export last modifiers: Modifiers`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L460)
@@ -174,7 +174,7 @@ The following public declarations are taken from the module source; each links t
 - **Ui.KeyEvent** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L487)
   Formats the component values.
 - **Ui** · [`export let FocusEvent = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L500)
-  Tagged `#Final`, `#Immutable`.
+  Tagged `.Final`, `.Immutable`.
 - **Ui.FocusEvent** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L502)
   Every focus event is equal: it carries no data.
 - **Ui.FocusEvent** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L505)
@@ -182,7 +182,7 @@ The following public declarations are taken from the module source; each links t
 - **Ui.FocusEvent** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L508)
   Names the event.
 - **Ui** · [`export let PointerEvent = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L512)
-  Tagged `#Final`, `#Immutable`.
+  Tagged `.Final`, `.Immutable`.
 - **Ui.PointerEvent** · [`export last x: float64`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L513)
 - **Ui.PointerEvent** · [`export last y: float64`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L514)
 - **Ui.PointerEvent** · [`export last button: uint8`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L515)
@@ -196,7 +196,7 @@ The following public declarations are taken from the module source; each links t
 - **Ui.PointerEvent** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L545)
   Formats the component values.
 - **Ui** · [`export let ScrollEvent = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L560)
-  Tagged `#Final`, `#Immutable`.
+  Tagged `.Final`, `.Immutable`.
 - **Ui.ScrollEvent** · [`export last top: float64`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L561)
 - **Ui.ScrollEvent** · [`export last left: float64`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L562)
 - **Ui.ScrollEvent** · [`export let init = func(top: float64, left: float64)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L565)
@@ -207,7 +207,7 @@ The following public declarations are taken from the module source; each links t
 - **Ui.ScrollEvent** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L584)
   Formats the component values.
 - **Ui** · [`export let ToggleEvent = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L593)
-  Tagged `#Final`, `#Immutable`.
+  Tagged `.Final`, `.Immutable`.
 - **Ui.ToggleEvent** · [`export last open: bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L594)
 - **Ui.ToggleEvent** · [`export let init = func(open: bool)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L597)
 - **Ui.ToggleEvent** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L600)
@@ -217,7 +217,7 @@ The following public declarations are taken from the module source; each links t
 - **Ui.ToggleEvent** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L614)
   Formats the component values.
 - **Ui** · [`export let CloseEvent = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L621)
-  Tagged `#Final`, `#Immutable`.
+  Tagged `.Final`, `.Immutable`.
 - **Ui.CloseEvent** · [`export last return_value: string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L622)
 - **Ui.CloseEvent** · [`export let init = func(return_value: string)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L625)
 - **Ui.CloseEvent** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L628)
@@ -227,7 +227,7 @@ The following public declarations are taken from the module source; each links t
 - **Ui.CloseEvent** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L642)
   Formats the component values.
 - **Ui** · [`export let Subscription = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L652)
-  Stops one subscriber of a `State`. `close()` may be called any number of times. Tagged `#Final`, `#NotThreadSafe`.
+  Stops one subscriber of a `State`. `close()` may be called any number of times. Tagged `.Final`, `.NotThreadSafe`.
 - **Ui.Subscription** · [`export let close = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L656)
   Stops the notifications. Later calls do nothing.
 - **Ui.Subscription** · [`export let is_open = func -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L661)
@@ -235,7 +235,7 @@ The following public declarations are taken from the module source; each links t
 - **Ui.Subscription** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L664)
   `Subscription(open)` or `Subscription(closed)`.
 - **Ui** · [`export let State = class<T>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L692)
-  One value of a deeply immutable type, observed by subscribers in one task. `T` must be deeply immutable (E0580). Each accepted `set` or `update` replaces the value at once and notifies every open subscriber once, in subscription order, with the new value, even when it equals the old one, unless the state was built with an `equal` function that reports the two equal. A `set` made while the state is notifying replaces the value and queues its notification, which runs when the current round ends; more than 100 rounds in one notification traps with `state update loop`. Tagged `#Final`, `#NotThreadSafe`.
+  One value of a deeply immutable type, observed by subscribers in one task. `T` must be deeply immutable (E0580). Each accepted `set` or `update` replaces the value at once and notifies every open subscriber once, in subscription order, with the new value, even when it equals the old one, unless the state was built with an `equal` function that reports the two equal. A `set` made while the state is notifying replaces the value and queues its notification, which runs when the current round ends; more than 100 rounds in one notification traps with `state update loop`. Tagged `.Final`, `.NotThreadSafe`.
 - **Ui.State** · [`export let init = func(initial: T)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L701)
   A state holding `initial` that notifies on every accepted update.
 - **Ui.State** · [`export let get = func -> T`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L707)
@@ -255,7 +255,7 @@ The following public declarations are taken from the module source; each links t
 - **Ui** · [`export let with_equality = func<T>(initial: T, same: func(T, T) -> bool) -> State<T>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L791)
   A state holding `initial` whose updates notify only when `same(old, new)` is false. `same` is retained.
 - **Ui** · [`export let Component = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L801)
-  A state and the function that renders a view of its value, mounted at most once at a time. Build one with `component`. It renders when it is mounted and after each turn in which its state notified; unmounting closes its subscription and raises its generation. Tagged `#Final`, `#NotThreadSafe`.
+  A state and the function that renders a view of its value, mounted at most once at a time. Build one with `component`. It renders when it is mounted and after each turn in which its state notified; unmounting closes its subscription and raises its generation. Tagged `.Final`, `.NotThreadSafe`.
 - **Ui.Component** · [`export let subscription: Subscription = nil`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L805)
 - **Ui.Component** · [`export let children: Component[list] = new`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L807)
 - **Ui.Component** · [`export let owner: Root = nil`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L809)
@@ -295,14 +295,14 @@ The following public declarations are taken from the module source; each links t
 - **Ui** · [`export let RootEvent = enum (InputOverflow(uint32))`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L928)
   A root-level event: events were dropped while the root was overloaded.
 - **Ui** · [`export let Rendered = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L932)
-  One component and the view it rendered in a turn. Tagged `#Final`, `#NotThreadSafe`.
+  One component and the view it rendered in a turn. Tagged `.Final`, `.NotThreadSafe`.
 - **Ui.Rendered** · [`export last component: Component`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L933)
 - **Ui.Rendered** · [`export last view: View`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L934)
 - **Ui.Rendered** · [`export let init = func(component: Component, view: View)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L937)
 - **Ui.Rendered** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L940)
   `Rendered(` the component `)`.
 - **Ui** · [`export let Commit = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L946)
-  The renders of one turn, parents before children, sent to the host as one request. A host that reconciles builds the root's tree from `top`: the components that did not render keep their views. Tagged `#Final`, `#NotThreadSafe`.
+  The renders of one turn, parents before children, sent to the host as one request. A host that reconciles builds the root's tree from `top`: the components that did not render keep their views. Tagged `.Final`, `.NotThreadSafe`.
 - **Ui.Commit** · [`export last sequence: uint64`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L947)
 - **Ui.Commit** · [`export last rendered: Rendered[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L948)
 - **Ui.Commit** · [`export last top: Component`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L950)
@@ -313,7 +313,7 @@ The following public declarations are taken from the module source; each links t
 - **Ui** · [`export let Host = interface`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L962)
   The services a root needs from the document or window that shows it. The web, desktop and model hosts implement it; `mount` takes one.
 - **Ui** · [`export let HostStats = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L982)
-  What a host holds for one root (budget B-W9): its nodes (the container excluded), installed listeners, registered templates and queued events. A host that keeps no document reports zeros. Tagged `#Final`, `#Immutable`.
+  What a host holds for one root (budget B-W9): its nodes (the container excluded), installed listeners, registered templates and queued events. A host that keeps no document reports zeros. Tagged `.Final`, `.Immutable`.
 - **Ui.HostStats** · [`export last nodes: int64`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L983)
 - **Ui.HostStats** · [`export last listeners: int64`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L984)
 - **Ui.HostStats** · [`export last templates: int64`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L985)
@@ -326,13 +326,13 @@ The following public declarations are taken from the module source; each links t
 - **Ui.HostStats** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L1005)
   Combines the hashes of the counts.
 - **Ui** · [`export let Launch = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L1037)
-  Starts one command run; its only use is to give a run's start function a type of its own. Tagged `#Final`, `#Immutable`.
+  Starts one command run; its only use is to give a run's start function a type of its own. Tagged `.Final`, `.Immutable`.
 - **Ui.Launch** · [`export last ticket: uint64`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L1038)
 - **Ui.Launch** · [`export let init = func(ticket: uint64)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L1040)
 - **Ui.Launch** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L1043)
   `Launch(` the ticket `)`.
 - **Ui** · [`export let Ticket = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L1049)
-  One command run registered with a root. Tagged `#Final`, `#NotThreadSafe`.
+  One command run registered with a root. Tagged `.Final`, `.NotThreadSafe`.
 - **Ui.Ticket** · [`export last id: uint64`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L1050)
 - **Ui.Ticket** · [`export last launch: func(Launch, channels.Sender<uint64>) -> void`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L1051)
 - **Ui.Ticket** · [`export last finish: func(uint64) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L1052)
@@ -344,7 +344,7 @@ The following public declarations are taken from the module source; each links t
 - **Ui.Ticket** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L1069)
   `Ticket(` the id `)`.
 - **Ui** · [`export let RootStats = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L1120)
-  Counts that show what a root holds and has done. Tagged `#Final`, `#Immutable`.
+  Counts that show what a root holds and has done. Tagged `.Final`, `.Immutable`.
 - **Ui.RootStats** · [`export last components: int32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L1121)
 - **Ui.RootStats** · [`export last subscriptions: int32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L1122)
 - **Ui.RootStats** · [`export last queued: int32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L1123)
@@ -361,7 +361,7 @@ The following public declarations are taken from the module source; each links t
 - **Ui.RootStats** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L1149)
   The hash of the counts' text.
 - **Ui** · [`export let Root = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L1156)
-  A mounted component tree and its event loop. One turn takes the next event, calls its handler, renders each component whose state notified, once, parents before children, and commits the renders as one host request. Tagged `#Final`, `#NotThreadSafe`.
+  A mounted component tree and its event loop. One turn takes the next event, calls its handler, renders each component whose state notified, once, parents before children, and commits the renders as one host request. Tagged `.Final`, `.NotThreadSafe`.
 - **Ui.Root** · [`export let init = func(host: Host, handle: uint64, top: Component)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L1194)
 - **Ui.Root** · [`export let on_render_failure = func(handler: func(RenderFailure) -> void)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L1205)
   Replaces the handler of failed commits. The default prints the failure and keeps the previous view.

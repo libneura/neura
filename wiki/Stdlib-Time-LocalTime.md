@@ -18,37 +18,37 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **LocalTime** · [`export let LocalTime = class implements Comparable<LocalTime>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/local-time.nra#L15)
-  An immutable wall-clock time within a 24-hour day. Tagged `#Final`, `#NoDiscard`, `#Immutable`, `#ThreadSafe`.
+  An immutable wall-clock time within a 24-hour day. Tagged `.Final`, `.NoDiscard`, `.Immutable`, `.ThreadSafe`.
 - **LocalTime.LocalTime** · [`export let init = func(nanos: int64)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/local-time.nra#L20)
   Stores the supplied nanosecond offset from midnight.
 - **LocalTime.LocalTime** · [`export let hour = func -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/local-time.nra#L26)
-  Returns the hour of the day from 0 through 23. Tagged `#Pure`.
+  Returns the hour of the day from 0 through 23. Tagged `.Pure`.
 - **LocalTime.LocalTime** · [`export let minute = func -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/local-time.nra#L30)
-  Returns the minute of the hour from 0 through 59. Tagged `#Pure`.
+  Returns the minute of the hour from 0 through 59. Tagged `.Pure`.
 - **LocalTime.LocalTime** · [`export let second = func -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/local-time.nra#L34)
-  Returns the second of the minute from 0 through 59. Tagged `#Pure`.
+  Returns the second of the minute from 0 through 59. Tagged `.Pure`.
 - **LocalTime.LocalTime** · [`export let nano = func -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/local-time.nra#L38)
-  0 through 999,999,999. Tagged `#Pure`.
+  0 through 999,999,999. Tagged `.Pure`.
 - **LocalTime.LocalTime** · [`export let to_nano_of_day = func -> int64`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/local-time.nra#L42)
-  0 through 86,399,999,999,999. Tagged `#Pure`.
+  0 through 86,399,999,999,999. Tagged `.Pure`.
 - **LocalTime.LocalTime** · [`export let plus = func(span: duration.Duration) -> LocalTime`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/local-time.nra#L46)
-  Wraps around midnight in either direction. Tagged `#Pure`.
+  Wraps around midnight in either direction. Tagged `.Pure`.
 - **LocalTime.LocalTime** · [`export let compare_to = func(other: LocalTime) -> Ordering`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/local-time.nra#L53)
-  Orders times by their nanosecond offsets from midnight. Tagged `#Pure`.
+  Orders times by their nanosecond offsets from midnight. Tagged `.Pure`.
 - **LocalTime.LocalTime** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/local-time.nra#L62)
   Tests equality of nanosecond offsets from midnight. Reading the argument can run its class hook.
 - **LocalTime.LocalTime** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/local-time.nra#L71)
-  Hashes the nanosecond offset from midnight. Tagged `#Pure`.
+  Hashes the nanosecond offset from midnight. Tagged `.Pure`.
 - **LocalTime.LocalTime** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/local-time.nra#L76)
-  HH:MM:SS, then a fraction of 3, 6, or 9 digits (the shortest that is exact) when the nanoseconds are not zero. Tagged `#Pure`.
+  HH:MM:SS, then a fraction of 3, 6, or 9 digits (the shortest that is exact) when the nanoseconds are not zero. Tagged `.Pure`.
 - **LocalTime** · [`export const Midnight: LocalTime = new LocalTime(0)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/local-time.nra#L80)
   The time at the start of the day.
 - **LocalTime** · [`export let of = func(hour: int, minute: int, second: int, nano: int) -> LocalTime`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/local-time.nra#L85)
-  Traps with "invalid argument: invalid time" unless hour is 0 through 23, minute and second 0 through 59, and nano 0 through 999,999,999. Tagged `#Pure`, `#ThreadSafe`.
+  Traps with "invalid argument: invalid time" unless hour is 0 through 23, minute and second 0 through 59, and nano 0 through 999,999,999. Tagged `.Pure`, `.ThreadSafe`.
 - **LocalTime** · [`export let of_nano_of_day = func(nanos: int64) -> LocalTime`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/local-time.nra#L96)
-  Traps with "invalid argument: invalid time" outside 0 through 86,399,999,999,999. Tagged `#Pure`, `#ThreadSafe`.
+  Traps with "invalid argument: invalid time" outside 0 through 86,399,999,999,999. Tagged `.Pure`, `.ThreadSafe`.
 - **LocalTime** · [`export let parse = func(text: string) -> result.Result<LocalTime>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/local-time.nra#L108)
-  HH:MM:SS with an optional fraction of one through nine digits. Errors: Empty; InvalidCharacter or UnexpectedEnd at the first byte that does not fit; OutOfRange at an hour above 23 or a minute or second above 59. Tagged `#NoDiscard`, `#Pure`, `#ThreadSafe`.
+  HH:MM:SS with an optional fraction of one through nine digits. Errors: Empty; InvalidCharacter or UnexpectedEnd at the first byte that does not fit; OutOfRange at an hour above 23 or a minute or second above 59. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
 <!-- END SOURCE API -->
 
 ## Detailed contracts

@@ -20,7 +20,7 @@ The following public declarations are taken from the module source; each links t
 - **AesCmac** · [`export let double = func(block: uint8[list]) -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/mac/aes-cmac.nra#L15)
   The block doubled in GF(2^128): shifted left one bit, with 0x87 folded in when the top bit was set (by mask, not by branch). Also used by AES-SIV's S2V. Since 0.3.0.
 - **AesCmac** · [`export let AesCmac = class implements Authenticator`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/mac/aes-cmac.nra#L26)
-  AES-CMAC under a 16-, 24- or 32-byte key, with a 16-byte tag. Tagged `#Final`. Since 0.3.0.
+  AES-CMAC under a 16-, 24- or 32-byte key, with a 16-byte tag. Tagged `.Final`. Since 0.3.0.
 - **AesCmac.AesCmac** · [`export let init = func(key: uint8[list])`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/mac/aes-cmac.nra#L35)
   Keys the MAC; a key of another length traps.
 - **AesCmac.AesCmac** · [`export let algorithm = func -> Algorithm`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/mac/aes-cmac.nra#L44)
@@ -32,7 +32,7 @@ The following public declarations are taken from the module source; each links t
 - **AesCmac.AesCmac** · [`export let verify = func(tag: uint8[list]) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/mac/aes-cmac.nra#L81)
 - **AesCmac.AesCmac** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/mac/aes-cmac.nra#L83)
 - **AesCmac** · [`export let mac = func(key: uint8[list], message: uint8[list]) -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/mac/aes-cmac.nra#L88)
-  The 16-byte AES-CMAC tag of the message under the key. Tagged `#NoDiscard`. Since 0.3.0.
+  The 16-byte AES-CMAC tag of the message under the key. Tagged `.NoDiscard`. Since 0.3.0.
 <!-- END SOURCE API -->
 
 ## Detailed contracts

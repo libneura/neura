@@ -19,7 +19,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **Bbr** · [`export let bbr3 = func(max_datagram_size: int64) -> CongestionController`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/bbr.nra#L14)
-  A BBRv3 controller for a path with this maximum datagram size. Tagged `#NoDiscard`.
+  A BBRv3 controller for a path with this maximum datagram size. Tagged `.NoDiscard`.
 <!-- END SOURCE API -->
 
 ## Detailed contracts

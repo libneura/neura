@@ -18,7 +18,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **Phc** · [`export let PhcString = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/kdf/phc.nra#L22)
-  One parsed or built PHC string. A version of -1 means none; an empty salt or hash means the field is absent (a hash needs a salt). `to_string` gives the canonical encoding, which is also what `equals` and `hash_code` compare: a PHC string is a stored verifier, not a secret. The constructor copies the lists it is given; do not change `salt` or `hash` afterwards. Tagged `#Final`. Since 0.3.0.
+  One parsed or built PHC string. A version of -1 means none; an empty salt or hash means the field is absent (a hash needs a salt). `to_string` gives the canonical encoding, which is also what `equals` and `hash_code` compare: a PHC string is a stored verifier, not a secret. The constructor copies the lists it is given; do not change `salt` or `hash` afterwards. Tagged `.Final`. Since 0.3.0.
 - **Phc.PhcString** · [`export last algorithm: string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/kdf/phc.nra#L24)
   The function identifier, such as "argon2id".
 - **Phc.PhcString** · [`export last version: int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/kdf/phc.nra#L26)
@@ -37,7 +37,7 @@ The following public declarations are taken from the module source; each links t
 - **Phc.PhcString** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/kdf/phc.nra#L104)
 - **Phc.PhcString** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/kdf/phc.nra#L111)
 - **Phc** · [`export let parse = func(text: string) -> Result<PhcString>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/kdf/phc.nra#L162)
-  Parses a PHC string. A malformed string fails with a `Parse` error at the offending field. Tagged `#NoDiscard`. Since 0.3.0.
+  Parses a PHC string. A malformed string fails with a `Parse` error at the offending field. Tagged `.NoDiscard`. Since 0.3.0.
 <!-- END SOURCE API -->
 
 ## Detailed contracts

@@ -16,25 +16,25 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **MemorySegment** · [`export let MemorySegment = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/dynamic-foreign/memory-segment.nra#L18)
-  A native address, a size in bytes, and the scope that owns the memory. Tagged `#Final`, `#NotThreadSafe`.
+  A native address, a size in bytes, and the scope that owns the memory. Tagged `.Final`, `.NotThreadSafe`.
 - **MemorySegment.MemorySegment** · [`export let init = func(address_value: int64, size: int64, scope: scopes.Scope)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/dynamic-foreign/memory-segment.nra#L27)
   Use Arena.allocate or of_address; this constructor trusts its arguments.
 - **MemorySegment.MemorySegment** · [`export let address = func -> int64`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/dynamic-foreign/memory-segment.nra#L35)
-  The native address of the first byte. Tagged `#Pure`.
+  The native address of the first byte. Tagged `.Pure`.
 - **MemorySegment.MemorySegment** · [`export let byte_size = func -> int64`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/dynamic-foreign/memory-segment.nra#L39)
-  The number of accessible bytes. Tagged `#Pure`.
+  The number of accessible bytes. Tagged `.Pure`.
 - **MemorySegment.MemorySegment** · [`export let is_null = func -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/dynamic-foreign/memory-segment.nra#L43)
-  Whether the address is 0. Tagged `#Pure`.
+  Whether the address is 0. Tagged `.Pure`.
 - **MemorySegment.MemorySegment** · [`export let is_alive = func -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/dynamic-foreign/memory-segment.nra#L47)
-  Whether the owning arena is still open. Tagged `#Pure`.
+  Whether the owning arena is still open. Tagged `.Pure`.
 - **MemorySegment.MemorySegment** · [`export let scope = func -> scopes.Scope`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/dynamic-foreign/memory-segment.nra#L51)
-  The scope that owns the memory; library code passes it on to derived segments. Tagged `#Pure`.
+  The scope that owns the memory; library code passes it on to derived segments. Tagged `.Pure`.
 - **MemorySegment.MemorySegment** · [`export let reinterpret = func(size: int64) -> MemorySegment`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/dynamic-foreign/memory-segment.nra#L56)
-  The same address with `size` accessible bytes, for memory whose extent native code defines. Like Java's reinterpret, this is unsafe: the size is not checked against the real allocation. Tagged `#Pure`.
+  The same address with `size` accessible bytes, for memory whose extent native code defines. Like Java's reinterpret, this is unsafe: the size is not checked against the real allocation. Tagged `.Pure`.
 - **MemorySegment.MemorySegment** · [`export let as_slice = func(offset: int64, size: int64) -> MemorySegment`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/dynamic-foreign/memory-segment.nra#L65)
-  The `size` bytes starting at `offset`, sharing this segment's scope. Tagged `#Pure`.
+  The `size` bytes starting at `offset`, sharing this segment's scope. Tagged `.Pure`.
 - **MemorySegment.MemorySegment** · [`export let as_slice_from = func(offset: int64) -> MemorySegment`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/dynamic-foreign/memory-segment.nra#L72)
-  The bytes from `offset` to the end, sharing this segment's scope. Tagged `#Pure`.
+  The bytes from `offset` to the end, sharing this segment's scope. Tagged `.Pure`.
 - **MemorySegment.MemorySegment** · [`export let get_bool = func(offset: int64) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/dynamic-foreign/memory-segment.nra#L75)
   Reads a C `_Bool`; any nonzero byte is true.
 - **MemorySegment.MemorySegment** · [`export let get_int8 = func(offset: int64) -> int8`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/dynamic-foreign/memory-segment.nra#L77)
@@ -98,11 +98,11 @@ The following public declarations are taken from the module source; each links t
 - **MemorySegment.MemorySegment** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/dynamic-foreign/memory-segment.nra#L190)
   Segments are equal when their addresses and sizes are. Reading the argument can run its class hook.
 - **MemorySegment.MemorySegment** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/dynamic-foreign/memory-segment.nra#L199)
-  Hashes the address and size. Tagged `#Pure`.
+  Hashes the address and size. Tagged `.Pure`.
 - **MemorySegment.MemorySegment** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/dynamic-foreign/memory-segment.nra#L203)
-  `MemorySegment(address, size)` with the address in hexadecimal. Tagged `#Pure`.
+  `MemorySegment(address, size)` with the address in hexadecimal. Tagged `.Pure`.
 - **MemorySegment.MemorySegment** · [`export let check = func(offset: int64, size: int64)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/dynamic-foreign/memory-segment.nra#L208)
-  Traps unless the scope is open and `size` bytes at `offset` lie inside the segment. Tagged `#Pure`.
+  Traps unless the scope is open and `size` bytes at `offset` lie inside the segment. Tagged `.Pure`.
 - **MemorySegment** · [`export let null_segment = func -> MemorySegment`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/dynamic-foreign/memory-segment.nra#L237)
   The null address, with size 0.
 - **MemorySegment** · [`export let of_address = func(address: int64) -> MemorySegment`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/dynamic-foreign/memory-segment.nra#L241)

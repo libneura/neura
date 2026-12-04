@@ -18,7 +18,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **KeyEncapsulation** · [`export let Encapsulation = class<SharedSecret, Ciphertext>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/key-encapsulation.nra#L11)
-  The result of `encapsulate`: the shared secret to keep and the ciphertext to send. Tagged `#Final`. Since 0.3.0.
+  The result of `encapsulate`: the shared secret to keep and the ciphertext to send. Tagged `.Final`. Since 0.3.0.
 - **KeyEncapsulation.Encapsulation** · [`export last shared_secret: SharedSecret`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/key-encapsulation.nra#L13)
   The shared secret.
 - **KeyEncapsulation.Encapsulation** · [`export last ciphertext: Ciphertext`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/key-encapsulation.nra#L15)

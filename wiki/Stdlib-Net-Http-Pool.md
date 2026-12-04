@@ -21,9 +21,9 @@ The following public declarations are taken from the module source; each links t
 - **Pool** · [`export let RetryDecision = enum (Stop, RetryAfter(durations.Duration))`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/pool.nra#L29)
   What to do after an attempt: stop with its outcome, or wait and try again.
 - **Pool** · [`export let origin_key = func(url: string) -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/pool.nra#L34)
-  The origin key of a URL: lowercase "scheme://host:port", with port 80 or 443 filled in; "" when the URL is not absolute http or https. Tagged `#Pure`, `#ThreadSafe`.
+  The origin key of a URL: lowercase "scheme://host:port", with port 80 or 443 filled in; "" when the URL is not absolute http or https. Tagged `.Pure`, `.ThreadSafe`.
 - **Pool** · [`export let HostLimits = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/pool.nra#L72)
-  Per-origin limits on exchanges in flight. Tagged `#Final`, `#NotThreadSafe`.
+  Per-origin limits on exchanges in flight. Tagged `.Final`, `.NotThreadSafe`.
 - **Pool.HostLimits** · [`export last default_limit: int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/pool.nra#L74)
   The limit for origins without their own.
 - **Pool.HostLimits** · [`export let init = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/pool.nra#L86)
@@ -41,7 +41,7 @@ The following public declarations are taken from the module source; each links t
 - **Pool.HostLimits** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/pool.nra#L152)
   The text "HostLimits(default N)".
 - **Pool** · [`export let RetryPolicy = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/pool.nra#L167)
-  When and how long to retry. Tagged `#Final`, `#NotThreadSafe`.
+  When and how long to retry. Tagged `.Final`, `.NotThreadSafe`.
 - **Pool.RetryPolicy** · [`export last max_attempts: int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/pool.nra#L169)
   The most attempts, the first included.
 - **Pool.RetryPolicy** · [`export last base_wait: durations.Duration`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/pool.nra#L171)
@@ -57,13 +57,13 @@ The following public declarations are taken from the module source; each links t
 - **Pool.RetryPolicy** · [`export let backoff = func(attempt: int) -> durations.Duration`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/pool.nra#L203)
   The computed wait after attempt `attempt` (1-based): base times 2^(attempt-1), at most the cap.
 - **Pool.RetryPolicy** · [`export let decide = func(request: http.ClientRequest, attempt: int, outcome: Result<http.Response>, now: clocks.Clock) -> RetryDecision`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/pool.nra#L215)
-  The decision after attempt `attempt` ended with `outcome`; `now` resolves an HTTP-date `Retry-After`. Tagged `#NoDiscard`.
+  The decision after attempt `attempt` ended with `outcome`; `now` resolves an HTTP-date `Retry-After`. Tagged `.NoDiscard`.
 - **Pool.RetryPolicy** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/pool.nra#L256)
   The text "RetryPolicy(N attempts)".
 - **Pool** · [`export let retry_after = func(response: http.Response, now: clocks.Clock) -> Optional<durations.Duration>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/pool.nra#L262)
-  The wait a `Retry-After` field asks for: delay-seconds, or an HTTP-date minus the clock's now (zero when past); None when absent or invalid (RFC 9110 section 10.2.3). Tagged `#NoDiscard`.
+  The wait a `Retry-After` field asks for: delay-seconds, or an HTTP-date minus the clock's now (zero when past); None when absent or invalid (RFC 9110 section 10.2.3). Tagged `.NoDiscard`.
 - **Pool** · [`export let PooledClient = class implements services.Service<http.ClientRequest, http.Response>, http.Transport`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/pool.nra#L306)
-  A client that limits exchanges per origin and retries by a policy, over a transport; a `Std.Net.Service<ClientRequest, Response>` and itself a `Transport`. Tagged `#Final`, `#NotThreadSafe`.
+  A client that limits exchanges per origin and retries by a policy, over a transport; a `Std.Net.Service<ClientRequest, Response>` and itself a `Transport`. Tagged `.Final`, `.NotThreadSafe`.
 - **Pool.PooledClient** · [`export last limits: HostLimits`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/pool.nra#L310)
   The per-origin limits.
 - **Pool.PooledClient** · [`export last policy: RetryPolicy`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/pool.nra#L312)
@@ -71,7 +71,7 @@ The following public declarations are taken from the module source; each links t
 - **Pool.PooledClient** · [`export let init = func(carrier: http.Transport, origin_limits: HostLimits, retries: RetryPolicy, time: clocks.Clock)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/pool.nra#L319)
   A pooled client.
 - **Pool.PooledClient** · [`export let send = func(request: http.ClientRequest) -> Result<http.Response>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/pool.nra#L329)
-  Sends `request`: fails with "http.pool.busy" when its origin is at its limit; otherwise attempts until the policy stops, sleeping between attempts, and returns the last outcome. Tagged `#NoDiscard`.
+  Sends `request`: fails with "http.pool.busy" when its origin is at its limit; otherwise attempts until the policy stops, sleeping between attempts, and returns the last outcome. Tagged `.NoDiscard`.
 - **Pool.PooledClient** · [`export let fetch = func(request: http.ClientRequest) -> Result<http.Response>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/pool.nra#L366)
   `send`, as a transport.
 - **Pool.PooledClient** · [`export let call = func(request: http.ClientRequest) -> Result<http.Response>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/pool.nra#L369)

@@ -18,7 +18,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **HashSet** · [`export let HashSet = class<T> implements MutableSet<T>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/hash-set.nra#L17)
-  A mutable set that tests membership by hash and equality and iterates in insertion order. Tagged `#NotThreadSafe`.
+  A mutable set that tests membership by hash and equality and iterates in insertion order. Tagged `.NotThreadSafe`.
 - **HashSet.HashSet** · [`export let init = func(seal: Seal, table: hash_core.HashCore, hash: func(T) -> uint32, equal: func(T, T) -> bool)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/hash-set.nra#L30)
   Adopts the empty table and the key operations supplied by the module factory.
 - **HashSet.HashSet** · [`export let size = func -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/hash-set.nra#L37)

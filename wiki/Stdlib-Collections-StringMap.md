@@ -18,7 +18,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **StringMap** · [`export let StringMap = class<V> implements MutableMap<string, V>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/string-map.nra#L23)
-  A mutable hash table that visits entries in insertion order. Tagged `#NotThreadSafe`.
+  A mutable hash table that visits entries in insertion order. Tagged `.NotThreadSafe`.
 - **StringMap.StringMap** · [`export let init = func(seal: Seal, table: hash_core.HashCore)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/string-map.nra#L34)
   Initializes a map over the empty table supplied by the module factory.
 - **StringMap.StringMap** · [`export let size = func -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/string-map.nra#L39)
@@ -30,7 +30,7 @@ The following public declarations are taken from the module source; each links t
 - **StringMap.StringMap** · [`export let contains_key = func(key: string) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/string-map.nra#L52)
   Reports whether an entry exists for `key`.
 - **StringMap.StringMap** · [`export let get = func(key: string) -> optional.Optional<V>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/string-map.nra#L56)
-  Returns the associated value as `Some`, or `None` when the key is absent. Tagged `#NoDiscard`.
+  Returns the associated value as `Some`, or `None` when the key is absent. Tagged `.NoDiscard`.
 - **StringMap.StringMap** · [`export let get_or = func(key: string, fallback: V) -> V`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/string-map.nra#L65)
   Returns the associated value, or `fallback` when the key is absent.
 - **StringMap.StringMap** · [`export let require = func(key: string) -> V`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/string-map.nra#L71)

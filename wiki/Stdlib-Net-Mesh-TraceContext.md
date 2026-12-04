@@ -25,7 +25,7 @@ The following public declarations are taken from the module source; each links t
 - **TraceContext** · [`export const BaggageHeader = "baggage"`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/trace-context.nra#L27)
   The `baggage` header name.
 - **TraceContext** · [`export let TraceContext = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/trace-context.nra#L31)
-  The propagated context of one request. Tagged `#Final`.
+  The propagated context of one request. Tagged `.Final`.
 - **TraceContext.TraceContext** · [`export last parent: Optional<parents.TraceParent>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/trace-context.nra#L33)
   The parent span, absent when the request carried no valid `traceparent`.
 - **TraceContext.TraceContext** · [`export last state: states.TraceState`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/trace-context.nra#L35)
@@ -35,9 +35,9 @@ The following public declarations are taken from the module source; each links t
 - **TraceContext.TraceContext** · [`export let init = func(trace_parent: Optional<parents.TraceParent>, trace_state: states.TraceState, items: baggages.Baggage)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/trace-context.nra#L40)
   A context with every part given.
 - **TraceContext.TraceContext** · [`export let has_parent = func -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/trace-context.nra#L49)
-  Whether a valid parent was received. Tagged `#NoDiscard`.
+  Whether a valid parent was received. Tagged `.NoDiscard`.
 - **TraceContext.TraceContext** · [`export let next_hop = func(random: Random, sample_new: bool) -> TraceContext`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/trace-context.nra#L58)
-  The context to send on: with a parent, the same trace with a new random span id as parent id and the state kept; without one, a new trace (sampled when `sample_new`) with an empty state. The baggage is kept either way. Tagged `#NoDiscard`.
+  The context to send on: with a parent, the same trace with a new random span id as parent id and the state kept; without one, a new trace (sampled when `sample_new`) with an empty state. The baggage is kept either way. Tagged `.NoDiscard`.
 - **TraceContext.TraceContext** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/trace-context.nra#L66)
   Equal when the parent, state and baggage are.
 - **TraceContext.TraceContext** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/trace-context.nra#L74)
@@ -45,11 +45,11 @@ The following public declarations are taken from the module source; each links t
 - **TraceContext.TraceContext** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/trace-context.nra#L77)
   Text such as "TraceContext(00-...-01, rojo=1, Baggage(2 members))".
 - **TraceContext** · [`export let empty = func -> TraceContext`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/trace-context.nra#L86)
-  An empty context: no parent, state or baggage. Tagged `#NoDiscard`.
+  An empty context: no parent, state or baggage. Tagged `.NoDiscard`.
 - **TraceContext** · [`export let extract = func<Req>(request: Req, get_header: func(Req, string) -> Optional<string>) -> TraceContext`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/trace-context.nra#L91)
-  The context carried by `request`, read through `get_header` as described for the module. Tagged `#NoDiscard`.
+  The context carried by `request`, read through `get_header` as described for the module. Tagged `.NoDiscard`.
 - **TraceContext** · [`export let inject = func<Req>(context: TraceContext, request: Req, with_header: func(Req, string, string) -> Req) -> Req`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/trace-context.nra#L141)
-  `request` with the context's headers written through `with_header`: `traceparent` (removed, by an empty value, when there is no parent), `tracestate` (removed when the state is empty) and `baggage` (removed when the baggage is empty). Tagged `#NoDiscard`.
+  `request` with the context's headers written through `with_header`: `traceparent` (removed, by an empty value, when there is no parent), `tracestate` (removed when the state is empty) and `baggage` (removed when the baggage is empty). Tagged `.NoDiscard`.
 <!-- END SOURCE API -->
 
 ## Detailed contracts

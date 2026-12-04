@@ -18,7 +18,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **OrdinalMap** · [`export let OrdinalMap = class<V> implements MutableMap<int, V>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/ordinal-map.nra#L16)
-  A mutable map for a fixed range of integer keys. A key outside that range causes a bounds trap. Tagged `#NotThreadSafe`.
+  A mutable map for a fixed range of integer keys. A key outside that range causes a bounds trap. Tagged `.NotThreadSafe`.
 - **OrdinalMap.OrdinalMap** · [`export let init = func(limit: int)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/ordinal-map.nra#L30)
   An empty map for the keys 0 through `limit` - 1. Traps with "invalid argument: negative size".
 - **OrdinalMap.OrdinalMap** · [`export let size = func -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/ordinal-map.nra#L80)
@@ -30,7 +30,7 @@ The following public declarations are taken from the module source; each links t
 - **OrdinalMap.OrdinalMap** · [`export let contains_key = func(key: int) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/ordinal-map.nra#L98)
   Reports whether an entry exists for `key`.
 - **OrdinalMap.OrdinalMap** · [`export let get = func(key: int) -> optional.Optional<V>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/ordinal-map.nra#L102)
-  Returns the associated value as `Some`, or `None` when the key is absent. Tagged `#NoDiscard`.
+  Returns the associated value as `Some`, or `None` when the key is absent. Tagged `.NoDiscard`.
 - **OrdinalMap.OrdinalMap** · [`export let get_or = func(key: int, fallback: V) -> V`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/ordinal-map.nra#L111)
   Returns the associated value, or `fallback` when the key is absent.
 - **OrdinalMap.OrdinalMap** · [`export let require = func(key: int) -> V`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/ordinal-map.nra#L117)

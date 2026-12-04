@@ -16,7 +16,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **SymbolLookup** · [`export let SymbolLookup = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/dynamic-foreign/symbol-lookup.nra#L18)
-  A loaded library, the process's default lookup, or the image's embedded library. Tagged `#Final`, `#NotThreadSafe`.
+  A loaded library, the process's default lookup, or the image's embedded library. Tagged `.Final`, `.NotThreadSafe`.
 - **SymbolLookup.SymbolLookup** · [`export let init = func(library_id: int64, scope: scopes.Scope)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/dynamic-foreign/symbol-lookup.nra#L27)
   Use library_lookup, Linker.default_lookup, or embedded.
 - **SymbolLookup.SymbolLookup** · [`export let find = func(name: string) -> Optional<MemorySegment>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/dynamic-foreign/symbol-lookup.nra#L33)
@@ -24,7 +24,7 @@ The following public declarations are taken from the module source; each links t
 - **SymbolLookup.SymbolLookup** · [`export let find_or_trap = func(name: string) -> MemorySegment`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/dynamic-foreign/symbol-lookup.nra#L46)
   The address of `name`. Traps with "invalid argument: no symbol <name>" when it is missing.
 - **SymbolLookup.SymbolLookup** · [`export let or_else = func(other: SymbolLookup) -> SymbolLookup`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/dynamic-foreign/symbol-lookup.nra#L60)
-  A lookup that tries this one, then `other` (Java's SymbolLookup.or). Tagged `#Pure`.
+  A lookup that tries this one, then `other` (Java's SymbolLookup.or). Tagged `.Pure`.
 - **SymbolLookup.SymbolLookup** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/dynamic-foreign/symbol-lookup.nra#L71)
   Names the lookup and its library identifier.
 - **SymbolLookup** · [`export let library_lookup = func(path: string, arena: Arena) -> Result<SymbolLookup>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/dynamic-foreign/symbol-lookup.nra#L80)

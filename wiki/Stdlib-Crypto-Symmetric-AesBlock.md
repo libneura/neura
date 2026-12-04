@@ -18,7 +18,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **AesBlock** · [`export let AesBlock = class implements CryptographicPrimitive<AesBlock>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/symmetric/aes-block.nra#L17)
-  An expanded AES-128, AES-192 or AES-256 key. Tagged `#Final`. Since 0.3.0.
+  An expanded AES-128, AES-192 or AES-256 key. Tagged `.Final`. Since 0.3.0.
 - **AesBlock.AesBlock** · [`export let init = func(key: uint8[list])`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/symmetric/aes-block.nra#L23)
   Expands a 16-, 24- or 32-byte key; another length traps. Checks the policy for Aes128, Aes192 or Aes256.
 - **AesBlock.AesBlock** · [`export let algorithm = func -> Algorithm`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/symmetric/aes-block.nra#L34)

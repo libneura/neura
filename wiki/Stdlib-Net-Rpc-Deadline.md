@@ -19,15 +19,15 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **Deadline** · [`export let Deadline = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/deadline.nra#L23)
-  A deadline as a monotonic reading of a clock. Tagged `#Final`.
+  A deadline as a monotonic reading of a clock. Tagged `.Final`.
 - **Deadline.Deadline** · [`export last at: Duration`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/deadline.nra#L25)
   The monotonic reading at which the deadline passes.
 - **Deadline.Deadline** · [`export let init = func(when: Duration)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/deadline.nra#L28)
   A deadline at monotonic reading `when`.
 - **Deadline.Deadline** · [`export let remaining = func(clock: Clock) -> Result<Duration>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/deadline.nra#L34)
-  The time left on `clock`: zero or negative once passed. Tagged `#NoDiscard`.
+  The time left on `clock`: zero or negative once passed. Tagged `.NoDiscard`.
 - **Deadline.Deadline** · [`export let is_expired = func(clock: Clock) -> Result<bool>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/deadline.nra#L38)
-  Whether the deadline has passed on `clock`. Tagged `#NoDiscard`.
+  Whether the deadline has passed on `clock`. Tagged `.NoDiscard`.
 - **Deadline.Deadline** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/deadline.nra#L44)
   Equal when the readings are.
 - **Deadline.Deadline** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/deadline.nra#L52)
@@ -35,11 +35,11 @@ The following public declarations are taken from the module source; each links t
 - **Deadline.Deadline** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/deadline.nra#L55)
   `Deadline(at ...)`.
 - **Deadline** · [`export let after = func(clock: Clock, budget: Duration) -> Result<Deadline>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/deadline.nra#L60)
-  The deadline `budget` after now on `clock`. Tagged `#NoDiscard`.
+  The deadline `budget` after now on `clock`. Tagged `.NoDiscard`.
 - **Deadline** · [`export let of_request = func(clock: Clock, request: calls.RpcRequest) -> Result<optional.Optional<Deadline>>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/deadline.nra#L65)
-  The deadline of an incoming request: its timeout after now, or `None` without a timeout. Tagged `#NoDiscard`.
+  The deadline of an incoming request: its timeout after now, or `None` without a timeout. Tagged `.NoDiscard`.
 - **Deadline** · [`export let DeadlineFilter = class implements SimpleFilter<calls.RpcRequest, calls.RpcResponse>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/deadline.nra#L78)
-  Propagates a deadline to the calls it filters. Before a call: when the deadline has passed it fails with DEADLINE_EXCEEDED without calling the next service; otherwise the request goes on with timeout `min(request timeout, remaining)`. After a call that returns once the deadline has passed, the result is replaced by DEADLINE_EXCEEDED. Tagged `#Final`.
+  Propagates a deadline to the calls it filters. Before a call: when the deadline has passed it fails with DEADLINE_EXCEEDED without calling the next service; otherwise the request goes on with timeout `min(request timeout, remaining)`. After a call that returns once the deadline has passed, the result is replaced by DEADLINE_EXCEEDED. Tagged `.Final`.
 - **Deadline.DeadlineFilter** · [`export last deadline: Deadline`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/deadline.nra#L82)
   The deadline of the enclosing work.
 - **Deadline.DeadlineFilter** · [`export let init = func(time: Clock, limit: Deadline)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/deadline.nra#L85)

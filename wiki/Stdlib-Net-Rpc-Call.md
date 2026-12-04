@@ -21,7 +21,7 @@ The following public declarations are taken from the module source; each links t
 - **Call** · [`export const GrpcContentType: string = "application/grpc"`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/call.nra#L24)
   The content type prefix of native gRPC.
 - **Call** · [`export let MethodPath = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/call.nra#L28)
-  A method path `/Service-Name/method`, where the service name is `package.Service` for protobuf. Tagged `#Final`.
+  A method path `/Service-Name/method`, where the service name is `package.Service` for protobuf. Tagged `.Final`.
 - **Call.MethodPath** · [`export last service: string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/call.nra#L30)
   The fully qualified service name, such as `grpc.health.v1.Health`.
 - **Call.MethodPath** · [`export last method: string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/call.nra#L32)
@@ -35,9 +35,9 @@ The following public declarations are taken from the module source; each links t
 - **Call.MethodPath** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/call.nra#L58)
   The `:path` value `/service/method`.
 - **Call** · [`export let parse_path = func(text: string) -> Result<MethodPath>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/call.nra#L63)
-  Parses a `:path` of the form `/service/method`; anything else is a Parse error. Tagged `#NoDiscard`.
+  Parses a `:path` of the form `/service/method`; anything else is a Parse error. Tagged `.NoDiscard`.
 - **Call** · [`export let RpcRequest = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/call.nra#L75)
-  One call's request: the method, metadata, messages, and optional timeout. Tagged `#Final`.
+  One call's request: the method, metadata, messages, and optional timeout. Tagged `.Final`.
 - **Call.RpcRequest** · [`export last path: MethodPath`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/call.nra#L77)
   The method.
 - **Call.RpcRequest** · [`export last metadata: meta.Metadata`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/call.nra#L79)
@@ -49,13 +49,13 @@ The following public declarations are taken from the module source; each links t
 - **Call.RpcRequest** · [`export let init = func(method_path: MethodPath, request_metadata: meta.Metadata, request_messages: uint8[list][list], budget: Optional<Duration>)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/call.nra#L86)
   A request with every part given.
 - **Call.RpcRequest** · [`export let with_timeout = func(budget: Optional<Duration>) -> RpcRequest`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/call.nra#L96)
-  The same request with another timeout. Tagged `#NoDiscard`.
+  The same request with another timeout. Tagged `.NoDiscard`.
 - **Call.RpcRequest** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/call.nra#L100)
   The path, message count and timeout.
 - **Call** · [`export let unary_request = func(method_path: MethodPath, message: uint8[list], request_metadata: meta.Metadata, budget: Optional<Duration>) -> RpcRequest`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/call.nra#L110)
-  A unary request with one message. Tagged `#NoDiscard`.
+  A unary request with one message. Tagged `.NoDiscard`.
 - **Call** · [`export let RpcResponse = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/call.nra#L119)
-  One call's response: header metadata, messages, final status and trailing metadata. Tagged `#Final`.
+  One call's response: header metadata, messages, final status and trailing metadata. Tagged `.Final`.
 - **Call.RpcResponse** · [`export last headers: meta.Metadata`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/call.nra#L121)
   Custom metadata from the response headers.
 - **Call.RpcResponse** · [`export last messages: uint8[list][list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/call.nra#L123)
@@ -69,11 +69,11 @@ The following public declarations are taken from the module source; each links t
 - **Call.RpcResponse** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/call.nra#L139)
   The status and message count.
 - **Call** · [`export let unary_response = func(message: uint8[list]) -> RpcResponse`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/call.nra#L145)
-  An OK response with one message and no metadata. Tagged `#NoDiscard`.
+  An OK response with one message and no metadata. Tagged `.NoDiscard`.
 - **Call** · [`export let status_response = func(final_status: statuses.RpcStatus) -> RpcResponse`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/call.nra#L153)
-  A response with no messages and a status (sent Trailers-Only when the status is not OK). Tagged `#NoDiscard`.
+  A response with no messages and a status (sent Trailers-Only when the status is not OK). Tagged `.NoDiscard`.
 - **Call** · [`export let WireRequest = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/call.nra#L158)
-  An HTTP request as gRPC sends it: header pairs in order and the whole body. Tagged `#Final`.
+  An HTTP request as gRPC sends it: header pairs in order and the whole body. Tagged `.Final`.
 - **Call.WireRequest** · [`export last headers: [string, string][list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/call.nra#L160)
   Header pairs, pseudo-headers first.
 - **Call.WireRequest** · [`export last body: uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/call.nra#L162)
@@ -81,11 +81,11 @@ The following public declarations are taken from the module source; each links t
 - **Call.WireRequest** · [`export let init = func(header_pairs: [string, string][list], data: uint8[list])`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/call.nra#L165)
   A request with both parts.
 - **Call.WireRequest** · [`export let header = func(name: string) -> Optional<string>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/call.nra#L172)
-  The first value of header `name` (case-insensitive). Tagged `#NoDiscard`.
+  The first value of header `name` (case-insensitive). Tagged `.NoDiscard`.
 - **Call.WireRequest** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/call.nra#L175)
   The header count and body size.
 - **Call** · [`export let WireResponse = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/call.nra#L181)
-  An HTTP response as gRPC receives it: status, header pairs, whole body, trailer pairs. Tagged `#Final`.
+  An HTTP response as gRPC receives it: status, header pairs, whole body, trailer pairs. Tagged `.Final`.
 - **Call.WireResponse** · [`export last http_status: int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/call.nra#L183)
   The HTTP statuses.
 - **Call.WireResponse** · [`export last headers: [string, string][list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/call.nra#L185)
@@ -97,23 +97,23 @@ The following public declarations are taken from the module source; each links t
 - **Call.WireResponse** · [`export let init = func(code: int, header_pairs: [string, string][list], data: uint8[list], trailer_pairs: [string, string][list])`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/call.nra#L192)
   A response with every part.
 - **Call.WireResponse** · [`export let header = func(name: string) -> Optional<string>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/call.nra#L202)
-  The first value of header `name` (case-insensitive). Tagged `#NoDiscard`.
+  The first value of header `name` (case-insensitive). Tagged `.NoDiscard`.
 - **Call.WireResponse** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/call.nra#L205)
   The status, header count, body size and trailer count.
 - **Call** · [`export let is_grpc_content_type = func(content_type: string) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/call.nra#L212)
-  Whether a content type is gRPC: `application/grpc` alone or followed by `+` or `;`. Tagged `#NoDiscard`.
+  Whether a content type is gRPC: `application/grpc` alone or followed by `+` or `;`. Tagged `.NoDiscard`.
 - **Call** · [`export const AcceptEncoding: string = "identity, deflate, gzip"`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/call.nra#L219)
   The encodings this library decompresses, as `grpc-accept-encoding` lists them.
 - **Call** · [`export let encode_request = func(request: RpcRequest, authority: string, scheme: string, subtype: string) -> WireRequest`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/call.nra#L226)
-  The client's HTTP request: `:method POST`, `:scheme`, `:path`, `:authority`, then `grpc-timeout` when set, `content-type application/grpc+<subtype>`, `te trailers`, `grpc-encoding` unless `compression` is identity, `grpc-accept-encoding`, then the custom metadata. The body holds each message, compressed with `compression` and flagged so (uncompressed in the form without it). Tagged `#NoDiscard`.
+  The client's HTTP request: `:method POST`, `:scheme`, `:path`, `:authority`, then `grpc-timeout` when set, `content-type application/grpc+<subtype>`, `te trailers`, `grpc-encoding` unless `compression` is identity, `grpc-accept-encoding`, then the custom metadata. The body holds each message, compressed with `compression` and flagged so (uncompressed in the form without it). Tagged `.NoDiscard`.
 - **Call** · [`export let decode_request = func(wire: WireRequest, max_message_size: int) -> Result<RpcRequest>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/call.nra#L297)
-  The server's reading of an HTTP request (content type already checked): the path (UNIMPLEMENTED when malformed), `grpc-timeout` (INTERNAL when malformed), `grpc-encoding` (identity, `deflate` or `gzip`; UNIMPLEMENTED for any other, as doc/compression.md requires of a server), custom metadata (reserved `grpc-` entries and pseudo-headers removed), and the messages (framing errors as in `Framing.MessageDecoder`). Failures are `Std.Net.Rpc.Status` errors. Tagged `#NoDiscard`.
+  The server's reading of an HTTP request (content type already checked): the path (UNIMPLEMENTED when malformed), `grpc-timeout` (INTERNAL when malformed), `grpc-encoding` (identity, `deflate` or `gzip`; UNIMPLEMENTED for any other, as doc/compression.md requires of a server), custom metadata (reserved `grpc-` entries and pseudo-headers removed), and the messages (framing errors as in `Framing.MessageDecoder`). Failures are `Std.Net.Rpc.Status` errors. Tagged `.NoDiscard`.
 - **Call** · [`export let encode_response = func(response: RpcResponse, subtype: string) -> WireResponse`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/call.nra#L344)
-  The server's HTTP response: `:status 200` with `content-type`; Trailers-Only (status in the header block) when there are no messages and the status is not OK; otherwise headers, the framed messages, and trailers with the status first and then the custom trailing metadata. The header block carries `grpc-accept-encoding`, and `grpc-encoding` when the messages are compressed with `compression` (identity in the form without it). Tagged `#NoDiscard`.
+  The server's HTTP response: `:status 200` with `content-type`; Trailers-Only (status in the header block) when there are no messages and the status is not OK; otherwise headers, the framed messages, and trailers with the status first and then the custom trailing metadata. The header block carries `grpc-accept-encoding`, and `grpc-encoding` when the messages are compressed with `compression` (identity in the form without it). Tagged `.NoDiscard`.
 - **Call** · [`export let decode_response = func(wire: WireResponse, max_message_size: int) -> Result<RpcResponse>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/call.nra#L385)
-  The client's reading of an HTTP response. A non-200 status or a non-gRPC content type gives a status synthesized from the HTTP status (http-grpc-status-mapping.md); a Trailers-Only response takes its status from the header block. Messages are decompressed by the response's `grpc-encoding`. Fails on framing errors of the body (INTERNAL or RESOURCE_EXHAUSTED), on an unsupported `grpc-encoding` (INTERNAL, as doc/compression.md requires of a client), and on undecodable compressed messages. Tagged `#NoDiscard`.
+  The client's reading of an HTTP response. A non-200 status or a non-gRPC content type gives a status synthesized from the HTTP status (http-grpc-status-mapping.md); a Trailers-Only response takes its status from the header block. Messages are decompressed by the response's `grpc-encoding`. Fails on framing errors of the body (INTERNAL or RESOURCE_EXHAUSTED), on an unsupported `grpc-encoding` (INTERNAL, as doc/compression.md requires of a client), and on undecodable compressed messages. Tagged `.NoDiscard`.
 - **Call** · [`export let custom_metadata = func(pairs: [string, string][list]) -> meta.Metadata`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/call.nra#L427)
-  Custom metadata of header pairs: pseudo-headers, the call-definition headers and reserved `grpc-` names removed. Tagged `#NoDiscard`.
+  Custom metadata of header pairs: pseudo-headers, the call-definition headers and reserved `grpc-` names removed. Tagged `.NoDiscard`.
 <!-- END SOURCE API -->
 
 ## Detailed contracts

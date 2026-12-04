@@ -20,7 +20,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **Guarded** · [`export let Guarded = class<T>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/concurrent/guarded.nra#L8)
-  A guard around one mutable T. Tagged `#Final`, `#ThreadSafe`.
+  A guard around one mutable T. Tagged `.Final`, `.ThreadSafe`.
 - **Guarded.Guarded** · [`export let init = func(state: T)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/concurrent/guarded.nra#L11)
   A guard that owns the state, which must be transferable: a caller could keep an alias to any other state. Use create, which builds the state inside the guard.
 - **Guarded.Guarded** · [`export let with = func<U>(body: func(T) -> U) -> U`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/concurrent/guarded.nra#L18)

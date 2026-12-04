@@ -28,15 +28,15 @@ The following public declarations are taken from the module source; each links t
 - **Result** · [`export let expect = func<T>(r: Result<T>, detail: string) -> T`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/result.nra#L33)
   The value, or a trap whose message is the detail, ": ", and the error's message.
 - **Result** · [`export let to_optional = func<T>(r: Result<T>) -> Optional<T>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/result.nra#L46)
-  Returns Some for success and discards an error by returning None. Tagged `#NoDiscard`.
+  Returns Some for success and discards an error by returning None. Tagged `.NoDiscard`.
 - **Result** · [`export let with_context = func<T>(r: Result<T>, message: string) -> Result<T>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/result.nra#L53)
-  Wraps an Err in a Context error; returns an Ok unchanged. Tagged `#NoDiscard`.
+  Wraps an Err in a Context error; returns an Ok unchanged. Tagged `.NoDiscard`.
 - **Result** · [`export let map = func<T, U>(r: Result<T>, f: func(T) -> U) -> Result<U>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/result.nra#L60)
-  Transforms only a successful payload, preserving an error unchanged. Tagged `#NoDiscard`.
+  Transforms only a successful payload, preserving an error unchanged. Tagged `.NoDiscard`.
 - **Result** · [`export let and_then = func<T, U>(r: Result<T>, f: func(T) -> Result<U>) -> Result<U>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/result.nra#L67)
-  Calls the function on success and returns its result, or propagates the original error. Tagged `#NoDiscard`.
+  Calls the function on success and returns its result, or propagates the original error. Tagged `.NoDiscard`.
 - **Result** · [`export let map_error = func<T>(r: Result<T>, f: func(Error) -> Error) -> Result<T>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/result.nra#L74)
-  Transforms only the error payload, preserving success unchanged. Tagged `#NoDiscard`.
+  Transforms only the error payload, preserving success unchanged. Tagged `.NoDiscard`.
 - **Result** · [`export let equals = func<T>(a: Result<T>, b: Result<T>) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/result.nra#L80)
   Both Ok with equal values, or both Err with structurally equal errors.
 - **Result** · [`export let hash = func<T>(r: Result<T>) -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/result.nra#L98)

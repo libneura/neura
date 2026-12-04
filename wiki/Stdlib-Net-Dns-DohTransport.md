@@ -21,7 +21,7 @@ The following public declarations are taken from the module source; each links t
 - **DohTransport** · [`export const MediaType = "application/dns-message"`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/doh-transport.nra#L21)
   The media type of DNS messages over HTTP (RFC 8484 section 6).
 - **DohTransport** · [`export let DohTransport = class implements transports.DnsTransport`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/doh-transport.nra#L26)
-  A DoH transport: an HTTP client, the endpoint URL (for example "https://dns.example/dns-query"), and the method. Tagged `#Final`, `#NotThreadSafe`.
+  A DoH transport: an HTTP client, the endpoint URL (for example "https://dns.example/dns-query"), and the method. Tagged `.Final`, `.NotThreadSafe`.
 - **DohTransport.DohTransport** · [`export last url: string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/doh-transport.nra#L30)
   The endpoint URL without the `dns` parameter.
 - **DohTransport.DohTransport** · [`export last use_get: bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/doh-transport.nra#L32)
@@ -35,15 +35,15 @@ The following public declarations are taken from the module source; each links t
 - **DohTransport.DohTransport** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/doh-transport.nra#L53)
   Text such as "DohTransport(POST https://dns.example/dns-query)".
 - **DohTransport** · [`export let wire_query = func(query: messages.Message) -> Result<uint8[list]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/doh-transport.nra#L59)
-  The query's wire form with DNS ID 0 (RFC 8484 section 4.1). Tagged `#NoDiscard`.
+  The query's wire form with DNS ID 0 (RFC 8484 section 4.1). Tagged `.NoDiscard`.
 - **DohTransport** · [`export let get_url = func(endpoint: string, query: messages.Message) -> Result<string>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/doh-transport.nra#L68)
-  The GET URL: `endpoint` plus `?dns=` (or `&dns=` when it has a query) and the base64url text. Tagged `#NoDiscard`.
+  The GET URL: `endpoint` plus `?dns=` (or `&dns=` when it has a query) and the base64url text. Tagged `.NoDiscard`.
 - **DohTransport** · [`export let get_request = func(endpoint: string, query: messages.Message) -> Result<http.ClientRequest>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/doh-transport.nra#L76)
-  The GET request. Tagged `#NoDiscard`.
+  The GET request. Tagged `.NoDiscard`.
 - **DohTransport** · [`export let post_request = func(endpoint: string, query: messages.Message) -> Result<http.ClientRequest>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/doh-transport.nra#L84)
-  The POST request. Tagged `#NoDiscard`.
+  The POST request. Tagged `.NoDiscard`.
 - **DohTransport** · [`export let decode_response = func(response: http.Response) -> Result<messages.Message>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/doh-transport.nra#L95)
-  The DNS message of a DoH response. Err (Custom `dns.doh_status`) for a status outside 200-299, (`dns.doh_media_type`) for another content type, or the decode error. Tagged `#NoDiscard`.
+  The DNS message of a DoH response. Err (Custom `dns.doh_status`) for a status outside 200-299, (`dns.doh_media_type`) for another content type, or the decode error. Tagged `.NoDiscard`.
 <!-- END SOURCE API -->
 
 ## Detailed contracts

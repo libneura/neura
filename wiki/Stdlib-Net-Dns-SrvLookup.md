@@ -19,7 +19,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **SrvLookup** · [`export let SrvTarget = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/srv-lookup.nra#L25)
-  One SRV target. Tagged `#Final`.
+  One SRV target. Tagged `.Final`.
 - **SrvLookup.SrvTarget** · [`export last priority: int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/srv-lookup.nra#L27)
   The priority (lower first).
 - **SrvLookup.SrvTarget** · [`export last weight: int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/srv-lookup.nra#L29)
@@ -37,21 +37,21 @@ The following public declarations are taken from the module source; each links t
 - **SrvLookup.SrvTarget** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/srv-lookup.nra#L57)
   Text such as "10 60 5060 sip.example.com.".
 - **SrvLookup** · [`export let SrvLookup = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/srv-lookup.nra#L63)
-  SRV lookups through a resolver. Tagged `#Final`, `#NotThreadSafe`.
+  SRV lookups through a resolver. Tagged `.Final`, `.NotThreadSafe`.
 - **SrvLookup.SrvLookup** · [`export let init = func(stub: resolvers.StubResolver, source: Random)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/srv-lookup.nra#L70)
   A lookup over `stub` choosing with `source`.
 - **SrvLookup.SrvLookup** · [`export let lookup = func(service: string, proto: string, domain: string) -> Result<SrvTarget[list]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/srv-lookup.nra#L78)
-  The ordered targets of `_service._proto.domain`; empty when the service is not available (no records, a name error, or the single target "."). Tagged `#NoDiscard`.
+  The ordered targets of `_service._proto.domain`; empty when the service is not available (no records, a name error, or the single target "."). Tagged `.NoDiscard`.
 - **SrvLookup.SrvLookup** · [`export let socket_addresses = func(service: string, proto: string, domain: string) -> Result<SocketAddr[list]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/srv-lookup.nra#L88)
-  The socket addresses of every target, in target order, each target's addresses in resolver order. Targets that do not resolve are skipped; Err (Io NotFound) when none resolves. Tagged `#NoDiscard`.
+  The socket addresses of every target, in target order, each target's addresses in resolver order. Targets that do not resolve are skipped; Err (Io NotFound) when none resolves. Tagged `.NoDiscard`.
 - **SrvLookup.SrvLookup** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/srv-lookup.nra#L109)
   Text "SrvLookup".
 - **SrvLookup** · [`export let service_name = func(service: string, proto: string, domain: string) -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/srv-lookup.nra#L114)
-  The owner name "_service._proto.domain." (underscores added when missing). Tagged `#NoDiscard`.
+  The owner name "_service._proto.domain." (underscores added when missing). Tagged `.NoDiscard`.
 - **SrvLookup** · [`export let targets_from = func(records: messages.ResourceRecord[list]) -> SrvTarget[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/srv-lookup.nra#L123)
-  The SRV targets among records. Tagged `#NoDiscard`.
+  The SRV targets among records. Tagged `.NoDiscard`.
 - **SrvLookup** · [`export let order_targets = func(targets: SrvTarget[list], source: Random) -> SrvTarget[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/srv-lookup.nra#L139)
-  Orders targets by priority, and within a priority by RFC 2782 weighted random selection. Tagged `#NoDiscard`.
+  Orders targets by priority, and within a priority by RFC 2782 weighted random selection. Tagged `.NoDiscard`.
 <!-- END SOURCE API -->
 
 ## Detailed contracts

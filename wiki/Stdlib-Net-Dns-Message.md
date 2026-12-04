@@ -63,7 +63,7 @@ The following public declarations are taken from the module source; each links t
 - **Message** · [`export const HeaderLength: int = 12`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/message.nra#L70)
   The header length.
 - **Message** · [`export let EdnsOption = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/message.nra#L74)
-  One EDNS option: a code and its bytes (RFC 6891 section 6.1.2). Tagged `#Final`.
+  One EDNS option: a code and its bytes (RFC 6891 section 6.1.2). Tagged `.Final`.
 - **Message.EdnsOption** · [`export last code: int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/message.nra#L76)
   The option code.
 - **Message.EdnsOption** · [`export last data: uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/message.nra#L78)
@@ -77,7 +77,7 @@ The following public declarations are taken from the module source; each links t
 - **Message.EdnsOption** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/message.nra#L101)
   Text such as "EdnsOption(10, 8 bytes)".
 - **Message** · [`export let Edns = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/message.nra#L107)
-  The EDNS(0) parameters an OPT record carries (RFC 6891 section 6.1.3). Tagged `#Final`.
+  The EDNS(0) parameters an OPT record carries (RFC 6891 section 6.1.3). Tagged `.Final`.
 - **Message.Edns** · [`export last udp_payload_size: int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/message.nra#L109)
   The requester's UDP payload size (the OPT CLASS field).
 - **Message.Edns** · [`export last extended_rcode: int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/message.nra#L111)
@@ -91,7 +91,7 @@ The following public declarations are taken from the module source; each links t
 - **Message.Edns** · [`export let init = func(payload_size: int, rcode_high: int, edns_version: int, dnssec: bool, edns_options: EdnsOption[list])`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/message.nra#L120)
   EDNS parameters. Fields out of range trap with "invalid argument: edns".
 - **Message.Edns** · [`export let ttl_field = func -> int64`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/message.nra#L135)
-  The TTL field of the OPT record. Tagged `#NoDiscard`.
+  The TTL field of the OPT record. Tagged `.NoDiscard`.
 - **Message.Edns** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/message.nra#L139)
   Equal when every field and option is.
 - **Message.Edns** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/message.nra#L154)
@@ -99,11 +99,11 @@ The following public declarations are taken from the module source; each links t
 - **Message.Edns** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/message.nra#L164)
   Text such as "Edns(udp 1232, version 0, do false, 0 options)".
 - **Message** · [`export let edns_of = func(payload_size: int) -> Edns`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/message.nra#L170)
-  EDNS(0) with a UDP payload size, version 0, no DO bit and no options. Tagged `#NoDiscard`.
+  EDNS(0) with a UDP payload size, version 0, no DO bit and no options. Tagged `.NoDiscard`.
 - **Message** · [`export let RecordData = enum ( A(Ipv4Addr), Aaaa(Ipv6Addr), Ns(names.DnsName), Cname(names.DnsName), Ptr(names.DnsName), Mx { preference: int, exchange: names.DnsName }, Txt(uint8[list][list]), Soa { mname: names.DnsName, rname: names.DnsName, serial: int64, refresh: int64, retry: int64, expire: int64, minimum: int64 },  Srv { priority: int, weight: int, port: int, target: names.DnsName }, Naptr { order: int, preference: int, flags: string, services: string, regexp: string, replacement: names.DnsName },  Opt(EdnsOption[list]), Unknown(uint8[list]) )`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/message.nra#L173)
   The data of one resource record.
 - **Message** · [`export let Question = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/message.nra#L194)
-  One question: a name, a QTYPE and a raw QCLASS (16 bits; mDNS uses the top bit). Tagged `#Final`.
+  One question: a name, a QTYPE and a raw QCLASS (16 bits; mDNS uses the top bit). Tagged `.Final`.
 - **Message.Question** · [`export last name: names.DnsName`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/message.nra#L196)
   The name asked about.
 - **Message.Question** · [`export last qtype: int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/message.nra#L198)
@@ -119,7 +119,7 @@ The following public declarations are taken from the module source; each links t
 - **Message.Question** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/message.nra#L225)
   Text such as "www.example.com. IN A".
 - **Message** · [`export let ResourceRecord = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/message.nra#L231)
-  One resource record: owner name, type, raw class, TTL (unsigned 32-bit) and data. Tagged `#Final`.
+  One resource record: owner name, type, raw class, TTL (unsigned 32-bit) and data. Tagged `.Final`.
 - **Message.ResourceRecord** · [`export last name: names.DnsName`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/message.nra#L233)
   The owner name.
 - **Message.ResourceRecord** · [`export last rtype: int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/message.nra#L235)
@@ -133,7 +133,7 @@ The following public declarations are taken from the module source; each links t
 - **Message.ResourceRecord** · [`export let init = func(owner: names.DnsName, record_type: int, record_class: int, time_to_live: int64, record_data: RecordData)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/message.nra#L245)
   A record. A type or class outside 0-65535, or a TTL outside 0 to 2^32-1, traps with "invalid argument: record".
 - **Message.ResourceRecord** · [`export let with_ttl = func(time_to_live: int64) -> ResourceRecord`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/message.nra#L260)
-  The same record with another TTL. Tagged `#NoDiscard`.
+  The same record with another TTL. Tagged `.NoDiscard`.
 - **Message.ResourceRecord** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/message.nra#L264)
   Equal when owner (ignoring case), type, class, TTL and data are.
 - **Message.ResourceRecord** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/message.nra#L273)
@@ -141,7 +141,7 @@ The following public declarations are taken from the module source; each links t
 - **Message.ResourceRecord** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/message.nra#L281)
   Master-file-like text: "www.example.com. 300 IN A 192.0.2.1".
 - **Message** · [`export let Header = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/message.nra#L288)
-  The header fields (RFC 1035 section 4.1.1). The section counts are filled by `decode` and recomputed by `encode`. Tagged `#Final`, `#NotThreadSafe`.
+  The header fields (RFC 1035 section 4.1.1). The section counts are filled by `decode` and recomputed by `encode`. Tagged `.Final`, `.NotThreadSafe`.
 - **Message.Header** · [`export let id: int = 0`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/message.nra#L290)
   The 16-bit ID.
 - **Message.Header** · [`export let is_response: bool = false`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/message.nra#L292)
@@ -175,13 +175,13 @@ The following public declarations are taken from the module source; each links t
 - **Message.Header** · [`export let init = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/message.nra#L321)
   A header with ID 0 and every flag clear.
 - **Message.Header** · [`export let flags = func -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/message.nra#L326)
-  The 16-bit flags word. Tagged `#NoDiscard`.
+  The 16-bit flags word. Tagged `.NoDiscard`.
 - **Message.Header** · [`export let set_flags = func(word: int)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/message.nra#L337)
   Sets every flag from a 16-bit flags word.
 - **Message.Header** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/message.nra#L351)
   Text such as "Header(id 4660, flags 0x0100)".
 - **Message** · [`export let Message = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/message.nra#L357)
-  A whole DNS message. Tagged `#Final`, `#NotThreadSafe`.
+  A whole DNS message. Tagged `.Final`, `.NotThreadSafe`.
 - **Message.Message** · [`export last header: Header = new`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/message.nra#L359)
   The header.
 - **Message.Message** · [`export last questions: Question[list] = new`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/message.nra#L361)
@@ -197,31 +197,31 @@ The following public declarations are taken from the module source; each links t
 - **Message.Message** · [`export let init = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/message.nra#L372)
   An empty message (ID 0, a query).
 - **Message.Message** · [`export let rcode = func -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/message.nra#L377)
-  The full RCODE: the header's 4 bits plus EDNS's upper 8 bits. Tagged `#NoDiscard`.
+  The full RCODE: the header's 4 bits plus EDNS's upper 8 bits. Tagged `.NoDiscard`.
 - **Message.Message** · [`export let question = func -> Question`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/message.nra#L384)
-  The first question; traps with "invalid argument: no question" when there is none. Tagged `#NoDiscard`.
+  The first question; traps with "invalid argument: no question" when there is none. Tagged `.NoDiscard`.
 - **Message.Message** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/message.nra#L392)
   Text listing the header and section sizes.
 - **Message** · [`export let query = func(id: int, name: names.DnsName, qtype: int) -> Message`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/message.nra#L399)
-  A recursive query for `name` and `qtype` in class IN with `id`. Tagged `#NoDiscard`.
+  A recursive query for `name` and `qtype` in class IN with `id`. Tagged `.NoDiscard`.
 - **Message** · [`export let response_to = func(request: Message, rcode: int) -> Message`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/message.nra#L409)
-  A response to `request`: same ID, opcode, RD and questions, QR set, the given RCODE. Tagged `#NoDiscard`.
+  A response to `request`: same ID, opcode, RD and questions, QR set, the given RCODE. Tagged `.NoDiscard`.
 - **Message** · [`export let encode = func(message: Message) -> Result<uint8[list]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/message.nra#L425)
-  Encodes a message. Err (Custom `dns.too_large`) when it would exceed 65,535 bytes or a section exceeds 65,535 entries. Tagged `#NoDiscard`.
+  Encodes a message. Err (Custom `dns.too_large`) when it would exceed 65,535 bytes or a section exceeds 65,535 entries. Tagged `.NoDiscard`.
 - **Message** · [`export let decode = func(bytes: uint8[list]) -> Result<Message>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/message.nra#L472)
-  Decodes a message. Err (Parse) for a truncated or malformed message, a bad name, rdata that does not use exactly RDLENGTH, more than one OPT record or trailing bytes. Tagged `#NoDiscard`.
+  Decodes a message. Err (Parse) for a truncated or malformed message, a bad name, rdata that does not use exactly RDLENGTH, more than one OPT record or trailing bytes. Tagged `.NoDiscard`.
 - **Message** · [`export let rdata_bytes = func(data: RecordData) -> Result<uint8[list]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/message.nra#L517)
-  The record data as raw bytes, as RFC 3597 section 5 writes it for an unknown type (uncompressed). Tagged `#NoDiscard`.
+  The record data as raw bytes, as RFC 3597 section 5 writes it for an unknown type (uncompressed). Tagged `.NoDiscard`.
 - **Message** · [`export let txt_strings = func(data: RecordData) -> string[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/message.nra#L525)
-  The character-strings of TXT data as text (invalid UTF-8 replaced); empty for other data. Tagged `#NoDiscard`.
+  The character-strings of TXT data as text (invalid UTF-8 replaced); empty for other data. Tagged `.NoDiscard`.
 - **Message** · [`export let txt_of = func(texts: string[list]) -> RecordData`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/message.nra#L541)
-  TXT data of text strings; a string above 255 bytes traps with "invalid argument: character-string". Tagged `#NoDiscard`.
+  TXT data of text strings; a string above 255 bytes traps with "invalid argument: character-string". Tagged `.NoDiscard`.
 - **Message** · [`export let type_name = func(rtype: int) -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/message.nra#L555)
-  The mnemonic of a type ("A", "AAAA", ...), or "TYPEn" (RFC 3597 section 5). Tagged `#NoDiscard`.
+  The mnemonic of a type ("A", "AAAA", ...), or "TYPEn" (RFC 3597 section 5). Tagged `.NoDiscard`.
 - **Message** · [`export let class_name = func(rclass: int) -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/message.nra#L586)
-  "IN" for class 1, otherwise "CLASSn" (RFC 3597 section 5). Tagged `#NoDiscard`.
+  "IN" for class 1, otherwise "CLASSn" (RFC 3597 section 5). Tagged `.NoDiscard`.
 - **Message** · [`export let data_text = func(data: RecordData) -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/message.nra#L590)
-  The master-file-like text of record data; unknown data as `\# length hex` (RFC 3597 section 5). Tagged `#NoDiscard`.
+  The master-file-like text of record data; unknown data as `\# length hex` (RFC 3597 section 5). Tagged `.NoDiscard`.
 <!-- END SOURCE API -->
 
 ## Detailed contracts

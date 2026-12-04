@@ -18,7 +18,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **Stopwatch** · [`export let Stopwatch = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/stopwatch.nra#L13)
-  A clock-backed accumulator for one or more elapsed intervals. Tagged `#NotThreadSafe`.
+  A clock-backed accumulator for one or more elapsed intervals. Tagged `.NotThreadSafe`.
 - **Stopwatch.Stopwatch** · [`export let is_running: bool = false { get }`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/stopwatch.nra#L18)
   Whether the stopwatch is currently measuring an interval. Only start, stop, and reset change it.
 - **Stopwatch.Stopwatch** · [`export let init = func(time_source: Clock)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/stopwatch.nra#L27)
@@ -30,11 +30,11 @@ The following public declarations are taken from the module source; each links t
 - **Stopwatch.Stopwatch** · [`export let reset = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/stopwatch.nra#L68)
   Stops and clears the measured time.
 - **Stopwatch.Stopwatch** · [`export let elapsed = func -> result.Result<Duration>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/stopwatch.nra#L76)
-  The time measured so far, including the current run. A stopped stopwatch does not read the clock. Tagged `#NoDiscard`.
+  The time measured so far, including the current run. A stopped stopwatch does not read the clock. Tagged `.NoDiscard`.
 - **Stopwatch.Stopwatch** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/stopwatch.nra#L85)
   Names the stopwatch and whether it runs.
 - **Stopwatch** · [`export let create = func(time_source: Clock) -> Stopwatch`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/stopwatch.nra#L90)
-  A stopped stopwatch over `time_source`. Tagged `#Pure`, `#ThreadSafe`.
+  A stopped stopwatch over `time_source`. Tagged `.Pure`, `.ThreadSafe`.
 <!-- END SOURCE API -->
 
 ## Detailed contracts

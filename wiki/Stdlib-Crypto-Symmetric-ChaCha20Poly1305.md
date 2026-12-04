@@ -18,7 +18,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **ChaCha20Poly1305** · [`export let ChaCha20Poly1305 = class implements AeadCipher<SymmetricKey<ChaCha20Poly1305>, uint8[list], uint8[list]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/symmetric/cha-cha20-poly1305.nra#L22)
-  The AEAD under a 32-byte key. Tagged `#Final`. Since 0.3.0.
+  The AEAD under a 32-byte key. Tagged `.Final`. Since 0.3.0.
 - **ChaCha20Poly1305.ChaCha20Poly1305** · [`export let init = func(key: SymmetricKey<ChaCha20Poly1305>)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/symmetric/cha-cha20-poly1305.nra#L26)
   Keys the cipher with a 32-byte key (typed, or raw bytes); another length traps.
 - **ChaCha20Poly1305.ChaCha20Poly1305** · [`export let algorithm = func -> Algorithm`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/symmetric/cha-cha20-poly1305.nra#L39)

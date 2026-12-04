@@ -21,7 +21,7 @@ The following public declarations are taken from the module source; each links t
 - **TcpDnsTransport** · [`export const DnsPort: int = 53`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/tcp-dns-transport.nra#L24)
   The DNS port.
 - **TcpDnsTransport** · [`export let TcpDnsTransport = class implements transports.DnsTransport`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/tcp-dns-transport.nra#L28)
-  A DNS transport over one TCP connection per exchange. Tagged `#Final`, `#NotThreadSafe`.
+  A DNS transport over one TCP connection per exchange. Tagged `.Final`, `.NotThreadSafe`.
 - **TcpDnsTransport.TcpDnsTransport** · [`export last server: SocketAddr`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/tcp-dns-transport.nra#L30)
   The server.
 - **TcpDnsTransport.TcpDnsTransport** · [`export last timeout: durations.Duration`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/tcp-dns-transport.nra#L32)
@@ -35,13 +35,13 @@ The following public declarations are taken from the module source; each links t
 - **TcpDnsTransport.TcpDnsTransport** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/tcp-dns-transport.nra#L59)
   Text such as "TcpDnsTransport(192.0.2.53:53)".
 - **TcpDnsTransport** · [`export let exchange_on = func(read: func(int) -> Result<uint8[list]>, write: func(uint8[list]) -> Result<Unit>, query: messages.Message) -> Result<messages.Message>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/tcp-dns-transport.nra#L64)
-  Encodes `query`, writes it framed, and reads and decodes one framed response. Tagged `#NoDiscard`.
+  Encodes `query`, writes it framed, and reads and decodes one framed response. Tagged `.NoDiscard`.
 - **TcpDnsTransport** · [`export let write_framed = func(write: func(uint8[list]) -> Result<Unit>, message: uint8[list]) -> Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/tcp-dns-transport.nra#L72)
   Writes the two-byte length and the message in one write. A message above 65,535 bytes traps with "invalid argument: message length".
 - **TcpDnsTransport** · [`export let frame = func(message: uint8[list]) -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/tcp-dns-transport.nra#L77)
-  The two-byte length followed by the message. Tagged `#NoDiscard`.
+  The two-byte length followed by the message. Tagged `.NoDiscard`.
 - **TcpDnsTransport** · [`export let read_framed = func(read: func(int) -> Result<uint8[list]>) -> Result<uint8[list]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/tcp-dns-transport.nra#L93)
-  Reads one framed message, however the bytes are split across reads. Err (Io UnexpectedEnd) when the stream ends inside the length or the message. Tagged `#NoDiscard`.
+  Reads one framed message, however the bytes are split across reads. Err (Io UnexpectedEnd) when the stream ends inside the length or the message. Tagged `.NoDiscard`.
 <!-- END SOURCE API -->
 
 ## Detailed contracts

@@ -18,7 +18,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **LinkedList** · [`export let LinkedList = class<T> implements MutableList<T>, Deque<T>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/linked-list.nra#L38)
-  A doubly linked list that also supports queue and deque operations. Tagged `#NotThreadSafe`.
+  A doubly linked list that also supports queue and deque operations. Tagged `.NotThreadSafe`.
 - **LinkedList.LinkedList** · [`export let size = func -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/linked-list.nra#L135)
   Returns the number of elements.
 - **LinkedList.LinkedList** · [`export let is_empty = func -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/linked-list.nra#L138)
@@ -32,11 +32,11 @@ The following public declarations are taken from the module source; each links t
 - **LinkedList.LinkedList** · [`export let last = func -> T`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/linked-list.nra#L160)
   Returns the last element. Traps with `no such element` when empty.
 - **LinkedList.LinkedList** · [`export let first_or_none = func -> optional.Optional<T>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/linked-list.nra#L170)
-  Returns the first element as `Some`, or `None` when empty. Tagged `#NoDiscard`.
+  Returns the first element as `Some`, or `None` when empty. Tagged `.NoDiscard`.
 - **LinkedList.LinkedList** · [`export let last_or_none = func -> optional.Optional<T>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/linked-list.nra#L177)
-  Returns the last element as `Some`, or `None` when empty. Tagged `#NoDiscard`.
+  Returns the last element as `Some`, or `None` when empty. Tagged `.NoDiscard`.
 - **LinkedList.LinkedList** · [`export let peek = func -> optional.Optional<T>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/linked-list.nra#L184)
-  The first element, or None when empty. Tagged `#NoDiscard`.
+  The first element, or None when empty. Tagged `.NoDiscard`.
 - **LinkedList.LinkedList** · [`export let add = func(value: T) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/linked-list.nra#L187)
   Appends `value` and returns true.
 - **LinkedList.LinkedList** · [`export let add_last = func(value: T)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/linked-list.nra#L193)

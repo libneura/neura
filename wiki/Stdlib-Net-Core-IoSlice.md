@@ -19,7 +19,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **IoSlice** · [`export let IoSlice = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/io-slice.nra#L21)
-  A read-only window over a backing byte list. Tagged `#Final`, `#NoDiscard`. Since 0.3.0.
+  A read-only window over a backing byte list. Tagged `.Final`, `.NoDiscard`. Since 0.3.0.
 - **IoSlice.IoSlice** · [`export let init = func(bytes: uint8[list], offset: int, length: int)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/io-slice.nra#L31)
   Constructs the view of `bytes[offset]` to `bytes[offset + length - 1]`; traps when that range is not inside the list.
 - **IoSlice.IoSlice** · [`export let length = func -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/io-slice.nra#L41)
@@ -47,7 +47,7 @@ The following public declarations are taken from the module source; each links t
 - **IoSlice.IoSlice** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/io-slice.nra#L123)
   `IoSlice(offset N, length M)`; the bytes are not shown.
 - **IoSlice** · [`export let IoSliceList = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/io-slice.nra#L129)
-  An ordered list of views to be written as one gather (writev-style) vector. Tagged `#Final`, `#NoDiscard`. Since 0.3.0.
+  An ordered list of views to be written as one gather (writev-style) vector. Tagged `.Final`, `.NoDiscard`. Since 0.3.0.
 - **IoSlice.IoSliceList** · [`export let init = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/io-slice.nra#L134)
   Creates an empty list.
 - **IoSlice.IoSliceList** · [`export let add = func(slice: IoSlice)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/io-slice.nra#L139)
@@ -67,15 +67,15 @@ The following public declarations are taken from the module source; each links t
 - **IoSlice.IoSliceList** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/io-slice.nra#L174)
   `IoSliceList(N slices, M bytes)`.
 - **IoSlice** · [`export let of = func(bytes: uint8[list]) -> IoSlice`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/io-slice.nra#L180)
-  The view of the whole list. Tagged `#NoDiscard`, `#ThreadSafe`.
+  The view of the whole list. Tagged `.NoDiscard`, `.ThreadSafe`.
 - **IoSlice** · [`export let view = func(bytes: uint8[list], offset: int, length: int) -> IoSlice`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/io-slice.nra#L184)
-  The view of `length` bytes from `offset`; traps when that range is not inside the list. Tagged `#NoDiscard`, `#ThreadSafe`.
+  The view of `length` bytes from `offset`; traps when that range is not inside the list. Tagged `.NoDiscard`, `.ThreadSafe`.
 - **IoSlice** · [`export let total_length = func(slices: IoSlice[list]) -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/io-slice.nra#L189)
-  The sum of the views' lengths. Tagged `#ThreadSafe`.
+  The sum of the views' lengths. Tagged `.ThreadSafe`.
 - **IoSlice** · [`export let gather = func(slices: IoSlice[list]) -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/io-slice.nra#L193)
-  A new list holding the views' bytes in order (one copy of each byte). Tagged `#NoDiscard`, `#ThreadSafe`.
+  A new list holding the views' bytes in order (one copy of each byte). Tagged `.NoDiscard`, `.ThreadSafe`.
 - **IoSlice** · [`export let write_gather = func(slices: IoSlice[list], writer: func(IoSlice) -> Result<int>) -> Result<int>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/io-slice.nra#L203)
-  Writes the views in order through `writer` and returns the number of bytes written. `writer` is offered the unwritten rest of one view at a time and returns how many of its bytes it took, 1 to the view's length; after a short write it is offered the rest of the same view. Empty views are skipped. An error from `writer` is returned as is (the bytes written before it are not reported); a count of 0 or more than offered is an `Io` error of kind `Other`. This is the writev-style entry point: a runtime with a vectored host write would take the whole list in one call. Tagged `#NoDiscard`, `#ThreadSafe`.
+  Writes the views in order through `writer` and returns the number of bytes written. `writer` is offered the unwritten rest of one view at a time and returns how many of its bytes it took, 1 to the view's length; after a short write it is offered the rest of the same view. Empty views are skipped. An error from `writer` is returned as is (the bytes written before it are not reported); a count of 0 or more than offered is an `Io` error of kind `Other`. This is the writev-style entry point: a runtime with a vectored host write would take the whole list in one call. Tagged `.NoDiscard`, `.ThreadSafe`.
 <!-- END SOURCE API -->
 
 ## Detailed contracts

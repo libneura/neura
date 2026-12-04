@@ -25,7 +25,7 @@ The following public declarations are taken from the module source; each links t
 - **Reflection** · [`export const NoDescriptors: string = "file descriptors are not available: Neura has no protobuf schema compiler"`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/reflection.nra#L34)
   Why descriptor requests fail in this release. Since 0.3.1.
 - **Reflection** · [`export let MethodDescriptor = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/reflection.nra#L38)
-  One method of a service: its name, message types and streaming kind. Tagged `#Final`.
+  One method of a service: its name, message types and streaming kind. Tagged `.Final`.
 - **Reflection.MethodDescriptor** · [`export last name: string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/reflection.nra#L40)
   The method name, such as `Check`.
 - **Reflection.MethodDescriptor** · [`export last input_type: string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/reflection.nra#L42)
@@ -45,27 +45,27 @@ The following public declarations are taken from the module source; each links t
 - **Reflection.MethodDescriptor** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/reflection.nra#L75)
   `name(input) returns (output)` with `stream` markers, as in a `.proto` file.
 - **Reflection** · [`export let ReflectionRegistry = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/reflection.nra#L81)
-  Registered services and their methods. Tagged `#Final`, `#NotThreadSafe`.
+  Registered services and their methods. Tagged `.Final`, `.NotThreadSafe`.
 - **Reflection.ReflectionRegistry** · [`export let init = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/reflection.nra#L88)
   An empty registry.
 - **Reflection.ReflectionRegistry** · [`export let add_service = func(name: string, service_methods: MethodDescriptor[list])`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/reflection.nra#L92)
   Registers a service with its methods, replacing an earlier registration of the name.
 - **Reflection.ReflectionRegistry** · [`export let list_services = func -> string[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/reflection.nra#L105)
-  The registered service names, sorted. Tagged `#NoDiscard`.
+  The registered service names, sorted. Tagged `.NoDiscard`.
 - **Reflection.ReflectionRegistry** · [`export let methods_of = func(service: string) -> MethodDescriptor[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/reflection.nra#L116)
-  The methods of `service`, empty when unknown. Tagged `#NoDiscard`.
+  The methods of `service`, empty when unknown. Tagged `.NoDiscard`.
 - **Reflection.ReflectionRegistry** · [`export let method_paths = func -> calls.MethodPath[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/reflection.nra#L127)
-  The method paths of every registered method. Tagged `#NoDiscard`.
+  The method paths of every registered method. Tagged `.NoDiscard`.
 - **Reflection.ReflectionRegistry** · [`export let file_by_filename = func(filename: string) -> Result<uint8[list][list]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/reflection.nra#L140)
-  The serialized `FileDescriptorProto`s of the file named `filename` and its dependencies; in this release always the UNIMPLEMENTED status error `NoDescriptors` (it trapped in 0.3.0). Tagged `#NoDiscard`.
+  The serialized `FileDescriptorProto`s of the file named `filename` and its dependencies; in this release always the UNIMPLEMENTED status error `NoDescriptors` (it trapped in 0.3.0). Tagged `.NoDiscard`.
 - **Reflection.ReflectionRegistry** · [`export let file_containing_symbol = func(symbol: string) -> Result<uint8[list][list]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/reflection.nra#L146)
-  The serialized `FileDescriptorProto`s of the file defining `symbol` and its dependencies; in this release always the UNIMPLEMENTED status error `NoDescriptors` (it trapped in 0.3.0). Tagged `#NoDiscard`.
+  The serialized `FileDescriptorProto`s of the file defining `symbol` and its dependencies; in this release always the UNIMPLEMENTED status error `NoDescriptors` (it trapped in 0.3.0). Tagged `.NoDiscard`.
 - **Reflection.ReflectionRegistry** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/reflection.nra#L150)
   The number of services.
 - **Reflection** · [`export let encode_list_services_response = func(names: string[list]) -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/reflection.nra#L157)
-  The `ServerReflectionResponse` answering a `list_services` request: field 6 holding a `ListServiceResponse` with one `ServiceResponse` per name, in the order given. Tagged `#NoDiscard`.
+  The `ServerReflectionResponse` answering a `list_services` request: field 6 holding a `ListServiceResponse` with one `ServiceResponse` per name, in the order given. Tagged `.NoDiscard`.
 - **Reflection** · [`export let decode_list_services_response = func(bytes: uint8[list]) -> Result<string[list]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/reflection.nra#L172)
-  The service names of a `ServerReflectionResponse` holding a `ListServiceResponse`; unknown fields are skipped. Tagged `#NoDiscard`.
+  The service names of a `ServerReflectionResponse` holding a `ListServiceResponse`; unknown fields are skipped. Tagged `.NoDiscard`.
 - **Reflection** · [`export let register = func(registry: ReflectionRegistry, server: grpc.GrpcServer)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/reflection.nra#L208)
   Serves `ServerReflectionInfo` of v1 and v1alpha on `server`: each `ServerReflectionRequest` gets one `ServerReflectionResponse` with `valid_host` and `original_request`. `list_services` lists the services `server` serves and those `registry` holds, sorted; the file-descriptor and extension requests get an `error_response` with UNIMPLEMENTED (`NoDescriptors`), and a request with none of them one with INVALID_ARGUMENT. The stream goes on after an error response. Since 0.3.1.
 <!-- END SOURCE API -->

@@ -18,7 +18,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **TreeMap** · [`export let TreeMap = class<K, V> implements MutableMap<K, V>, SortedMap<K, V>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/tree-map.nra#L47)
-  A mutable AVL tree map that identifies keys by comparator equality. Tagged `#NotThreadSafe`.
+  A mutable AVL tree map that identifies keys by comparator equality. Tagged `.NotThreadSafe`.
 - **TreeMap.TreeMap** · [`export let init = func(seal: Seal, comparator: func(K, K) -> ordering.Ordering)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/tree-map.nra#L60)
   Starts an empty tree with the comparator supplied by the factory.
 - **TreeMap.TreeMap** · [`export let size = func -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/tree-map.nra#L66)
@@ -30,7 +30,7 @@ The following public declarations are taken from the module source; each links t
 - **TreeMap.TreeMap** · [`export let contains_key = func(key: K) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/tree-map.nra#L79)
   Tests for an existing key that compares equal to the probe.
 - **TreeMap.TreeMap** · [`export let get = func(key: K) -> optional.Optional<V>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/tree-map.nra#L83)
-  Returns the associated value as `Some`, or `None` when the key is absent. Tagged `#NoDiscard`.
+  Returns the associated value as `Some`, or `None` when the key is absent. Tagged `.NoDiscard`.
 - **TreeMap.TreeMap** · [`export let get_or = func(key: K, fallback: V) -> V`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/tree-map.nra#L89)
   Returns the associated value, or `fallback` when the key is absent.
 - **TreeMap.TreeMap** · [`export let require = func(key: K) -> V`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/tree-map.nra#L95)
@@ -84,21 +84,21 @@ The following public declarations are taken from the module source; each links t
 - **TreeMap.TreeMap** · [`export let descending_keys = func -> K[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/tree-map.nra#L402)
   Copies the keys into a new list in descending order.
 - **TreeMap.TreeMap** · [`export let floor = func(key: K) -> optional.Optional<K>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/tree-map.nra#L414)
-  Returns the greatest key at most `key` as `Some`, or `None` when absent. Tagged `#NoDiscard`.
+  Returns the greatest key at most `key` as `Some`, or `None` when absent. Tagged `.NoDiscard`.
 - **TreeMap.TreeMap** · [`export let ceiling = func(key: K) -> optional.Optional<K>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/tree-map.nra#L418)
-  Returns the least key at least `key` as `Some`, or `None` when absent. Tagged `#NoDiscard`.
+  Returns the least key at least `key` as `Some`, or `None` when absent. Tagged `.NoDiscard`.
 - **TreeMap.TreeMap** · [`export let lower = func(key: K) -> optional.Optional<K>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/tree-map.nra#L422)
-  Returns the greatest key strictly below `key` as `Some`, or `None` when absent. Tagged `#NoDiscard`.
+  Returns the greatest key strictly below `key` as `Some`, or `None` when absent. Tagged `.NoDiscard`.
 - **TreeMap.TreeMap** · [`export let higher = func(key: K) -> optional.Optional<K>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/tree-map.nra#L426)
-  Returns the least key strictly above `key` as `Some`, or `None` when absent. Tagged `#NoDiscard`.
+  Returns the least key strictly above `key` as `Some`, or `None` when absent. Tagged `.NoDiscard`.
 - **TreeMap.TreeMap** · [`export let floor_entry = func(key: K) -> optional.Optional<[K, V]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/tree-map.nra#L430)
-  Returns the entry with the greatest key at most `key`, or `None` when absent. Tagged `#NoDiscard`.
+  Returns the entry with the greatest key at most `key`, or `None` when absent. Tagged `.NoDiscard`.
 - **TreeMap.TreeMap** · [`export let ceiling_entry = func(key: K) -> optional.Optional<[K, V]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/tree-map.nra#L434)
-  Returns the entry with the least key at least `key`, or `None` when absent. Tagged `#NoDiscard`.
+  Returns the entry with the least key at least `key`, or `None` when absent. Tagged `.NoDiscard`.
 - **TreeMap.TreeMap** · [`export let lower_entry = func(key: K) -> optional.Optional<[K, V]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/tree-map.nra#L439)
-  Returns the entry with the greatest key strictly below `key`, or `None` when absent. Tagged `#NoDiscard`.
+  Returns the entry with the greatest key strictly below `key`, or `None` when absent. Tagged `.NoDiscard`.
 - **TreeMap.TreeMap** · [`export let higher_entry = func(key: K) -> optional.Optional<[K, V]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/tree-map.nra#L443)
-  Returns the entry with the least key strictly above `key`, or `None` when absent. Tagged `#NoDiscard`.
+  Returns the entry with the least key strictly above `key`, or `None` when absent. Tagged `.NoDiscard`.
 - **TreeMap.TreeMap** · [`export let validate = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/tree-map.nra#L449)
   Traps with "invalid state: tree ..." on a broken invariant: AVL balance, stored heights, ascending key order, reciprocal parent links, a nil parent at the root, and the count.
 - **TreeMap.TreeMap** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/tree-map.nra#L496)

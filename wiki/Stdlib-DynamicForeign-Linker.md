@@ -16,11 +16,11 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **Linker** · [`export let Linker = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/dynamic-foreign/linker.nra#L22)
-  The platform's C calling convention. Tagged `#Final`, `#NotThreadSafe`.
+  The platform's C calling convention. Tagged `.Final`, `.NotThreadSafe`.
 - **Linker.Linker** · [`export let init = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/dynamic-foreign/linker.nra#L24)
   Use native_linker.
 - **Linker.Linker** · [`export let downcall_handle = func(symbol: MemorySegment, descriptor: FunctionDescriptor) -> MethodHandle`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/dynamic-foreign/linker.nra#L29)
-  A handle that calls the function at `symbol` with the C signature `descriptor` (Java's Linker.downcallHandle). Tagged `#Pure`.
+  A handle that calls the function at `symbol` with the C signature `descriptor` (Java's Linker.downcallHandle). Tagged `.Pure`.
 - **Linker.Linker** · [`export let upcall_stub = func(target: func(ForeignValue[list]) -> ForeignValue, descriptor: FunctionDescriptor, arena: Arena) -> MemorySegment`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/dynamic-foreign/linker.nra#L47)
   A native function pointer that calls `target` with the C signature `descriptor` (Java's Linker.upcallStub), owned by `arena`. Native code may call it only during a downcall from this program and while the arena is open; a call at any other time ends the process with status 134. `target` receives the arguments as ForeignValues and returns the result, or ForeignValue.Void for a void descriptor; a struct argument is a copy that lives until `target` returns. A trap in `target` ends the run when the downcall returns. A variadic signature cannot be an upcall.
 - **Linker.Linker** · [`export let default_lookup = func -> lookups.SymbolLookup`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/dynamic-foreign/linker.nra#L57)

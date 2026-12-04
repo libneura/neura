@@ -16,13 +16,13 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **MethodHandle** · [`export let MethodHandle = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/dynamic-foreign/method-handle.nra#L24)
-  A native function address bound to a descriptor. Tagged `#Final`, `#NotThreadSafe`.
+  A native function address bound to a descriptor. Tagged `.Final`, `.NotThreadSafe`.
 - **MethodHandle.MethodHandle** · [`export let init = func(symbol: MemorySegment, descriptor: FunctionDescriptor, variadic_index: int)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/dynamic-foreign/method-handle.nra#L35)
   Use Linker.downcall_handle.
 - **MethodHandle.MethodHandle** · [`export let descriptor = func -> FunctionDescriptor`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/dynamic-foreign/method-handle.nra#L47)
-  The C signature. Tagged `#Pure`.
+  The C signature. Tagged `.Pure`.
 - **MethodHandle.MethodHandle** · [`export let address = func -> MemorySegment`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/dynamic-foreign/method-handle.nra#L51)
-  The function's address. Tagged `#Pure`.
+  The function's address. Tagged `.Pure`.
 - **MethodHandle.MethodHandle** · [`export let invoke = func(args: ...) -> ForeignValue`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/dynamic-foreign/method-handle.nra#L56)
   Calls the function. Integers, floats, and booleans convert to the declared layouts when they fit; a string passes a NUL-terminated copy that lives for the call; a MemorySegment passes its address, or its bytes for a struct; nil passes a null pointer.
 - **MethodHandle.MethodHandle** · [`export let invoke_with = func(allocator: Arena, args: ...) -> ForeignValue`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/dynamic-foreign/method-handle.nra#L59)

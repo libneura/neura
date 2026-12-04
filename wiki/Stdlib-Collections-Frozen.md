@@ -18,7 +18,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **Frozen** · [`export let FrozenList = class<T> implements Iterable<T>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/frozen.nra#L15)
-  An ordered list of deeply immutable elements in storage that no other code holds. Indexes are zero-based `int` positions; an index out of range traps as a list index does. Tagged `#Final`, `#Immutable`, `#NoDiscard`.
+  An ordered list of deeply immutable elements in storage that no other code holds. Indexes are zero-based `int` positions; an index out of range traps as a list index does. Tagged `.Final`, `.Immutable`, `.NoDiscard`.
 - **Frozen.FrozenList** · [`export let init = func(values: T[list])`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/frozen.nra#L22)
   Copies `values` into new storage.
 - **Frozen.FrozenList** · [`export let length = func -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/frozen.nra#L34)

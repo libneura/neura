@@ -19,7 +19,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **PrefixTrie** · [`export let PrefixTrie = class<V>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/prefix-trie.nra#L19)
-  A mutable map from `CidrBlock` keys to values of type `V`. Tagged `#Final`. Since 0.3.0.
+  A mutable map from `CidrBlock` keys to values of type `V`. Tagged `.Final`. Since 0.3.0.
 - **PrefixTrie.PrefixTrie** · [`export let init = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/prefix-trie.nra#L30)
   Creates an empty table: node 0 is the IPv4 root and node 1 the IPv6 root.
 - **PrefixTrie.PrefixTrie** · [`export let insert = func(block: cidr.CidrBlock, value: V) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/prefix-trie.nra#L44)
@@ -27,11 +27,11 @@ The following public declarations are taken from the module source; each links t
 - **PrefixTrie.PrefixTrie** · [`export let remove = func(block: cidr.CidrBlock) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/prefix-trie.nra#L71)
   Removes the value of `block`; returns whether there was one.
 - **PrefixTrie.PrefixTrie** · [`export let longest_match = func(ip: ips.IpAddr) -> Optional<V>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/prefix-trie.nra#L83)
-  The value of the longest stored block that contains `ip`, or None. Tagged `#NoDiscard`.
+  The value of the longest stored block that contains `ip`, or None. Tagged `.NoDiscard`.
 - **PrefixTrie.PrefixTrie** · [`export let longest_match_block = func(ip: ips.IpAddr) -> Optional<cidr.CidrBlock>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/prefix-trie.nra#L91)
-  The longest stored block that contains `ip`, or None. Tagged `#NoDiscard`.
+  The longest stored block that contains `ip`, or None. Tagged `.NoDiscard`.
 - **PrefixTrie.PrefixTrie** · [`export let exact = func(block: cidr.CidrBlock) -> Optional<V>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/prefix-trie.nra#L99)
-  The value stored for exactly `block`, or None. Tagged `#NoDiscard`.
+  The value stored for exactly `block`, or None. Tagged `.NoDiscard`.
 - **PrefixTrie.PrefixTrie** · [`export let size = func -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/prefix-trie.nra#L106)
   The number of stored blocks.
 - **PrefixTrie.PrefixTrie** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/prefix-trie.nra#L109)

@@ -19,7 +19,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **Cubic** · [`export let Cubic = class implements CongestionController`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/cubic.nra#L33)
-  One connection's CUBIC state. Tagged `#Final`, `#NotThreadSafe`.
+  One connection's CUBIC state. Tagged `.Final`, `.NotThreadSafe`.
 - **Cubic.Cubic** · [`export last max_datagram_size: int64`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/cubic.nra#L35)
   The maximum datagram size (SMSS) in bytes.
 - **Cubic.Cubic** · [`export last fast_convergence: bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/cubic.nra#L37)
@@ -29,13 +29,13 @@ The following public declarations are taken from the module source; each links t
 - **Cubic.Cubic** · [`export let window = func -> int64`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/cubic.nra#L69)
   The congestion window.
 - **Cubic.Cubic** · [`export let ssthresh = func -> int64`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/cubic.nra#L73)
-  The slow-start threshold. Tagged `#Pure`.
+  The slow-start threshold. Tagged `.Pure`.
 - **Cubic.Cubic** · [`export let max_window = func -> int64`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/cubic.nra#L77)
-  W_max in bytes (0 before the first congestion event or epoch). Tagged `#Pure`.
+  W_max in bytes (0 before the first congestion event or epoch). Tagged `.Pure`.
 - **Cubic.Cubic** · [`export let k_of_epoch = func -> int64`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/cubic.nra#L81)
-  K of the current epoch in milliseconds. Tagged `#Pure`.
+  K of the current epoch in milliseconds. Tagged `.Pure`.
 - **Cubic.Cubic** · [`export let reno_estimate = func -> int64`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/cubic.nra#L85)
-  W_est in bytes. Tagged `#Pure`.
+  W_est in bytes. Tagged `.Pure`.
 - **Cubic.Cubic** · [`export let bytes_in_flight = func -> int64`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/cubic.nra#L88)
   The bytes in flight.
 - **Cubic.Cubic** · [`export let can_send = func(bytes: int64) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/cubic.nra#L91)
@@ -57,13 +57,13 @@ The following public declarations are taken from the module source; each links t
 - **Cubic.Cubic** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/cubic.nra#L183)
   Text such as "Cubic(window 12000, in flight 0)".
 - **Cubic** · [`export let k_millis = func(w_max: int64, cwnd_epoch: int64, max_datagram_size: int64) -> int64`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/cubic.nra#L190)
-  K in whole milliseconds, rounded down: cbrt((w_max - cwnd_epoch) / (C * size)) seconds, with windows in bytes; 0 when `w_max` is not above `cwnd_epoch`. Tagged `#Pure`.
+  K in whole milliseconds, rounded down: cbrt((w_max - cwnd_epoch) / (C * size)) seconds, with windows in bytes; 0 when `w_max` is not above `cwnd_epoch`. Tagged `.Pure`.
 - **Cubic** · [`export let w_cubic = func(t_millis: int64, k: int64, w_max: int64, max_datagram_size: int64) -> int64`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/cubic.nra#L197)
-  W_cubic(t) in bytes for `t_millis` into the epoch (see the module documentation). Tagged `#Pure`.
+  W_cubic(t) in bytes for `t_millis` into the epoch (see the module documentation). Tagged `.Pure`.
 - **Cubic** · [`export let w_est_increase = func(acked: int64, max_datagram_size: int64, cwnd: int64, full_alpha: bool) -> int64`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/cubic.nra#L221)
-  The W_est increase for `acked` bytes: alpha * acked * size / cwnd, with alpha 9/17, or 1 when `full_alpha` (W_est has reached cwnd_prior), rounded down. Tagged `#Pure`.
+  The W_est increase for `acked` bytes: alpha * acked * size / cwnd, with alpha 9/17, or 1 when `full_alpha` (W_est has reached cwnd_prior), rounded down. Tagged `.Pure`.
 - **Cubic** · [`export let integer_cube_root = func(value: int64) -> int64`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/cubic.nra#L226)
-  The largest n with n^3 <= value (value non-negative). Tagged `#Pure`.
+  The largest n with n^3 <= value (value non-negative). Tagged `.Pure`.
 <!-- END SOURCE API -->
 
 ## Detailed contracts

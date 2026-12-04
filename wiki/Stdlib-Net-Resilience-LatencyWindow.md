@@ -19,7 +19,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **LatencyWindow** · [`export let LatencyWindow = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/latency-window.nra#L14)
-  The last `capacity` latencies. Tagged `#Final`, `#NotThreadSafe`.
+  The last `capacity` latencies. Tagged `.Final`, `.NotThreadSafe`.
 - **LatencyWindow.LatencyWindow** · [`export let init = func(size: int)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/latency-window.nra#L23)
   An empty window of `size` samples; a size below 1 traps with "invalid argument: capacity".
 - **LatencyWindow.LatencyWindow** · [`export let record = func(latency: durations.Duration)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/latency-window.nra#L31)
@@ -27,13 +27,13 @@ The following public declarations are taken from the module source; each links t
 - **LatencyWindow.LatencyWindow** · [`export let size = func -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/latency-window.nra#L42)
   The number of samples held.
 - **LatencyWindow.LatencyWindow** · [`export let percentile = func(p: int) -> optional.Optional<durations.Duration>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/latency-window.nra#L47)
-  The nearest-rank `p`-th percentile, or None when the window is empty. `p` must be from 1 through 100, else the call traps with "invalid argument: percentile". Tagged `#NoDiscard`.
+  The nearest-rank `p`-th percentile, or None when the window is empty. `p` must be from 1 through 100, else the call traps with "invalid argument: percentile". Tagged `.NoDiscard`.
 - **LatencyWindow.LatencyWindow** · [`export let clear = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/latency-window.nra#L72)
   Removes every sample.
 - **LatencyWindow.LatencyWindow** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/latency-window.nra#L80)
   Text such as "LatencyWindow(12 of 100 samples)".
 - **LatencyWindow** · [`export let of = func(capacity: int) -> LatencyWindow`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/latency-window.nra#L86)
-  An empty window of `capacity` samples. Tagged `#NoDiscard`.
+  An empty window of `capacity` samples. Tagged `.NoDiscard`.
 <!-- END SOURCE API -->
 
 ## Detailed contracts

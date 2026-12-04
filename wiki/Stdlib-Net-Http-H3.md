@@ -79,7 +79,7 @@ The following public declarations are taken from the module source; each links t
 - **H3** · [`export const ErrorVersionFallback: uint64 = 272`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/h3.nra#L83)
   H3_VERSION_FALLBACK, 0x0110.
 - **H3** · [`export let Decoded = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/h3.nra#L87)
-  A decoded value and the offset just after it. Tagged `#Final`, `#Immutable`, `#ThreadSafe`.
+  A decoded value and the offset just after it. Tagged `.Final`, `.Immutable`, `.ThreadSafe`.
 - **H3.Decoded** · [`export last value: uint64`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/h3.nra#L89)
   The value.
 - **H3.Decoded** · [`export last next: int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/h3.nra#L91)
@@ -93,7 +93,7 @@ The following public declarations are taken from the module source; each links t
 - **H3.Decoded** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/h3.nra#L113)
   "value@next".
 - **H3** · [`export let FrameHeader = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/h3.nra#L118)
-  A frame header: the type and the payload length, and the offset of the payload. Tagged `#Final`, `#Immutable`, `#ThreadSafe`.
+  A frame header: the type and the payload length, and the offset of the payload. Tagged `.Final`, `.Immutable`, `.ThreadSafe`.
 - **H3.FrameHeader** · [`export last frame_type: uint64`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/h3.nra#L120)
   The frame type.
 - **H3.FrameHeader** · [`export last length: uint64`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/h3.nra#L122)
@@ -109,7 +109,7 @@ The following public declarations are taken from the module source; each links t
 - **H3.FrameHeader** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/h3.nra#L145)
   The fields by name.
 - **H3** · [`export let Settings = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/h3.nra#L152)
-  The identifiers and values of a SETTINGS frame, in order. Tagged `#Final`, `#NotThreadSafe`.
+  The identifiers and values of a SETTINGS frame, in order. Tagged `.Final`, `.NotThreadSafe`.
 - **H3.Settings** · [`export last ids: uint64[list] = new`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/h3.nra#L154)
   The identifiers.
 - **H3.Settings** · [`export last values: uint64[list] = new`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/h3.nra#L156)
@@ -127,41 +127,41 @@ The following public declarations are taken from the module source; each links t
 - **H3.Settings** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/h3.nra#L190)
   "Settings{id=value, ...}".
 - **H3** · [`export let encode_varint = func(value: uint64) -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/h3.nra#L205)
-  The shortest encoding of `value` (RFC 9000 section 16): 1, 2, 4 or 8 bytes with the length in the two high bits. Traps with "invalid argument: varint out of range" above 2^62 - 1. Tagged `#NoDiscard`, `#Pure`, `#ThreadSafe`.
+  The shortest encoding of `value` (RFC 9000 section 16): 1, 2, 4 or 8 bytes with the length in the two high bits. Traps with "invalid argument: varint out of range" above 2^62 - 1. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
 - **H3** · [`export let append_varint = func(out: uint8[list], value: uint64)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/h3.nra#L212)
   Appends the shortest encoding of `value` to `out`; traps as `encode_varint` does.
 - **H3** · [`export let decode_varint = func(bytes: uint8[list], offset: int) -> Result<Decoded>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/h3.nra#L238)
-  The variable-length integer at `offset` (RFC 9000 section 16, Appendix A.1). Err (UnexpectedEnd) when the bytes end inside it. Tagged `#NoDiscard`, `#Pure`, `#ThreadSafe`.
+  The variable-length integer at `offset` (RFC 9000 section 16, Appendix A.1). Err (UnexpectedEnd) when the bytes end inside it. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
 - **H3** · [`export let encode_frame_header = func(frame_type: uint64, length: uint64) -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/h3.nra#L256)
-  The frame header Type (i), Length (i) (RFC 9114 section 7.1). Tagged `#NoDiscard`, `#Pure`, `#ThreadSafe`.
+  The frame header Type (i), Length (i) (RFC 9114 section 7.1). Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
 - **H3** · [`export let decode_frame_header = func(bytes: uint8[list], offset: int) -> Result<FrameHeader>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/h3.nra#L266)
-  The frame header at `offset`; errors are those of `decode_varint`. The payload may extend past the end of `bytes`. Tagged `#NoDiscard`, `#Pure`, `#ThreadSafe`.
+  The frame header at `offset`; errors are those of `decode_varint`. The payload may extend past the end of `bytes`. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
 - **H3** · [`export let encode_settings = func(settings: Settings) -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/h3.nra#L274)
-  The SETTINGS frame payload holding `settings` in order (section 7.2.4). Tagged `#NoDiscard`.
+  The SETTINGS frame payload holding `settings` in order (section 7.2.4). Tagged `.NoDiscard`.
 - **H3** · [`export let decode_settings = func(payload: uint8[list]) -> Result<Settings>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/h3.nra#L287)
-  The settings of a SETTINGS frame payload (section 7.2.4). Err for a truncated pair (UnexpectedEnd), a repeated identifier, or an HTTP/2 identifier reserved by section 11.2.2 (0x00, 0x02 through 0x05); the last two are H3_SETTINGS_ERROR conditions (Syntax, at the identifier). Unknown identifiers are kept. Tagged `#NoDiscard`.
+  The settings of a SETTINGS frame payload (section 7.2.4). Err for a truncated pair (UnexpectedEnd), a repeated identifier, or an HTTP/2 identifier reserved by section 11.2.2 (0x00, 0x02 through 0x05); the last two are H3_SETTINGS_ERROR conditions (Syntax, at the identifier). Unknown identifiers are kept. Tagged `.NoDiscard`.
 - **H3** · [`export let is_reserved_setting = func(id: uint64) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/h3.nra#L309)
-  Whether `id` is an HTTP/2 setting identifier reserved in HTTP/3 (section 11.2.2). Tagged `#Pure`, `#ThreadSafe`.
+  Whether `id` is an HTTP/2 setting identifier reserved in HTTP/3 (section 11.2.2). Tagged `.Pure`, `.ThreadSafe`.
 - **H3** · [`export let is_grease = func(value: uint64) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/h3.nra#L314)
-  Whether `value` has the form 0x1f * N + 0x21 used for reserved ("grease") types, settings and error codes (sections 6.2.3, 7.2.8, 7.2.4.1, 8.1). Tagged `#Pure`, `#ThreadSafe`.
+  Whether `value` has the form 0x1f * N + 0x21 used for reserved ("grease") types, settings and error codes (sections 6.2.3, 7.2.8, 7.2.4.1, 8.1). Tagged `.Pure`, `.ThreadSafe`.
 - **H3** · [`export let H3Connection = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/h3.nra#L318)
-  An HTTP/3 connection descriptor whose transport operations currently return `Io(Unsupported)`. Tagged `#Final`, `#NotThreadSafe`.
+  An HTTP/3 connection descriptor whose transport operations currently return `Io(Unsupported)`. Tagged `.Final`, `.NotThreadSafe`.
 - **H3.H3Connection** · [`export last authority: string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/h3.nra#L320)
   The authority recorded by the descriptor.
 - **H3.H3Connection** · [`export let init = func(target: string)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/h3.nra#L323)
   Records an authority only; this value owns no native connection.
 - **H3.H3Connection** · [`export let send_frame = func(stream_id: uint64, frame_type: uint64, payload: uint8[list]) -> Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/h3.nra#L330)
-  Returns `Io(Unsupported)` because general HTTP/3 QUIC stream I/O is unavailable. Tagged `#NoDiscard`. Since 0.3.1.
+  Returns `Io(Unsupported)` because general HTTP/3 QUIC stream I/O is unavailable. Tagged `.NoDiscard`. Since 0.3.1.
 - **H3.H3Connection** · [`export let close = func(error_code: uint64) -> Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/h3.nra#L336)
-  Returns `Io(Unsupported)` because this value owns no native QUIC connection to close. Tagged `#NoDiscard`. Since 0.3.1.
+  Returns `Io(Unsupported)` because this value owns no native QUIC connection to close. Tagged `.NoDiscard`. Since 0.3.1.
 - **H3.H3Connection** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/h3.nra#L340)
   The authority.
 - **H3** · [`export let connect = func(authority: string, settings: Settings) -> Result<H3Connection>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/h3.nra#L348)
-  Returns `Io(Unsupported)` because HTTP/3 connection establishment, control streams and QPACK state are unavailable. The DNS-over-QUIC provider is not a general HTTP/3 transport. No connection is opened and no request leaves the process. Tagged `#NoDiscard`. Since 0.3.1.
+  Returns `Io(Unsupported)` because HTTP/3 connection establishment, control streams and QPACK state are unavailable. The DNS-over-QUIC provider is not a general HTTP/3 transport. No connection is opened and no request leaves the process. Tagged `.NoDiscard`. Since 0.3.1.
 - **H3** · [`export let encode_field_section = func(fields: header_map.Headers) -> Result<uint8[list]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/h3.nra#L356)
-  Returns `Io(Unsupported)` because QPACK field compression is unavailable. Since 0.3.1 this returns `Result<uint8[list]>` so callers can handle unavailable compression without trapping; the former unwrapped byte-list result never produced a value. Tagged `#NoDiscard`. Since 0.3.1.
+  Returns `Io(Unsupported)` because QPACK field compression is unavailable. Since 0.3.1 this returns `Result<uint8[list]>` so callers can handle unavailable compression without trapping; the former unwrapped byte-list result never produced a value. Tagged `.NoDiscard`. Since 0.3.1.
 - **H3** · [`export let decode_field_section = func(encoded: uint8[list]) -> Result<header_map.Headers>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/h3.nra#L362)
-  Returns `Io(Unsupported)` because QPACK field decompression is unavailable. Tagged `#NoDiscard`. Since 0.3.1.
+  Returns `Io(Unsupported)` because QPACK field decompression is unavailable. Tagged `.NoDiscard`. Since 0.3.1.
 <!-- END SOURCE API -->
 
 ## Detailed contracts

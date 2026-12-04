@@ -19,7 +19,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **Headers** · [`export let Headers = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/headers.nra#L18)
-  Header fields in insertion order, looked up without regard to ASCII case. Tagged `#Final`, `#NotThreadSafe`.
+  Header fields in insertion order, looked up without regard to ASCII case. Tagged `.Final`, `.NotThreadSafe`.
 - **Headers.Headers** · [`export let init = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/headers.nra#L27)
   An empty map.
 - **Headers.Headers** · [`export let add = func(name: string, value: string)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/headers.nra#L31)
@@ -29,13 +29,13 @@ The following public declarations are taken from the module source; each links t
 - **Headers.Headers** · [`export let remove = func(name: string) -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/headers.nra#L59)
   Removes every value of `name`; returns how many were removed.
 - **Headers.Headers** · [`export let get = func(name: string) -> Optional<string>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/headers.nra#L68)
-  The first value of `name`. Tagged `#NoDiscard`.
+  The first value of `name`. Tagged `.NoDiscard`.
 - **Headers.Headers** · [`export let get_all = func(name: string) -> string[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/headers.nra#L76)
-  Every value of `name` in order, as a new list. Tagged `#NoDiscard`.
+  Every value of `name` in order, as a new list. Tagged `.NoDiscard`.
 - **Headers.Headers** · [`export let joined = func(name: string) -> Optional<string>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/headers.nra#L89)
-  Every value of `name` joined with ", " (RFC 9110 section 5.3), or None when absent. Tagged `#NoDiscard`.
+  Every value of `name` joined with ", " (RFC 9110 section 5.3), or None when absent. Tagged `.NoDiscard`.
 - **Headers.Headers** · [`export let list_elements = func(name: string) -> string[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/headers.nra#L98)
-  The comma-separated elements of every value of `name` (RFC 9110 section 5.6.1), each trimmed, empty elements dropped. Quoted strings are not split. Tagged `#NoDiscard`.
+  The comma-separated elements of every value of `name` (RFC 9110 section 5.6.1), each trimmed, empty elements dropped. Quoted strings are not split. Tagged `.NoDiscard`.
 - **Headers.Headers** · [`export let contains = func(name: string) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/headers.nra#L109)
   Whether `name` has a value.
 - **Headers.Headers** · [`export let has_token = func(name: string, token: string) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/headers.nra#L112)
@@ -47,9 +47,9 @@ The following public declarations are taken from the module source; each links t
 - **Headers.Headers** · [`export let value_at = func(index: int) -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/headers.nra#L128)
   The value of field `index`.
 - **Headers.Headers** · [`export let lower_names = func -> string[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/headers.nra#L132)
-  The distinct lowercase names in order of first appearance. Tagged `#NoDiscard`.
+  The distinct lowercase names in order of first appearance. Tagged `.NoDiscard`.
 - **Headers.Headers** · [`export let copy = func -> Headers`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/headers.nra#L151)
-  An independent copy. Tagged `#NoDiscard`.
+  An independent copy. Tagged `.NoDiscard`.
 - **Headers.Headers** · [`export let add_all = func(other: Headers)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/headers.nra#L160)
   Adds every field of `other` after this map's fields.
 - **Headers.Headers** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/headers.nra#L167)
@@ -59,17 +59,17 @@ The following public declarations are taken from the module source; each links t
 - **Headers.Headers** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/headers.nra#L193)
   The fields as "Name: value" lines joined by "; ", in braces.
 - **Headers** · [`export let of = func(field_names: string[list], field_values: string[list]) -> Headers`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/headers.nra#L227)
-  A map holding the given names and values in order. The lists must have the same length. Tagged `#NoDiscard`.
+  A map holding the given names and values in order. The lists must have the same length. Tagged `.NoDiscard`.
 - **Headers** · [`export let is_token = func(name: string) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/headers.nra#L240)
-  Whether `name` is a non-empty token (RFC 9110 section 5.6.2). Tagged `#Pure`, `#ThreadSafe`.
+  Whether `name` is a non-empty token (RFC 9110 section 5.6.2). Tagged `.Pure`, `.ThreadSafe`.
 - **Headers** · [`export let is_tchar = func(b: uint8) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/headers.nra#L252)
-  Whether byte `b` is a tchar (RFC 9110 section 5.6.2). Tagged `#Pure`, `#ThreadSafe`.
+  Whether byte `b` is a tchar (RFC 9110 section 5.6.2). Tagged `.Pure`, `.ThreadSafe`.
 - **Headers** · [`export let is_valid_value = func(value: string) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/headers.nra#L260)
-  Whether `value` can be a field value: no CR, LF or NUL, and no other control byte except tab (RFC 9110 section 5.5). Tagged `#Pure`, `#ThreadSafe`.
+  Whether `value` can be a field value: no CR, LF or NUL, and no other control byte except tab (RFC 9110 section 5.5). Tagged `.Pure`, `.ThreadSafe`.
 - **Headers** · [`export let trim_value = func(value: string) -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/headers.nra#L272)
-  `value` without leading and trailing spaces and tabs. Tagged `#Pure`, `#ThreadSafe`.
+  `value` without leading and trailing spaces and tabs. Tagged `.Pure`, `.ThreadSafe`.
 - **Headers** · [`export let split_list = func(value: string) -> string[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/headers.nra#L287)
-  The comma-separated elements of one field value, trimmed, empty ones dropped; commas inside quoted strings do not separate. Tagged `#Pure`, `#ThreadSafe`.
+  The comma-separated elements of one field value, trimmed, empty ones dropped; commas inside quoted strings do not separate. Tagged `.Pure`, `.ThreadSafe`.
 <!-- END SOURCE API -->
 
 ## Detailed contracts

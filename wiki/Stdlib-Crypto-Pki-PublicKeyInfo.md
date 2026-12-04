@@ -12,7 +12,7 @@ The following public declarations are taken from the module source; each links t
 - **PublicKeyInfo** · [`export let KeyAlgorithm = enum ( Rsa, RsaPss, Ec, Ed25519, Ed448, X25519, X448, MlDsa44, MlDsa65, MlDsa87, MlKem512, MlKem768, MlKem1024, SlhDsa, Unknown, MlDsa65Ed25519 )`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/public-key-info.nra#L25)
   The public-key algorithms this module identifies. Since 0.3.0.
 - **PublicKeyInfo** · [`export let SubjectPublicKeyInfo = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/public-key-info.nra#L32)
-  A subject public key with its algorithm. Compared by its DER encoding. Tagged `#Final`. Since 0.3.0.
+  A subject public key with its algorithm. Compared by its DER encoding. Tagged `.Final`. Since 0.3.0.
 - **PublicKeyInfo.SubjectPublicKeyInfo** · [`export last algorithm: AlgorithmIdentifier`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/public-key-info.nra#L34)
   The AlgorithmIdentifier.
 - **PublicKeyInfo.SubjectPublicKeyInfo** · [`export last key: uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/public-key-info.nra#L36)
@@ -38,11 +38,11 @@ The following public declarations are taken from the module source; each links t
 - **PublicKeyInfo.SubjectPublicKeyInfo** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/public-key-info.nra#L179)
   "SubjectPublicKeyInfo(<algorithm>[ <parameter set>], <n> key bytes)".
 - **PublicKeyInfo** · [`export let parse = func(e: der.Element) -> Result<SubjectPublicKeyInfo>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/public-key-info.nra#L204)
-  Reads a SubjectPublicKeyInfo element. Tagged `#NoDiscard`. Since 0.3.0.
+  Reads a SubjectPublicKeyInfo element. Tagged `.NoDiscard`. Since 0.3.0.
 - **PublicKeyInfo** · [`export let parse_der = func(bytes: uint8[list]) -> Result<SubjectPublicKeyInfo>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/public-key-info.nra#L332)
-  Parses the DER encoding of a SubjectPublicKeyInfo. Tagged `#NoDiscard`. Since 0.3.0.
+  Parses the DER encoding of a SubjectPublicKeyInfo. Tagged `.NoDiscard`. Since 0.3.0.
 - **PublicKeyInfo** · [`export let of = func(id: AlgorithmIdentifier, key: uint8[list]) -> Result<SubjectPublicKeyInfo>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/public-key-info.nra#L336)
-  A SubjectPublicKeyInfo from an AlgorithmIdentifier and the raw key bytes (checked like `parse`). Tagged `#NoDiscard`. Since 0.3.0.
+  A SubjectPublicKeyInfo from an AlgorithmIdentifier and the raw key bytes (checked like `parse`). Tagged `.NoDiscard`. Since 0.3.0.
 <!-- END SOURCE API -->
 
 ## Shared contracts

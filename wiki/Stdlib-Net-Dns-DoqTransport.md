@@ -23,7 +23,7 @@ The following public declarations are taken from the module source; each links t
 - **DoqTransport** · [`export const Alpn = "doq"`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/doq-transport.nra#L21)
   The ALPN token (RFC 9250 section 4.1).
 - **DoqTransport** · [`export let DoqTransport = class implements transports.DnsTransport`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/doq-transport.nra#L28)
-  A DoQ transport. Tagged `#Final`, `#NotThreadSafe`.
+  A DoQ transport. Tagged `.Final`, `.NotThreadSafe`.
 - **DoqTransport.DoqTransport** · [`export last server: SocketAddr`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/doq-transport.nra#L30)
   The server.
 - **DoqTransport.DoqTransport** · [`export last server_name: string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/doq-transport.nra#L32)
@@ -37,7 +37,7 @@ The following public declarations are taken from the module source; each links t
 - **DoqTransport.DoqTransport** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/doq-transport.nra#L58)
   Text such as "DoqTransport(192.0.2.53:853)".
 - **DoqTransport** · [`export let stream_payload = func(query: messages.Message) -> Result<uint8[list]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/doq-transport.nra#L74)
-  What a DoQ client writes on its stream: the query with ID 0 (RFC 9250 section 4.2.1, "DNS Message IDs") behind its two-byte length (section 4.2). Tagged `#NoDiscard`.
+  What a DoQ client writes on its stream: the query with ID 0 (RFC 9250 section 4.2.1, "DNS Message IDs") behind its two-byte length (section 4.2). Tagged `.NoDiscard`.
 <!-- END SOURCE API -->
 
 ## Detailed contracts

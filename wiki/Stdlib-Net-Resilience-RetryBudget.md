@@ -19,7 +19,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **RetryBudget** · [`export let RetryBudget = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/retry-budget.nra#L13)
-  A ratio budget of retries to requests. Tagged `#Final`, `#NotThreadSafe`.
+  A ratio budget of retries to requests. Tagged `.Final`, `.NotThreadSafe`.
 - **RetryBudget.RetryBudget** · [`export let init = func(ratio_percent: int, initial: int, maximum: int, open: bool)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/retry-budget.nra#L25)
   A budget earning `percent` hundredths per request, starting with `initial` retries and holding at most `maximum`. Traps with "invalid argument: <name>" unless 0 <= percent, 0 <= initial <= maximum.
 - **RetryBudget.RetryBudget** · [`export let deposit = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/retry-budget.nra#L39)
@@ -31,9 +31,9 @@ The following public declarations are taken from the module source; each links t
 - **RetryBudget.RetryBudget** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/retry-budget.nra#L62)
   Text such as "RetryBudget(20 percent, balance 1.50)", or "RetryBudget(unlimited)".
 - **RetryBudget** · [`export let of = func(percent: int, initial: int, maximum: int) -> RetryBudget`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/retry-budget.nra#L74)
-  A budget of `percent` retries per 100 requests, starting with `initial` and holding at most `maximum`. Tagged `#NoDiscard`.
+  A budget of `percent` retries per 100 requests, starting with `initial` and holding at most `maximum`. Tagged `.NoDiscard`.
 - **RetryBudget** · [`export let unlimited = func -> RetryBudget`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/retry-budget.nra#L79)
-  A budget that always allows a retry. Tagged `#NoDiscard`.
+  A budget that always allows a retry. Tagged `.NoDiscard`.
 <!-- END SOURCE API -->
 
 ## Detailed contracts

@@ -13,7 +13,7 @@ let program = import:Std.Program;
 let result = import:Std.Core.Result;
 let ui = import:Std.Ui;
 
-#Immutable
+.Immutable
 let Stock = class (
     export last name: string;
     export last count: int32;

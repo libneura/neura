@@ -18,12 +18,12 @@ The [`#Final` tag](Tags#final-and-sealed) on a class forbids subclasses (`E0912`
 <!-- example: check -->
 ```neura
 let Shapes = module (
-    #Sealed
+    .Sealed
     export let Shape = interface (
         let sides = func() -> int32;
     );
 
-    #Final
+    .Final
     export let Square = class implements Shape (
         export let.override sides = func() -> int32 {
             return 4;

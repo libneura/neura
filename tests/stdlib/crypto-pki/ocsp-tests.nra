@@ -256,6 +256,37 @@ let OcspTests = module (
         test.assert(sent.status == ocsp.CertStatus.Good);
     };
 
+    // The certificate and the issuer are read from their encodings. resp-two signs a good entry for leaf and a
+    // revoked entry for neg-expired; neg-expired's parsed serial list set to leaf's serial after parsing.
+    export let test_certificate_follows_its_encoding = func {
+        last at = now();
+        last v = verifier();
+        last subject = cert("neg-expired");
+        last leaf_serial = cert("leaf").serial;
+        last serial = subject.serial;
+        while (serial.length > 1) {
+            serial.remove_at(serial.length - 1);
+        }
+        serial[0] = leaf_serial[0];
+        for (let i = 1; i < leaf_serial.length; i++) {
+            serial.append(leaf_serial[i]);
+        }
+        last status = test.assert_ok(ocsp.verify(response("resp-two"), subject, cert("inter"), v, at, 300, new));
+        test.assert(status.status == ocsp.CertStatus.Revoked);
+        last basic = test.assert_some(response("resp-two").basic);
+        for (let single in basic.responses) {
+            last names_leaf = single.cert_id.matches(cert("leaf"), cert("inter"));
+            test.assert(single.cert_id.matches(subject, cert("inter")) == !names_leaf);
+        }
+        last id = ocsp.for_certificate(subject, cert("inter"), ocsp.CertIdHash.Sha1);
+        test.assert(id.equals(ocsp.for_certificate(cert("neg-expired"), cert("inter"), ocsp.CertIdHash.Sha1)));
+        // The issuer's parsed key changed after parsing.
+        last issuer = cert("inter");
+        issuer.public_key.key[0] = issuer.public_key.key[0] ^ 1;
+        last by_issuer = test.assert_ok(ocsp.verify(response("resp-two"), cert("neg-expired"), issuer, v, at, 300, new));
+        test.assert(by_issuer.status == ocsp.CertStatus.Revoked);
+    };
+
     let find = func(haystack: uint8[list], needle: uint8[list]) -> int {
         for (let i = 0; i + needle.length <= haystack.length; i++) {
             let ok = true;

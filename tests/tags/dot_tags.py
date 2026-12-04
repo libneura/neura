@@ -116,13 +116,33 @@ class DotTagTests(unittest.TestCase):
         # Inside an interpolation hole, an HTML hole and an @if condition.
         self.diagnostic('let f = func() -> string => $"{1 # 2}";\n', "E0272", 1, 34, 1)
         self.diagnostic("let page = html() { <p>{ 1 # 2 }</p> };\n", "E0272", 1, 28, 1)
-        self.diagnostic("let page = html() { @if (# ready) { <p>x</p> } };\n", "E0272", 1, 26, 1)
+        self.diagnostic("let page = html() { @if (1 # 2) { <p>x</p> } };\n", "E0272", 1, 28, 1)
+        # A '#' that begins a tag leaves the error that stopped there.
+        self.diagnostic("let page = html() { @if (# ready) { <p>x</p> } };\n", "E0249", 1, 21, 6)
 
     def test_hash_under_typeof_is_reported_once(self):
         # typeof reads its operand as a type first, speculatively.
         self.source.write_text('let t = typeof(func(#Note("x") v: int32) -> int32 => v);\n')
         result = self.neura("check", "program.nra", "--error-format=short")
         self.assertEqual(result.stderr.count(b"error[E0272]"), 1, result.stderr.decode("utf-8"))
+
+    def test_hash_in_a_hole_under_typeof_is_reported_once(self):
+        self.source.write_text('let t = typeof($"{(func(#Note("x") v: int32) -> int32 => v)(1)}");\n')
+        result = self.neura("check", "program.nra", "--error-format=short")
+        self.assertEqual(result.stderr.count(b"error[E0272]"), 1, result.stderr.decode("utf-8"))
+
+    def test_hash_read_only_by_an_abandoned_reading_is_not_reported(self):
+        # `a < class (...) >` reads as type arguments only when '(' follows;
+        # the reading reaches the sigil (the first program shows it), and
+        # when it is abandoned for the comparison, which stops at 'class',
+        # what it recorded goes with it.
+        kept = "let a = func<T>() -> int32 => 1;\nlet v = a < class ( #Note let x: int32 = 1; ) >();\n"
+        self.diagnostic(kept, "E0272", 2, 21, 1)
+        abandoned = "let a = 1;\nlet c = 2;\nlet v = a < class ( #Note let x = 1; ) > c;\n"
+        self.source.write_text(abandoned)
+        result = self.neura("check", "program.nra", "--error-format=short")
+        self.assertNotIn(b"E0272", result.stderr)
+        self.assertIn(b"program.nra:3:13: error[E0204]", result.stderr)
 
     def test_hash_in_an_interpolation_is_reported_and_fixed(self):
         source = 'let f = func() -> string => $"{(func(#Note("x") v: int32) -> int32 => v)(3)}";\n'

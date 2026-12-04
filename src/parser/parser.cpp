@@ -6,7 +6,6 @@
 #include <charconv>
 #include <functional>
 #include <cstddef>
-#include <set>
 #include <string_view>
 #include <utility>
 
@@ -93,7 +92,6 @@ private:
     const std::vector<Token>& tokens_;
     bool template_neura_;
     std::vector<std::size_t>* tag_sigils_;
-    std::set<std::size_t> retired_sigils_;
     std::size_t cursor_{};
     // Syntax errors found so far (Tooling.md, Diagnostics): the parser
     // records an error, skips to the end of the statement or member that
@@ -288,13 +286,35 @@ private:
     }
 
     // '#' is a token of the language only as the retired tag sigil. When
-    // the parse stops at one anywhere else, that is the error (E0272,
-    // without a fix), in place of what the parser expected there.
+    // the parse stops at one that does not begin a tag (a name or '[' after
+    // it, as tag_list reads it), that is the error (E0272, without a fix),
+    // in place of what the parser expected there. A '#' that begins a tag
+    // leaves the error that stopped there, such as a missing ';' before it.
     Diagnostic stray_hash(const Diagnostic& error) const {
         if (current().kind != TokenKind::Symbol || current().text != "#") return error;
+        if (next_is(1, "[") || (cursor_ + 1 < tokens_.size() && tokens_[cursor_ + 1].kind == TokenKind::Identifier))
+            return error;
         return Diagnostic(current().span, "'#' is not a token of the language").with_code("E0272")
             .label("'#' is the retired tag sigil")
             .help("a tag is written '.Name', before a declaration, a parameter, a variant or a field");
+    }
+
+    // What record() has collected, so that a speculative parse that is
+    // abandoned leaves nothing behind: the errors it recorded belong to a
+    // reading that was not kept (as SpeculativeDiagnostics does for the sink).
+    struct RecordedMark {
+        std::size_t size;
+        bool stopped;
+    };
+
+    RecordedMark recorded_mark() const { return {errors_.size(), stopped_}; }
+
+    // Removes and returns what was recorded since `mark`.
+    std::vector<Diagnostic> take_recorded(const RecordedMark& mark) {
+        std::vector<Diagnostic> taken(errors_.begin() + static_cast<std::ptrdiff_t>(mark.size), errors_.end());
+        errors_.erase(errors_.begin() + static_cast<std::ptrdiff_t>(mark.size), errors_.end());
+        stopped_ = mark.stopped;
+        return taken;
     }
 
     // Records an error that leaves the parse in a known state, so nothing
@@ -811,10 +831,8 @@ private:
     }
 
     // The retired '#' before a tag or a tag group (E0272), with the one-byte
-    // fix to '.'. The tags parse as with '.'. A sigil is reported once even
-    // when a speculative parse that is then abandoned read it first.
+    // fix to '.'. The tags parse as with '.'.
     void retired_tag_sigil(const Token& sigil) {
-        if (!retired_sigils_.insert(sigil.span.offset).second) return;
         record(Diagnostic(sigil.span, "the '#' tag sigil is retired; write '.'").with_code("E0272")
                    .label("write '.' here")
                    .suggest("replace '#' with '.'", sigil.span, ".", Applicability::MachineApplicable));
@@ -2741,6 +2759,7 @@ private:
     std::vector<TypeSyntax> postfix_type_arguments() {
         const auto start = cursor_;
         advance();
+        const auto recorded = recorded_mark();
         SpeculativeDiagnostics speculative;
         try {
             auto result = type_arguments();
@@ -2751,6 +2770,7 @@ private:
         } catch (const Diagnostic&) {
             // The angle bracket can instead be an ordering operator.
         }
+        take_recorded(recorded);
         cursor_ = start;
         return {};
     }
@@ -3160,7 +3180,10 @@ private:
                 .help("write 'typeof(value)' for the type of a value, or 'typeof(Type)' for a type");
         const auto operand = cursor_;
         std::optional<std::size_t> type_end;
+        // What each reading recorded is kept only if that reading is.
+        std::vector<Diagnostic> type_recorded;
         {
+            const auto recorded = recorded_mark();
             SpeculativeDiagnostics speculative;
             try {
                 auto written = type();
@@ -3170,11 +3193,13 @@ private:
                 }
             } catch (const Diagnostic&) {
             }
+            type_recorded = take_recorded(recorded);
         }
         cursor_ = operand;
         if (!type_end) {
             result.operands.push_back(expression());
         } else {
+            const auto recorded = recorded_mark();
             SpeculativeDiagnostics speculative;
             try {
                 auto value = expression();
@@ -3184,7 +3209,11 @@ private:
                 }
             } catch (const Diagnostic&) {
             }
-            if (result.operands.empty()) cursor_ = *type_end;
+            if (result.operands.empty()) {
+                take_recorded(recorded);
+                cursor_ = *type_end;
+                for (const auto& error : type_recorded) record(error);
+            }
         }
         expect(")");
         result.span = span_from(start);

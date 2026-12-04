@@ -684,7 +684,7 @@ let banner = func(name: string) -> string {
 };
 ```
 
-Prefix and postfix increment and decrement require a mutable numeric binding, field, or element. They evaluate the destination once and add or subtract a one of its type. `++x` and `--x` yield the updated value. `x++` and `x--` yield the previous value. The usual arithmetic rules apply, including checked integer overflow. [Numbers](Numbers.md) specifies integer and floating-point arithmetic. `+` and `+=` can also concatenate strings.
+Prefix and postfix increment and decrement require a mutable numeric binding, field, or element. They evaluate the destination once and add or subtract a one of its type. `++x` and `--x` yield the updated value. `x++` and `x--` yield the previous value. The usual arithmetic rules apply, including checked integer overflow. [Numbers](Numbers.md) specifies integer and floating-point arithmetic. `+` and `+=` also join strings, as a [string join](#string-chains).
 
 `not` is `!` spelled as a word ([design](../design/Expressions030.md#negation-words), implemented, proposed). It is a reserved word and a prefix operator at the level of `!`, with the same `bool` operand and the same result, so `not a && b` is `(not a) && b` and `not x == y` is `(not x) == y`; write `not (x == y)` for the other reading. `x is not T` is `!(x is T)`, with the type rules of `is`. Both build the same program as the `!` forms, and the formatter keeps the spelling that was written.
 
@@ -713,7 +713,7 @@ A conditional expression `condition ? when_true : when_false` evaluates its Bool
 
 `a .. b .. c` with `string` operands joins their text in written order ([design](../design/Expressions030.md#string-chains), implemented, proposed). The first operand decides the role of `..`: a `string` makes a chain, and an integer makes a [range](Collections.md#ranges). A chain has two or more operands, each a `string`; nothing is converted, so a value of another type is `E1100`, with the suggestion to call `to_string()`. The operands are evaluated once each, left to right, and a trap stops the chain before any later operand runs. Empty operands and every byte are kept.
 
-`..` binds more loosely than every binary operator and `??`, and more tightly than `? :`: `a .. b == c` is `a .. (b == c)` (`E1100` at the `bool`), so write `(a .. b) == c`, and `c ? a .. b : d` takes the chain as its middle arm. A parenthesized chain is one operand. Adjacent string literals fold at compile time, so `"hi " .. "there"` is the constant `"hi there"`. A chain takes no step, braces do not group it, and `..=` does not join text in an expression (`E0263`); as a statement, `text ..= more;` appends to a string. `+` and `+=` still concatenate two strings.
+`..` binds more loosely than every binary operator and `??`, and more tightly than `? :`: `a .. b == c` is `a .. (b == c)` (`E1100` at the `bool`), so write `(a .. b) == c`, and `c ? a .. b : d` takes the chain as its middle arm. Parentheses group a chain but do not make it a separate join (see below). Adjacent string literals fold at compile time, so `"hi " .. "there"` is the constant `"hi there"`. A chain takes no step, braces do not group it, and `..=` does not join text in an expression (`E0263`); as a statement, `text ..= more;` appends to a string.
 
 <!-- example: run -->
 ```neura
@@ -737,7 +737,9 @@ Hello, Ada! You have 3 messages.
 [x]
 ```
 
-A chain evaluates its operands once each, left to right, then allocates its result once and copies each operand's bytes once, however many operands it has; `a + b + c` allocates a string per `+`. A parenthesized inner chain is a separate allocation, made before the next outer operand is evaluated. A result longer than the text length limit, or one the heap budget cannot hold, traps after every operand ran and stores nothing.
+`a + b` with `string` operands joins them too. The right operand of `+` is typed against `string`, so `+` accepts every operand a chain accepts, and also one whose type only the expected `string` decides, such as a generic call's result; neither converts a value of another type to text (`E0403` for `+`). `place += text` on a `string` place appends as `place ..= text` does.
+
+A string join tree is any nesting of string `+` and string `..`, with or without parentheses: `a + b + c`, `(a + b) + c`, `a + (b .. c)` and `(a .. b) .. c` are each one join. A join evaluates all its operands once each, left to right, and then builds its result once, copying each operand's bytes once, however many operands it has; parentheses group but do not add an allocation. Adjacent string constants in a join fold at compile time, so `name + "x" + "y"` joins two operands, and a static constant whose join has only constant operands is the joined constant. No user code runs as part of the join itself: a getter, a call or a conversion runs as the evaluation of its own operand, in that order. A result longer than the text length limit, or one the heap budget cannot hold, traps after every operand ran and stores nothing.
 
 ### Character literals
 

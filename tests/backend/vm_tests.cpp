@@ -726,8 +726,9 @@ namespace neura::testing {
 
 // docs/design/Expressions030.md, String chains, Allocation: a chain of k
 // runtime string operands creates one text entry and copies its B bytes
-// once (NVR 1.9 concat-text); the same chains written with `+` create
-// k - 1 entries. Built optimized and unoptimized. The counts are the heap's
+// once (NVR 1.9 concat-text); the same chains written with `+` are string
+// join trees and do the same (docs/lang/CoreLanguage.md, String chains).
+// Built optimized and unoptimized. The counts are the heap's
 // test-only counters (RunResult::text_allocations), not the heap peak.
 NEURA_TEST(vm, string_chains_allocate_once) {
     const auto directory = fs::temp_directory_path() / "neura-vm-tests";
@@ -773,7 +774,8 @@ NEURA_TEST(vm, string_chains_allocate_once) {
         const auto control = run_captured(added);
         check(control.result.completed && control.result.status == 0,
               "plus" + mode + ": " + describe_trap(control.result, added));
-        check_equal(control.result.text_allocations, std::uint64_t{1 + 3 + 15}, "'+' allocates k - 1 times" + mode);
+        check_equal(control.result.text_allocations, std::uint64_t{3}, "one text allocation per '+' join" + mode);
+        check_equal(control.result.text_bytes_copied, std::uint64_t{32}, "each '+' result byte copied once" + mode);
     }
 }
 

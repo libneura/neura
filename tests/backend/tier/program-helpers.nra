@@ -88,8 +88,11 @@ let ProgramHelpers = module:program.Entry (
         for (let i = 0; i < size; i = i + 1) {
             let part = base.slice(0, 1 + (i % 2) * 2);
             let both = part + base.slice(7, 8);
+            // An array's text is built from its bytes (a construct-text helper).
+            let pair: int32[] = [i, i + 1];
             total = (total + (both.byte_length as int64) + ((i as int64).to_string().byte_length as int64) +
-                     (node.hash_code() as int64 & 7) + (node.to_string().byte_length as int64)) & Mask;
+                     (node.hash_code() as int64 & 7) + (node.to_string().byte_length as int64) +
+                     (pair.to_string().byte_length as int64)) & Mask;
         }
         return total;
     };

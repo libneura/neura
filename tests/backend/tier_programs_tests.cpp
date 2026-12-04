@@ -476,7 +476,7 @@ NEURA_TEST(tier, kernel_calls_in_programs_match_tier_0_at_every_step_limit) {
     // include the kernel's.
     const auto image = build_program({tier_program(environment, "program-helpers")});
     nvm::TierCache cache(image, eager_programs());
-    const std::vector<std::string> arguments{"kernel", "3"};
+    const std::vector<std::string> arguments{"kernel", "4"};
     compare_with_tier_0(image, cache, "kernel", arguments);
     const auto reference = run_captured(image, limits_at(0), std::nullopt, arguments).result;
     check(reference.steps > 100, "kernels charge steps");

@@ -3547,8 +3547,13 @@ IrNode Lowering::binary(const Expr& expr, Context& context, const IrType* expect
             right = value(rhs, context, &left.type);
         }
     }
-    if (!comparison)
-        return arithmetic(op, expr.span, std::move(left), std::move(right));
+    if (!comparison) {
+        // Checked as a binary operation, then a string `+` joins as one
+        // string join tree.
+        auto result = arithmetic(op, expr.span, std::move(left), std::move(right));
+        if (result.type.kind == TypeKind::String) return concatenate_text(std::move(result.operands), expr.span);
+        return result;
+    }
     if (!comparable(program_, receiver_type(left.type), op))
         throw Diagnostic(expr.span, "operator '" + op + "' is not defined for " + describe(left.type))
             .with_code("E0413");
@@ -3889,18 +3894,27 @@ bool Lowering::lowers_to_text(const Expr& syntax, Context& context) {
     }
 }
 
-// The text of `operands` in order. Adjacent string constants fold at
+// The text of `operands` in order. A string join tree, any nesting of
+// string `+` and string `..` with or without parentheses, is one join
+// (docs/lang/CoreLanguage.md, String chains): an operand that is itself a
+// join gives its operands in place, so every leaf is evaluated, left to
+// right, before the one allocation. Adjacent string constants fold at
 // compile time; two or more operands left after folding are one
-// `concat text` (NeuraIR 1.15), which allocates once.
+// `concat text` (NeuraIR 1.15).
 IrNode Lowering::concatenate_text(std::vector<IrNode> operands, const Span& span) {
     std::vector<IrNode> folded;
-    for (auto& operand : operands) {
+    const auto append = [&](const auto& self, IrNode operand) -> void {
+        if (operand.op == IrOp::ConcatText) {
+            for (auto& inner : operand.operands) self(self, std::move(inner));
+            return;
+        }
         if (operand.op == IrOp::String && !folded.empty() && folded.back().op == IrOp::String) {
             folded.back().text += operand.text;
-            continue;
+            return;
         }
         folded.push_back(std::move(operand));
-    }
+    };
+    for (auto& operand : operands) append(append, std::move(operand));
     if (folded.size() == 1) return std::move(folded.front());
     auto result = node(IrOp::ConcatText, span, string_type);
     result.operands = std::move(folded);
@@ -4986,6 +5000,10 @@ IrNode Lowering::statement(const Statement& stmt, Context& context) {
             const auto op = stmt.assignment_operator.substr(0, stmt.assignment_operator.size() - 1);
             auto right = value(stmt.expressions[1], context, is_shift(op) ? nullptr : &destination.type);
             auto source = arithmetic(op, stmt.span, read_place(destination, context), std::move(right));
+            // `place += text` appends as `place ..= text` does: the old
+            // value, then the right operands, then one join.
+            if (source.type.kind == TypeKind::String)
+                source = concatenate_text(std::move(source.operands), stmt.span);
             result.body.push_back(store_place(std::move(destination), std::move(source), stmt.span));
             return result;
         }

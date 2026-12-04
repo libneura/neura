@@ -127,7 +127,10 @@ CATEGORIES = {
 # Strings in tests that may hold Neura source, as (pattern, group, raw).
 # A raw string is written back as it is; one with escapes is only listed.
 EMBEDDED = {
-    ".cmake": [re.compile(r"\[(=*)\[\n?(.*?)\]\1\]", re.DOTALL)],
+    # A bracket argument (or a bracket comment, after "#") opens after a
+    # space, a "(" or a line start, never inside a quoted regular
+    # expression such as "\\[[EW]".
+    ".cmake": [re.compile(r"(?<![^\s(#])\[(=*)\[\n?(.*?)\]\1\]", re.DOTALL)],
     ".py": [re.compile(r'(?<![\w])(r?)"""(.*?)"""', re.DOTALL), re.compile(r"(?<![\w])(r?)'''(.*?)'''", re.DOTALL)],
     ".cpp": [re.compile(r'R"([^(\s]*)\((.*?)\)\1"', re.DOTALL)],
     ".hpp": [re.compile(r'R"([^(\s]*)\((.*?)\)\1"', re.DOTALL)],

@@ -776,6 +776,9 @@ def migrate_reading() -> None:
     cmake = 'file(WRITE x.nra [=[\nlet a = 1;\n]=])\nset(X [[not neura]])\n'
     blocks = list(module.embedded_blocks("tests/a.cmake", cmake))
     same("migrate: a CMake bracket argument", str([(b[2], b[3]) for b in blocks]), "[('let a = 1;\\n', True)]")
+    regex = 'if(NOT x MATCHES "a(\\\\[[EW][0-9]+\\\\])?:")\nfile(WRITE y.nra [=[\nlet b = 2;\n]=])\n'
+    same("migrate: a '[[' inside a quoted regular expression opens no bracket argument",
+         str([b[2] for b in module.embedded_blocks("tests/a.cmake", regex)]), "['let b = 2;\\n']")
     python = 'A = """let a = 1;\n"""\nB = """let b = "\\\\n";\n"""\nC = r"""let c = 2;"""\nD = """plain text"""\n'
     blocks = list(module.embedded_blocks("tests/a.py", python))
     same("migrate: Python strings, with and without escapes",

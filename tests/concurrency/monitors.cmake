@@ -235,7 +235,7 @@ endforeach()
 file(READ "${TEST_DIR}/app.nra" app_source)
 string(REPLACE "lib.double(lib.double(value))" "lib.triple(value)" untagged_app "${app_source}")
 file(WRITE "${TEST_DIR}/untagged-app.nra" "${untagged_app}")
-reject("library" "untagged-app.nra:5:1: error\\[E0917\\]: #Pure function 'quadruple' is not pure: it reaches 'triple', which is declared in a prebuilt module without #Pure" untagged-app.nra)
+reject("library" "untagged-app.nra:5:1: error\\[E0917\\]: .Pure function 'quadruple' is not pure: it reaches 'triple', which is declared in a prebuilt module without .Pure" untagged-app.nra)
 
 # Without #Synchronized the spawn is rejected, naming the member that keeps
 # the class from being shared; a state access through another instance does

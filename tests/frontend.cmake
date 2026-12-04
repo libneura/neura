@@ -1136,22 +1136,22 @@ if(NOT fixed MATCHES "[.]Deprecated[(]use_instead: fresh[)]" OR NOT fixed MATCHE
 endif()
 
 # Tag validation: each rule's code at its span.
-check_rejection(tag-unknown ".Depricated\nlet f = func() -> int32 {\n    return 1;\n};" "2:2" "unknown tag #Depricated")
-check_rejection(tag-target ".Inline\nlet Shape = class ();" "2:2" "#Inline does not apply to a class")
-check_rejection(tag-variant-target "let Color = enum (\n    .Final Red\n);" "3:6" "#Final does not apply to an enum variant")
-check_rejection(tag-parameter-target "let f = func(.Deprecated value: int32) -> int32 {\n    return value;\n};" "2:15" "#Deprecated does not apply to a parameter")
-check_rejection(tag-local-target "let f = func() -> int32 {\n    .Stable\n    let value: int32 = 1;\n    return value;\n};" "3:6" "#Stable does not apply to a local binding")
-check_rejection(tag-lambda-parameter "let f = func() -> int32 {\n    let g = func(.Unit(1) value: int32) -> int32 {\n        return value;\n    };\n    return g(1);\n};" "3:24" "#Unit expects a string")
-check_rejection(tag-too-many ".Since(\"0.1.0\", \"0.2.0\")\nlet x: int32 = 1;" "2:17" "#Since takes 1 argument")
-check_rejection(tag-no-arguments ".Stable(true)\nlet x: int32 = 1;" "2:9" "#Stable takes no arguments")
+check_rejection(tag-unknown ".Depricated\nlet f = func() -> int32 {\n    return 1;\n};" "2:2" "unknown tag .Depricated")
+check_rejection(tag-target ".Inline\nlet Shape = class ();" "2:2" ".Inline does not apply to a class")
+check_rejection(tag-variant-target "let Color = enum (\n    .Final Red\n);" "3:6" ".Final does not apply to an enum variant")
+check_rejection(tag-parameter-target "let f = func(.Deprecated value: int32) -> int32 {\n    return value;\n};" "2:15" ".Deprecated does not apply to a parameter")
+check_rejection(tag-local-target "let f = func() -> int32 {\n    .Stable\n    let value: int32 = 1;\n    return value;\n};" "3:6" ".Stable does not apply to a local binding")
+check_rejection(tag-lambda-parameter "let f = func() -> int32 {\n    let g = func(.Unit(1) value: int32) -> int32 {\n        return value;\n    };\n    return g(1);\n};" "3:24" ".Unit expects a string")
+check_rejection(tag-too-many ".Since(\"0.1.0\", \"0.2.0\")\nlet x: int32 = 1;" "2:17" ".Since takes 1 argument")
+check_rejection(tag-no-arguments ".Stable(true)\nlet x: int32 = 1;" "2:9" ".Stable takes no arguments")
 check_rejection(tag-list ".Since([\"0.1.0\"])\nlet x: int32 = 1;" "2:8" "found a list")
 check_rejection(tag-integer-range ".Unit(\"ms\")\n.Range(min: 0, max: 99999999999999999999)\nlet x: int32 = 1;" "3:21" "does not fit in 64 bits")
-check_rejection(tag-reserved-memoize ".Memoize\nlet f = func() -> int32 {\n    return 1;\n};" "2:1" "#Memoize is reserved")
-check_rejection(tag-reserved-checked "let C = class (\n    .Isolated\n    export let f = func() -> int32 {\n        return 1;\n    };\n);" "3:5" "#Isolated is reserved")
+check_rejection(tag-reserved-memoize ".Memoize\nlet f = func() -> int32 {\n    return 1;\n};" "2:1" ".Memoize is reserved")
+check_rejection(tag-reserved-checked "let C = class (\n    .Isolated\n    export let f = func() -> int32 {\n        return 1;\n    };\n);" "3:5" ".Isolated is reserved")
 # The checked tags (Tags.md): each rule's code at its span.
-check_rejection(tag-immutable-target "let C = class (\n    .Immutable\n    let x: int32 = 0;\n);" "3:6" "#Immutable does not apply to a field")
-check_rejection(tag-pure-global "let total: int32 = 0;\n.Pure\nlet f = func() -> int32 {\n    return total;\n};" "3:1" "error\\[E0917\\]: #Pure function 'f' is not pure: it reads the reassignable binding 'total'")
-check_rejection(tag-pure-host "let console = import:Std.Io.Console;\n.Pure\nlet f = func() {\n    console.print_line(\"x\");\n};" "3:1" "error\\[E0917\\]: #Pure function 'f' is not pure: it reaches '[a-z_]+', which makes the host request neura[.]console")
+check_rejection(tag-immutable-target "let C = class (\n    .Immutable\n    let x: int32 = 0;\n);" "3:6" ".Immutable does not apply to a field")
+check_rejection(tag-pure-global "let total: int32 = 0;\n.Pure\nlet f = func() -> int32 {\n    return total;\n};" "3:1" "error\\[E0917\\]: .Pure function 'f' is not pure: it reads the reassignable binding 'total'")
+check_rejection(tag-pure-host "let console = import:Std.Io.Console;\n.Pure\nlet f = func() {\n    console.print_line(\"x\");\n};" "3:1" "error\\[E0917\\]: .Pure function 'f' is not pure: it reaches '[a-z_]+', which makes the host request neura[.]console")
 check_rejection(tag-pure-closure ".Pure\nlet f = func(g: func(int32) -> int32) -> int32 {\n    return g(1);\n};" "2:1" "E0917.*calls a function value")
 # A kernel writes the list it receives for a writable view or a state, so a
 # #Pure function may pass it only a list it allocated (docs/lang/Tags.md).
@@ -1225,7 +1225,7 @@ foreach(command IN ITEMS check build)
         list(APPEND arguments -o tag-pure-generic.nvr)
     endif()
     run_status(output status ${arguments})
-    if(status STREQUAL "0" OR NOT output MATCHES "error\\[E0917\\]: #Pure function 'text<Box>' is not pure: it reaches 'to_string', which assigns the binding 'counter'"
+    if(status STREQUAL "0" OR NOT output MATCHES "error\\[E0917\\]: .Pure function 'text<Box>' is not pure: it reaches 'to_string', which assigns the binding 'counter'"
        OR NOT output MATCHES "tag-pure-generic[.]nra:13:5" OR NOT output MATCHES "in the specialization 'text<Box>'")
         message(FATAL_ERROR "Expected ${command} to reject the specialization text<Box>\n${output}")
     endif()
@@ -1255,18 +1255,18 @@ check_rejection(tag-immutable-list ".Immutable\nlet P = class (\n    export cons
 # state given to a spawned task (E0602).
 check_rejection(frozen-string-builder "let frozen = import:Std.Collections.Frozen;\nlet builder = import:Std.Core.StringBuilder;\nlet parts = frozen.empty<builder.StringBuilder>();" "4:26" "error\\[E0580\\]: type StringBuilder is not deeply immutable")
 check_rejection(spawned-ui-state "let ui = import:Std.Ui;\nlet read = func(state: ui.State<int32>) -> int32 => state.get();\nlet start = func() -> int32 {\n    let state = new ui.State<int32>(1);\n    scope {\n        let task = spawn read(state);\n        return task.join();\n    }\n};" "7:31" "error\\[E0602\\]")
-check_rejection(tag-immutable-base "let B = class (\n    export let x: int32 = 0;\n);\n.Immutable\nlet P = class:B ();" "5:1" "error\\[E0920\\]: #Immutable class 'P' extends 'B'")
+check_rejection(tag-immutable-base "let B = class (\n    export let x: int32 = 0;\n);\n.Immutable\nlet P = class:B ();" "5:1" "error\\[E0920\\]: .Immutable class 'P' extends 'B'")
 check_rejection(tag-synchronized-interface "let I = interface (\n    .Synchronized\n    let f = func() -> int32;\n);" "3:5" "error\\[E0921\\].*interface method")
-check_rejection(tag-synchronized-static "let C = class (\n    .Synchronized\n    export static let f = func() -> int32 {\n        return 1;\n    };\n);" "3:5" "error\\[E0921\\]: #Synchronized method 'f' is static")
-check_rejection(tag-thread-safe-class ".ThreadSafe\nlet C = class (\n    export let x: int32 = 0;\n);" "2:1" "error\\[E0609\\]: #ThreadSafe class 'C' cannot be shared between tasks")
+check_rejection(tag-synchronized-static "let C = class (\n    .Synchronized\n    export static let f = func() -> int32 {\n        return 1;\n    };\n);" "3:5" "error\\[E0921\\]: .Synchronized method 'f' is static")
+check_rejection(tag-thread-safe-class ".ThreadSafe\nlet C = class (\n    export let x: int32 = 0;\n);" "2:1" "error\\[E0609\\]: .ThreadSafe class 'C' cannot be shared between tasks")
 check_rejection(tag-not-thread-safe-class ".NotThreadSafe\nlet P = class (\n    export const x: int32 = 0;\n);\nlet use = func(p: P) {};\nlet run = func() {\n    scope {\n        spawn use(new P());\n    }\n};" "9:19" "error\\[E0602\\]: a value of type P is not transferable")
 # #NotThreadSafe on a class keeps its instances in one task: it cannot be
 # #Immutable or #Synchronized (E0907), and no class that extends it can be
 # #ThreadSafe (E0610).
-check_rejection(tag-not-thread-safe-immutable ".NotThreadSafe\n.Immutable\nlet P = class (\n    export const x: int32 = 0;\n);" "3:1" "error\\[E0907\\]: #Immutable conflicts with #NotThreadSafe")
-check_rejection(tag-not-thread-safe-synchronized ".[NotThreadSafe, Synchronized]\nlet P = class (\n    let x: int32 = 0;\n);" "2:18" "error\\[E0907\\]: #Synchronized conflicts with #NotThreadSafe")
-check_rejection(tag-not-thread-safe-subclass ".NotThreadSafe\nlet B = class (\n    export let x: int32 = 0;\n);\n.ThreadSafe\nlet C = class:B ();" "6:1" "error\\[E0610\\]: class 'C' is #NotThreadSafe and cannot be #ThreadSafe")
-check_rejection(tag-not-thread-safe-monitor-base ".Synchronized\nlet Counter = class (\n    let n: int32 = 0;\n    export let bump = func() -> int32 {\n        n = n + 1;\n        return n;\n    };\n);\n.NotThreadSafe\nlet Local = class:Counter ();" "2:1" "error\\[E0610\\]: class 'Local' is #NotThreadSafe and cannot be a monitor: method 'bump' is #Synchronized")
+check_rejection(tag-not-thread-safe-immutable ".NotThreadSafe\n.Immutable\nlet P = class (\n    export const x: int32 = 0;\n);" "3:1" "error\\[E0907\\]: .Immutable conflicts with .NotThreadSafe")
+check_rejection(tag-not-thread-safe-synchronized ".[NotThreadSafe, Synchronized]\nlet P = class (\n    let x: int32 = 0;\n);" "2:18" "error\\[E0907\\]: .Synchronized conflicts with .NotThreadSafe")
+check_rejection(tag-not-thread-safe-subclass ".NotThreadSafe\nlet B = class (\n    export let x: int32 = 0;\n);\n.ThreadSafe\nlet C = class:B ();" "6:1" "error\\[E0610\\]: class 'C' is .NotThreadSafe and cannot be .ThreadSafe")
+check_rejection(tag-not-thread-safe-monitor-base ".Synchronized\nlet Counter = class (\n    let n: int32 = 0;\n    export let bump = func() -> int32 {\n        n = n + 1;\n        return n;\n    };\n);\n.NotThreadSafe\nlet Local = class:Counter ();" "2:1" "error\\[E0610\\]: class 'Local' is .NotThreadSafe and cannot be a monitor: method 'bump' is .Synchronized")
 # A task may allocate and use an instance of a #NotThreadSafe class of its
 # own, and the task that runs main may call a #NotThreadSafe function in a
 # program that spawns other tasks: only what a spawned call or a parallel
@@ -1314,8 +1314,8 @@ run_success(own_output run tag-not-thread-safe-own.nvr)
 if(NOT own_output STREQUAL "6\n2\n")
     message(FATAL_ERROR "Unexpected output of tag-not-thread-safe-own.nvr: ${own_output}")
 endif()
-check_rejection(tag-final-sealed ".[Final, Sealed]\nlet C = class ();" "2:10" "#Sealed conflicts with #Final")
-check_rejection(tag-hot-cold ".Hot\n.Cold\nlet f = func() -> int32 {\n    return 1;\n};" "3:1" "#Cold conflicts with #Hot")
+check_rejection(tag-final-sealed ".[Final, Sealed]\nlet C = class ();" "2:10" ".Sealed conflicts with .Final")
+check_rejection(tag-hot-cold ".Hot\n.Cold\nlet f = func() -> int32 {\n    return 1;\n};" "3:1" ".Cold conflicts with .Hot")
 check_rejection(tag-discard-name ".Stable\nlet _ = 3;" "2:1" "tags cannot apply to '_'")
 check_rejection(tag-end-of-file "let x: int32 = 1;\n.Stable" "3:8" "expected a declaration after tags")
 check_rejection(tag-deny-code "let Api = module (\n    .Deprecated\n    export let old = func() -> int32 {\n        return 1;\n    };\n);\n.Deny(W0001)\nlet x: int32 = Api.old();" "9:16" "'old' is deprecated")
@@ -1379,12 +1379,12 @@ endif()
 
 # The catalogue and the explain pages of warnings.
 run_success(catalogue tags)
-if(NOT catalogue MATCHES "#Deprecated[(]as_of: string = \"\", use_instead: name = \"\", reason: string = \"\"[)]"
+if(NOT catalogue MATCHES "[.]Deprecated[(]as_of: string = \"\", use_instead: name = \"\", reason: string = \"\"[)]"
    OR NOT catalogue MATCHES "status:  reserved" OR NOT catalogue MATCHES "[0-9]+ tags: [0-9]+ implemented")
     message(FATAL_ERROR "neura tags did not print the catalogue\n${catalogue}")
 endif()
 run_success(one_tag tags Final)
-if(NOT one_tag MATCHES "^#Final\n    status:  implemented" OR NOT one_tag MATCHES "applies to classes and methods")
+if(NOT one_tag MATCHES "^[.]Final\n    status:  implemented" OR NOT one_tag MATCHES "applies to classes and methods")
     message(FATAL_ERROR "neura tags Final did not print the entry\n${one_tag}")
 endif()
 run_status(output status tags Depricated)
@@ -1431,7 +1431,7 @@ if(NOT source_tags OR NOT source_tags STREQUAL artifact_tags)
 endif()
 # The catalogue in docs/lang/Tags.md lists every registered tag.
 file(READ "${SOURCE_DIR}/docs/lang/Tags.md" tags_page)
-string(REGEX MATCHALL "\n#[A-Za-z]+" registered_tags "\n${catalogue}")
+string(REGEX MATCHALL "\n[.][A-Za-z]+" registered_tags "\n${catalogue}")
 list(LENGTH registered_tags registered_count)
 if(registered_count LESS 60)
     message(FATAL_ERROR "Expected at least 60 tags in neura tags, found ${registered_count}")

@@ -211,7 +211,7 @@ int sink_suite() {
     CHECK(find_warning("deprecated") && find_warning("deprecated")->code == "W0001");
     CHECK(find_warning("W0003") && find_warning("W0003")->name == "unused-result");
     CHECK(find_warning("E0101") == nullptr);
-    CHECK(diagnostic_title("W0004") == "#Inline(always: true) function that cannot be inlined");
+    CHECK(diagnostic_title("W0004") == ".Inline(always: true) function that cannot be inlined");
     return failures;
 }
 

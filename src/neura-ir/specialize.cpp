@@ -356,7 +356,7 @@ private:
                 needs = "a managed object type: a class, an interface, an array, or a list";
             break;
         case PointerKind::Atomic:
-            if (!object || interface) needs = "an #Immutable class type";
+            if (!object || interface) needs = "an .Immutable class type";
             break;
         default:
             break;
@@ -393,7 +393,7 @@ private:
                     .label("'" + bounded(name) + "' would publish a mutable " + bounded(type_text(target)));
                 if (problem->span) error.label(*problem->span, problem->text);
                 label(error);
-                error.help("mark the class #Immutable, or guard mutable state with a LockedPointer");
+                error.help("mark the class .Immutable, or guard mutable state with a LockedPointer");
                 throw error;
             }
         }

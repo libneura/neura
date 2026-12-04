@@ -5,7 +5,7 @@ error[E0541]: a hook would read a 'Savings' outside its guard
    |     ---------------- the inherited 'get' hook
 ...
 11 |     export let deposit = func(amount: int32) {
-   |                ^^^^^^^ a #Synchronized method of a class with a 'get' hook
+   |                ^^^^^^^ a .Synchronized method of a class with a 'get' hook
    |
    = help: validate in the synchronized methods instead of a class hook
 

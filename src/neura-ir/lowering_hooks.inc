@@ -118,7 +118,7 @@ void Lowering::lower_hooks(SymbolId cls) {
             if (inherited != no_symbol && guarded() != no_symbol && symbol(guarded()).owner == cls) {
                 auto error = Diagnostic(name_span(guarded()), "a hook would read a " + hook_text::quoted(name) +
                                                                   " outside its guard").with_code("E0541")
-                    .label("a #Synchronized method of a class with a '" + word + "' hook");
+                    .label("a .Synchronized method of a class with a '" + word + "' hook");
                 if (user_source(symbol(inherited).span.file))
                     error.label(symbol(inherited).span, "the inherited '" + word + "' hook");
                 throw error.help("validate in the synchronized methods instead of a class hook");
@@ -130,7 +130,7 @@ void Lowering::lower_hooks(SymbolId cls) {
             auto error = Diagnostic(clause.span, "a hook would read a " + hook_text::quoted(name) +
                                                      " outside its guard").with_code("E0541")
                 .label("a class hook on a class with synchronized methods");
-            if (user_source(symbol(method).span.file)) error.label(name_span(method), "this method is #Synchronized");
+            if (user_source(symbol(method).span.file)) error.label(name_span(method), "this method is .Synchronized");
             throw error.help("validate in the synchronized methods instead of a class hook");
         }
         if (inherited != no_symbol && !clause.override_word) {
@@ -196,7 +196,7 @@ void Lowering::lower_hooks(SymbolId cls) {
                 .with_code("E0543")
                 .label("a new " + hook_text::quoted(name) + " for every subclass's references")
                 .note("a hook's result must be nil or an object of exactly the class of the reference it handles")
-                .help("mark the class #Final, or return 'instance', 'value', 'nil' or an existing object of the "
+                .help("mark the class .Final, or return 'instance', 'value', 'nil' or an existing object of the "
                       "same class");
         if (!always_returns(instructions))
             throw Diagnostic(clause.close, "this path returns no value").with_code("E0542")

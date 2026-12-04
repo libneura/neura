@@ -279,9 +279,9 @@ Errors about tasks, scopes, and isolation.
 | [E0605](E0605.md) | scope-bound value leaves its scope |
 | [E0606](E0606.md) | invalid select |
 | [E0607](E0607.md) | scope block outside a function body |
-| [E0608](E0608.md) | #ThreadSafe function that is not task-safe |
-| [E0609](E0609.md) | #ThreadSafe class whose instances cannot be shared |
-| [E0610](E0610.md) | #NotThreadSafe class that promises sharing |
+| [E0608](E0608.md) | .ThreadSafe function that is not task-safe |
+| [E0609](E0609.md) | .ThreadSafe class whose instances cannot be shared |
+| [E0610](E0610.md) | .NotThreadSafe class that promises sharing |
 
 ## E07xx: Modules and imports
 
@@ -343,13 +343,13 @@ Errors about `#` tags before declarations ([Tags](../lang/Tags.md)).
 | [E0914](E0914.md) | extension of a sealed type outside its module |
 | [E0915](E0915.md) | unknown warning in a tag |
 | [E0916](E0916.md) | result tag on a function without a result |
-| [E0917](E0917.md) | #Pure function that is not pure |
-| [E0918](E0918.md) | assignable field in an #Immutable class |
-| [E0919](E0919.md) | field of a mutable type in an #Immutable class |
-| [E0920](E0920.md) | #Immutable class with a base or subclass that is not #Immutable |
-| [E0921](E0921.md) | #Synchronized on a method without a body to guard |
+| [E0917](E0917.md) | .Pure function that is not pure |
+| [E0918](E0918.md) | assignable field in an .Immutable class |
+| [E0919](E0919.md) | field of a mutable type in an .Immutable class |
+| [E0920](E0920.md) | .Immutable class with a base or subclass that is not .Immutable |
+| [E0921](E0921.md) | .Synchronized on a method without a body to guard |
 | [E0922](E0922.md) | override of a synchronized method that is not synchronized |
-| [E0923](E0923.md) | #HostEffects on a function that is not a host binding without a body |
+| [E0923](E0923.md) | .HostEffects on a function that is not a host binding without a body |
 | [E1100](E1100.md) | string chain operand that is not a string |
 
 ## E10xx: Applications
@@ -441,8 +441,8 @@ Warnings do not stop compilation unless `-Werror` or a `#Deny` tag makes them er
 | --- | --- | --- |
 | [W0001](W0001.md) | `deprecated` | use of a deprecated declaration |
 | [W0002](W0002.md) | `experimental` | use of an experimental declaration |
-| [W0003](W0003.md) | `unused-result` | discarded result of a #NoDiscard call |
-| [W0004](W0004.md) | `inline` | #Inline(always: true) function that cannot be inlined |
+| [W0003](W0003.md) | `unused-result` | discarded result of a .NoDiscard call |
+| [W0004](W0004.md) | `inline` | .Inline(always: true) function that cannot be inlined |
 | [W0005](W0005.md) | `setter-never-stores` | setter that never stores its field |
 | [W0006](W0006.md) | `nil-access` | access through a reference that may be nil |
 | [W0007](W0007.md) | `nil-argument` | possibly nil value goes into a non-nil binding |

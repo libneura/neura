@@ -299,7 +299,7 @@ void Lowering::check_record(SymbolId id) {
                 error.help("declare '" + describe(inner) + "' as a record, so that a record can hold it");
             else
                 error.help("hold a record, a tuple or an enum of eligible types, or declare '" + decl.name +
-                           "' as an #Immutable class and not as a record");
+                           "' as an .Immutable class and not as a record");
             throw error;
         }
         fields.push_back({member.name, type.kind == TypeKind::Object});

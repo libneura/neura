@@ -3,32 +3,32 @@ let console = import:Std.Io.Console;
 let program = import:Std.Program;
 
 let log: string = "";
-let record = func(line: string) {
+let record_ = func(line: string) {
     if (log != "") { log += "\n"; }
     log += line;
 };
 
 let Session = class (
     | set: {
-        if (value == nil) { record("admit nil"); }
-        else { record("admit object"); }
+        if (value == nil) { record_("admit nil"); }
+        else { record_("admit object"); }
         return value;
     };
-    export let init = func(label: string) { record("evaluate " + label); };
+    export let init = func(label: string) { record_("evaluate " + label); };
 );
 
 let FirstDefault = class (
-    | set: { record("admit first default"); return value; };
+    | set: { record_("admit first default"); return value; };
 );
 let LastDefault = class (
-    | set: { record("admit last default"); return value; };
+    | set: { record_("admit last default"); return value; };
 );
 
 let call = func(first: Session, second: Session, third: Session) {
-    record("call");
+    record_("call");
 };
-let defaults = func(first: FirstDefault = nil, written: Session, last: LastDefault = nil) {
-    record("call defaults");
+let defaults = func(first: FirstDefault = nil, written: Session, last_: LastDefault = nil) {
+    record_("call defaults");
 };
 
 export let Main = module:program.Entry (

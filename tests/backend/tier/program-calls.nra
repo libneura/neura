@@ -161,7 +161,7 @@ let ProgramCalls = module:program.Entry (
             size = result.value_or<int32>(int32s.parse(args[1]), 20);
         }
         if (kind == "calls") {
-            report("loop", loop(size * 10));
+            report("loop", ProgramCalls.loop(size * 10));
             report("fib", fib((size % 18) as int64));
             let even: int64 = 0;
             if (is_even((size * 7) as int64)) {

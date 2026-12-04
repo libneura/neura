@@ -72,9 +72,9 @@ let Config = class (
     export let run = func() -> void {};
 );
 
-let using = func(a: Config, b: int) -> Config => a;
+let using_ = func(a: Config, b: int) -> Config => a;
 
 let names = func(config: Config) -> void {
-    let kept = using(config, 1);
-    using(config, 2).run();
+    let kept = using_(config, 1);
+    using_(config, 2).run();
 };

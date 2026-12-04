@@ -2,16 +2,16 @@
 // record lookahead does not apply: only the whole initializer of an
 // unannotated `let` or `const` declaration is read as a record
 // (docs/design/Records030.md, Grammar, and edge cases 12 and 13).
-let record = func(count: int) -> int => count;
+let record_ = func(count: int) -> int => count;
 let limit = 3;
-let annotated: int = record(count: limit);
-last assigned_once = record(count: limit);
+let annotated: int = record_(count: limit);
+last assigned_once = record_(count: limit);
 let twice = func(value: int) -> int => value * 2;
-let nested = twice(record(count: limit));
+let nested = twice(record_(count: limit));
 let use = func() -> int {
-    record(count: limit);
+    record_(count: limit);
     let local = 0;
-    local = record(count: limit);
-    let sum: int = record(count: 1) + record(count: 2);
-    return record(count: limit) + local + sum;
+    local = record_(count: limit);
+    let sum: int = record_(count: 1) + record_(count: 2);
+    return record_(count: limit) + local + sum;
 };

@@ -33,9 +33,9 @@ let LocalTimeTests = module (
         test.assert_equal_int32(30, t.second());
         test.assert_equal_int32(123456789, t.nano());
         test.assert_equal_int64(49530123456789, t.to_nano_of_day());
-        let last = local_time.of(23, 59, 59, 999999999);
-        test.assert_equal_int64(86399999999999, last.to_nano_of_day());
-        test.assert(local_time.of_nano_of_day(86399999999999).equals(last));
+        let last_ = local_time.of(23, 59, 59, 999999999);
+        test.assert_equal_int64(86399999999999, last_.to_nano_of_day());
+        test.assert(local_time.of_nano_of_day(86399999999999).equals(last_));
         test.assert_equal_int64(0, local_time.Midnight.to_nano_of_day());
         test.assert(local_time.of(0, 0, 0, 0).equals(local_time.Midnight));
     };

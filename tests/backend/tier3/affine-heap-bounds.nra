@@ -15,12 +15,12 @@ let grid = func(values: int[list], n: int16) -> int {
     return total;
 };
 
-let drive = func(values: int[list], reps: int, last: int16) -> int {
+let drive = func(values: int[list], reps: int, last_: int16) -> int {
     let total = 0;
     for (let lane = 0; lane < reps; lane = lane + 1) {
         let side: int16 = 8;
         if (lane == reps - 1) {
-            side = last;
+            side = last_;
         }
         total = total + grid(values, side);
     }

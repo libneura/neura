@@ -205,8 +205,8 @@ let InstantTests = module (
             test.assert(local.at_offset(offset).equals(at));
             test.assert(local.date.to_epoch_day() == local_date.of_epoch_day(local.date.to_epoch_day()).to_epoch_day());
         }
-        let last = local_date_time.of(local_date.of(999999, 12, 31), local_time.of(23, 59, 59, 999999999));
-        test.assert(last.at_offset(zone_offset.Utc).to_local(zone_offset.Utc).equals(last));
+        let last_ = local_date_time.of(local_date.of(999999, 12, 31), local_time.of(23, 59, 59, 999999999));
+        test.assert(last_.at_offset(zone_offset.Utc).to_local(zone_offset.Utc).equals(last_));
         let first = local_date_time.of(local_date.of(-999999, 1, 1), local_time.Midnight);
         test.assert(first.at_offset(zone_offset.Utc).to_local(zone_offset.Utc).equals(first));
     };

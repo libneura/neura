@@ -23,7 +23,7 @@ let Forms = module:program.Entry (
     };
 
     export let.override main = func(args: string[]) -> program.ExitCode {
-        if (loop(10) == 45) {
+        if (Forms.loop(10) == 45) {
             return program.ExitCode.Ok;
         }
         return program.ExitCode.Failure;

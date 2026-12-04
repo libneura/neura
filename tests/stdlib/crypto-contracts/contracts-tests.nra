@@ -211,10 +211,10 @@ let ContractsTests = module (
 
     export let test_aead_round_trip_and_rejection = func {
         let cipher: AeadCipher<ToyKey, uint8[list], uint8[list]> = new ToyCipher(new ToyKey(new([90])));
-        last sealed = cipher.seal(new([1]), new([5, 6]), new([9]));
-        last opened = test.assert_ok(cipher.open(new([1]), sealed, new([9])));
+        last sealed_ = cipher.seal(new([1]), new([5, 6]), new([9]));
+        last opened = test.assert_ok(cipher.open(new([1]), sealed_, new([9])));
         test.assert_equal_int32(6, opened[1] as int);
-        let _ = test.assert_err(cipher.open(new([1]), sealed, new([8])));
+        let _ = test.assert_err(cipher.open(new([1]), sealed_, new([8])));
         test.assert(cipher.algorithm() == Algorithm.ChaCha20Poly1305);
     };
 

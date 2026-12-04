@@ -3,25 +3,25 @@ let failure = import:Std.Core.Failure;
 let program = import:Std.Program;
 
 let log: string = "";
-let record = func(line: string) { log += line + "\n"; };
+let record_ = func(line: string) { log += line + "\n"; };
 
 let Session = class (
     | set: {
-        record("admit");
+        record_("admit");
         if (value != nil && value.fail) {
-            record("trap admission");
+            record_("trap admission");
             failure.trap(log);
         }
         return value;
     };
     export let fail: bool;
     export let init = func(label: string, should_fail: bool) {
-        record("evaluate " + label);
+        record_("evaluate " + label);
         fail = should_fail;
     };
 );
 let call = func(first: Session, second: Session, third: Session) {
-    record("call");
+    record_("call");
 };
 export let Main = module:program.Entry (
     export let.override main = func(args: string[]) -> program.ExitCode {

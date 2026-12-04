@@ -498,10 +498,10 @@ export let ReferenceStrings = module (
         if (n == 0) {
             return from;
         }
-        let last = s.byte_length - n;
+        let last_ = s.byte_length - n;
         let first = needle.byte_at(0);
         let i = from;
-        while (i <= last) {
+        while (i <= last_) {
             if (s.byte_at(i) == first) {
                 if (n == 1 || matches_at(s, needle, i)) {
                     return i;

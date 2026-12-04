@@ -101,7 +101,7 @@ let GenericClosures = module:program.Entry (
         match (remember_action<bool>(true)) {
             Action.Callback(run) => { report(run() == 5); }
         }
-        match (defer<int>(7)) {
+        match (GenericClosures.defer<int>(7)) {
             Deferred.Callback(run) => { report(run() == 7); }
         }
         let callback = wrap<int>(identity);

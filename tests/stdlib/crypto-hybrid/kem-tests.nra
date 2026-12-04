@@ -27,9 +27,9 @@ let HybridKemTests = module (
             test.assert_equal_string(rows[i], hex.encode(key.expose()));
             test.assert(public_key.equals(key.public_key()));
             test.assert_equal_uint64(public_key.hash_code() as uint64, key.public_key().hash_code() as uint64);
-            last sealed = kem.encapsulate_with(public_key, decode(rows[i + 2]));
-            test.assert_equal_string(rows[i + 3], hex.encode(sealed.ciphertext));
-            test.assert_equal_string(rows[i + 4], hex.encode(sealed.shared_secret.expose()));
+            last sealed_ = kem.encapsulate_with(public_key, decode(rows[i + 2]));
+            test.assert_equal_string(rows[i + 3], hex.encode(sealed_.ciphertext));
+            test.assert_equal_string(rows[i + 4], hex.encode(sealed_.shared_secret.expose()));
             last opened = test.assert_ok(kem.decapsulate(key, decode(rows[i + 3])));
             test.assert_equal_string(rows[i + 4], hex.encode(opened.expose()));
         }
@@ -44,9 +44,9 @@ let HybridKemTests = module (
             test.assert_equal_string(rows[i + 1], hex.encode(key.public_key_bytes()));
             test.assert(public_key.equals(key.public_key()));
             test.assert_equal_uint64(public_key.hash_code() as uint64, key.public_key().hash_code() as uint64);
-            last sealed = kem.encapsulate_with(public_key, decode(rows[i + 2]));
-            test.assert_equal_string(rows[i + 3], hex.encode(sealed.ciphertext));
-            test.assert_equal_string(rows[i + 6], hex.encode(sealed.shared_secret.expose()));
+            last sealed_ = kem.encapsulate_with(public_key, decode(rows[i + 2]));
+            test.assert_equal_string(rows[i + 3], hex.encode(sealed_.ciphertext));
+            test.assert_equal_string(rows[i + 6], hex.encode(sealed_.shared_secret.expose()));
             let contract: KeyEncapsulation<tls.X25519MlKem768PublicKey, tls.X25519MlKem768PrivateKey,
                 SecretBytes, uint8[list]> = kem;
             last opened = test.assert_ok(contract.decapsulate(key, decode(rows[i + 3])));

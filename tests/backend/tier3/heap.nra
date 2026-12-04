@@ -188,8 +188,8 @@ let Tier3Heap = module:program.Entry (
         let sum: int64 = 0;
         for (let i = 0; i < n; i = i + 1) {
             values.append(cell.value + (i as int64));
-            let last = values[values.length - 1];
-            values.append(last + cell.next);
+            let last_ = values[values.length - 1];
+            values.append(last_ + cell.next);
             sum = (sum + values[values.length - 1] + (values.length as int64)) & Mask;
             cell.next = cell.next + 1;
         }

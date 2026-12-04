@@ -41,12 +41,12 @@ let JweZipTests = module (
     export let test_seals_compressed_when_the_header_asks = func {
         last plaintext = strings.to_bytes(expected_claims());
         last iv = bytes("c0c1c2c3c4c5c6c7c8c9cacb");
-        last sealed = test.assert_ok(jwe.seal_with(key(), plaintext, iv, zipped_header()));
+        last sealed_ = test.assert_ok(jwe.seal_with(key(), plaintext, iv, zipped_header()));
         last plain = test.assert_ok(jwe.seal_with(key(), plaintext, iv));
         // The compressed ciphertext segment is much shorter than the uncompressed one.
-        test.assert(strings.split(sealed, ".")[3].byte_length * 2 < strings.split(plain, ".")[3].byte_length);
+        test.assert(strings.split(sealed_, ".")[3].byte_length * 2 < strings.split(plain, ".")[3].byte_length);
         test.assert_equal_string(expected_claims(), test.assert_ok(strings.from_bytes(test.assert_ok(
-            jwe.open(key(), sealed)))));
+            jwe.open(key(), sealed_)))));
         test.assert_equal_string(expected_claims(), test.assert_ok(strings.from_bytes(test.assert_ok(
             jwe.open(key(), plain)))));
     };

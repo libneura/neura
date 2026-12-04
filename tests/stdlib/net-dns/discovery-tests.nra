@@ -286,9 +286,9 @@ let DiscoveryTests = module (
         // n=lambda *ls: b''.join(bytes([len(l)])+l for l in ls)+b'\0';
         // print((struct.pack('>HHHHHH',0,0,1,0,0,0)+n(b'printer',b'local')+struct.pack('>HH',1,0x8001)).hex())"
         test.assert_equal_string("00000000000100000000000007707269" + "6e746572056c6f63616c0000018001", hex.encode(wire));
-        last record = new messages.ResourceRecord(name_of("printer.local"), messages.TypeA, messages.ClassIn, 120,
+        last record_ = new messages.ResourceRecord(name_of("printer.local"), messages.TypeA, messages.ClassIn, 120,
             messages.RecordData.A(ipv4.of(169, 254, 1, 2)));
-        last flushed = mdns.with_cache_flush(record, true);
+        last flushed = mdns.with_cache_flush(record_, true);
         test.assert(mdns.is_cache_flush(flushed));
         test.assert_equal<int>(1, mdns.record_class(flushed));
         test.assert(!mdns.is_cache_flush(mdns.with_cache_flush(flushed, false)));

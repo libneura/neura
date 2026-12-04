@@ -108,7 +108,7 @@ let DeferOrder = module:program.Entry (
         two();
         saved();
         show("held", held());
-        loop();
+        DeferOrder.loop();
         branch(true);
         branch(false);
         show("early", early(true));

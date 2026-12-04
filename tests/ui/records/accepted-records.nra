@@ -18,11 +18,11 @@ let Split = record (
 );
 
 // Case 12: `record` stays a name everywhere else.
-let record = func(value: string) -> int => value.byte_length;
+let record_ = func(value: string) -> int => value.byte_length;
 let first = "A";
 let second = "BC";
-let entry = record("B");
-let total = record(first) + record(second);
+let entry = record_("B");
+let total = record_(first) + record_(second);
 
 // Case 15: tags on the record and on a field.
 .Since("0.3.0")

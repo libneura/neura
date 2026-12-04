@@ -13,7 +13,7 @@ let run = func(first: UniquePointer<Point>, second: UniquePointer<Point>) -> int
     return first.with_read<int64>(func(point: Point) -> int64 {
         second.with_mut(func(other: Point) {
             let third: UniquePointer<Point> = new(new Point());
-            third.with_mut(func(last: Point) {
+            third.with_mut(func(last_: Point) {
                 point.x = 1;
             });
         });

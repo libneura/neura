@@ -30,13 +30,13 @@ let both = func(c: bool, g: bool) -> int {
     return 0;
 };
 
-let unless = 5;
+let unless_ = 5;
 let named = func -> int {
-    return unless;
+    return unless_;
 };
 
 let flagged = func(flag: bool) -> int {
-    return unless unless flag;
+    return unless_ unless flag;
     return -1;
 };
 

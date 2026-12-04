@@ -756,6 +756,16 @@ private:
                program.symbols[item.base].name != "$class";
     }
 
+    // The index of a constructor's first statement, after its parameters'
+    // reference preparations.
+    static std::size_t first_statement(const IrBody& body) {
+        std::size_t start = 0;
+        while (start < body.instructions.size() &&
+               reference_preparation(body.instructions[start]) == ReferencePreparation::Parameter)
+            ++start;
+        return start;
+    }
+
     // The BaseInitialize a constructor starts with, after its parameters'
     // reference preparations, or nullptr.
     const IrNode* constructor_start(const IrBody& body) const {
@@ -764,10 +774,7 @@ private:
         if (function.kind != SymbolKind::Function || function.name != "init" || !valid(function.owner) ||
             symbol(function.owner).kind != SymbolKind::Class)
             return nullptr;
-        std::size_t start = 0;
-        while (start < body.instructions.size() &&
-               reference_preparation(body.instructions[start]) == ReferencePreparation::Parameter)
-            ++start;
+        const auto start = first_statement(body);
         if (start == body.instructions.size()) return nullptr;
         const auto* statement = &body.instructions[start];
         if (statement->op == IrOp::Discard && statement->operands.size() == 1) statement = &statement->operands.front();
@@ -781,6 +788,20 @@ private:
             statement = &statement->body.back();
         }
         return statement->op == IrOp::BaseInitialize ? statement : nullptr;
+    }
+
+    // The first return, yield, or break or continue outside every loop of
+    // `node`, at any depth, or nullptr.
+    static const IrNode* leaving(const IrNode& node, unsigned loops) {
+        if (node.op == IrOp::Return || node.op == IrOp::Yield) return &node;
+        if ((node.op == IrOp::Break || node.op == IrOp::Continue) && loops == 0) return &node;
+        for (const auto& item : node.operands)
+            if (const auto* found = leaving(item, loops)) return found;
+        for (const auto& item : node.body)
+            if (const auto* found = leaving(item, node.op == IrOp::Loop ? loops + 1 : loops)) return found;
+        for (const auto& item : node.alternative)
+            if (const auto* found = leaving(item, loops)) return found;
+        return nullptr;
     }
 
     // Every constructor of a derived class starts with its base's
@@ -804,6 +825,22 @@ private:
                                                     name(symbol(function.owner).base));
                 continue;
             }
+            // Control reaches the base's constructor before it can leave
+            // the constructor: nothing in the reference preparations or
+            // the first statement returns, yields, or leaves a loop it is
+            // not inside. A function value made there has its own body.
+            const auto& instructions = found->second->instructions;
+            for (std::size_t i = 0; i <= first_statement(*found->second); ++i)
+                if (const auto* exit = leaving(instructions[i], 0)) {
+                    const std::string what = exit->op == IrOp::Return  ? "a return"
+                                             : exit->op == IrOp::Yield ? "a yield"
+                                                                       : "loop control";
+                    report(exit->span, "the constructor " + name(id) + " can leave before it runs a constructor of " +
+                                           name(symbol(function.owner).base) + ": " + what +
+                                           (i < first_statement(*found->second) ? " in a reference preparation before it"
+                                                                                : " in the statement that runs it"));
+                    break;
+                }
             if (start->symbol == no_symbol)
                 if (const auto needs = chains_.blocking(symbol(function.owner).base); needs != no_symbol)
                     report(start->span, "the constructor " + name(id) + " runs no constructor of " +

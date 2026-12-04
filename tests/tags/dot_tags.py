@@ -120,6 +120,14 @@ class DotTagTests(unittest.TestCase):
         # A '#' that begins a tag leaves the error that stopped there.
         self.diagnostic("let page = html() { @if (# ready) { <p>x</p> } };\n", "E0249", 1, 21, 6)
 
+    def test_hash_before_no_tag_name_has_no_fix(self):
+        # '# (' is E0272 without a fix, then the tag's own error: a fix to
+        # '.' would turn it into E0271, a different malformed tag.
+        self.diagnostic("# (Deprecated)\nlet value = 1;\n", "E0272", 1, 1, 1)
+        result = self.neura("check", "--fix", "--dry-run", "program.nra")
+        self.assertNotIn(b"edit ", result.stdout)
+        self.assertIn(b"E0910", self.neura("check", "program.nra").stderr)
+
     def test_hash_under_typeof_is_reported_once(self):
         # typeof reads its operand as a type first, speculatively.
         self.source.write_text('let t = typeof(func(#Note("x") v: int32) -> int32 => v);\n')

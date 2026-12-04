@@ -831,11 +831,15 @@ private:
     }
 
     // The retired '#' before a tag or a tag group (E0272), with the one-byte
-    // fix to '.'. The tags parse as with '.'.
+    // fix to '.'. The tags parse as with '.'. The fix is offered only when a
+    // tag name or '[' follows (the current token), so that it never turns
+    // one malformed tag into another with a different error.
     void retired_tag_sigil(const Token& sigil) {
-        record(Diagnostic(sigil.span, "the '#' tag sigil is retired; write '.'").with_code("E0272")
-                   .label("write '.' here")
-                   .suggest("replace '#' with '.'", sigil.span, ".", Applicability::MachineApplicable));
+        auto error = Diagnostic(sigil.span, "the '#' tag sigil is retired; write '.'").with_code("E0272")
+                         .label("write '.' here");
+        if (at("[") || current().kind == TokenKind::Identifier)
+            error.suggest("replace '#' with '.'", sigil.span, ".", Applicability::MachineApplicable);
+        record(error);
     }
 
     // Tag attachment (docs/lang/Tags.md):

@@ -1,0 +1,17 @@
+error[E0284]: 'last' is a reserved word
+ --> $DIR/reserved-word-promoted.nra:8:46
+  |
+8 |     export let total = func -> int => size + last;
+  |                                              ^^^^ a member with this name is reached only through a receiver
+  |
+  = help: give the member a name that is not a reserved word
+
+error[E0284]: 'last' is a reserved word
+  --> $DIR/reserved-word-promoted.nra:11:28
+   |
+11 | let first = func -> int => last;
+   |                            ^^^^ a member with this name is reached only through a receiver
+   |
+   = help: give the member a name that is not a reserved word
+
+For more information about this error, try `neura explain E0284`.

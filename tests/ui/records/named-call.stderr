@@ -4,6 +4,6 @@ error[E0421]: 'limit' is not a type
 5 | let x = record(count: limit);
   |                       ^^^^^
   |
-  = help: if 'record(...)' is meant as a call, write '(record)(...)'
+  = help: a record component is 'name: Type'; 'record' is a reserved word, so 'record(...)' always begins a record
 
 For more information about this error, try `neura explain E0421`.

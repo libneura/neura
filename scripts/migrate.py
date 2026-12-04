@@ -134,6 +134,16 @@ CATEGORIES = {
         # Diagnostics print a tag as '.Name' (and a group as '.[A, B]').
         printed=(r"(?<![\w&])#(?=\[?[A-Z])", "."),
     ),
+    # Reserved words used as names (E0284): a declaration that is not a
+    # member is renamed to the word with '_' appended, with its uses. That
+    # is the rule for tests only; the library, examples, templates and
+    # documentation take the names of the migration's rename table by hand,
+    # so they are skipped here, as are the tests whose subject is the word.
+    "reserved-words": Category(
+        codes=("E0284",),
+        skip=HISTORY + ("stdlib/*", "examples/*", "templates/*", "docs/*", "wiki/*", "prompts/*", "*.md",
+                        "tests/ui/names/reserved-*"),
+    ),
 }
 
 # Strings in tests that may hold Neura source, as (pattern, group, raw).

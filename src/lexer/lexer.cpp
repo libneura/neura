@@ -187,6 +187,16 @@ constexpr auto keywords = std::to_array<std::string_view>({
     "not", "typeof",
 });
 
+// Words reserved by the language revision (docs/lang/CoreLanguage.md,
+// Reserved words). They are not names, except as a member name; the lexer
+// still gives them as identifiers, so that the statements that begin with
+// them parse as they do and a name spelled so keeps its old meaning while
+// lowering reports it (E0284).
+constexpr auto reserved_words = std::to_array<std::string_view>({
+    "record", "last", "virtual", "extension", "defer", "using", "scope", "spawn", "select", "iterator",
+    "loop", "unless", "with", "mut", "sealed", "synchronized",
+});
+
 constexpr auto compound_symbols = std::to_array<std::string_view>({
     "===", "<<=", ">>=",
     // docs/design/Expressions030.md, Value inequality: before "!=".
@@ -1068,6 +1078,10 @@ private:
 };
 
 } // namespace
+
+bool reserved_name(std::string_view spelling) {
+    return std::ranges::find(reserved_words, spelling) != reserved_words.end();
+}
 
 bool is_identifier(std::string_view spelling) {
     return !spelling.empty() && is_name_start(spelling.front()) &&

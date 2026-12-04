@@ -293,6 +293,9 @@ struct PatternSyntax {
     std::vector<Span> field_spans{};
     // The type of a Type pattern, or of a binding `name: Type` in a `match.is`.
     std::optional<TypeSyntax> type{};
+    // A binding written `{ label }` in a braced payload, which names the
+    // field and binds it to that name.
+    bool shorthand{};
 };
 
 // A proposition in a law statement or proof. The expression operands are

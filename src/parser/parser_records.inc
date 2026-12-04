@@ -161,8 +161,8 @@ void record_declaration(Declaration& result) {
             try {
                 return type();
             } catch (Diagnostic& error) {
-                error.help("a record component is 'name: Type'; if 'record(...)' is meant as a call, write "
-                           "'(record)(...)'");
+                error.help("a record component is 'name: Type'; 'record' is a reserved word, so 'record(...)' "
+                           "always begins a record");
                 throw;
             }
         }();

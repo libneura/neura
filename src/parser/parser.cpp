@@ -2204,6 +2204,7 @@ private:
                         binding.span = field.span;
                         binding.name_span = field.span;
                         binding.name = field.text;
+                        binding.shorthand = true;
                         if (field.text == "_") binding.kind = PatternSyntax::Kind::Wildcard;
                         result.elements.push_back(std::move(binding));
                     }

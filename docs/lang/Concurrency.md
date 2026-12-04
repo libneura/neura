@@ -170,7 +170,7 @@ The parser recognizes the contextual words only in these positions:
 | `spawn name...` | `spawn` begins an expression and the next token is an identifier | Two adjacent identifiers are not an expression in the grammar. `spawn(x)` remains a call of a function named `spawn`; so does `spawn (f)(x)`, unless no function named `spawn` is in scope, in which case lowering reports the rejection below. |
 | `select {` | `select` begins a statement and the next token is `{` | As for `scope {`. |
 
-In every other position the three words are ordinary names, so a program that declares `let scope = 3;` or a module member `select` keeps its meaning. After `spawn` the parser reads one postfix expression and requires it to be a call: `spawn work;` is rejected with "spawn requires a call, such as 'spawn work(item)'". A `select` arm separator is a comma, and a trailing comma is allowed.
+The three words are [reserved words](CoreLanguage.md#reserved-words): in every other position they name only a member, so a field or a module member `select` keeps its meaning and `let scope = 3;` is [E0284](../diagnostics/E0284.md). After `spawn` the parser reads one postfix expression and requires it to be a call: `spawn work;` is rejected with "spawn requires a call, such as 'spawn work(item)'". A `select` arm separator is a comma, and a trailing comma is allowed.
 
 Representative rejections. Each is reported at the named span with both the rule and the offending type or effect. The checks do not depend on the command: `check` and `build` report the same diagnostic.
 

@@ -33,6 +33,7 @@
 #include "tags.hpp"
 #include "parser/html_template.hpp"
 #include "parser/syntax.hpp"
+#include "lexer/lexer.hpp"
 #include "tooling/json.hpp"
 #include "util/sha256.hpp"
 #include "util/source_map.hpp"
@@ -372,6 +373,22 @@ private:
     IrNode destructure_source(const Statement& stmt, Context& context);
 
     Span name_span(SymbolId id) const;
+    // Reserved words used as names (E0284), lowering_reserved.inc.
+    bool member_name_allowed(SymbolId id) const;
+    // Bindings written `{ label }` in a braced payload pattern.
+    std::set<SymbolId> shorthand_bindings_;
+    // Members with a reserved name that `find` resolved by their bare name,
+    // keyed by where the name is written, with the text that would reach
+    // the same member through a receiver there (empty when none does).
+    struct BareMemberUse {
+        Span span;
+        SymbolId member;
+        std::string receiver;
+    };
+    std::map<std::pair<std::string, std::size_t>, BareMemberUse> bare_member_uses_;
+    void record_bare_member_use(SymbolId id, const Context& context, const Span& span);
+    void qualify_bare_name_of(SymbolId id, const Context& context, const Span& span);
+    void check_reserved_names(SymbolId first);
     void record_names(SymbolId id, const Declaration& decl);
     std::vector<std::string> visible_names(const Context& context) const;
     std::vector<std::string> member_names(const IrType& receiver, bool exported) const;
@@ -416,6 +433,8 @@ private:
     SymbolId value_member(const IrType& receiver, std::string_view name, bool exported) const;
     SymbolId find(std::string_view name, const Context& context, const Span& span,
                   SymbolId* promoted_receiver = nullptr);
+    SymbolId find_unrecorded(std::string_view name, const Context& context, const Span& span,
+                             SymbolId* promoted_receiver = nullptr);
     SymbolId qualified(const std::string& name, const Span& span, const Context& context, bool nominal_type = false);
     bool inside(SymbolId scope, SymbolId owner) const;
     IrType type(const TypeSyntax& syntax, const Context& context);
@@ -1398,12 +1417,21 @@ SymbolId Lowering::value_member(const IrType& receiver, std::string_view name, b
     return no_symbol;
 }
 
+// Every name written without a receiver is resolved here, so this is where a
+// member with a reserved name is seen reached by its bare name (E0284).
 SymbolId Lowering::find(std::string_view name, const Context& context, const Span& span,
                         SymbolId* promoted_receiver) {
+    const auto id = find_unrecorded(name, context, span, promoted_receiver);
+    if (id != no_symbol && reserved_name(name)) record_bare_member_use(id, context, span);
+    return id;
+}
+
+SymbolId Lowering::find_unrecorded(std::string_view name, const Context& context, const Span& span,
+                                   SymbolId* promoted_receiver) {
     for (auto it = context.scopes.rbegin(); it != context.scopes.rend(); ++it) {
         if (auto local = it->find(name); local != it->end()) return local->second;
     }
-    if (context.closure) return find(name, context.closure->enclosing, span, promoted_receiver);
+    if (context.closure) return find_unrecorded(name, context.closure->enclosing, span, promoted_receiver);
     bool static_context = false;
     for (auto scope = context.owner; scope != no_symbol; scope = symbol(scope).owner) {
         static_context |= is_static_scope(symbol(scope));
@@ -5803,6 +5831,8 @@ IrNode Lowering::lower_match(const Statement& stmt, Context& context, bool produ
                 throw duplicate_local(binding.span, "duplicate match binding '" + binding.text + "'",
                                       names.find(binding.text)->second);
             const auto local = add(SymbolKind::Local, binding.text, binding.span, owner);
+            if (arm.pattern && i < arm.pattern->elements.size() && arm.pattern->elements[i].shorthand)
+                shorthand_bindings_.insert(local);
             names.emplace(binding.text, local);
             symbol(local).type = fields[field];
             symbol(local).constant = true;
@@ -6385,6 +6415,7 @@ IrProgram Lowering::run(const std::vector<ParsedFile>& files, LinkedImports link
         }
     }
     analyze_nil_references(program_, linked_bodies);
+    check_reserved_names(linked_symbols);
     // Warnings that #Deny made errors, and the retired forms reported on the
     // way (report_retired_form), end lowering here: a program with either is
     // never returned.
@@ -6416,6 +6447,7 @@ IrProgram Lowering::run(const std::vector<ParsedFile>& files, LinkedImports link
 #include "lowering_hooks.inc"
 #include "lowering_lifetime.inc"
 #include "lowering_laws.inc"
+#include "lowering_reserved.inc"
 
 // Anonymous classes and target-typed `new` (Types.md, Anonymous classes;
 // ObjectLifecycle.md, Target-typed new).

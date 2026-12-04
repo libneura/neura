@@ -201,6 +201,11 @@ int main() {
         unterminated("    let broken = html() ", "\n        <!-- unfinished\n",
                      "}\nexport let next = 1;\n", TokenKind::HtmlIsland);
         unterminated("let broken = html() ", " unfinished", "", TokenKind::HtmlIsland);
+        // `last` is reserved (E0284), so a line that begins with it begins
+        // a declaration.
+        island("    last view = html() ", "<p></p>", ";\n", TokenKind::HtmlIsland);
+        unterminated("    last broken = html() ", "\n      <p\n    letter\n",
+                     "    last next: int;\n", TokenKind::HtmlIsland);
         line_endings();
     } catch (const neura::Diagnostic& diagnostic) {
         ++failures;

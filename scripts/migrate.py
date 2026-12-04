@@ -120,7 +120,7 @@ CATEGORIES = {
         prose=r"(?<![\w&])#\[?[A-Z][A-Za-z0-9]*",
         # A tag name is capitalised, so neither a C preprocessor line nor a
         # CMake bracket comment (#[[, #[=[) nor an HTML entity matches.
-        spelling=r"(?<![\w&])#(?=\[(?![\[=])|[A-Z])",
+        spelling=r"(?:(?<=\\n)|(?<![\w&]))#(?=\[(?![\[=])|[A-Z])",
     ),
 }
 

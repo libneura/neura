@@ -854,8 +854,9 @@ def migrate_reading() -> None:
     tags = re.compile(module.CATEGORIES["tags"].spelling)
     same("migrate: the tag spelling", str([bool(tags.search(text)) for text in (
         "#Deprecated", "    #[Final, Since(\"0.3.1\")]", "func(#Note(\"x\") v: int)", "#include <x>", "#endif",
-        "#[[ a bracket comment ]]", "#[=[ another ]=]", "color: #fff;", "&#38;", "# Note: a comment")]),
-         str([True, True, True] + [False] * 7))
+        "#[[ a bracket comment ]]", "#[=[ another ]=]", "color: #fff;", "&#38;", "# Note: a comment",
+        r'"let x = 1;\n#Pure\nlet f = 2;"', r'"\n#[Final]"', "sin#Pure", r"\n#endif")]),
+         str([True, True, True] + [False] * 7 + [True, True, False, False]))
 
     # --verify compares blobs of the produced tree and of the commit.
     produced = module.tree_blobs("100644 aaa 0\ta.nra\n100644 bbb 0\tb.nra\n160000 ccc 0\tthird_party/x\n")

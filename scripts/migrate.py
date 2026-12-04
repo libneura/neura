@@ -28,8 +28,11 @@ kind of file that holds Neura source, so that one commit is one category:
    `test` blocks as programs; the others with `--syntax-only`, and only as
    a literal is (no other diagnostic, every edit on the retired spelling),
    so an expression fragment gets no ';'. An `error`, `rejected` or
-   `warning` example shows its diagnostic on purpose and is left alone,
-   and listed when it holds a site. Running text
+   `warning` example of one of the category's codes shows the form on
+   purpose and is left alone (listed when it holds a site); an example of
+   another code is edited where every edit is on the retired spelling, is
+   listed as a diagnostic example edited, and must then still report its
+   documented code (check-doc-examples.py). Running text
    is never edited; the lines that mention the retired form (the category's
    `prose` pattern) are listed for the documentation;
 5. then, unless --dry-run, the UI expectations of every area it touched are
@@ -112,6 +115,7 @@ CATEGORIES = {
     "tags": Category(
         codes=("E0272",),
         skip=HISTORY + ("tests/tags/hash-tags.nra", "tests/tags/mixed-tags.nra", "tests/tags/dot_tags.py",
+                        "tests/ui/tags/hash-after-missing-semicolon.nra",
                         "docs/diagnostics/E0272.md", "docs/lang/Neura0.3.1.md"),
         prose=r"(?<![\w&])#\[?[A-Z][A-Za-z0-9]*",
         # A tag name is capitalised, so neither a C preprocessor line nor a
@@ -144,6 +148,9 @@ class Report:
     literal_edits: list[str] = dataclasses.field(default_factory=list)
     # Literals and lines that hold the retired spelling and are left alone.
     left_alone: list[str] = dataclasses.field(default_factory=list)
+    # Examples of another diagnostic that were edited: each must still
+    # report exactly its documented code (check-doc-examples.py).
+    diagnostic_examples: list[str] = dataclasses.field(default_factory=list)
     # Errors of other codes: a stage stops at one, so sites after it are
     # not seen (many tests fail on purpose).
     stopped: list[str] = dataclasses.field(default_factory=list)
@@ -302,6 +309,9 @@ def literal_verdict(before: str, found: str, after: str | None) -> str | None:
     typed sites); `after` the --syntax-only report of the fixed text with
     every code, which must hold no record at all.
     """
+    # In --syntax-only mode every other diagnostic is a lexer or parser one,
+    # so "refused for another diagnostic" and "does not parse" are this one
+    # verdict; there is no second check to look for.
     if records(before, "error"):
         return "it does not lex and parse as Neura apart from the category's sites"
     if not records(before, "edit", "nofix", "conflict") and not records(found, "edit", "nofix", "conflict"):
@@ -434,13 +444,21 @@ def fix_markdown(neura: Path, path: str, category: Category, dry_run: bool, repo
         fixed, found = fix_text(neura, body, "example.nra", codes, whole)
         where = f"{path}:{index + 1}"
         sited = records(found, "edit", "nofix", "conflict")
-        # An example of a diagnostic shows the mistake on purpose. A block
-        # that is not a whole program is edited only as a literal is: no
-        # other diagnostic, and every edit on the retired spelling, so that
-        # an expression fragment, which is not a statement, gets no ';'.
+        # An example of one of the category's own diagnostics shows the
+        # retired form on purpose and is left alone. An example of another
+        # diagnostic is edited where every edit is on the retired spelling;
+        # the diagnostic it shows is its own, so other errors do not refuse
+        # it, and check-doc-examples.py must then show it reporting exactly
+        # its documented code. Any other block that is not a whole program
+        # is edited only as a literal is: no other diagnostic, and every
+        # edit on the retired spelling, so that an expression fragment,
+        # which is not a statement, gets no ';'.
         refusal = None
-        if block is not None and block.kind in ("error", "rejected", "warning"):
-            refusal = f"it is an `example: {block.kind}` block, which shows a diagnostic"
+        shown = block is not None and block.kind in ("error", "rejected", "warning")
+        if shown and any(code in block.argument for code in category.codes):
+            refusal = f"it is an `example: {block.kind}` block of the category's own diagnostic"
+        elif shown:
+            refusal = edits_off_spelling(body, found, spelling)
         elif not whole and records(found, "error"):
             refusal = "it is a fragment with diagnostics outside the category"
         elif not whole:
@@ -451,6 +469,8 @@ def fix_markdown(neura: Path, path: str, category: Category, dry_run: bool, repo
             continue
         report.read(where, found)
         if has_edits(found) and fixed is not None and fixed != body:
+            if shown:
+                report.diagnostic_examples.append(f"{where}: `example: {block.kind}: {block.argument}`")
             new = "\n".join((" " * indent + line) if line else line for line in fixed.split("\n"))
             replacements.append((index + 1, end, new.rstrip("\n").split("\n")))
     if prose:
@@ -621,6 +641,8 @@ def main() -> int:
         print(f"needs a hand: {line}")
     for line in report.literal_edits:
         print(f"literal edit: {line}")
+    for line in report.diagnostic_examples:
+        print(f"diagnostic example edited: {line}")
     for line in report.left_alone:
         print(f"literal: {line}")
     for line in report.prose:
@@ -631,7 +653,8 @@ def main() -> int:
             print(f"stopped: {line}")
     needs = bool(report.hands or report.refused)
     print(f"{len(report.hands)} sites or blocks need a hand; {len(report.refused)} refusals; "
-          f"{len(report.literal_edits)} literal edits to read; {len(report.left_alone)} literals or lines "
+          f"{len(report.literal_edits)} literal edits to read; "
+          f"diagnostic examples edited: {len(report.diagnostic_examples)}; {len(report.left_alone)} literals or lines "
           f"left alone that hold the retired form; "
           f"{len(report.prose)} prose lines to edit in the documentation phase; "
           f"{len(report.stopped)} checks stopped at an error of another code.")

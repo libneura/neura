@@ -1,4 +1,4 @@
-// A method of a standard library class that is tagged #Internal is limited to
+// A method of a standard library class that is tagged .Internal is limited to
 // the standard library (E0911). The class and its other exported members stay
 // usable from a program.
 let arenas = import:Std.DynamicForeign.Arena;

@@ -681,6 +681,39 @@ For more information about this error, try `neura explain E0304`.
 """
 
 
+def tag_substitution() -> None:
+    """A message commit may only write the tag sigil '#' as '.' in a line."""
+    module = load_script("check-tag-substitution")
+    old = ("error[E0917]: #Pure function 'f' is not pure\n"
+           "  = help: the signature is #Since(version: string)\n"
+           "error: #[Final, Sealed] conflicts with #Final at column #1, colour #fff\n"
+           "2 | #Note let x = 1;\n")
+    new = "".join(line if line.startswith("2 |") else module.substitute(line)
+                  for line in old.splitlines(keepends=True))
+
+    def case(label: str, after: str, wanted: str) -> None:
+        problems, notes, unchanged = module.check_file("t.stderr", old, after)
+        got = (f"problems={len(problems)} notes={len(notes)} unchanged={len(unchanged)}"
+               + (f" {problems[0].splitlines()[0].split(': ', 1)[1]}" if problems else ""))
+        same(f"tag substitution: {label}", got, wanted)
+
+    case("each tag written '.', other '#' left and noted, a quoted '#' source left", new,
+         "problems=0 notes=2 unchanged=1")
+    case("a line that changed otherwise", new.replace("is not pure", "is impure"),
+         "problems=1 notes=2 unchanged=1 not a substitution of the tag sigil:")
+    case("a '#' that is not at a tag position written '.'", new.replace("column #1", "column .1"),
+         "problems=1 notes=0 unchanged=1 not a substitution of the tag sigil:")
+    case("a colour written '.'", new.replace("#fff", ".fff"),
+         "problems=1 notes=0 unchanged=1 not a substitution of the tag sigil:")
+    case("only some tags of a line written '.'", new.replace(".[Final, Sealed]", "#[Final, Sealed]"),
+         "problems=1 notes=0 unchanged=1 not a substitution of the tag sigil:")
+    case("a line added", new + "note: more\n", "problems=1 notes=0 unchanged=0 lines added or removed (4 lines before, 5 after)")
+    case("a line removed", "".join(new.splitlines(keepends=True)[1:]),
+         "problems=1 notes=0 unchanged=0 lines added or removed (4 lines before, 3 after)")
+    same("tag substitution: the spelling is the tags category's", module.substitute("#Final #include #[[x]] &#38;"),
+         ".Final #include #[[x]] &#38;")
+
+
 def expectation_shift() -> None:
     """A re-blessed `.stderr` may change only with the source it quotes."""
     module = load_script("check-expectation-shift")
@@ -1155,6 +1188,7 @@ def main() -> int:
     numeric_source_syntax()
     site_build()
     expectation_shift()
+    tag_substitution()
     migration_images()
     migrate_reading()
 

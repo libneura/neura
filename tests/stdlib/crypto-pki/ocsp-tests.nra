@@ -244,6 +244,16 @@ let OcspTests = module (
         last given = test.assert_ok(ocsp.verify(built, subject, cert("inter"), v, at, 300, new));
         test.assert(given.status == ocsp.CertStatus.Revoked);
         test.assert_equal_int32(1, given.revocation_reason);
+        // A certificate sent with the response is read from its encoding: resp-delegated is signed by a delegated
+        // responder whose certificate carries id-kp-OCSPSigning; its parsed purpose list emptied after parsing.
+        last delegated = response("resp-delegated");
+        last responder_certificate = test.assert_some(delegated.basic).certificates[0];
+        last usage = test.assert_some(responder_certificate.extended_key_usage);
+        while (usage.purposes.length > 0) {
+            usage.purposes.remove_at(usage.purposes.length - 1);
+        }
+        last sent = test.assert_ok(ocsp.verify(delegated, cert("leaf"), cert("inter"), v, at, 300, new));
+        test.assert(sent.status == ocsp.CertStatus.Good);
     };
 
     let find = func(haystack: uint8[list], needle: uint8[list]) -> int {

@@ -775,7 +775,7 @@ let keep = func(item: Registered) {
             }
         }
 """, """
-#Immutable
+.Immutable
 let Config = class (
     export last debug: bool;
     export let init = func(enabled: bool) {
@@ -806,7 +806,7 @@ let Box = class (
         last final = slot.load();
         console.println("{} {}", counter.read(), final.read().number == 104 || final.read().number == 204);
 """, """
-#Immutable
+.Immutable
 let Version = class (
     export last number: int;
     export let init = func(value: int) {

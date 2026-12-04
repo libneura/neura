@@ -151,7 +151,7 @@ let other=1;
         source = '''.Final
 let Gauge=class(export let level:int=0;|get:level;|set:{if(value<0){return;}level=value;};export let reset=func(){level=0;};export let read=func()->int=>level;);'''
         formatted = self.formatted(source)
-        self.assertIn('#Final\nlet Gauge = class (\n', formatted)
+        self.assertIn('.Final\nlet Gauge = class (\n', formatted)
         self.assertIn('    export let level: int = 0;\n        | get: level;\n        | set: {\n', formatted)
         self.assertIn('        };\n\n    export let reset', formatted)
         self.assertIn('    };\n\n    export let read', formatted)
@@ -288,7 +288,7 @@ let t=['\t','\\','\'','\x41','\xff'];let n='a'..'z';let y=t[0]+'B';let s=$"{'}'}
         source = '''let Shape=enum(.Likely Empty,Point{x:int,y:int},Line(int,int));
 let make=func->Shape=>Shape.Point{x:1,y:2};'''
         formatted = self.formatted(source)
-        self.assertIn('enum (#Likely Empty, Point { x: int, y: int }, Line(int, int))', formatted)
+        self.assertIn('enum (.Likely Empty, Point { x: int, y: int }, Line(int, int))', formatted)
         self.assertIn('Shape.Point { x: 1, y: 2 }', formatted)
 
     def test_named_match_pattern_does_not_flatten_body(self):

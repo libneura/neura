@@ -129,7 +129,7 @@ class EditorRegressionTests(unittest.TestCase):
     def test_class_override_candidates_filter_forbidden_members(self):
         source = ('let View = interface (let required = func -> int;);\n'
                   'let Base = class (\n export let open = func -> int => 1;\n'
-                  ' #Final\n export let closed = func -> int => 1;\n'
+                  ' .Final\n export let closed = func -> int => 1;\n'
                   ' export let field = 1;\n export let init = func {};\n'
                   ' export static let utility = func -> int => 1;\n'
                   ' export let generic = func<T>(value: T) -> T => value;\n'
@@ -321,7 +321,7 @@ class EditorRegressionTests(unittest.TestCase):
         self.assertNotIn('@brief', hover)
 
     def test_dot_tag_completion_uses_parser_context(self):
-        for index, prefix in enumerate(('.', '#', '.[', '#[')):
+        for index, prefix in enumerate(('.', '.[')):
             with self.subTest(prefix=prefix):
                 path = self.root / f'tags-{index}.nra'
                 self.client.open(path, prefix + 'Not')

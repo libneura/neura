@@ -1140,7 +1140,7 @@ let Node = class (
     };
 );
 
-#Immutable
+.Immutable
 let Config = class (
     export last debug: bool;
 

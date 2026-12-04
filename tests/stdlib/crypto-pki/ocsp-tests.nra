@@ -217,6 +217,35 @@ let OcspTests = module (
         let _ = test.assert_err(ocsp.parse_response(der.copy_range(bytes, 0, bytes.length - 3)));
     };
 
+    // The verdict follows the signed bytes: verify reads the entries from ResponseData as signed. resp-two signs
+    // a good entry for leaf and a revoked entry for neg-expired (serial 6b).
+    export let test_verdict_follows_signed_bytes = func {
+        last at = now();
+        last v = verifier();
+        last subject = cert("neg-expired");
+        // An entry's serial list set to 6b after parsing.
+        last parsed = response("resp-two");
+        last basic = test.assert_some(parsed.basic);
+        last serial = basic.responses[0].cert_id.serial;
+        while (serial.length > 1) {
+            serial.remove_at(serial.length - 1);
+        }
+        serial[0] = 107 as uint8;
+        last changed = test.assert_ok(ocsp.verify(parsed, subject, cert("inter"), v, at, 300, new));
+        test.assert(changed.status == ocsp.CertStatus.Revoked);
+        // A response built from the signed bytes and signature with entries of its own.
+        last first = basic.responses[1];
+        last made = new ocsp.SingleResponse(first.cert_id, ocsp.CertStatus.Good, Optional<instant.Instant>.None, -1,
+            first.this_update, first.next_update);
+        last body = new ocsp.BasicResponse(basic.tbs_bytes, basic.responder_name, basic.responder_key_hash,
+            basic.produced_at, new([made]), basic.extensions, basic.signature_algorithm, basic.signature,
+            basic.certificates);
+        last built = new ocsp.OcspResponse(parsed.status, Optional<ocsp.BasicResponse>.Some(body), parsed.der_bytes);
+        last given = test.assert_ok(ocsp.verify(built, subject, cert("inter"), v, at, 300, new));
+        test.assert(given.status == ocsp.CertStatus.Revoked);
+        test.assert_equal_int32(1, given.revocation_reason);
+    };
+
     let find = func(haystack: uint8[list], needle: uint8[list]) -> int {
         for (let i = 0; i + needle.length <= haystack.length; i++) {
             let ok = true;

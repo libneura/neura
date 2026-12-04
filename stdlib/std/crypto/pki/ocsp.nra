@@ -30,8 +30,9 @@ let writer = import:Std.Crypto.Pki.DerWriter;
 /// SignatureVerifier) under the issuer's key or under a delegated responder certificate that the issuer signed,
 /// that carries id-kp-OCSPSigning, and that is valid at the time of the check; when thisUpdate is not in the
 /// future (beyond the allowed skew) and nextUpdate, if present, has not passed; and, when a nonce was sent, when
-/// the response echoes it. Errors are `Custom` with codes ocsp.status, ocsp.no_response, ocsp.responder,
-/// ocsp.signature, ocsp.stale, ocsp.nonce; malformed DER is a `Parse` error.
+/// the response echoes it. The certificate's status is read from the signed bytes, not from the parsed fields
+/// beside them. Errors are `Custom` with codes ocsp.status, ocsp.no_response, ocsp.responder, ocsp.signature,
+/// ocsp.stale, ocsp.nonce; malformed DER is a `Parse` error.
 /// @see [Std.Crypto.Pki.Ocsp](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Pki-Ocsp)
 .Since("0.3.0")
 export let Ocsp = module (
@@ -534,6 +535,12 @@ export let Ocsp = module (
             Optional.None => {},
         }
         r.finish()?;
+        return read_signed(tbs, algorithm, bits.bytes, certs);
+    };
+
+    /// @brief The BasicResponse whose ResponseData is `tbs`, with the signature parts and certificates given.
+    let read_signed = func(tbs: der.Element, algorithm: AlgorithmIdentifier, signature: uint8[list], certs: Certificate[list])
+        -> Result<BasicResponse> {
         let tr = tbs.reader();
         match (tr.optional_context(0)?) {
             Optional.Some(v) => {
@@ -566,7 +573,21 @@ export let Ocsp = module (
         }
         tr.finish()?;
         return Result<BasicResponse>.Ok(new BasicResponse(tbs.encoded(), by_name, by_key, produced, items, exts, algorithm,
-            bits.bytes, certs));
+            signature, certs));
+    };
+
+    /// @brief The basic response as its bytes give it: ResponseData parsed again from `tbs_bytes` and each certificate
+    /// parsed again from its DER. The signature algorithm and the signature are the ones given.
+    let as_signed = func(given: BasicResponse) -> Result<BasicResponse> {
+        last tbs = der.parse(given.tbs_bytes)?;
+        if (not tbs.is_universal(der.TagSequence)) {
+            return fail<BasicResponse>(0, "tbsResponseData must be a SEQUENCE");
+        }
+        let certs: Certificate[list] = new;
+        for (let c in given.certificates) {
+            certs.append(certificates.parse(c.der_bytes)?);
+        }
+        return read_signed(tbs, given.signature_algorithm, der.copy_range(given.signature, 0, given.signature.length), certs);
     };
 
     let parse_single = func(e: der.Element) -> Result<SingleResponse> {
@@ -619,7 +640,10 @@ export let Ocsp = module (
     /// @brief The SingleResponse for the certificate (issued by `issuer`) after checking the response as the
     /// module describes, at the instant `at` with `skew_seconds` of allowed clock skew. `nonce` is the nonce sent,
     /// or empty when none was. A revoked or unknown status is returned, not an error: the caller decides.
-    /// Unless supplied, the verifier is the library's AlgorithmVerifier.
+    /// The verdict follows the signed bytes: the entries, the responder, producedAt and the extensions are parsed
+    /// again from `tbs_bytes`, and each certificate sent with the response again from its DER. The response status,
+    /// the signature algorithm and the signature, which ResponseData does not contain, are taken as given. Unless
+    /// supplied, the verifier is the library's AlgorithmVerifier.
     /// @see [Std.Crypto.Pki.Ocsp](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Pki-Ocsp)
     .[NoDiscard, Since("0.3.0")]
     export let verify = func(response: OcspResponse, certificate: Certificate, issuer: Certificate,
@@ -630,7 +654,7 @@ export let Ocsp = module (
         if (response.status != ResponseStatus.Successful) {
             return failure<SingleResponse>("ocsp.status", "the responder did not answer successfully");
         }
-        let basic = must(response.basic);
+        last basic = as_signed(must(response.basic))?;
         let found = Optional<SingleResponse>.None;
         for (let single in basic.responses) {
             if (single.cert_id.matches(certificate, issuer)) {

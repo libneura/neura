@@ -710,6 +710,11 @@ def tag_substitution() -> None:
     case("a line added", new + "note: more\n", "problems=1 notes=0 unchanged=0 lines added or removed (4 lines before, 5 after)")
     case("a line removed", "".join(new.splitlines(keepends=True)[1:]),
          "problems=1 notes=0 unchanged=0 lines added or removed (4 lines before, 3 after)")
+    same("tag substitution: a literal dot in a regular expression",
+         str(module.is_substitution('MATCHES "^#Final\\n" "\\n#[A-Za-z]+"', 'MATCHES "^[.]Final\\n" "\\n[.][A-Za-z]+"')),
+         "True")
+    same("tag substitution: a dot that is not a tag position",
+         str(module.is_substitution("colour #fff, #Final", "colour .fff, .Final")), "False")
     same("tag substitution: the spelling is the tags category's", module.substitute("#Final #include #[[x]] &#38;"),
          ".Final #include #[[x]] &#38;")
 

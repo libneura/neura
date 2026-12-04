@@ -9,7 +9,8 @@ the given paths:
 
 1. no file is added or removed, and no line is added or removed;
 2. every changed line is the old line with each `#` at a tag position
-   written `.`, and nothing else changed. A tag position is what the `tags`
+   written `.` (or `[.]`, a literal dot in a regular expression of a test),
+   and nothing else changed. A tag position is what the `tags`
    category of scripts/migrate.py calls the retired spelling: a `#` before a
    capitalised name or a tag group `#[`.
 
@@ -57,6 +58,14 @@ def substitute(line: str) -> str:
     return SPELLING.sub(".", line)
 
 
+def is_substitution(before: str, after: str) -> bool:
+    """Whether `after` is `before` with every `#` at a tag position written
+    `.`, or `[.]`, which is how a regular expression in a test writes a
+    literal dot."""
+    pieces = [re.escape(piece) for piece in SPELLING.split(before)]
+    return re.fullmatch(r"(?:\.|\[\.\])".join(pieces), after, re.DOTALL) is not None
+
+
 def other_hashes(line: str) -> list[int]:
     """The columns (from 1) of each `#` in `line` that is not at a tag position."""
     tagged = {match.start() for match in SPELLING.finditer(line)}
@@ -78,7 +87,7 @@ def check_file(path: str, old: str, new: str) -> tuple[list[str], list[str], lis
             if SPELLING.search(before):
                 unchanged.append(f"{path}:{number}: still holds the spelling: {before.strip()[:120]}")
             continue
-        if after != substitute(before):
+        if not is_substitution(before, after):
             problems.append(f"{path}:{number}: not a substitution of the tag sigil:\n"
                             f"  before: {before.rstrip()}\n  after:  {after.rstrip()}")
             continue

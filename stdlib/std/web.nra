@@ -4,7 +4,7 @@ let.promote _ = import:Std.Core.Error;
 let host = import:Std.Ui.Internal.Host;
 let reconcile = import:Std.Ui.Internal.Reconcile;
 let result = import:Std.Core.Result;
-let scope = import:Std.Concurrent.Scope;
+let scopes = import:Std.Concurrent.Scope;
 let ui = import:Std.Ui;
 
 /// @brief Mounting components in a browser document, over the `neura.ui.*` host services of the browser
@@ -544,6 +544,6 @@ export let Web = module (
     /// root for its event loop, or `Std.Ui.Commands.run(root)` when its components run commands; either returns
     /// when the root is closed. `tasks` is the enclosing scope's handle. The root starts no long-lived task in
     /// 0.3.0: each wait for events, navigations and completions runs in a scope of its own.
-    export let mount = func(selector: string, component: ui.Component, tasks: scope.Scope) -> result.Result<ui.Root> =>
+    export let mount = func(selector: string, component: ui.Component, tasks: scopes.Scope) -> result.Result<ui.Root> =>
         ui.mount(new Host(), selector, component);
 );

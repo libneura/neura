@@ -34,9 +34,9 @@ The following public declarations are taken from the module source; each links t
   An RCODE to answer every query with instead of the zone data; -1 for none.
 - **DnsTransport.MemoryTransport** · [`export let init = func(name: string, is_stream_transport: bool)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/dns-transport.nra#L57)
   A transport named `name`; a stream when `is_stream_transport` is true.
-- **DnsTransport.MemoryTransport** · [`export let add = func(record: messages.ResourceRecord)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/dns-transport.nra#L63)
+- **DnsTransport.MemoryTransport** · [`export let add = func(resource_record: messages.ResourceRecord)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/dns-transport.nra#L63)
   Adds a record to the zone.
-- **DnsTransport.MemoryTransport** · [`export let set_soa = func(record: messages.ResourceRecord)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/dns-transport.nra#L68)
+- **DnsTransport.MemoryTransport** · [`export let set_soa = func(resource_record: messages.ResourceRecord)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/dns-transport.nra#L68)
   Sets the SOA record for negative answers (it must hold SOA data).
 - **DnsTransport.MemoryTransport** · [`export let query_count = func -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/dns-transport.nra#L74)
   The number of queries received. Tagged `.NoDiscard`.

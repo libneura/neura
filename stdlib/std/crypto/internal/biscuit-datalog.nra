@@ -229,8 +229,8 @@ export let BiscuitDatalog = module (
             return inherited;
         }
         let visible = origin(block) | origin(AuthorizerBlock);
-        for (let scope in scopes) {
-            match (scope) {
+        for (let trust_scope in scopes) {
+            match (trust_scope) {
                 Scope.Authority => {
                     visible = visible | origin(0);
                 },

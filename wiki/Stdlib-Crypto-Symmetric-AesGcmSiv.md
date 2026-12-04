@@ -28,7 +28,7 @@ The following public declarations are taken from the module source; each links t
 - **AesGcmSiv.AesGcmSiv** · [`export let tag_length = func -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/symmetric/aes-gcm-siv.nra#L50)
   16.
 - **AesGcmSiv.AesGcmSiv** · [`export let seal = func(nonce: uint8[list], plaintext: uint8[list], associated_data: uint8[list]) -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/symmetric/aes-gcm-siv.nra#L52)
-- **AesGcmSiv.AesGcmSiv** · [`export let open = func(nonce: uint8[list], sealed: uint8[list], associated_data: uint8[list]) -> Result<uint8[list]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/symmetric/aes-gcm-siv.nra#L62)
+- **AesGcmSiv.AesGcmSiv** · [`export let open = func(nonce: uint8[list], sealed_bytes: uint8[list], associated_data: uint8[list]) -> Result<uint8[list]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/symmetric/aes-gcm-siv.nra#L62)
 - **AesGcmSiv.AesGcmSiv** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/symmetric/aes-gcm-siv.nra#L138)
 <!-- END SOURCE API -->
 

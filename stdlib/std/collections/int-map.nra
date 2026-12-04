@@ -449,9 +449,9 @@ export let IntMap = module (
         /// dead entries.
         let shorten = func(length: int) {
             while (stored_keys.length > length) {
-                last last = stored_keys.length - 1;
-                stored_keys.remove_at(last);
-                stored_values.remove_at(last);
+                last last_index = stored_keys.length - 1;
+                stored_keys.remove_at(last_index);
+                stored_values.remove_at(last_index);
             }
         };
 

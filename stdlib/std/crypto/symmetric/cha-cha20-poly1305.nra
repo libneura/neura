@@ -47,10 +47,10 @@ export let ChaCha20Poly1305 = module (
             return seal_with(key_bytes, nonce, plaintext, associated_data);
         };
 
-        export let open = func(nonce: uint8[list], sealed: uint8[list], associated_data: uint8[list])
+        export let open = func(nonce: uint8[list], sealed_bytes: uint8[list], associated_data: uint8[list])
             -> Result<uint8[list]> {
             aead.check_nonce(nonce, 12, "ChaCha20-Poly1305");
-            return open_with(key_bytes, nonce, sealed, associated_data);
+            return open_with(key_bytes, nonce, sealed_bytes, associated_data);
         };
 
         export let.override to_string = func -> string => "ChaCha20Poly1305(<redacted>)";
@@ -83,13 +83,13 @@ export let ChaCha20Poly1305 = module (
 
     /// @brief Opens under a 32-byte key and 12-byte nonce. Used by XChaCha20Poly1305 with its subkey.
     .[Internal, Since("0.3.0")]
-    export let open_with = func(key: uint8[list], nonce: uint8[list], sealed: uint8[list], data: uint8[list])
+    export let open_with = func(key: uint8[list], nonce: uint8[list], sealed_bytes: uint8[list], data: uint8[list])
         -> Result<uint8[list]> {
-        if (sealed.length < 16) {
+        if (sealed_bytes.length < 16) {
             return aead.failure();
         }
-        last body = words.slice(sealed, 0, sealed.length - 16);
-        if (not constant_time.ct_eq(tag_of(key, nonce, body, data), words.slice(sealed, sealed.length - 16, sealed.length))) {
+        last body = words.slice(sealed_bytes, 0, sealed_bytes.length - 16);
+        if (not constant_time.ct_eq(tag_of(key, nonce, body, data), words.slice(sealed_bytes, sealed_bytes.length - 16, sealed_bytes.length))) {
             return aead.failure();
         }
         return Result<uint8[list]>.Ok(chacha.xor_stream(key, 1, nonce, body));

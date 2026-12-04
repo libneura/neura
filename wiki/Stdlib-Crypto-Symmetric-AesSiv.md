@@ -28,10 +28,10 @@ The following public declarations are taken from the module source; each links t
 - **AesSiv.AesSiv** · [`export let tag_length = func -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/symmetric/aes-siv.nra#L56)
   16, the synthetic IV.
 - **AesSiv.AesSiv** · [`export let seal = func(nonce: uint8[list], plaintext: uint8[list], associated_data: uint8[list]) -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/symmetric/aes-siv.nra#L58)
-- **AesSiv.AesSiv** · [`export let open = func(nonce: uint8[list], sealed: uint8[list], associated_data: uint8[list]) -> Result<uint8[list]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/symmetric/aes-siv.nra#L61)
+- **AesSiv.AesSiv** · [`export let open = func(nonce: uint8[list], sealed_bytes: uint8[list], associated_data: uint8[list]) -> Result<uint8[list]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/symmetric/aes-siv.nra#L61)
 - **AesSiv.AesSiv** · [`export let seal_items = func(items: uint8[list][list], plaintext: uint8[list]) -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/symmetric/aes-siv.nra#L74)
   The IV followed by the ciphertext, for up to 126 associated-data items (more trap). Tagged `.NoDiscard`.
-- **AesSiv.AesSiv** · [`export let open_items = func(items: uint8[list][list], sealed: uint8[list]) -> Result<uint8[list]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/symmetric/aes-siv.nra#L83)
+- **AesSiv.AesSiv** · [`export let open_items = func(items: uint8[list][list], sealed_bytes: uint8[list]) -> Result<uint8[list]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/symmetric/aes-siv.nra#L83)
   The plaintext of `seal_items`' output, or the "crypto.authentication" error. Tagged `.NoDiscard`.
 - **AesSiv.AesSiv** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/symmetric/aes-siv.nra#L144)
 <!-- END SOURCE API -->

@@ -36,11 +36,11 @@ The following public declarations are taken from the module source; each links t
   Whether a question asks for a unicast reply. Tagged `.NoDiscard`.
 - **Mdns** · [`export let question_class = func(asked: messages.Question) -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/mdns.nra#L75)
   A question's class without the unicast-response bit. Tagged `.NoDiscard`.
-- **Mdns** · [`export let with_cache_flush = func(record: messages.ResourceRecord, flush: bool) -> messages.ResourceRecord`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/mdns.nra#L79)
+- **Mdns** · [`export let with_cache_flush = func(resource_record: messages.ResourceRecord, flush: bool) -> messages.ResourceRecord`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/mdns.nra#L79)
   The record with the cache-flush bit set or cleared. Tagged `.NoDiscard`.
-- **Mdns** · [`export let is_cache_flush = func(record: messages.ResourceRecord) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/mdns.nra#L86)
+- **Mdns** · [`export let is_cache_flush = func(resource_record: messages.ResourceRecord) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/mdns.nra#L86)
   Whether a record has the cache-flush bit set. An OPT record's class is its payload size, so it is never a cache-flush record. Tagged `.NoDiscard`.
-- **Mdns** · [`export let record_class = func(record: messages.ResourceRecord) -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/mdns.nra#L91)
+- **Mdns** · [`export let record_class = func(resource_record: messages.ResourceRecord) -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/mdns.nra#L91)
   A record's class without the cache-flush bit. Tagged `.NoDiscard`.
 - **Mdns** · [`export let query = func(name: names.DnsName, qtype: int, unicast: bool) -> messages.Message`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/mdns.nra#L96)
   A one-shot multicast query: ID 0, opcode 0, RD clear (section 18), one question. Tagged `.NoDiscard`.

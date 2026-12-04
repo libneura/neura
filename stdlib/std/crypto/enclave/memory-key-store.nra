@@ -213,15 +213,15 @@ export let MemoryKeyStore = module (
         /// @see [Std.Crypto.Enclave.MemoryKeyStore](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-MemoryKeyStore)
         .[NoDiscard, Since("0.3.0")]
         export let sign = func(key: MemoryKeyHandle, message: uint8[list]) -> Result<uint8[list]> {
-            last record = find_key(key)?;
-            if (record.handle.algorithm == Algorithm.Ed25519) {
-                last private_key = new ed25519.Ed25519PrivateKey(record.material.expose());
+            last key_record = find_key(key)?;
+            if (key_record.handle.algorithm == Algorithm.Ed25519) {
+                last private_key = new ed25519.Ed25519PrivateKey(key_record.material.expose());
                 last signature = new ed25519.Ed25519Signer(private_key).sign(message);
                 private_key.wipe();
                 return Result<uint8[list]>.Ok(signature);
             }
-            if (record.handle.algorithm == Algorithm.Hmac) {
-                return Result<uint8[list]>.Ok(hmac.mac<sha2.Sha256>(record.material.expose(), message));
+            if (key_record.handle.algorithm == Algorithm.Hmac) {
+                return Result<uint8[list]>.Ok(hmac.mac<sha2.Sha256>(key_record.material.expose(), message));
             }
             return failure<uint8[list]>("crypto.key_usage", "the key is not a signing key");
         };
@@ -282,11 +282,11 @@ export let MemoryKeyStore = module (
         };
 
         let wrapping_key = func(key: MemoryKeyHandle) -> Result<aes_siv.AesSiv> {
-            last record = find_key(key)?;
-            if (record.handle.algorithm != Algorithm.Aes512Siv) {
+            last key_record = find_key(key)?;
+            if (key_record.handle.algorithm != Algorithm.Aes512Siv) {
                 return failure<aes_siv.AesSiv>("crypto.key_usage", "the key is not a wrapping key");
             }
-            return Result<aes_siv.AesSiv>.Ok(new aes_siv.AesSiv(record.material.expose()));
+            return Result<aes_siv.AesSiv>.Ok(new aes_siv.AesSiv(key_record.material.expose()));
         };
     );
 

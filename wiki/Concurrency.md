@@ -640,9 +640,9 @@ One module per type, as in the rest of the [library](Stdlib-Design#42-source-lay
 
 **`WorkerGroup`** is the answer to overload: a service bounds its in-flight work with a group and a queue long before it reaches the run-wide limits of section 10.3. Because tasks need a scope, a group exists only inside `with_workers`:
 
-<!-- example: fragment: one with_workers call without its groups import and its record function -->
+<!-- example: fragment: one with_workers call without its groups import and its log_line function -->
 ```neura
-groups.with_workers<string>(2, 8, record, func(group: groups.WorkerGroup<string>) -> void {
+groups.with_workers<string>(2, 8, log_line, func(group: groups.WorkerGroup<string>) -> void {
     group.submit("started");
     match (group.try_submit("optional detail")) {
         groups.TrySubmitOutcome.Full => { },  // Shed: the queue is full.

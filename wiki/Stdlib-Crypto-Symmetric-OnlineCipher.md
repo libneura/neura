@@ -30,7 +30,7 @@ The following public declarations are taken from the module source; each links t
   Opens a stream segment by segment, in order. Tagged `.Final`. Since 0.3.0.
 - **OnlineCipher.StreamDecryptor** · [`export let init = func(aead: AeadCipher<K, uint8[list], uint8[list]>, nonce_prefix: uint8[list], associated_data: uint8[list])`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/symmetric/online-cipher.nra#L94)
   The decryptor matching a StreamEncryptor with the same AEAD key, prefix and data.
-- **OnlineCipher.StreamDecryptor** · [`export let open_segment = func(sealed: uint8[list], last_segment: bool) -> Result<uint8[list]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/symmetric/online-cipher.nra#L107)
+- **OnlineCipher.StreamDecryptor** · [`export let open_segment = func(sealed_bytes: uint8[list], last_segment: bool) -> Result<uint8[list]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/symmetric/online-cipher.nra#L107)
   The plaintext of the next segment; `last_segment` says whether the caller's framing shows it is the final one. A segment that fails, a segment after the final one, and every call after a failure give the "crypto.authentication" error. Tagged `.NoDiscard`.
 - **OnlineCipher.StreamDecryptor** · [`export let finish = func -> Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/symmetric/online-cipher.nra#L128)
   `Ok` once the final segment opened; the "crypto.authentication" error for a stream that was cut short or failed. Tagged `.NoDiscard`.

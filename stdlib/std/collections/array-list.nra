@@ -223,7 +223,7 @@ export let ArrayList = module (
 
         /// @brief A lazy pipeline over this list's fail-fast iterator (Stdlib.md
         /// section 9.12): a structural change while it runs traps.
-        export let sequence = func -> sequences.Sequence<T> => sequences.from_iterator<T>(iterator());
+        export let sequence = func -> sequences.Sequence<T> => sequences.from_iterator<T>(instance.iterator());
 
         /// @brief Calls `action` in list order.
         /// @pre The action leaves the list structure unchanged.

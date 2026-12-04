@@ -255,8 +255,8 @@ let DiscoveryTests = module (
         test.assert_equal<int>(50, rules[2].preference);
         test.assert_equal<int>(200, rules[3].order);
         // For SIP+D2T only order 100 matches; for SIP+D2U the order-90 rule wins and order 100 is not considered.
-        test.assert_equal<int>(1, naptr.select(rules, "SIP+D2T").length);
-        last udp = naptr.select(rules, "sip+d2u");
+        test.assert_equal<int>(1, naptr.matching_rules(rules, "SIP+D2T").length);
+        last udp = naptr.matching_rules(rules, "sip+d2u");
         test.assert_equal<int>(1, udp.length);
         test.assert_equal<int>(90, udp[0].order);
         // Following the non-terminal rule reaches next.example.com's terminal rule.

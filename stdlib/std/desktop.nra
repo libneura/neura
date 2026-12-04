@@ -320,8 +320,8 @@ export let Desktop = module (
             for (let filter in filters) {
                 wire.put_text(args, filter.label);
                 wire.put_u32(args, filter.extensions.length as uint32);
-                for (let extension in filter.extensions) {
-                    wire.put_text(args, extension);
+                for (let file_extension in filter.extensions) {
+                    wire.put_text(args, file_extension);
                 }
             }
             match (request(service, args)) {
@@ -522,8 +522,8 @@ export let Desktop = module (
         /// @brief Combines the label and the extensions into a hash that agrees with equals.
         export let.override hash_code = func -> uint32 {
             let code = hashing.combine(17, label.hash_code());
-            for (let extension in extensions) {
-                code = hashing.combine(code, extension.hash_code());
+            for (let file_extension in extensions) {
+                code = hashing.combine(code, file_extension.hash_code());
             }
             return code;
         };

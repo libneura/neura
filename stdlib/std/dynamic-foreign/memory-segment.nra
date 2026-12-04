@@ -24,10 +24,10 @@ export let MemorySegment = module (
         last owner: scopes.Scope;
 
         /// @brief Use Arena.allocate or of_address; this constructor trusts its arguments.
-        export let init = func(address_value: int64, size: int64, scope: scopes.Scope) {
+        export let init = func(address_value: int64, size: int64, memory_scope: scopes.Scope) {
             base = address_value;
             length = size;
-            owner = scope;
+            owner = memory_scope;
         };
 
         /// @brief The native address of the first byte.

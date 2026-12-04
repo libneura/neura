@@ -112,7 +112,7 @@ The following public declarations are taken from the module source; each links t
   The output of the single-shot `seal`: `enc` and the ciphertext. Tagged `.Final`. Since 0.3.0.
 - **Hpke.SealedMessage** · [`export last enc: uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/hpke.nra#L691)
 - **Hpke.SealedMessage** · [`export last ciphertext: uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/hpke.nra#L692)
-- **Hpke.SealedMessage** · [`export let init = func(encapsulated: uint8[list], sealed: uint8[list])`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/hpke.nra#L694)
+- **Hpke.SealedMessage** · [`export let init = func(encapsulated: uint8[list], sealed_bytes: uint8[list])`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/hpke.nra#L694)
 - **Hpke.SealedMessage** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/hpke.nra#L702)
   Whether both the encapsulation and ciphertext bytes match. Tagged `.NoDiscard`. Since 0.3.0.
 - **Hpke.SealedMessage** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/hpke.nra#L712)

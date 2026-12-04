@@ -122,8 +122,8 @@ export let SrvLookup = module (
     .NoDiscard
     export let targets_from = func(records: messages.ResourceRecord[list]) -> SrvTarget[list] {
         last out: SrvTarget[list] = new;
-        for (let record in records) {
-            match (record.data) {
+        for (let resource_record in records) {
+            match (resource_record.data) {
                 messages.RecordData.Srv { priority, weight, port, target } => {
                     out.append(new SrvTarget(priority, weight, port, target));
                 },

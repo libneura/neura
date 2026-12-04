@@ -691,9 +691,9 @@ export let Hpke = module (
         export last enc: uint8[list];
         export last ciphertext: uint8[list];
 
-        export let init = func(encapsulated: uint8[list], sealed: uint8[list]) {
+        export let init = func(encapsulated: uint8[list], sealed_bytes: uint8[list]) {
             enc = encapsulated;
-            ciphertext = sealed;
+            ciphertext = sealed_bytes;
         };
 
         /// @brief Whether both the encapsulation and ciphertext bytes match.

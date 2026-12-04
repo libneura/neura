@@ -41,7 +41,7 @@ export let Ristretto255Core = module (
         export let subtract = func(p: edwards.Point, q: edwards.Point) -> edwards.Point => curve.subtract(p, q);
         export let negate = func(p: edwards.Point) -> edwards.Point => curve.negate(p);
         export let select = func(choice: uint32, first: edwards.Point, second: edwards.Point) -> edwards.Point =>
-            curve.select(choice, first, second);
+            curve.select_point(choice, first, second);
 
         export let multiply = func(scalar: uint32[list], point: edwards.Point) -> edwards.Point =>
             curve.multiply(scalar, point);

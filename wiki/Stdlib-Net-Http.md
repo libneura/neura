@@ -92,7 +92,7 @@ The following public declarations are taken from the module source; each links t
   A principal without scopes, or with the given scopes (copied).
 - **Http.Principal** · [`export let scopes = func -> string[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http.nra#L267)
   The scopes, as a new list. Tagged `.NoDiscard`.
-- **Http.Principal** · [`export let has_scope = func(scope: string) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http.nra#L276)
+- **Http.Principal** · [`export let has_scope = func(scope_name: string) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http.nra#L276)
   Whether `scope` was granted.
 - **Http.Principal** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http.nra#L286)
   Equal subject, scheme and scopes.

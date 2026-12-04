@@ -68,10 +68,10 @@ export let OnlineCipher = module (
             if (index > 4294967295) {
                 trap_with_message("invalid state: stream has 2^32 segments");
             }
-            last sealed = cipher.seal(segment_nonce(prefix, index, last_segment), plaintext, data);
+            last sealed_bytes = cipher.seal(segment_nonce(prefix, index, last_segment), plaintext, data);
             index += 1;
             ended = last_segment;
-            return sealed;
+            return sealed_bytes;
         };
 
         /// @brief Whether the final segment was sealed.
@@ -104,12 +104,12 @@ export let OnlineCipher = module (
         /// the final one. A segment that fails, a segment after the final one, and every call after a failure
         /// give the "crypto.authentication" error.
         .NoDiscard
-        export let open_segment = func(sealed: uint8[list], last_segment: bool) -> Result<uint8[list]> {
+        export let open_segment = func(sealed_bytes: uint8[list], last_segment: bool) -> Result<uint8[list]> {
             if (failed || ended || index > 4294967295) {
                 failed = true;
                 return Result<uint8[list]>.Err(error.custom("crypto.authentication", "authentication failed"));
             }
-            last opened = cipher.open(segment_nonce(prefix, index, last_segment), sealed, data);
+            last opened = cipher.open(segment_nonce(prefix, index, last_segment), sealed_bytes, data);
             match (opened) {
                 Result.Ok(_) => {
                     index += 1;

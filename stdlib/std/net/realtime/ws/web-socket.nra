@@ -206,18 +206,18 @@ export let WebSocket = module (
             decoder.push(leftover);
         } or func(bytes: Transport<uint8[list], uint8[list]>, endpoint: frames.Role, masks: Random,
             limits: WebSocketOptions, agreed: Optional<string>, leftover: uint8[list],
-            extension: Optional<permessage.DeflateParams>) {
+            deflate_params: Optional<permessage.DeflateParams>) {
             transport = bytes;
             role = endpoint;
             random = masks;
             options = limits;
             protocol = agreed;
-            deflate = extension;
-            codec = codec_for(extension, endpoint);
+            deflate = deflate_params;
+            codec = codec_for(deflate_params, endpoint);
             assembler = assembler_for(limits, codec);
             // RSV1 marks a compressed message once permessage-deflate is agreed (RFC 7692 section 6).
             decoder = new frames.FrameDecoder(endpoint, limits.max_frame_size,
-                is_some<permessage.DeflateParams>(extension) ? 4 : 0);
+                is_some<permessage.DeflateParams>(deflate_params) ? 4 : 0);
             decoder.push(leftover);
         };
 
@@ -510,8 +510,8 @@ export let WebSocket = module (
     );
 
     /// @brief The codec of agreed permessage-deflate parameters, if any.
-    let codec_for = func(extension: Optional<permessage.DeflateParams>, endpoint: frames.Role)
-        -> Optional<permessage.DeflateCodec> => match (extension) {
+    let codec_for = func(deflate_params: Optional<permessage.DeflateParams>, endpoint: frames.Role)
+        -> Optional<permessage.DeflateCodec> => match (deflate_params) {
         Optional.Some(params) => Optional<permessage.DeflateCodec>.Some(new permessage.DeflateCodec(params, endpoint)),
         Optional.None => Optional<permessage.DeflateCodec>.None,
     };
@@ -541,8 +541,8 @@ export let WebSocket = module (
         options: WebSocketOptions, protocol: Optional<string>) -> WebSocket =>
             new WebSocket(bytes, role, random, options, protocol, new)
         or func(bytes: Transport<uint8[list], uint8[list]>, role: frames.Role, random: Random,
-            options: WebSocketOptions, protocol: Optional<string>, extension: Optional<permessage.DeflateParams>)
-        -> WebSocket => new WebSocket(bytes, role, random, options, protocol, new, extension);
+            options: WebSocketOptions, protocol: Optional<string>, deflate_params: Optional<permessage.DeflateParams>)
+        -> WebSocket => new WebSocket(bytes, role, random, options, protocol, new, deflate_params);
 
     /// @brief The client opening handshake: writes the request, reads and validates the response
     /// (`Handshake.validate_server_response`), and returns the open connection. When the options enable

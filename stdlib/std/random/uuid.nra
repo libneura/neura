@@ -19,9 +19,9 @@ export let Uuid = module (
         last low: uint64;
 
         /// @brief Constructs an identifier from its big-endian halves.
-        export let init = func(first: uint64, last: uint64) {
-            high = first;
-            low = last;
+        export let init = func(high_bits: uint64, low_bits: uint64) {
+            high = high_bits;
+            low = low_bits;
         };
 
         /// @brief The 16 bytes in order, as a new list.

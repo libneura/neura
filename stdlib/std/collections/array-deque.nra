@@ -233,7 +233,7 @@ export let ArrayDeque = module (
             if (count != front.length + back.length || count < 0) {
                 trap_with_message("invalid state: deque size");
             }
-            last walk = iterator();
+            last walk = instance.iterator();
             let i = 0;
             while (walk.has_next()) {
                 if (i >= count || not walk.next().equals(get(i))) {

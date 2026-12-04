@@ -63,16 +63,16 @@ export let OrdinalMap = module (
         /// @brief Removes the entry at dense place `slot`, moving the last entry into
         /// it.
         let release = func(slot: int) {
-            last last = dense_keys.length - 1;
+            last last_index = dense_keys.length - 1;
             position[dense_keys[slot]] = -1;
-            if (slot != last) {
-                last moved = dense_keys[last];
+            if (slot != last_index) {
+                last moved = dense_keys[last_index];
                 dense_keys[slot] = moved;
-                dense_values[slot] = dense_values[last];
+                dense_values[slot] = dense_values[last_index];
                 position[moved] = slot;
             }
-            dense_keys.remove_at(last);
-            dense_values.remove_at(last);
+            dense_keys.remove_at(last_index);
+            dense_values.remove_at(last_index);
             changed();
         };
 

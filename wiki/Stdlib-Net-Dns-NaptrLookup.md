@@ -60,7 +60,7 @@ The following public declarations are taken from the module source; each links t
   The NAPTR rules among records, in record order. Tagged `.NoDiscard`.
 - **NaptrLookup** · [`export let sort_rules = func(rules: NaptrRule[list]) -> NaptrRule[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/naptr-lookup.nra#L168)
   The rules sorted by order, then preference (stable). Tagged `.NoDiscard`.
-- **NaptrLookup** · [`export let select = func(rules: NaptrRule[list], service: string) -> NaptrRule[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/naptr-lookup.nra#L187)
+- **NaptrLookup** · [`export let matching_rules = func(rules: NaptrRule[list], service: string) -> NaptrRule[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/naptr-lookup.nra#L187)
   The sorted rules offering `service` within the lowest order that has one. Tagged `.NoDiscard`.
 <!-- END SOURCE API -->
 

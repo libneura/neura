@@ -107,13 +107,13 @@ let ToyCipher = class implements AeadCipher<ToyKey, uint8[list], uint8[list]> (
         return out;
     };
 
-    export let open = func(nonce: uint8[list], sealed: uint8[list], associated_data: uint8[list])
+    export let open = func(nonce: uint8[list], sealed_bytes: uint8[list], associated_data: uint8[list])
             -> Result<uint8[list]> {
         let body: uint8[list] = new;
-        for (let i = 0; i + 1 < sealed.length; i++) {
-            body.append(sealed[i]);
+        for (let i = 0; i + 1 < sealed_bytes.length; i++) {
+            body.append(sealed_bytes[i]);
         }
-        if (sealed.length < 1 || tag(nonce, body, associated_data) != sealed[sealed.length - 1]) {
+        if (sealed_bytes.length < 1 || tag(nonce, body, associated_data) != sealed_bytes[sealed_bytes.length - 1]) {
             return Result<uint8[list]>.Err(error.custom("crypto.authentication", "authentication failed"));
         }
         let out: uint8[list] = new;

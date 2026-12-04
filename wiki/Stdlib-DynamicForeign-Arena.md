@@ -17,7 +17,7 @@ The following public declarations are taken from the module source; each links t
 
 - **Arena** · [`export let Arena = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/dynamic-foreign/arena.nra#L17)
   A lifetime for native memory. Tagged `.Final`, `.NotThreadSafe`.
-- **Arena.Arena** · [`export let init = func(scope: scopes.Scope)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/dynamic-foreign/arena.nra#L22)
+- **Arena.Arena** · [`export let init = func(memory_scope: scopes.Scope)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/dynamic-foreign/arena.nra#L22)
   Use of_confined or global.
 - **Arena.Arena** · [`export let allocate = func(size: int64, alignment: int64) -> MemorySegment`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/dynamic-foreign/arena.nra#L27)
   `size` zeroed bytes aligned to `alignment`, a power of two up to 4096.

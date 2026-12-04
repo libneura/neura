@@ -19,7 +19,7 @@ The following public declarations are taken from the module source; each links t
 
 - **Uuid** · [`export let Uuid = class implements Comparable<Uuid>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/random/uuid.nra#L15)
   An immutable 128-bit identifier ordered by its unsigned big-endian bytes. Tagged `.Final`, `.NoDiscard`, `.Immutable`, `.ThreadSafe`.
-- **Uuid.Uuid** · [`export let init = func(first: uint64, last: uint64)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/random/uuid.nra#L22)
+- **Uuid.Uuid** · [`export let init = func(high_bits: uint64, low_bits: uint64)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/random/uuid.nra#L22)
   Constructs an identifier from its big-endian halves.
 - **Uuid.Uuid** · [`export let to_bytes = func -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/random/uuid.nra#L29)
   The 16 bytes in order, as a new list. Tagged `.Pure`.

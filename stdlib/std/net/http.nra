@@ -273,9 +273,9 @@ export let Http = module (
         };
 
         /// @brief Whether `scope` was granted.
-        export let has_scope = func(scope: string) -> bool {
+        export let has_scope = func(scope_name: string) -> bool {
             for (let s in granted) {
-                if (s == scope) {
+                if (s == scope_name) {
                     return true;
                 }
             }

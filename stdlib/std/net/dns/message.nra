@@ -445,14 +445,14 @@ export let Message = module (
             writer.write_u16(q.qtype);
             writer.write_u16(q.qclass);
         }
-        for (let record in message.answers) {
-            write_record(writer, record)?;
+        for (let resource_record in message.answers) {
+            write_record(writer, resource_record)?;
         }
-        for (let record in message.authorities) {
-            write_record(writer, record)?;
+        for (let resource_record in message.authorities) {
+            write_record(writer, resource_record)?;
         }
-        for (let record in message.additionals) {
-            write_record(writer, record)?;
+        for (let resource_record in message.additionals) {
+            write_record(writer, resource_record)?;
         }
         match (message.edns) {
             Optional.Some(extra) => {
@@ -492,20 +492,20 @@ export let Message = module (
             message.authorities.append(read_record(reader)?);
         }
         for (let i = 0; i < header.additional_count; i++) {
-            last record = read_record(reader)?;
-            if (record.rtype == TypeOpt) {
+            last resource_record = read_record(reader)?;
+            if (resource_record.rtype == TypeOpt) {
                 if (is_some<Edns>(message.edns)) {
                     return Result<Message>.Err(parse_error(reader.offset(), "more than one OPT record"));
                 }
-                last options = match (record.data) {
+                last options = match (resource_record.data) {
                     RecordData.Opt(list) => list,
                     _ => new,
                 };
-                last ttl = record.ttl;
-                message.edns = Optional<Edns>.Some(new Edns(record.rclass, (ttl / 16777216) as int,
+                last ttl = resource_record.ttl;
+                message.edns = Optional<Edns>.Some(new Edns(resource_record.rclass, (ttl / 16777216) as int,
                     ((ttl / 65536) % 256) as int, (ttl / 32768) % 2 == 1, options));
             } else {
-                message.additionals.append(record);
+                message.additionals.append(resource_record);
             }
         }
         return if (reader.remaining() != 0) -> Result<Message>.Err(parse_error(reader.offset(), "trailing bytes after the message"))
@@ -608,14 +608,14 @@ export let Message = module (
     };
 
     /// @brief Writes one record.
-    let write_record = func(writer: wire.WireWriter, record: ResourceRecord) -> Result<int> {
-        writer.write_name(record.name, true);
-        writer.write_u16(record.rtype);
-        writer.write_u16(record.rclass);
-        writer.write_u32(record.ttl);
+    let write_record = func(writer: wire.WireWriter, resource_record: ResourceRecord) -> Result<int> {
+        writer.write_name(resource_record.name, true);
+        writer.write_u16(resource_record.rtype);
+        writer.write_u16(resource_record.rclass);
+        writer.write_u32(resource_record.ttl);
         last length_at = writer.length();
         writer.write_u16(0);
-        write_data(writer, record.data, true)?;
+        write_data(writer, resource_record.data, true)?;
         last length = writer.length() - length_at - 2;
         if (length > 65535) {
             return Result<int>.Err(errors.custom("dns.too_large", "rdata longer than 65535 bytes"));

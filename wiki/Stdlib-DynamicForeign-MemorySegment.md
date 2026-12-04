@@ -17,7 +17,7 @@ The following public declarations are taken from the module source; each links t
 
 - **MemorySegment** · [`export let MemorySegment = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/dynamic-foreign/memory-segment.nra#L18)
   A native address, a size in bytes, and the scope that owns the memory. Tagged `.Final`, `.NotThreadSafe`.
-- **MemorySegment.MemorySegment** · [`export let init = func(address_value: int64, size: int64, scope: scopes.Scope)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/dynamic-foreign/memory-segment.nra#L27)
+- **MemorySegment.MemorySegment** · [`export let init = func(address_value: int64, size: int64, memory_scope: scopes.Scope)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/dynamic-foreign/memory-segment.nra#L27)
   Use Arena.allocate or of_address; this constructor trusts its arguments.
 - **MemorySegment.MemorySegment** · [`export let address = func -> int64`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/dynamic-foreign/memory-segment.nra#L35)
   The native address of the first byte. Tagged `.Pure`.

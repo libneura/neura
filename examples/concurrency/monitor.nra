@@ -37,17 +37,17 @@ let Statistics = class (
         | get: title;
         | set: title = value;
 
-    export let record = func(reading: Reading) -> int64 {
+    export let record_reading = func(reading: Reading) -> int64 {
         count = count + 1;
         total = total + reading.celsius;
         remember_warmest(reading.celsius);
         return count;
     };
 
-    /// Calls record on its own receiver, which re-enters the guard it holds.
+    /// Calls record_reading on its own receiver, which re-enters the guard it holds.
     export let record_all = func(first: Reading, second: Reading) -> int64 {
-        record(first);
-        return record(second);
+        record_reading(first);
+        return record_reading(second);
     };
 
     export let report = func -> string =>

@@ -48,7 +48,7 @@ The following sections give this module's contract from the [standard-library de
 A `WorkerGroup` is a fixed number of workers over a bounded queue of jobs ([Concurrency, section 9](https://github.com/Kayyo321/neura/blob/main/docs/lang/Concurrency.md#9-stdconcurrent)). It is the answer to overload: a service bounds its in-flight work with a group and a queue long before it reaches the run-wide limits. Because tasks need a scope, a group exists only inside `with_workers`, which starts the workers, runs the body that submits the jobs, and drains the queue before it returns.
 
 ```neura
-groups.with_workers<string>(2, 8, record, func(group: groups.WorkerGroup<string>) -> void {
+groups.with_workers<string>(2, 8, log_line, func(group: groups.WorkerGroup<string>) -> void {
     group.submit("started");
     match (group.try_submit("optional detail")) {
         groups.TrySubmitOutcome.Full => { },  // Shed: the queue is full.

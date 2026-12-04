@@ -451,7 +451,7 @@ export let BiscuitAuthorizer = module (
             return Result<datalog.Predicate>.Ok(new datalog.Predicate(identifier, terms));
         };
 
-        let scope = func -> Result<datalog.Scope> {
+        let parse_scope = func -> Result<datalog.Scope> {
             if (keyword("authority")) {
                 return Result<datalog.Scope>.Ok(datalog.Scope.Authority);
             }
@@ -472,12 +472,12 @@ export let BiscuitAuthorizer = module (
         };
 
         export let scope_list = func(out: datalog.Scope[list]) -> Result<Unit> {
-            out.append(scope()?);
+            out.append(parse_scope()?);
             while (accept(",")) {
                 if (out.length == datalog.MaxItems) {
                     return invalid<Unit>(offset, "too many Biscuit scope annotations");
                 }
-                out.append(scope()?);
+                out.append(parse_scope()?);
             }
             return Result<Unit>.Ok(Unit.Value);
         };

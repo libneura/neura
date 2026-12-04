@@ -136,7 +136,7 @@ export let SevSnp = module (
 
     let extension_data = func(certificate: certs.Certificate, oid: string) -> Result<uint8[list]> {
         return match (certificate.extension(oid)) {
-            Optional.Some(extension) => Result<uint8[list]>.Ok(extension.value),
+            Optional.Some(certificate_extension) => Result<uint8[list]>.Ok(certificate_extension.value),
             Optional.None => fail<uint8[list]>("required VCEK extension is missing"),
         };
     };

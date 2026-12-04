@@ -140,6 +140,10 @@ inline bool is_static_initializer(const IrSymbol& symbol) {
     return symbol.kind == SymbolKind::Function && symbol.name == "$static_init";
 }
 
+// An operation that transfers control out of the region it stands in, as
+// Return, Yield, Break and Continue do, must also be named by `leaving` in
+// verifier.cpp, which keeps a derived constructor from leaving before its
+// base's constructor runs.
 enum class IrOp {
     Initialize, Store, Load, Reference, Receiver, Field, Index, Collection,
     Integer, Float, String, Boolean, Unary, Binary, ShortCircuit,

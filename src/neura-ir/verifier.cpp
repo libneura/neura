@@ -296,6 +296,17 @@ private:
     }
 
     void check_symbols() {
+        // A function value's body is its class's `$invoke`: specialization
+        // makes the first one the override that runs, and the task-safety
+        // analysis reads one by name, so a class has at most one.
+        for (SymbolId id = 0; id < program_.symbols.size(); ++id) {
+            const auto& entry = symbol(id);
+            if (entry.kind != SymbolKind::Function || entry.name != "$invoke") continue;
+            if (const auto first = invokes_.find(entry.owner); first != invokes_.end() && first->second != id) {
+                report(entry.span, "the class " + name(entry.owner) + " has a second '$invoke', " + name(id) +
+                                       ", besides " + name(first->second));
+            }
+        }
         // The root class: the base of every class that names no other. The
         // verifier, the visibility rule and the converter know it by its
         // name, which is therefore the name of at most one symbol: a class

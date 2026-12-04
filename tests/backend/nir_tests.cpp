@@ -3167,6 +3167,107 @@ export let Main = module : program.Entry (
     fs::remove_all(directory);
 }
 
+// A function value's body is its class's one `$invoke`. With two, the
+// task-safety analysis of a spawn read the later one while specialization
+// made the first the body that runs, so a spawned closure could run code that
+// is not task-safe. Refused by a .nir built directly and by an imported
+// artifact.
+NEURA_TEST(nir, a_closure_environment_has_one_invoke) {
+    const auto directory = fs::temp_directory_path() / "neura-nir-one-invoke";
+    fs::remove_all(directory);
+    fs::create_directories(directory);
+    const auto library = fs::canonical(environment.source_dir / "stdlib");
+    std::ofstream(directory / "lib.nra") << R"nra(export let Lib = module (
+    export let run = func(k: int) -> int {
+        let f = new func() -> int => k + 1;
+        scope {
+            last task = spawn f();
+            return task.join();
+        }
+    };
+);
+)nra";
+    const std::string main_text = R"nra(let console = import:Std.Io.Console;
+let program = import:Std.Program;
+let lib = import:LIB;
+
+export let Main = module : program.Entry (
+    export let.override main = func(args: string[]) -> program.ExitCode {
+        console.print_line(lib.run(5).to_string());
+        return program.ExitCode.Ok;
+    };
+);
+)nra";
+    const auto with_import = [&](const std::string& path) {
+        auto text = main_text;
+        text.replace(text.find("LIB"), 3, path);
+        return text;
+    };
+    std::ofstream(directory / "main.nra") << with_import("Lib");
+    std::ofstream(directory / "imports.nra") << with_import("\"lib.nir\".Lib");
+    // A second `$invoke`, a later symbol, in each program closure environment.
+    const auto second_invoke = [](IrProgram& program) {
+        bool added = false;
+        const auto count = program.symbols.size();
+        for (SymbolId id = 0; id < count; ++id) {
+            if (program.symbols[id].kind != SymbolKind::Function || program.symbols[id].name != "$invoke" ||
+                library_declaration(program, id) || program.symbols[id].type.kind != TypeKind::Integer)
+                continue;
+            program.symbols.push_back(program.symbols[id]);
+            IrNode one{};
+            one.op = IrOp::Integer;
+            one.type = program.symbols[id].type;
+            one.span = program.symbols[id].span;
+            one.text = "1";
+            IrNode returned{};
+            returned.op = IrOp::Return;
+            returned.type = IrType{TypeKind::Void, "void", no_symbol, {}};
+            returned.span = one.span;
+            returned.operands = {std::move(one)};
+            program.bodies.push_back(IrBody{static_cast<SymbolId>(program.symbols.size() - 1), {std::move(returned)}});
+            added = true;
+        }
+        return added;
+    };
+    const std::string expected = "has a second '$invoke'";
+    const auto honest = lower_sources({fs::canonical(directory / "main.nra")}, {directory}, library);
+    check(verify_ir(honest).empty(), "the honest program is valid NeuraIR");
+    const auto honest_artifact = lower_sources({fs::canonical(directory / "lib.nra")}, {directory}, library);
+    try {
+        backend::build(read_nir(write_nir(honest), "honest.nir"));
+        write_bytes(directory / "lib.nir", write_nir(honest_artifact));
+        backend::build(lower_sources({fs::canonical(directory / "imports.nra")}, {directory}, library));
+    } catch (const Diagnostic& error) {
+        fail(std::string("the honest program was refused: ") + error.what());
+    }
+    {
+        auto program = honest;
+        check(second_invoke(program), "forged in the program");
+        const auto issues = verify_ir(program);
+        check(!issues.empty() && issues.front().message.find(expected) != std::string::npos,
+              issues.empty() ? std::string("accepted") : issues.front().message);
+        try {
+            backend::build(read_nir(write_nir(program), "forged.nir"));
+            fail("the forged .nir was built");
+        } catch (const Diagnostic& error) {
+            check_equal(std::string(error.code()), std::string("E0899"), error.what());
+            check(std::string(error.what()).find(expected) != std::string::npos, error.what());
+        }
+    }
+    {
+        auto artifact = honest_artifact;
+        check(second_invoke(artifact), "forged in the artifact");
+        write_bytes(directory / "lib.nir", write_nir(artifact));
+        try {
+            backend::build(lower_sources({fs::canonical(directory / "imports.nra")}, {directory}, library));
+            fail("a program importing the forged artifact was built");
+        } catch (const Diagnostic& error) {
+            check(std::string(error.what()).find(expected) != std::string::npos, error.what());
+        }
+    }
+    fs::remove_all(directory);
+}
+
 // Control reaches the base's constructor before it can leave a derived
 // constructor: nothing in the statement that runs it, or in the reference
 // preparations before it, returns or yields. A forged return in a base

@@ -1078,7 +1078,7 @@ endfunction()
 
 file(WRITE "${TEST_DIR}/tag-warnings.nra" [=[
 let Api = module (
-    #Deprecated(as_of: "0.2.0", use_instead: fresh)
+    .Deprecated(as_of: "0.2.0", use_instead: fresh)
     export let stale = func() -> int32 {
         return 1;
     };
@@ -1087,7 +1087,7 @@ let Api = module (
         return 2;
     };
 
-    #Experimental
+    .Experimental
     export let preview = func() -> int32 {
         return 3;
     };
@@ -1117,7 +1117,7 @@ endif()
 # --fix applies the machine-applicable replacement and the tag spelling.
 file(WRITE "${TEST_DIR}/tag-fix.nra" [=[
 let Api = module (
-    #Depricated(use_instead: fresh)
+    .Depricated(use_instead: fresh)
     export let stale = func() -> int32 {
         return 1;
     };
@@ -1171,14 +1171,14 @@ let fill = func(box: Box, value: int64) {
     box.items.append(value);
 };
 
-#Pure
+.Pure
 let smallest = func(a: int64, b: int64) -> int64 {
     let items: int64[list] = new([a, b]);
     sorting.sort_ascending(items);
     return items[0];
 };
 
-#Pure
+.Pure
 let filled = func(value: int64) -> int64 {
     let box = new Box();
     fill(box, value);
@@ -1205,7 +1205,7 @@ let Box = class (
 );
 
 let Lib = module (
-    #Pure
+    .Pure
     export let text = func<T>(item: T) -> string {
         return item.to_string();
     };
@@ -1234,7 +1234,7 @@ file(WRITE "${TEST_DIR}/tag-pure-generic-pure.nra" [=[
 let program = import:Std.Program;
 
 let Lib = module (
-    #Pure
+    .Pure
     export let text = func<T>(item: T) -> string {
         return item.to_string();
     };
@@ -1275,7 +1275,7 @@ file(WRITE "${TEST_DIR}/tag-not-thread-safe-own.nra" [=[
 let console = import:Std.Io.Console;
 let program = import:Std.Program;
 
-#NotThreadSafe
+.NotThreadSafe
 let Bag = class (
     let count: int64 = 0;
 
@@ -1285,7 +1285,7 @@ let Bag = class (
     };
 );
 
-#NotThreadSafe
+.NotThreadSafe
 let report = func(value: int64) {
     console.print_line(value.to_string());
 };
@@ -1325,7 +1325,7 @@ run_success(unused check tag-sealed-file.nra)
 # A tag on an or-func group applies to every branch.
 file(WRITE "${TEST_DIR}/tag-overloads.nra" [=[
 let Convert = module (
-    #Deprecated
+    .Deprecated
     export let show = func(value: int32) -> string {
         return value.to_string();
     } or func(value: bool) -> string {
@@ -1347,7 +1347,7 @@ endif()
 file(MAKE_DIRECTORY "${TEST_DIR}/tag-library/acme")
 file(WRITE "${TEST_DIR}/tag-library/acme/core.nra" [=[
 let Core = module (
-    #Internal
+    .Internal
     export let raw = func() -> int32 {
         return 1;
     };
@@ -1401,15 +1401,15 @@ endif()
 # round trip; inline.directive follows #Inline(always: true) and #NoInline.
 file(WRITE "${TEST_DIR}/tag-ir.nra" [=[
 let Lib = module (
-    #[Deprecated(as_of: "0.2.0"), Since("0.1.0")]
+    .[Deprecated(as_of: "0.2.0"), Since("0.1.0")]
     export let old = func() -> int32 {
         return 1;
     };
-    #Inline(always: true)
+    .Inline(always: true)
     export let small = func(value: int32) -> bool {
         return value > 0;
     };
-    #NoInline
+    .NoInline
     export let kept = func(value: int32) -> bool {
         return value < 0;
     };

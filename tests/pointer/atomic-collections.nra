@@ -9,7 +9,7 @@ let console = import:Std.Io.Console;
 let program = import:Std.Program;
 let.promote _ = import:Std.Core.Pointer;
 
-#Immutable
+.Immutable
 let Version = class (
     export last number: int64;
     export last payload: string;

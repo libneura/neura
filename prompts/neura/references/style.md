@@ -60,7 +60,7 @@ let ServiceMonitor = module (
     export let Health = enum (Healthy, Degraded, Down);
 
     /// The settings of one monitored service.
-    #Final
+    .Final
     export let ServiceConfig = class (
         export last service_name: string;
         export let retry_count: int = MaxConnectionAttempts;
@@ -72,7 +72,7 @@ let ServiceMonitor = module (
             service_name = name;
         };
 
-        #NoDiscard
+        .NoDiscard
         export let connection_info = func() -> string {
             return service_name + ":" + DefaultPort;
         };

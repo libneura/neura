@@ -529,15 +529,15 @@ endif()
 # and #Internal, and the library itself may use its internal members.
 file(WRITE "${source}/tagged.nra" [=[
 let Tagged = module (
-    #Deprecated(as_of: "0.2.0", use_instead: fresh)
+    .Deprecated(as_of: "0.2.0", use_instead: fresh)
     export let stale = func() -> int => 1;
     export let fresh = func() -> int => 2;
-    #Experimental(feature: "preview")
+    .Experimental(feature: "preview")
     export let preview = func() -> int => 3;
-    #Internal
+    .Internal
     export let secret = func() -> int => 4;
     export let open = func() -> int => secret();
-    #Final
+    .Final
     export let Sealed = class ();
 );
 ]=])

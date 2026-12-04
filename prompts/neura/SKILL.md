@@ -49,7 +49,7 @@ let program = import:Std.Program;
 let lists = import:Std.Collections.ArrayList;
 
 /// A to-do item; its title is fixed and its state changes only through `finish`.
-#Final
+.Final
 let Task = class (
     export last title: string;
     export last priority: int;
@@ -68,7 +68,7 @@ let Task = class (
 );
 
 /// A list of tasks with a checked limit.
-#Final
+.Final
 let Board = class (
     last tasks: lists.ArrayList<Task> = lists.create<Task>();
 
@@ -81,7 +81,7 @@ let Board = class (
             limit = value;
         };
 
-    #NoDiscard(reason: "a full board refuses the task")
+    .NoDiscard(reason: "a full board refuses the task")
     export let add = func(task: Task) -> bool {
         if (tasks.size() >= limit) {
             return false;

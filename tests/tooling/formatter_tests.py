@@ -148,7 +148,7 @@ let other=1;
         self.assertIn('/// This comment is deliberately detached.\n\nlet other', formatted)
 
     def test_class_accessors_tags_and_member_separation(self):
-        source = '''#Final
+        source = '''.Final
 let Gauge=class(export let level:int=0;|get:level;|set:{if(value<0){return;}level=value;};export let reset=func(){level=0;};export let read=func()->int=>level;);'''
         formatted = self.formatted(source)
         self.assertIn('#Final\nlet Gauge = class (\n', formatted)
@@ -285,7 +285,7 @@ let t=['\t','\\','\'','\x41','\xff'];let n='a'..'z';let y=t[0]+'B';let s=$"{'}'}
         self.assertIn('} while (value > 0);', formatted)
 
     def test_enum_payloads_and_inline_tags(self):
-        source = '''let Shape=enum(#Likely Empty,Point{x:int,y:int},Line(int,int));
+        source = '''let Shape=enum(.Likely Empty,Point{x:int,y:int},Line(int,int));
 let make=func->Shape=>Shape.Point{x:1,y:2};'''
         formatted = self.formatted(source)
         self.assertIn('enum (#Likely Empty, Point { x: int, y: int }, Line(int, int))', formatted)
@@ -408,7 +408,7 @@ let split=func(a:float64,b:float64,label:string)->string{return label;};
 let commented=func(
 // the corners
 a,   b: float64, // after a group
-#Note("text") label : string
+.Note("text") label : string
 )->string{return label;};
 """
         formatted = self.formatted(source)
@@ -458,7 +458,7 @@ let Q=record (
   // first
   id:int64,
   /// the name
-  #Deprecated("no") name:string
+  .Deprecated("no") name:string
 );
 let total=record(first);
 '''
@@ -467,7 +467,7 @@ let Q = record (
     // first
     id: int64,
     /// the name
-    #Deprecated("no") name: string,
+    .Deprecated("no") name: string,
 );
 let total = record(first);
 ''')
@@ -560,25 +560,25 @@ let s = new(0);
         # section 6), also after a member that spans several lines, and a
         # group that an earlier formatter split is joined again.
         source = '''let M=module(
-#[Final,Immutable,Since("0.3.0")]
+.[Final,Immutable,Since("0.3.0")]
 export let C=class(export last x:int;);
-#[Since("0.3.0"),NoDiscard]
+.[Since("0.3.0"),NoDiscard]
 export let f=func(a:int)->int=>a;
-#[
+.[
 
 NoDiscard, Pure]
 export let g=func(a:int)->int=>a;
 );
 '''
         self.assertEqual(self.formatted(source), '''let M = module (
-    #[Final, Immutable, Since("0.3.0")]
+    .[Final, Immutable, Since("0.3.0")]
     export let C = class (
         export last x: int;
     );
 
-    #[Since("0.3.0"), NoDiscard]
+    .[Since("0.3.0"), NoDiscard]
     export let f = func(a: int) -> int => a;
-    #[NoDiscard, Pure]
+    .[NoDiscard, Pure]
     export let g = func(a: int) -> int => a;
 );
 ''')

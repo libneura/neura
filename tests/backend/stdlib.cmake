@@ -224,14 +224,14 @@ endif()
 # program outside the library cannot import it (E0911).
 file(WRITE "${library}/tagged-kernels.nra" [=[
 /// Kernel bindings for the library's own use.
-#Internal
+.Internal
 export let TaggedKernels = module (
     /// The CRC-32 of the bytes.
-    #[Hidden, Since("0.2.0")]
+    .[Hidden, Since("0.2.0")]
     export let crc32 = func(bytes: uint8[list]) -> uint32 kernel("neura.digest.crc32", 1);
 
-    #Hidden
-    #NoDiscard
+    .Hidden
+    .NoDiscard
     export let hex = func(bytes: uint8[list]) -> string kernel("neura.encoding.hex_encode", 1);
 );
 ]=])

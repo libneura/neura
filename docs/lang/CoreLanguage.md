@@ -166,7 +166,7 @@ let distance = func(x, y: float64, label: string) -> string {
 let clamp = func(
     // The bounds share one type.
     low, high: int,
-    #Note("the value to limit") value: int
+    .Note("the value to limit") value: int
 ) -> int {
     if (value < low) {
         return low;

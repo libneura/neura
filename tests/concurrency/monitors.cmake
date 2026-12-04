@@ -168,7 +168,7 @@ endif()
 # tag is part of the module's interface.
 file(WRITE "${TEST_DIR}/lib.nra" [=[
 let Lib = module (
-    #Synchronized
+    .Synchronized
     export let Counter = class (
         let count: int64 = 0;
         export let add = func(amount: int64) -> int64 {
@@ -178,7 +178,7 @@ let Lib = module (
         export let total = func -> int64 => count;
     );
 
-    #Immutable
+    .Immutable
     export let Point = class (
         export last x: int64;
         export let init = func(value: int64) {
@@ -186,7 +186,7 @@ let Lib = module (
         };
     );
 
-    #Pure
+    .Pure
     export let double = func(value: int64) -> int64 => value * 2;
 
     export let triple = func(value: int64) -> int64 => value * 3;
@@ -204,7 +204,7 @@ let lib = import:"lib.nir";
 let console = import:Std.Io.Console;
 let program = import:Std.Program;
 
-#Pure
+.Pure
 let quadruple = func(value: int64) -> int64 => lib.double(lib.double(value));
 
 let work = func(counter: lib.Counter, point: lib.Point) -> int64 => counter.add(quadruple(point.x));
@@ -252,7 +252,7 @@ if(NOT rendered_stderr MATCHES "'Tally' is not shareable: method 'add_twice' is 
     message(FATAL_ERROR "unsynchronized: the reason is not labelled\n${rendered_stderr}")
 endif()
 file(WRITE "${TEST_DIR}/stray.nra" [=[
-#Synchronized
+.Synchronized
 let Account = class (
     let balance: int64 = 0;
 
@@ -283,7 +283,7 @@ endif()
 file(WRITE "${TEST_DIR}/items.nra" [=[
 let parallel = import:Std.Concurrent.Parallel;
 
-#Synchronized
+.Synchronized
 let Counter = class (
     let count: int64 = 0;
     export let add = func -> int64 {

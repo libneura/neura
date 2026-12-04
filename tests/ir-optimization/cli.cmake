@@ -296,7 +296,7 @@ endif()
 # says why, once per tag, when it optimizes; #Deny(inline) makes it an error.
 file(WRITE "${TEST_DIR}/inline-refused.nra" [=[
 let Math = module (
-    #Inline(always: true)
+    .Inline(always: true)
     export let factorial = func(value: int64) -> int64 {
         if (value <= 1) {
             return 1;

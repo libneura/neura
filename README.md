@@ -89,7 +89,7 @@ let console = import:Std.Io.Console;
 let program = import:Std.Program;
 
 /// An account whose balance only its own methods change.
-#Final
+.Final
 let Account = class (
     export last owner: string;
 
@@ -105,7 +105,7 @@ let Account = class (
         balance += amount;
     };
 
-    #NoDiscard
+    .NoDiscard
     export let withdraw = func(amount: int64) -> bool {
         if (amount > balance) {
             return false;

@@ -1,7 +1,7 @@
 error[E0909]: expected a declaration after tags
  --> $DIR/defer-tag.nra:5:5
   |
-4 |     #Inline
+4 |     .Inline
   |     ------- these tags need a declaration to apply to
 5 |     defer cleanup();
   |     ^^^^^ expected 'let' or 'const', found 'defer'

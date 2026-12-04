@@ -259,11 +259,27 @@ def tracked(prefixes: list[str]) -> list[str]:
     return [name for name in names if not prefixes or name.startswith(tuple(prefixes))]
 
 
+def support_directory(path: str) -> Path | None:
+    """The directory of modules a test imports from outside the library:
+    `tests/stdlib/<area>/support`, which tests/stdlib/area.cmake passes with
+    -I to every file of the area, or None."""
+    parts = Path(path).parts
+    if len(parts) < 4 or parts[:2] != ("tests", "stdlib"):
+        return None
+    directory = ROOT / parts[0] / parts[1] / parts[2] / "support"
+    return directory if directory.is_dir() else None
+
+
 def fix_file(neura: Path, path: str, codes: str, dry_run: bool, library: bool) -> tuple[str, str, bool, Path]:
     """Fixes one file in place; returns (path, the dry-run report, whether it changed, the report's base)."""
     source = ROOT / path
     before = source.read_bytes()
     flags = ["check", "--fix", f"--fix-only={codes}"] + (["--fix-library"] if library else [])
+    # A test is checked with the modules its area's test runs pass it, or
+    # it stops at its first import of one.
+    support = None if library else support_directory(path)
+    if support is not None:
+        flags += ["-I", str(support)]
     # A library file is checked from the tree's root, where --fix-library
     # applies; a program from its own directory, as a user checks it.
     cwd = ROOT if library else source.parent

@@ -1074,6 +1074,14 @@ def migrate_reading() -> None:
     same("migrate: a demonstration runs only with --dry-run",
          str(refusal.returncode == 2 and "runs only with --dry-run" in refusal.stderr), "True")
 
+    # A test of a standard library area is checked with the area's support
+    # modules, as its CTest entry passes them (tests/stdlib/area.cmake).
+    same("migrate: the support directory of a test", str([
+        module.support_directory(path) and module.support_directory(path).relative_to(module.ROOT).as_posix()
+        for path in ("tests/stdlib/crypto-pki/certificate-tests.nra", "tests/stdlib/crypto-pki/traps/x.nra",
+                     "tests/stdlib/json/json-tests.nra", "tests/ui/names/x.nra", "stdlib/std/json.nra")]),
+         str(["tests/stdlib/crypto-pki/support", "tests/stdlib/crypto-pki/support", None, None, None]))
+
     # The tags category's spelling: '#' before a capitalised name or a tag
     # group, and not a C preprocessor line, a CMake bracket comment, a
     # colour, an HTML entity, or a Python comment.

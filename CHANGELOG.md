@@ -122,6 +122,7 @@ A pull request that changes observable behavior adds a line to **Unreleased** un
 ### Removed
 
 - `neura fmt --tag-style` and the editor formatter's `tagStyle` option, with the `#` tag sigil they converted. `--tag-style` is now an unknown option.
+- The language server's tag completion after `#`, and `#` as a completion trigger. A tag written with `#` gets no hover, only E0272 and its fix; the hover of a tag shows it as `.Name`.
 - `Std.Net.Rpc.Grpc.HostTransport`, a stub since 0.3.0 that wrapped a host HTTP/2 connection handle no service provides. `Grpc.H2Transport`, over an `H2Client`, replaces it.
 - `Std.Net.Rpc.GrpcH2`, added earlier in this release: its transport is now `Grpc.H2Transport`, `GrpcH2.channel` is `Grpc.channel_over`, and `GrpcH2.serve` is `GrpcServer.serve_connection`.
 

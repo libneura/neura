@@ -315,7 +315,7 @@ class Server {
         Json capabilities{
             {"positionEncoding", "utf-16"},
             {"textDocumentSync", Json{{"openClose", true}, {"change", 2}, {"save", Json{{"includeText", false}}}}},
-            {"completionProvider", Json{{"triggerCharacters", Json::Array{".", "#", ":", " "}}, {"resolveProvider", false}}},
+            {"completionProvider", Json{{"triggerCharacters", Json::Array{".", ":", " "}}, {"resolveProvider", false}}},
             {"hoverProvider", true},
             {"definitionProvider", true},
             {"declarationProvider", true},
@@ -981,12 +981,19 @@ class Server {
             if (!symbol) {
                 for (const auto &token : doc->tokens)
                     if (offset >= token.span.offset && offset <= token.span.offset + token.span.length) {
-                        if (const auto *tag = find_tag(token.text))
+                        if (const auto *tag = find_tag(token.text)) {
+                            // A tag written with the retired '#' sigil gets no hover: its
+                            // diagnostic (E0272) and fix are what the editor shows there.
+                            const auto sigil = std::upper_bound(doc->tag_sigils.begin(), doc->tag_sigils.end(),
+                                                                token.span.offset);
+                            if (sigil != doc->tag_sigils.begin() && doc->source[*std::prev(sigil)] == '#')
+                                return Json{};
                             return Json{{"contents", Json{{"kind", "markdown"},
-                                                          {"value", "```neura\n#" + tag_signature(*tag) + "\n```\n\n" +
+                                                          {"value", "```neura\n." + tag_signature(*tag) + "\n```\n\n" +
                                                                         std::string(tag->meaning) + "\n\nStatus: " +
                                                                         std::string(tag_status_name(tag->status))}}},
                                         {"range", source_range(doc->source, token.span)}};
+                        }
                     }
                 return Json{};
             }

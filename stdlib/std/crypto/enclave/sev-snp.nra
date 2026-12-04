@@ -235,10 +235,11 @@ export let SevSnp = module (
         if (validated.chain.length != 3 || not validated.chain[1].equals(ask)) {
             return fail<Report>("the VCEK is not chained through the provisioned ASK");
         }
-        if (not (has_vcek_binding(vcek, report)?)) {
+        last signer = validated.chain[0];
+        if (not (has_vcek_binding(signer, report)?)) {
             return fail<Report>("the VCEK does not match this report's chip, product and reported TCB");
         }
-        last public_key = ecdsa.parse_public_key(ecdsa.Curve.P384, vcek.public_key.key)?;
+        last public_key = ecdsa.parse_public_key(ecdsa.Curve.P384, signer.public_key.key)?;
         last verifier = new ecdsa.EcdsaVerifier(public_key, Algorithm.Sha384);
         if (not verifier.verify_raw(words.slice(report, 0, SignedLength), raw_signature(report))) {
             return fail<Report>("the VCEK report signature is invalid");

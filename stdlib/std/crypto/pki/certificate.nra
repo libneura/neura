@@ -229,6 +229,27 @@ export let Certificate = module (
         return Result<Certificate>.Ok(cert);
     };
 
+    /// @brief The certificate as its encoding gives it: `der_bytes` parsed again as `parse` does, or as
+    /// `parse_amd_milan_ca` does for a certificate only that accepts. Library verdicts about a certificate
+    /// start from this parse.
+    .[Internal, NoDiscard]
+    export let from_encoding = func(certificate: Certificate) -> Result<Certificate> {
+        last strict = parse_certificate(certificate.der_bytes, false);
+        match (strict) {
+            Result.Ok(_) => {
+                return strict;
+            },
+            Result.Err(_) => {},
+        }
+        match (parse_amd_milan_ca(certificate.der_bytes)) {
+            Result.Ok(milan) => {
+                return Result<Certificate>.Ok(milan);
+            },
+            Result.Err(_) => {},
+        }
+        return strict;
+    };
+
     let parse_certificate = func(bytes: uint8[list], amd_milan: bool) -> Result<Certificate> {
         last top = der.parse(bytes)?;
         if (not top.is_universal(der.TagSequence)) {

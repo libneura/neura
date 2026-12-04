@@ -8,6 +8,7 @@ let.promote _ = import:Std.Crypto.Pki.GeneralName;
 let.promote _ = import:Std.Crypto.Pki.PublicKeyInfo;
 let.promote _ = import:Std.Crypto.Pki.SignatureVerifier;
 let algorithm_verifier = import:Std.Crypto.Pki.AlgorithmVerifier;
+let certificates = import:Std.Crypto.Pki.Certificate;
 let crypto_policy = import:Std.Crypto.Core.CryptoPolicy;
 let error = import:Std.Core.Error;
 let extensions = import:Std.Crypto.Pki.Extensions;
@@ -170,19 +171,31 @@ export let PathValidation = module (
         export let.override to_string = func -> string => "Search";
     );
 
+    /// @brief The certificates parsed again from their encodings, in order.
+    let from_encodings = func(given: Certificate[list]) -> Result<Certificate[list]> {
+        let parsed: Certificate[list] = new;
+        for (let c in given) {
+            parsed.append(certificates.from_encoding(c)?);
+        }
+        return Result<Certificate[list]>.Ok(parsed);
+    };
+
     /// @brief Builds and validates a path from the leaf to one of the anchors. Failures are `Custom` errors
     /// whose code names the check: pki.no_path, pki.signature, pki.validity, pki.issuer_name, pki.not_ca,
     /// pki.path_length, pki.key_usage, pki.name_constraints, pki.policy, pki.unknown_critical_extension,
     /// pki.extended_key_usage, pki.host_name, pki.profile, pki.weak_key or pki.budget. When several candidate
-    /// paths fail, the error of the first is returned.
+    /// paths fail, the error of the first is returned. The verdict follows the certificates' encodings: every
+    /// certificate given is parsed again from its `der_bytes` when the call starts, and the returned chain holds
+    /// those parses, not the objects given. An encoding that does not parse is its `Parse` error.
     .[NoDiscard, Since("0.3.0")]
     export let validate = func(leaf: Certificate, intermediates: Certificate[list], anchors: Certificate[list],
         options: ValidationOptions) -> Result<ValidatedPath> {
         if (anchors.length == 0) {
             return failure<ValidatedPath>("pki.no_path", "no trust anchors");
         }
-        let search = new Search(leaf, intermediates, anchors, options);
-        let path: Certificate[list] = new([leaf]);
+        last parsed_leaf = certificates.from_encoding(leaf)?;
+        let search = new Search(parsed_leaf, from_encodings(intermediates)?, from_encodings(anchors)?, options);
+        let path: Certificate[list] = new([parsed_leaf]);
         match (extend(search, path)) {
             Optional.Some(found) => {
                 return Result<ValidatedPath>.Ok(found);
@@ -531,13 +544,13 @@ export let PathValidation = module (
                 Optional.None => {},
             }
         }
-        if (options.dns_name.byte_length > 0 && not host_name.matches_dns(leaf, options.dns_name)) {
+        if (options.dns_name.byte_length > 0 && not host_name.dns_in(leaf, options.dns_name)) {
             return failure<ValidatedPath>("pki.host_name", "the leaf does not match " .. options.dns_name);
         }
-        if (options.ip_address.length > 0 && not host_name.matches_ip(leaf, options.ip_address)) {
+        if (options.ip_address.length > 0 && not host_name.ip_in(leaf, options.ip_address)) {
             return failure<ValidatedPath>("pki.host_name", "the leaf does not match the IP address");
         }
-        if (options.email_address.byte_length > 0 && not host_name.matches_email(leaf, options.email_address)) {
+        if (options.email_address.byte_length > 0 && not host_name.email_in(leaf, options.email_address)) {
             return failure<ValidatedPath>("pki.host_name", "the leaf does not match " .. options.email_address);
         }
         let chain: Certificate[list] = new;

@@ -492,11 +492,11 @@ export let Nitro = module (
         }
         last signed = read_report(report)?;
         last root = certificate.parse(trusted_root_der)?;
-        last leaf = certificate.parse(signed.document.certificate_der())?;
-        if (leaf.is_ca()) {
+        last given_leaf = certificate.parse(signed.document.certificate_der())?;
+        if (given_leaf.is_ca()) {
             return failure<Document>("crypto.attestation_certificate", "Nitro report signing certificate is a CA");
         }
-        require_key_usage(leaf, extensions.DigitalSignature)?;
+        require_key_usage(given_leaf, extensions.DigitalSignature)?;
         let intermediates: certificate.Certificate[list] = new;
         for (let bytes in signed.bundle) {
             if (not constant_time.ct_eq(trusted_root_der, bytes)) {
@@ -507,7 +507,8 @@ export let Nitro = module (
         // Real AWS leaf certificates omit the authority key identifier. The older fixture also lacks
         // both key identifiers on the final intermediate. The signed path and usage checks still apply.
         options.strict_profile = false;
-        last chain = (path.validate(leaf, intermediates, new([root]), options)?).chain;
+        last chain = (path.validate(given_leaf, intermediates, new([root]), options)?).chain;
+        last leaf = chain[0];
         for (let i = 1; i < chain.length; i++) {
             require_key_usage(chain[i], extensions.KeyCertSign)?;
         }

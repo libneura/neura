@@ -101,7 +101,9 @@ The following public declarations are taken from the module source; each links t
   "Certificate(<subject>, serial <hex>)".
 - **Certificate** · [`export let parse = func(bytes: uint8[list]) -> Result<Certificate>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/certificate.nra#L219)
   Parses a DER certificate. Tagged `#NoDiscard`. Since 0.3.0.
-- **Certificate** · [`export let parse_pem = func(text: string) -> Result<Certificate[list]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/certificate.nra#L264)
+- **Certificate** · [`export let from_encoding = func(certificate: Certificate) -> Result<Certificate>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/certificate.nra#L236)
+  The certificate as its encoding gives it: `der_bytes` parsed again as `parse` does, or as `parse_amd_milan_ca` does for a certificate only that accepts. Library verdicts about a certificate start from this parse. Tagged `#NoDiscard`.
+- **Certificate** · [`export let parse_pem = func(text: string) -> Result<Certificate[list]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/certificate.nra#L285)
   Every CERTIFICATE block of PEM text, parsed. Tagged `#NoDiscard`. Since 0.3.0.
 <!-- END SOURCE API -->
 

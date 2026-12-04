@@ -332,9 +332,9 @@ export let Dcap = module (
         }
         let options = new path.ValidationOptions(at);
         options.strict_profile = false;
-        let _ = path.validate(pck, new([issuer]), new([root]), options)?;
+        last signer = (path.validate(pck, new([issuer]), new([root]), options)?).chain[0];
 
-        last pck_key = ecdsa.parse_public_key(ecdsa.Curve.P256, pck.public_key.key)?;
+        last pck_key = ecdsa.parse_public_key(ecdsa.Curve.P256, signer.public_key.key)?;
         last pck_verifier = new ecdsa.EcdsaVerifier(pck_key, Algorithm.Sha256);
         last qe_report = evidence.quote.qe_report();
         if (not pck_verifier.verify_raw(qe_report, evidence.qe_signature)) {

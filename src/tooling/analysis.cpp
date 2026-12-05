@@ -25,6 +25,26 @@ namespace neura::tooling {
 namespace fs = std::filesystem;
 namespace {
 constexpr std::size_t none = static_cast<std::size_t>(-1);
+// The words that may stand before a declaration's `let`, `const` or `last`
+// (docs/lang/CoreLanguage.md, Modifiers).
+bool modifier_word(std::string_view word) {
+    for (const std::string_view modifier : {"export", "static", "override", "sealed", "synchronized", "extension",
+                                            "mut", "proof"})
+        if (word == modifier) return true;
+    return false;
+}
+
+// Whether `words` ends with `override`, perhaps among other modifiers, and then
+// `let` or `const`: the place of an overriding member's name.
+template<class Words> bool after_override_modifier(const Words &words) {
+    if (words.empty() || (words.back() != "let" && words.back() != "const")) return false;
+    for (std::size_t i = words.size() - 1; i-- > 0;) {
+        if (words[i] == "override") return true;
+        if (!modifier_word(words[i])) return false;
+    }
+    return false;
+}
+
 bool contains(const Span &span, std::size_t offset) {
     return offset >= span.offset && offset <= span.offset + span.length;
 }
@@ -1718,8 +1738,9 @@ Json AnalysisSession::completion(const EditorDocument &doc, std::size_t offset, 
         for (const auto &token : doc.tokens)
             if (token.kind != TokenKind::End && token.span.offset + token.span.length <= offset)
                 words.push_back(token.text);
-        if (words.size() < 3 || words.back() != "override" || words[words.size() - 2] != "." ||
-            (words[words.size() - 3] != "let" && words[words.size() - 3] != "const"))
+        const bool dotted = words.size() >= 3 && words.back() == "override" && words[words.size() - 2] == "." &&
+                            (words[words.size() - 3] == "let" || words[words.size() - 3] == "const");
+        if (!dotted && !after_override_modifier(words))
             return Json{{"isIncomplete", false}, {"items", items}};
     }
     const auto identifier = [](char c) {
@@ -1793,8 +1814,41 @@ Json AnalysisSession::completion(const EditorDocument &doc, std::size_t offset, 
         } else {
             add("get", 14, "class hook or accessor clause", "`| get: instance;` runs when a reference is read.");
             add("set", 14, "class hook or accessor clause", "`| set: value;` runs when a reference is stored or passed.");
+            // A clause after a member is an accessor clause, which may be
+            // `virtual`; before the first member it is a class hook.
+            bool accessor = false;
+            int nesting = 0;
+            for (std::size_t i = doc.tokens.size(); i > 0 && !accessor;) {
+                const auto &t = doc.tokens[--i];
+                if (t.kind == TokenKind::End || t.span.offset >= before) continue;
+                if (t.text == ")" || t.text == "}" || t.text == "]") ++nesting;
+                else if (t.text == "(" || t.text == "{" || t.text == "[") {
+                    if (nesting-- == 0) break;
+                } else if (nesting == 0 && (t.text == "let" || t.text == "const" || t.text == "last")) {
+                    accessor = true;
+                }
+            }
+            if (accessor)
+                add("virtual", 14, "accessor clause", "`| virtual get:` lets a subclass override the accessor.");
+            add("override", 14, "class hook or accessor clause", "`| override get:` replaces the inherited one.");
         }
         return Json{{"isIncomplete", false}, {"items", items}};
+    }
+    // After `| override` or `| virtual`, the clause's word.
+    {
+        std::vector<const Token *> clause;
+        for (const auto &token : doc.tokens)
+            if (token.kind != TokenKind::End && token.span.offset + token.span.length <= start)
+                clause.push_back(&token);
+        std::size_t words = 0;
+        while (words < clause.size() && (clause[clause.size() - 1 - words]->text == "override" ||
+                                         clause[clause.size() - 1 - words]->text == "virtual"))
+            ++words;
+        if (words > 0 && words < clause.size() && clause[clause.size() - 1 - words]->text == "|") {
+            add("get", 14, "accessor clause", "`| " + std::string(clause.back()->text) + " get:` reads the property.");
+            add("set", 14, "accessor clause", "`| " + std::string(clause.back()->text) + " set:` assigns it.");
+            return Json{{"isIncomplete", false}, {"items", items}};
+        }
     }
     // After `| get.` or `| set.`, the dispatch word of an accessor clause:
     // `override:` under `let.override`, `virtual:` under any other member
@@ -1828,6 +1882,9 @@ Json AnalysisSession::completion(const EditorDocument &doc, std::size_t offset, 
             for (std::size_t i = begin; i + 2 < first; ++i)
                 overriding = overriding || (doc.tokens[i].text == "let" && doc.tokens[i + 1].text == "." &&
                                             doc.tokens[i + 2].text == "override");
+            // `override let`, or an earlier `| override` clause.
+            for (std::size_t i = begin; i < first; ++i)
+                overriding = overriding || (doc.tokens[i].kind == TokenKind::Keyword && doc.tokens[i].text == "override");
             if (overriding)
                 add("override:", 14, "accessor clause", "`| get.override:` replaces the inherited accessor.");
             else
@@ -2135,8 +2192,11 @@ Json AnalysisSession::completion(const EditorDocument &doc, std::size_t offset, 
         }
         return Json{{"isIncomplete", false}, {"items", items}};
     }
-    const bool overriding = text_before(0) == "override" && text_before(1) == "." &&
-                            (text_before(2) == "let" || text_before(2) == "const");
+    std::vector<std::string_view> head;
+    for (const auto *token : preceding) head.push_back(token->text);
+    const bool overriding = (text_before(0) == "override" && text_before(1) == "." &&
+                             (text_before(2) == "let" || text_before(2) == "const")) ||
+                            after_override_modifier(head);
     const auto add_declaration = [&](Target target) {
         const auto &declaration = *target.declaration;
         if (!doc.library && target.document->library && std::any_of(declaration.tags.begin(), declaration.tags.end(),
@@ -2709,6 +2769,8 @@ Json AnalysisSession::completion(const EditorDocument &doc, std::size_t offset, 
         for (const auto &word : {"let", "last", "const", "func", "class", "interface", "module", "enum", "if", "else",
                                  "while", "for", "return", "match", "scope", "spawn", "select", "defer", "using", "iterator", "yield", "new", "nil", "true",
                                  "false", "export", "import"}) add(word, 14);
+        if (!in_function)
+            for (const auto *word : {"static", "override", "sealed", "synchronized", "extension"}) add(word, 14);
     }
     return Json{{"isIncomplete", false}, {"items", items}};
 }

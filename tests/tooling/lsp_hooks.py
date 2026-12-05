@@ -99,7 +99,12 @@ class HookEditorTests(unittest.TestCase):
         path = self.open('let Session = class (\n    | \n);\n')
         result = self.client.request('textDocument/completion', params(path, 1, 6))
         labels = [item['label'] for item in result['items']]
-        self.assertEqual(labels, ['get', 'set'])
+        self.assertEqual(labels, ['get', 'set', 'override'])
+
+    def test_completion_offers_get_and_set_after_override(self):
+        path = self.open('let Session = class (\n    | override \n);\n')
+        result = self.client.request('textDocument/completion', params(path, 1, 15))
+        self.assertEqual([item['label'] for item in result['items']], ['get', 'set'])
 
     def test_completion_offers_instance_and_value_inside_a_setter(self):
         path = self.open(HOOKS)

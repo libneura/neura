@@ -664,7 +664,7 @@ class LanguageServerTests(unittest.TestCase):
         other = self.root / 'partial-class.nra'
         self.client.open(other, 'let Box = class (\n    export let label: string = "";\n        |')
         items = self.client.request('textDocument/completion', params(other, 2, 9))['items']
-        self.assertEqual([item['label'] for item in items], ['get', 'set'])
+        self.assertEqual([item['label'] for item in items], ['get', 'set', 'virtual', 'override'])
 
     def test_unfinished_member_inside_a_module(self):
         # Edge cases 141 and 143 one level down: the module around the
@@ -737,6 +737,9 @@ class LanguageServerTests(unittest.TestCase):
         cases = [
             ('let Shape = class (\n    export let label: string = "s";\n        | get.virtual: label;\n'
              '    export let plain: int = 1;\n);\nlet Circle = class: Shape (\n    export let.override ',
+             '\n);\n', {'label'}, {'plain'}),
+            ('let Shape = class (\n    export let label: string = "s";\n        | virtual get: label;\n'
+             '    export let plain: int = 1;\n);\nlet Circle = class: Shape (\n    export override let ',
              '\n);\n', {'label'}, {'plain'}),
             ('let Additive = interface<T> (\n    static let zero = func() -> T;\n'
              '    static let add = func(a: T, b: T) -> T;\n    let other = func() -> int;\n);\n'
@@ -892,7 +895,9 @@ class LanguageServerTests(unittest.TestCase):
                 ('override.nra', base + '        | get.', 6, 'override:'),
                 ('second.nra', base + '        | get.override: "c";\n        | set.', 7, 'override:'),
                 ('virtual.nra', 'let Shape = class (\n    export let label: string = "s";\n        | get.', 2,
-                 'virtual:')):
+                 'virtual:'),
+                ('word.nra', base.replace('export let.override', 'export override let') + '        | get.', 6,
+                 'override:')):
             with self.subTest(name=name):
                 path = self.root / name
                 self.client.open(path, source)

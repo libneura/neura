@@ -140,6 +140,8 @@ class EditorRegressionTests(unittest.TestCase):
     def test_imported_entry_override_and_nested_member_completion(self):
         self.assertEqual(self.labels('let program = import:Std.Program;\n'
                                      'let App = module:program.Entry (export let.override <cursor>);'), {'main'})
+        self.assertEqual(self.labels('let program = import:Std.Program;\n'
+                                     'let App = module:program.Entry (export override let <cursor>);'), {'main'})
         self.assertIn('Ok', self.labels('let program = import:Std.Program;\nlet code = program.ExitCode.<cursor>;'))
         self.assertIn('print_line', self.labels('let console = import:Std.Io.Console;\nconsole.<cursor>'))
 
@@ -311,6 +313,10 @@ class EditorRegressionTests(unittest.TestCase):
         self.assertEqual(triggered('let value = 1; <cursor>'), [])
         self.assertEqual({item['label'] for item in triggered('let Base = module (export let needed = func -> int;);\n'
                          'let App = module:Base (export let.override <cursor>);')}, {'needed'})
+        self.assertEqual({item['label'] for item in triggered('let Base = module (export let needed = func -> int;);\n'
+                         'let App = module:Base (export override let <cursor>);')}, {'needed'})
+        self.assertEqual(triggered('let Base = module (export let needed = func -> int;);\n'
+                                   'let App = module:Base (export static let <cursor>);'), [])
 
     def test_stdlib_hover_renders_brief(self):
         path = self.root / 'float.nra'

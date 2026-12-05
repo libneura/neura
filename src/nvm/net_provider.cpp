@@ -1169,6 +1169,24 @@ Started start_next(Connecting& connecting) {
 
 } // namespace
 
+long long send_without_waiting(NativeSocket socket, const void* data, std::size_t size, int flags) {
+#ifdef __APPLE__
+    // Darwin's send() takes MSG_DONTWAIT only for the wait on the buffer's
+    // lock, not for the wait for room (xnu, sosendcheck()).
+    const int mode = ::fcntl(socket, F_GETFL);
+    if (mode < 0) return -1;
+    if ((mode & O_NONBLOCK) != 0) return ::send(socket, data, size, flags | MSG_DONTWAIT);
+    if (::fcntl(socket, F_SETFL, mode | O_NONBLOCK) != 0) return -1;
+    const auto sent = ::send(socket, data, size, flags | MSG_DONTWAIT);
+    const int error = errno;
+    ::fcntl(socket, F_SETFL, mode);
+    errno = error;
+    return sent;
+#else
+    return ::send(socket, data, size, flags | MSG_DONTWAIT);
+#endif
+}
+
 std::optional<SocketReference> hold_socket(NativeSocket descriptor) {
     auto owner = duplicate(descriptor);
     if (!owner) return std::nullopt;
@@ -1559,9 +1577,9 @@ void add_net_services(const Adder& add, const OverlapAdder& overlap, StandardSer
         if (!held) return errno_failure();
         const auto data = std::make_shared<const std::string>(bytes);
 #ifdef MSG_NOSIGNAL
-        constexpr int flags = MSG_NOSIGNAL | MSG_DONTWAIT;
+        constexpr int flags = MSG_NOSIGNAL;
 #else
-        constexpr int flags = MSG_DONTWAIT;
+        constexpr int flags = 0;
 #endif
         // Writes what the socket takes now. A write that stores some bytes
         // completes with that count; one that can store none waits, and a
@@ -1572,7 +1590,7 @@ void add_net_services(const Adder& add, const OverlapAdder& overlap, StandardSer
             if (ready_now(held->fd, POLLOUT)) {
                 const auto size = std::min<std::size_t>(data->size(), INT32_MAX);
                 for (;;) {
-                    const auto sent = ::send(held->fd, data->data(), size, flags);
+                    const auto sent = send_without_waiting(held->fd, data->data(), size, flags);
                     if (sent >= 0) return HostCompletion::ok(int32_value(static_cast<std::int32_t>(sent)));
                     if (retry_send(errno)) continue;
                     if (errno == EAGAIN || errno == EWOULDBLOCK) break;
@@ -1630,9 +1648,9 @@ void add_net_services(const Adder& add, const OverlapAdder& overlap, StandardSer
         const auto data = std::make_shared<const std::string>(bytes);
         const auto sent = std::make_shared<std::size_t>(0);
 #ifdef MSG_NOSIGNAL
-        constexpr int flags = MSG_NOSIGNAL | MSG_DONTWAIT;
+        constexpr int flags = MSG_NOSIGNAL;
 #else
-        constexpr int flags = MSG_DONTWAIT;
+        constexpr int flags = 0;
 #endif
         const auto write_more = [=](bool cancelled) -> std::optional<HostCompletion> {
             const auto found = sockets->sockets.find(id);
@@ -1641,7 +1659,7 @@ void add_net_services(const Adder& add, const OverlapAdder& overlap, StandardSer
             // reader cannot hold the driver until the last byte.
             const auto bound = *sent + std::min(data->size() - *sent, write_bytes_per_check);
             while (*sent < bound && ready_now(held->fd, POLLOUT)) {
-                const auto count = ::send(held->fd, data->data() + *sent, bound - *sent, flags);
+                const auto count = send_without_waiting(held->fd, data->data() + *sent, bound - *sent, flags);
                 if (count >= 0) {
                     *sent += static_cast<std::size_t>(count);
                 } else if (retry_send(errno)) {

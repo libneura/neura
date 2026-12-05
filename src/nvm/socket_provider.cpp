@@ -1684,7 +1684,11 @@ std::optional<HostCompletion> relay_stream(NativeSocket from, NativeSocket to, s
     const auto offered = ::recv(from, buffer.data(), size, MSG_PEEK | nonblocking_flags);
     if (offered < 0) return nonblocking_failure();
     if (offered == 0) return HostCompletion::ok(int64_value(0));
+#ifdef _WIN32
     const auto sent = ::send(to, buffer.data(), static_cast<int>(offered), stream_send_flags | nonblocking_flags);
+#else
+    const auto sent = send_without_waiting(to, buffer.data(), static_cast<std::size_t>(offered), stream_send_flags);
+#endif
     if (sent < 0) return nonblocking_failure();
     // Exactly this prefix remains readable: no scheduler operation or other
     // runtime descriptor consumer runs between the peek and this receive.
@@ -1731,8 +1735,7 @@ std::optional<HostCompletion> send_zerocopy(NativeSocket descriptor, const std::
     return HostCompletion::ok(int32_value(static_cast<std::int32_t>(sent)));
 #else
     // The send contract remains usable when the platform has no copy-avoidance hint.
-    const auto sent = ::send(descriptor, bytes.data(), static_cast<int>(bytes.size()),
-                             stream_send_flags | nonblocking_flags);
+    const auto sent = send_without_waiting(descriptor, bytes.data(), bytes.size(), stream_send_flags);
     if (sent < 0) return nonblocking_failure();
     return HostCompletion::ok(int32_value(static_cast<std::int32_t>(sent)));
 #endif

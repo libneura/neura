@@ -235,6 +235,18 @@ struct SocketReference {
     std::shared_ptr<void> owner;
 };
 std::optional<SocketReference> hold_socket(NativeSocket descriptor);
+#ifndef _WIN32
+// send() for the one call of a pending operation, which must not wait: it
+// stores what the socket takes now and returns the count, or fails with
+// EAGAIN when the socket takes nothing. MSG_DONTWAIT is added to `flags`.
+// Linux takes that flag as "do not wait" on a socket in blocking mode. Darwin
+// does not on the sending side: a stream send with more bytes than the
+// socket's buffer has room for stores what fits and then waits for room for
+// the rest, unless the socket itself is in non-blocking mode. There the open
+// file description is switched for the one call and back, as Winsock sockets
+// are; the sockets of the table stay in blocking mode between calls.
+long long send_without_waiting(NativeSocket socket, const void* data, std::size_t size, int flags);
+#endif
 // The text of a socket address of `length` bytes (a sockaddr_storage): the
 // numeric address and port, or a Unix-domain path (`@` and the name for a
 // Linux abstract one, empty when unnamed) and port 0. Nothing when the

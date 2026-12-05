@@ -174,8 +174,13 @@ class Peer:
         if self.mode in ("stall", "trickle", "unary-stall"):
             connection.sendall(frame(HEADERS, END_HEADERS, stream, response_fields()))
         if self.mode == "trickle":
-            for _ in range(20):
-                if self.done.wait(0.2):
+            # Message k goes out 200 ms * k after the header fields, not 200 ms after the one before it: a wait
+            # that ends late (by up to 160 ms on the macOS runners) then delays its own message only. With
+            # each wait starting where the last one ended, the fourth message left 1,050 to 1,400 ms after the
+            # client's launch there, and the client rightly counted three inside its 1,100 ms.
+            started = time.monotonic()
+            for index in range(20):
+                if self.done.wait(max(0.0, started + 0.2 * (index + 1) - time.monotonic())):
                     return
                 connection.sendall(frame(DATA, 0, stream, message("tick")))
         if self.mode in ("prompt", "keep-timeout"):

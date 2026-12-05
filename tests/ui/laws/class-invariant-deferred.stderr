@@ -1,4 +1,4 @@
-error[E1421]: law.invariant is deferred to Phase 3
+error[E1421]: an invariant law is deferred to Phase 3
  --> $DIR/class-invariant-deferred.nra:3:21
   |
 3 |     let Ready = law.invariant (

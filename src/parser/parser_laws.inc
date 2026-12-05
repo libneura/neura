@@ -23,16 +23,19 @@
                (next_is(open + 1, ")") || law_item_kind(tokens_[cursor_ + open + 1]).has_value());
     }
 
+    // `invariant law ...` is an invariant law: `invariant` is a word only
+    // directly before `law` here (docs/design/Laws031.md, 4.3).
     bool at_law_initializer() const {
-        if (!at_contextual("law")) return false;
-        if (next_is(1, ".")) return next_is_word(2, "invariant") && next_is(3, "(");
-        if (!next_is(1, "<")) return at_law_body(1);
-        if (next_is(2, "<")) return false;
+        const std::size_t at_law = at_contextual("invariant") && next_is_word(1, "law") ? 1 : 0;
+        if (!next_is_word(at_law, "law")) return false;
+        if (next_is(at_law + 1, ".")) return at_law == 0 && next_is_word(2, "invariant") && next_is(3, "(");
+        if (!next_is(at_law + 1, "<")) return at_law_body(at_law + 1);
+        if (next_is(at_law + 2, "<")) return false;
         // A comparison can contain balanced angle brackets, and an ordinary
         // generic call can have the same prefix as a law. Check the actual
         // generic parameter syntax and the law body's opening tokens.
         Parser lookahead(tokens_, template_neura_);
-        lookahead.cursor_ = cursor_ + 1;
+        lookahead.cursor_ = cursor_ + at_law + 1;
         SpeculativeDiagnostics speculative;
         try {
             lookahead.generic_parameters();
@@ -89,9 +92,10 @@
         declaration.kind = Declaration::Kind::Law;
         declaration.law = std::make_shared<LawSyntax>();
         auto& law = *declaration.law;
+        if (at_contextual("invariant")) law.invariant = advance().span;
         law.keyword = advance().span;
         law.override_word = std::move(override_word);
-        if (match(".")) law.invariant = identifier().span;
+        if (!law.invariant && match(".")) law.invariant = identifier().span;
         declaration.generics = generic_parameters();
         law.open = current().span;
         expect("(");
@@ -375,21 +379,34 @@
         return std::nullopt;
     }
 
+    // The kind of the proof statement at the cursor. `reverse` is a word
+    // only directly before `rewrite` (docs/design/Laws031.md, 2.4).
+    std::optional<ProofSyntax::Kind> proof_statement_here() const {
+        if (at_contextual("reverse") && next_is_word(1, "rewrite")) return ProofSyntax::Kind::Rewrite;
+        return proof_statement_kind(current());
+    }
+
     bool at_proof_statement() const {
-        return proof_statement_kind(current()).has_value() || at("if") || at("match");
+        return proof_statement_here().has_value() || at("if") || at("match");
     }
 
     ProofSyntax proof_statement(ProofSyntax::Kind kind) {
         const auto start = cursor_;
         ProofSyntax result{};
         result.kind = kind;
+        std::optional<Span> reverse_word;
+        if (kind == ProofSyntax::Kind::Rewrite && at_contextual("reverse")) reverse_word = advance().span;
         result.keyword = advance().span;
         using Kind = ProofSyntax::Kind;
         switch (kind) {
         case Kind::Rewrite:
+            result.reverse = reverse_word.has_value();
             if (match(".")) {
                 if (!at_contextual("rev")) expected("'rev' after 'rewrite.'");
-                advance();
+                const auto rev = advance().span;
+                if (reverse_word)
+                    record(Diagnostic(rev, "the modifier 'reverse' is written twice").with_code("E0274")
+                               .label("written again here").label(*reverse_word, "first written here"));
                 result.reverse = true;
             }
             result.children.push_back(proof_expression());
@@ -505,7 +522,7 @@
         while (!at_end() && !at("}") && !at(")")) {
             const auto entry = cursor_;
             try {
-                if (const auto kind = proof_statement_kind(current())) {
+                if (const auto kind = proof_statement_here()) {
                     result.children.push_back(proof_statement(*kind));
                 } else {
                     auto proof = proof_expression();

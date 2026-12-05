@@ -60,7 +60,7 @@ constexpr std::pair<TagId, TagId> conflicts[] = {
 std::string in_quotes(std::string_view name) { return "'" + std::string(name) + "'"; }
 
 // How a diagnostic names a tag: the words `sealed` and `synchronized` stand
-// for the tags Sealed and Synchronized (Declarations.md, Modifiers); every
+// for the tags Sealed and Synchronized (CoreLanguage.md, Modifiers); every
 // other tag is named with its '.'.
 std::string written_tag(std::string_view name) {
     if (name == "Sealed") return "'sealed'";

@@ -1105,9 +1105,9 @@ SymbolId Lowering::declare(const Declaration& decl, SymbolId owner, SymbolKind k
         const auto& syntax = *decl.law;
         if (syntax.override_word || decl.override_member)
             throw Diagnostic(syntax.override_word.value_or(decl.span), "a law statement cannot be overridden")
-                .with_code("E1405").help("supply a proof with 'let.proof'");
+                .with_code("E1405").help("supply a proof with 'proof let'");
         if (syntax.invariant)
-            throw Diagnostic(*syntax.invariant, "law.invariant is deferred to Phase 3").with_code("E1421");
+            throw Diagnostic(*syntax.invariant, "an invariant law is deferred to Phase 3").with_code("E1421");
         if (symbol(owner).kind != SymbolKind::Module)
             throw Diagnostic(syntax.keyword, "Phase 1 supports laws inside modules; class, interface and file laws are deferred")
                 .with_code("E1421");
@@ -2447,7 +2447,7 @@ void Lowering::check_override(SymbolId id, const Declaration& decl) {
     if (inherited != no_symbol && symbol(inherited).kind == SymbolKind::Law)
         throw Diagnostic(decl.name_span.value_or(decl.span), "inherited law '" + decl.name +
                          "' cannot be overridden or shadowed").with_code("E1405")
-            .label(name_span(inherited), "inherited law declaration").help("supply a proof with 'let.proof'");
+            .label(name_span(inherited), "inherited law declaration").help("supply a proof with 'proof let'");
     if (symbol(owner).kind != SymbolKind::Class || decl.name != "init") {
         for (auto scope = base; scope != no_symbol; scope = symbol(scope).base) {
             const auto ancestor = own_member(scope, decl.name);

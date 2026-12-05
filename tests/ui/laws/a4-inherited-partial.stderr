@@ -8,6 +8,6 @@ error[E1406]: override of 'value' invalidated the proof of 'Base.ConstantTrue'
    |                         ^^^^^
    |                                                             ------------ a total law cannot use a projection without a constructor or non-nil receiver because it may trap
    |
-   = help: prove the unchanged statement with 'let.proof'
+   = help: prove the unchanged statement with 'proof let'
 
 For more information about this error, try `neura explain E1406`.

@@ -810,7 +810,7 @@ void Lowering::lower_laws(std::size_t proof_fuel) {
         const auto& target = syntax.target;
         const auto base = symbol(owner).base;
         if (base == no_symbol)
-            bad_law_type(syntax.keyword, "let.proof requires an inherited module law");
+            bad_law_type(syntax.keyword, "'proof let' requires an inherited module law");
         auto base_name = std::string{};
         for (std::size_t i = 0; i + 1 < target.size(); ++i) {
             if (i) base_name += ".";

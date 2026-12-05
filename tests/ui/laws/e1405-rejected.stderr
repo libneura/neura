@@ -4,6 +4,6 @@ error[E1405]: a law statement cannot be overridden
 2 |     export let.override Reflexive = law (
   |                ^^^^^^^^
   |
-  = help: supply a proof with 'let.proof'
+  = help: supply a proof with 'proof let'
 
 For more information about this error, try `neura explain E1405`.

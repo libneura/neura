@@ -834,7 +834,7 @@ private:
                next_keyword(offset, "const") || at_last_declaration(offset) || at_modified_declaration(offset);
     }
 
-    // A declaration's prefix modifiers (docs/lang/Declarations.md, Modifiers):
+    // A declaration's prefix modifiers (docs/lang/CoreLanguage.md, Modifiers):
     // `export`, `static` and `override` are keywords; `sealed`,
     // `synchronized`, `extension` and `mut` are reserved words, and `proof`
     // is a word only before a declaration's introducer.
@@ -863,7 +863,7 @@ private:
         return i > offset && (next_keyword(i, "let") || next_keyword(i, "const") || at_last_declaration(i));
     }
 
-    // A pair of modifiers that do not combine (Declarations.md, Modifiers).
+    // A pair of modifiers that do not combine (CoreLanguage.md, Modifiers).
     static bool modifiers_conflict(std::string_view a, std::string_view b) {
         const auto pair = [&](std::string_view x, std::string_view y) {
             return (a == x && b == y) || (a == y && b == x);
@@ -1470,7 +1470,7 @@ private:
         };
         if (declaration.extension) {
             if (declaration.kind != Declaration::Kind::Function)
-                throw malformed("'let.extension' declares a function, as in 'let.extension name = func(receiver: T)'");
+                throw malformed("'extension let' declares a function, as in 'extension let name = func(receiver: T)'");
             const auto no_receiver = [](const Declaration& branch) { return branch.parameters.empty(); };
             if (no_receiver(declaration) || std::ranges::any_of(declaration.overloads, no_receiver))
                 throw malformed("an extension function takes its receiver as its first parameter");

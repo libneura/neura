@@ -4282,7 +4282,7 @@ Values FunctionCompiler::virtual_call(const IrNode& node) {
             throw Diagnostic(node.span, "module '" + c_.symbol(module).name + "' does not implement '" + name + "'")
                 .with_code("E0434")
                 .label("this call runs in module '" + c_.symbol(module).name + "', where '" + name + "' has no body")
-                .help("implement '" + name + "' with `let.override` in '" + c_.symbol(module).name +
+                .help("implement '" + name + "' with `override let` in '" + c_.symbol(module).name +
                       "', or in a module that inherits it and that the call goes through");
         }
         auto arguments = sequence(node.operands, 1);

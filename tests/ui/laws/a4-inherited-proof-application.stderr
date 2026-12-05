@@ -10,6 +10,6 @@ error[E1406]: override of 'value' invalidated the proof of 'Base.PreservesTrue'
 22 |     export let.override value = func -> bool => false;
    |                         ^^^^^
    |
-   = help: prove the unchanged statement with 'let.proof'
+   = help: prove the unchanged statement with 'proof let'
 
 For more information about this error, try `neura explain E1406`.

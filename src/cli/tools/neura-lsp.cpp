@@ -24,5 +24,6 @@ int main(int argc, char** argv) {
     auto start = neura::tool::start(*neura::tool::find_tool("neura-lsp"), argc, argv);
     if (start.status) return *start.status;
     const bool renaming = start.arguments.size() > 1 && start.arguments[1] == "rename";
-    return neura::cli::sdk_protocol_main(start.arguments, renaming ? rename_files : serve);
+    return neura::cli::sdk_protocol_main(start.arguments, renaming ? rename_files : serve,
+                                         neura::cli::CommandThread::compiler);
 }

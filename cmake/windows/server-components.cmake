@@ -1,9 +1,8 @@
-# The server components on Windows (lane net-b, B7; RULINGS-21): the OpenSSL
-# 4.1 TLS adapter of the server listeners, and HTTP/2 over the pinned
-# nghttp2. Both libraries are the static builds that
-# packaging/build-server-components.ps1 makes from the sources
-# packaging/server-components.lock.toml pins; configuring never downloads
-# them. PostgreSQL on Windows is a limit of Neura 0.3.1 (CMakeLists.txt).
+# The server components on Windows: the OpenSSL 4.1 TLS adapter of the
+# server listeners, and HTTP/2 over the pinned nghttp2. Both libraries are
+# the static builds that packaging/build-server-components.ps1 makes from
+# the sources packaging/server-components.lock.toml pins; configuring never
+# downloads them. PostgreSQL on Windows is a limit of Neura 0.3.1 (CMakeLists.txt).
 
 # From the Windows branch of NEURA_ENABLE_SERVER_TLS, after OpenSSL 4.1 was
 # found and after neura_windows_server_libraries: the TLS listener adapter

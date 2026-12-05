@@ -1,0 +1,219 @@
+// The gRPC client of tests/stdlib/net-rpc/deadline/deadline.py: `client CASE ADDRESS DEADLINE_MS GRANULARITY_MS [CA]`
+// makes one call with a deadline to the test's misbehaving peer and prints its outcome on one line: the status
+// code, how many response messages arrived, and whether it ended within [deadline, deadline + granularity] of the
+// call's start on the monotonic clock ("on time"), before it ("early"), or after ("late"). Under --replay the clock
+// readings come from the trace, so the line is the same. A call that fails prints its status message on a second
+// line, which names the wait that ended it, or says the stream's deadline passed when it passed between two waits.
+//
+// - send: sends one 200,000-octet message, more than the peer's stream window; the peer grants no more.
+// - stall: the peer answers the header fields, then nothing.
+// - trickle: the peer sends a message every 200 ms, each read well inside any per-read bound.
+// - prompt: a unary call the peer answers after 700 ms, inside the deadline.
+// - unary-stall: a unary call; the peer answers the header fields, then nothing.
+// - keep-timeout (with CA): over a TLS stream whose write timeout the program sets to 7 s after the client took it,
+//   a unary call without a deadline and one with a deadline; prints the stream's write timeout after each, which a
+//   deadline only lowers while its call runs.
+// - tcp-send: as send, but the peer advertises the largest windows and stops reading the socket, so the write
+//   itself blocks: it sends 64 KiB messages until one fails, and prints how many went (not bounded: the plain TCP
+//   write has no timeout).
+// - tls-send: tcp-send over TLS, whose writes the deadline bounds; with CA, the peer's certificate authority.
+let calls = import:Std.Net.Rpc.Call;
+let config = import:Std.Net.Tls.TlsConfig;
+let connectors = import:Std.Net.Tls.TlsConnector;
+let console = import:Std.Io.Console;
+let duration = import:Std.Time.Duration;
+let errors = import:Std.Core.Error;
+let grpc = import:Std.Net.Rpc.Grpc;
+let int64s = import:Std.Core.Int64;
+let h2 = import:Std.Net.Http.H2;
+let meta = import:Std.Net.Rpc.Metadata;
+let optional = import:Std.Core.Optional;
+let program = import:Std.Program;
+let result = import:Std.Core.Result;
+let socket_addr = import:Std.Net.Core.SocketAddr;
+let statuses = import:Std.Net.Rpc.Status;
+let strings = import:Std.Text.Strings;
+let system_clock = import:Std.Time.SystemClock;
+let tls_streams = import:Std.Net.Tls.TlsStream;
+
+// The most messages tcp-send and tls-send send: 256 of 64 KiB, 16 MiB in all, more than the socket buffers hold.
+let FLOOD = 256;
+let FLOOD_SIZE = 65536;
+
+let method_path = func(name: string) -> calls.MethodPath => new calls.MethodPath("test.v1.Deadline", name);
+
+let code_of = func(problem: errors.Error) -> int => statuses.number(statuses.of_error(problem).code);
+
+let text_of = func(problem: errors.Error) -> string => statuses.of_error(problem).message;
+
+// What one call ended with: the status code (0 for OK), the response messages, the request messages sent, and the
+// status message.
+let Outcome = class (
+    export last code: int;
+    export last messages: int;
+    export last sent: int;
+    export last text: string;
+
+    export let init = func(status_code: int, received: int, written: int, message: string) {
+        code = status_code;
+        messages = received;
+        sent = written;
+        text = message;
+    };
+);
+
+let failed = func(problem: errors.Error, received: int, written: int) -> Outcome
+    => new Outcome(code_of(problem), received, written, text_of(problem));
+
+let filled = func(size: int) -> uint8[list] => strings.to_bytes(strings.repeat("x", size));
+
+let now_millis = func -> int64 => match (system_clock.create().monotonic()) {
+    result.Result.Ok(reading) => reading.to_millis(),
+    result.Result.Err(_) => -1,
+};
+
+let channel_to = func(address: string, ca: string) -> result.Result<grpc.GrpcChannel> {
+    if (ca.byte_length == 0) {
+        last colon = strings.last_index_of(address, ":");
+        last port = int64s.parse(strings.slice_from(address, colon + 1))?;
+        last client = h2.connect_cleartext(strings.slice(address, 0, colon), port as int, duration.of_seconds(5),
+            new h2.H2Settings())?;
+        return result.Result<grpc.GrpcChannel>.Ok(grpc.channel_over(client, "proto", 1 << 20));
+    }
+    last builder = config.builder();
+    builder.set_alpn(new(["h2"]));
+    builder.set_ca_file(ca);
+    builder.set_server_name("localhost");
+    builder.set_handshake_timeout(duration.of_seconds(10));
+    return grpc.connect_with(address, builder.build_client()?, "proto");
+};
+
+let is_flood = func(name: string) -> bool => name == "tcp-send" || name == "tls-send";
+
+let run_case = func(name: string, channel: grpc.GrpcChannel, budget: duration.Duration, payload: uint8[list])
+    -> Outcome {
+    last within = optional.Optional<duration.Duration>.Some(budget);
+    if (name == "prompt" || name == "unary-stall") {
+        return match (channel.unary(method_path("Prompt"), strings.to_bytes("ping"), meta.empty(), within)) {
+            result.Result.Ok(_) => new Outcome(0, 1, 1, ""),
+            result.Result.Err(problem) => failed(problem, 0, 1),
+        };
+    }
+    match (channel.open_call(method_path(name), meta.empty(), within)) {
+        result.Result.Ok(call) => {
+            return finish(name, call, payload);
+        },
+        result.Result.Err(problem) => {
+            return failed(problem, 0, 0);
+        },
+    }
+};
+
+// Sends what the case sends (send: one message; tcp-send and tls-send: up to FLOOD messages, until one fails),
+// ends the requests and reads the responses.
+let finish = func(name: string, call: grpc.ClientCall, payload: uint8[list]) -> Outcome {
+    let sent = 0;
+    last count = is_flood(name) ? FLOOD : name == "send" ? 1 : 0;
+    while (sent < count) {
+        match (call.send(payload)) {
+            result.Result.Ok(_) => {
+                sent++;
+            },
+            result.Result.Err(problem) => {
+                return failed(problem, 0, sent);
+            },
+        }
+    }
+    match (call.close_send()) {
+        result.Result.Ok(_) => {},
+        result.Result.Err(problem) => {
+            return failed(problem, 0, sent);
+        },
+    }
+    let messages = 0;
+    while (true) {
+        match (call.receive()) {
+            result.Result.Ok(optional.Optional.Some(_)) => {
+                messages++;
+            },
+            result.Result.Ok(optional.Optional.None) => {
+                return new Outcome(0, messages, sent, "");
+            },
+            result.Result.Err(problem) => {
+                return failed(problem, messages, sent);
+            },
+        }
+    }
+    return new Outcome(0, messages, sent, "");
+};
+
+// The stream's write timeout in whole seconds.
+let write_seconds = func(stream: tls_streams.TlsStream) -> string => (stream.write_timeout().to_millis() / 1000).to_string();
+
+// keep-timeout: the write timeout of the client's TLS stream after a call without a deadline and after one with.
+let keep_timeout = func(address: string, ca: string) -> result.Result<string> {
+    last builder = config.builder();
+    builder.set_alpn(new(["h2"]));
+    builder.set_ca_file(ca);
+    builder.set_server_name("localhost");
+    builder.set_handshake_timeout(duration.of_seconds(10));
+    last stream = new connectors.TlsConnector(socket_addr.parse(address)?, builder.build_client()?).connect()?;
+    last client = h2.client_over(stream, "localhost", "https", new h2.H2Settings())?;
+    stream.set_write_timeout(duration.of_seconds(7));
+    last channel = grpc.channel_over(client, "proto", 1 << 20);
+    let _ = channel.unary(method_path("Prompt"), strings.to_bytes("ping"), meta.empty(),
+        optional.Optional<duration.Duration>.None)?;
+    last without = write_seconds(stream);
+    let _ = channel.unary(method_path("Prompt"), strings.to_bytes("ping"), meta.empty(),
+        optional.Optional<duration.Duration>.Some(duration.of_seconds(5)))?;
+    last with_deadline = write_seconds(stream);
+    let _ = channel.close();
+    return result.Result<string>.Ok("keep-timeout: write timeout " + without + " s after a call without a deadline, "
+        + with_deadline + " s after one with");
+};
+
+export let Main = module:program.Entry (
+    export let.override main = func(args: string[]) -> program.ExitCode {
+        last name = args[0];
+        last deadline = int64s.parse(args[2]);
+        last granularity = int64s.parse(args[3]);
+        last ca = args.length > 4 ? args[4] : "";
+        if (name == "keep-timeout") {
+            match (keep_timeout(args[1], ca)) {
+                result.Result.Ok(line) => {
+                    console.print_line(line);
+                    return program.ExitCode.Ok;
+                },
+                result.Result.Err(problem) => {
+                    console.print_line(name + ": failed: " + problem.to_string());
+                    return program.ExitCode.Failure;
+                },
+            }
+        }
+        match (channel_to(args[1], ca)) {
+            result.Result.Ok(channel) => {
+                last limit = result.expect<int64>(deadline, "the deadline");
+                // Built before the clock starts: only the call's own work and waits are timed.
+                last payload = filled(name == "send" ? 200000 : is_flood(name) ? FLOOD_SIZE : 4);
+                last start = now_millis();
+                last outcome = run_case(name, channel, duration.of_millis(limit), payload);
+                last elapsed = now_millis() - start;
+                last slack = result.expect<int64>(granularity, "the granularity");
+                last timing = outcome.code == 0 ? (elapsed < limit ? "inside" : "late")
+                    : elapsed < limit ? "early" : elapsed <= limit + slack ? "on time" : "late " + elapsed.to_string();
+                last flood = is_flood(name) ? ", " + outcome.sent.to_string() + " sent" : "";
+                console.print_line(name + ": status " + outcome.code.to_string() + ", " + outcome.messages.to_string()
+                    + " messages, " + timing + flood);
+                if (outcome.text.byte_length > 0) {
+                    console.print_line(name + ": " + outcome.text);
+                }
+                let _ = channel.close();
+                return program.ExitCode.Ok;
+            },
+            result.Result.Err(problem) => {
+                console.print_line(name + ": connect failed: " + problem.to_string());
+                return program.ExitCode.Failure;
+            },
+        }
+    };
+);

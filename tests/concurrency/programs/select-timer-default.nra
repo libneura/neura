@@ -1,0 +1,75 @@
+// A select whose timer arm is not ready takes `_`, and that arms the timer
+// (Concurrency.md section 6): its deadline is outstanding from then on, so
+// the clock reading that passes it fires the arm, although no task ever
+// parked on this timer. Under --virtual-time each `_` waits on a short tick
+// timer, which moves the clock to the tick's deadline, so the count of ticks
+// before the arm fires is exact. Without the arming the target timer never
+// enters the deadlines and the loop runs to its limit.
+let console = import:Std.Io.Console;
+let program = import:Std.Program;
+let durations = import:Std.Time.Duration;
+let result = import:Std.Core.Result;
+let timers = import:Std.Concurrent.Timer;
+
+let tick = func {
+    match (timers.after(durations.of_micros(100))) {
+        result.Result.Ok(short) => {
+            let _ = short.wait();
+        },
+        result.Result.Err(_) => {},
+    }
+};
+
+let ticks_until_fired = func(target: timers.Timer) -> int {
+    let ticks = 0;
+    while (ticks < 100) {
+        select {
+            target.wait() => {
+                return ticks;
+            },
+            _ => {
+                tick();
+                ticks = ticks + 1;
+            },
+        }
+    }
+    return 0 - 1;
+};
+
+// The first timer in a task of its own: a fixture of this harness opens a
+// scope and spawns.
+let first_timer = func -> string {
+    match (timers.after(durations.of_millis(1))) {
+        result.Result.Ok(target) => {
+            return "ticks before the timer arm fired: " + ticks_until_fired(target).to_string();
+        },
+        result.Result.Err(_) => {
+            return "no clock";
+        },
+    }
+};
+
+export let Main = module:program.Entry (
+    export let.override main = func(args: string[]) -> program.ExitCode {
+        scope {
+            let first = spawn first_timer();
+            console.print_line(first.join());
+        }
+        // A fired timer stays ready: the next select takes its arm at once.
+        match (timers.after(durations.of_millis(1))) {
+            result.Result.Ok(again) => {
+                let _ = ticks_until_fired(again);
+                select {
+                    again.wait() => {
+                        console.print_line("a fired timer arm is ready at once");
+                    },
+                    _ => {
+                        console.print_line("a fired timer arm was not ready");
+                    },
+                }
+            },
+            result.Result.Err(_) => {},
+        }
+        return program.ExitCode.Ok;
+    };
+);

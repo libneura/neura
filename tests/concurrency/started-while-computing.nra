@@ -1,0 +1,49 @@
+// A started request completes while its task computes (Concurrency.md
+// section 6): the task starts a 1 ms sleep and spins in a select whose `_`
+// arm does the work. The request is outstanding, so a quantum end is a
+// scheduling point, the driver delivers the completion there, and the arm
+// becomes ready without the task ever parking. The program spawns, so its
+// loop has polls. The spin count depends on the clock, so only the output is
+// checked; the spin limit bounds the run. Real time; recorded and replayed
+// by programs.cmake.
+let console = import:Std.Io.Console;
+let program = import:Std.Program;
+let durations = import:Std.Time.Duration;
+let result = import:Std.Core.Result;
+let pending = import:Std.Concurrent.Pending;
+
+let nothing = func {};
+
+export let Main = module:program.Entry (
+    export let.override main = func(args: string[]) -> program.ExitCode {
+        scope {
+            spawn nothing();
+        }
+        last sleeping = pending.start_sleep(durations.of_millis(1));
+        let spins = 0;
+        let completed = false;
+        let succeeded = false;
+        while (!completed && spins < 5000000) {
+            select {
+                let outcome = sleeping.wait() => {
+                    completed = true;
+                    succeeded = match (outcome) {
+                        result.Result.Ok(_) => true,
+                        result.Result.Err(_) => false,
+                    };
+                },
+                _ => {
+                    spins = spins + 1;
+                },
+            }
+        }
+        console.print_line("the started sleep completed while the task computed: " + completed.to_string());
+        console.print_line("its result is Ok: " + succeeded.to_string());
+        // The result is kept: a later wait returns it again at once.
+        console.print_line("a second wait is Ok: " + match (sleeping.wait()) {
+            result.Result.Ok(_) => "true",
+            result.Result.Err(_) => "false",
+        });
+        return program.ExitCode.Ok;
+    };
+);

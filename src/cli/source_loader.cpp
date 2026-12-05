@@ -1008,8 +1008,7 @@ LinkedImports link_artifacts(const std::vector<ParsedFile>& parsed, std::vector<
         std::map<std::string, SymbolId> selectors;
         for (const auto& [selector, site] : artifact.selectors)
             selectors.emplace(selector, artifact_module(artifact, selector, site));
-        const auto remap = link_ir(linked.program, std::move(artifact.program), artifact.span,
-                                   artifact.minor_version < 6, proof_fuel);
+        const auto remap = link_ir(linked.program, std::move(artifact.program), artifact.span, proof_fuel);
         for (const auto mapped : remap) {
             if (mapped == no_symbol) continue;
             const auto& item = linked.program.symbols[mapped];
@@ -1164,8 +1163,9 @@ IrProgram lower_sources(const std::vector<fs::path>& files, const std::vector<fs
     std::set<std::string> wrappers;
     for (;;) {
         // A load that is repeated with another wrapper reports its warnings
-        // again, so drop those of the abandoned attempt.
-        SpeculativeDiagnostics attempt;
+        // again, so drop those of the abandoned attempt, pinned or not: the
+        // next attempt lowers and resolves everything again.
+        SpeculativeDiagnostics attempt(SpeculativeDiagnostics::Discard::All);
         try {
             auto program = lower_once(inputs, roots, trusted, proof_fuel);
             check_storage(program, StorageStage::Lowered);

@@ -1,0 +1,46 @@
+// A select that always finds its timer arm unready takes `_`, and that arms
+// the timer (Concurrency.md section 6), so the deadline is outstanding, a
+// quantum end reads the clock, and the arm becomes ready although the task
+// never parks. The program spawns, so its loop has polls; a program without
+// a spawn has them too (busy-select-timer-spawnless.nra). The
+// number of spins depends on the clock, so only the output is checked; the
+// spin limit bounds the run in case the arm never fires.
+let console = import:Std.Io.Console;
+let program = import:Std.Program;
+let durations = import:Std.Time.Duration;
+let result = import:Std.Core.Result;
+let timers = import:Std.Concurrent.Timer;
+
+let nothing = func {};
+
+let spin_until_fired = func(timer: timers.Timer) -> bool {
+    let spins = 0;
+    while (spins < 5000000) {
+        select {
+            timer.wait() => {
+                return true;
+            },
+            _ => {
+                spins = spins + 1;
+            },
+        }
+    }
+    return false;
+};
+
+export let Main = module:program.Entry (
+    export let.override main = func(args: string[]) -> program.ExitCode {
+        scope {
+            spawn nothing();
+        }
+        match (timers.after(durations.of_millis(1))) {
+            result.Result.Ok(timer) => {
+                console.print_line("timer arm fired: " + spin_until_fired(timer).to_string());
+            },
+            result.Result.Err(_) => {
+                console.print_line("no clock");
+            },
+        }
+        return program.ExitCode.Ok;
+    };
+);

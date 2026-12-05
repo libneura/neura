@@ -12,14 +12,15 @@ let statuses = import:Std.Net.Rpc.Status;
 /// @brief The gRPC health checking protocol `grpc.health.v1` (grpc/grpc doc/health-checking.md, fetched to
 /// std-net/rfc/grpc-health-checking.md).
 ///
-/// A `HealthService` keeps a serving status per service name, the empty name standing for the whole server.
-/// `check` answers a registered name's status and fails with NOT_FOUND for any other name; `watch` reports the
-/// current status at once (SERVICE_UNKNOWN for an unregistered name) and then every change. The messages are
-/// `HealthCheckRequest { string service = 1; }` and `HealthCheckResponse { ServingStatus status = 1; }`, encoded
-/// with `Std.Net.Rpc.ProtoWire`; `register` installs `Check` and `Watch` on a `GrpcServer`. In 0.3.1 the `Watch` RPC
-/// answers a typed UNIMPLEMENTED: a server serves a connection's calls one at a time, so a watch would hold the
-/// connection's other calls for as long as it runs, and a status set in another task could not reach it. It waits
-/// for the started-request `select` arm (release item 12). In process, watchers are callbacks.
+/// A `HealthService` keeps a serving status per service name, the empty name standing for the whole server. `check`
+/// answers a registered name's status and fails with NOT_FOUND for any other name; `watch` reports the current status
+/// at once (SERVICE_UNKNOWN for an unregistered name) and then every change. The messages are `HealthCheckRequest {
+/// string service = 1; }` and `HealthCheckResponse { ServingStatus status = 1; }`, encoded with
+/// `Std.Net.Rpc.ProtoWire`; `register` installs `Check` and `Watch` on a `GrpcServer`. The `Watch` RPC answers a typed
+/// UNIMPLEMENTED (`WatchUnavailable`): a server serves a connection's calls one at a time, so a watch would hold the
+/// connection's other calls for as long as it runs; a client polls `Check` instead ([Stdlib
+/// 11.4](https://github.com/Kayyo321/neura/wiki/Stdlib-Design#114-stdnet) lists the limit). In process, watchers are
+/// callbacks.
 /// @see [Std.Net.Rpc.Health](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Rpc-Health)
 .Since("0.3.0")
 export let Health = module (
@@ -263,10 +264,10 @@ export let Health = module (
         };
     );
 
-    /// @brief Why `Watch` answers UNIMPLEMENTED in this release.
+    /// @brief Why this module's `Watch` answers UNIMPLEMENTED; the status message a client receives.
     .Since("0.3.1")
-    export const WatchUnavailable: string = "Health.Watch is not available in this release: a watch would hold the "
-        .. "connection's other calls while it runs; it waits for the started-request select arm (release item 12)";
+    export const WatchUnavailable: string = "Health.Watch is not implemented by this server, since a watch would "
+        .. "hold the connection's other calls while it runs: poll Check";
 
     /// @brief Installs the `Check` method of `health` on `server`, and `Watch`, which answers UNIMPLEMENTED with
     /// `WatchUnavailable` in this release.

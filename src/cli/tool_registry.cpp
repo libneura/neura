@@ -295,10 +295,11 @@ const char* usage_text() {
            "       neura capabilities --json\n"
            "       neura rename [-I source-root] <file.nra> <line>:<column> <new-name>\n"
            "       neura check [-I source-root] [--task-safety | --fix | --show-derived[=Name]] <file.nra>...\n"
+           "       neura check --fix --syntax-only [--dry-run] [--fix-only=CODE,...] --stdin-filepath <name>\n"
            "       neura prove [-I source-root] [--proof-fuel N] <file.nra>... | <file.nir>\n"
            "       neura docs <file.nra>... [-o <file.json>]\n"
            "       neura docs --doxygen <file.nra>\n"
-           "       neura emit-ir [-I source-root] [--no-optimize] <file.nra>... [-o <file.nir>]\n"
+           "       neura emit-ir [-I source-root] [--no-optimize] [--nil-table] <file.nra>... [-o <file.nir>]\n"
            "       neura emit-ir [--no-optimize] <file.nir>\n"
            "       neura build [-I source-root] [--no-optimize] [--no-nil-check-elision]\n"
            "                   [--no-source-map] [--no-lift-hints] <file.nra>... -o <file.nvr>\n"
@@ -392,6 +393,8 @@ const char* usage_text() {
            "  --task-quantum N         polls per turn for a concurrent image\n"
            "  --max-queued-messages N  bound the values buffered in all channels\n"
            "  --max-pending-requests N bound the overlapping host requests in flight\n"
+           "  --max-held-answer-cells N bound the cells of started requests' untaken answers\n"
+           "                           (default: --max-heap-cells)\n"
            "  --parallel-workers N     threads that evaluate the items of a parallel map (default 1)\n"
            "  --task-dump[=text|json]  print every task when one traps; SIGQUIT prints a dump at any time\n"
            "  --virtual-time           timers, deadlines, and the clock follow a clock that moves only when\n"
@@ -423,7 +426,10 @@ const char* usage_text() {
            "  -W<name>, -Wno-<name>    enable or disable the warning <name>\n"
            "  -Werror                  report every warning as an error\n"
            "  --warn-library           also report warnings in the standard library\n"
-           "  --fix                    (check) apply machine-applicable suggestions to the source files\n";
+           "  --fix                    (check) apply machine-applicable suggestions to the source files\n"
+           "  --fix-only=CODE,...      (check --fix) apply only the suggestions of these codes\n"
+           "  --dry-run                (check --fix) print the edits instead of writing them\n"
+           "  --fix-library            (check --fix) also edit this source tree's own stdlib/\n";
 }
 
 } // namespace neura::tool

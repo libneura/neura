@@ -372,6 +372,7 @@ Options read_options(int argc, char** argv) {
             if (error != std::errc{} || end != text.data() + text.size() || limit == 0)
                 throw std::runtime_error("expected a positive integer after --max-errors");
             neura::error_limit() = limit;
+            options.max_errors_set = true;
         } else if (arg == "--proof-fuel" || arg.starts_with("--proof-fuel=")) {
             if (!proving) throw std::runtime_error("--proof-fuel applies only to prove");
             const std::string_view digits = arg == "--proof-fuel" ? std::string_view(next()) : arg.substr(13);
@@ -390,6 +391,25 @@ Options read_options(int argc, char** argv) {
         } else if (arg == "--fix") {
             if (options.command != Command::Check) throw std::runtime_error("--fix applies only to check");
             options.fix = true;
+        } else if (options.command == Command::Check && arg == "--dry-run") {
+            options.fix_dry_run = true;
+        } else if (options.command == Command::Check && arg.starts_with("--fix-only=")) {
+            auto list = arg.substr(11);
+            while (true) {
+                const auto comma = list.find(',');
+                const auto code = list.substr(0, comma);
+                if (diagnostic_title(code).empty() && !find_warning(code))
+                    throw std::runtime_error("--fix-only: '" + std::string(code) + "' is not a diagnostic code");
+                options.fix_only.emplace_back(code);
+                if (comma == std::string_view::npos) break;
+                list.remove_prefix(comma + 1);
+            }
+        } else if (options.command == Command::Check && arg == "--fix-library") {
+            options.fix_library = true;
+        } else if (options.command == Command::Check && arg == "--syntax-only") {
+            options.syntax_only = true;
+        } else if (options.command == Command::Check && arg == "--stdin-filepath") {
+            options.stdin_filepath = next();
         } else if (compiles && arg == "-I") {
             const auto root = fs::canonical(platform::path_from_utf8(next()));
             if (!fs::is_directory(root)) {
@@ -402,6 +422,9 @@ Options read_options(int argc, char** argv) {
                 throw std::runtime_error("--no-optimize applies only to emit-ir, build, and test");
             }
             options.optimize = false;
+        } else if (arg == "--nil-table") {
+            if (options.command != Command::EmitIr) throw std::runtime_error("--nil-table applies only to emit-ir");
+            options.nil_table = true;
         } else if (arg == "--no-nil-check-elision") {
             if (options.command != Command::Build && options.command != Command::Test) {
                 throw std::runtime_error("--no-nil-check-elision applies only to build and test");
@@ -488,6 +511,12 @@ Options read_options(int argc, char** argv) {
             else if (arg == "--max-pending-requests") options.limits.max_pending_requests = value;
             else if (value > 1024) throw std::runtime_error("--parallel-workers is at most 1024");
             else options.limits.parallel_workers = static_cast<std::uint32_t>(value);
+        } else if (arg == "--max-held-answer-cells") {
+            // Not a native policy setting: a run of a started request's image.
+            if (!runs) throw std::runtime_error("--max-held-answer-cells applies only to run and test");
+            const auto value = parse_limit(arg, next());
+            if (value == 0) throw std::runtime_error("--max-held-answer-cells must be positive");
+            options.limits.max_held_answer_cells = value;
         } else if (arg == "--task-dump" || arg.starts_with("--task-dump=")) {
             if (!runs) throw std::runtime_error("--task-dump applies only to run and test");
             const auto form = arg == "--task-dump" ? std::string_view("text") : arg.substr(12);
@@ -609,10 +638,20 @@ Options read_options(int argc, char** argv) {
     if (first_policy_flag && !options.native_executable) {
         throw std::runtime_error(std::string(*first_policy_flag) + " applies only with --native");
     }
-    if (options.files.empty()) {
+    if ((options.fix_dry_run || !options.fix_only.empty() || options.fix_library || options.syntax_only) &&
+        !options.fix)
+        throw std::runtime_error("--dry-run, --fix-only, --fix-library and --syntax-only apply only with --fix");
+    if (options.syntax_only != options.stdin_filepath.has_value())
+        throw std::runtime_error("--syntax-only and --stdin-filepath <name> are given together");
+    if (options.syntax_only) {
+        if (!options.files.empty()) throw std::runtime_error("--syntax-only reads its fragment from standard input, not a file");
+        if (options.fix_library) throw std::runtime_error("--fix-library applies to files, not to --syntax-only");
+    } else if (options.files.empty()) {
         throw std::runtime_error(options.command == Command::Run ? "expected an image file"
                                                                 : "expected at least one input file");
     }
+    // A fix round should see every site the parser can report.
+    if (options.fix && !options.max_errors_set) neura::error_limit() = static_cast<std::size_t>(-1);
     if (options.command == Command::Build && !options.output) {
         throw std::runtime_error(options.native_executable ? "build --native requires -o <file>" : "build requires -o <file.nvr>");
     }

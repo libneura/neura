@@ -1,0 +1,22 @@
+let started = import:Std.Concurrent.Internal.Started;
+
+/// @brief The starting forms of the waiting TCP host calls (Concurrency.md section 6.1). Library use only.
+///
+/// Each binding is the overlapping, cancellable service of the blocking `TcpStream` or `TcpListener` call,
+/// started without waiting. They are a module of their own so that only a program that imports
+/// `Std.Net.TcpPending` links the scheduler operations of `Started`.
+.Since("0.3.1")
+export let TcpStartCalls = module (
+    /// @brief Starts the read of `TcpStream.read`.
+    export let start_read = func(socket: int64, max: int, timeout_nanos: int64) -> started.Started<uint8[list]>
+        host("neura.net.read", 2);
+
+    /// @brief Starts a write of every byte of `data` (`neura.net.write` version 3): one request that the host
+    /// continues until the socket has taken all of it, answering its length, or the count taken when a cancel
+    /// reaches it.
+    export let start_write = func(socket: int64, data: uint8[list]) -> started.Started<int> host("neura.net.write", 3);
+
+    /// @brief Starts the accept of `TcpListener.accept`.
+    export let start_accept = func(listener: int64) -> started.Started<[int64, string, int]>
+        host("neura.net.accept", 3);
+);

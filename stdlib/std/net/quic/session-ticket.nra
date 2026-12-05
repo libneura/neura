@@ -13,6 +13,11 @@ let.promote _ = import:Std.Core.Result;
 /// section 4.2.11.1); and a QUIC server allows 0-RTT only with the `max_early_data_size` sentinel 0xffffffff,
 /// any other value being a PROTOCOL_VIOLATION (RFC 9001 section 4.6.1). Failures are Custom errors with the code
 /// `quic.ticket`.
+///
+/// A ticket is a credential. Its bytes carry the resumption secret, and a TLS 1.3 resumption sends no
+/// certificate: whoever supplies the bytes can resume against a server that holds the matching key, and the client
+/// takes the server's identity from the handshake that issued the ticket. Store tickets with the same protection as
+/// private keys, and load them only from storage the program trusts.
 /// @see [Std.Net.Quic.SessionTicket](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Quic-SessionTicket)
 .Since("0.3.0")
 export let SessionTicket = module (

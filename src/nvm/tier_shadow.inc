@@ -587,7 +587,8 @@
         if (!pending_ || !other.pending_) return false;
         const auto& a = *pending_;
         const auto& b = *other.pending_;
-        return d.differs(a.import, b.import, [] { return std::string("waiting request import"); }) ||
+        return d.differs(pending_started_, other.pending_started_, [] { return std::string("waiting request started"); }) ||
+               d.differs(a.import, b.import, [] { return std::string("waiting request import"); }) ||
                d.differs(a.success_slot, b.success_slot, [] { return std::string("waiting request success slot"); }) ||
                d.differs(a.success_block, b.success_block, [] { return std::string("waiting request success block"); }) ||
                d.differs(a.error_slot, b.error_slot, [] { return std::string("waiting request error slot"); }) ||
@@ -669,6 +670,7 @@
             if (d.differs(a.request.import, b.request.import, [] { return std::string("host request import"); }) ||
                 d.differs(a.request.sequence, b.request.sequence, [] { return std::string("host request sequence"); }) ||
                 d.differs(a.overlapping, b.overlapping, [] { return std::string("host request overlapping"); }) ||
+                d.differs(a.started, b.started, [] { return std::string("host request started"); }) ||
                 d.differs(a.task, b.task, [] { return std::string("host request task"); }) ||
                 d.differs(a.tick, b.tick, [] { return std::string("host request tick"); })) {
                 return true;
@@ -865,6 +867,12 @@
                          [&] { return item() + " pending error block"; }) ||
                d.differs(task.cancellable, peer.cancellable, [&] { return item() + " cancellable"; }) ||
                d.differs(task.cancel_sent, peer.cancel_sent, [&] { return item() + " cancel sent"; }) ||
+               d.differs(task.started_wait, peer.started_wait, [&] { return item() + " waits for a started request"; }) ||
+               d.differs(task.deferred_fault, peer.deferred_fault, [&] { return item() + " deferred fault"; }) ||
+               d.differs(static_cast<std::uint64_t>(task.deferred_kind), static_cast<std::uint64_t>(peer.deferred_kind),
+                         [&] { return item() + " deferred fault kind"; }) ||
+               d.differs(task.deferred_detail, peer.deferred_detail, [&] { return item() + " deferred fault detail"; }) ||
+               d.differs(task.fault_block, peer.fault_block, [&] { return item() + " fault block"; }) ||
                d.differs(task.started, peer.started, [&] { return item() + " started"; }) ||
                d.differs(task.steps, peer.steps, [&] { return item() + " steps"; }) ||
                d.differs(task.since_tick, peer.since_tick, [&] { return item() + " state since tick"; }) ||
@@ -993,6 +1001,36 @@
         for (auto x = a.requests.begin(), y = b.requests.begin(); x != a.requests.end(); ++x, ++y) {
             if (d.differs(x->first, y->first, [] { return std::string("pending host request"); }) ||
                 d.differs(x->second, y->second, [&] { return "task of pending host request " + std::to_string(x->first); })) {
+                return true;
+            }
+        }
+        // Started host requests (NVR 1.14): the records and their answers.
+        if (d.differs(a.started.size(), b.started.size(), [] { return std::string("started host requests"); }) ||
+            d.differs(a.held, b.held, [] { return std::string("started host requests held"); }) ||
+            d.differs(a.held_answer_cells, b.held_answer_cells, [] { return std::string("held answer cells"); }) ||
+            d.differs(a.over_limit_records, b.over_limit_records, [] { return std::string("answers over the held limit"); })) {
+            return true;
+        }
+        for (auto x = a.started.begin(), y = b.started.begin(); x != a.started.end(); ++x, ++y) {
+            const auto item = [&] { return "started host request " + std::to_string(x->first); };
+            const auto& p = x->second;
+            const auto& q = y->second;
+            if (d.differs(x->first, y->first, [] { return std::string("started host request"); }) ||
+                d.differs(p.task, q.task, [&] { return item() + " task"; }) ||
+                d.differs(p.import, q.import, [&] { return item() + " import"; }) ||
+                d.differs(p.delivered, q.delivered, [&] { return item() + " delivered"; }) ||
+                d.differs(p.cancellable, q.cancellable, [&] { return item() + " cancellable"; }) ||
+                d.differs(p.cancel_sent, q.cancel_sent, [&] { return item() + " cancel sent"; }) ||
+                d.differs(p.orphaned, q.orphaned, [&] { return item() + " orphaned"; }) ||
+                d.differs(p.waited, q.waited, [&] { return item() + " waited for"; }) ||
+                d.differs(p.arm, q.arm, [&] { return item() + " arm"; }) ||
+                d.differs(p.completion.success, q.completion.success, [&] { return item() + " success"; }) ||
+                d.differs(p.completion.exit_status.has_value(), q.completion.exit_status.has_value(),
+                          [&] { return item() + " exit"; }) ||
+                d.differs(p.completion.value == q.completion.value, true, [&] { return item() + " answer"; }) ||
+                d.differs(p.problem, q.problem, [&] { return item() + " problem"; }) ||
+                d.differs(p.answer_cells, q.answer_cells, [&] { return item() + " answer cells"; }) ||
+                d.differs(p.over_limit, q.over_limit, [&] { return item() + " over the held-answer limit"; })) {
                 return true;
             }
         }
@@ -1298,6 +1336,11 @@
         case Perturb::TaskSelects:
             if (!scheduler_ || scheduler_->tasks.empty()) break;
             ++scheduler_->tasks.begin()->second.selects;
+            done = true;
+            break;
+        case Perturb::StartedRequest:
+            if (!scheduler_ || scheduler_->started.empty()) break;
+            scheduler_->started.begin()->second.cancel_sent = !scheduler_->started.begin()->second.cancel_sent;
             done = true;
             break;
         case Perturb::ChannelBuffer:

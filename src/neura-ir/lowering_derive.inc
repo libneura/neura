@@ -3,6 +3,7 @@
 
 std::size_t Lowering::codec_shape(const IrType& input, const Span& at, const std::string& path,
                                   std::vector<IrType>& active, std::vector<CodecShape>& shapes) {
+    const Nest nest(*this, at);
     const auto invalid = [&](const std::string& reason) {
         return Diagnostic(at, "'Json.Codec' cannot encode " + path + ": " + reason).with_code("E0590");
     };

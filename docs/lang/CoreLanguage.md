@@ -969,7 +969,7 @@ Positive Zero Negative anonymous Ada
 
 | Rule | Detail |
 | --- | --- |
-| `return if (c1) -> v1; else if (c2) -> v2; else -> v3;` | The conditions are evaluated in order until one holds; only the selected value is evaluated and returned. It is `if (c1) { return v1; } else if (c2) { return v2; } else { return v3; }` and builds the same program. The `;` after a non-final arm is optional, so `return if (c) -> a else -> b;` is the same statement. The final `else` is required. |
+| `return if (c1) -> v1; else if (c2) -> v2; else -> v3;` | It returns the value of the conditional `c1 ? v1 : c2 ? v2 : v3`: the conditions are evaluated in order until one holds, and only the selected value is evaluated and returned. Each arm is checked against the function's result type, which is the conditional's type, so arms of two classes that share an interface the function returns are accepted. An arm that leaves the function itself, such as one with postfix `?`, leaves from inside the arm. It behaves as `if (c1) { return v1; } else if (c2) { return v2; } else { return v3; }`. The `;` after a non-final arm is optional, so `return if (c) -> a else -> b;` is the same statement. The final `else` is required. |
 | `return v unless g;` | The `bool` guard is evaluated first; when it is true nothing happens, otherwise `v` is evaluated and returned. It is `if (!(g)) { return v; }`. The guard covers the whole value, including a `return if` or a `return match`. |
 | `unless` is a guard only after a complete return value. | Elsewhere it is an ordinary name: `return unless;` and `return unless(x);` use a binding or function named `unless`, and `return unless unless flag;` is guarded by `flag`. A bare `return;` takes no guard. |
 | A guarded return can fall through. | It does not end a function that returns a value (`E0405`); a `return if` with its final `else` always returns. |
@@ -980,3 +980,35 @@ Positive Zero Negative anonymous Ada
 A comparison can use one subject and several alternatives. For example, `x == 0 or 1 or 2` tests whether `x` equals any of those values, and `x != 0 and 1` tests whether it differs from both. The subject is evaluated once. Each alternative is evaluated left to right and compared with the captured subject using the original operator. An `or` chain stops at the first true comparison. An `and` chain stops at the first false comparison.
 
 The chain consumes its alternatives before the surrounding `&&` or `||`. An alternative can be an arithmetic or bitwise expression. Use parentheses around comparisons that follow a chain connector. Each chain uses a single connector throughout. Join independent comparisons with `&&` or `||`, as in `x == 0 && y == 1`.
+
+## Limits
+
+A program is accepted or rejected by its text alone: the limits below are constants of the language, the same on every platform. The compiler runs its work on a thread whose stack has the same explicit size everywhere, 2 GiB, and each limit is chosen so that the deepest walk the compiler makes over a program at that limit uses at most a quarter of it. Only the commands that parse or lower source start that thread ([Tooling](Tooling.md#the-compilers-thread)).
+
+| Limit | Value | Past it |
+| --- | --- | --- |
+| Syntax nesting | 4,096 levels | [E0809](../diagnostics/E0809.md) |
+| Lowering nesting | 6,144 levels | [E0810](../diagnostics/E0810.md) |
+| NeuraIR written to a `.nir` file | 1,024 levels of nodes and types together | [E0811](../diagnostics/E0811.md), see [the format](../NirFormat.md) |
+| Interpolated strings inside one another | 8 | [E0227](../diagnostics/E0227.md) |
+| Template elements inside one another | 255 | [E1015](../diagnostics/E1015.md) |
+| Generic specialization | 32 nested instances, 4,096 instances, 4,096 parts of one instance's type arguments | [E0808](../diagnostics/E0808.md), see [Polymorphism](Polymorphism.md) |
+
+**Syntax nesting.** The parser counts one level for each expression, statement, declaration, type, pattern, tag argument, law proposition, proof step and template element that is inside another, and one more for each operator of a chain that it reads from left to right: each binary operator of `a + b + c`, each call, member access, optional access, index and postfix `?` of `a.b(c)[d]?`, each `as` and `is`, each `??`, and the `? :` of a conditional. A parenthesized expression counts as an expression, so the `1` of a file-level `let v = ((1));` is at level 5: its statement, its declaration, its initializer and one level for each parenthesis. For example, a file-level `let` holds at most 4,093 nested parentheses or a chain of 4,092 `+` operators, and the body of a program's `main` 4,090 nested calls, 1,363 nested lambdas called in place, or 2,045 chained `.to_string()` calls. The parser reports the first construct that would be level 4,097 and checks nothing after it. The holes of a template continue the count of the element that holds them. An [external template](../apps/Html.md#external-templates) is counted as a file of its own: its outermost element is at level 1, where the same template written in the source file continues the count of the declaration that holds it.
+
+**Lowering nesting.** Lowering counts one level for each expression, statement, type, pattern and law item it lowers inside another, one more for each `if`, and one for each declaration it lowers or resolves inside another. A declaration whose type or value is used before lowering has resolved it is resolved at its first use, inside the declaration that uses it, so a chain of such uses nests: in `let a = b; let b = c; ...`, or in enums declared before the enums they hold, each declaration of the chain is lowered inside the one before, and the levels of all of them count together. Declaring each declaration before its uses keeps the chain flat. A cycle of declarations, such as enums that hold one another, nests as deep as the cycle is long. The code that lowering produces may nest at most as deep, so the arms of one `match` and the comparisons of one comparison chain, which lower one inside the next, count one level each. For example, a chain of aliases `let A0 = A1; let A1 = A2; ...` declared before their targets may be 3,071 long, and so may a chain or a cycle of enums whose payloads name the next enum; a `match` may have 6,141 arms. Some statements lower into more levels than they parse into, so lowering's limit is the one they reach first: the body of `main` holds 3,070 nested `if` blocks, 3,069 nested `for` loops or 2,047 nested `match` expressions, and a chain of 3,070 `?.` accesses or `??` operators.
+
+**Guaranteed nesting.** The table gives the depth to which each construct can be relied on to nest, written in a file-level declaration or in the body of a function declared in a file-level module. Each number is the smallest boundary of its row, rounded down, so it holds on every platform and leaves room for the code around the construct; code that is itself nested deeply leaves fewer levels for what is inside it. Every construct in the table nests at least 1,000 deep. Constructs it does not name, such as array literals, index chains or `? :`, have no guaranteed depth beyond the syntax and lowering limits, and interpolated strings, template elements and generic instances keep the smaller limits of the first table.
+
+| Construct | Guaranteed |
+| --- | --- |
+| Parentheses; the operators of one chain, such as `1 + 1 + ...` or `a as int as int ...`; nested calls; `!`; nested `while` loops and blocks that `defer` a call; nested patterns; tuple types; nested modules; parentheses in an interpolation hole or a test | 4,000 levels |
+| Nested `if` blocks, `for` loops and `for ... in` loops; chains of `?.` accesses and `??` operators | 3,000 levels |
+| Chains of aliases, of enums whose payloads name the next enum, and cycles of such enums, each declared before the declaration it names | 3,000 declarations |
+| Chained method calls, such as `s.to_string().to_string()`; nested `match` expressions | 2,000 levels |
+| Nested lambdas, each called in place | 1,000 levels |
+| The arms of one `match`; the comparisons of one comparison chain | 6,000 |
+
+Levels of different constructs add up, and so do the levels of declarations resolved inside one another: four enums, each declared before the enum it holds and holding it in a tuple type 2,000 deep, pass lowering's limit, although each tuple type alone is far within it.
+
+**A walk that no limit counts.** When a chain of enums is declared in order, each holding the enum declared before it, nothing is resolved inside anything and lowering's limit does not count the chain. Using the value members of its last enum, such as `to_string`, makes the compiler check them one enum inside the next. Its stack holds such a chain up to about 6.7 million enums; a longer one would overflow the stack and crash the compiler.

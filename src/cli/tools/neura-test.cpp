@@ -23,5 +23,5 @@ int command(const Options& options) {
 int main(int argc, char** argv) {
     auto start = neura::tool::start(*neura::tool::find_tool("neura-test"), argc, argv);
     if (start.status) return *start.status;
-    return sdk_options_main(std::move(start.arguments), command);
+    return sdk_options_main(std::move(start.arguments), command, CommandThread::compiler);
 }

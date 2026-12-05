@@ -6,6 +6,7 @@
 app-frozen-storage
 app-html-styles
 app-html-typed
+app-ui-model-host-events
 app-ui-reconcile
 app-ui-retained
 app-ui-trace
@@ -66,6 +67,11 @@ decompiler-behavior-scalar-equivalence
 decompiler-behavior-trace-replay
 decompiler-lift
 decompiler-lossless
+diagnostics-fix-choose
+diagnostics-fix-library
+diagnostics-fix-options
+diagnostics-fix-report
+diagnostics-fix-retired
 diagnostics-unit-edits
 diagnostics-unit-render
 diagnostics-unit-sink
@@ -80,9 +86,11 @@ expressions-nil-loop-scaling
 expressions-nil-narrowing
 expressions-nil-override-defaults
 expressions-nil-summary-kinds
+expressions-nil-table
 expressions-nil-warnings
 expressions-range-loop-stack
 expressions-string-joins
+expressions-returned-conditionals
 frontend
 hook-operations
 hook-references
@@ -104,6 +112,8 @@ kernels-integer
 kernels-math
 kernels-sort
 kernels-table
+kernel-fuzz
+kernel-fuzz-exponents
 kernels-text
 laws-class-existentials
 laws-ordered-quantifiers
@@ -179,6 +189,7 @@ native-pe-no-toolchain
 native-pe-policy
 native-pe-unicode
 native-replay
+nesting-limits
 neura-libclang-cwd
 neura-libclang-env
 neura-libclang-load
@@ -187,6 +198,10 @@ nil-conditions
 nir-link
 nir-library-identity
 nir-core-roundtrip
+migration-listings
+nir-corpus-subset
+parallel-step-clamp
+parallel-heap-clamp
 nir-visibility-routes
 nvm-wait-source
 parameters-equivalence
@@ -351,6 +366,7 @@ stdlib-net-socket-raw
 stdlib-net-socket-seqpacket
 stdlib-net-socket-udp-coalescing
 stdlib-net-sse
+stdlib-net-tcp-started
 stdlib-net-tls
 stdlib-net-uri
 stdlib-net-ws

@@ -1,0 +1,47 @@
+/// @brief Started host requests (NVR 1.14, NeuraIR 1.20). Library use only.
+///
+/// A starting host binding is a host binding whose declared result is `Started<T>`: its call starts the host
+/// request without waiting and returns the request as a `Started<T>`, where `T` is what the service answers on
+/// success, or `Unit` for a service that answers no value. The request belongs to the task that started it
+/// (Concurrency.md section 10.4); `Std.Concurrent.Pending` is its public face.
+.Since("0.3.1")
+export let Started = module (
+    /// @brief The proof that a `Pending` is built by the library: its constructor and `Pending.of` take it, and
+    /// only library source can import this module, so a program cannot make a `Pending` around a handle it chose
+    /// (as the QUIC handles' seal, Concurrency.md section 8.3).
+    export let Seal = enum (Library);
+
+    /// @brief What a started request answered: the success value, or the host's error code.
+    export let HostOutcome = enum<T> (Ok(T), Error(uint32));
+
+    /// @brief A started host request. The runtime keeps its answer until a wait reports an error, a take
+    /// collects a success, or the request is dropped.
+    .[Final, NotThreadSafe]
+    export let Started = class<T> (
+        last id: uint64;
+
+        let init = func(request: uint64) {
+            id = request;
+        };
+
+        /// @brief The request's handle, for a select.
+        export let handle = func -> uint64 => id;
+
+        /// @brief Waits for the answer and collects it. Call it once: a success is taken and an error is reported
+        /// by the wait itself, and either way the runtime then forgets the request.
+        export let wait = func -> HostOutcome<T> {
+            last outcome = request_wait(id);
+            if ((outcome & 1) == 0) {
+                return HostOutcome<T>.Ok(request_take<T>(id));
+            }
+            return HostOutcome<T>.Error((outcome >> 32) as uint32);
+        };
+    );
+
+    /// @brief Waits for a request; 0 for a success, or 1 and the error code in the high 32 bits.
+    let request_wait = func(request: uint64) -> uint64 scheduler("request.wait");
+
+    /// @brief Collects a delivered success.
+    let request_take = func<T>(request: uint64) -> T scheduler("request.take");
+
+);

@@ -20,6 +20,8 @@ from urllib.parse import parse_qs, urlsplit
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
+sys.path.insert(0, str(ROOT / 'tests/wasm'))
+host_check = __import__('check-host')
 
 EXPECTED = """hello: 200 hello
 missing: 404 missing
@@ -44,7 +46,7 @@ done"""
 BIG = 9 * 1024 * 1024  # over W-3
 
 
-class Quiet(SimpleHTTPRequestHandler):
+class Quiet(host_check.FixedMediaTypes, SimpleHTTPRequestHandler):
     def log_message(self, *_):
         pass
 
@@ -161,6 +163,7 @@ def launch(browser, address, reports, timeout):
 
 
 def main():
+    host_check.utf8_output()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--neura', required=True, type=Path)
     parser.add_argument('--wasm', default=ROOT / 'build/wasm-runtime', type=Path)

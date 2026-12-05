@@ -1,0 +1,37 @@
+// run-options: --deny-all --replay @AREA_DIR@/programs/write-overcount.trace
+// A host write that reports more bytes than it was given is an error, for a
+// plain and for a started write. The checked-in trace was recorded live and
+// then edited so that both `neura.net.write` answers say 9 bytes for 4, and
+// the two console lines to what the program then prints; a trace's answers
+// are ordinary values, so the library must not trust them. The started
+// write's line names version 3 of neura.net.write, which a started write binds.
+let console = import:Std.Io.Console;
+let duration = import:Std.Time.Duration;
+let errors = import:Std.Core.Error;
+let program = import:Std.Program;
+let result = import:Std.Core.Result;
+let strings = import:Std.Text.Strings;
+let tcp_listener = import:Std.Net.TcpListener;
+let tcp_pending = import:Std.Net.TcpPending;
+let tcp_stream = import:Std.Net.TcpStream;
+let.promote _ = import:Std.Core.Unit;
+
+let text_of = func(outcome: result.Result<Unit>) -> string => match (outcome) {
+    result.Result.Ok(_) => "Ok",
+    result.Result.Err(failure) => errors.message(failure),
+};
+
+export let Main = module:program.Entry (
+    export let.override main = func(args: string[]) -> program.ExitCode {
+        let listener = result.expect<tcp_listener.TcpListener>(tcp_listener.bind("127.0.0.1", 0), "bind");
+        let client = result.expect<tcp_stream.TcpStream>(tcp_stream.connect("127.0.0.1", listener.local_port,
+            duration.of_seconds(5)), "connect");
+        let server = result.expect<tcp_stream.TcpStream>(listener.accept(), "accept");
+        console.print_line("plain write: " .. text_of(client.write(strings.to_bytes("ping"))));
+        console.print_line("started write: " .. text_of(tcp_pending.start_write(client, strings.to_bytes("pong")).wait()));
+        let _ = client.close();
+        let _ = server.close();
+        let _ = listener.close();
+        return program.ExitCode.Ok;
+    };
+);

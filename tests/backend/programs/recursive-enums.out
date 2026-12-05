@@ -20,3 +20,5 @@ field 7 global 5
 list 7 6 5
 captured 7
 record false true
+Plain(1, Named{value: 2, next: Plain(3, End)}) true true false false
+mixed hash 6914

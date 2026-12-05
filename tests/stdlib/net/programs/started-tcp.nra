@@ -1,0 +1,61 @@
+// run-options: --deny-all --replay @AREA_DIR@/programs/started-tcp.trace
+// A started TCP exchange (Std.Net.TcpPending) replayed from a checked-in
+// recording, with every capability denied: a started accept answered by a
+// connect, a started write, and a select over a started read and a channel.
+// The trace was recorded with `neura run --allow-net --record`; its started
+// write's line was then moved to version 3 of neura.net.write, which a started
+// write binds since it became one request, with the same answer.
+let channels = import:Std.Concurrent.Channel;
+let console = import:Std.Io.Console;
+let duration = import:Std.Time.Duration;
+let program = import:Std.Program;
+let result = import:Std.Core.Result;
+let strings = import:Std.Text.Strings;
+let tcp_listener = import:Std.Net.TcpListener;
+let tcp_pending = import:Std.Net.TcpPending;
+let tcp_stream = import:Std.Net.TcpStream;
+let.promote _ = import:Std.Core.Unit;
+
+let text_of = func(data: uint8[list]) -> string {
+    let [valid, text] = string.from_utf8(data);
+    return valid ? text : "<invalid>";
+};
+
+export let Main = module:program.Entry (
+    export let.override main = func(args: string[]) -> program.ExitCode {
+        let listener = result.expect<tcp_listener.TcpListener>(tcp_listener.bind("127.0.0.1", 0), "bind");
+        last accepting = tcp_pending.start_accept(listener);
+        let client = result.expect<tcp_stream.TcpStream>(tcp_stream.connect("127.0.0.1", listener.local_port,
+            duration.of_seconds(5)), "connect");
+        let server = result.expect<tcp_stream.TcpStream>(accepting.wait(), "accept");
+        console.print_line("accepted");
+        match (tcp_pending.start_write(client, strings.to_bytes("ping")).wait()) {
+            result.Result.Ok(_) => {
+                console.print_line("wrote ping");
+            },
+            result.Result.Err(_) => {
+                console.print_line("write failed");
+            },
+        }
+        const [notices, noticed, _] = channels.open<int>(1);
+        notices.send(1);
+        last reading = tcp_pending.start_read(server, 64);
+        let got = "";
+        let notes = 0;
+        while (got == "") {
+            select {
+                let outcome = reading.wait() => {
+                    got = text_of(result.expect<uint8[list]>(outcome, "read"));
+                },
+                let notice = noticed.receive() => {
+                    notes = notes + 1;
+                },
+            }
+        }
+        console.print_line("read " .. got .. " after " .. notes.to_string() .. " notice");
+        let _ = client.close();
+        let _ = server.close();
+        let _ = listener.close();
+        return program.ExitCode.Ok;
+    };
+);

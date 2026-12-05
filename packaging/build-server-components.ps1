@@ -2,15 +2,14 @@
 .SYNOPSIS
 Builds the server components that the Windows release archive links statically: OpenSSL (TLS) and nghttp2
 (HTTP/2), from the sources that packaging/server-components.lock.toml pins. The Windows twin of
-build-server-components.sh (B7, RULINGS-21 Q1). PostgreSQL's libpq is not built: PostgreSQL on Windows is a limit
-of Neura 0.3.1.
+build-server-components.sh. PostgreSQL's libpq is not built: PostgreSQL on Windows is a limit of Neura 0.3.1.
 
 .DESCRIPTION
 Two steps, as CI runs them:
 
   build-server-components.ps1 -Fetch -Downloads DIR
-      Downloads each pinned archive and its detached signature into DIR when it is missing or its SHA-256 differs,
-      and verifies both. This is the only step that downloads.
+      Downloads each pinned archive (and, where the lock names one, its detached signature) into DIR when it is
+      missing or its SHA-256 differs, and verifies them. This is the only step that downloads.
 
   build-server-components.ps1 -Downloads DIR [-Jobs N] PREFIX
       Builds from the archives in DIR. It never downloads: an archive or signature that is missing, or that does
@@ -23,7 +22,7 @@ It writes:
   PREFIX\openssl     include\, lib\libssl.lib, lib\libcrypto.lib, bin\openssl.exe
   PREFIX\nghttp2     include\, lib\nghttp2.lib
   PREFIX\licenses    the two licence texts, for the archive's notices
-  PREFIX\components.txt  the versions, source digests, the OpenSSL assembler build (nasm or no-asm) and the
+  PREFIX\components.txt  the versions, source digests, the OpenSSL assembler (nasm and its version) and the
                      compiler
 
 Configure Neura with:
@@ -33,8 +32,11 @@ Configure Neura with:
 
 It runs in a Visual Studio x64 developer environment (cl, link, nmake on the path, as .github/actions/windows
 sets up), and needs Perl (Strawberry Perl on the windows-2022 image), GnuPG (Git for Windows ships it), tar and
-CMake. OpenSSL's assembler code needs NASM. Without NASM the build falls back to no-asm, which is slower but
-equivalent, and components.txt and the job summary say so (RULINGS-21: CI must say which build it got).
+CMake. OpenSSL's assembler code (AES-NI, CLMUL and the other x86_64 routines) needs NASM, which is one more pinned
+input of the lock: the official win64 archive, checked against the lock's SHA-256 and unpacked into the work
+directory. Only that nasm.exe is used: it is put first on PATH for OpenSSL's configure and build, and the build stops
+when another NASM would be found first, when its version is not the locked one, or when the built libcrypto lacks
+the AES-NI and CLMUL routines. There is no no-asm fallback.
 
 Every external program runs through Invoke-Step, which gives it a closed standard input, a time limit and a progress
 line each minute. The script waits for the process, not for its output pipes to close, so a child that inherits them
@@ -234,10 +236,11 @@ function Download([string] $section, [string] $url, [string] $destination) {
     Move-Item -Force -LiteralPath $temporary -Destination $destination
 }
 
-# The archive and signature of SECTION in the download directory, verified. Downloads only with -Fetch.
-function Stage([string] $section) {
+# The archive of SECTION in the download directory, checked against the lock's SHA-256. Downloads only with -Fetch.
+function Stage-Archive([string] $section) {
     $url = Lock-Value $section 'source'
     $expected = Lock-Value $section 'sha256'
+    if ($expected -notmatch '^[0-9a-f]{64}$') { Fail "${section}: the lock's sha256 is '$expected', not a SHA-256 digest" }
     $archive = Join-Path $Downloads (Split-Path -Leaf $url)
     if (-not (Test-Path $archive -PathType Leaf) -or (Sha256 $archive) -ne $expected) {
         if (-not $Fetch) { Fail "${section}: $(Split-Path -Leaf $archive) is missing or not the locked archive; run with -Fetch first (this step never downloads)" }
@@ -246,6 +249,12 @@ function Stage([string] $section) {
         if ($actual -ne $expected) { Remove-Item -Force -LiteralPath $archive; Fail "$url has SHA-256 $actual; the lock pins $expected" }
     }
     Write-Host "${section}: $(Split-Path -Leaf $archive) is verified (SHA-256 $expected)"
+    return $archive
+}
+
+# The archive and signature of SECTION in the download directory, verified. Downloads only with -Fetch.
+function Stage([string] $section) {
+    $archive = Stage-Archive $section
     $signatureUrl = Lock-Value $section 'signature'
     $signature = Join-Path $Downloads (Split-Path -Leaf $signatureUrl)
     if (-not (Test-Path $signature -PathType Leaf)) {
@@ -258,6 +267,8 @@ function Stage([string] $section) {
 
 $opensslArchive = Stage 'openssl'
 $nghttp2Archive = Stage 'nghttp2'
+# No signature is pinned for NASM's archive: the lock's SHA-256 is its check.
+$nasmArchive = Stage-Archive 'nasm'
 if ($Fetch) {
     Write-Host "The pinned archives and signatures are in $Downloads and verified."
     exit 0
@@ -269,7 +280,6 @@ foreach ($tool in 'cl', 'link', 'nmake', 'perl', 'cmake') {
 }
 $tar = Find-Tool 'tar' @("$gitUsr\tar.exe")
 if (-not $tar) { Fail 'tar is required' }
-$nasm = Find-Tool 'nasm' @('C:\Program Files\NASM\nasm.exe')
 
 New-Item -ItemType Directory -Force -Path $Prefix | Out-Null
 $Prefix = (Resolve-Path -LiteralPath $Prefix).Path
@@ -291,6 +301,20 @@ function Licence([string] $section, [string] $destination) {
 
 $opensslVersion = Lock-Value 'openssl' 'version'
 $nghttp2Version = Lock-Value 'nghttp2' 'version'
+$nasmVersion = Lock-Value 'nasm' 'version'
+
+# NASM: the locked archive's nasm.exe, first on PATH, so OpenSSL's configure (which runs "nasm -v") and its makefile
+# (AS=nasm) find it and no other.
+Expand-Archive -LiteralPath $nasmArchive -DestinationPath "$work\nasm"
+$unpacked = @(Get-ChildItem -LiteralPath "$work\nasm" -Recurse -File -Filter 'nasm.exe')
+if ($unpacked.Count -ne 1) { Fail "the NASM archive holds $($unpacked.Count) nasm.exe files, not one" }
+$nasm = $unpacked[0].FullName
+$env:PATH = "$(Split-Path -Parent $nasm);$env:PATH"
+$found = (Get-Command nasm -CommandType Application | Select-Object -First 1).Source
+if ($found -ne $nasm) { Fail "nasm resolves to $found, not the locked $nasm" }
+Invoke-Step 'nasm: version' $nasm @('-v') "$work\nasm-version.log" 2
+$reported = Get-Content -LiteralPath "$work\nasm-version.log" -TotalCount 1
+if ($reported -notmatch "^NASM version $([regex]::Escape($nasmVersion))( |$)") { Fail "nasm reports '$reported', not $nasmVersion" }
 
 # OpenSSL: static libraries and the command-line tool (the TLS tests make their certificates with it), no loadable
 # modules, no tests or documentation. With no-shared, OpenSSL 4.1's VC targets compile the libraries with /MT /Zl
@@ -298,9 +322,7 @@ $nghttp2Version = Lock-Value 'nghttp2' 'version'
 # no build path is compiled in; the
 # files are installed under PREFIX\openssl through DESTDIR, which OpenSSL's Windows makefile applies without the
 # prefix's drive letter.
-$asm = if ($nasm) { 'nasm' } else { 'no-asm' }
-Write-Host "openssl: building $opensslVersion ($asm)"
-if ($nasm) { $env:PATH = "$(Split-Path -Parent $nasm);$env:PATH" }
+Write-Host "openssl: building $opensslVersion (NASM $nasmVersion)"
 $perl = (Get-Command perl).Source
 $nmake = (Get-Command nmake).Source
 $cmake = (Get-Command cmake).Source
@@ -308,8 +330,10 @@ Invoke-Step 'openssl: unpack' $tar @('-xzf', $opensslArchive, '-C', $work) "$wor
 $opensslSource = "$work\openssl-$opensslVersion"
 $configure = @('Configure', 'VC-WIN64A', '--prefix=C:\neura-openssl', '--openssldir=C:\Program Files\Common Files\SSL',
     'no-shared', 'no-module', 'no-tests', 'no-docs')
-if (-not $nasm) { $configure += 'no-asm' }
 Invoke-Step 'openssl: configure' $perl $configure "$work\openssl-configure.log" 15 $opensslSource
+if (-not (Select-String -LiteralPath "$opensslSource\makefile" -Pattern '^AS="nasm"$' -Quiet)) {
+    Fail "OpenSSL's makefile does not assemble with NASM (no AS=`"nasm`" line in $opensslSource\makefile)"
+}
 Invoke-Step 'openssl: build' $nmake @('/nologo') "$work\openssl-build.log" 45 $opensslSource
 Invoke-Step 'openssl: install' $nmake @('/nologo', 'install_sw', "DESTDIR=$work\openssl-root") "$work\openssl-install.log" 10 $opensslSource
 $installed = Join-Path $work 'openssl-root\neura-openssl'
@@ -319,6 +343,17 @@ Invoke-Step 'openssl: version' "$Prefix\openssl\bin\openssl.exe" @('version') "$
 $built = ((Get-Content -LiteralPath "$work\openssl-version.log" -TotalCount 1) -split ' ')[1]
 if ($built -ne $opensslVersion) { Fail "the OpenSSL build reports $built, not $opensslVersion" }
 Licence 'openssl' 'openssl-LICENSE.txt'
+
+# The assembler paths are in the built library: libcrypto.lib's symbol index must list the AES-NI routines
+# (aesni-x86_64, aesni-gcm-x86_64) and the CLMUL GHASH routines (ghash-x86_64). A no-asm build has none of them.
+$dumpbin = (Get-Command dumpbin -ErrorAction SilentlyContinue)
+if (-not $dumpbin) { Fail 'dumpbin is required (run in a Visual Studio x64 developer environment)' }
+Invoke-Step 'openssl: symbols' $dumpbin.Source @('/nologo', '/linkermember:1', "$Prefix\openssl\lib\libcrypto.lib") "$work\openssl-symbols.log" 5
+$symbols = Get-Content -LiteralPath "$work\openssl-symbols.log"
+$routines = @('aesni_encrypt', 'aesni_cbc_encrypt', 'aesni_gcm_encrypt', 'gcm_init_clmul', 'gcm_gmult_clmul')
+$missing = @($routines | Where-Object { $name = $_; -not ($symbols | Where-Object { $_ -match "\s$([regex]::Escape($name))$" }) })
+if ($missing.Count -gt 0) { Fail "the built libcrypto.lib has no $($missing -join ', '): it was not assembled with AES-NI and CLMUL" }
+Write-Host "openssl: libcrypto.lib has the AES-NI and CLMUL routines ($($routines -join ', '))"
 
 # nghttp2: the library only, static, with the static runtime. Its consumers define NGHTTP2_STATICLIB
 # (cmake/windows/server-components.cmake), which the header needs to drop dllimport.
@@ -347,7 +382,7 @@ Licence 'nghttp2' 'nghttp2-COPYING'
 $compiler = 'cl ' + (Get-Item -LiteralPath (Get-Command cl).Source).VersionInfo.FileVersion
 @(
     "openssl $opensslVersion $(Lock-Value 'openssl' 'sha256')",
-    "openssl-assembler $asm",
+    "openssl-assembler nasm $nasmVersion $(Lock-Value 'nasm' 'sha256')",
     "nghttp2 $nghttp2Version $(Lock-Value 'nghttp2' 'sha256')",
     "runtime /MT",
     "cc $compiler"
@@ -355,6 +390,6 @@ $compiler = 'cl ' + (Get-Item -LiteralPath (Get-Command cl).Source).VersionInfo.
 Remove-Item -Recurse -Force -LiteralPath $work
 Get-Content -LiteralPath "$Prefix\components.txt" | Write-Host
 if ($env:GITHUB_STEP_SUMMARY) {
-    "Server components: OpenSSL $opensslVersion (**$asm**), nghttp2 $nghttp2Version, static runtime /MT" |
+    "Server components: OpenSSL $opensslVersion (NASM $nasmVersion; AES-NI and CLMUL present), nghttp2 $nghttp2Version, static runtime /MT" |
         Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY
 }

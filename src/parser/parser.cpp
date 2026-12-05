@@ -1,6 +1,8 @@
 #include "syntax.hpp"
+#include "util/language_limits.hpp"
 #include "util/source_map.hpp"
 #include "html_template.hpp"
+#include "nesting.hpp"
 
 #include <algorithm>
 #include <charconv>
@@ -19,10 +21,18 @@ public:
         : tokens_(tokens), template_neura_(template_neura), tag_sigils_(tag_sigils) {}
 
     Expr template_expression() {
-        auto value = expression();
-        if (!at_end()) expected("the end of the expression");
-        return value;
+        try {
+            auto value = expression();
+            if (!at_end()) expected("the end of the expression");
+            return value;
+        } catch (const nesting::NestingExceeded& error) {
+            if (!parsing_.outermost()) throw;
+            deep_stack::finish_unwind();
+            throw error.diagnostic;
+        }
     }
+
+    bool outermost() const { return parsing_.outermost(); }
 
     TemplateForHead template_for_head() {
         const bool constant = match("const");
@@ -49,6 +59,13 @@ public:
                 result.statements.push_back(statement());
             } catch (const Diagnostic& error) {
                 recover(error, start);
+            } catch (const nesting::NestingExceeded& error) {
+                // The nesting limit ends the parse: what follows is still
+                // inside the construct that passed it (E0809).
+                if (!parsing_.outermost()) throw;
+                deep_stack::finish_unwind();
+                errors_.push_back(error.diagnostic);
+                break;
             }
         }
         if (!errors_.empty()) {
@@ -64,6 +81,8 @@ public:
     }
 
 private:
+    // Declared first: the nesting count starts before anything is parsed.
+    nesting::Parsing parsing_;
     const std::vector<Token>& tokens_;
     bool template_neura_;
     std::vector<std::size_t>* tag_sigils_;
@@ -337,6 +356,7 @@ private:
     }
 
     TypeSyntax type() {
+        const nesting::Level level(current().span);
         const auto start = cursor_;
         const bool reference = match("&");
         TypeSyntax result{};
@@ -820,6 +840,7 @@ private:
     }
 
     TagArgumentSyntax tag_argument(bool in_list) {
+        const nesting::Level level(current().span);
         TagArgumentSyntax result{};
         if (!in_list && current().kind == TokenKind::Identifier && next_is(1, ":")) {
             result.name = current().text;
@@ -955,6 +976,7 @@ private:
     }
 
     Declaration declaration(std::optional<Declaration::Kind> owner = std::nullopt) {
+        const nesting::Level level(current().span);
         const auto start = cursor_;
         bool expression_body = false;
         Declaration result{};
@@ -1768,6 +1790,7 @@ private:
     }
 
     Statement statement(bool let_initializer = false) {
+        const nesting::Level level(current().span);
         const auto start = cursor_;
         Statement result{};
         if (at_startup_block()) {
@@ -2057,6 +2080,7 @@ private:
     // A payload or element position: `_`, a binding, a variant pattern
     // (a dotted name), or a tuple pattern.
     PatternSyntax sub_pattern(bool positional, bool proof) {
+        const nesting::Level level(current().span);
         if (proof && (at("true") || at("false"))) return proof_boolean_pattern();
         if (at("[")) return tuple_pattern(proof);
         if (current().kind != TokenKind::Identifier) unsupported_pattern();
@@ -2297,11 +2321,14 @@ private:
         return true;
     }
 
-    // docs/design/Expressions030.md, Return forms. `return if (c1) -> v1;
-    // else if (c2) -> v2; else -> v3` is the statement `if (c1) { return v1; }
-    // else if (c2) { return v2; } else { return v3; }`; the `;` after a
-    // non-final arm is optional. The current token is `if`.
-    Statement return_if(std::size_t start) {
+    // docs/lang/CoreLanguage.md, Return forms. `return if (c1) -> v1;
+    // else if (c2) -> v2; else -> v3` returns the value of the conditional
+    // `c1 ? v1 : c2 ? v2 : v3`: the result is that Conditional, nested for
+    // `else if`, each spanning from its `if`. The `;` after a non-final arm
+    // is optional. The current token is `if`.
+    Expr return_if() {
+        const nesting::Level level(current().span);
+        const auto start = cursor_;
         const auto malformed = [&](const std::string& message, const std::string& label) {
             return Diagnostic(current().span, message).with_code("E0264").label(label)
                 .help("write each arm as '-> value', as in 'return if (c) -> a; else -> b;'");
@@ -2313,25 +2340,21 @@ private:
                           "they are specified and pending");
             if (!at("->")) throw malformed("expected '->' before the value of a 'return if' arm", "expected '->'");
             advance();
-            Statement value{};
-            value.kind = Statement::Kind::Return;
-            value.expressions.push_back(expression());
-            value.span = span_from(start);
-            return value;
+            return expression();
         };
         advance();
-        Statement arm{};
-        arm.kind = Statement::Kind::If;
-        arm.expressions.push_back(condition("if"));
-        arm.body.push_back(arm_value());
+        auto test = condition("if");
+        auto when_true = arm_value();
         match(";");
         if (!at("else"))
             throw malformed("a 'return if' needs a final 'else'", "expected 'else -> value'");
         advance();
-        if (at("if") && next_is(1, "(")) arm.alternative.push_back(return_if(start));
-        else arm.alternative.push_back(arm_value());
-        arm.span = span_from(start);
-        return arm;
+        auto when_false = at("if") && next_is(1, "(") ? return_if() : arm_value();
+        auto conditional = make_expression(Expr::Kind::Conditional, span_from(start));
+        conditional.operands.push_back(std::move(test));
+        conditional.operands.push_back(std::move(when_true));
+        conditional.operands.push_back(std::move(when_false));
+        return conditional;
     }
 
     Statement simple_statement() {
@@ -2340,14 +2363,14 @@ private:
             const auto start = cursor_ - 1;
             result.kind = Statement::Kind::Return;
             if (at("if") && next_is(1, "(")) {
-                result = return_if(start);
+                result.expressions.push_back(return_if());
             } else if (!at(";")) {
                 result.expressions.push_back(expression());
             }
             // docs/design/Expressions030.md, Return forms: `return v unless g;`
             // is `if (!(g)) { return v; }`. `unless` is a guard only after a
             // complete return value; elsewhere it is an ordinary name.
-            if ((result.kind != Statement::Kind::Return || !result.expressions.empty()) && at_contextual("unless")) {
+            if (!result.expressions.empty() && at_contextual("unless")) {
                 result.span = span_from(start);
                 const auto guard_word = advance().span;
                 auto guard = expression();
@@ -2414,6 +2437,7 @@ private:
     }
 
     Expr expression(int minimum_precedence = 1, bool range_step = true, std::string_view branch_keyword = {}) {
+        const nesting::Level level(current().span);
         const auto start = cursor_;
         return expression_tail(start, cast(branch_keyword), minimum_precedence, range_step, branch_keyword);
     }
@@ -2423,6 +2447,7 @@ private:
         while (precedence() >= minimum_precedence) {
             const auto priority = precedence();
             const bool shift = at_shift();
+            const auto op_span = current().span;
             auto op = advance().text;
             if (shift) {
                 op += advance().text;
@@ -2436,6 +2461,7 @@ private:
                 left = comparison_chain(start, std::move(op), std::move(left), std::move(right), branch_keyword);
                 continue;
             }
+            nesting::wrap(op_span);
             auto binary = make_expression(Expr::Kind::Binary, span_from(start), op);
             binary.operands.push_back(std::move(left));
             binary.operands.push_back(std::move(right));
@@ -2446,6 +2472,7 @@ private:
         if (minimum_precedence == 1 && (at("..") || at("..="))) {
             // One node for `a .. b`, `a ..= b` and the chain `a .. b .. c`
             // (docs/design/Expressions030.md); lowering checks the shape.
+            nesting::wrap(current().span);
             auto range = make_expression(Expr::Kind::Range, left.span);
             range.operands.push_back(std::move(left));
             while (at("..") || at("..=")) {
@@ -2462,6 +2489,7 @@ private:
         }
         if (minimum_precedence == 1 && at("?")) {
             const auto after = tokens_[cursor_ + 1];
+            nesting::wrap(current().span);
             advance();
             auto when_true = expression(1, false);
             if (!at(":")) {
@@ -2504,6 +2532,8 @@ private:
     // `left ?? right` (docs/design/Matching030.md): looser than '||',
     // tighter than '..' and '? :', and right-associative.
     Expr coalesce(std::size_t start, Expr left, std::string_view branch_keyword) {
+        const nesting::Level level(current().span);
+        nesting::wrap(current().span);
         const auto token = advance().span;
         const auto right_start = cursor_;
         auto right = expression_tail(right_start, cast(branch_keyword), 1, true, branch_keyword, true);
@@ -2522,6 +2552,7 @@ private:
     Expr comparison_chain(std::size_t start, std::string op, Expr left, Expr first,
                           std::string_view branch_keyword) {
         const auto connector = current().text;
+        nesting::wrap(current().span);
         auto result = make_expression(Expr::Kind::ComparisonChain, left.span, std::move(op));
         result.chain_conjunction = connector == "and";
         result.operands.push_back(std::move(left));
@@ -2545,6 +2576,7 @@ private:
     // operators: `-x as int64` converts `-x`, and `a * b as int64` converts
     // only `b`.
     Expr cast(std::string_view branch_keyword) {
+        const nesting::Window window;
         const auto start = cursor_;
         const bool narrowing = std::exchange(narrowing_next_, false);
         return cast_tail(start, unary(branch_keyword), narrowing);
@@ -2560,6 +2592,7 @@ private:
     Expr cast_tail(std::size_t start, Expr result, bool narrowing = false) {
         if (narrowing && at_narrowing()) {
             // `x is y: T` (docs/design/Expressions030.md, Narrowing).
+            nesting::wrap(current().span);
             advance();
             std::optional<Span> negation;
             if (at("not")) negation = advance().span;
@@ -2573,6 +2606,7 @@ private:
             test.operands.push_back(std::move(result));
             result = std::move(test);
             if (negation) {
+                nesting::wrap(*negation);
                 auto negated = make_expression(Expr::Kind::Unary, span_from(start), "!");
                 negated.spelled_not = negated.is_not = true;
                 negated.operator_span = negation;
@@ -2581,6 +2615,7 @@ private:
             }
         }
         while (at("as") || at("is")) {
+            nesting::wrap(current().span);
             const bool test = advance().text == "is";
             // `x is not T` is `!(x is T)` (docs/design/Expressions030.md).
             std::optional<Span> negation;
@@ -2591,6 +2626,7 @@ private:
             conversion.operands.push_back(std::move(result));
             result = std::move(conversion);
             if (negation) {
+                nesting::wrap(*negation);
                 auto negated = make_expression(Expr::Kind::Unary, span_from(start), "!");
                 negated.spelled_not = negated.is_not = true;
                 negated.operator_span = negation;
@@ -2604,6 +2640,7 @@ private:
     Expr unary(std::string_view branch_keyword) {
         const auto start = cursor_;
         if (at("++") || at("--")) {
+            const nesting::Level level(current().span);
             const auto op = advance().text;
             auto operand = unary(branch_keyword);
             if (const auto* access = optional_access(operand))
@@ -2615,6 +2652,7 @@ private:
         }
         if (at("!") || at("not") || at("-") || at("~")) {
             // `not` is `!` spelled as a word (docs/design/Expressions030.md).
+            const nesting::Level level(current().span);
             const auto& token = advance();
             const bool word = token.text == "not";
             const auto operator_span = token.span;
@@ -2632,6 +2670,7 @@ private:
             if (const auto* access = optional_access(operand))
                 throw Diagnostic(*access->operator_span, "malformed optional access: '?.' takes no '" + current().text + "'")
                     .with_code("E0233").label("an optional access gives a value, not a place");
+            nesting::wrap(current().span);
             const auto op = advance().text;
             auto result = make_expression(Expr::Kind::PostfixUpdate, span_from(start), op);
             result.operands.push_back(std::move(operand));
@@ -2706,6 +2745,7 @@ private:
     }
 
     Expr postfix(std::string_view branch_keyword) {
+        const nesting::Window window;
         const auto start = cursor_;
         return propagation(start, postfix_tail(start, primary(branch_keyword)));
     }
@@ -2722,6 +2762,7 @@ private:
                 throw Diagnostic(current().span, "'?' is followed by '.'").with_code("E0232")
                     .label("a postfix '?' cannot take a member")
                     .help("to read a member of the success value, write '(r?).name'; for optional access, write 'r?.name'");
+            nesting::wrap(current().span);
             const auto token = advance().span;
             auto propagate = make_expression(Expr::Kind::Propagate, span_from(start), "?");
             propagate.operator_span = token;
@@ -2753,6 +2794,7 @@ private:
         while (true) {
             if (at("?.")) {
                 // `receiver?.member` (docs/design/Matching030.md).
+                nesting::wrap(current().span);
                 const auto token = advance().span;
                 if (current().kind != TokenKind::Identifier)
                     throw Diagnostic(token, "malformed optional access: '?.' must be followed by a member name")
@@ -2766,14 +2808,16 @@ private:
                 result = std::move(member);
                 continue;
             }
-            if (match(".")) {
+            if (at(".")) {
+                nesting::wrap(advance().span);
                 const auto name = identifier().text;
                 auto member = make_expression(Expr::Kind::Member, span_from(start), name);
                 member.operands.push_back(std::move(result));
                 result = std::move(member);
                 continue;
             }
-            if (match("[")) {
+            if (at("[")) {
+                nesting::wrap(advance().span);
                 auto index = expression();
                 expect("]");
                 auto access = make_expression(Expr::Kind::Index, span_from(start));
@@ -2782,7 +2826,8 @@ private:
                 result = std::move(access);
                 continue;
             }
-            if (result.kind == Expr::Kind::Member && match("{")) {
+            if (result.kind == Expr::Kind::Member && at("{")) {
+                nesting::wrap(advance().span);
                 auto construct = make_expression(Expr::Kind::NamedVariant, result.span);
                 construct.operands.push_back(std::move(result));
                 while (!at("}")) {
@@ -2802,6 +2847,7 @@ private:
             if (at("<") && !at_shift() && (result.kind == Expr::Kind::Name || result.kind == Expr::Kind::Member)) {
                 arguments = postfix_type_arguments();
                 if (!arguments.empty() && !at("(")) {
+                    nesting::wrap(result.span);
                     auto application = make_expression(Expr::Kind::TypeApplication, span_from(start));
                     application.operands.push_back(std::move(result));
                     application.type_arguments = std::move(arguments);
@@ -2813,6 +2859,7 @@ private:
                 return result;
             }
             const auto open = advance().span;
+            nesting::wrap(open);
             std::vector<std::string> labels;
             std::vector<Span> label_spans;
             auto operands = argument_list(labels, label_spans);
@@ -3303,6 +3350,69 @@ private:
 
 } // namespace
 
+namespace nesting {
+
+namespace {
+
+// The count of the parsers running on this thread (nesting.hpp).
+struct State {
+    std::size_t depth = 0;
+    std::size_t peak = 0;
+    std::size_t parsers = 0;
+};
+thread_local State state;
+
+} // namespace
+
+void exceeded(const Span& at) {
+    static_assert(limits::syntax_nesting == 4096, "the messages below name the limit");
+    throw NestingExceeded{
+        Diagnostic(at, "the syntax here nests more than 4,096 levels deep").with_code("E0809")
+            .label("this would be level 4,097")
+            .note("each expression, statement, declaration, type and pattern inside another counts one level, and so "
+                  "does each operator of a chain such as 'a + b + c' or 'a.b().c()'")
+            .help("give part of it a name with 'let', or move it into a function")};
+}
+
+Level::Level(const Span& at) : outer_(state.peak) {
+    if (state.depth >= limits::syntax_nesting) {
+        deep_stack::prepare_unwind();
+        exceeded(at);
+    }
+    ++state.depth;
+    state.peak = state.depth;
+}
+
+Level::~Level() {
+    deep_stack::leave();
+    --state.depth;
+    if (outer_ > state.peak) state.peak = outer_;
+}
+
+Window::Window() : outer_(state.peak) { state.peak = state.depth; }
+
+Window::~Window() {
+    deep_stack::leave();
+    if (outer_ > state.peak) state.peak = outer_;
+}
+
+void wrap(const Span& at) {
+    if (state.peak >= limits::syntax_nesting) {
+        deep_stack::prepare_unwind();
+        exceeded(at);
+    }
+    ++state.peak;
+}
+
+Parsing::Parsing() : outermost_(state.parsers == 0) {
+    if (outermost_) state = {};
+    ++state.parsers;
+}
+
+Parsing::~Parsing() { --state.parsers; }
+
+} // namespace nesting
+
 ParsedFile parse(const std::vector<Token>& tokens, std::vector<std::size_t>* tag_sigils) {
     if (tokens.empty() || tokens.back().kind != TokenKind::End) {
         throw std::invalid_argument("parser requires an end-of-file token");
@@ -3322,7 +3432,14 @@ Expr parse_template_expression(const std::vector<Token>& tokens, std::vector<std
 }
 
 TemplateForHead parse_template_for_head(const std::vector<Token>& tokens, std::vector<std::size_t>* tag_sigils) {
-    return Parser(tokens, true, tag_sigils).template_for_head();
+    Parser parser(tokens, true, tag_sigils);
+    try {
+        return parser.template_for_head();
+    } catch (const nesting::NestingExceeded& error) {
+        if (!parser.outermost()) throw;
+        deep_stack::finish_unwind();
+        throw error.diagnostic;
+    }
 }
 
 } // namespace neura

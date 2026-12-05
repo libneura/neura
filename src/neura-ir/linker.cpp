@@ -4,6 +4,7 @@
 #include "conformance.hpp"
 #include "host_binding.hpp"
 #include "law_program.hpp"
+#include "library_modules.hpp"
 #include "tags.hpp"
 #include "verifier.hpp"
 
@@ -44,14 +45,53 @@ bool lexical_closure_name(const IrSymbol& symbol) {
     return symbol.kind == SymbolKind::Class && symbol.name.starts_with(stable_closure_prefix);
 }
 
+// The descriptor of an HTML template that lowering adds to the file that holds
+// it (lowering_ui.inc): "$ui_descriptor" and the number of symbols the program
+// had when the template was lowered, so the number depends on what else the
+// program held, as a closure's does.
+bool ui_descriptor_name(const IrSymbol& symbol) {
+    return symbol.kind == SymbolKind::Global && symbol.name.starts_with("$ui_descriptor") &&
+        index_number(std::string_view(symbol.name).substr(14)) != no_symbol;
+}
+
+// The class of a generator (lowering_lifetime.inc): "$generator" and the count
+// of generators the program had lowered before it.
+bool generator_name(const IrSymbol& symbol) {
+    return symbol.kind == SymbolKind::Class && symbol.name.starts_with("$generator") &&
+        index_number(std::string_view(symbol.name).substr(10)) != no_symbol;
+}
+
 bool cast_name(const IrSymbol& symbol) {
     return symbol.kind == SymbolKind::Function && symbol.name.starts_with("$as$") &&
         index_number(std::string_view(symbol.name).substr(4)) != no_symbol;
 }
 
+// The hidden locals of a `defer` or `using` statement (lowering_lifetime.inc):
+// "$defer<N>_<k>", "$using<N>" and "$closed<N>", where N counts the defer and
+// using statements the program had lowered before this one, so N depends on
+// what else the program held. The name without N, or empty for another name.
+std::string lifetime_local_name(const IrSymbol& symbol) {
+    if (symbol.kind != SymbolKind::Local) return {};
+    const std::string_view name = symbol.name;
+    for (const std::string_view prefix : {std::string_view("$using"), std::string_view("$closed")}) {
+        if (name.starts_with(prefix) && index_number(name.substr(prefix.size())) != no_symbol)
+            return std::string(prefix);
+    }
+    if (!name.starts_with("$defer")) return {};
+    const auto rest = name.substr(6);
+    const auto separator = rest.find('_');
+    if (separator == std::string_view::npos || index_number(rest.substr(0, separator)) == no_symbol ||
+        index_number(rest.substr(separator + 1)) == no_symbol)
+        return {};
+    return "$defer_" + std::string(rest.substr(separator + 1));
+}
+
 std::string stable_name(const IrSymbol& symbol) {
     if (numbered_closure_name(symbol) || lexical_closure_name(symbol)) return "$closure";
     if (cast_name(symbol)) return "$as";
+    if (ui_descriptor_name(symbol)) return "$ui_descriptor";
+    if (generator_name(symbol)) return "$generator";
+    if (auto name = lifetime_local_name(symbol); !name.empty()) return name;
     if (symbol.kind == SymbolKind::Function && legacy_overload_group(symbol.name) != no_symbol)
         return branch_name(symbol.name, "");
     return symbol.name;
@@ -171,7 +211,9 @@ Index index(const IrProgram& program, const Span& site) {
                            std::string_view what = {}) {
     throw Diagnostic(site, "incompatible definitions of '" + std::string(file) +
                            "' in linked NeuraIR (at '" + std::string(item) + "')" +
-                           (what.empty() ? std::string() : ": " + std::string(what))).with_code("E0707");
+                           (what.empty() ? std::string() : ": " + std::string(what)))
+        .with_code("E0707")
+        .help("rebuild the artifact from its sources with this compiler and the installed standard library");
 }
 
 // The dependency a file gains when lowering first reaches a primitive wrapper
@@ -181,27 +223,73 @@ Index index(const IrProgram& program, const Span& site) {
 // file read from source and the same file inside an artifact can differ in
 // these and in nothing else. They are not definitions: the pairing leaves them
 // out on both sides, and an artifact's own are kept as new symbols. An
-// artifact's one must name a module of a library file, or the file differs.
+// artifact's one must name a module of a library file and be what lowering
+// adds (its name, span, owner and that module's own type, nothing else), or the
+// file differs. After the link only the module it names is read, by the order in
+// which files initialize (initialization_order.cpp).
+bool same_symbol(const IrSymbol& a, const IrSymbol& b);
+std::string symbol_difference(const IrSymbol& a, const IrSymbol& b);
+
 bool generated_dependency(const IrSymbol& symbol) {
     return symbol.kind == SymbolKind::Import && (symbol.name == "$concurrent" || symbol.name == "$primitive");
 }
 
-std::vector<SymbolId> without_generated_dependencies(const IrProgram& program, const std::vector<SymbolId>& children,
+std::vector<SymbolId> without_generated_dependencies(const IrProgram& program, const Index& indexed, SymbolId parent,
                                                      const Span& site, std::string_view file, bool check) {
     std::vector<SymbolId> kept;
-    for (const auto child : children) {
+    for (const auto child : indexed.children[parent]) {
         const auto& symbol = program.symbols[child];
         if (!generated_dependency(symbol)) {
             kept.push_back(child);
             continue;
         }
         if (!check) continue;
+        // Nothing below a generated dependency is paired, so nothing below
+        // one would be compared.
+        if (!indexed.children[child].empty())
+            conflict(site, file, symbol.name, "a generated dependency has members");
         const auto module = symbol.type.symbol;
         const auto owner = module < program.symbols.size() ? source_file(program, module) : no_symbol;
-        if (owner == no_symbol || program.symbols[owner].library_path.empty())
+        if (owner == no_symbol || program.symbols[owner].library_path.empty() ||
+            program.symbols[module].kind != SymbolKind::Module)
             conflict(site, file, symbol.name, "a generated dependency does not name a module of a library file");
+        IrSymbol added{};
+        added.kind = symbol.kind;
+        added.name = symbol.name;
+        added.span = symbol.span;
+        added.owner = symbol.owner;
+        added.type = program.symbols[module].type;
+        if (!same_symbol(added, symbol) || !symbol.payload_names.empty())
+            conflict(site, file, symbol.name, "a generated dependency is not what lowering adds: " +
+                                                  symbol_difference(added, symbol));
     }
     return kept;
+}
+
+// A generated dependency of a library file of an artifact names a module
+// lowering adds one for: `$primitive` a primitive's companion
+// (conformance.hpp), `$concurrent` a module lowering reaches by path
+// (library_modules.hpp). Another would change the order in which the library
+// files initialize. Whether the file reaches that module is not checked:
+// lowering adds some (a companion's contracts of Std.Core.Arithmetic, a
+// spawn's Std.Concurrent.Task) where nothing the pairing compares names it.
+void check_generated_dependencies(const IrProgram& program, const Span& site) {
+    for (SymbolId id = 0; id < program.symbols.size(); ++id) {
+        const auto& symbol = program.symbols[id];
+        if (!generated_dependency(symbol)) continue;
+        const auto file = source_file(program, id);
+        if (file == no_symbol || program.symbols[file].library_path.empty()) continue;
+        const auto module = symbol.type.symbol;
+        if (module >= program.symbols.size() || program.symbols[module].kind != SymbolKind::Module) continue;
+        const auto owner = source_file(program, module);
+        if (owner == no_symbol) continue;
+        const auto& path = program.symbols[owner].library_path;
+        const auto& name = program.symbols[module].name;
+        if (symbol.name == "$primitive" ? primitive_companion(path, name) : library_module_listed(path, name))
+            continue;
+        conflict(site, program.symbols[file].name, symbol.name,
+                 "a generated dependency names a module lowering adds none for");
+    }
 }
 
 void pair_symbols(const IrProgram& destination, const Index& indexed, const IrProgram& incoming,
@@ -212,8 +300,8 @@ void pair_symbols(const IrProgram& destination, const Index& indexed, const IrPr
         const auto [old_id, new_id] = pending.back();
         pending.pop_back();
         mapping[new_id] = old_id;
-        const auto old_children = without_generated_dependencies(destination, indexed.children[old_id], site, file, false);
-        const auto new_children = without_generated_dependencies(incoming, imported.children[new_id], site, file, true);
+        const auto old_children = without_generated_dependencies(destination, indexed, old_id, site, file, false);
+        const auto new_children = without_generated_dependencies(incoming, imported, new_id, site, file, true);
         if (old_children.size() != new_children.size()) {
             // Name one member that has no partner, to say what differs.
             std::string odd;
@@ -281,7 +369,8 @@ bool same_node(const IrNode& a, const IrNode& b) {
 
 bool same_host(const std::optional<IrHostBinding>& a, const std::optional<IrHostBinding>& b) {
     return a.has_value() == b.has_value() &&
-        (!a || std::tie(a->name, a->version) == std::tie(b->name, b->version));
+        (!a || std::tie(a->name, a->version, a->started, a->success) ==
+                   std::tie(b->name, b->version, b->started, b->success));
 }
 
 // The first field of two symbols that differs, for the diagnostic.
@@ -291,7 +380,9 @@ std::string symbol_difference(const IrSymbol& a, const IrSymbol& b) {
             std::string text;
             for (const auto& attribute : symbol.attributes) {
                 if (!text.empty()) text += ", ";
-                text += std::to_string(static_cast<int>(attribute.id));
+                text += attribute_info(attribute.id).name;
+                if (attribute.id == AttributeId::Tag && attribute.value.items.size() > 1)
+                    text += " " + attribute.value.items[1].text;
             }
             return "[" + text + "]";
         };
@@ -373,10 +464,7 @@ bool derived_conformance(const IrProgram& destination, SymbolId implementation_i
     return true;
 }
 
-bool same_symbol(const IrSymbol& a, const IrSymbol& b, bool legacy_signatures) {
-    const auto signature = [&](auto current, auto imported, auto absent) {
-        return current == imported || (legacy_signatures && imported == absent);
-    };
+bool same_symbol(const IrSymbol& a, const IrSymbol& b) {
     return std::tie(a.kind, a.name, a.owner, a.base, a.overrides, a.type, a.parameters, a.generics, a.bound,
                     a.exported, a.constant, a.external, a.has_body, a.payload_types, a.library_path,
                     a.interfaces, a.additional_bounds) ==
@@ -384,11 +472,8 @@ bool same_symbol(const IrSymbol& a, const IrSymbol& b, bool legacy_signatures) {
                  b.exported, b.constant, b.external, b.has_body, b.payload_types, b.library_path,
                  b.interfaces, b.additional_bounds) &&
         same_span(a.span, b.span) && same_host(a.host_binding, b.host_binding) &&
-        signature(a.overload_group, b.overload_group, no_symbol) &&
-        signature(a.variadic, b.variadic, VariadicKind::None) &&
-        signature(a.user_cast, b.user_cast, false) &&
-        signature(a.singleton_instance, b.singleton_instance, no_symbol) &&
-        signature(a.attributes, b.attributes, std::vector<IrAttribute>{});
+        std::tie(a.overload_group, a.variadic, a.user_cast, a.singleton_instance, a.attributes) ==
+        std::tie(b.overload_group, b.variadic, b.user_cast, b.singleton_instance, b.attributes);
 }
 
 class Remapping {
@@ -548,7 +633,7 @@ SymbolId legacy_overload_group(std::string_view name) {
 }
 
 std::vector<SymbolId> link_ir(IrProgram& destination, IrProgram incoming, const Span& import_site,
-                              bool legacy_signatures, std::size_t proof_fuel) {
+                              std::size_t proof_fuel) {
     // One image holds one native library: an imported artifact may bring
     // one only when the program has none or the same one.
     if (incoming.native_library) {
@@ -562,6 +647,7 @@ std::vector<SymbolId> link_ir(IrProgram& destination, IrProgram incoming, const 
     if (const auto issues = verify_ir(incoming); !issues.empty())
         throw Diagnostic(import_site, "invalid imported NeuraIR: " + issues.front().message).with_code("E0706");
     check_program_laws(incoming, proof_fuel, LawCheckOrigin::Artifact);
+    check_generated_dependencies(incoming, import_site);
     const auto indexed = index(destination, import_site);
     std::vector<SymbolId> mapping(incoming.symbols.size(), no_symbol);
     for (const auto& [key, current] : imported.files) {
@@ -580,8 +666,7 @@ std::vector<SymbolId> link_ir(IrProgram& destination, IrProgram incoming, const 
                      "<class>", import_site, mapping);
 
     const auto existing = destination.symbols.size();
-    const auto trusted_metadata = [&](SymbolId id) {
-        if (!legacy_signatures || id >= existing) return false;
+    const auto in_library_file = [&](SymbolId id) {
         const auto file = source_file(destination, id);
         return file != no_symbol && !destination.symbols[file].library_path.empty();
     };
@@ -616,9 +701,13 @@ std::vector<SymbolId> link_ir(IrProgram& destination, IrProgram incoming, const 
                     previous.attributes.push_back(symbol.attributes[i]);
                 }
             }
-            if ((!previous.payload_names.empty() && !symbol.payload_names.empty() &&
-                 previous.payload_names != symbol.payload_names) ||
-                !same_symbol(previous, symbol, trusted_metadata(mapped)))
+            // Payload names are read after the link (a variant's text and
+            // reflection), so a library file's are compared like any other
+            // field. A file that only artifacts brought may have arrived
+            // first in one that did not carry them.
+            const bool names_differ = previous.payload_names != symbol.payload_names &&
+                (in_library_file(mapped) || (!previous.payload_names.empty() && !symbol.payload_names.empty()));
+            if (names_differ || !same_symbol(previous, symbol))
                 conflict(import_site, previous.span.file, previous.name, symbol_difference(previous, symbol));
             if (previous.payload_names.empty()) previous.payload_names = symbol.payload_names;
         }
@@ -656,7 +745,7 @@ std::vector<SymbolId> link_ir(IrProgram& destination, IrProgram incoming, const 
         old_constants.erase(previous);
     }
     for (const auto id : mapping) {
-        if (old_bodies.contains(id) || (old_constants.contains(id) && !trusted_metadata(id))) {
+        if (old_bodies.contains(id) || old_constants.contains(id)) {
             const auto& symbol = destination.symbols[id];
             conflict(import_site, symbol.span.file, symbol.name,
                      old_bodies.contains(id) ? "the library file has a body the artifact lacks"

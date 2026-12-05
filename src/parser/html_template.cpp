@@ -1,7 +1,9 @@
 #include "html_template.hpp"
 #include "island_positions.hpp"
+#include "nesting.hpp"
 
 #include "lexer/island.hpp"
+#include "util/deep_stack.hpp"
 
 #include <algorithm>
 #include <charconv>
@@ -364,6 +366,8 @@ private:
 
     TemplateNode element(bool preserve, std::size_t depth) {
         check_depth(depth);
+        // An element counts one level of the program's nesting too (E0809).
+        const nesting::Level level(span(offset_, offset_ + 1));
         const auto start = offset_++;
         if (peek() == '!' || peek() == '?' || peek() == '{') {
             const auto end = source_.find('>', offset_);
@@ -462,6 +466,7 @@ private:
 
     TemplateNode control(bool preserve, std::size_t depth) {
         check_depth(depth);
+        const nesting::Level level(span(offset_, offset_ + 1));
         const auto start = offset_++;
         const auto word = name();
         if (word == "for") {
@@ -557,7 +562,17 @@ private:
 } // namespace
 
 TemplateSyntax parse_template(std::string_view body, Span origin, std::vector<std::size_t>* tag_sigils) {
-    return TemplateParser(body, std::move(origin), tag_sigils).parse();
+    // A template read from a file is parsed with no source parser running. It is then the outermost parser of
+    // the nesting count (nesting.hpp): the parsers of its holes continue its count instead of each starting
+    // one, and the limit is reported here.
+    const nesting::Parsing parsing;
+    try {
+        return TemplateParser(body, std::move(origin), tag_sigils).parse();
+    } catch (const nesting::NestingExceeded& error) {
+        if (!parsing.outermost()) throw;
+        deep_stack::finish_unwind();
+        throw error.diagnostic;
+    }
 }
 
 std::vector<std::pair<std::size_t, std::size_t>> srcset_urls(std::string_view value) {

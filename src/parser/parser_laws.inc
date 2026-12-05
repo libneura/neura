@@ -299,6 +299,7 @@
     }
 
     PropositionSyntax proposition() {
+        const nesting::Level level(current().span);
         const auto start = cursor_;
         if (at("{")) return equality_proposition();
         PropositionSyntax result{};
@@ -493,6 +494,7 @@
     }
 
     ProofSyntax proof_block() {
+        const nesting::Level level(current().span);
         const auto start = cursor_;
         ProofSyntax result{};
         result.kind = ProofSyntax::Kind::Block;
@@ -528,6 +530,7 @@
     }
 
     ProofSyntax proof_expression() {
+        const nesting::Level level(current().span);
         const auto start = cursor_;
         ProofSyntax result{};
         result.keyword = current().span;

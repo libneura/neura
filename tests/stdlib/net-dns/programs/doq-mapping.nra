@@ -1,0 +1,59 @@
+// run-options: --deny-all --replay @AREA_DIR@/programs/doq-mapping.trace
+// The IoErrorKinds DoqTransport gives for the general QUIC provider's
+// answers that a loopback server cannot be made to give (doq/doq-loopback.py
+// checks the others live), and the code each closes its connection with:
+// DOQ_PROTOCOL_ERROR (2) where the reply breaks the protocol, DOQ_NO_ERROR (0)
+// otherwise. Twenty exchanges with 127.0.0.1:853, replayed with every
+// capability denied from a written trace (doq-mapping-trace.py) whose
+// requests are the ones the library makes and whose answers are:
+//   handshake    connect fails with 12                       TimedOut
+//   alpn         the server selected "h3"                    ConnectionReset
+//   busy         open_stream fails with 17 (stream limit)    ConnectionReset
+//   write-reset  the write is answered with stream reset 4   ConnectionReset
+//   write-short  10 of 35 bytes sent within the limit        TimedOut
+//   read-reset   the read is answered with stream reset 9    ConnectionReset
+//   read-closed  5 bytes, then a transport close 10          ConnectionReset
+//   cancelled    4 bytes, then a cancel (ending 5, code 15)  Cancelled
+//   open-closed  open_stream fails with 1 (no such ID)       Closed
+//   read-closed-id  the fill fails with 1 (no such ID)       Closed
+//   write-over   99 of 35 bytes sent                         Other
+//   write-negative  -5 of 35 bytes sent                      Other
+//   code-big     ending 5 with code 2^32                     Other
+//   code-negative  ending 5 with code -1                     Other
+//   short        a length of 5, below a header (closed 2)    InvalidInput
+//   bad-id       the reply's ID is 0x1234 (closed 2)         InvalidInput
+//   not-response the QR bit is clear (closed 2)              InvalidInput
+//   trailing     a byte after the reply (closed 2)           InvalidInput
+//   truncated    FIN inside the reply (closed 2)             UnexpectedEnd
+//   valid        the reply and its FIN                       the reply
+let console = import:Std.Io.Console;
+let doq = import:Std.Net.Dns.DoqTransport;
+let errors = import:Std.Core.Error;
+let ipv4 = import:Std.Net.Core.Ipv4Addr;
+let messages = import:Std.Net.Dns.Message;
+let names = import:Std.Net.Dns.Name;
+let program = import:Std.Program;
+let result = import:Std.Core.Result;
+let socket_addr = import:Std.Net.Core.SocketAddr;
+
+export let Main = module:program.Entry (
+    export let.override main = func(args: string[]) -> program.ExitCode {
+        let transport = new doq.DoqTransport(socket_addr.of_v4(ipv4.localhost(), 853), "localhost");
+        let name = result.expect<names.DnsName>(names.parse("www.example.com"), "name");
+        let labels = ["handshake", "alpn", "busy", "write-reset", "write-short", "read-reset", "read-closed",
+            "cancelled", "open-closed", "read-closed-id", "write-over", "write-negative", "code-big", "code-negative", "short", "bad-id",
+            "not-response", "trailing", "truncated", "valid"];
+        for (let label in labels) {
+            match (transport.exchange(messages.query(4660, name, messages.TypeA))) {
+                result.Result.Ok(reply) => {
+                    console.print_line(label .. ": reply id " .. reply.header.id.to_string() .. ", response "
+                        .. reply.header.is_response.to_string());
+                },
+                result.Result.Err(failure) => {
+                    console.print_line(label .. ": " .. errors.message(failure));
+                },
+            }
+        }
+        return program.ExitCode.Ok;
+    };
+);

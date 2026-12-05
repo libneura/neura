@@ -10,7 +10,7 @@ let result = import:Std.Core.Result;
 let strings = import:Std.Text.Strings;
 
 // A program that only makes gRPC calls may use native bindings: Grpc has no scheduler operation, which
-// Std.Net.Rpc.GrpcServer keeps to itself (RULINGS-19 answer 2). The call runs over an in-memory transport.
+// Std.Net.Rpc.GrpcServer keeps to itself. The call runs over an in-memory transport.
 export let Main = module:program.Entry (
     export let.override main = func(args: string[]) -> program.ExitCode {
         last path = new calls.MethodPath("test.v1.Echo", "Say");

@@ -237,7 +237,7 @@ let GrpcH2Tests = module (
         test.assert(strings.starts_with(outcome, "HOLD;HOLD;WAIT after "));
     };
 
-    // RULINGS-19 item 3: a client that never sends its preface gives its connection up after the preface timeout,
+    // A client that never sends its preface gives its connection up after the preface timeout,
     // so with one connection served at a time the next client is still served.
     let silent = func(port: int, ready: channels.Sender<int>, done: channels.Receiver<bool>) -> string {
         match (streams.connect("127.0.0.1", port, duration.of_seconds(5))) {
@@ -295,7 +295,7 @@ let GrpcH2Tests = module (
         test.assert_equal_string("NEXT;closed", outcome);
     };
 
-    // RULINGS-19 item 4: the unadopted limit is a wait, not the server's end. With one unadopted connection
+    // The unadopted limit is a wait, not the server's end. With one unadopted connection
     // allowed, the second accept comes before the first connection's task has adopted it.
     let call_once = func(port: int) -> string {
         match (grpc.connect("127.0.0.1:" + port.to_string(), grpc.Protocol.Http2, false, "proto")) {
@@ -328,7 +328,7 @@ let GrpcH2Tests = module (
         test.assert_equal_string("ONCE;ONCE;ONCE", outcome);
     };
 
-    // RULINGS-20 item 1: the timeouts bound the whole wait, not each read.
+    // The timeouts bound the whole wait, not each read.
     let pause_for = func(millis: int64) {
         match (timers.after(duration.of_millis(millis))) {
             result.Result.Ok(timer) => {
@@ -501,7 +501,7 @@ let GrpcH2Tests = module (
         test.assert_equal_string("LATE", outcome);
     };
 
-    // RULINGS-20 item 5: the accept retry backs off, doubling up to a second, and stops after 100 Other errors
+    // The accept retry backs off, doubling up to a second, and stops after 100 Other errors
     // in a row.
     export let test_accept_backoff = func() -> void {
         last backoff = new serving.AcceptBackoff();
@@ -537,7 +537,7 @@ let GrpcH2Tests = module (
         return out;
     };
 
-    // RULINGS-20 answer 3: connect and serve take H2Settings in overloads of their own arity.
+    // Connect and serve take H2Settings in overloads of their own arity.
     let call_with_settings = func(port: int) -> string {
         last settings = new h2.H2Settings(16384, 10, 4096, 65536).with_timeouts(duration.of_seconds(5),
             duration.of_nanos(0));

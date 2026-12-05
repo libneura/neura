@@ -38,7 +38,7 @@ int main(int argc, char** argv) {
     if (start.arguments.size() > 1 && start.arguments[1] == "check") {
         auto arguments = neura::app::project_check_arguments(start.arguments);
         if (!arguments) return 1;
-        return sdk_options_main(std::move(*arguments), command);
+        return sdk_options_main(std::move(*arguments), command, CommandThread::compiler);
     }
-    return sdk_options_main(std::move(start.arguments), command);
+    return sdk_options_main(std::move(start.arguments), command, CommandThread::compiler);
 }

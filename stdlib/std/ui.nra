@@ -476,11 +476,12 @@ export let Ui = module (
 
         /// @brief Combines every component into a hash that agrees with equals.
         export let.override hash_code = func -> uint32 {
-            let code = hashing.combine(17, key.hash_code());
-            code = hashing.combine(code, code.hash_code());
-            code = hashing.combine(code, modifiers.hash_code());
-            code = hashing.combine(code, repeat.hash_code());
-            return code;
+            // Not named `code`, which would hide the field of that name.
+            let hash = hashing.combine(17, key.hash_code());
+            hash = hashing.combine(hash, code.hash_code());
+            hash = hashing.combine(hash, modifiers.hash_code());
+            hash = hashing.combine(hash, repeat.hash_code());
+            return hash;
         };
 
         /// @brief Formats the component values.

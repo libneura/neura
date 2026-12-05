@@ -8,52 +8,93 @@
 // leaves, innermost first, then returns the value, which a cleanup's return
 // list may have replaced through Pending.
 void FunctionCompiler::return_statement(const IrNode& node) {
-    ExitSpec exit;
-    exit.kind = nvr::ExitKind::Return;
-    if (!node.operands.empty()) {
-        auto value = values(node.operands.front());
-        if (origin_.role == Role::Function) {
-            value = fit_reference(std::move(value), c_.symbol(origin_.symbol).type);
-            if (hook_owner(c_.symbol(origin_.symbol)) != no_symbol)
-                value = normalize_hook_result(std::move(value), node.operands.front(), node.span);
-        }
-        if (result_region_slot_ != absent) {
-            for (auto& word : value) spill(word);
-            const auto nothing = c_.scalar(nvr::TypeKind::Void);
-            for (const auto& word : value) {
-                if (c_.type_at(word.type).kind == nvr::TypeKind::Array) {
-                    state(nvr::StateOp::MoveToRegion, 1, {resolve(word), slot_operand(result_region_slot_)},
-                          nothing, node.span);
-                }
-            }
-        }
-        if (has_cleanup()) {
-            // The value lives in slots while the exit work runs, so that a
-            // return list can read and replace it through Pending.
-            std::vector<std::uint32_t> types;
-            for (const auto& word : value) types.push_back(word.type);
-            const auto slot = new_slots(types);
-            for (std::size_t i = 0; i < value.size(); ++i) assign(slot + static_cast<std::uint32_t>(i), value[i]);
-            const auto saved = std::exchange(pending_, PendingSlots{slot, value.size()});
-            leave_scopes(0, node.span, ExitEdge::Return);
-            pending_ = saved;
-            // A return list that returned itself has closed the path.
-            if (!open()) return;
-            value = slot_values(slot, value.size());
-        } else if (std::ranges::any_of(exit_stack_, [](const auto& scope) {
-                       return scope.token || scope.kind == ExitWorkKind::TaskScope;
-                   })) {
-            // Commit the return value before leaving the scopes. Any array
-            // result has already moved to the caller's region.
-            for (auto& word : value) spill(word);
-            leave_scopes(0, node.span, ExitEdge::Return);
-            for (auto& word : value) word = resolve(word);
-        }
-        exit.arguments = std::move(value);
-    } else {
+    if (node.operands.empty()) {
         leave_scopes(0, node.span, ExitEdge::Return);
         if (!open()) return;
+        ExitSpec exit;
+        exit.kind = nvr::ExitKind::Return;
+        operation_at(node.span);
+        close({exit});
+        return;
     }
+    const auto& operand = node.operands.front();
+    // Two kinds of return keep the select's merge block: a hook's, whose
+    // result check reads the returned node itself, and one that leaves a
+    // block with cleanups (`defer`, `using`), whose code each arm would
+    // otherwise repeat, with its slots.
+    const bool hook = origin_.role == Role::Function && hook_owner(c_.symbol(origin_.symbol)) != no_symbol;
+    if (operand.op == IrOp::SelectValue && !hook && !has_cleanup()) {
+        return_arms(node, operand, {});
+        return;
+    }
+    return_value(values(operand), operand, node);
+}
+
+// A return whose value is a select_value returns from each arm: the
+// condition, then the chosen arm (an arm that is itself a select_value the
+// same way, to any depth), then the return's own work as for a written
+// return of that arm. Evaluation order is the select's; there is no merge
+// block and no result slot. Each arm's value is fitted to the type of every
+// select around it, innermost first, as the select would have fitted it.
+void FunctionCompiler::return_arms(const IrNode& node, const IrNode& select, std::vector<const IrType*> fits) {
+    auto condition = expression(select.operands.front());
+    const auto when_true = new_block();
+    const auto when_false = new_block();
+    branch(condition, when_true, when_false);
+    fits.insert(fits.begin(), &select.type);
+    for (const auto& [block, arm] : {std::pair{when_true, &select.body.front()}, {when_false, &select.alternative.front()}}) {
+        begin(block, arm->span);
+        if (arm->op == IrOp::SelectValue) {
+            return_arms(node, *arm, fits);
+            continue;
+        }
+        auto value = values(*arm);
+        for (const auto* type : fits) value = fit_reference(std::move(value), *type);
+        return_value(std::move(value), *arm, node);
+    }
+}
+
+void FunctionCompiler::return_value(Values value, const IrNode& source, const IrNode& node) {
+    ExitSpec exit;
+    exit.kind = nvr::ExitKind::Return;
+    if (origin_.role == Role::Function) {
+        value = fit_reference(std::move(value), c_.symbol(origin_.symbol).type);
+        if (hook_owner(c_.symbol(origin_.symbol)) != no_symbol)
+            value = normalize_hook_result(std::move(value), source, node.span);
+    }
+    if (result_region_slot_ != absent) {
+        for (auto& word : value) spill(word);
+        const auto nothing = c_.scalar(nvr::TypeKind::Void);
+        for (const auto& word : value) {
+            if (c_.type_at(word.type).kind == nvr::TypeKind::Array) {
+                state(nvr::StateOp::MoveToRegion, 1, {resolve(word), slot_operand(result_region_slot_)},
+                      nothing, node.span);
+            }
+        }
+    }
+    if (has_cleanup()) {
+        // The value lives in slots while the exit work runs, so that a
+        // return list can read and replace it through Pending.
+        std::vector<std::uint32_t> types;
+        for (const auto& word : value) types.push_back(word.type);
+        const auto slot = new_slots(types);
+        for (std::size_t i = 0; i < value.size(); ++i) assign(slot + static_cast<std::uint32_t>(i), value[i]);
+        const auto saved = std::exchange(pending_, PendingSlots{slot, value.size()});
+        leave_scopes(0, node.span, ExitEdge::Return);
+        pending_ = saved;
+        // A return list that returned itself has closed the path.
+        if (!open()) return;
+        value = slot_values(slot, value.size());
+    } else if (std::ranges::any_of(exit_stack_, [](const auto& scope) {
+                   return scope.token || scope.kind == ExitWorkKind::TaskScope;
+               })) {
+        // Commit the return value before leaving the scopes. Any array
+        // result has already moved to the caller's region.
+        for (auto& word : value) spill(word);
+        leave_scopes(0, node.span, ExitEdge::Return);
+        for (auto& word : value) word = resolve(word);
+    }
+    exit.arguments = std::move(value);
     operation_at(node.span);
     close({exit});
 }

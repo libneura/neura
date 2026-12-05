@@ -56,6 +56,8 @@ neura::nvm::Capabilities granted_capabilities();
 struct Options {
     Command command = Command::Check;
     bool optimize = true;
+    // emit-ir --nil-table: print the per-declaration nil-state table after the listing.
+    bool nil_table = false;
     bool elide_nil_checks = true;
     bool source_map = true;
     // build: emit the optional LIFT section (--no-lift-hints omits it).
@@ -80,6 +82,18 @@ struct Options {
     std::optional<std::string> show_derived;
     // check --fix: apply machine-applicable suggestions in place.
     bool fix = false;
+    // check --fix --dry-run: report the edits instead of writing them.
+    bool fix_dry_run = false;
+    // check --fix-only=CODE,...: apply only the suggestions of these codes.
+    std::vector<std::string> fix_only;
+    // check --fix-library: allow edits to the working tree's own stdlib/.
+    bool fix_library = false;
+    // check --fix --syntax-only --stdin-filepath NAME: fix a fragment read
+    // from standard input with the lexer's and the parser's fixes only.
+    bool syntax_only = false;
+    std::optional<std::string> stdin_filepath;
+    // --max-errors was given.
+    bool max_errors_set = false;
     // prove: deterministic normalization steps allowed per law.
     std::optional<std::size_t> proof_fuel;
     // Editor test discovery and execution. Human terminal output is the default.

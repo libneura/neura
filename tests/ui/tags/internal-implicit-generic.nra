@@ -1,0 +1,9 @@
+// A generic class without a constructor calls its base's constructor implicitly too: an #Internal one is
+// refused outside its library (E0911) at the base in the class's header. The library is acme/ (in
+// internal-implicit-generic.files).
+let shapes = import:Acme.Shapes;
+
+let Box = class<T>:shapes.Origin (
+    export let held: T[list];
+);
+let box = new Box<int32>();

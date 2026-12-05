@@ -14,6 +14,7 @@
 namespace neura {
 
 struct ParsedFile;
+struct Expr;
 struct LinkedImports;
 
 using SymbolId = std::size_t;
@@ -54,6 +55,15 @@ enum class SymbolKind {
 struct IrHostBinding {
     std::string name;
     std::uint32_t version = 0;
+    // NeuraIR 1.20: a starting binding, whose declared result is
+    // Std.Concurrent.Internal.Started.Started<T>. Its call starts the request
+    // without waiting (NVR request-start) and yields the request's uint64
+    // handle, which lowering wraps in Started<T>; the service succeeds with
+    // `success`, T or void when T is Unit, and fails with a uint32 code.
+    // Specialization replaces Started<T> with an instance class, so the
+    // binding keeps T itself.
+    bool started = false;
+    IrType success{TypeKind::Void, "void", no_symbol, {}};
 };
 
 enum class VariadicKind { None, Typed, Untyped };
@@ -463,6 +473,10 @@ void insert_polls(IrProgram& program);
 IrProgram lower(const std::vector<ParsedFile>& files);
 IrProgram lower(const std::vector<ParsedFile>& files, LinkedImports linked,
                 std::size_t proof_fuel = default_proof_fuel);
+// For tests only: `probe` is called with each expression lowering lowers,
+// before it is lowered (null, the default, for none). A test uses it to
+// report a retired form (report_retired_form) at a chosen expression.
+void set_lowering_probe_for_testing(void (*probe)(const Expr& expr));
 IrProgram builtin_class_ir();
 IrProgram builtin_reference_ir(const std::string& name, const Span& span);
 void print_ir(std::ostream& output, const IrProgram& program);

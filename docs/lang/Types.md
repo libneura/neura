@@ -784,10 +784,22 @@ allocates one box for each boxed payload, which `--max-heap-cells` counts as
 it counts any allocation. Matching on a boxed payload reads its box.
 
 Building, matching and copying a value take the same steps at any depth, and
-a loop over a long chain of values adds no frames. A function that recurses
-over the value, including `===`, `hash_code` and `to_string`, adds frames for
-each level it visits, so a value deeper than the frame limit (`--max-frames`,
-10,000 by default) ends in the frame-limit trap, the same one in every tier.
+a loop over a long chain of values adds no frames. The generated `===`,
+`hash_code` and `to_string` follow a variant's last payload, when it has the
+enum's own type, with a loop: a list such as `Cons(int, Ints)` of any length
+costs them no frames, and the results are those of following it by recursion.
+A function that recurses over the value, including those members through any
+other payload of the enum's type (the first payload of `Node(Tree, Tree)`),
+adds frames for each level it visits, so a value deeper than the frame limit
+(`--max-frames`, 10,000 by default) ends in the frame-limit trap, the same one
+in every tier.
+
+Reflection sees a boxed payload as one reference word of the variant's layout,
+and the payload's descriptor names the enum itself. `Std.Reflect.Dynamic.Variant`
+reads, builds and encodes a recursive value through its boxes as a program
+does, but its walk recurses for every level, so encoding a value deeper than
+the frame limit with `Std.Reflect.Codec.JsonBridge` ends in the frame-limit
+trap.
 
 A box is heap storage, so a boxed payload cannot keep an array, a global one
 included: that is [E0451](../diagnostics/E0451.md) at the construction, as for

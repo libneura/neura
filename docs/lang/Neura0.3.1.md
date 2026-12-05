@@ -163,6 +163,15 @@ A payload enum may hold itself, directly or through tuples and other enums, with
 - **Still rejected.** An array in a boxed payload, a global one included ([E0451](../diagnostics/E0451.md)), more than 64 value words with a box counting as one ([E0449](../diagnostics/E0449.md)), type arguments that grow at each instantiation ([E0808](../diagnostics/E0808.md), now with a size bound that stops them at once), and `derive json` of a recursive enum ([E0590](../diagnostics/E0590.md)). [E0448](../diagnostics/E0448.md) is no longer reported.
 - **Formats.** No NeuraIR, NVR or trace format changes: boxes are ordinary object layouts and the existing allocation and field operations.
 
+## Nesting limits
+
+A deeply nested or long-chained program is refused with a diagnostic; before, the compiler could crash with a host stack overflow at about 500 nested lambdas or a 1,000-term `1 + 1 + ...` chain, and how deep it got depended on the platform's default stack. Acceptance now depends only on the program's text ([Limits](CoreLanguage.md#limits)):
+
+- **Syntax nesting, 4,096 levels** ([E0809](../diagnostics/E0809.md)), counted by the parser as the height of the syntax tree, so a long left-to-right chain such as `a + b + c + ...` counts one level per operator.
+- **Lowering nesting, 6,144 levels** ([E0810](../diagnostics/E0810.md)): lowering's own nesting, in which declarations used before they are resolved nest inside the declarations that use them, and the nesting of the code it produces, in which the arms of a `match` and the comparisons of a comparison chain count one level each.
+- **One stack everywhere.** Every command that parses or lowers source (`neura check`, `build`, `emit-ir`, `prove`, `test`, `fmt`, `docs`, `lsp`, `rename` and `debug`) runs on a thread whose stack is 2 GiB on every platform, reserved and committed only as deep as a program reaches; when the system refuses the reservation, such a command fails and says what to raise, and the SDK commands that never compile run as before. Each limit uses at most a quarter of it in the deepest pass, in a release build and in a sanitized one.
+- **Optimization.** The `inline-calls` pass leaves a function as written when inlining could take its code past the lowering limit; only `--stats` step counts show the difference.
+
 ## Standard library completion and its exceptions
 
 Neura 0.3.1 completes the first networking slice in `Std.Net.Core`, `Dns`, `Socket` and `Tls`. The release notes list the deferred cryptography providers below.
@@ -174,7 +183,7 @@ Neura 0.3.1 completes the first networking slice in `Std.Net.Core`, `Dns`, `Sock
 
 The software keystore and offline verification of attestation evidence are supported and are not exceptions.
 
-`Std.Net.Http` supports server body I/O, native HTTP/1.1 and HTTP/2 client exchanges, HTTP/2 frames and HPACK. See [HTTP build options and capabilities](../runtime/NVM.md#http-client-services). HTTP/3, QPACK and MASQUE transport operations return typed `Unsupported` in 0.3.1. General QUIC, RPC, Realtime and Mesh remain in progress for 0.3.1. The internal DEFLATE, zlib and gzip implementation is in place ([Stdlib 13.1](Stdlib.md#131-stdencoding)). WebSocket permessage-deflate (RFC 7692), gRPC `gzip` and `deflate` compression, and compact JWE `"zip":"DEF"` use it. `H2Client` and `H2.serve_connection` run HTTP/2 connections in Neura, with an internal stateful HPACK and the Huffman code that QPACK shares; `Std.Net.Rpc.Grpc` runs gRPC over them (`Grpc.connect`, and `GrpcServer.serve` in a module of its own), with live client, server and bidirectional streams (`GrpcChannel.open_call`, `H2.serve_streams`), per-read deadlines from `grpc-timeout`, and a limit on the connections served at once (`ServeSettings.max_concurrent`); fourteen of grpc-go 1.84's interop cases pass in both directions, run locally ([Stdlib 11.4](Stdlib.md#114-stdnet)). A gRPC deadline bounds each wait of a call, in real time, not the whole call, which waits for the `select` arm on host reads. `H2.hpack_*` still use nghttp2. A server serves the streams of one connection in turn (head-of-line blocking per connection, which with a long live stream starves the connection's other calls until release item 12); concurrent streams across tasks wait for the TLS read/write halves.
+`Std.Net.Http` supports server body I/O, native HTTP/1.1 and HTTP/2 client exchanges, HTTP/2 frames and HPACK. See [HTTP build options and capabilities](../runtime/NVM.md#http-client-services). HTTP/3, QPACK and MASQUE transport operations return typed `Unsupported` in 0.3.1. General QUIC, RPC, Realtime and Mesh remain in progress for 0.3.1. The internal DEFLATE, zlib and gzip implementation is in place ([Stdlib 13.1](Stdlib.md#131-stdencoding)). WebSocket permessage-deflate (RFC 7692), gRPC `gzip` and `deflate` compression, and compact JWE `"zip":"DEF"` use it. `H2Client` and `H2.serve_connection` run HTTP/2 connections in Neura, with an internal stateful HPACK and the Huffman code that QPACK shares; `Std.Net.Rpc.Grpc` runs gRPC over them (`Grpc.connect`, and `GrpcServer.serve` in a module of its own), with live client, server and bidirectional streams (`GrpcChannel.open_call`, `H2.serve_streams`), whole-call deadlines from `grpc-timeout`, and a limit on the connections served at once (`ServeSettings.max_concurrent`); fourteen of grpc-go 1.84's interop cases pass in both directions, run locally ([Stdlib 11.4](Stdlib.md#114-stdnet)). A gRPC deadline bounds every wait of a call on the monotonic clock, though not computation between waits nor an h2c write to a peer that stopped reading. `H2.hpack_*` still use nghttp2. Health `Watch` answers UNIMPLEMENTED in 0.3.1 (planned for 0.3.2); `Check` works. A server serves the streams of one connection in turn (head-of-line blocking per connection: a second request waits for the first request's handler, and a handler waiting for its own request body holds the others; a client that needs calls side by side opens one connection per concurrent call, and the fix is planned for 0.3.2); concurrent streams across tasks wait for the TLS read/write halves.
 
 Direct TLS uses OpenSSL 4.1.0. Windows needs runtime verification for Winsock TLS and HTTP, guest-generation polling and the locked-memory provider. Generic secret locking protects the retained encoded representation with Linux page locking and dump exclusion or Windows `VirtualLock` with Windows Error Reporting memory exclusion. The original value and its aliases use ordinary program storage.
 
@@ -188,6 +197,22 @@ Direct TLS uses OpenSSL 4.1.0. Windows needs runtime verification for Winsock TL
 - [#33242](https://github.com/openssl/openssl/issues/33242). A server can abort a handshake after receiving an early acknowledgment of its first flight. The application receives a handshake error.
 
 [OpenSSL 4.1 release notes](https://openssl-library.org/post/2026-10-23-openssl-41-final-release/)
+
+### Limited by the pinned QUIC stack
+
+`Std.Net.Quic` runs on OpenSSL 4.1's QUIC implementation, the owner's choice for 0.3.1. That stack has no public interface for the features below, so each returns a typed `Unsupported`, with no silent fallback. A second QUIC implementation that could provide them is a candidate for a later release.
+
+- RFC 9221 datagrams: `QuicConnection.send` and `receive`, and a configuration with `max_datagram_frame_size` above 0.
+- Application-directed connection migration (`QuicConnection.migrate`). A peer's NAT rebinding is not survived either: in a probe of the stack, the server kept sending to the client's old address.
+- A transport congestion controller other than the stack's NewReno.
+- 0-RTT early data.
+- Initial stream limits other than the stack's default of 100.
+
+Session resumption works without 0-RTT. A session ticket is a credential: a resumption sends no certificate, so anyone who can supply the ticket's bytes can resume against a server holding the matching key, and the resumed connection's server identity is the one from the ticket's original handshake. Store tickets with the same protection as private keys and load them only from storage the program trusts.
+
+DNS over QUIC (`Std.Net.Dns.DoqTransport`), a stub in 0.3.0, runs on the same stack: each query is one connection and one stream of the general QUIC provider, so it overlaps other tasks and is cancelled by its scope; each of its waits has its own limit (see [Stdlib 11.4](Stdlib.md#114-stdnet)).
+
+One behaviour of the stack is documented, not refused: when a peer stops processing its connection, a pending `QuicStream.finish` (or another waiting call) can end with the peer-close error (`quic.connection_closed`, application error 0) rather than `TimedOut`. The lane's servicing control showed it; the cause inside OpenSSL was not investigated.
 
 
 ## Windows native build

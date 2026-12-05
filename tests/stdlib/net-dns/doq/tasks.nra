@@ -1,0 +1,55 @@
+// A DNS-over-QUIC exchange in a task (doq-loopback.py): the asker tells the
+// main task it is about to query, then calls DoqTransport.exchange against
+// 127.0.0.1 at the port of the first argument, verifying the name of the
+// second with the CA file of the third. The main task runs while the query
+// waits; with the fourth argument "cancel" it then cancels the scope, which
+// ends the query with Cancelled, and with "late" it first sleeps half a
+// second, so the cancel reaches the query while it waits for the reply.
+let channels = import:Std.Concurrent.Channel;
+let console = import:Std.Io.Console;
+let doq = import:Std.Net.Dns.DoqTransport;
+let durations = import:Std.Time.Duration;
+let errors = import:Std.Core.Error;
+let ipv4 = import:Std.Net.Core.Ipv4Addr;
+let messages = import:Std.Net.Dns.Message;
+let names = import:Std.Net.Dns.Name;
+let program = import:Std.Program;
+let result = import:Std.Core.Result;
+let socket_addr = import:Std.Net.Core.SocketAddr;
+let system_clock = import:Std.Time.SystemClock;
+
+let ask = func(port: int, server_name: string, ca_file: string, ready: channels.Sender<string>) -> string {
+    let transport = new doq.DoqTransport(socket_addr.of_v4(ipv4.localhost(), port), server_name, ca_file);
+    let name = result.expect<names.DnsName>(names.parse("www.example.com"), "name");
+    ready.send("asking");
+    return match (transport.exchange(messages.query(4660, name, messages.TypeA))) {
+        result.Result.Ok(reply) => "reply id " .. reply.header.id.to_string() .. ", response "
+            .. reply.header.is_response.to_string(),
+        result.Result.Err(failure) => "error " .. errors.message(failure),
+    };
+};
+
+export let Main = module:program.Entry (
+    export let.override main = func(args: string[]) -> program.ExitCode {
+        let port = result.expect<int>(int.parse(args[0]), "port");
+        const [ready, started, closer] = channels.open<string>(1);
+        scope (group) {
+            last asker = spawn ask(port, args[1], args[2], ready);
+            match (started.receive()) {
+                channels.Received.Value(text) => {
+                    console.print_line("main runs while the asker is " .. text);
+                },
+                _ => {},
+            }
+            if (args.length > 3 && (args[3] == "cancel" || args[3] == "late")) {
+                if (args[3] == "late") {
+                    let _ = system_clock.create().sleep(durations.of_millis(500));
+                }
+                group.cancel();
+                console.print_line("main cancelled the scope");
+            }
+            console.print_line("asker: " .. asker.join());
+        }
+        return program.ExitCode.Ok;
+    };
+);

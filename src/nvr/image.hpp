@@ -19,7 +19,7 @@ inline constexpr std::uint16_t major_version = 1;
 // The highest minor version of major version 1 that this code reads and
 // writes. The writer emits the lowest minor version whose features the image
 // uses, so images that need nothing newer stay byte-identical to 1.0.
-inline constexpr std::uint16_t minor_version = 13;
+inline constexpr std::uint16_t minor_version = 14;
 // The minor version that adds the class hook operations HookEnter and
 // HookLeave (docs/design/Hooks030.md). The lead may renumber it at merge.
 inline constexpr std::uint16_t hooks_minor_version = 8;
@@ -34,6 +34,10 @@ inline constexpr std::uint16_t object_storage_minor_version = 12;
 // The minor version that adds RegisterSoftCell, the soft-pointer cell that
 // the runtime clears when the heap limit would otherwise be exceeded.
 inline constexpr std::uint16_t soft_minor_version = 13;
+// The minor version that adds started host requests: the scheduler
+// operations request-start, request-wait, request-take and request-cancel
+// (26 to 29) and the select arm kind Request (4).
+inline constexpr std::uint16_t started_request_minor_version = 14;
 inline constexpr std::uint32_t graph_profile = 1;
 
 enum class TypeKind : std::uint8_t {
@@ -156,10 +160,15 @@ enum class SchedulerOp : std::uint8_t {
     GuardOpen = 21, GuardEnter = 22, GuardExit = 23,
     // An isolated item of a parallel map: start it, then finish it for its
     // result. The target of a start is the function the item runs.
-    ParallelStart = 24, ParallelFinish = 25
+    ParallelStart = 24, ParallelFinish = 25,
+    // NVR 1.14. A started host request: start it without parking (the
+    // target is the import), wait for it, take its success value (the
+    // target is the value's type), ask to cancel it, or drop it. The handle
+    // is the request's sequence number plus 1; 0 names no request.
+    RequestStart = 26, RequestWait = 27, RequestTake = 28, RequestCancel = 29, RequestDrop = 30
 };
 
-inline constexpr std::uint8_t scheduler_op_count = 26;
+inline constexpr std::uint8_t scheduler_op_count = 31;
 
 inline constexpr std::array<std::string_view, scheduler_op_count> scheduler_op_names{
     "scope-enter", "scope-exit", "spawn", "join", "is-finished",
@@ -169,16 +178,22 @@ inline constexpr std::array<std::string_view, scheduler_op_count> scheduler_op_n
     "timer-open", "timer-wait", "select",
     "guard-open", "guard-enter", "guard-exit",
     "parallel-start", "parallel-finish",
+    "request-start", "request-wait", "request-take", "request-cancel", "request-drop",
 };
+
+inline constexpr bool is_request_operation(SchedulerOp operation) {
+    return operation >= SchedulerOp::RequestStart && operation <= SchedulerOp::RequestDrop;
+}
 
 // The uint32 result of an operation that can park or find nothing to do.
 enum class SchedulerOutcome : std::uint32_t { Done = 0, Closed = 1, Cancelled = 2, Full = 3, Empty = 4 };
 
 // The kinds of a select arm, each a uint32 constant that begins the arm's
 // arguments: a receive and a timer wait take the object, a send the object
-// and the value, a join the task.
-enum class SelectArm : std::uint32_t { Receive = 0, Send = 1, Join = 2, Timer = 3 };
-inline constexpr std::uint32_t select_arm_count = 4;
+// and the value, a join the task, and a request (NVR 1.14) the uint64 handle
+// of a started host request.
+enum class SelectArm : std::uint32_t { Receive = 0, Send = 1, Join = 2, Timer = 3, Request = 4 };
+inline constexpr std::uint32_t select_arm_count = 5;
 
 // The deadline of a scope or task that has none.
 inline constexpr std::int64_t no_deadline = INT64_MAX;
@@ -443,6 +458,8 @@ struct Image {
 
 // The lowest minor version that can represent `image`.
 std::uint16_t required_minor_version(const Image& image);
+// Whether `exit` is a select with a Request arm (NVR 1.14).
+bool selects_a_request(const Image& image, const Exit& exit);
 
 // Whether the image has tasks: a TRNS table, a scheduler exit, or a poll.
 bool concurrent_image(const Image& image);

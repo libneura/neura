@@ -189,6 +189,138 @@ def handoff_server(neura, openssl, certificate, key, root):
             server.kill()
 
 
+def ending_error_replays(neura, certificate, key, root):
+    """A TLS stream's ending error in a replay. loopback/cancel-write.nra: a scope cancels an overlapped write,
+    and a later read on the same stream answers error 15 (Cancelled) without a cancel of its own. The recorded
+    run replays; the same trace with the cancel taken out is refused at the read. loopback/adopt-read.nra, an
+    image without tasks: its read answered 15 is refused, since nothing cancels a request there."""
+    loopback = pathlib.Path(__file__).with_name("loopback")
+    arguments = ["--", str(certificate), str(key)]
+    never_cancelled = "(neura.net.tls.read_overlapped) is answered with error 15 (Cancelled)"
+
+    def record(name, client):
+        image = root / f"{name}.nvr"
+        trace = root / f"{name}.trace"
+        run([str(neura), "build", str(loopback / f"{name}.nra"), "-o", str(image)])
+        server = subprocess.Popen([str(neura), "run", "--record", str(trace), str(image)] + arguments,
+                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        try:
+            address = server.stdout.readline().strip()
+            assert address.startswith("127.0.0.1:"), (address, server.stderr.read())
+            host, port = address.split(":")
+            raw = socket.create_connection((host, int(port)), timeout=10)
+            # A small receive buffer, which the client never reads, holds the server's write up.
+            raw.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4096)
+            context = ssl.create_default_context(cafile=str(certificate))
+            with context.wrap_socket(raw, server_hostname="localhost") as connection:
+                client(connection)
+                output, error = server.communicate(timeout=30)
+        finally:
+            if server.poll() is None:
+                server.kill()
+        assert server.returncode == 0, (output, error)
+        return image, trace, address + "\n" + output
+
+    def replay(image, trace):
+        return subprocess.run([str(neura), "run", "--deny-all", "--replay", str(trace), str(image)] + arguments,
+                              text=True, capture_output=True, timeout=RUN_TIMEOUT)
+
+    def answer_line(lines, service):
+        index = next(i for i, line in enumerate(lines) if line.startswith(f"request {service} "))
+        return index + 1
+
+    image, trace, output = record("cancel-write", lambda connection: None)
+    assert output.splitlines()[1:] == ["write: Cancelled", "read: Cancelled", "done"], output
+    lines = trace.read_text().splitlines()
+    assert lines[answer_line(lines, "neura.net.tls.read_overlapped")] == "error 15", "the read answered 15"
+    replayed = replay(image, trace)
+    assert replayed.returncode == 0 and replayed.stdout == output, (replayed.stdout, replayed.stderr)
+    print("PASS ending-error: a read after a cancelled write answers 15, and the recorded run replays")
+
+    # Without the cancel: the scope's deadline never expires, the write completes, and the read's 15 has no
+    # cancel on its stream before it. The records are found by what they are: the write by its service, its
+    # answer as the line after it, its delivery by its request number, and the one clock reading.
+    requests = [index for index, line in enumerate(lines) if line.startswith("request ")]
+    number, request = next((number, index) for number, index in enumerate(requests)
+                           if lines[index].startswith("request neura.net.tls.write_overlapped "))
+    issued = int(lines[request].split(" tick ")[1].split()[0])
+    clocks = [index for index, line in enumerate(lines) if line.startswith("clock ")]
+    deliveries = [index for index, line in enumerate(lines)
+                  if line.startswith("deliver ") and line.split()[2] == str(number)]
+
+    def shown(indexes):
+        return "\n".join(line if len(line) <= 120 else line[:50] + " ... " + line[-60:]
+                         for line in (lines[index] for index in indexes))
+
+    # The write must have waited on the socket when the deadline passed: its delivery, cancelled, follows the
+    # one clock reading, at a tick no earlier than the write's. A write issued after the deadline had passed
+    # was cancelled at once, and without the reading its delivery would come before the write is issued.
+    context = shown([request, request + 1] + clocks + deliveries)
+    assert len(clocks) == 1 and len(deliveries) == 1, context
+    clock_tick = int(lines[clocks[0]].split()[1])
+    assert lines[deliveries[0]].endswith(" cancelled") and issued <= clock_tick, context
+    assert lines[request + 1] == "error 15", context
+    lines[request + 1] = "ok 8388608"
+    lines[deliveries[0]] = lines[deliveries[0]].removesuffix(" cancelled")
+    lines = [line.replace('["write: Cancelled"]', '["write: written"]') for line in lines]
+    del lines[clocks[0]]
+    edited = root / "cancel-write-edited.trace"
+    edited.write_text("\n".join(lines) + "\n")
+    refused = replay(image, edited)
+    assert refused.returncode != 0 and never_cancelled + " at tick" in refused.stderr, \
+        (refused.stderr, "the edited trace's write, answer, deliveries and clock readings:",
+         shown([index for index, line in enumerate(lines)
+                if index in (request, request + 1) or line.startswith(("deliver ", "clock "))]))
+    print("PASS ending-error: a read answered 15 with no cancel on its stream before it is refused")
+
+    image, trace, output = record("adopt-read", lambda connection: connection.sendall(b"ping"))
+    assert output.splitlines()[1:] == ["read: 4 bytes", "done"], output
+    replayed = replay(image, trace)
+    assert replayed.returncode == 0 and replayed.stdout == output, (replayed.stdout, replayed.stderr)
+    lines = trace.read_text().splitlines()
+    lines[answer_line(lines, "neura.net.tls.read_overlapped")] = "error 15"
+    edited = root / "adopt-read-edited.trace"
+    edited.write_text("\n".join(lines) + "\n")
+    refused = replay(image, edited)
+    assert refused.returncode != 0 and never_cancelled + ", but the run never cancelled it" in refused.stderr, \
+        refused.stderr
+    print("PASS ending-error: without tasks, a TLS read answered 15 is refused")
+
+
+def expired_shutdown(neura, certificate, key, root, mode):
+    """A write shutdown whose deadline has passed (loopback/shutdown-expired.nra), on an adopted stream (mode
+    "adopt", the overlapped service) or an accepted one ("accept", the direct service): the socket takes the
+    close_notify at once, so the shutdown sends it and succeeds, the client reads a close_notify, and the stream
+    still reads what the client sent. Before, the shutdown failed TimedOut without trying, and the connection then
+    ended with no close_notify, which the client saw as an end of the connection in violation of the protocol."""
+    image = root / "shutdown-expired.nvr"
+    run([str(neura), "build", str(pathlib.Path(__file__).with_name("loopback") / "shutdown-expired.nra"), "-o",
+         str(image)])
+    server = subprocess.Popen([str(neura), "run", str(image), "--", str(certificate), str(key), mode],
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    try:
+        address = server.stdout.readline().strip()
+        assert address.startswith("127.0.0.1:"), (address, server.stderr.read())
+        host, port = address.split(":")
+        context = ssl.create_default_context(cafile=str(certificate))
+        raw = socket.create_connection((host, int(port)), timeout=10)
+        with context.wrap_socket(raw, server_hostname="localhost", suppress_ragged_eofs=False) as connection:
+            connection.sendall(b"ping")
+            try:
+                received = connection.recv(1)
+            except ssl.SSLEOFError as error:
+                raise AssertionError("the connection ended without a close_notify") from error
+            assert received == b"", received
+        output, error = server.communicate(timeout=30)
+    finally:
+        if server.poll() is None:
+            server.kill()
+    assert server.returncode == 0 and output.splitlines() == ["shutdown: Ok", "read: 4 bytes", "done"], \
+        (mode, output, error)
+    print(f"PASS {mode}: a write shutdown whose deadline has passed still sends its close_notify, and the stream "
+          "still reads")
+
+
 def h2_timeouts_server(neura, certificate, key, root):
     """The HTTP/2 server's preface and idle timeouts over TLS (loopback/h2-timeouts.nra): a client that sends no
     preface is closed after the 300 ms preface timeout, and one that sends its preface and SETTINGS, acknowledges
@@ -281,6 +413,9 @@ def main():
         runner = [str(args.neura), "run", str(image)]
         buffered_server(runner, args.openssl, certificate, key, client_certificate, client_key)
         handoff_server(args.neura, args.openssl, certificate, key, root)
+        ending_error_replays(args.neura, certificate, key, root)
+        expired_shutdown(args.neura, certificate, key, root, "adopt")
+        expired_shutdown(args.neura, certificate, key, root, "accept")
         h2_timeouts_server(args.neura, certificate, key, root)
         trace = root / "tls.trace"
         cases = {"round-trip": "pong", "orderly-close": "end", "untrusted": "PermissionDenied",

@@ -29,6 +29,11 @@ sources and documents only, so it needs no build:
     and a UI test shows `warning[<CODE>]`. A page whose code no single source file can cause says so with
     `<!-- diagnostic: not reproducible: <reason> -->` instead of a failing
     example, and is then exempt; the reason is required.
+  * A page whose smallest failing program is too large to show (thousands of
+    nested levels) names a UI test as its failing example instead, with
+    `<!-- diagnostic: failing example: tests/ui/<area>/<name>.nra -->`. The
+    file must exist, and the first diagnostic of its `.stderr` must have the
+    page's code; the UI test checks that the compiler still reports it.
   * Every page has at least one example that compiles (`check`, `run`, or
     `test`) or a fragment with its reason: the fix.
 
@@ -52,6 +57,7 @@ CODE_GIVEN = re.compile(r'with_code\("([EW]\d{4})"\)')
 EXEMPT = re.compile(r"//\s*diagnostic-code:\s*none:\s*\S")
 FAILING = re.compile(r"<!--\s*example:\s*(?:error|warning):\s*([EW]\d{4})\s*-->")
 UNREPRODUCIBLE = re.compile(r"<!--\s*diagnostic:\s*not reproducible:\s*(.*?)\s*-->")
+UI_EXAMPLE = re.compile(r"<!--\s*diagnostic:\s*failing example:\s*(.*?)\s*-->")
 FIX = re.compile(r"<!--\s*example:\s*(check|run|test|fragment:\s*\S.*?)\s*-->")
 UI_CODE = re.compile(r"^(?:error|warning)\[([EW]\d{4})\]", re.MULTILINE)
 PARAMETER = re.compile(r"^\s*(?:const\s+)?[A-Za-z_][\w:<>]*(?:<[^()]*>)?\s*[&*]*\s+[A-Za-z_]\w*\s*(?:,|=|$)")
@@ -113,6 +119,23 @@ def line_of(text: str, offset: int) -> int:
 
 def exempt(lines: list[str], line: int) -> bool:
     return any(EXEMPT.search(lines[i]) for i in (line - 1, line - 2) if 0 <= i < len(lines))
+
+
+def ui_example_problem(root: Path, pointer: str, code: str) -> str | None:
+    """Why `pointer`, a page's UI test named as its failing example, is not
+    one for `code`, or None when it is."""
+    path = Path(pointer)
+    if path.is_absolute() or path.parts[:2] != ("tests", "ui") or ".." in path.parts or path.suffix != ".nra":
+        return "is not a .nra file under tests/ui"
+    if not (root / path).is_file():
+        return "does not exist"
+    stderr = (root / path).with_suffix(".stderr")
+    first = UI_CODE.search(stderr.read_text(encoding="utf-8")) if stderr.is_file() else None
+    if not first:
+        return f"has no {stderr.name} with a diagnostic code"
+    if first.group(1) != code:
+        return f"reports {first.group(1)} first, not {code}"
+    return None
 
 
 def check_sources(root: Path, registered: dict[str, str]) -> tuple[list[str], set[str]]:
@@ -192,6 +215,13 @@ def main() -> int:
         failing = FAILING.findall(text)
         if any(found != code for found in failing):
             problems.append(f"{name}:1: a failing example expects another code than {code}")
+        for pointer in UI_EXAMPLE.findall(text):
+            problem = ui_example_problem(root, pointer, code)
+            if problem:
+                problems.append(f"{name}:1: the failing example {pointer or '(no path)'} {problem}")
+            else:
+                failing.append(code)
+                exercised.add(code)
         unreproducible = UNREPRODUCIBLE.search(text)
         if unreproducible and not unreproducible.group(1):
             problems.append(f"{name}:1: `diagnostic: not reproducible` needs a reason")

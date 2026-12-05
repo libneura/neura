@@ -1,0 +1,67 @@
+// The same stores written as an if with an assignment in each arm.
+let console = import:Std.Io.Console;
+let program = import:Std.Program;
+
+let note = func(text: string, value: int) -> int {
+    console.print_line(text);
+    return value;
+};
+
+let sign = func(n: int) -> string {
+    let text = "";
+    if (n < 0) {
+        text = "negative";
+    } else if (n == 0) {
+        text = "zero";
+    } else {
+        text = "positive " + note("big", n).to_string();
+    }
+    return text + "!";
+};
+
+let bump = func(start: int, again: bool) -> int {
+    let value = 0;
+    if (start > 0) {
+        value = note("start", start);
+    } else {
+        value = 0;
+    }
+    if (again) {
+        value = value + note("again", 1);
+    } else {
+        value = 0;
+    }
+    return value;
+};
+
+let clamp = func(n: int) -> int {
+    if (n > 10) {
+        n = note("high", 10);
+    } else if (n < 0) {
+        n = note("low", 0);
+    } else {
+        n = n;
+    }
+    return n;
+};
+
+export let Main = module : program.Entry (
+    export let.override main = func(args: string[]) -> program.ExitCode {
+        console.print_line(sign(-2));
+        console.print_line(sign(0));
+        console.print_line(sign(7));
+        console.print_line(bump(4, true).to_string());
+        console.print_line(bump(4, false).to_string());
+        console.print_line((clamp(12) + clamp(-3) + clamp(5)).to_string());
+        let total = 0;
+        for (let i = 0; i < 4; i++) {
+            if (i % 2 == 0) {
+                total = total + note("even", i);
+            } else {
+                total = total - 1;
+            }
+        }
+        console.print_line(total.to_string());
+        return program.ExitCode.Ok;
+    };
+);

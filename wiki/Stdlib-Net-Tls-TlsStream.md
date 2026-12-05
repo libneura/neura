@@ -38,21 +38,23 @@ The following public declarations are taken from the module source; each links t
   Sets the read timeout. A negative timeout traps with "invalid argument: negative timeout".
 - **TlsStream.TlsStream** · [`export let set_write_timeout = func(timeout: Duration)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/tls-stream.nra#L164)
   Sets a positive timeout for each host write or write shutdown; zero or negative traps. Since 0.3.1.
-- **TlsStream.TlsStream** · [`export let peer_certificate_chain = func -> Result<uint8[list][list]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/tls-stream.nra#L175)
+- **TlsStream.TlsStream** · [`export let write_timeout = func -> Duration`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/tls-stream.nra#L174)
+  The timeout of each host write or write shutdown (30 seconds unless `set_write_timeout` changed it). Tagged `#NoDiscard`. Since 0.3.1.
+- **TlsStream.TlsStream** · [`export let peer_certificate_chain = func -> Result<uint8[list][list]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/tls-stream.nra#L179)
   The verified peer chain as DER certificates, leaf first, including the trust anchor. A server stream without client certificate verification returns PermissionDenied. Tagged `#NoDiscard`. Since 0.3.1.
-- **TlsStream.TlsStream** · [`export let peer_address = func -> Optional<SocketAddr>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/tls-stream.nra#L186)
+- **TlsStream.TlsStream** · [`export let peer_address = func -> Optional<SocketAddr>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/tls-stream.nra#L190)
   The dialed peer; for a stream adopted from `TlsAcceptor.accept_handle`, the peer its accept reported; `None` for a stream from `TlsAcceptor.accept`, whose host service reports no peer.
-- **TlsStream.TlsStream** · [`export let local_address = func -> Result<SocketAddr>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/tls-stream.nra#L190)
+- **TlsStream.TlsStream** · [`export let local_address = func -> Result<SocketAddr>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/tls-stream.nra#L194)
   The underlying socket's local address. Tagged `#NoDiscard`.
-- **TlsStream.TlsStream** · [`export let shutdown = func(how: Shutdown) -> Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/tls-stream.nra#L202)
+- **TlsStream.TlsStream** · [`export let shutdown = func(how: Shutdown) -> Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/tls-stream.nra#L206)
   Sends authenticated `close_notify` for Write within the write timeout. Read and Both return Unsupported without changing state. Tagged `#NoDiscard`.
-- **TlsStream.TlsStream** · [`export let enable_kernel_offload = func -> Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/tls-stream.nra#L227)
+- **TlsStream.TlsStream** · [`export let enable_kernel_offload = func -> Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/tls-stream.nra#L231)
   Requires kernel record processing in both directions. Set `TlsConfigBuilder.set_kernel_offload` before the handshake. Returns Unsupported when the build, OS or negotiated cipher cannot offload. Tagged `#NoDiscard`.
-- **TlsStream.TlsStream** · [`export let close = func -> Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/tls-stream.nra#L237)
+- **TlsStream.TlsStream** · [`export let close = func -> Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/tls-stream.nra#L241)
   Releases the stream, sending `close_notify` if the record layer is still usable. Closing again returns Ok; the stream is closed even when the host reports an error.
-- **TlsStream.TlsStream** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/tls-stream.nra#L249)
+- **TlsStream.TlsStream** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/tls-stream.nra#L253)
   Text such as "TlsStream(to 192.0.2.1:443, alpn h2)".
-- **TlsStream** · [`export let adopt = func(connection: AcceptedConnection) -> Result<TlsStream>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/tls-stream.nra#L267)
+- **TlsStream** · [`export let adopt = func(connection: AcceptedConnection) -> Result<TlsStream>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/tls-stream.nra#L271)
   The TLS server stream of a connection another task accepted with `TlsAcceptor.accept_handle` (Concurrency.md section 8.4). It claims the connection once, as `TcpStream.adopt` does, then runs the server handshake in the calling task with the acceptor's settings and within its handshake deadline; the wait overlaps and is cancellable. A failed handshake closes the connection and fails this call alone: with PermissionDenied when the client's certificate is missing or not trusted, TimedOut past the deadline, and the I/O error otherwise. A handle of `TcpListener.accept_handle` fails with `AcceptedConnection.KindCode` and stays unadopted. The stream uses the overlapped read, write and shutdown services, so its waits let other tasks run; a read timeout of zero means 30 seconds. Needs the net and fs capabilities. Tagged `#NoDiscard`. Since 0.3.1.
 <!-- END SOURCE API -->
 

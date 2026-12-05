@@ -331,6 +331,16 @@ export let CrLite = module (
         trap_with_message("invalid argument: the certificate's encoding does not parse");
     };
 
+    let read_cascade = func(given: FilterCascade) -> FilterCascade {
+        match (parse(given.encoded)) {
+            Result.Ok(parsed) => {
+                return parsed;
+            },
+            Result.Err(_) => {},
+        }
+        trap_with_message("invalid argument: the cascade's encoding does not parse");
+    };
+
     let key_from = func(certificate: Certificate, issuer: Certificate) -> uint8[list] {
         let key = sha2.sha256(issuer.public_key.der_bytes);
         words.append_all(key, certificate.serial);
@@ -340,11 +350,12 @@ export let CrLite = module (
     /// @brief The decision for the certificate: `NotCovered` unless SHA-256 of its issuer's SubjectPublicKeyInfo
     /// is in `covered_issuers` (empty means the caller vouches that the filter covers the issuer), else `Revoked`
     /// when the cascade holds its key, else `NotRevoked`. The cascade must hold the revoked certificates. The
-    /// certificate and the issuer are read from their encodings; an encoding that does not parse is an invalid
-    /// argument.
+    /// cascade, the certificate and the issuer are read from their encodings; an encoding that does not parse is an
+    /// invalid argument.
     .[NoDiscard, Since("0.3.0")]
-    export let check = func(cascade: FilterCascade, given_certificate: Certificate, given_issuer: Certificate,
+    export let check = func(given_cascade: FilterCascade, given_certificate: Certificate, given_issuer: Certificate,
         covered_issuers: uint8[list][list]) -> Decision {
+        last cascade = read_cascade(given_cascade);
         last certificate = read(given_certificate);
         last issuer = read(given_issuer);
         if (covered_issuers.length > 0) {

@@ -323,7 +323,7 @@ let describe = func(reading: Reading) -> string => reading.sensor + " " + readin
 let report = func -> string {
     let reading: Reading = new("greenhouse", 22);
     scope {
-        let text = spawn describe(reading);   // an #Immutable object crosses to the task
+        let text = spawn describe(reading);   // an .Immutable object crosses to the task
         return text.join();
     }
 };

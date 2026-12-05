@@ -15,8 +15,7 @@ The [`#Final` tag](Tags.md#final-and-sealed) on a class forbids subclasses (`E09
 <!-- example: check -->
 ```neura
 let Shapes = module (
-    .Sealed
-    export let Shape = interface (
+    export sealed let Shape = interface (
         let sides = func() -> int32;
     );
 

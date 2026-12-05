@@ -24,8 +24,8 @@ export let Jwk = module (
 
     /// @brief Verification keys carry an expected JOSE algorithm chosen by the caller.
     /// @see [Std.Crypto.Token.Jwk](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Jwk)
-    .[Sealed, Since("0.3.0")]
-    export let VerifierKey = interface<Alg> (
+    .[Since("0.3.0")]
+    export sealed let VerifierKey = interface<Alg> (
         /// @brief The expected protected header's `alg`.
         /// @see [Std.Crypto.Token.Jwk](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Jwk)
         .Since("0.3.0")

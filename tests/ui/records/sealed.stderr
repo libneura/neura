@@ -1,10 +1,9 @@
 error[E0907]: .Final conflicts with 'sealed'
- --> $DIR/sealed.nra:3:9
+ --> $DIR/sealed.nra:2:16
   |
-2 | .Sealed
-  | ------- 'sealed' given here
-3 | let P = record (x: int);
-  |         ^^^^^^ .Final given here
+2 | sealed let P = record (x: int);
+  |                ^^^^^^ .Final given here
+  | ------ 'sealed' given here
   |
   = help: keep one of them
 

@@ -10,8 +10,7 @@ let console = import:Std.Io.Console;
 let program = import:Std.Program;
 let channels = import:Std.Concurrent.Channel;
 
-.Synchronized
-let Mailbox = class (
+synchronized let Mailbox = class (
     let visits: int64 = 0;
 
     export let wait_for_letter = func(entered: channels.Sender<int64>, letters: channels.Receiver<int64>,

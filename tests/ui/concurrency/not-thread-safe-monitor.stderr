@@ -1,11 +1,11 @@
 error[E0610]: class 'Buffer' is .NotThreadSafe and cannot be a monitor: method 'grow' is 'synchronized'
- --> $DIR/not-thread-safe-monitor.nra:7:5
+ --> $DIR/not-thread-safe-monitor.nra:7:12
   |
 3 | .NotThreadSafe
   | -------------- .NotThreadSafe given here
 ...
-7 |     .Synchronized
-  |     ^^^^^^^^^^^^^ 'synchronized' given here
+7 |     export synchronized let grow = func() -> int64 {
+  |            ^^^^^^^^^^^^ 'synchronized' given here
   |
   = note: the instances of a .NotThreadSafe class stay in the task that holds them, so tasks never share one
   = help: remove .NotThreadSafe, or the promise that tasks may share the instances

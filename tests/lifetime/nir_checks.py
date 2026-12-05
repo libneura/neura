@@ -66,8 +66,7 @@ let note_a = func(event: events.Event<int>, value: int) {
 };
 let note_b = func(event: events.Event<int>, value: int) {};
 let note_c = func(event: events.Event<int>, value: int) {};
-.Synchronized
-let Account = class (
+synchronized let Account = class (
     let balance: int = 0;
     let changed = new events.Event<int>();
     export let deposit = func(amount: int) {

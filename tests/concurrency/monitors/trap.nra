@@ -5,8 +5,7 @@
 let console = import:Std.Io.Console;
 let program = import:Std.Program;
 
-.Synchronized
-let Budget = class (
+synchronized let Budget = class (
     let left: int8 = 120;
 
     export let spend = func(amount: int8) -> int8 {

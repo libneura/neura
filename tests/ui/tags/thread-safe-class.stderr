@@ -4,7 +4,7 @@ error[E0609]: .ThreadSafe class 'Stats' cannot be shared between tasks
  3 | .ThreadSafe
    | ^^^^^^^^^^^ .ThreadSafe promises that tasks may share its instances
 ...
-13 |     export let peek = func() -> int64 => hits;
+12 |     export let peek = func() -> int64 => hits;
    |     ------ method 'peek' is exported and not synchronized
    |
    = note: tasks may share an instance of an .Immutable class, or of a monitor: a class whose exported methods are all 'synchronized', whose fields are transferable, and whose state only its own methods reach through their receiver

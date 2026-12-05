@@ -23,8 +23,7 @@ const view: pointer.ConstPointer<int64> = writable.as_const();
 let read_pointer = func() -> int => view.read() as int;
 """
 MONITOR = """
-.Synchronized
-let Counter = class (
+synchronized let Counter = class (
     let count = 5;
     export let read = func() -> int => count;
 );

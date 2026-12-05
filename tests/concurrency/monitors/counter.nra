@@ -21,8 +21,7 @@ let Share = class (
 );
 
 /// A running total that tasks share.
-.Synchronized
-let Tally = class (
+synchronized let Tally = class (
     let count: int64 = 0;
     let calls: int64 = 0;
 

@@ -4,8 +4,7 @@
 let console = import:Std.Io.Console;
 let program = import:Std.Program;
 
-.Synchronized
-let Account = class (
+synchronized let Account = class (
     let balance: int64 = 0;
 
     export let deposit = func(amount: int64) -> int64 {

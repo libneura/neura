@@ -1,10 +1,10 @@
 error[E0914]: class 'Circle' implements the sealed interface 'Shape' outside module 'Shapes'
-  --> $DIR/sealed-type.nra:16:31
+  --> $DIR/sealed-type.nra:15:31
    |
- 4 |     .Sealed
-   |     ------- 'Shape' is marked 'sealed' here
+ 4 |     export sealed let Shape = interface (
+   |            ------ 'Shape' is marked 'sealed' here
 ...
-16 | let Circle = class implements Shapes.Shape (
+15 | let Circle = class implements Shapes.Shape (
    |                               ^^^^^^^^^^^^ outside the declaring module
    |
    = note: a 'sealed' type is extended or implemented only inside the module or file that declares it

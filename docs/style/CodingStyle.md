@@ -342,8 +342,7 @@ let timeout_ms = func(retrying: bool, attempts: int) -> int {
   <!-- example: check -->
   ```neura
   /// A count that tasks share.
-  .Synchronized
-  let Hits = class (
+  synchronized let Hits = class (
       let count: int64 = 0;
 
       export let record = func() -> int64 {

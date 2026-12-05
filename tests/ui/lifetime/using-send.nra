@@ -4,8 +4,7 @@ let closeable = import:Std.Io.Closeable;
 let.promote _ = import:Std.Core.Result;
 let.promote _ = import:Std.Core.Unit;
 
-.Synchronized
-let Log = class implements closeable.Closeable (
+synchronized let Log = class implements closeable.Closeable (
     export let close = func -> Result<Unit> => Result<Unit>.Ok(Unit.Value);
 );
 

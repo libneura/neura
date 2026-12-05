@@ -207,8 +207,7 @@ let f = func(a: Pair, b: Pair) -> bool => a === b;
 check("record-generated-locked", """
 let Inner = record (v: int);
 let Pair = record (left: Inner, right: Inner);
-.Synchronized
-let Account = class (
+synchronized let Account = class (
     let count: int = 0;
     export override let equals = func(other: class) -> bool => other is Account;
 );

@@ -508,8 +508,7 @@ let console = import:Std.Io.Console;
 let program = import:Std.Program;
 
 /// A running total that tasks share.
-.Synchronized
-let Tally = class (
+synchronized let Tally = class (
     let count: int64 = 0;
 
     export let add = func(amount: int64) -> int64 {

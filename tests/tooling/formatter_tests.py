@@ -61,8 +61,7 @@ sealed let Shape = class (
 );
 synchronized let Counter = class ();
 extension export let shout = func(text: string) -> string => text;
-.Sealed
-let Kept = class ();
+sealed let Kept = class ();
 """
         self.assertEqual(self.formatted(source), """export static let made: int = 0;
 sealed let Shape = class (
@@ -70,8 +69,7 @@ sealed let Shape = class (
 );
 synchronized let Counter = class ();
 export extension let shout = func(text: string) -> string => text;
-.Sealed
-let Kept = class ();
+sealed let Kept = class ();
 """)
 
     def test_modifiers_split_by_a_comment_stay_in_place(self):

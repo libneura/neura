@@ -219,8 +219,7 @@ Both tags are persisted in `.nir` files, so they hold for the programs that impo
 
 <!-- example: check -->
 ```neura
-.Synchronized
-let Tally = class (
+synchronized let Tally = class (
     let count: int64 = 0;
 
     export let add = func(amount: int64) -> int64 {

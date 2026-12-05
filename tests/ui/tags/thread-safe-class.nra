@@ -4,8 +4,7 @@
 let Stats = class (
     let hits: int64 = 0;
 
-    .Synchronized
-    export let record = func() -> int64 {
+    export synchronized let record = func() -> int64 {
         hits = hits + 1;
         return hits;
     };

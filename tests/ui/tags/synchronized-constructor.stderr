@@ -1,10 +1,9 @@
 error[E0921]: 'synchronized' method 'init' is a constructor
- --> $DIR/synchronized-constructor.nra:6:5
+ --> $DIR/synchronized-constructor.nra:6:12
   |
-6 |     .Synchronized
-  |     ^^^^^^^^^^^^^ 'synchronized' given here
-7 |     export let init = func(start: int64) {
-  |                ---- declared here
+6 |     export synchronized let init = func(start: int64) {
+  |            ^^^^^^^^^^^^ 'synchronized' given here
+  |                             ---- declared here
   |
   = help: a constructor runs before any other task can reach the object; remove 'synchronized'
 

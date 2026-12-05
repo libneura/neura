@@ -118,8 +118,8 @@ export let Desktop = module (
     );
 
     /// @brief Writes frames to standard output, one whole frame at a time, from any task.
-    .[Final, Synchronized]
-    let Writer = class (
+    .[Final]
+    synchronized let Writer = class (
         /// @brief A writer of the process's standard output.
         export let init = func {};
 
@@ -158,8 +158,8 @@ export let Desktop = module (
     /// @brief The services of the window host, usable from any task. Each request waits for its answer while
     /// the reader task runs; a request of a cancelled task answers Cancelled. Requests made through one `Host`
     /// take turns; `Context.host()` and `Call.host()` give every call its own.
-    .[Final, Synchronized]
-    export let Host = class (
+    .[Final]
+    export synchronized let Host = class (
         /// @brief Writes the request frames.
         last writer: Writer;
         /// @brief The next request identifier, shared by every Host of the connection.
@@ -431,8 +431,8 @@ export let Desktop = module (
     );
 
     /// @brief A window of this application, identified by the host's handle. Usable from any task.
-    .[Final, Synchronized]
-    export let Window = class (
+    .[Final]
+    export synchronized let Window = class (
         /// @brief The host's handle; never reused while the application runs.
         export last handle: uint32;
             | get: handle;
@@ -642,8 +642,8 @@ export let Desktop = module (
     /// A read grant only reads and a write grant only writes (PermissionDenied otherwise); the file is replaced
     /// at the first write. `close` revokes the grant, after which every use is InvalidInput and another `close`
     /// does nothing.
-    .[Final, Synchronized]
-    export let GrantedFile = class implements closeable.Closeable (
+    .[Final]
+    export synchronized let GrantedFile = class implements closeable.Closeable (
         /// @brief The host's handle of the grant.
         export last handle: uint32;
             | get: handle;
@@ -726,8 +726,8 @@ export let Desktop = module (
 
     /// @brief One bridge call from a window. It carries nothing of the page: no URL, no script, no path. A call
     /// is handed to the task that runs its operation.
-    .[Final, Synchronized]
-    export let Call = class (
+    .[Final]
+    export synchronized let Call = class (
         /// @brief The host's request identifier.
         export last id: uint32;
             | get: id;

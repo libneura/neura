@@ -26,8 +26,7 @@ let fahrenheit = func(celsius: int64) -> int64 => celsius * 9 / 5 + 32;
 
 /// The statistics of every reading, shared by the tasks that record them.
 /// Every exported method runs under the instance's guard.
-.Synchronized
-let Statistics = class (
+synchronized let Statistics = class (
     let count: int64 = 0;
     let total: int64 = 0;
     let warmest: int64 = -1000;

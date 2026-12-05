@@ -168,8 +168,7 @@ endif()
 # tag is part of the module's interface.
 file(WRITE "${TEST_DIR}/lib.nra" [=[
 let Lib = module (
-    .Synchronized
-    export let Counter = class (
+    export synchronized let Counter = class (
         let count: int64 = 0;
         export let add = func(amount: int64) -> int64 {
             count = count + amount;
@@ -252,8 +251,7 @@ if(NOT rendered_stderr MATCHES "'Tally' is not shareable: method 'add_twice' is 
     message(FATAL_ERROR "unsynchronized: the reason is not labelled\n${rendered_stderr}")
 endif()
 file(WRITE "${TEST_DIR}/stray.nra" [=[
-.Synchronized
-let Account = class (
+synchronized let Account = class (
     let balance: int64 = 0;
 
     export let take_all = func(other: Account) -> int64 {
@@ -283,8 +281,7 @@ endif()
 file(WRITE "${TEST_DIR}/items.nra" [=[
 let parallel = import:Std.Concurrent.Parallel;
 
-.Synchronized
-let Counter = class (
+synchronized let Counter = class (
     let count: int64 = 0;
     export let add = func -> int64 {
         count = count + 1;

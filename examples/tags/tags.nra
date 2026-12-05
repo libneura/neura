@@ -7,8 +7,7 @@ let program = import:Std.Program;
 .[Since("0.2.0"), Stable, Owner("examples")]
 let Geometry = module (
     /// A shape with an area. Every shape is declared in this module.
-    .Sealed
-    export let Shape = interface (
+    export sealed let Shape = interface (
         let area = func() -> int64;
     );
 

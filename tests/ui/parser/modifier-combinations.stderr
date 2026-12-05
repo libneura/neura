@@ -1,0 +1,27 @@
+error[E0274]: 'override' does not combine with 'static'
+ --> $DIR/modifier-combinations.nra:9:12
+  |
+9 |     static override let size = func -> int => 2;
+  |            ^^^^^^^^ not with 'static'
+  |     ------ 'static' written here
+
+error[E0274]: 'override' does not combine with 'last'
+  --> $DIR/modifier-combinations.nra:10:5
+   |
+10 |     override last name: string = "derived";
+   |     ^^^^^^^^ an override is declared with 'let' or 'const'
+
+error[E0274]: 'extension' does not combine with 'override'
+  --> $DIR/modifier-combinations.nra:13:10
+   |
+13 | override extension let loud = func(text: string) -> string => text;
+   |          ^^^^^^^^^ not with 'override'
+   | -------- 'override' written here
+
+error[E0274]: 'extension' does not combine with 'const'
+  --> $DIR/modifier-combinations.nra:14:1
+   |
+14 | extension const quiet = func(text: string) -> string => text;
+   | ^^^^^^^^^ an extension function is declared with 'let'
+
+For more information about this error, try `neura explain E0274`.

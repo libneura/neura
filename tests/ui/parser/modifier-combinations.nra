@@ -1,0 +1,14 @@
+// Modifiers that do not combine (E0274): each pair is reported at the
+// second word, with the first labelled.
+let Base = class (
+    export let size = func -> int => 1;
+    export let name = func -> string => "base";
+);
+
+let Derived = class : Base (
+    static override let size = func -> int => 2;
+    override last name: string = "derived";
+);
+
+override extension let loud = func(text: string) -> string => text;
+extension const quiet = func(text: string) -> string => text;

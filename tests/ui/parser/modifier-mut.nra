@@ -1,0 +1,2 @@
+// `mut` is a modifier that applies to no declaration yet (E0274).
+mut let total = 4;

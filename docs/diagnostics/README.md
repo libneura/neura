@@ -93,6 +93,7 @@ Errors about declarations, scopes, and name resolution.
 | [E0270](E0270.md) | string literal escapes that are not valid UTF-8 |
 | [E0271](E0271.md) | dot tag without a name or group |
 | [E0272](E0272.md) | retired '#' tag sigil |
+| [E0274](E0274.md) | modifier written twice or in a combination that does not apply |
 | [E0284](E0284.md) | reserved word used as a name |
 | [E0301](E0301.md) | duplicate local binding |
 | [E0302](E0302.md) | duplicate declaration |

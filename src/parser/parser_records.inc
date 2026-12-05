@@ -143,7 +143,7 @@ void record_declaration(Declaration& result) {
         const auto tags_documentation = tag_documentation(tags_start);
         const auto component_start = cursor_;
         const auto documentation = current().documentation ? current().documentation : tags_documentation;
-        while (at("export") || at("let") || at("const") || at("static") || at_last_declaration()) {
+        while (at_declaration()) {
             syntax->problems.emplace_back(current().span, "a record component takes no '" + current().text + "'");
             advance();
         }

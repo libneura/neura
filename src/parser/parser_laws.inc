@@ -166,11 +166,13 @@
         }
     }
 
-    void law_fulfillment(Declaration& declaration) {
+    // `proof let Name: ...;` or the retired `let.proof Name: ...;`, after
+    // the word `proof`, whose span is `keyword`.
+    void law_fulfillment(Declaration& declaration, const Span& keyword) {
         declaration.kind = Declaration::Kind::LawProof;
         declaration.law = std::make_shared<LawSyntax>();
         auto& law = *declaration.law;
-        law.keyword = advance().span;
+        law.keyword = keyword;
         do {
             law.target.push_back(identifier());
         } while (match("."));

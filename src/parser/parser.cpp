@@ -5,6 +5,7 @@
 #include "nesting.hpp"
 
 #include <algorithm>
+#include <array>
 #include <charconv>
 #include <functional>
 #include <cstddef>
@@ -348,7 +349,8 @@ private:
     }
 
     static bool statement_keyword(std::string_view text) {
-        return text == "let" || text == "const" || text == "export" || text == "static" || text == "return" ||
+        return text == "let" || text == "const" || text == "export" || text == "static" || text == "override" ||
+               text == "return" ||
                text == "if" || text == "while" || text == "for" || text == "do" || text == "break" ||
                text == "continue" || text == "destroy";
     }
@@ -829,8 +831,54 @@ private:
 
     bool at_declaration(std::size_t offset = 0) const {
         return next_keyword(offset, "export") || next_keyword(offset, "static") || next_keyword(offset, "let") ||
-               next_keyword(offset, "const") || at_last_declaration(offset);
+               next_keyword(offset, "const") || at_last_declaration(offset) || at_modified_declaration(offset);
     }
+
+    // A declaration's prefix modifiers (docs/lang/Declarations.md, Modifiers):
+    // `export`, `static` and `override` are keywords; `sealed`,
+    // `synchronized`, `extension` and `mut` are reserved words, and `proof`
+    // is a word only before a declaration's introducer.
+    static constexpr std::array<std::string_view, 8> modifier_order{
+        "export", "static", "override", "sealed", "synchronized", "extension", "mut", "proof"};
+
+    static std::size_t modifier_rank(std::string_view word) {
+        return static_cast<std::size_t>(std::ranges::find(modifier_order, word) - modifier_order.begin());
+    }
+
+    bool modifier_word(std::size_t offset) const {
+        if (cursor_ + offset >= tokens_.size()) return false;
+        const auto& token = tokens_[cursor_ + offset];
+        if (token.kind == TokenKind::Keyword)
+            return token.text == "export" || token.text == "static" || token.text == "override";
+        return token.kind == TokenKind::Identifier && modifier_rank(token.text) < modifier_order.size();
+    }
+
+    // Modifiers, at least one, then `let`, `const` or a `last` declaration.
+    // No expression statement begins so: every modifier word but `proof` is
+    // a keyword or a reserved word, and `proof` before `let` is not an
+    // expression either.
+    bool at_modified_declaration(std::size_t offset = 0) const {
+        auto i = offset;
+        while (modifier_word(i)) ++i;
+        return i > offset && (next_keyword(i, "let") || next_keyword(i, "const") || at_last_declaration(i));
+    }
+
+    // A pair of modifiers that do not combine (Declarations.md, Modifiers).
+    static bool modifiers_conflict(std::string_view a, std::string_view b) {
+        const auto pair = [&](std::string_view x, std::string_view y) {
+            return (a == x && b == y) || (a == y && b == x);
+        };
+        if ((a == "proof" && b != "export") || (b == "proof" && a != "export")) return true;
+        return pair("static", "override") || pair("static", "extension") || pair("static", "synchronized") ||
+               pair("override", "extension") || pair("override", "sealed");
+    }
+
+    // A modifier written before a declaration's introducer.
+    struct WrittenModifier {
+        std::string word;
+        Span span;
+    };
+
 
     // `last` is contextual: it starts a declaration only when an identifier
     // follows, which no expression statement can begin with, so `last = v;`,
@@ -1003,6 +1051,9 @@ private:
                 .label(result.name_span.value_or(result.span), "'_' declares no name");
         }
         if (!result.documentation) result.documentation = documentation;
+        // The tags written before the modifiers come first, in source order.
+        tags.insert(tags.end(), std::make_move_iterator(result.tags.begin()),
+                    std::make_move_iterator(result.tags.end()));
         result.tags = std::move(tags);
         return result;
     }
@@ -1053,15 +1104,56 @@ private:
         std::optional<Span> override_word;
         result.kind = Declaration::Kind::Binding;
         result.documentation = current().documentation;
-        result.exported = match("export");
-        if (result.exported && at_startup_block())
-            throw Diagnostic(tokens_[cursor_ - 1].span, "a startup block takes no tags (no 'export')")
-                .with_code("E0217").label("a startup block is not exported")
-                .suggest("remove 'export'", Span{tokens_[cursor_ - 1].span.file, tokens_[cursor_ - 1].span.line,
-                         tokens_[cursor_ - 1].span.column, tokens_[cursor_ - 1].span.offset,
-                         current().span.offset - tokens_[cursor_ - 1].span.offset}, "",
-                         Applicability::MachineApplicable);
-        result.static_member = match("static");
+        std::vector<WrittenModifier> modifiers;
+        std::optional<Span> proof_word;
+        const auto malformed_extension = [&](const Span& word, const std::string& reason) {
+            return Diagnostic(word, "malformed extension declaration").with_code("E0228").label(reason);
+        };
+        while (modifier_word(0) && !at_startup_block()) {
+            const auto& word = advance();
+            for (const auto& earlier : modifiers) {
+                if (earlier.word == word.text)
+                    record(Diagnostic(word.span, "the modifier '" + word.text + "' is written twice").with_code("E0274")
+                               .label("written again here").label(earlier.span, "first written here"));
+                else if (modifiers_conflict(earlier.word, word.text))
+                    record(Diagnostic(word.span, "'" + word.text + "' does not combine with '" + earlier.word + "'")
+                               .with_code("E0274").label("not with '" + earlier.word + "'")
+                               .label(earlier.span, "'" + earlier.word + "' written here"));
+            }
+            modifiers.push_back({word.text, word.span});
+            if (word.text == "export") {
+                result.exported = true;
+                if (at_startup_block())
+                    throw Diagnostic(word.span, "a startup block takes no tags (no 'export')")
+                        .with_code("E0217").label("a startup block is not exported")
+                        .suggest("remove 'export'", Span{word.span.file, word.span.line, word.span.column,
+                                 word.span.offset, current().span.offset - word.span.offset}, "",
+                                 Applicability::MachineApplicable);
+            } else if (word.text == "static") {
+                result.static_member = true;
+            } else if (word.text == "override") {
+                result.override_member = true;
+                override_word = word.span;
+            } else if (word.text == "extension") {
+                result.extension = true;
+                result.extension_word = word.span;
+                if (block_depth_ > 0)
+                    record(malformed_extension(word.span, "'extension' belongs to a file or a module, not a block"));
+                else if (owner == Declaration::Kind::Class || owner == Declaration::Kind::Interface)
+                    record(malformed_extension(word.span, "'extension' belongs to a file or a module, not a class"));
+            } else if (word.text == "sealed" || word.text == "synchronized") {
+                // The word sets the attribute that the tag of the same name
+                // set (Tags.md): it is read as that tag, with the word's span.
+                result.tags.push_back(TagSyntax{word.span, word.span, word.text == "sealed" ? "Sealed" : "Synchronized",
+                                                {}});
+            } else if (word.text == "mut") {
+                record(Diagnostic(word.span, "'mut' does not apply to this declaration").with_code("E0274")
+                           .label("'mut' modifies no declaration yet"));
+            } else {
+                proof_word = word.span;
+            }
+        }
+        const auto introducer = cursor_;
         result.constant = match("const");
         if (!result.constant && at_last_declaration()) {
             advance();
@@ -1069,12 +1161,25 @@ private:
         } else if (!result.constant) {
             expect("let");
         }
+        for (const auto& modifier : modifiers) {
+            if (modifier.word == "extension" && result.constant)
+                record(Diagnostic(modifier.span, "'extension' does not combine with '" + tokens_[introducer].text + "'")
+                           .with_code("E0274").label("an extension function is declared with 'let'"));
+            else if (modifier.word == "override" && result.last)
+                record(Diagnostic(modifier.span, "'override' does not combine with 'last'").with_code("E0274")
+                           .label("an override is declared with 'let' or 'const'"));
+            else if (modifier.word == "proof" && result.constant)
+                record(Diagnostic(modifier.span, "'proof' does not combine with '" + tokens_[introducer].text + "'")
+                           .with_code("E0274").label("a proof is declared with 'let'"));
+        }
+        if (proof_word && !result.constant) {
+            law_fulfillment(result, *proof_word);
+            result.span = span_from(start);
+            return result;
+        }
         if (match(".")) {
-            const auto malformed_extension = [&](const Span& word, const std::string& reason) {
-                return Diagnostic(word, "malformed extension declaration").with_code("E0228").label(reason);
-            };
             if (!result.constant && !result.static_member && at_contextual("proof")) {
-                law_fulfillment(result);
+                law_fulfillment(result, advance().span);
                 result.span = span_from(start);
                 return result;
             }

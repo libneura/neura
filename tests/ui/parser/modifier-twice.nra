@@ -1,0 +1,8 @@
+// A modifier written twice (E0274), without a fix.
+let Base = class (
+    export let size = func -> int => 1;
+);
+
+let Twice = class : Base (
+    export override override let size = func -> int => 2;
+);

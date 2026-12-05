@@ -1,0 +1,8 @@
+error[E0274]: the modifier 'override' is written twice
+ --> $DIR/modifier-twice.nra:7:21
+  |
+7 |     export override override let size = func -> int => 2;
+  |                     ^^^^^^^^ written again here
+  |            -------- first written here
+
+For more information about this error, try `neura explain E0274`.

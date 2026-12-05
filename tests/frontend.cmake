@@ -1315,6 +1315,9 @@ if(NOT own_output STREQUAL "6\n2\n")
     message(FATAL_ERROR "Unexpected output of tag-not-thread-safe-own.nvr: ${own_output}")
 endif()
 check_rejection(tag-final-sealed ".[Final, Sealed]\nlet C = class ();" "2:10" "'sealed' conflicts with .Final")
+# The retired 'law.invariant' (E0273); its fix gives 'invariant law', which
+# is deferred (E1421), so it has no UI test with a fixed source.
+check_rejection(retired-law-invariant "let C = class (\n    let Ready = law.invariant (\n        holds: true;\n    );\n);" "3:17" "error\\[E0273\\]: the dot modifier 'law.invariant' is retired; write 'invariant law'")
 check_rejection(tag-hot-cold ".Hot\n.Cold\nlet f = func() -> int32 {\n    return 1;\n};" "3:1" ".Cold conflicts with .Hot")
 check_rejection(tag-discard-name ".Stable\nlet _ = 3;" "2:1" "tags cannot apply to '_'")
 check_rejection(tag-end-of-file "let x: int32 = 1;\n.Stable" "3:8" "expected a declaration after tags")

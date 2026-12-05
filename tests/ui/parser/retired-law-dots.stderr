@@ -1,0 +1,13 @@
+error[E0273]: the dot modifier 'rewrite.rev' is retired; write 'reverse rewrite'
+ --> $DIR/retired-law-dots.nra:9:13
+  |
+9 |             rewrite.rev identity in { true == _ : bool };
+  |             ^^^^^^^^^^^ retired modifier form
+  |
+  = note: 'reverse' stands before 'rewrite'
+help: write 'reverse' before 'rewrite'
+  |
+9 |             reverse rewrite identity in { true == _ : bool };
+  |             ++++++++
+
+For more information about this error, try `neura explain E0273`.

@@ -1,0 +1,25 @@
+error[E0273]: the dot modifier 'let.extension' is retired; write 'extension let'
+ --> $DIR/retired-let-extension-proof.nra:2:8
+  |
+2 | export let.extension shout = func(text: string) -> string => text + "!";
+  |        ^^^^^^^^^^^^^ retired modifier form
+  |
+  = note: a modifier is a word before 'let', 'const' or 'last', in any order
+help: write 'extension' before 'let'
+  |
+2 | export extension let shout = func(text: string) -> string => text + "!";
+  |        ++++++++++
+
+error[E0273]: the dot modifier 'let.proof' is retired; write 'proof let'
+  --> $DIR/retired-let-extension-proof.nra:17:5
+   |
+17 |     let.proof AlwaysTrue: {==};
+   |     ^^^^^^^^^ retired modifier form
+   |
+   = note: a modifier is a word before 'let', 'const' or 'last', in any order
+help: write 'proof' before 'let'
+   |
+17 |     proof let AlwaysTrue: {==};
+   |     ++++++
+
+For more information about this error, try `neura explain E0273`.

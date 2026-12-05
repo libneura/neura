@@ -1738,9 +1738,7 @@ Json AnalysisSession::completion(const EditorDocument &doc, std::size_t offset, 
         for (const auto &token : doc.tokens)
             if (token.kind != TokenKind::End && token.span.offset + token.span.length <= offset)
                 words.push_back(token.text);
-        const bool dotted = words.size() >= 3 && words.back() == "override" && words[words.size() - 2] == "." &&
-                            (words[words.size() - 3] == "let" || words[words.size() - 3] == "const");
-        if (!dotted && !after_override_modifier(words))
+        if (!after_override_modifier(words))
             return Json{{"isIncomplete", false}, {"items", items}};
     }
     const auto identifier = [](char c) {
@@ -1847,48 +1845,6 @@ Json AnalysisSession::completion(const EditorDocument &doc, std::size_t offset, 
         if (words > 0 && words < clause.size() && clause[clause.size() - 1 - words]->text == "|") {
             add("get", 14, "accessor clause", "`| " + std::string(clause.back()->text) + " get:` reads the property.");
             add("set", 14, "accessor clause", "`| " + std::string(clause.back()->text) + " set:` assigns it.");
-            return Json{{"isIncomplete", false}, {"items", items}};
-        }
-    }
-    // After `| get.` or `| set.`, the dispatch word of an accessor clause:
-    // `override:` under `let.override`, `virtual:` under any other member
-    // (docs/design/Records030.md, edge case 144).
-    if (before != std::string::npos && doc.source[before] == '.') {
-        std::optional<std::size_t> dot;
-        for (std::size_t i = doc.tokens.size(); i > 0;) {
-            const auto &t = doc.tokens[--i];
-            if (t.kind == TokenKind::End || t.span.offset >= start)
-                continue;
-            if (t.span.offset == before)
-                dot = i;
-            break;
-        }
-        if (dot && *dot >= 2 && (doc.tokens[*dot - 1].text == "get" || doc.tokens[*dot - 1].text == "set") &&
-            doc.tokens[*dot - 2].text == "|") {
-            // The member is the declaration that ends at the ';' before the
-            // clause; it begins after the ';', '(' or '{' before that.
-            std::size_t first = *dot - 2;
-            while (first > 0 && doc.tokens[first - 1].text != ";")
-                --first;
-            // Earlier clauses of the same member are skipped.
-            std::size_t begin = first;
-            do {
-                begin = begin > 0 ? begin - 1 : 0;
-                while (begin > 0 && doc.tokens[begin - 1].text != ";" && doc.tokens[begin - 1].text != "(" &&
-                       doc.tokens[begin - 1].text != "{")
-                    --begin;
-            } while (begin > 0 && doc.tokens[begin].text == "|" && doc.tokens[begin - 1].text == ";");
-            bool overriding = false;
-            for (std::size_t i = begin; i + 2 < first; ++i)
-                overriding = overriding || (doc.tokens[i].text == "let" && doc.tokens[i + 1].text == "." &&
-                                            doc.tokens[i + 2].text == "override");
-            // `override let`, or an earlier `| override` clause.
-            for (std::size_t i = begin; i < first; ++i)
-                overriding = overriding || (doc.tokens[i].kind == TokenKind::Keyword && doc.tokens[i].text == "override");
-            if (overriding)
-                add("override:", 14, "accessor clause", "`| get.override:` replaces the inherited accessor.");
-            else
-                add("virtual:", 14, "accessor clause", "`| get.virtual:` lets a subclass override the accessor.");
             return Json{{"isIncomplete", false}, {"items", items}};
         }
     }
@@ -2182,21 +2138,11 @@ Json AnalysisSession::completion(const EditorDocument &doc, std::size_t offset, 
             if (enclosing.declaration && enclosing.declaration->kind == Declaration::Kind::Class)
                 add("as", 14, "Declare a class cast");
         }
-        if (!in_function && enclosing.declaration && (enclosing.declaration->kind == Declaration::Kind::Class ||
-            enclosing.declaration->base || !enclosing.declaration->interfaces.empty())) {
-            add("override", 14, "Replace an inherited member");
-            if (!items.empty() && items.back()["label"].string() == "override") {
-                items.back()["textEdit"]["newText"] = "override ";
-                items.back()["command"] = Json{{"title", "Complete inherited member"}, {"command", "editor.action.triggerSuggest"}};
-            }
-        }
         return Json{{"isIncomplete", false}, {"items", items}};
     }
     std::vector<std::string_view> head;
     for (const auto *token : preceding) head.push_back(token->text);
-    const bool overriding = (text_before(0) == "override" && text_before(1) == "." &&
-                             (text_before(2) == "let" || text_before(2) == "const")) ||
-                            after_override_modifier(head);
+    const bool overriding = after_override_modifier(head);
     const auto add_declaration = [&](Target target) {
         const auto &declaration = *target.declaration;
         if (!doc.library && target.document->library && std::any_of(declaration.tags.begin(), declaration.tags.end(),

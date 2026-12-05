@@ -33,18 +33,16 @@ class EditorRegressionTests(unittest.TestCase):
         return {item['label'] for item in self.complete(marked)}
 
     def test_declaration_modifiers_are_contextual(self):
+        # After 'let.' only the forms that are not modifiers remain:
+        # 'override' is a word before 'let' (E0273 retires 'let.override').
         self.assertEqual(self.labels('let.<cursor>'), {'promote'})
         self.assertEqual(self.labels('let Base = module ();\nlet App = module:Base (\n let.<cursor>\n);'),
-                         {'promote', 'override'})
+                         {'promote'})
         self.assertEqual(self.labels('let Base = class ();\nlet Child = class:Base (\n let.<cursor>\n);'),
-                         {'as', 'override'})
+                         {'as'})
         self.assertEqual(self.labels('let Base = class ();\nlet Child = class:Base (\n const.<cursor>\n);'),
-                         {'override'})
+                         set())
         self.assertEqual(self.labels('let work = func {\n let.<cursor>\n};'), set())
-        item = next(item for item in self.complete('let Base = module ();\nlet App = module:Base (let.ov<cursor>);')
-                    if item['label'] == 'override')
-        self.assertEqual(item['textEdit']['newText'], 'override ')
-        self.assertEqual(item['command']['command'], 'editor.action.triggerSuggest')
 
     def test_std_import_paths_without_successful_lowering(self):
         self.assertIn('Std', self.labels('let io = import:<cursor>'))

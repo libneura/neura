@@ -879,6 +879,43 @@ private:
         Span span;
     };
 
+    // A retired dot form, `head.word` (E0273): the fix deletes the tokens
+    // `deleted` (each '.' and word, so that a comment between them stays)
+    // and writes `inserted` and a space at `at`.
+    static Diagnostic retired_dot_form(const Span& head, const std::vector<Span>& deleted, const std::string& form,
+                                       const std::string& written, const std::string& inserted, const Span& at,
+                                       const std::string& note) {
+        const Span insert{at.file, at.line, at.column, at.offset, 0};
+        const auto& last = deleted.back();
+        const Span whole{head.file, head.line, head.column, head.offset, last.offset + last.length - head.offset};
+        std::vector<DiagnosticEdit> edits;
+        for (const auto& span : deleted) edits.push_back({span, ""});
+        edits.push_back({insert, inserted + " "});
+        return Diagnostic(whole, "the dot modifier '" + form + "' is retired; write '" + written + "'")
+            .with_code("E0273")
+            .label("retired modifier form")
+            .note(note)
+            .suggest("write '" + inserted + "' before '" + written.substr(written.rfind(' ') + 1) + "'",
+                     std::move(edits), Applicability::MachineApplicable);
+    }
+
+    // The keyword-dot modifier `let.override` (and its siblings), retired
+    // for the word before the introducer (E0273). The fix deletes '.word'
+    // and writes the word at its canonical place among the modifiers
+    // already written, without reordering them.
+    static Diagnostic retired_dot_modifier(const std::vector<WrittenModifier>& modifiers, const Token& introducer,
+                                           const Span& dot, const Token& word) {
+        auto at = introducer.span;
+        for (const auto& modifier : modifiers)
+            if (modifier_rank(modifier.word) > modifier_rank(word.text)) {
+                at = modifier.span;
+                break;
+            }
+        return retired_dot_form(introducer.span, {dot, word.span}, introducer.text + "." + word.text,
+                                word.text + " " + introducer.text, word.text, at,
+                                "a modifier is a word before 'let', 'const' or 'last', in any order");
+    }
+
 
     // `last` is contextual: it starts a declaration only when an identifier
     // follows, which no expression statement can begin with, so `last = v;`,
@@ -1173,6 +1210,9 @@ private:
                 record(Diagnostic(modifier.span, "'proof' does not combine with '" + tokens_[introducer].text + "'")
                            .with_code("E0274").label("a proof is declared with 'let'"));
         }
+        if (at(".") && (next_keyword(1, "override") || next_is_word(1, "extension") ||
+                        (!result.constant && !result.static_member && next_is_word(1, "proof"))))
+            record(retired_dot_modifier(modifiers, tokens_[introducer], current().span, tokens_[cursor_ + 1]));
         if (proof_word && !result.constant) {
             law_fulfillment(result, *proof_word);
             result.span = span_from(start);
@@ -1691,11 +1731,16 @@ private:
         clause.setter = keyword.text == "set";
         clause.keyword = keyword.span;
         clause.override_word = override_word;
-        if (!override_word && match(".")) {
+        if (!override_word && at(".")) {
+            const auto& dot = advance();
             if (!at("override"))
                 throw malformed_hook(current().span, "only '.override' may follow 'get' or 'set'")
                     .label("expected 'override', " + found_text(current()));
             clause.override_word = advance().span;
+            // `set.override` is retired for `override set` (E0273).
+            record(retired_dot_form(keyword.span, {dot.span, *clause.override_word}, keyword.text + ".override",
+                                    "override " + keyword.text, "override", keyword.span,
+                                    "'override' stands before 'get' or 'set'"));
         }
         if (!at(":"))
             throw malformed_hook(current().kind == TokenKind::End ? after_previous() : current().span,

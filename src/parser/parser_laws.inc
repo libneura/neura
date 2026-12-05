@@ -95,7 +95,13 @@
         if (at_contextual("invariant")) law.invariant = advance().span;
         law.keyword = advance().span;
         law.override_word = std::move(override_word);
-        if (!law.invariant && match(".")) law.invariant = identifier().span;
+        if (!law.invariant && at(".")) {
+            const auto& dot = advance();
+            law.invariant = identifier().span;
+            // `law.invariant` is retired for `invariant law` (E0273).
+            record(retired_dot_form(law.keyword, {dot.span, *law.invariant}, "law.invariant", "invariant law",
+                                    "invariant", law.keyword, "'invariant' stands before 'law'"));
+        }
         declaration.generics = generic_parameters();
         law.open = current().span;
         expect("(");
@@ -407,6 +413,11 @@
                 if (reverse_word)
                     record(Diagnostic(rev, "the modifier 'reverse' is written twice").with_code("E0274")
                                .label("written again here").label(*reverse_word, "first written here"));
+                else
+                    // `rewrite.rev` is retired for `reverse rewrite` (E0273).
+                    record(retired_dot_form(result.keyword, {tokens_[cursor_ - 2].span, rev}, "rewrite.rev",
+                                            "reverse rewrite", "reverse", result.keyword,
+                                            "'reverse' stands before 'rewrite'"));
                 result.reverse = true;
             }
             result.children.push_back(proof_expression());

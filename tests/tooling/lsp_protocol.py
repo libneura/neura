@@ -886,27 +886,6 @@ class LanguageServerTests(unittest.TestCase):
         self.assertIn('already exists', result.stderr)
         self.assertEqual({item: item.read_text() for item in project.rglob('*.nra')}, before)
 
-    def test_accessor_dispatch_word_completion(self):
-        # Edge case 144: after `| get.`, `override:` under `override let`
-        # and `virtual:` under an ordinary field.
-        base = ('let Shape = class (\n    export let label: string = "s";\n        | virtual get: label;\n);\n'
-                'let Circle = class: Shape (\n    export override let label: string;\n')
-        for name, source, line, expected in (
-                ('override.nra', base + '        | get.', 6, 'override:'),
-                ('second.nra', base + '        | override get: "c";\n        | set.', 7, 'override:'),
-                ('virtual.nra', 'let Shape = class (\n    export let label: string = "s";\n        | get.', 2,
-                 'virtual:'),
-                ('word.nra', base.replace('export override let', 'export override let') + '        | get.', 6,
-                 'override:')):
-            with self.subTest(name=name):
-                path = self.root / name
-                self.client.open(path, source)
-                items = self.client.request('textDocument/completion', params(path, line, 14))['items']
-                self.assertEqual([item['label'] for item in items], [expected])
-                reports = [n['params']['diagnostics'] for n in self.client.notifications
-                           if n['method'] == 'textDocument/publishDiagnostics' and n['params']['uri'] == path.as_uri()]
-                self.assertEqual([item['code'] for item in reports[-1]], ['E0202'])
-
     def test_incomplete_json_derivation_keeps_previous_symbols(self):
         path = self.root / 'model.nra'
         self.client.open(path, 'let visible = 1;\nlet Incomplete = derive')

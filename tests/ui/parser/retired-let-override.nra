@@ -1,0 +1,10 @@
+// The retired 'let.override' (E0273): the fix writes 'override' at its place
+// among the modifiers already written.
+let Shape = class (
+    export let name = func -> string => "shape";
+    export let size = func -> int => 1;
+);
+let Square = class : Shape (
+    export let.override name = func -> string => "square";
+    export synchronized let.override size = func -> int => 2;
+);

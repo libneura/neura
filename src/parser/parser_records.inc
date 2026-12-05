@@ -297,7 +297,10 @@ Expr copy_expression(std::size_t start) {
 // may be separated by spaces or comments, and the bodyless form `| get;` of
 // an interface property. Returns true when the clause ended with its ';'.
 bool accessor_clause_form(AccessorClause& clause, Declaration::Kind owner) {
+    const auto written_before = clause.dispatch_words.size();
+    std::vector<Span> dots;
     while (at(".")) {
+        dots.push_back(current().span);
         advance();
         // `override` is a keyword and `virtual` a contextual word.
         if (!(current().kind == TokenKind::Identifier && current().text == "virtual") && !at("override")) {
@@ -305,13 +308,36 @@ bool accessor_clause_form(AccessorClause& clause, Declaration::Kind owner) {
                              "expected 'virtual' or 'override' after '.'").with_code("E0202")
                 .label(current().kind == TokenKind::End ? "expected 'virtual' or 'override' before the end of the file"
                                                         : "expected 'virtual' or 'override', " + found_text(current()))
-                .help("an accessor clause is '| get:', '| get.virtual:' or '| get.override:'");
+                .help("an accessor clause is '| get:', '| virtual get:' or '| override get:'");
         }
         const auto& word = advance();
         clause.dispatch_words.emplace_back(word.text, word.span);
         if (clause.dispatch == AccessorClause::Dispatch::None)
             clause.dispatch = word.text == "virtual" ? AccessorClause::Dispatch::Virtual
                                                      : AccessorClause::Dispatch::Override;
+    }
+    // `get.virtual` and `get.override` are retired for `virtual get` and
+    // `override get` (E0273); a stacked form becomes `override virtual get`.
+    if (clause.dispatch_words.size() > written_before) {
+        const auto keyword = clause.setter ? std::string("set") : std::string("get");
+        std::string form = keyword;
+        bool has_override = false;
+        bool has_virtual = false;
+        for (auto i = written_before; i < clause.dispatch_words.size(); ++i) {
+            form += "." + clause.dispatch_words[i].first;
+            has_override = has_override || clause.dispatch_words[i].first == "override";
+            has_virtual = has_virtual || clause.dispatch_words[i].first == "virtual";
+        }
+        const auto inserted = std::string(has_override ? "override" : "") +
+                              (has_override && has_virtual ? " " : "") + (has_virtual ? "virtual" : "");
+        std::vector<Span> deleted;
+        for (auto i = written_before; i < clause.dispatch_words.size(); ++i) {
+            deleted.push_back(dots[i - written_before]);
+            deleted.push_back(clause.dispatch_words[i].second);
+        }
+        record(retired_dot_form(clause.keyword, deleted, form,
+                                inserted + " " + keyword, inserted, clause.keyword,
+                                "a dispatch word stands before 'get' or 'set'"));
     }
     if (!at(";")) return false;
     if (owner != Declaration::Kind::Interface) {

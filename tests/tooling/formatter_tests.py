@@ -523,11 +523,11 @@ let with = 1;
 ''')
 
     def test_virtual_accessor_words_are_joined(self):
-        # docs/design/Records030.md, Grammar: the words of a clause may be
-        # separated by spaces or comments; neura fmt writes them joined.
+        # The words of a clause may be separated by any spacing;
+        # neura fmt writes them with one space.
         source = '''let Shape=class(
 export let label:string="s";
-| get . virtual : label;
+| virtual   get : label;
 );
 let Named=interface(
 let name:string;
@@ -536,7 +536,7 @@ let name:string;
 '''
         self.assertEqual(self.formatted(source), '''let Shape = class (
     export let label: string = "s";
-        | get.virtual: label;
+        | virtual get: label;
 );
 let Named = interface (
     let name: string;

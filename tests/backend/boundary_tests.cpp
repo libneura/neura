@@ -455,6 +455,8 @@ NEURA_TEST(boundary, public_library_members_hand_out_only_the_listed_internal_ty
                    // can only pass it back.
                    "callback-parameter Sequence.Sequence.init(more): Sequence.Pull",
                    "callback-parameter Sequence.Sequence.init(pull): Sequence.Pull",
+                   // The same family: the value a program passes back here is the Pull the library handed its
+                   // callbacks above.
                    "replay-parameter Sequence.Sequence.init(request): Sequence.Pull",
                },
                "the public standard library");

@@ -11,7 +11,7 @@ let make = func -> UniquePointer<Point> {
     return made;
 };
 
-let.extension describe = func(value: class) -> string => "a value";
+extension let describe = func(value: class) -> string => "a value";
 
 let run = func -> string {
     let owner = make();

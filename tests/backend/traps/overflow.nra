@@ -8,7 +8,7 @@ let Overflow = module:program.Entry (
         return ++value;
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line("before overflow");
         if (increment(127) > 0) {
             console.print_line("unreachable");

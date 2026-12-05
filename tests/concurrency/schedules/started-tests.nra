@@ -1,0 +1,65 @@
+let channels = import:Std.Concurrent.Channel;
+let durations = import:Std.Time.Duration;
+let pending = import:Std.Concurrent.Pending;
+let result = import:Std.Core.Result;
+let test = import:Std.Test;
+let timers = import:Std.Concurrent.Timer;
+let.promote _ = import:Std.Core.Unit;
+
+// A started request racing a channel (Concurrency.md section 6), under
+// --virtual-time and schedule exploration: one task sends after 5 ms while
+// the other selects over that channel and a sleep of 5 ms started at the
+// same time. Whichever arm commits, exactly one does, and the other value is
+// still obtained afterwards, so the totals are the same in every schedule.
+let StartedTests = module (
+    let send_later = func(sender: channels.Sender<int>) -> int {
+        match (timers.after(durations.of_millis(5))) {
+            result.Result.Ok(timer) => {
+                let _ = timer.wait();
+            },
+            result.Result.Err(_) => {},
+        }
+        let _ = sender.send(7);
+        return 0;
+    };
+
+    let ok = func(outcome: result.Result<Unit>) -> int => match (outcome) {
+        result.Result.Ok(_) => 1,
+        result.Result.Err(_) => 0,
+    };
+
+    export let test_one_arm_commits_and_nothing_is_lost = func() -> void {
+        const [sender, receiver, _] = channels.open<int>(1);
+        let request_first = 0;
+        let channel_first = 0;
+        let total = 0;
+        scope {
+            spawn send_later(sender);
+            last sleeping = pending.start_sleep(durations.of_millis(5));
+            select {
+                let outcome = sleeping.wait() => {
+                    request_first = 1;
+                    total = total + ok(outcome);
+                    match (receiver.receive()) {
+                        channels.Received.Value(value) => {
+                            total = total + value;
+                        },
+                        _ => {},
+                    }
+                },
+                let message = receiver.receive() => {
+                    channel_first = 1;
+                    match (message) {
+                        channels.Received.Value(value) => {
+                            total = total + value;
+                        },
+                        _ => {},
+                    }
+                    total = total + ok(sleeping.wait());
+                },
+            }
+        }
+        test.assert_equal_int32(1, request_first + channel_first);
+        test.assert_equal_int32(8, total);
+    };
+);

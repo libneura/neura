@@ -1,0 +1,7 @@
+// An implementation whose parameter is named apart from the requirement's (E0560).
+let Shape = interface (
+    let scale = func(factor: int) -> int;
+);
+let Square = class implements Shape (
+    export let scale = func(by: int) -> int => by * 4;
+);

@@ -33,18 +33,16 @@ class EditorRegressionTests(unittest.TestCase):
         return {item['label'] for item in self.complete(marked)}
 
     def test_declaration_modifiers_are_contextual(self):
+        # After 'let.' only the forms that are not modifiers remain:
+        # 'override' is a word before 'let' (E0273 retires 'let.override').
         self.assertEqual(self.labels('let.<cursor>'), {'promote'})
         self.assertEqual(self.labels('let Base = module ();\nlet App = module:Base (\n let.<cursor>\n);'),
-                         {'promote', 'override'})
+                         {'promote'})
         self.assertEqual(self.labels('let Base = class ();\nlet Child = class:Base (\n let.<cursor>\n);'),
-                         {'as', 'override'})
+                         {'as'})
         self.assertEqual(self.labels('let Base = class ();\nlet Child = class:Base (\n const.<cursor>\n);'),
-                         {'override'})
+                         set())
         self.assertEqual(self.labels('let work = func {\n let.<cursor>\n};'), set())
-        item = next(item for item in self.complete('let Base = module ();\nlet App = module:Base (let.ov<cursor>);')
-                    if item['label'] == 'override')
-        self.assertEqual(item['textEdit']['newText'], 'override ')
-        self.assertEqual(item['command']['command'], 'editor.action.triggerSuggest')
 
     def test_std_import_paths_without_successful_lowering(self):
         self.assertIn('Std', self.labels('let io = import:<cursor>'))
@@ -105,8 +103,8 @@ class EditorRegressionTests(unittest.TestCase):
                   'export let Mode = enum (One); export let Nested = module (); export let Alias = Shared; '
                   'export last last_value: int = 1; export const Limit = 2; '
                   'let private = 2;);\n'
-                  'let App = module:Base (\n export let.override inherited = func -> int => 2;\n'
-                  ' export let.override <cursor>\n);')
+                  'let App = module:Base (\n export override let inherited = func -> int => 2;\n'
+                  ' export override let <cursor>\n);')
         self.assertEqual(self.labels(source), {'needed', 'setting', 'Alias', 'last_value', 'Limit'})
         # Check the actual language boundary as well as the suggestion list:
         # fresh nominal definitions fail, while an alias preserves identity.
@@ -114,32 +112,38 @@ class EditorRegressionTests(unittest.TestCase):
         for definition in ['class ()', 'interface ()', 'enum (One)', 'module ()']:
             with self.subTest(definition=definition):
                 path.write_text(f'let Base = module (export let Thing = {definition};); '
-                                f'let Child = module:Base (export let.override Thing = {definition};);')
+                                f'let Child = module:Base (export override let Thing = {definition};);')
                 result = subprocess.run([str(BINARY), 'check', str(path), '--error-format=short'],
                                         capture_output=True, text=True)
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn('E0502', result.stderr)
         path.write_text('let Shared = class (); let Base = module (export let Alias = Shared; '
                         'export last last_value: int = 1; export const Limit = 2;); '
-                        'let Child = module:Base (export let.override Alias = Shared; '
-                        'export let.override last_value = 2; export const.override Limit = 3;);')
+                        'let Child = module:Base (export override let Alias = Shared; '
+                        'export override let last_value = 2; export override const Limit = 3;);')
         result = subprocess.run([str(BINARY), 'check', str(path)], capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_class_override_candidates_filter_forbidden_members(self):
         source = ('let View = interface (let required = func -> int;);\n'
                   'let Base = class (\n export let open = func -> int => 1;\n'
-                  ' #Final\n export let closed = func -> int => 1;\n'
+                  ' .Final\n export let closed = func -> int => 1;\n'
                   ' export let field = 1;\n export let init = func {};\n'
                   ' export static let utility = func -> int => 1;\n'
                   ' export let generic = func<T>(value: T) -> T => value;\n'
                   ' export let overloaded = func(value: int) -> int => value or func(value: string) -> int => 1;\n'
-                  ');\nlet Child = class:Base implements View (\n export let.override <cursor>\n);')
-        self.assertEqual(self.labels(source), {'open', 'required', 'equals', 'hash_code', 'to_string'})
+                  ');\nlet Child = class:Base implements View (\n export override let <cursor>\n);')
+        # An interface's requirement is implemented without 'override' (E0591).
+        self.assertEqual(self.labels(source), {'open', 'equals', 'hash_code', 'to_string'})
+        self.assertNotIn('required', self.labels(source))
+        self.assertNotIn('required', self.labels('let View = interface (let required = func -> int;);\n'
+                                                 'let Wider = interface:View (\n override let <cursor>\n);'))
 
     def test_imported_entry_override_and_nested_member_completion(self):
         self.assertEqual(self.labels('let program = import:Std.Program;\n'
-                                     'let App = module:program.Entry (export let.override <cursor>);'), {'main'})
+                                     'let App = module:program.Entry (export override let <cursor>);'), {'main'})
+        self.assertEqual(self.labels('let program = import:Std.Program;\n'
+                                     'let App = module:program.Entry (export override let <cursor>);'), {'main'})
         self.assertIn('Ok', self.labels('let program = import:Std.Program;\nlet code = program.ExitCode.<cursor>;'))
         self.assertIn('print_line', self.labels('let console = import:Std.Io.Console;\nconsole.<cursor>'))
 
@@ -269,7 +273,7 @@ class EditorRegressionTests(unittest.TestCase):
 
     def test_interface_statics_are_only_available_on_declaring_interface(self):
         declaration = ('let I = interface (static let utility = func -> int => 1; let required = func -> int;);\n'
-                       'let C = class implements I (export let.override required = func -> int => 1;);\n')
+                       'let C = class implements I (export let required = func -> int => 1;);\n')
         self.assertEqual(self.labels(declaration + 'I.<cursor>'), {'utility'})
         self.assertEqual(self.labels(declaration + 'C.<cursor>'), set())
         self.assertEqual(self.labels(declaration + 'let work = func(item: I) { item.<cursor> };'), {'required'})
@@ -310,7 +314,11 @@ class EditorRegressionTests(unittest.TestCase):
         self.assertEqual(triggered('let <cursor>'), [])
         self.assertEqual(triggered('let value = 1; <cursor>'), [])
         self.assertEqual({item['label'] for item in triggered('let Base = module (export let needed = func -> int;);\n'
-                         'let App = module:Base (export let.override <cursor>);')}, {'needed'})
+                         'let App = module:Base (export override let <cursor>);')}, {'needed'})
+        self.assertEqual({item['label'] for item in triggered('let Base = module (export let needed = func -> int;);\n'
+                         'let App = module:Base (export override let <cursor>);')}, {'needed'})
+        self.assertEqual(triggered('let Base = module (export let needed = func -> int;);\n'
+                                   'let App = module:Base (export static let <cursor>);'), [])
 
     def test_stdlib_hover_renders_brief(self):
         path = self.root / 'float.nra'
@@ -321,12 +329,24 @@ class EditorRegressionTests(unittest.TestCase):
         self.assertNotIn('@brief', hover)
 
     def test_dot_tag_completion_uses_parser_context(self):
-        for index, prefix in enumerate(('.', '#', '.[', '#[')):
+        for index, prefix in enumerate(('.', '.[')):
             with self.subTest(prefix=prefix):
                 path = self.root / f'tags-{index}.nra'
                 self.client.open(path, prefix + 'Not')
                 items = self.client.request('textDocument/completion', params(path, 0, len(prefix) + 3))['items']
                 self.assertIn('Note', [item['label'] for item in items])
+
+        # The retired '#' (E0272) is not a tag opener: the answer holds no
+        # tag name, and '#' does not trigger completion.
+        self.assertNotIn('#', self.client.capabilities['completionProvider']['triggerCharacters'])
+        for index, prefix in enumerate(('#', '#[')):
+            with self.subTest(prefix=prefix):
+                path = self.root / f'retired-tags-{index}.nra'
+                self.client.open(path, prefix + 'Not')
+                result = self.client.request('textDocument/completion', params(path, 0, len(prefix) + 3))
+                labels = [item['label'] for item in result['items']]
+                self.assertNotIn('Note', labels)
+                self.assertNotIn('NotThreadSafe', labels)
 
         path = self.root / 'continued-member.nra'
         self.client.open(path, 'let Store = module (export let Notice = 1;);\n'
@@ -335,6 +355,15 @@ class EditorRegressionTests(unittest.TestCase):
         labels = [item['label'] for item in items]
         self.assertIn('Notice', labels)
         self.assertNotIn('Note', labels)
+
+    def test_tag_hover_shows_the_dot_sigil_only(self):
+        path = self.root / 'tag-hover.nra'
+        self.client.open(path, '.Final\nlet A = class ();\n#Final\nlet B = class ();\n')
+        hover = self.client.request('textDocument/hover', params(path, 0, 2))['contents']['value']
+        self.assertIn('.Final', hover)
+        self.assertNotIn('#Final', hover)
+        # A tag written with the retired '#' is presented only through E0272.
+        self.assertIsNone(self.client.request('textDocument/hover', params(path, 2, 2)))
 
     def test_completion_ignores_strings_and_comments(self):
         self.assertEqual(self.labels('let text = "import:Std.<cursor>";'), set())

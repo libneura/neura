@@ -1,0 +1,8 @@
+error[E0274]: the modifier 'override' is written twice
+ --> $DIR/override-twice-dot.nra:8:24
+  |
+8 |         | override get.override: 1;
+  |                        ^^^^^^^^ written again here
+  |           -------- first written here
+
+For more information about this error, try `neura explain E0274`.

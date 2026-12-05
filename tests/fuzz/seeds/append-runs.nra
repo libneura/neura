@@ -8,7 +8,7 @@ let lists = import:Std.Collections.Lists;
 let program = import:Std.Program;
 
 let AppendRuns = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let filled = lists.filled<int64>(7, 5);
         let b = builders.create();
         b.append("left ");

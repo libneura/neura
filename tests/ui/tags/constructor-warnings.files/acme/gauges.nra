@@ -1,0 +1,22 @@
+let Gauges = module (
+    export let Dial = class (
+        export let value: int32 = 0;
+
+        .Deprecated(as_of: "0.3.1", reason: "use Meter")
+        export let init = func() {
+            value = 1;
+        };
+    );
+
+    export let Meter = class (
+        export let value: int32 = 0;
+
+        .Experimental(feature: "meters")
+        export let init = func() {
+            value = 2;
+        };
+    );
+
+    // The library's own subclass: its implicit constructor uses Dial's.
+    export let Pointer = class:Dial ();
+);

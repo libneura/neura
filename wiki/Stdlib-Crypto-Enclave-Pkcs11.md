@@ -12,7 +12,7 @@ The following public declarations are taken from the module source; each links t
 - **Pkcs11** · [`export let Provider = interface:versioned.VersionedKeyStore<string>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/enclave/pkcs11.nra#L12)
   An opaque versioned key store for this backend. String handles have meaning only to their provider. Since 0.3.0.
 - **Pkcs11** · [`export let open = func(library_path: string, token_label: string) -> Result<Provider>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/enclave/pkcs11.nra#L18)
-  Opens this configured provider. Tagged `#NoDiscard`. Since 0.3.0.
+  Opens this configured provider. Tagged `.NoDiscard`. Since 0.3.0.
 <!-- END SOURCE API -->
 
 ## Shared contracts

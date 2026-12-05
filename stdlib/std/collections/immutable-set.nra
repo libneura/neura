@@ -44,7 +44,7 @@ export let ImmutableSet = module (
 
         /// @brief Another ImmutableSet of the same size whose elements this set all
         /// contains.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: ImmutableSet<T>) {
                 return false;
             }
@@ -62,11 +62,11 @@ export let ImmutableSet = module (
         };
 
         /// @brief The wrapping sum of the element hashes.
-        export let.override hash_code = func -> uint32 => elements.hash_code();
+        export override let hash_code = func -> uint32 => elements.hash_code();
 
         /// @brief `{a, b, c}` in iteration order. The elements exist before the set,
         /// so it can never contain itself.
-        export let.override to_string = func -> string => elements.to_string();
+        export override let to_string = func -> string => elements.to_string();
     );
 
     /// @brief Creates a set from a shallow copy of `items`, dropping later duplicates.

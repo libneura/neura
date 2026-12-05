@@ -19,7 +19,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **TokenBucketLimiter** · [`export let TokenBucketLimiter = class implements limiters.RateLimiter`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/token-bucket-limiter.nra#L16)
-  One token bucket per key. Tagged `#Final`, `#NotThreadSafe`.
+  One token bucket per key. Tagged `.Final`, `.NotThreadSafe`.
 - **TokenBucketLimiter.TokenBucketLimiter** · [`export let init = func(size: int, refill: int, refill_period: durations.Duration, source: Clock)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/token-bucket-limiter.nra#L31)
   A limiter whose buckets hold `size` tokens and gain `refill` tokens per `refill_period`. The arguments are checked as for `TokenBucket`.
 - **TokenBucketLimiter.TokenBucketLimiter** · [`export let try_acquire = func(key: string, permits: int) -> Result<limiters.RateDecision>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/token-bucket-limiter.nra#L41)
@@ -30,7 +30,7 @@ The following public declarations are taken from the module source; each links t
   Drops the bucket of `key`; its next request starts full. Returns whether it had one.
 - **TokenBucketLimiter.TokenBucketLimiter** · [`export let clear = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/token-bucket-limiter.nra#L56)
   Drops every bucket.
-- **TokenBucketLimiter.TokenBucketLimiter** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/token-bucket-limiter.nra#L61)
+- **TokenBucketLimiter.TokenBucketLimiter** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/token-bucket-limiter.nra#L61)
   Text such as "TokenBucketLimiter(capacity 10, 2 keys)".
 <!-- END SOURCE API -->
 

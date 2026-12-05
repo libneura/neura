@@ -47,7 +47,7 @@ let contact_page = func(form: forms.Form, name: forms.Field<string>, email: form
 };
 
 let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let outbox: string[list] = new;
         let name = new forms.Field<string>("name", "Name", "", forms.required_text("Please enter your name"));
         let email = new forms.Field<string>("email", "E-mail", "", forms.email("Please enter an e-mail address"));

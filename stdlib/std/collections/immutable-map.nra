@@ -63,7 +63,7 @@ export let ImmutableMap = module (
 
         /// @brief Another ImmutableMap of the same size in which, for each of its
         /// entries, this map holds an equal value for the key.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: ImmutableMap<K, V>) {
                 return false;
             }
@@ -92,11 +92,11 @@ export let ImmutableMap = module (
 
         /// @brief The wrapping sum over entries of the key hash exclusive-or the
         /// value hash.
-        export let.override hash_code = func -> uint32 => associations.hash_code();
+        export override let hash_code = func -> uint32 => associations.hash_code();
 
         /// @brief `{k: v, k2: v2}` in iteration order. The entries exist before the
         /// map, so it can never contain itself.
-        export let.override to_string = func -> string => associations.to_string();
+        export override let to_string = func -> string => associations.to_string();
     );
 
     /// @brief Copies `entries`. Traps with "invalid argument: duplicate key" when two

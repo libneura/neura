@@ -3,7 +3,7 @@
 let program = import:Std.Program;
 
 export let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         program.Process.exit(256);
         return program.ExitCode.Ok;
     };

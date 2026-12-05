@@ -20,8 +20,9 @@ import sys
 import tempfile
 import threading
 import time
-import zlib
 from pathlib import Path
+
+import curl_request
 
 FAILURES = []
 LINUX = sys.platform.startswith("linux")
@@ -970,14 +971,11 @@ def test_tls(args, image):
         if args.curl:
             for url, expected in ((f"https://127.0.0.1:{host.ports['https']}/hello", "hello from https"),
                                   (f"http://127.0.0.1:{host.port}/hello", "hello from http")):
-                result = subprocess.run([args.curl, "-sS", "--cacert", str(certificate), url], capture_output=True,
-                                        text=True, timeout=30)
-                check(result.returncode == 0 and result.stdout.strip() == expected,
-                      f"curl {url}: {result.returncode} {result.stdout!r} {result.stderr}")
-            result = subprocess.run([args.curl, "-sS", "--cacert", str(certificate), "-X", "POST", "--data-binary",
-                                     "curl body", f"https://127.0.0.1:{host.ports['https']}/echo"],
-                                    capture_output=True, text=True, timeout=30)
-            check(result.returncode == 0 and result.stdout == "curl body", f"curl POST: {result.stdout!r}")
+                code, _, text, err = curl_version(args, url, cafile=certificate)
+                check(code == 0 and text == expected + "\n", f"curl {url}: {code} {text!r} stderr={err!r}")
+            code, _, text, err = curl_version(args, f"https://127.0.0.1:{host.ports['https']}/echo", cafile=certificate,
+                                         method="POST", body=b"curl body")
+            check(code == 0 and text == "curl body", f"curl POST: {code} {text!r} stderr={err!r}")
             # curl --http2 offers h2 and http/1.1 by ALPN. A build with
             # HTTP/2 selects h2 (decision 9 as amended), one without it
             # http/1.1. A curl without HTTP/2 (--curl-no-http2) cannot ask.
@@ -985,12 +983,9 @@ def test_tls(args, image):
             if args.curl_no_http2:
                 print("SKIP: curl --http2 negotiates: this curl has no HTTP/2 (docs/ContinuousIntegration.md)", flush=True)
             else:
-                result = subprocess.run([args.curl, "-sS", "--http2", "--cacert", str(certificate), "-o", os.devnull,
-                                         "-w", curl_format(args, "%{http_version}"),
-                                         f"https://127.0.0.1:{host.ports['https']}/hello"],
-                                        capture_output=True, text=True, timeout=30)
-                check(result.returncode == 0 and result.stdout == expected,
-                      f"curl --http2 negotiates {expected}: {result.stdout!r} {result.stderr}")
+                code, version, _, err = curl_version(args, f"https://127.0.0.1:{host.ports['https']}/hello", "http2",
+                                                cafile=certificate)
+                check(code == 0 and version == expected, f"curl --http2 negotiates {expected}: {code} {version!r} stderr={err!r}")
         # A plain HTTP request on the TLS port fails the handshake and leaves the host serving.
         raw(host.ports["https"], b"GET / HTTP/1.1\r\nHost: t\r\n\r\n", timeout=3)
         status, _, _ = request(host.port, "GET", "/hello")
@@ -1013,23 +1008,14 @@ def tls_material(args, name="tls", subject="localhost"):
     return certificate, key
 
 
-def curl_format(args, text):
-    """A -w argument that no shell or C runtime can rewrite: @file, the file holding the format. The curl
-    of the Windows runner is a Cygwin program, whose runtime brace-expands "%{http_version}" to
-    "%http_version" when it rebuilds its arguments from the Windows command line."""
-    path = Path(args.work) / f"curl-format-{zlib.crc32(text.encode()):08x}.txt"
-    # curl drops the newlines of a format file: a line break is its escape, backslash and n.
-    path.write_bytes(text.replace("\n", "\\n").encode())
-    return "@" + path.as_posix()
-
-
-def curl_version(args, url, *options, cafile=None):
-    command = [args.curl, "-sS", "-o", "-", "-w", curl_format(args, "\n%{http_version}"), *options]
-    if cafile:
-        command += ["--cacert", str(cafile)]
-    result = subprocess.run(command + [url], capture_output=True, text=True, timeout=30)
-    body, _, version = result.stdout.rpartition("\n")
-    return result.returncode, version, body
+def curl_version(args, url, *options, cafile=None, method=None, body=None):
+    """The exit status, the negotiated HTTP version, the body and curl's standard error of one curl request.
+    `options` are curl long options without their dashes (curl_request.py). Every check message carries the
+    standard error: a failure on a runner is read from its log."""
+    result = curl_request.run(args.curl, args.work, url, *options, method=method, body=body, cacert=cafile,
+                              write_out="\n%{http_version}")
+    text, _, version = result.stdout.decode().rpartition("\n")
+    return result.returncode, version, text, result.stderr.decode(errors="replace").strip()
 
 
 def test_http2_curl(args, image):
@@ -1052,38 +1038,38 @@ def test_http2_curl(args, image):
         host = Host(args, image, "--tls-listen", "127.0.0.1:0", "--cert", str(certificate), "--key", str(key))
         try:
             url = f"https://127.0.0.1:{host.ports['https']}"
-            code, version, body = curl_version(args, url + "/hello", "--http2", cafile=certificate)
-            check(code == 0 and version == "2" and body == "hello from https\n", f"h2 by ALPN: {code} {version} {body!r}")
-            code, version, _ = curl_version(args, url + "/hello", "--http1.1", cafile=certificate)
-            check(code == 0 and version == "1.1", f"http/1.1 by ALPN beside h2: {code} {version}")
-            code, version, body = curl_version(args, url + "/echo", "--http2", "-X", "POST", "--data-binary",
-                                               "h2 body", cafile=certificate)
-            check(code == 0 and version == "2" and body == "h2 body", f"h2 POST: {code} {version} {body!r}")
-            code, version, body = curl_version(args, url + "/stream?3", "--http2", cafile=certificate)
-            check(code == 0 and version == "2" and body == "a" * 3000, f"h2 streamed response: {code} {len(body)}")
+            code, version, body, err = curl_version(args, url + "/hello", "http2", cafile=certificate)
+            check(code == 0 and version == "2" and body == "hello from https\n", f"h2 by ALPN: {code} {version} {body!r} stderr={err!r}")
+            code, version, _, err = curl_version(args, url + "/hello", "http1.1", cafile=certificate)
+            check(code == 0 and version == "1.1", f"http/1.1 by ALPN beside h2: {code} {version} stderr={err!r}")
+            code, version, body, err = curl_version(args, url + "/echo", "http2", method="POST", body=b"h2 body",
+                                               cafile=certificate)
+            check(code == 0 and version == "2" and body == "h2 body", f"h2 POST: {code} {version} {body!r} stderr={err!r}")
+            code, version, body, err = curl_version(args, url + "/stream?3", "http2", cafile=certificate)
+            check(code == 0 and version == "2" and body == "a" * 3000, f"h2 streamed response: {code} {len(body)} stderr={err!r}")
             # The plain listener is not h2c without --h2c.
-            code, _, _ = curl_version(args, f"http://127.0.0.1:{host.port}/hello", "--http2-prior-knowledge")
-            check(code != 0, f"h2c refused without --h2c: {code}")
+            code, _, _, err = curl_version(args, f"http://127.0.0.1:{host.port}/hello", "http2-prior-knowledge")
+            check(code != 0, f"h2c refused without --h2c: {code} stderr={err!r}")
         finally:
             host.stop()
         host = Host(args, image, "--tls-listen", "127.0.0.1:0", "--cert", str(certificate), "--key", str(key),
                     "--no-http2")
         try:
-            code, version, _ = curl_version(args, f"https://127.0.0.1:{host.ports['https']}/hello", "--http2",
+            code, version, _, err = curl_version(args, f"https://127.0.0.1:{host.ports['https']}/hello", "http2",
                                             cafile=certificate)
-            check(code == 0 and version == "1.1", f"--no-http2 negotiates 1.1: {code} {version}")
+            check(code == 0 and version == "1.1", f"--no-http2 negotiates 1.1: {code} {version} stderr={err!r}")
         finally:
             host.stop()
     host = Host(args, image, "--h2c")
     try:
         url = f"http://127.0.0.1:{host.port}/hello"
-        code, version, body = curl_version(args, url, "--http2-prior-knowledge")
-        check(code == 0 and version == "2" and body == "hello from http\n", f"h2c: {code} {version} {body!r}")
-        code, version, body = curl_version(args, url, "--http1.1")
-        check(code == 0 and version == "1.1" and body == "hello from http\n", f"1.1 beside h2c: {code} {version}")
+        code, version, body, err = curl_version(args, url, "http2-prior-knowledge")
+        check(code == 0 and version == "2" and body == "hello from http\n", f"h2c: {code} {version} {body!r} stderr={err!r}")
+        code, version, body, err = curl_version(args, url, "http1.1")
+        check(code == 0 and version == "1.1" and body == "hello from http\n", f"1.1 beside h2c: {code} {version} stderr={err!r}")
         # No Upgrade: h2c (RFC 9113 deprecates it): served as HTTP/1.1.
-        code, version, _ = curl_version(args, url, "--http2")
-        check(code == 0 and version == "1.1", f"Upgrade: h2c is not taken: {code} {version}")
+        code, version, _, err = curl_version(args, url, "http2")
+        check(code == 0 and version == "1.1", f"Upgrade: h2c is not taken: {code} {version} stderr={err!r}")
     finally:
         host.stop()
 
@@ -1220,8 +1206,8 @@ def test_http2_reload(args, image):
         if args.curl and args.curl_no_http2:
             print("SKIP: test_http2_reload: curl --http2 after the reload: this curl has no HTTP/2", flush=True)
         elif args.curl:
-            code, version, body = curl_version(args, f"https://127.0.0.1:{port}/hello", "--http2", cafile=fresh)
-            check(code == 0 and version == "2" and body == "hello from https\n", f"h2 after SIGHUP: {code} {version}")
+            code, version, body, err = curl_version(args, f"https://127.0.0.1:{port}/hello", "http2", cafile=fresh)
+            check(code == 0 and version == "2" and body == "hello from https\n", f"h2 after SIGHUP: {code} {version} stderr={err!r}")
     finally:
         host.stop()
 
@@ -1243,8 +1229,6 @@ def main():
     parser.add_argument("--http2-client", help="tests/server/http2_test_client.cpp, in builds with HTTP/2")
     parser.add_argument("--protocol", choices=["http/1.1", "h2c"], default="http/1.1")
     args = parser.parse_args()
-    # The Windows runner's curl is a Cygwin (MSYS2) program: its runtime must not glob a URL's "?" or "[" either.
-    os.environ["MSYS"] = (os.environ.get("MSYS", "") + " noglob").strip()
     PROTOCOL = args.protocol
     HTTP2_CLIENT = args.http2_client
     if PROTOCOL == "h2c" and not HTTP2_CLIENT:

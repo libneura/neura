@@ -6,7 +6,7 @@ let jwe = import:Std.Crypto.Token.Jwe;
 let program = import:Std.Program;
 
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let _ = new jwe.DirectKey(jwe.ContentEncryption.A128Gcm, new);
         return program.ExitCode.Ok;
     };

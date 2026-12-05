@@ -10,6 +10,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <optional>
 #include <ostream>
 #include <span>
@@ -125,5 +126,24 @@ inline constexpr const char* removed_generation_message = "neura: this generatio
 
 // Pointers into `arguments` for code that takes argc and argv.
 std::vector<char*> argv_of(std::vector<std::string>& arguments);
+
+// The stack of the thread that runs a tool's compiler work: 2 GiB on every
+// platform. The compiler recurses over the syntax tree and over declarations
+// resolved inside one another, and the language's nesting limits
+// (docs/lang/CoreLanguage.md, "Limits") are chosen so that the deepest of
+// those walks fits in this stack four times over, in a sanitized build too.
+// The size is reserved, not committed: a program uses only the pages its
+// nesting needs.
+inline constexpr std::size_t compiler_stack_bytes = std::size_t{1} << 31;
+
+// Runs `body` on a new thread whose stack is compiler_stack_bytes, waits for
+// it, and returns its result; an exception that `body` throws is rethrown
+// here. Every tool that parses or lowers source runs its command through
+// this (cli/driver_sdk.cpp, CommandThread::compiler), so that acceptance
+// never depends on the host's default stack. When the thread cannot be
+// started, the tool fails with a message that says what to raise, and
+// status 1; it does not fall back to its own stack. Tools that never compile
+// do not start the thread, so a refused reservation does not affect them.
+int run_on_compiler_stack(const std::function<int()>& body);
 
 } // namespace neura::tool

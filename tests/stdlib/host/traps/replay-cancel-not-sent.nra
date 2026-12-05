@@ -1,0 +1,25 @@
+// status: 1
+// stderr: diverged: request 0 \(neura\.net\.connect\) is answered with error 15 \(Cancelled\), but the run never cancelled it
+// run-options: --deny-all --replay @AREA_DIR@/traps/replay-cancel-not-sent.trace
+// An image without tasks never cancels a request, so a trace that answers
+// one with error 15 (Cancelled) is refused, and the program never sees it.
+let console = import:Std.Io.Console;
+let duration = import:Std.Time.Duration;
+let errors = import:Std.Core.Error;
+let program = import:Std.Program;
+let result = import:Std.Core.Result;
+let tcp_stream = import:Std.Net.TcpStream;
+
+export let ReplayCancelNotSent = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        match (tcp_stream.connect("127.0.0.1", 9, duration.of_seconds(1))) {
+            result.Result.Ok(_) => {
+                console.print_line("connected");
+            },
+            result.Result.Err(failure) => {
+                console.print_line(errors.message(failure));
+            },
+        }
+        return program.ExitCode.Ok;
+    };
+);

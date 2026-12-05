@@ -60,7 +60,7 @@ export let Envelope = module (
             wrapped = words.copy(wrapped_key);
         };
 
-        export let.override to_string = func -> string => "Envelope.CachedKey(<redacted>)";
+        export override let to_string = func -> string => "Envelope.CachedKey(<redacted>)";
     );
 
     .Final
@@ -80,7 +80,7 @@ export let Envelope = module (
             encoded = header_bytes;
         };
 
-        export let.override to_string = func -> string => "Envelope.Header";
+        export override let to_string = func -> string => "Envelope.Header";
     );
 
     /// @brief An envelope engine bound to one key label and one task. Uses a single encryption DEK cache.
@@ -262,18 +262,18 @@ export let Envelope = module (
             words.append32_be(header, key.wrapped.length as uint32);
             words.append_all(header, key.wrapped);
             last cipher = new aes_gcm.AesGcm(key.dek.expose());
-            last sealed = cipher.seal(make_nonce(key.prefix, key.uses), plaintext, content_aad(header, associated_data));
+            last sealed_bytes = cipher.seal(make_nonce(key.prefix, key.uses), plaintext, content_aad(header, associated_data));
             if (key.uses == use_limit) {
                 forget_dek();
             }
-            words.append_all(header, sealed);
+            words.append_all(header, sealed_bytes);
             return header;
         };
 
         /// @brief A fixed placeholder that hides key and cache details.
         /// @see [Std.Crypto.Enclave.Envelope](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-Envelope)
         .Since("0.3.0")
-        export let.override to_string = func -> string => "Envelope(<redacted>)";
+        export override let to_string = func -> string => "Envelope(<redacted>)";
     );
 
     let failure = func<T>(code: string, message: string) -> Result<T> => Result<T>.Err(error.custom(code, message));

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "deep_stack.hpp"
+
 #include <algorithm>
 #include <cstddef>
 #include <map>
@@ -88,7 +90,10 @@ class Diagnostic : public std::runtime_error {
 public:
     // diagnostic-code: none: the constructor itself; sites add with_code.
     Diagnostic(Span location, std::string message)
-        : std::runtime_error(std::move(message)), span(std::move(location)) {}
+        : std::runtime_error(std::move(message)), span(std::move(location)) {
+        // A diagnostic is usually thrown where it is made (deep_stack.hpp).
+        deep_stack::prepare_unwind();
+    }
 
     static Diagnostic warning(Span location, std::string name, std::string message) {
         // diagnostic-code: none: a warning has a name instead of a code.
@@ -289,12 +294,26 @@ public:
     }
 
     // The sink installed on this thread, or null.
-    static DiagnosticSink*& current() {
-        thread_local DiagnosticSink* sink = nullptr;
-        return sink;
+    static DiagnosticSink* current() { return current_; }
+
+    // Installs `sink` (or none, for null) on this thread and returns the one
+    // it replaces.
+    static DiagnosticSink* install(DiagnosticSink* sink) {
+        auto* const previous = current_;
+        current_ = sink;
+        return previous;
     }
 
 private:
+    // Read and written by name, never through a reference or a pointer to
+    // it: a build with -fsanitize=null tests such an address against null,
+    // GCC takes that test's flags from the `add` that forms the address of
+    // a thread-local variable, and the linker may rewrite that `add` to a
+    // `lea`, which sets no flags, when it links the variable into an
+    // executable. The test then reads stale flags and reports a null store
+    // that did not happen.
+    static inline thread_local DiagnosticSink* current_ = nullptr;
+
     template <class Predicate>
     std::vector<Diagnostic> take(std::size_t from, Predicate taken) {
         std::vector<Diagnostic> result;
@@ -353,8 +372,8 @@ inline void report_retired_form(Diagnostic diagnostic) {
 // Installs `sink` for this thread for the guard's lifetime.
 class DiagnosticSinkScope {
 public:
-    explicit DiagnosticSinkScope(DiagnosticSink& sink) : previous_(std::exchange(DiagnosticSink::current(), &sink)) {}
-    ~DiagnosticSinkScope() { DiagnosticSink::current() = previous_; }
+    explicit DiagnosticSinkScope(DiagnosticSink& sink) : previous_(DiagnosticSink::install(&sink)) {}
+    ~DiagnosticSinkScope() { DiagnosticSink::install(previous_); }
     DiagnosticSinkScope(const DiagnosticSinkScope&) = delete;
     DiagnosticSinkScope& operator=(const DiagnosticSinkScope&) = delete;
 

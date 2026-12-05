@@ -2,6 +2,7 @@ let errors = import:Std.Core.Error;
 let host_error = import:Std.Core.Internal.HostError;
 let messages = import:Std.Net.Dns.Message;
 let optional = import:Std.Core.Optional;
+let quic = import:Std.Net.Quic.Internal.HostCalls;
 let.promote _ = import:Std.Core.Result;
 let.promote _ = import:Std.Net.Core.SocketAddr;
 let tcp_dns = import:Std.Net.Dns.TcpDnsTransport;
@@ -10,8 +11,36 @@ let transports = import:Std.Net.Dns.DnsTransport;
 /// @brief DNS over QUIC (RFC 9250): one query per bidirectional QUIC stream, the message with DNS ID 0 behind a
 /// two-byte length (section 4.2), ALPN "doq", port 853.
 ///
-/// Each exchange uses one verified QUIC connection from the network provider. The provider uses the
-/// system trust configuration, verifies the certificate and server name, and allows five seconds for the exchange.
+/// Each exchange opens one verified QUIC connection on the general QUIC provider of `Std.Net.Quic`, which uses
+/// the system trust configuration or the CA bundle given, and verifies the certificate and server name. It
+/// writes the framed query and the stream's FIN, reads the framed reply up to the server's FIN, and closes the
+/// connection. Every wait is an overlapping, cancellable host request: other tasks run while a query waits, and
+/// the cancellation of its task's scope ends it with `Cancelled`. Only the network capability is needed (and
+/// the file capability for an explicit CA bundle).
+///
+/// Each wait has its own limit, enforced by the host: five seconds for the handshake, half a second to send the
+/// query and its FIN (a FIN the server has not acknowledged by then is not a failure), and five seconds for the
+/// reply and its FIN, so an exchange can wait up to about ten and a half seconds. A caller that wants one bound
+/// puts the query in a scope with a deadline, which cancels it wherever it is. The connection is then
+/// closed without waiting. The reply is judged when the read ends, at the server's FIN or at the reply limit, so
+/// a reply whose length is wrong and that no FIN follows is reported when the limit passes.
+///
+/// Its failures: `CapabilityDenied` without the network capability, or the file capability for a CA bundle;
+/// `PermissionDenied` for a certificate or name the client rejects or a CA bundle that does not load;
+/// `NotFound` for a CA bundle that does not exist; `InvalidInput` for a CA bundle path that is a directory, an
+/// empty server name, or a reply whose length is below a DNS header, whose ID is not 0, that is not a response,
+/// or that bytes follow before the FIN; `TimedOut` for a limit that passes; `UnexpectedEnd` for a stream that
+/// ends inside the reply; `ConnectionReset` for a stream or connection the server ends and for a server that
+/// offers no `doq`; `Closed` for a connection the provider no longer holds; `Cancelled` when the task's scope is
+/// cancelled; and `Other` for any other failure of the host, or an answer of it that cannot be (such as more
+/// query bytes sent than there are). The message says which step failed, with the QUIC error's code where the
+/// server ended the stream or connection. A cancel that arrives while the query is only partly accepted is
+/// reported as `TimedOut`.
+///
+/// When the server's reply breaks the protocol (`InvalidInput` for the reply, or `UnexpectedEnd`), the client
+/// closes the connection with DOQ_PROTOCOL_ERROR, and otherwise with DOQ_NO_ERROR (RFC 9250 section 4.3). The
+/// transport does not pad the query (section 5.4 recommends EDNS(0) padding); a caller that wants it adds the
+/// padding option to the query's EDNS record.
 /// @see [Std.Net.Dns.DoqTransport](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Dns-DoqTransport)
 .Since("0.3.0")
 export let DoqTransport = module (
@@ -20,8 +49,22 @@ export let DoqTransport = module (
     /// @brief The ALPN token (RFC 9250 section 4.1).
     export const Alpn = "doq";
 
-    /// @brief Bytes received, or an unsigned host error code.
-    let BytesOutcome = enum (Ok(uint8[list]), Error(uint32));
+    /// @brief The handshake's limit in nanoseconds.
+    const HandshakeNanos: int64 = 5000000000;
+    /// @brief The limit for sending the query and its FIN, in nanoseconds.
+    const QueryNanos: int64 = 500000000;
+    /// @brief The limit for the reply and its FIN, in nanoseconds.
+    const ReplyNanos: int64 = 5000000000;
+    /// @brief The idle timeout and largest UDP payload the client requests: the pinned OpenSSL's defaults.
+    const IdleNanos: int64 = 30000000000;
+    const MaxPayload: int = 1200;
+    /// @brief A framed reply of the largest message (two bytes and 65,535), and one byte more, which shows a
+    /// server that sends more than its reply.
+    const ReplyLimit: int = 65538;
+    /// @brief The application error codes the client closes the connection with (RFC 9250 section 4.3):
+    /// DOQ_NO_ERROR, and DOQ_PROTOCOL_ERROR after a reply that breaks the protocol.
+    const NoError: int64 = 0;
+    const ProtocolError: int64 = 2;
 
     /// @brief A DoQ transport.
     .[Final, NotThreadSafe]
@@ -44,18 +87,154 @@ export let DoqTransport = module (
         /// @brief A stream transport.
         export let is_stream = func -> bool => true;
 
-        /// @brief One exchange on a new QUIC stream.
+        /// @brief One exchange on a new QUIC connection and stream.
         export let exchange = func(query: messages.Message) -> Result<messages.Message> {
             last payload = stream_payload(query)?;
-            return match (quic_exchange(server.host_text(), server.port, server_name, payload, ca_file)) {
-                BytesOutcome.Ok(reply) => restore_id(query, reply),
-                BytesOutcome.Error(code) => Result<messages.Message>.Err(host_error.io(code, "DoQ exchange failed",
-                    server.to_string())),
-            };
+            last reply = quic_exchange(payload)?;
+            return restore_id(query, reply);
         };
 
         /// @brief Text such as "DoqTransport(192.0.2.53:853)".
-        export let.override to_string = func -> string => "DoqTransport(" .. server.to_string() .. ")";
+        export override let to_string = func -> string => "DoqTransport(" .. server.to_string() .. ")";
+
+        /// @brief Connects, exchanges `payload` on one stream, and closes the connection whatever the outcome.
+        let quic_exchange = func(payload: uint8[list]) -> Result<uint8[list]> {
+            let id: int64 = 0;
+            match (quic.connect(server.host_text(), server.port, HandshakeNanos, server_name, new([Alpn]), ca_file,
+                IdleNanos, MaxPayload, "", "", new)) {
+                quic.ConnectionOutcome.Ok(opened) => {
+                    let [connection, protocol, resumed, peer_host, peer_port] = opened;
+                    id = connection;
+                    if (protocol != Alpn) {
+                        let _ = quic.close(id, 0, "", 1);
+                        return failure(11, "the server selected ALPN \"" .. protocol .. "\"");
+                    }
+                },
+                quic.ConnectionOutcome.Error(code) => {
+                    return failure(code, code == 12 ? "the handshake did not complete within 5 s"
+                        : code == 2 ? "the CA bundle, or the server's certificate or name, was refused" : "connecting");
+                },
+            }
+            let [outcome, close_code] = exchange_on(id, payload);
+            // One nanosecond: CONNECTION_CLOSE is sent, and nothing is awaited.
+            let _ = quic.close(id, close_code, "", 1);
+            return outcome;
+        };
+
+        /// @brief The exchange's outcome on `connection`, and the code to close the connection with.
+        let exchange_on = func(connection: int64, payload: uint8[list]) -> [Result<uint8[list]>, int64] {
+            let stream: int64 = 0;
+            match (quic.open_stream(connection, true)) {
+                quic.StreamOutcome.Ok(opened) => {
+                    stream = opened;
+                },
+                quic.StreamOutcome.Error(code) => {
+                    return [on_connection(code, "opening a stream"), NoError];
+                },
+            }
+            match (quic.stream_write(connection, stream, payload, true, QueryNanos)) {
+                quic.WriteOutcome.Ok(written) => {
+                    let [count, ending, code, acknowledged] = written;
+                    if (ending != 0) {
+                        return [ended(ending, code), NoError];
+                    }
+                    // A count the query cannot have is the host's error, never trusted.
+                    if (count < 0 || count > payload.length) {
+                        return [failure_of(errors.IoErrorKind.Other, "the query write reported " .. count.to_string()
+                            .. " of " .. payload.length.to_string() .. " bytes sent"), NoError];
+                    }
+                    // A write ends short only when its limit or a cancel stopped it.
+                    if (count != payload.length) {
+                        return [failure(12, "sent " .. count.to_string() .. " of " .. payload.length.to_string()
+                            .. " query bytes within 0.5 s"), NoError];
+                    }
+                },
+                quic.WriteOutcome.Error(code) => {
+                    return [on_connection(code, code == 12 ? "the query was not sent within 0.5 s" : "sending the query"),
+                        NoError];
+                },
+            }
+            return match (quic.stream_fill(connection, stream, ReplyLimit, ReplyNanos, true)) {
+                quic.ReadOutcome.Ok(read) => judge(read),
+                quic.ReadOutcome.Error(code) => [on_connection(code, code == 12 ? "no reply within 5 s"
+                    : "reading the reply"), NoError],
+            };
+        };
+
+        /// @brief The reply without its length, or the failure, from the bytes read and how the read ended, which
+        /// is when the reply is judged; and the code to close the connection with, DOQ_PROTOCOL_ERROR for a reply
+        /// that breaks the protocol.
+        let judge = func(read: [uint8[list], int, int64]) -> [Result<uint8[list]>, int64] {
+            let [bytes, ending, code] = read;
+            if (bytes.length >= 2) {
+                last length = (bytes[0] as int) * 256 + (bytes[1] as int);
+                if (length < messages.HeaderLength) {
+                    return [failure(4, "the reply is shorter than a DNS header"), ProtocolError];
+                }
+                if (bytes.length >= 2 + length) {
+                    if (bytes[2] != 0 as uint8 || bytes[3] != 0 as uint8) {
+                        return [failure(4, "the reply's DNS ID is not 0"), ProtocolError];
+                    }
+                    if ((bytes[4] as int) < 128) {
+                        return [failure(4, "the reply is not a response"), ProtocolError];
+                    }
+                    if (bytes.length > 2 + length) {
+                        return [failure(4, "bytes follow the reply"), ProtocolError];
+                    }
+                    if (ending == 4) {
+                        let message: uint8[list] = new;
+                        for (let index = 2; index < bytes.length; index = index + 1) {
+                            message.append(bytes[index]);
+                        }
+                        return [Result<uint8[list]>.Ok(message), NoError];
+                    }
+                }
+            }
+            if (ending == 4) {
+                return [failure(6, "the stream ended inside the reply"), ProtocolError];
+            }
+            if (ending == 5) {
+                // An error code outside uint32 is no host error, and never trusted.
+                if (code < 0 || code > 4294967295) {
+                    return [failure_of(errors.IoErrorKind.Other, "reading the reply: the host answered error code "
+                        .. code.to_string()), NoError];
+                }
+                return [failure(code as uint32, code == 12 ? "no complete reply within 5 s" : "reading the reply"),
+                    NoError];
+            }
+            return [ended(ending, code), NoError];
+        };
+
+        /// @brief A failure with the kind `code` stands for, except that a stream the provider cannot open (code
+        /// 17, at the server's stream limit) is `ConnectionReset`.
+        let failure = func(code: uint32, step: string) -> Result<uint8[list]> {
+            last kind = code == 17 ? 11 : code;
+            return Result<uint8[list]>.Err(host_error.io(kind, "DoQ exchange failed: " .. step, server.to_string()));
+        };
+
+        /// @brief The failure of a call on the open connection: code 1 is a connection the provider no longer
+        /// holds, `Closed`, as `Std.Net.Quic` reports it.
+        let on_connection = func(code: uint32, step: string) -> Result<uint8[list]> =>
+            code == 1 ? failure_of(errors.IoErrorKind.Closed, step .. ": the connection is closed") : failure(code, step);
+
+        /// @brief A failure of `kind`, which no host code stands for here.
+        let failure_of = func(kind: errors.IoErrorKind, step: string) -> Result<uint8[list]> =>
+            Result<uint8[list]>.Err(errors.Error.Io { kind: kind, message: "DoQ exchange failed: " .. step,
+                path: server.to_string() });
+
+        /// @brief The server ended the stream (1) or the connection (2, 3) with `code`: `ConnectionReset`.
+        let ended = func(ending: int, code: int64) -> Result<uint8[list]> {
+            if (ending == 1) {
+                return failure(11, "the server reset the stream with application error " .. code.to_string());
+            }
+            if (ending == 2) {
+                return failure(11, "the server closed the connection with application error " .. code.to_string());
+            }
+            if (ending == 3) {
+                return failure(11, "the connection closed with transport error " .. code.to_string());
+            }
+            return failure(11, "the stream ended with " .. ending.to_string());
+        };
     );
 
     /// @brief Decodes a reply and gives it the query's ID back (it travelled as 0).
@@ -94,8 +273,4 @@ export let DoqTransport = module (
         }
         return false;
     };
-
-    /// @brief Opens a verified QUIC connection with ALPN "doq" and exchanges a single framed DNS message.
-    let quic_exchange = func(address: string, port: int, server_name: string, payload: uint8[list], ca_file: string) -> BytesOutcome
-        host("neura.net.quic.dns_exchange", 2);
 );

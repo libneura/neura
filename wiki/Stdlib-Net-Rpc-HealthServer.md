@@ -18,8 +18,8 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **HealthServer** · [`export let HealthRegistry = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/health-server.nra#L139)
-  Serving statuses by service name, with subscribers, shared by tasks. Tagged `#Final`, `#Synchronized`.
+- **HealthServer** · [`export synchronized let HealthRegistry = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/health-server.nra#L139)
+  Serving statuses by service name, with subscribers, shared by tasks. Tagged `.Final`.
 - **HealthServer.HealthRegistry** · [`export let init = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/health-server.nra#L143)
   A registry with only the server entry `""` set to SERVING.
 - **HealthServer.HealthRegistry** · [`export let set_status = func(service: string, value: health.ServingStatus)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/health-server.nra#L148)
@@ -29,12 +29,12 @@ The following public declarations are taken from the module source; each links t
 - **HealthServer.HealthRegistry** · [`export let shutdown = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/health-server.nra#L158)
   Marks every registered service NOT_SERVING, as a server does when it shuts down.
 - **HealthServer.HealthRegistry** · [`export let check = func(service: string) -> Result<health.ServingStatus>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/health-server.nra#L164)
-  The status of a registered `service`, or a NOT_FOUND status error. Tagged `#NoDiscard`.
+  The status of a registered `service`, or a NOT_FOUND status error. Tagged `.NoDiscard`.
 - **HealthServer.HealthRegistry** · [`export let subscribe = func(service: string, to: channels.Sender<health.ServingStatus>) -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/health-server.nra#L175)
   Sends the current status of `service` to `to` at once (SERVICE_UNKNOWN when not registered), then every change; returns the subscriber id.
 - **HealthServer.HealthRegistry** · [`export let unsubscribe = func(id: int) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/health-server.nra#L179)
   Removes a subscriber; returns whether it existed.
-- **HealthServer.HealthRegistry** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/health-server.nra#L183)
+- **HealthServer.HealthRegistry** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/health-server.nra#L183)
   The number of registered names.
 - **HealthServer** · [`export let register = func(registry: HealthRegistry, server: grpc.GrpcServer)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/health-server.nra#L189)
   Installs `Check` over `registry` on `server`, and `Watch`, which answers UNIMPLEMENTED with `Health.WatchUnavailable`.

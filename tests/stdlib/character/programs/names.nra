@@ -6,7 +6,7 @@ let program = import:Std.Program;
 // Prints Java's name and the Unicode name of a few code points, then finds code points by name. The expected
 // names are those of OpenJDK 17.0.21's Character.getName and of DerivedName.txt 17.0.0.
 export let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         last points: uint32[] = [10, 65, 132, 44032, 19968, 128512];
         for (let p in points) {
             console.print_line(p.to_string() + ": " + optional.value_or(character.get_name(p), "-") + " / " +

@@ -107,7 +107,7 @@ let Loops = module:program.Entry (
         return total;
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         report(sum_below(5) == 10, "for: sum below 5 is 10");
         report(sum_below(0) == 0, "for: no iterations below 0");
         report(sum_odd_below(10) == 25, "for: continue runs the step");

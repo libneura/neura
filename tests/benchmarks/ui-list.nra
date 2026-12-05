@@ -25,7 +25,7 @@ let row_view = html(key: string, count: int32) {
 };
 
 export let UiListBenchmark = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let n = result.value_or<int32>(int32s.parse(args[0]), 0);
         let initial: Row[list] = new;
         for (let i = 0; i < 1000; i = i + 1) {

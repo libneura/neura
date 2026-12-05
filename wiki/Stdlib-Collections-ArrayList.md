@@ -18,7 +18,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **ArrayList** · [`export let ArrayList = class<T> implements MutableList<T>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/array-list.nra#L15)
-  A resizable list whose backing storage can be shared with callers. Tagged `#NotThreadSafe`.
+  A resizable list whose backing storage can be shared with callers. Tagged `.NotThreadSafe`.
 - **ArrayList.ArrayList** · [`export let init = func(values: T[list])`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/array-list.nra#L22)
   Adopts `values` without copying, as `wrap` does.
 - **ArrayList.ArrayList** · [`export let items = func -> T[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/array-list.nra#L27)
@@ -36,9 +36,9 @@ The following public declarations are taken from the module source; each links t
 - **ArrayList.ArrayList** · [`export let last = func -> T`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/array-list.nra#L52)
   Returns the last element. Traps with `no such element` when empty.
 - **ArrayList.ArrayList** · [`export let first_or_none = func -> optional.Optional<T>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/array-list.nra#L61)
-  Returns the first element as `Some`, or `None` when empty. Tagged `#NoDiscard`.
+  Returns the first element as `Some`, or `None` when empty. Tagged `.NoDiscard`.
 - **ArrayList.ArrayList** · [`export let last_or_none = func -> optional.Optional<T>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/array-list.nra#L70)
-  Returns the last element as `Some`, or `None` when empty. Tagged `#NoDiscard`.
+  Returns the last element as `Some`, or `None` when empty. Tagged `.NoDiscard`.
 - **ArrayList.ArrayList** · [`export let add = func(value: T) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/array-list.nra#L78)
   Appends `value` and returns true.
 - **ArrayList.ArrayList** · [`export let add_at = func(index: int, value: T)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/array-list.nra#L84)
@@ -89,11 +89,11 @@ The following public declarations are taken from the module source; each links t
   Returns the highest index where `value.equals(element)` is true, or -1 when absent.
 - **ArrayList.ArrayList** · [`export let remove = func(value: T) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/array-list.nra#L337)
   Removes the first element equal to `value`.
-- **ArrayList.ArrayList** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/array-list.nra#L348)
+- **ArrayList.ArrayList** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/array-list.nra#L348)
   Another ArrayList with the same element type, size, and equal elements at each index.
-- **ArrayList.ArrayList** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/array-list.nra#L356)
+- **ArrayList.ArrayList** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/array-list.nra#L356)
   Folds the element hashes in list order from 1, multiplying by 31 before each addition with 32-bit wraparound.
-- **ArrayList.ArrayList** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/array-list.nra#L360)
+- **ArrayList.ArrayList** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/array-list.nra#L360)
   Formats the list as `[a, b, c]`. The list prints "(this collection)" where its own text reaches it again.
 - **ArrayList** · [`export let create = func<T> -> ArrayList<T>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/array-list.nra#L413)
   Creates an empty list with independent backing storage.

@@ -32,7 +32,7 @@ CALLS = ('let schedule = func(job: string, retries: int = 3, urgent: bool = fals
          '    return schedule(urgent: true, job: nameof(total), retries: retries) + text;\n'
          '};\n')
 
-EXTENSIONS = ('let.extension shout = func(text: string, marks: int = 1) -> string => text + "!";\n'
+EXTENSIONS = ('extension let shout = func(text: string, marks: int = 1) -> string => text + "!";\n'
               'let use = func(word: string) -> string {\n'
               '    return word.shout();\n'
               '};\n')

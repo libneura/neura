@@ -170,7 +170,7 @@ export let Message = module (
         };
 
         /// @brief Whether a message is open and how many bytes it holds.
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             "MessageAssembler(" .. (open_code >= 0 ? "open, " .. pending.length.to_string() .. " bytes" : "idle") .. ")";
 
         /// @brief Drops the open message and returns the failure.

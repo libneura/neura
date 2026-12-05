@@ -88,7 +88,7 @@ export let Ipv4Addr = module (
         };
 
         /// @brief Tests whether another address is an `Ipv4Addr` with the same value.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: Ipv4Addr) {
                 return false;
             }
@@ -97,11 +97,11 @@ export let Ipv4Addr = module (
 
         /// @brief Combines 17 with the value.
         .Pure
-        export let.override hash_code = func -> uint32 => hashing.combine(17, bits);
+        export override let hash_code = func -> uint32 => hashing.combine(17, bits);
 
         /// @brief The dotted-decimal form, for example `192.0.2.1`.
         .Pure
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             octet(0).to_string() .. "." .. octet(1).to_string() .. "." .. octet(2).to_string() .. "."
             .. octet(3).to_string();
 

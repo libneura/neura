@@ -4,7 +4,7 @@ let program = import:Std.Program;
 let.promote _ = import:Std.Crypto.Core.Secret;
 
 export let CodecReentry = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         last secret = new Secret<int>(5, new func(_value: int) {});
         secret.set_lock_codec(new func(value: int) -> uint8[list] {
             secret.wipe();

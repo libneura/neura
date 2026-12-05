@@ -32,7 +32,7 @@ let numbers = func(failing: bool) -> Result<int[]> {
 };
 
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         for (let failing in [false, true]) {
             match (numbers(failing)) {
                 Result.Ok(values) => {

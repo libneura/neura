@@ -42,7 +42,7 @@ let Fields = module:program.Entry (
         return before * 100 + after;
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let by: int32 = args.length as int32 + 1;
         let a: Counter = new Counter();
         let b: Counter = new Counter();

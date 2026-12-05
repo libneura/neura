@@ -7,7 +7,7 @@ let pss = import:Std.Crypto.Asymmetric.RsaPss;
 let fixture = import:RsaWipeKey;
 
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         last key = fixture.key();
         last signer = new pss.RsaPssSigner(key);
         key.wipe();

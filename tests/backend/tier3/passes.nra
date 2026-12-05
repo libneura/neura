@@ -81,7 +81,7 @@ let Tier3Passes = module:program.Entry (
         return fallback;
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let kind = "window";
         if (args.length > 0) {
             kind = args[0];

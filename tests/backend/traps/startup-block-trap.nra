@@ -15,7 +15,7 @@ static scope {
 }
 
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line("main does not run");
         return program.ExitCode.Ok;
     };

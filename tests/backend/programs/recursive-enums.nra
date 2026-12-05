@@ -29,6 +29,10 @@ let Chain = enum<T> (End, Link(T, Chain<T>));
 // Named payloads, with a non-recursive payload beside the boxed one.
 let Repeat = enum (Atom(int), Many { item: Repeat, min: int, max: int });
 
+// A spine, the last payload of the enum's own type, through a positional and a named variant: the generated
+// members walk it with a loop and write the closing brackets in reverse.
+let Mixed = enum (End, Plain(int, Mixed), Named { value: int, next: Mixed });
+
 // A record may hold a recursive enum.
 let Holder = record (tree: Tree, name: string);
 
@@ -102,7 +106,7 @@ let chain_sum = func(chain: Chain<int>) -> int => match (chain) {
 };
 
 let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         // Construction and matching.
         let tree = Tree.Node(Tree.Node(Tree.Leaf(1), Tree.Leaf(2)), Tree.Node(Tree.Empty, Tree.Leaf(4)));
         console.print_line("sum " + sum(tree).to_string());
@@ -173,6 +177,15 @@ let Main = module:program.Entry (
             sum(trees[2]).to_string());
         console.print_line("captured " + captured().to_string());
         console.print_line("record " + (holder == other).to_string() + " " + (holder === other).to_string());
+        let mixed = Mixed.Plain(1, Mixed.Named { value: 2, next: Mixed.Plain(3, Mixed.End) });
+        let same = Mixed.Plain(1, Mixed.Named { value: 2, next: Mixed.Plain(3, Mixed.End) });
+        let changed = Mixed.Plain(1, Mixed.Named { value: 2, next: Mixed.Plain(4, Mixed.End) });
+        console.print_line(mixed.to_string() + " " + (mixed === same).to_string() + " " +
+            (mixed.hash_code() == same.hash_code()).to_string() + " " + (mixed === changed).to_string() + " " +
+            (mixed.hash_code() == changed.hash_code()).to_string());
+        // The recursive hash: a node is h * 31 + hash(tail), h = (variant index + 1) * 31 + value, End is 1:
+        // Plain(3, End) 2016, Named{2, ...} 95 * 31 + 2016 = 4961, Plain(1, ...) 63 * 31 + 4961 = 6914.
+        console.print_line("mixed hash " + mixed.hash_code().to_string());
         return program.ExitCode.Ok;
     };
 );

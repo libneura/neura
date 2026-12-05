@@ -1,0 +1,112 @@
+// A started 64 KiB QUIC read whose answer is held by the runtime until it is
+// taken (Concurrency.md section 10.3; design 10.3, the loopback half).
+// quic-loopback.py runs it with `take` and with `leave` under --stats: the
+// client writes 65,536 bytes and waits for their acknowledgment, then the
+// server starts one read of up to 65,536 bytes, which the provider answers at
+// once from its buffer, and sleeps so that the answer is delivered. `take`
+// then waits for it, which converts it into heap cells; `leave` never does,
+// and the answer is dropped when the task ends. The peak heap cells of the two
+// runs differ by at least the answer's cells: both keep a 20,000-cell list
+// live from the take to the end, so that each run's peak is reached there. With --max-held-answer-cells
+// below the answer, `take` traps HeapLimit at its wait and `leave` ends
+// normally: an over-limit answer that nobody looks at only drops.
+let config = import:Std.Net.Quic.QuicConfig;
+let connections = import:Std.Net.Quic.QuicConnection;
+let console = import:Std.Io.Console;
+let durations = import:Std.Time.Duration;
+let endpoints = import:Std.Net.Quic.QuicEndpoint;
+let ip = import:Std.Net.Core.IpAddr;
+let ipv4 = import:Std.Net.Core.Ipv4Addr;
+let optional = import:Std.Core.Optional;
+let pending = import:Std.Concurrent.Pending;
+let program = import:Std.Program;
+let quic_pending = import:Std.Net.Quic.QuicPending;
+let result = import:Std.Core.Result;
+let socket_addr = import:Std.Net.Core.SocketAddr;
+let streams = import:Std.Net.Quic.QuicStream;
+let tickets = import:Std.Net.Quic.SessionTicket;
+let tls = import:Std.Net.Tls.TlsConfig;
+let.promote _ = import:Std.Core.Unit;
+
+const Size = 65536;
+
+let quic_config = func(settings: tls.TlsConfig) -> config.QuicConfig => result.expect<config.QuicConfig>(
+    config.create(settings, connections.StackStreamLimit, connections.StackStreamLimit, 0u64, durations.of_seconds(30),
+        1200, config.CongestionAlgorithm.NewReno, false), "QUIC configuration");
+
+let tls_settings = func(server: bool, certificate: string, key: string) -> tls.TlsConfig {
+    let builder = tls.builder();
+    builder.set_versions(tls.TlsVersion.Tls13, tls.TlsVersion.Tls13);
+    builder.set_alpn(new(["spike"]));
+    builder.set_handshake_timeout(durations.of_seconds(10));
+    if (server) {
+        builder.set_certificate(certificate, key);
+    } else {
+        builder.set_server_name("localhost");
+        builder.set_ca_file(certificate);
+    }
+    return result.expect<tls.TlsConfig>(server ? builder.build_server() : builder.build_client(), "TLS configuration");
+};
+
+let client = func(port: int, certificate: string) -> bool {
+    let target = new socket_addr.SocketAddr(ip.IpAddr.V4(ipv4.localhost()), port);
+    let connection = result.expect<connections.QuicConnection>(connections.connect(target,
+        quic_config(tls_settings(false, certificate, "")), optional.Optional<tickets.SessionTicket>.None, new),
+        "connect");
+    let stream = result.expect<streams.QuicStream>(connection.open(true), "open");
+    // In 16 writes of 4 KiB, so that the client never holds the whole 64 KiB
+    // in the heap the two peers share in this one program.
+    for (let part: int = 0; part < 16; part++) {
+        let data: uint8[list] = new;
+        for (let i: int = 0; i < Size / 16; i++) {
+            data.append(((part * 4096 + i) % 251) as uint8);
+        }
+        result.expect<Unit>(stream.write(data), "write");
+    }
+    // The peer's stack has every byte once this is true: the server's read is
+    // then answered from its buffer.
+    return result.expect<bool>(stream.finish(), "finish");
+};
+
+export let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        if (args.length != 3 || (args[2] != "take" && args[2] != "leave")) {
+            console.print_line("usage: held <certificate> <key> take|leave");
+            return program.ExitCode.Failure;
+        }
+        let any = new socket_addr.SocketAddr(ip.IpAddr.V4(ipv4.localhost()), 0);
+        let endpoint = result.expect<endpoints.QuicEndpoint>(endpoints.bind(any,
+            quic_config(tls_settings(true, args[0], args[1]))), "bind");
+        scope {
+            last writer = spawn client(endpoint.address().port, args[0]);
+            let connection = result.expect<connections.QuicConnection>(endpoint.accept(), "accept");
+            let stream = result.expect<streams.QuicStream>(connection.accept(), "accept stream");
+            console.print_line("client acknowledged: " .. writer.join().to_string());
+            last reading = quic_pending.start_read(stream, Size);
+            // A wait parks the task, and the answer is delivered at that scheduling point.
+            let _ = pending.start_sleep(durations.of_millis(20)).wait();
+            // Live in both modes until the end, so each run's peak is reached
+            // here, where only the taken answer differs.
+            let ballast: int64[list] = new;
+            for (let i: int = 0; i < 20000; i++) {
+                ballast.append(i as int64);
+            }
+            if (args[2] == "take") {
+                match (reading.wait()) {
+                    result.Result.Ok(optional.Optional.Some(data)) => {
+                        console.print_line("took " .. data.length.to_string() .. " bytes");
+                    },
+                    _ => {
+                        console.print_line("took no data");
+                    },
+                }
+            } else {
+                console.print_line("left the answer");
+            }
+            console.print_line("ballast " .. ballast.length.to_string());
+            let _ = connection.close();
+        }
+        let _ = endpoint.close();
+        return program.ExitCode.Ok;
+    };
+);

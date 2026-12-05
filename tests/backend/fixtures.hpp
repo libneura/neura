@@ -6,6 +6,7 @@
 #include "nvr/format.hpp"
 
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -95,5 +96,11 @@ nvr::Image build_program(const std::vector<fs::path>& files, const std::vector<f
                          bool optimize = true);
 
 std::string describe_trap(const nvm::RunResult& result, const nvr::Image& image);
+
+// Calls `run` with `limits` at tier 0, at tier 1 and tier 2 with a tier cache,
+// and at tier 2 with Tier 3 machine code formed at every first use (Tier 3's IR
+// interpreter where machine code is not available), each with its label.
+void at_every_tier(const nvr::Image& image, nvm::RunLimits limits,
+                   const std::function<void(const nvm::RunLimits&, const std::string&)>& run);
 
 } // namespace neura::testing

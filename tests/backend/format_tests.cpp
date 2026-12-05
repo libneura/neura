@@ -552,7 +552,7 @@ NEURA_TEST(format, scheduler_exits_and_transferable_layouts) {
     changed([](auto& i) {
                 i.functions[0].blocks[0].exits[0].scheduler = static_cast<nvr::SchedulerOp>(nvr::scheduler_op_count);
             },
-            Kind::Malformed, "invalid scheduler operation 26");
+            Kind::Malformed, "invalid scheduler operation 31");
     changed([](auto& i) { i.native_library = nvr::NativeLibrary{"target", {1}, {}}; }, Kind::Malformed,
             "concurrent images cannot contain CALB, NATV, or neura.ffi.* imports");
     changed([](auto& i) { i.imports[0].name = "neura.ffi.fake"; }, Kind::Malformed, "concurrent images cannot");
@@ -1735,7 +1735,7 @@ NEURA_TEST(format, concat_text_needs_version_1_9) {
 let join = func(a: string, b: string, c: string) -> string => a .. b .. c;
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         if (join("a", "b", "c") != "abc") { return program.ExitCode.Failure; }
         return program.ExitCode.Ok;
     };
@@ -1798,7 +1798,7 @@ let program = import:Std.Program;
 let strings = import:Std.Text.Strings;
 
 export let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         last bytes = lists.filled<uint8>(513, 97);
         last buffer = buffers.create();
         buffer.write(bytes);

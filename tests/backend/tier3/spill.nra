@@ -75,7 +75,7 @@ let Tier3Spill = module:program.Entry (
         return (sum + (values.length as int64)) & Mask;
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let size = 40;
         if (args.length > 0) {
             size = result.value_or<int32>(int32s.parse(args[0]), 40);

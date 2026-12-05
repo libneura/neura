@@ -86,10 +86,10 @@ export let Character = module (
 
         /// @brief The one-character string.
         .Pure
-        export let.override to_string = func -> string => ucd.text(code_point);
+        export override let to_string = func -> string => ucd.text(code_point);
 
         /// @brief Tests whether another Character holds the same code point.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: Character) {
                 return false;
             }
@@ -98,7 +98,7 @@ export let Character = module (
 
         /// @brief The code point, as for a uint32 (Stdlib.md section 5.2).
         .Pure
-        export let.override hash_code = func -> uint32 => code_point;
+        export override let hash_code = func -> uint32 => code_point;
 
         /// @brief Orders by code point.
         .Pure

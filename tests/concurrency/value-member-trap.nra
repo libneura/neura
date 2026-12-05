@@ -1,0 +1,26 @@
+// A task traps inside a generated to_string, which has no source line of its
+// own: the trap and --task-dump name the line of the nearest calling frame
+// that has one, as the caller's ("called from"). programs.cmake runs it.
+let console = import:Std.Io.Console;
+let program = import:Std.Program;
+
+let Tree = enum (Leaf(int), Node(Tree, Tree));
+
+let show = func(count: int) -> int {
+    let tree = Tree.Leaf(0);
+    for (let i in 0 .. count) {
+        tree = Tree.Node(tree, Tree.Leaf(i));
+    }
+    console.print_line(tree.to_string());
+    return 0;
+};
+
+export let Main = module : program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        scope {
+            let child = spawn show(200);
+            child.join();
+        }
+        return program.ExitCode.Ok;
+    };
+);

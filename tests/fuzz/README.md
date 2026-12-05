@@ -91,3 +91,14 @@ Each input runs in a child process. Everything is a function of `--seed` and the
 `corpus/` holds minimized images, at most 2 MiB in all, that the CTest entry `image-fuzz-corpus` replays: `neura_image_fuzz replay tests/fuzz/corpus`. Each image is loaded, then run at tier 0 and twice at tier 2. The entry fails if an image no longer loads, on an internal error, or on a difference. Its sanitizer coverage comes from the Tier 2 sanitizer shards.
 
 `corpus/MANIFEST.md` lists, for each file, where it came from, what it pins, and its expected outcome.
+
+## The kernel fuzz driver
+
+`neura_kernel_fuzz` (`kernel_fuzz.cpp`) is gap 20 of the memory-safety case: it calls every kernel of the generated table (`src/kernels/kernel_table.inc`) with random and boundary arguments. It lays arguments out as `Machine::run_kernel` does, from the kernel's binding and the table's buffer formulas, and gives each argument an allocation of exactly its length (a zero length gets a zero-byte allocation), so a sanitized build reports any access past a length, a capacity or a state size. Each call runs twice, the second time with other bytes in the outputs and scratch, and the two must agree on status, result, output bytes, writable views and state.
+
+```sh
+build-asan/neura_kernel_fuzz run --seed 1 --iterations 20000          # every kernel
+build-asan/neura_kernel_fuzz run --seed 7 --iterations 5000 --kernel neura.text.split
+```
+
+`neura_kernel_fuzz exponents` (CTest `kernel-fuzz-exponents`) sweeps every biased exponent of a double (0 to 2047), eleven mantissas for each and both signs, through the 22 float64 kernels and each of the two arguments of the two-argument ones: the whole domain of the exponent-derived array indices of fdlibm's argument reduction, 2,748,416 calls. CTest runs `kernel-fuzz` (seed 1, 200 iterations per kernel) in every build; the sanitizer jobs make it a memory check. A seed names a whole run and no clock is read. States are the family's `init` result or random bytes, since an image may pass any bytes. The driver does not find a kernel that is wrong only for a longer input than about 300 elements or for a state no sequence of calls reaches.

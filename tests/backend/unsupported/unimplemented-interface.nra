@@ -6,7 +6,7 @@ let Logger = module (
 );
 
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         Logger.log("hello");
         return program.ExitCode.Ok;
     };

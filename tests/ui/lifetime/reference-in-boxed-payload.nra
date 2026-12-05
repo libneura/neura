@@ -7,7 +7,7 @@ let Chain = enum (Empty, Borrow(&int), Wrap(Chain));
 let total: int = 5;
 
 let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let kept = Chain.Wrap(Chain.Borrow(total));
         let local: int = 41;
         let boxed = Chain.Wrap(Chain.Borrow(local));

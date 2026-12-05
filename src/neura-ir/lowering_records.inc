@@ -279,9 +279,10 @@ void Lowering::check_record(SymbolId id) {
         try {
             resolve(field);
         } catch (Diagnostic& error) {
-            // `let x = record(count: limit);` is a record by the lookahead.
+            // `let x = record(count: limit);` is a record: `record` is reserved.
             if (error.code() == "E0421" && member.type && error.span.offset == member.type->span.offset)
-                error.help("if 'record(...)' is meant as a call, write '(record)(...)'");
+                error.help("a record component is 'name: Type'; 'record' is a reserved word, so 'record(...)' "
+                           "always begins a record");
             throw;
         }
         const auto& type = symbol(field).type;
@@ -299,7 +300,7 @@ void Lowering::check_record(SymbolId id) {
                 error.help("declare '" + describe(inner) + "' as a record, so that a record can hold it");
             else
                 error.help("hold a record, a tuple or an enum of eligible types, or declare '" + decl.name +
-                           "' as an #Immutable class and not as a record");
+                           "' as an .Immutable class and not as a record");
             throw error;
         }
         fields.push_back({member.name, type.kind == TypeKind::Object});

@@ -1,0 +1,22 @@
+error[E0274]: the modifier 'override' is written twice
+ --> $DIR/modifier-twice-dot.nra:8:25
+  |
+8 |     export override let.override f = func -> int => 2;
+  |                         ^^^^^^^^ written again here
+  |            -------- first written here
+
+error[E0274]: the modifier 'extension' is written twice
+  --> $DIR/modifier-twice-dot.nra:12:26
+   |
+12 |     export extension let.extension twice = func(x: int) -> int => x * 2;
+   |                          ^^^^^^^^^ written again here
+   |            --------- first written here
+
+error[E0274]: the modifier 'proof' is written twice
+  --> $DIR/modifier-twice-dot.nra:26:15
+   |
+26 |     proof let.proof AlwaysTrue: {==};
+   |               ^^^^^ written again here
+   |     ----- first written here
+
+For more information about this error, try `neura explain E0274`.

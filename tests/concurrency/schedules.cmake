@@ -134,6 +134,18 @@ if(NOT service_status STREQUAL "0" OR
     message(FATAL_ERROR "service fixture: status ${service_status}\n${service_stdout}\n${service_stderr}")
 endif()
 
+# A started request racing a channel (Std.Concurrent.Pending): exactly
+# one arm commits and the other value is still obtained, under every schedule
+# explored, at quantum 1 and 1024.
+foreach(quantum IN ITEMS 1 1024)
+    neura(started test --virtual-time --schedules 8 --task-quantum ${quantum} "${sources}/started-tests.nra")
+    if(NOT started_status STREQUAL "0" OR NOT started_stdout MATCHES
+       "^PASS StartedTests.test_one_arm_commits_and_nothing_is_lost \\[8 schedules\\]\n")
+        message(FATAL_ERROR "started requests, quantum ${quantum}: status ${started_status}\n${started_stdout}\n"
+                            "${started_stderr}")
+    endif()
+endforeach()
+
 # Guarded state and atomics used as section 5.4 allows hold under every
 # schedule explored, in both builds. The unoptimized build reads every field
 # where it is written: eliminate-common-subexpressions may reuse a read across

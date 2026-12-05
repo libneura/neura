@@ -111,7 +111,7 @@ let Main = module:program.Entry (
         return label;
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         // Locals, parameters, results and projection.
         let first = pair(7, "seven");
         let swapped = swap(first);

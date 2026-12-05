@@ -1,0 +1,35 @@
+error[E0274]: the modifier 'override' is written twice
+ --> $DIR/modifier-twice.nra:7:21
+  |
+7 |     export override override let size = func -> int => 2;
+  |                     ^^^^^^^^ written again here
+  |            -------- first written here
+
+error[E0274]: the modifier 'export' is written twice
+  --> $DIR/modifier-twice.nra:13:12
+   |
+13 |     export export export let f = func(x: int) -> int => x;
+   |            ^^^^^^ written again here
+   |     ------ first written here
+
+error[E0274]: the modifier 'export' is written twice
+  --> $DIR/modifier-twice.nra:13:19
+   |
+13 |     export export export let f = func(x: int) -> int => x;
+   |                   ^^^^^^ written again here
+   |     ------ first written here
+
+error[E0274]: 'mut' does not apply to this declaration
+  --> $DIR/modifier-twice.nra:14:5
+   |
+14 |     mut mut let g = 1;
+   |     ^^^ 'mut' modifies no declaration yet
+
+error[E0274]: the modifier 'mut' is written twice
+  --> $DIR/modifier-twice.nra:14:9
+   |
+14 |     mut mut let g = 1;
+   |         ^^^ written again here
+   |     --- first written here
+
+For more information about this error, try `neura explain E0274`.

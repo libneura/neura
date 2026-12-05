@@ -10,7 +10,7 @@ let utf8 = import:Std.Encoding.Utf8;
 let vectors = import:JwsFormatVectors;
 
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         last jwk_text = test.assert_ok(utf8.decode(test.assert_ok(hex.decode(vectors.rfc7797[0]))));
         last key = test.assert_ok(jwk.parse_hmac(jwk_text, jwk.HmacAlgorithm.Hs256));
         let _ = jws.verify_json<jwk.HmacKey>("", key, -1);

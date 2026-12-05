@@ -36,7 +36,7 @@ The complete language as of Neura 0.2.0, in the order you need it. The specifica
 
 - Source is UTF-8. `//` starts a line comment; `///` starts a documentation comment. There are no block comments.
 - Identifiers: ASCII letters, digits, and `_`, not starting with a digit.
-- Reserved words include `let`, `const`, `func`, `return`, `if`, `else`, `while`, `do`, `for`, `in`, `break`, `continue`, `module`, `class`, `interface`, `implements`, `enum`, `singleton`, `match`, `new`, `destroy`, `import`, `export`, `static`, `super`, `as`, `is`, `nil`, `true`, `false`, `and`, `or`. `last`, `scope`, `spawn`, and `select` are contextual: they are forms only in specific positions and ordinary names elsewhere (`last` declares only when a name follows it). `get`, `set`, and `value` are contextual inside accessor clauses.
+- Reserved words include `let`, `const`, `func`, `return`, `if`, `else`, `while`, `do`, `for`, `in`, `break`, `continue`, `module`, `class`, `interface`, `implements`, `enum`, `singleton`, `match`, `new`, `destroy`, `import`, `export`, `static`, `super`, `as`, `is`, `nil`, `true`, `false`, `and`, `or`. `record`, `last`, `virtual`, `extension`, `defer`, `using`, `scope`, `spawn`, `select`, `iterator`, `loop`, `unless`, `with`, `mut`, `sealed`, and `synchronized` are reserved too: they name only a member (after `.`, a member's declared name, or a label naming a member), and any other name spelled so is `E0284` (`neura check --fix` renames it to the word plus `_`). `get`, `set`, and `value` are contextual inside accessor clauses.
 - Integer literals are decimal digits only. No hexadecimal, octal, binary, digit separators, or suffixes. A leading `-` belongs to the literal, so `-128` is a valid `int8`.
 - Float literals need a fraction or exponent: `1.5`, `1e3`, `2.5e-4`. There are no literals for infinity or NaN (`1.0 / 0.0` and `0.0 / 0.0` produce them).
 - String literals use double quotes with escapes `\"`, `\\`, `\t`, `\r`, `\n`. There are no character literals and no string interpolation; use `+` with `to_string()`, or `Console.format`.
@@ -282,7 +282,7 @@ let Point = class (
         y = py;
     };
 
-    export let.override equals = func(other: class) -> bool {
+    export override let equals = func(other: class) -> bool {
         if (other is Point) {
             let point = other as Point;
             return x == point.x && y == point.y;
@@ -290,7 +290,7 @@ let Point = class (
         return false;
     };
 
-    export let.override hash_code = func -> uint32 => (x * 31 + y) as uint32;
+    export override let hash_code = func -> uint32 => (x * 31 + y) as uint32;
 );
 
 let a = new Point(1, 2);
@@ -590,7 +590,7 @@ let Renderable = class (
 let Text = class:Renderable (                         // `class:Base`
     export let value: string = "";
 
-    export let.override render = func -> string {
+    export override let render = func -> string {
         return value;
     };
 );
@@ -601,7 +601,7 @@ let Alert = class:Text (
         value = text;
     };
 
-    export let.override render = func -> string {
+    export override let render = func -> string {
         return "Alert: " + value;
     };
 );
@@ -611,7 +611,7 @@ let shown = display(new Alert("Attention"));          // "[Alert: Attention]"
 ```
 
 - One base class; any number of interfaces (`class:Base implements A, B ( ... )`).
-- An override must match the inherited parameter and result types exactly and uses `let.override` / `const.override`.
+- An override must match the inherited parameter and result types exactly and uses `override let` / `override const`.
 - A class with an unimplemented bodyless method is abstract and cannot be instantiated; concrete subclasses implement every requirement.
 - The base class must be non-generic. Generic methods cannot override or be overridden.
 
@@ -657,7 +657,7 @@ let pick = func -> string {
 ```
 
 - Interface members are written with plain `let` (no `export`), as signatures or with default bodies. The implementing class **must `export`** each member it supplies.
-- A class method with a matching signature beats an interface default. Two independent defaults for the same method require an explicit override in the class.
+- A class method with a matching signature beats an interface default. Independent inherited defaults for the same method require the class to declare that method itself, without `override`.
 - Interfaces work as types of bindings, parameters, results, collection elements, and bounds. Calls dispatch on the concrete class. `x is Interface` tests a reference.
 - Leaving a requirement bodyless in the class makes the class abstract.
 - For the module-level counterpart (a module that declares required functions and another module that implements them), see [modules.md](modules.md#module-interfaces-and-inheritance).
@@ -848,7 +848,7 @@ A `#` tag on the lines above a declaration tells the compiler how to treat it; [
 <!-- example: check -->
 ```neura
 /// Doc comment first, then the tags, then the declaration.
-#[Final, Since("0.2.0")]
+.[Final, Since("0.2.0")]
 let Temperature = class (
     export last celsius: float64;
 
@@ -856,12 +856,12 @@ let Temperature = class (
         celsius = degrees;
     };
 
-    #NoDiscard
+    .NoDiscard
     export let to_fahrenheit = func -> float64 => celsius * 9.0 / 5.0 + 32.0;
 );
 ```
 
-The implemented tags are `#Deprecated`, `#Experimental`, `#Internal`, `#Hidden`, `#NoDiscard`, `#Final`, `#Sealed`, `#Inline`, `#NoInline`, `#Allow`, `#Deny`, and the checked `#Pure`, `#Immutable`, `#ThreadSafe`, `#NotThreadSafe`, and `#Synchronized`. Informational tags such as `#Since`, `#Note`, and `#Unit` change nothing. Reserved tags (`#Memoize`, `#Test`, `#Total`, ...) are error `E0908`. Tags cannot precede statements or destructuring (`E0909`).
+The implemented tags are `#Deprecated`, `#Experimental`, `#Internal`, `#Hidden`, `#NoDiscard`, `#Final`, `#Inline`, `#NoInline`, `#Allow`, `#Deny`, and the checked `#Pure`, `#Immutable`, `#ThreadSafe`, and `#NotThreadSafe`. `sealed` and `synchronized` are modifier words before `let`, not tags. Informational tags such as `#Since`, `#Note`, and `#Unit` change nothing. Reserved tags (`#Memoize`, `#Test`, `#Total`, ...) are error `E0908`. Tags cannot precede statements or destructuring (`E0909`).
 
 ## Documentation comments
 

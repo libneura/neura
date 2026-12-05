@@ -125,7 +125,7 @@ Rules and advice:
 
 ## Module interfaces and inheritance
 
-A bodyless function signature in a module is a *requirement*. Another module inherits it with `module:Base` and implements it with `let.override`. The derived module's interface is the base's exports plus its own, and inherited implementations call the derived module's overrides.
+A bodyless function signature in a module is a *requirement*. Another module inherits it with `module:Base` and implements it with `override let`. The derived module's interface is the base's exports plus its own, and inherited implementations call the derived module's overrides.
 
 <!-- example: run -->
 ```neura
@@ -154,19 +154,19 @@ let Logger = module (
 let ConsoleLogger = module:Logger (                           // implements Logger
     export let prefix: string = "stdout";
 
-    export let.override log = func(message: string) -> void {
+    export override let log = func(message: string) -> void {
         console.print_line(prefix + " -> " + message);
     };
 );
 
 let QuietLogger = module:Logger (
-    export const.override default_level: string = "WARN";     // override data, constant
-    export let.override log = func(message: string) -> void {
+    export override const default_level: string = "WARN";     // override data, constant
+    export override let log = func(message: string) -> void {
     };
 );
 
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         ConsoleLogger.log("started");
         let entry = new Logger.LogEntry();
         entry.message = "inherited " + QuietLogger.default_level;
@@ -182,7 +182,7 @@ stdout -> started
 stdout -> [INFO] inherited WARN
 ```
 
-- `let.override` (or `const.override` to make the replacement constant) is required for every inherited member you redefine, including when supplying a body for a requirement.
+- `override let` (or `override const` to make the replacement constant) is required for every inherited member you redefine, including when supplying a body for a requirement.
 - A module inherits one base. The entry point is the most common use: `module:program.Entry` implements `Std.Program.Entry.main`.
 - Module interfaces are resolved at compile time; modules are not values you can pass. For run-time polymorphism use `interface` and classes ([syntax.md](syntax.md#interfaces)).
 - Do not call a base module's requirement directly (`Logger.log(...)`); call it through an implementing module.
@@ -233,7 +233,7 @@ let program = import:Std.Program;
 let greeter = import:Acme.Text.Greeter;
 
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line(greeter.greet("Neura"));
         return program.ExitCode.Ok;
     };
@@ -270,7 +270,7 @@ neura test -I src tests/greeter-tests.nra  # tests need the source root
 ```neura
 let Retry = module (
     /// Shared with the other modules of acme/http-client; not part of the public API.
-    #Internal
+    .Internal
     export let backoff_ms = func(attempt: int) -> int => 100 * attempt;
 
     export let delays = func(attempts: int) -> int[list] {

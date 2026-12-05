@@ -1,0 +1,6 @@
+// E0540's fix removes 'override' and the blanks after it; a comment after
+// the word stays.
+let Session = class (
+    | override // keep this note
+        get: instance;
+);

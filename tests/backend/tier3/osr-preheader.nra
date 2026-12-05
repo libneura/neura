@@ -39,7 +39,7 @@ let read_after_loop = func(values: int[list], bound: int) -> int {
 };
 
 export let OsrPreheader = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         last values: int[list] = new([
             1, 1, 1, 1, 1, 1, 1, 1,
             1, 1, 1, 1, 1, 1, 1, 1,

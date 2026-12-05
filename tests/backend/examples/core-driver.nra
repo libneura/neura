@@ -5,7 +5,7 @@ let program = import:Std.Program;
 let core = import:Core;
 
 let CoreDriver = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         if (core.sum_to(3) == 6) {
             console.print_line("Core.sum_to(3) = 6");
         }

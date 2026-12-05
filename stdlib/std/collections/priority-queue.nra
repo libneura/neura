@@ -209,7 +209,7 @@ export let PriorityQueue = module (
 
         /// @brief Formats elements as `[a, b, c]` in heap order. The queue prints "(this collection)" where
         /// its own text reaches it again.
-        export let.override to_string = func -> string {
+        export override let to_string = func -> string {
             if (printing) {
                 return "(this collection)";
             }
@@ -261,7 +261,7 @@ export let PriorityQueue = module (
         };
 
         /// @brief Names the iterator and its position.
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             "PriorityQueueIterator(position " .. position.to_string() .. ")";
     );
 

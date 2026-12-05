@@ -198,7 +198,7 @@ export let Wire = module (
         };
 
         /// @brief The offset and length.
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             "WireReader(" .. offset.to_string() .. " of " .. bytes.length.to_string() .. ")";
     );
 
@@ -263,7 +263,7 @@ export let Wire = module (
         };
 
         /// @brief The session and payload length.
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             "Datagram(session " .. session.to_string() .. ", " .. payload.length.to_string() .. " bytes)";
     );
 
@@ -291,7 +291,7 @@ export let Wire = module (
         };
 
         /// @brief Equal when the code and message are.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: SessionClose) {
                 return false;
             }
@@ -299,10 +299,10 @@ export let Wire = module (
         };
 
         /// @brief Combines the code and message.
-        export let.override hash_code = func -> uint32 => hashing.combine(code, strings.hash(message));
+        export override let hash_code = func -> uint32 => hashing.combine(code, strings.hash(message));
 
         /// @brief `code: message`.
-        export let.override to_string = func -> string => code.to_string() .. ": " .. message;
+        export override let to_string = func -> string => code.to_string() .. ": " .. message;
     );
 
     /// @brief The WT_CLOSE_SESSION capsule (type 0x2843, length, code, message). A message over 1024 bytes

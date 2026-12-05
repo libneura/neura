@@ -374,7 +374,7 @@ export let WideUint = module (
         };
 
         /// @brief Names the value and its limb count.
-        export let.override to_string = func -> string => "WideUint(" .. limbs.length.to_string() .. " limbs)";
+        export override let to_string = func -> string => "WideUint(" .. limbs.length.to_string() .. " limbs)";
     );
 
     /// @brief Creates a fresh zero magnitude with no limbs.

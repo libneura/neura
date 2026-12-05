@@ -20,7 +20,7 @@ The following public declarations are taken from the module source; each links t
 - **Closeable** · [`export let Closeable = interface`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/io/closeable.nra#L13)
   The contract for a resource that callers release explicitly.
 - **Closeable** · [`export let release = func<T>(resource: Closeable, outcome: Result<T>) -> Result<T>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/io/closeable.nra#L25)
-  Closes the resource and combines that with the outcome of the work that used it. This is the closing rule of the scoped helpers such as File.with_open (Concurrency.md section 7): when the close succeeds the outcome is returned unchanged; when it fails after an Ok, the close error is returned; when it fails after an Err, the result is a Context error whose cause is the outcome's error and whose message carries the close error's message. Call it exactly once, after the work, on every ordinary completion. Tagged `#NoDiscard`.
+  Closes the resource and combines that with the outcome of the work that used it. This is the closing rule of the scoped helpers such as File.with_open (Concurrency.md section 7): when the close succeeds the outcome is returned unchanged; when it fails after an Ok, the close error is returned; when it fails after an Err, the result is a Context error whose cause is the outcome's error and whose message carries the close error's message. Call it exactly once, after the work, on every ordinary completion. Tagged `.NoDiscard`.
 <!-- END SOURCE API -->
 
 ## Detailed contracts

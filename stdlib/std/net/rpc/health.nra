@@ -133,7 +133,7 @@ export let Health = module (
         export let report = func(value: ServingStatus) => callback(value);
 
         /// @brief The id and name.
-        export let.override to_string = func -> string => "Watcher(" .. id.to_string() .. ", '" .. service .. "')";
+        export override let to_string = func -> string => "Watcher(" .. id.to_string() .. ", '" .. service .. "')";
     );
 
     /// @brief Serving statuses by service name, with watchers.
@@ -240,7 +240,7 @@ export let Health = module (
             grpc.unary_handler(new bound(answer));
 
         /// @brief The number of registered names.
-        export let.override to_string = func -> string => "HealthService(" .. names.length.to_string() .. " services)";
+        export override let to_string = func -> string => "HealthService(" .. names.length.to_string() .. " services)";
 
         /// @brief Answers one encoded request.
         let answer = func(request: uint8[list]) -> Result<uint8[list]> {

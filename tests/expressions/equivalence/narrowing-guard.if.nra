@@ -19,7 +19,7 @@ let describe = func(shape: Shape, limit: int) -> string {
 };
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line(describe(new Circle(), 0));
         console.print_line(describe(new Circle(), 3));
         console.print_line(describe(new Shape(), 0));

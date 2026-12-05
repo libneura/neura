@@ -1,0 +1,50 @@
+; expect: 132 a parallel item cannot use tasks
+; max-steps: 4000
+; Gap 34 of the memory-safety case, a nested parallel map. The outer item (function 1) tries to start an inner item (function 2)
+; with a budget of 768,799,245,984 steps; function 2 continues to itself for ever. The runtime refuses it: an item's state has no
+; scheduler (Machine::State, "a parallel item cannot use tasks"), so no item can start another item or a task and there is no nested
+; budget to clamp. The compiler refuses a nested map in a worker too; this image reaches the runtime check by hand. If items ever may
+; start items, this image must end with the run's step-limit trap ("4000 steps") instead: an item's state has its clamped budget as its
+; own limit (run_item), so start_parallel_item would clamp the inner item to what the outer item has left.
+nvr 1.5 profile 1
+entry 0
+
+type 0 text
+type 1 array 0
+type 2 signed 32
+type 3 unsigned 32
+type 4 unsigned 64
+type 5 signed 64
+type 6 list 4
+constant 0 type 2 bytes 00000000 ; 0
+constant 1 type 5 bytes a0860100b3000000 ; 768799245984
+constant 2 type 5 bytes e803000000000000 ; 1000
+
+graph 0 inputs 0 outputs [ ]
+
+
+function 0 parameters 1 result 2 frame [ 1 4 6 1 ]
+  block 0 graph 0 selector 0 inputs [ ]
+    exit scheduler parallel-start target 1 arguments [ constant:2:0 constant:5:1 constant:5:2 ] result 1 resume 1 assign [ ]
+  block 1 graph 0 selector 0 inputs [ ]
+    exit state allocate-collection immediate 6 arguments [ slot:4:1 ] result 2 resume 2 assign [ ]
+  block 2 graph 0 selector 0 inputs [ ]
+    exit scheduler parallel-finish target 0 arguments [ slot:6:2 ] result 3 resume 3 assign [ ]
+  block 3 graph 0 selector 0 inputs [ ]
+    exit return arguments [ constant:2:0 ] assign [ ]
+
+function 1 parameters 1 result 2 frame [ 2 4 6 1 ]
+  block 0 graph 0 selector 0 inputs [ ]
+    exit scheduler parallel-start target 2 arguments [ constant:2:0 constant:5:1 constant:5:2 ] result 1 resume 1 assign [ ]
+  block 1 graph 0 selector 0 inputs [ ]
+    exit state allocate-collection immediate 6 arguments [ slot:4:1 ] result 2 resume 2 assign [ ]
+  block 2 graph 0 selector 0 inputs [ ]
+    exit scheduler parallel-finish target 0 arguments [ slot:6:2 ] result 3 resume 3 assign [ ]
+  block 3 graph 0 selector 0 inputs [ ]
+    exit return arguments [ constant:2:0 ] assign [ ]
+
+function 2 parameters 1 result 2 frame [ 2 ]
+  block 0 graph 0 selector 0 inputs [ ]
+    exit continue resume 0 assign [ ]
+
+transferable-layouts [ ]

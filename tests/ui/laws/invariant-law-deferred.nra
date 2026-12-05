@@ -1,0 +1,8 @@
+// 'invariant' before 'law' declares an invariant law, deferred to Phase 3.
+let Counter = class (
+    export let ready: bool = false;
+    let Ready = invariant law (
+        holds: true;
+    );
+        | proof: {==};
+);

@@ -10,7 +10,7 @@ let calls = import:Std.Reflect.Ffi.ForeignCall;
 let variants = import:Std.Reflect.Dynamic.Variant;
 
 export let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         last host = optional.expect(abi.target("x86_64-unknown-linux-gnu"), "target");
         last ints: abi.CType[list] = new;
         ints.append(abi.CType.Int);

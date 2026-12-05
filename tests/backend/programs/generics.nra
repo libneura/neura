@@ -21,10 +21,10 @@ let Generics = module:program.Entry (
     );
 
     let Square = class:Shape (
-        export let.override sides = func() -> int32 {
+        export override let sides = func() -> int32 {
             return 4;
         };
-        export let.override name = func() -> string {
+        export override let name = func() -> string {
             return "square";
         };
     );
@@ -84,7 +84,7 @@ let Generics = module:program.Entry (
         return result;
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         report(identity<int32>(7) == 7, "identity<int32>");
         console.print_line(identity<string>("identity<string>"));
         report(identity<bool>(true), "identity<bool>");

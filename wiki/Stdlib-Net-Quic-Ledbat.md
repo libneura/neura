@@ -18,43 +18,43 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **Ledbat** · [`export const CurrentFilter: int = 4`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/ledbat.nra#L23)
+- **Ledbat** · [`export const CurrentFilter: int = 4`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/ledbat.nra#L26)
   CURRENT_FILTER: the delay samples the MIN filter keeps.
-- **Ledbat** · [`export const BaseHistory: int = 10`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/ledbat.nra#L25)
+- **Ledbat** · [`export const BaseHistory: int = 10`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/ledbat.nra#L28)
   BASE_HISTORY: the per-minute minima kept.
-- **Ledbat** · [`export const MinSegments: int64 = 2`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/ledbat.nra#L27)
+- **Ledbat** · [`export const MinSegments: int64 = 2`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/ledbat.nra#L30)
   INIT_CWND and MIN_CWND, in segments.
-- **Ledbat** · [`export let Ledbat = class implements CongestionController`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/ledbat.nra#L33)
-  One connection's LEDBAT state. Tagged `#Final`, `#NotThreadSafe`.
-- **Ledbat.Ledbat** · [`export last max_datagram_size: int64`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/ledbat.nra#L35)
+- **Ledbat** · [`export let Ledbat = class implements CongestionController`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/ledbat.nra#L36)
+  One connection's LEDBAT state. Tagged `.Final`, `.NotThreadSafe`.
+- **Ledbat.Ledbat** · [`export last max_datagram_size: int64`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/ledbat.nra#L38)
   The MSS (maximum datagram size) in bytes.
-- **Ledbat.Ledbat** · [`export last target_micros: int64`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/ledbat.nra#L37)
+- **Ledbat.Ledbat** · [`export last target_micros: int64`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/ledbat.nra#L40)
   TARGET in microseconds.
-- **Ledbat.Ledbat** · [`export let init = func(datagram_size: int64, target: Duration)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/ledbat.nra#L55)
+- **Ledbat.Ledbat** · [`export let init = func(datagram_size: int64, target: Duration)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/ledbat.nra#L58)
   A controller with this MSS (1,200 through 65,527 bytes) and TARGET (1 microsecond through 100 ms, else "invalid argument: target").
-- **Ledbat.Ledbat** · [`export let window = func -> int64`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/ledbat.nra#L66)
+- **Ledbat.Ledbat** · [`export let window = func -> int64`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/ledbat.nra#L69)
   The congestion window.
-- **Ledbat.Ledbat** · [`export let bytes_in_flight = func -> int64`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/ledbat.nra#L69)
+- **Ledbat.Ledbat** · [`export let bytes_in_flight = func -> int64`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/ledbat.nra#L72)
   The bytes in flight.
-- **Ledbat.Ledbat** · [`export let can_send = func(bytes: int64) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/ledbat.nra#L72)
+- **Ledbat.Ledbat** · [`export let can_send = func(bytes: int64) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/ledbat.nra#L75)
   True when `bytes` more fit in the window.
-- **Ledbat.Ledbat** · [`export let queuing_delay_micros = func -> int64`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/ledbat.nra#L76)
-  The filtered current delay minus the base delay in microseconds; 0 before any sample. Tagged `#Pure`.
-- **Ledbat.Ledbat** · [`export let on_packet_sent = func(bytes: int64, sent_nanos: int64)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/ledbat.nra#L82)
+- **Ledbat.Ledbat** · [`export let queuing_delay_micros = func -> int64`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/ledbat.nra#L79)
+  The filtered current delay minus the base delay in microseconds; 0 before any sample. Tagged `.Pure`.
+- **Ledbat.Ledbat** · [`export let on_packet_sent = func(bytes: int64, sent_nanos: int64)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/ledbat.nra#L85)
   Adds a sent packet to the bytes in flight.
-- **Ledbat.Ledbat** · [`export let on_packet_acked = func(bytes: int64, sent_nanos: int64, now_nanos: int64, delay_nanos: int64)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/ledbat.nra#L88)
+- **Ledbat.Ledbat** · [`export let on_packet_acked = func(bytes: int64, sent_nanos: int64, now_nanos: int64, delay_nanos: int64)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/ledbat.nra#L91)
   "on acknowledgement" of section 2.4.2; `delay_nanos` is the one-way delay sample.
-- **Ledbat.Ledbat** · [`export let on_packets_lost = func(bytes: int64, latest_sent_nanos: int64, now_nanos: int64)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/ledbat.nra#L118)
+- **Ledbat.Ledbat** · [`export let on_packets_lost = func(bytes: int64, latest_sent_nanos: int64, now_nanos: int64)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/ledbat.nra#L121)
   "on data loss" of section 2.4.2, once per recovery period.
-- **Ledbat.Ledbat** · [`export let on_congestion_event = func(sent_nanos: int64, now_nanos: int64)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/ledbat.nra#L125)
+- **Ledbat.Ledbat** · [`export let on_congestion_event = func(sent_nanos: int64, now_nanos: int64)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/ledbat.nra#L128)
   Halves the window, at most once per recovery period.
-- **Ledbat.Ledbat** · [`export let on_persistent_congestion = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/ledbat.nra#L139)
+- **Ledbat.Ledbat** · [`export let on_persistent_congestion = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/ledbat.nra#L142)
   The congestion timeout: one MSS.
-- **Ledbat.Ledbat** · [`export let set_app_limited = func(limited: bool)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/ledbat.nra#L145)
+- **Ledbat.Ledbat** · [`export let set_app_limited = func(limited: bool)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/ledbat.nra#L148)
   Whether the sender is application- or flow-control-limited.
-- **Ledbat.Ledbat** · [`export let name = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/ledbat.nra#L150)
+- **Ledbat.Ledbat** · [`export let name = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/ledbat.nra#L153)
   "Ledbat".
-- **Ledbat.Ledbat** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/ledbat.nra#L153)
+- **Ledbat.Ledbat** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/ledbat.nra#L156)
   Text such as "Ledbat(window 2400, in flight 0)".
 <!-- END SOURCE API -->
 

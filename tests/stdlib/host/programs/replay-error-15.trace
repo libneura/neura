@@ -1,0 +1,7 @@
+neura-trace 1
+# The error of neura.fs.remove, edited from 1 to 15.
+request neura.fs.remove 1 ["absent.txt", 0]
+error 15
+request neura.console.write_line 1 ["Cancelled: remove file failed (absent.txt)"]
+ok 0
+outcome completed 0

@@ -5,7 +5,7 @@ let program = import:Std.Program;
 
 // A structural change while a sequence over the list runs traps.
 export let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let items = array_list.of<int>(new([1, 2, 3]));
         let total = items.sequence().fold<int>(0, func(sum: int, item: int) -> int {
             if (item == 2) {

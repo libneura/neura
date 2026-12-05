@@ -1,14 +1,48 @@
-let frozen = import:Std.Collections.Frozen;
 let controls = import:Std.Ui.Controls;
+let error = import:Std.Core.Error;
 let forms = import:Std.Ui.Forms;
+let frozen = import:Std.Collections.Frozen;
+let model = import:Std.Ui.ModelHost;
+let result = import:Std.Core.Result;
 let test = import:Std.Test;
 let ui = import:Std.Ui;
+
+let button_view = html(on_press: func(ui.ClickEvent) -> void) {
+    <button type="button" on:click={on_press}>x</button>
+};
+
+// Events as a program gets them: a model host delivers each to the handler it is given, for a mounted component.
+let Session = class (
+    export last host: model.Host;
+    export last top: ui.Component;
+    export last root: ui.Root;
+
+    export let init = func() {
+        host = new model.Host();
+        top = ui.component<int32>(new ui.State<int32>(0), new func(value: int32) -> ui.View =>
+            button_view(new func(event: ui.ClickEvent) {}));
+        root = test.assert_ok<ui.Root>(ui.mount(host, "#app", top));
+    };
+
+    export let run = func {
+        host.end_batch();
+        root.run();
+    };
+);
 
 let EqualityHashTests = module (
     let agree = func(a: class, b: class) -> void {
         test.assert(a.equals(b));
         test.assert(b.equals(a));
         test.assert_equal_uint64(a.hash_code() as uint64, b.hash_code() as uint64);
+    };
+
+    // A field's state as its control renders it: a touched field whose draft does not parse.
+    let field_state = func(draft: string) -> forms.FieldState {
+        let field = new forms.Field<int32>("f", "F", draft, new func(text: string) -> result.Result<int32> =>
+            result.Result<int32>.Err(error.custom("test.bad", "bad")));
+        field.touch();
+        return field.state.get();
     };
 
     export let test_choice_and_row_agree = func() -> void {
@@ -19,22 +53,140 @@ let EqualityHashTests = module (
     };
 
     export let test_field_state_agrees = func() -> void {
-        agree(new forms.FieldState("x", true, false, "bad"), new forms.FieldState("x", true, false, "bad"));
-        test.assert(not new forms.FieldState("x", true, false, "bad").equals(new forms.FieldState("y", true, false, "bad")));
-        test.assert(not new forms.FieldState("x", true, false, "bad").equals(new controls.Choice("x", "bad")));
+        agree(field_state("x"), field_state("x"));
+        test.assert(not field_state("x").equals(field_state("y")));
+        test.assert(not field_state("x").equals(new controls.Choice("x", "bad")));
     };
 
     export let test_event_values_agree = func() -> void {
-        last keys = new ui.Modifiers(false, true, false, false);
-        agree(keys, new ui.Modifiers(false, true, false, false));
-        test.assert(not keys.equals(new ui.Modifiers(true, true, false, false)));
-        test.assert_equal_string("Modifiers(alt=false, ctrl=true, meta=false, shift=false)", keys.to_string());
-        agree(new ui.KeyEvent("a", "KeyA", keys, false), new ui.KeyEvent("a", "KeyA", keys, false));
-        test.assert(not new ui.KeyEvent("a", "KeyA", keys, false).equals(new ui.KeyEvent("b", "KeyA", keys, false)));
-        agree(new ui.ClickEvent(0, 1.5, 2.5, keys, 1), new ui.ClickEvent(0, 1.5, 2.5, keys, 1));
-        agree(new ui.ScrollEvent(0.0, -0.0), new ui.ScrollEvent(-0.0, 0.0));
-        test.assert_equal_string("SubmitEvent(submitter=ok)", new ui.SubmitEvent("ok").to_string());
+        let session = new Session();
+        let clicks: ui.ClickEvent[list] = new;
+        let moves: ui.PointerEvent[list] = new;
+        let inputs: ui.InputEvent[list] = new;
+        let keys_pressed: ui.KeyEvent[list] = new;
+        let scrolls: ui.ScrollEvent[list] = new;
+        let submits: ui.SubmitEvent[list] = new;
+        let click = new func(event: ui.ClickEvent) {
+            clicks.append(event);
+        };
+        let move = new func(event: ui.PointerEvent) {
+            moves.append(event);
+        };
+        let input = new func(event: ui.InputEvent) {
+            inputs.append(event);
+        };
+        let press = new func(event: ui.KeyEvent) {
+            keys_pressed.append(event);
+        };
+        let scroll = new func(event: ui.ScrollEvent) {
+            scrolls.append(event);
+        };
+        last ctrl = model.modifiers(false, true, false, false);
+        agree(ctrl, model.modifiers(false, true, false, false));
+        test.assert(not ctrl.equals(model.modifiers(true, true, false, false)));
+        test.assert_equal_string("Modifiers(alt=false, ctrl=true, meta=false, shift=false)", ctrl.to_string());
+        session.host.click(1, session.top, click);
+        session.host.click(1, session.top, click);
+        session.host.click(1, session.top, click, 0, 1.5, 2.5, ctrl, 1);
+        session.host.click(1, session.top, click, 0, 1.5, 2.5, ctrl, 1);
+        session.host.pointer_move(1, session.top, move, 1.5, 2.5);
+        session.host.pointer_move(2, session.top, move, 1.5, 2.5);
+        session.host.pointer_move(3, session.top, move, 1.5, 2.5, ctrl);
+        session.host.input(1, session.top, input, "a");
+        session.host.input(1, session.top, input, "a");
+        session.host.input(1, session.top, input, "b");
+        session.host.key(1, session.top, press, "a", "KeyA", ctrl);
+        session.host.key(1, session.top, press, "a", "KeyA", ctrl);
+        session.host.key(1, session.top, press, "b", "KeyA", ctrl);
+        session.host.key(1, session.top, press, "a", "KeyA", ctrl, true);
+        session.host.key(1, session.top, press, "a", "KeyB", ctrl);
+        // A root coalesces scrolls and pointer moves per listener, so each is on a listener of its own.
+        session.host.scroll(4, session.top, scroll, 0.0, -0.0);
+        session.host.scroll(5, session.top, scroll, -0.0, 0.0);
+        session.host.scroll(6, session.top, scroll, 0.0, 1.0);
+        session.host.submit(1, session.top, new func(event: ui.SubmitEvent) {
+            submits.append(event);
+        });
+        session.host.submit(1, session.top, new func(event: ui.SubmitEvent) {
+            submits.append(event);
+        }, "ok");
+        session.run();
+        test.assert_equal_int64(4, clicks.length as int64);
+        test.assert_equal_string("Modifiers(alt=false, ctrl=false, meta=false, shift=false)",
+            clicks[0].modifiers.to_string());
+        agree(clicks[0].modifiers, clicks[1].modifiers);
+        test.assert(not clicks[0].modifiers.equals(ctrl));
+        agree(clicks[0], clicks[1]);
+        agree(clicks[2], clicks[3]);
+        test.assert(not clicks[0].equals(clicks[2]));
+        test.assert_equal_string("ClickEvent(button=0, x=1.5, y=2.5, modifiers=" .. ctrl.to_string() .. ", detail=1)",
+            clicks[2].to_string());
+        test.assert_equal_int64(3, moves.length as int64);
+        agree(moves[0], moves[1]);
+        test.assert(not moves[0].equals(moves[2]));
+        test.assert_equal_int64(3, inputs.length as int64);
+        agree(inputs[0], inputs[1]);
+        test.assert(not inputs[0].equals(inputs[2]));
+        test.assert_equal_int64(5, keys_pressed.length as int64);
+        agree(keys_pressed[0], keys_pressed[1]);
+        test.assert(not keys_pressed[0].equals(keys_pressed[2]));
+        test.assert(not keys_pressed[0].equals(keys_pressed[3]));
+        // The physical code is part of the hash: these two differ only in it.
+        test.assert(not keys_pressed[0].equals(keys_pressed[4]));
+        test.assert(keys_pressed[0].hash_code() != keys_pressed[4].hash_code());
+        test.assert_equal_int64(3, scrolls.length as int64);
+        agree(scrolls[0], scrolls[1]);
+        test.assert(not scrolls[0].equals(scrolls[2]));
+        test.assert_equal_int64(2, submits.length as int64);
+        test.assert_equal_string("SubmitEvent(submitter=)", submits[0].to_string());
+        test.assert_equal_string("SubmitEvent(submitter=ok)", submits[1].to_string());
+        test.assert(not submits[0].equals(submits[1]));
         test.assert_equal_string("FocusEvent", new ui.FocusEvent().to_string());
         agree(new ui.FocusEvent(), new ui.FocusEvent());
+    };
+
+    // Every event class and field a browser delivers can be scripted, so each value reaches a handler.
+    export let test_model_host_scripts_every_field = func() -> void {
+        let session = new Session();
+        let seen: string[list] = new;
+        let pointer = new func(event: ui.PointerEvent) {
+            seen.append(event.to_string());
+        };
+        last shift = model.modifiers(false, false, false, true);
+        session.host.pointer_down(1, session.top, pointer, 3.0, 4.0, shift, 2, ui.PointerKind.Pen);
+        session.host.pointer_up(2, session.top, pointer, 5.0, 6.0, nil, 1, ui.PointerKind.Touch);
+        session.host.pointer_move(3, session.top, pointer, 7.0, 8.0, nil, 255, ui.PointerKind.Other);
+        session.host.input(4, session.top, new func(event: ui.InputEvent) {
+            seen.append(event.to_string());
+        }, "on", true, true);
+        session.host.focus_in(5, session.top, new func(event: ui.FocusEvent) {
+            seen.append("focus " .. event.to_string());
+        });
+        session.host.toggle(6, session.top, new func(event: ui.ToggleEvent) {
+            seen.append(event.to_string());
+        }, true);
+        session.host.close_dialog(7, session.top, new func(event: ui.CloseEvent) {
+            seen.append(event.to_string());
+        }, "confirm");
+        session.host.click(8, session.top, new func(event: ui.ClickEvent) {
+            seen.append(event.to_string());
+        }, 2, 9.0, 10.0, shift, 2);
+        session.host.change(9, session.top, new func(event: ui.ChangeEvent) {
+            seen.append(event.to_string());
+        }, "b", true);
+        session.run();
+        test.assert_equal_int64(9, seen.length as int64);
+        last none = "Modifiers(alt=false, ctrl=false, meta=false, shift=false)";
+        last held = "Modifiers(alt=false, ctrl=false, meta=false, shift=true)";
+        test.assert_equal_string("PointerEvent(x=3.0, y=4.0, button=2, kind=Pen, modifiers=" .. held .. ")", seen[0]);
+        test.assert_equal_string("PointerEvent(x=5.0, y=6.0, button=1, kind=Touch, modifiers=" .. none .. ")", seen[1]);
+        test.assert_equal_string("PointerEvent(x=7.0, y=8.0, button=255, kind=Other, modifiers=" .. none .. ")",
+            seen[2]);
+        test.assert_equal_string("InputEvent(value=on, checked=true, composing=true)", seen[3]);
+        test.assert_equal_string("focus FocusEvent", seen[4]);
+        test.assert_equal_string("ToggleEvent(open=true)", seen[5]);
+        test.assert_equal_string("CloseEvent(return_value=confirm)", seen[6]);
+        test.assert_equal_string("ClickEvent(button=2, x=9.0, y=10.0, modifiers=" .. held .. ", detail=2)", seen[7]);
+        test.assert_equal_string("ChangeEvent(value=b, checked=true)", seen[8]);
     };
 );

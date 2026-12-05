@@ -1,0 +1,279 @@
+// A started TCP write is one host request to its end (tcp-started.py runs each
+// mode in every tier setting, recorded and replayed). Modes:
+//   select    4 MiB to a peer that never reads, in a select against a 300 ms
+//             timer: the timer wins, then cancel reports the bytes sent
+//   slow      the same against a peer task that reads 64 KiB every 50 ms: the
+//             timer wins, since the write is not done when the first part is,
+//             and the write then completes; the peer gets every byte
+//   progress  a peer task that reads everything and then tells the main task,
+//             which only waits for that message: the write goes on without
+//             wait(), and wait() then returns Ok
+//   compute   the same, but the main task never parks: it computes and polls
+//             the channel with try_receive until the peer has every byte
+//   close     the writing stream closed while the write is part done: Closed
+//   continue  a cancelled partial write, then a plain write of "TAIL": the
+//             peer holds the prefix the cancel reported, followed by "TAIL"
+let channels = import:Std.Concurrent.Channel;
+let console = import:Std.Io.Console;
+let duration = import:Std.Time.Duration;
+let errors = import:Std.Core.Error;
+let hex = import:Std.Encoding.Hex;
+let int32 = import:Std.Core.Int32;
+let program = import:Std.Program;
+let result = import:Std.Core.Result;
+let strings = import:Std.Text.Strings;
+let system_clock = import:Std.Time.SystemClock;
+let tcp_listener = import:Std.Net.TcpListener;
+let tcp_pending = import:Std.Net.TcpPending;
+let tcp_stream = import:Std.Net.TcpStream;
+let timers = import:Std.Concurrent.Timer;
+let.promote _ = import:Std.Core.Unit;
+
+const Size = 4194304;
+
+// The data as hex text: byte i is i % 251, so a lost, repeated or reordered run of bytes shows wherever its length
+// is not a multiple of 251. One period is made by a loop and the text doubled, which keeps the work in the
+// built-in concatenation and hex kernels instead of 4 MiB of single appends.
+let data_text = func -> string {
+    let period: uint8[list] = new;
+    for (let i: int = 0; i < 251; i++) {
+        period.append(i as uint8);
+    }
+    let text = hex.encode(period);
+    while (text.byte_length < 2 * Size) {
+        text = text .. text;
+    }
+    return strings.slice(text, 0, 2 * Size);
+};
+
+let data = func -> uint8[list] => result.expect<uint8[list]>(hex.decode(data_text()), "data");
+
+let sleep_ms = func(ms: int64) {
+    let _ = system_clock.create().sleep(duration.of_millis(ms));
+};
+
+// The outcome's kind, and whether a Cancelled message reports the bytes sent.
+let describe = func(outcome: result.Result<Unit>) -> string {
+    return match (outcome) {
+        result.Result.Ok(_) => "Ok",
+        result.Result.Err(failure) => match (failure) {
+            errors.Error.Io { kind, message, path: _ } => errors.io_kind_name(kind)
+                .. (message.contains("cancelled after") ? ", reports the bytes sent" : ""),
+            _ => errors.message(failure),
+        },
+    };
+};
+
+// The bytes a cancelled write reported sent ("stream write cancelled after N
+// bytes"), or -1 when the outcome reports none.
+let reported_sent = func(outcome: result.Result<Unit>) -> int {
+    match (outcome) {
+        result.Result.Err(errors.Error.Io { kind: _, message, path: _ }) => {
+            last start = strings.index_of(message, "after ");
+            last end = strings.index_of(message, " bytes");
+            if (start >= 0 && end > start + 6) {
+                match (int32.parse(strings.slice(message, start + 6, end))) {
+                    result.Result.Ok(count) => {
+                        return count;
+                    },
+                    _ => {},
+                }
+            }
+        },
+        _ => {},
+    }
+    return 0 - 1;
+};
+
+// Connects to `port` and reads until the end, `chunk` bytes at a time with a
+// pause of `pause` ms after each; tells `done` how many bytes it received.
+let drain = func(port: int, chunk: int, pause: int64, done: channels.Sender<int>) {
+    let stream = result.expect<tcp_stream.TcpStream>(tcp_stream.connect("127.0.0.1", port, duration.of_seconds(5)),
+        "connect");
+    let total = 0;
+    while (true) {
+        match (stream.read(chunk)) {
+            result.Result.Ok(part) => {
+                if (part.length == 0) {
+                    break;
+                }
+                total = total + part.length;
+                if (total == Size) {
+                    done.send(total);
+                }
+            },
+            result.Result.Err(_) => {
+                break;
+            },
+        }
+        if (pause > 0) {
+            sleep_ms(pause);
+        }
+    }
+    let _ = stream.close();
+    if (total != Size) {
+        done.send(total);
+    }
+};
+
+// What the peer has read: each part as hex text, in order, and the byte count.
+let Received = class (
+    export let parts: string[list] = new;
+    export let total: int = 0;
+    export let init = func {};
+);
+
+// Reads from `stream` into `into` until it holds at least `count` bytes or the
+// stream ends.
+let read_into = func(stream: tcp_stream.TcpStream, into: Received, count: int) {
+    while (into.total < count) {
+        match (stream.read(65536)) {
+            result.Result.Ok(part) => {
+                if (part.length == 0) {
+                    return;
+                }
+                into.parts.append(hex.encode(part));
+                into.total = into.total + part.length;
+            },
+            result.Result.Err(_) => {
+                return;
+            },
+        }
+    }
+};
+
+// The parts joined in order, by concatenating neighbours level by level.
+let joined = func(parts: string[list]) -> string {
+    let level = parts;
+    while (level.length > 1) {
+        let next: string[list] = new;
+        for (let i: int = 0; i < level.length; i += 2) {
+            if (i + 1 < level.length) {
+                next.append(level[i] .. level[i + 1]);
+            } else {
+                next.append(level[i]);
+            }
+        }
+        level = next;
+    }
+    return level.length == 1 ? level[0] : "";
+};
+
+// Whether the peer read a prefix of data() followed by "TAIL", compared as hex
+// text.
+let prefix_then_tail = func(received: Received) -> bool {
+    last prefix = received.total - 4;
+    if (prefix <= 0 || prefix >= Size) {
+        return false;
+    }
+    last expected = strings.slice(data_text(), 0, 2 * prefix) .. hex.encode(strings.to_bytes("TAIL"));
+    return joined(received.parts) == expected;
+};
+
+let with_slow_peer = func(listener: tcp_listener.TcpListener, chunk: int, pause: int64, mode: string) {
+    const [done, received, closer] = channels.open<int>(1);
+    scope {
+        spawn drain(listener.local_port, chunk, pause, done);
+        let sender = result.expect<tcp_stream.TcpStream>(listener.accept(), "accept");
+        last writing = tcp_pending.start_write(sender, data());
+        if (mode == "slow") {
+            last timer = result.expect<timers.Timer>(timers.after(duration.of_millis(300)), "timer");
+            select {
+                let outcome = writing.wait() => {
+                    console.print_line("write arm first: " .. describe(outcome));
+                },
+                timer.wait() => {
+                    console.print_line("timer arm first");
+                },
+            }
+            console.print_line("write: " .. describe(writing.wait()));
+        } else if (mode == "compute") {
+            let spins: int64 = 0;
+            let waiting = true;
+            while (waiting) {
+                match (received.try_receive()) {
+                    channels.TryReceived.Value(count) => {
+                        console.print_line("peer received " .. count.to_string() .. " bytes while the task computed");
+                        waiting = false;
+                    },
+                    channels.TryReceived.Closed => {
+                        waiting = false;
+                    },
+                    channels.TryReceived.Empty => {
+                        spins = (spins * 31 + 7) % 1000003;
+                    },
+                }
+            }
+            console.print_line("write: " .. describe(writing.wait()));
+        } else {
+            match (received.receive()) {
+                channels.Received.Value(count) => {
+                    console.print_line("peer received " .. count.to_string() .. " bytes before wait()");
+                },
+                _ => {},
+            }
+            console.print_line("write: " .. describe(writing.wait()));
+        }
+        let _ = sender.close();
+        if (mode == "slow") {
+            match (received.receive()) {
+                channels.Received.Value(count) => {
+                    console.print_line("peer received " .. count.to_string() .. " bytes");
+                },
+                _ => {},
+            }
+        }
+    }
+};
+
+export let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        last mode = args[0];
+        let listener = result.expect<tcp_listener.TcpListener>(tcp_listener.bind("127.0.0.1", 0), "bind");
+        if (mode == "slow") {
+            with_slow_peer(listener, 65536, 50, mode);
+        } else if (mode == "progress" || mode == "compute") {
+            with_slow_peer(listener, 65536, 0, mode);
+        } else {
+            let client = result.expect<tcp_stream.TcpStream>(tcp_stream.connect("127.0.0.1", listener.local_port,
+                duration.of_seconds(5)), "connect");
+            let silent = result.expect<tcp_stream.TcpStream>(listener.accept(), "accept");
+            last writing = tcp_pending.start_write(client, data());
+            if (mode == "select") {
+                last timer = result.expect<timers.Timer>(timers.after(duration.of_millis(300)), "timer");
+                select {
+                    let outcome = writing.wait() => {
+                        console.print_line("write arm first: " .. describe(outcome));
+                    },
+                    timer.wait() => {
+                        console.print_line("timer arm first");
+                        writing.cancel();
+                        console.print_line("write: " .. describe(writing.wait()));
+                    },
+                }
+            } else if (mode == "close") {
+                sleep_ms(50);
+                let _ = client.close();
+                console.print_line("write after the close: " .. describe(writing.wait()));
+            } else if (mode == "continue") {
+                sleep_ms(50);
+                writing.cancel();
+                last outcome = writing.wait();
+                console.print_line("write: " .. describe(outcome));
+                // The peer reads only now every byte the cancel reported sent, which empties the way for the
+                // tail, and the rest after the close. A fixed amount instead would wait for ever when the socket
+                // took less before the cancel, as a smaller send buffer can (Windows).
+                let received = new Received();
+                read_into(silent, received, reported_sent(outcome));
+                console.print_line("tail: " .. describe(client.write(strings.to_bytes("TAIL"))));
+                let _ = client.close();
+                read_into(silent, received, Size + 4);
+                console.print_line("peer holds a prefix of the data, then TAIL: " .. prefix_then_tail(received).to_string());
+            }
+            let _ = client.close();
+            let _ = silent.close();
+        }
+        let _ = listener.close();
+        return program.ExitCode.Ok;
+    };
+);

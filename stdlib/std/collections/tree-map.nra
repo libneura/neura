@@ -38,7 +38,7 @@ export let TreeMap = module (
         };
 
         /// @brief Names the node and its association.
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             "Node(" .. key.to_string() .. ": " .. value.to_string() .. ")";
     );
 
@@ -493,7 +493,7 @@ export let TreeMap = module (
 
         /// @brief Another TreeMap of the same size in which, for each of its entries,
         /// this map holds an equal value for the key.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: TreeMap<K, V>) {
                 return false;
             }
@@ -516,7 +516,7 @@ export let TreeMap = module (
 
         /// @brief The wrapping sum over entries of the key hash exclusive-or the
         /// value hash.
-        export let.override hash_code = func -> uint32 {
+        export override let hash_code = func -> uint32 {
             let total: uint64 = 0;
             let node = leftmost(root);
             while (node != nil) {
@@ -529,7 +529,7 @@ export let TreeMap = module (
 
         /// @brief Formats entries as `{k: v, k2: v2}` in ascending order. The map prints "(this collection)"
         /// where its own text reaches it again.
-        export let.override to_string = func -> string {
+        export override let to_string = func -> string {
             if (printing) {
                 return "(this collection)";
             }
@@ -851,7 +851,7 @@ export let TreeMap = module (
         };
 
         /// @brief Names the iterator and whether entries remain.
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             "TreeMapIterator(" .. (upcoming == nil ? "exhausted" : "pending") .. ")";
     );
 
@@ -890,7 +890,7 @@ export let TreeMap = module (
         };
 
         /// @brief Names the iterator and whether keys remain.
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             "TreeKeyIterator(" .. (upcoming == nil ? "exhausted" : "pending") .. ")";
     );
 

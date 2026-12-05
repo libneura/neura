@@ -1,0 +1,15 @@
+// A modifier written twice (E0274), without a fix.
+let Base = class (
+    export let size = func -> int => 1;
+);
+
+let Twice = class : Base (
+    export override override let size = func -> int => 2;
+);
+
+// Each repeated copy is reported once, against the first copy; `mut` that
+// applies to no declaration is reported once too.
+let Repeated = module (
+    export export export let f = func(x: int) -> int => x;
+    mut mut let g = 1;
+);

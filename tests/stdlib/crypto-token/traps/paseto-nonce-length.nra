@@ -9,7 +9,7 @@ let secret_key = import:Std.Crypto.Core.SecretKey;
 let test = import:Std.Test;
 
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         last bytes = test.assert_ok(hex.decode("0000000000000000000000000000000000000000000000000000000000000000"));
         last cipher = new paseto.Local(new secret_key.SecretKey<paseto.Local>(bytes));
         let _ = cipher.encrypt_with_nonce(new, new([1]), new, new);

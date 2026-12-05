@@ -51,7 +51,7 @@ export let BiscuitExpr = module (
             return false;
         };
 
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not term: Term) {
                 return false;
             }
@@ -79,8 +79,8 @@ export let BiscuitExpr = module (
             return true;
         };
 
-        export let.override hash_code = func -> uint32 => text.hash_code();
-        export let.override to_string = func -> string => "Biscuit Term";
+        export override let hash_code = func -> uint32 => text.hash_code();
+        export override let to_string = func -> string => "Biscuit Term";
     );
 
     export let OperationKind = enum (Value, Unary, Binary, Closure);
@@ -117,7 +117,7 @@ export let BiscuitExpr = module (
             body = operands;
         };
 
-        export let.override to_string = func -> string => "Biscuit Expression Operation";
+        export override let to_string = func -> string => "Biscuit Expression Operation";
     );
 
     let contains_name = func(names: string[list], name: string) -> bool {

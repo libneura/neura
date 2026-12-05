@@ -6,5 +6,5 @@ let Session = class (
 let Middle = class:Session ();
 
 let Admin = class:Middle (
-    | set.override: value;
+    | override set: value;
 );

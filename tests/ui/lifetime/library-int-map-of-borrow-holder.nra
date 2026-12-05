@@ -13,7 +13,7 @@ let peek = func(s: S) -> int => match (s) {
 let total: int = 5;
 
 let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let map = im.create<S>();
         console.print_line("made");
         return program.ExitCode.Ok;

@@ -81,6 +81,9 @@ struct TierShadowHooks {
         ChannelBuffer,
         // The lowest-numbered task: one more committed select.
         TaskSelects,
+        // The lowest-numbered started host request (NVR 1.14): its
+        // cancel-sent flag flips.
+        StartedRequest,
     };
     Perturb perturb = Perturb::None;
     std::uint64_t at_step = 0;
@@ -160,6 +163,11 @@ struct RunLimits {
     // and not yet delivered.
     std::uint64_t max_queued_messages = 1'048'576;
     std::uint64_t max_pending_requests = 4'096;
+    // The cells of started host requests' answers (NVR 1.14) delivered and
+    // not yet released, counted as a take would charge them; 0 means
+    // max_heap_cells. An answer that would pass it is marked and its host
+    // data dropped at delivery; the owner traps HeapLimit where it observes it.
+    std::uint64_t max_held_answer_cells = 0;
     // How each import is served in an image with tasks, by import index:
     // 0 completes before the scheduler continues, 1 overlaps, 2 overlaps
     // and can be cancelled. Null or short: every import is synchronous. It
@@ -337,6 +345,22 @@ int exit_status(const Trap& trap);
 // Test reports omit internal function and block numbers.
 std::string describe(const Trap& trap, const nvr::Image& image, bool include_indices = true);
 
+// The source location of a frame, by one rule for every place that prints
+// where a task is: the frame's own block when the source map has it, else
+// the block of the nearest calling frame that has one, marked as the
+// caller's. A generated function (a value type's ===, hash_code and
+// to_string) has no source line of its own. `frames` is innermost first.
+struct FrameLocation {
+    const nvr::SourceLocation* at = nullptr;
+    bool caller = false;
+};
+FrameLocation frame_location(const nvr::Image& image, std::span<const std::pair<std::uint32_t, std::uint32_t>> frames);
+// " at path:line:column", or " called from path:line:column" for a caller's
+// line; empty without a location.
+std::string location_suffix(const FrameLocation& location);
+// frame_location for a trap: its own block, then its callers.
+FrameLocation trap_location(const Trap& trap, const nvr::Image& image);
+
 // Evaluates `graph` with the checked arithmetic of graph profile 1. `wires`
 // holds the input lanes on entry and every wire on return. Returns the index
 // of the first node whose weighted sum overflows signed 64-bit arithmetic,
@@ -366,10 +390,16 @@ struct Event {
     // - Cancel: the task waiting for request `sequence` was cancelled. The
     //   driver asks the provider to cancel; the provider still answers
     //   exactly once, with the completion or with error 15.
+    //
+    // A HostRequest with `started` set (NVR 1.14 request-start) leaves its
+    // task running: the driver begins an overlapping one and keeps
+    // advancing, as for a parked one, and answers one that does not overlap
+    // with complete(), which keeps the answer for the task to take.
     enum class Kind { Completed, Trapped, HostRequest, Poll, Waiting, Cancel };
 
     Kind kind = Kind::Completed;
     bool overlapping = false;
+    bool started = false;
     // Poll and Waiting: a timer is armed, and when the earliest one is due
     // on the monotonic clock, in nanoseconds.
     bool timer = false;
@@ -456,12 +486,12 @@ public:
     // exit. A host request suspends the run until complete() supplies its
     // response. Advancing a finished run returns its final event again.
     Event advance();
-#ifdef NEURA_WASM_RUNTIME
     // Stops at the first safe point after `budget` charged steps or at an
     // event. A kernel or joined parallel item is atomic and may charge more
-    // than the remaining budget. A host-only yield changes no VM state.
+    // than the remaining budget. A host-only yield changes no VM state: the
+    // next call goes on exactly where this one stopped. A run with a shadow
+    // (NEURA_TIER_CHECK=2) behaves as advance().
     std::optional<Event> advance_slice(std::uint64_t budget);
-#endif
     // Snapshot of scheduler state between block steps: the task tree with
     // each task's spawn site, state, and stack. Empty for a serial image.
     std::string dump_tasks(TaskDumpFormat format = TaskDumpFormat::Text) const;

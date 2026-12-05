@@ -328,7 +328,7 @@ void missing_members(Json::Array& actions, AnalysisSession& session, const Edito
                 member.name == "init" || member.name == "destroy" || member.name == "deinit" || member.cast_target ||
                 std::any_of(member.parameters.begin(), member.parameters.end(), [](const auto& p) { return p.variadic; })) continue;
             if (!overriding && member.has_body) continue;
-            std::string signature = indent + "export let" + (overriding ? std::string(".override ") : std::string(" ")) + member.name + " = func";
+            std::string signature = indent + (overriding ? std::string("export override let ") : std::string("export let ")) + member.name + " = func";
             if (!member.generics.empty()) {
                 signature += '<';
                 for (std::size_t i = 0; i < member.generics.size(); ++i) {

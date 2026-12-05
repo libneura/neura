@@ -38,7 +38,7 @@ def main():
         unguarded = root / "equals.nra"
         unguarded.write_text("""let Item = class (
     export last id = 1;
-    export let.override equals = func(other: class) -> bool {
+    export override let equals = func(other: class) -> bool {
         let item = other as Item;
         return item.id == id;
     };

@@ -62,7 +62,7 @@ export let Cache = module (
         };
 
         /// @brief Equal status, fields, content and times.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: StoredResponse) {
                 return false;
             }
@@ -79,7 +79,7 @@ export let Cache = module (
         };
 
         /// @brief Combines the status, fields, content and times.
-        export let.override hash_code = func -> uint32 {
+        export override let hash_code = func -> uint32 {
             let hash = hashing.combine(17, status.hash_code());
             hash = hashing.combine(hash, fields.hash_code());
             for (let b in body) {
@@ -90,7 +90,7 @@ export let Cache = module (
         };
 
         /// @brief The status, the number of fields and content bytes, and the two times.
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             "StoredResponse{status=" .. status.to_string() .. ", fields=" .. fields.size().to_string() .. ", body="
             .. body.length.to_string() .. " bytes, request_time=" .. request_time.to_string() .. ", response_time="
             .. response_time.to_string() .. "}";
@@ -130,7 +130,7 @@ export let Cache = module (
         };
 
         /// @brief Equal terms.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: AgeTerms) {
                 return false;
             }
@@ -138,10 +138,10 @@ export let Cache = module (
         };
 
         /// @brief The hash of the text form.
-        export let.override hash_code = func -> uint32 => hashing.combine(17, strings.hash(to_string()));
+        export override let hash_code = func -> uint32 => hashing.combine(17, strings.hash(to_string()));
 
         /// @brief The terms by name.
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             "AgeTerms{age_value=" .. age_value.to_string() .. ", date_value=" .. date_value.to_string()
             .. ", apparent_age=" .. apparent_age.to_string() .. ", response_delay=" .. response_delay.to_string()
             .. ", corrected_age_value=" .. corrected_age_value.to_string() .. ", corrected_initial_age="
@@ -347,7 +347,7 @@ export let Cache = module (
         };
 
         /// @brief The method and URI.
-        export let.override to_string = func -> string => "Entry{" .. method .. " " .. uri .. "}";
+        export override let to_string = func -> string => "Entry{" .. method .. " " .. uri .. "}";
     );
 
     /// @brief An in-memory HTTP cache keyed by request method and target URI text, holding responses to GET and
@@ -506,7 +506,7 @@ export let Cache = module (
         };
 
         /// @brief The kind of cache, the number of entries and the capacity.
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             "ResponseCache{" .. (shared ? "shared" : "private") .. ", " .. entries.length.to_string() .. "/"
             .. capacity.to_string() .. "}";
 

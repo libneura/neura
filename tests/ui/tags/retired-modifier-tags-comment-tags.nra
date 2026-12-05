@@ -1,0 +1,7 @@
+// A comment and then another tag after a retired tag (E0294): the word can
+// take neither the tag's place nor a place after the comment without
+// separating the documentation, so the fix is only a suggestion.
+/// A final shape.
+.Sealed // only this file extends it
+.Final
+let Shape = class ();

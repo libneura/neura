@@ -1,0 +1,6 @@
+// A clause is 'virtual' or 'override', not both, when the words stand before
+// the clause's word too.
+let Shape = class (
+    export let label: string = "shape";
+        | override virtual get: label;
+);

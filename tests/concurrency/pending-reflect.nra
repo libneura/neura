@@ -1,0 +1,29 @@
+// Reflection cannot build a Std.Concurrent.Pending around a chosen handle: the
+// class is ReflectPolicy.Strip, so its descriptor names it and construction
+// traps; and its seal is not in the program's reflection universe.
+let console = import:Std.Io.Console;
+let program = import:Std.Program;
+let durations = import:Std.Time.Duration;
+let pending = import:Std.Concurrent.Pending;
+let registry = import:Std.Reflect.Core.TypeRegistry;
+let variant = import:Std.Reflect.Dynamic.Variant;
+let.promote _ = import:Std.Core.Unit;
+
+export let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        last real = pending.start_sleep(durations.of_millis(5));
+        let seals = 0;
+        for (let i: int = 0; i < registry.count(); i++) {
+            if (registry.at(i).qualified_name == "Started.Seal") {
+                seals = seals + 1;
+            }
+        }
+        console.print_line("seal types in the universe: " .. seals.to_string());
+        last descriptor = variant.of(real).descriptor();
+        console.print_line("descriptor " .. descriptor.qualified_name);
+        last parts: variant.Variant[list] = new([variant.of(2u64)]);
+        last forged = variant.construct(descriptor, 0, parts);
+        console.print_line("constructed a Pending");
+        return program.ExitCode.Ok;
+    };
+);

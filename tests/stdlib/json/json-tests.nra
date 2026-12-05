@@ -134,11 +134,11 @@ let JsonTests = module (
                 if (i > 0) {
                     expected = expected + ",";
                 }
-                let last = i;
+                let last_ = i;
                 if (i + 25 < 40) {
-                    last = i + 25;
+                    last_ = i + 25;
                 }
-                expected = expected + "\"k" + i.to_string() + "\":" + last.to_string();
+                expected = expected + "\"k" + i.to_string() + "\":" + last_.to_string();
             }
         }
         accept(source + "}", expected + "}");

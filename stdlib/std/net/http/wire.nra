@@ -114,7 +114,7 @@ export let Wire = module (
             http_headers.is_token(method) && strings.contains(" " .. methods, " " .. method .. " ");
 
         /// @brief Equal when every limit and the known methods (in order) are equal.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not limits: Limits) {
                 return false;
             }
@@ -125,7 +125,7 @@ export let Wire = module (
         };
 
         /// @brief Combines every limit and the known methods.
-        export let.override hash_code = func -> uint32 {
+        export override let hash_code = func -> uint32 {
             let hash = hashing.combine(17, max_head_bytes as uint32);
             hash = hashing.combine(hash, max_header_fields as uint32);
             hash = hashing.combine(hash, hashing.of_int64(max_body_bytes));
@@ -136,7 +136,7 @@ export let Wire = module (
         };
 
         /// @brief The limits as text.
-        export let.override to_string = func -> string {
+        export override let to_string = func -> string {
             last known = strings.trim(methods);
             // Concatenation, not `$"…"`: interpolation goes through Console.vformat, whose object arm makes the
             // task-safety check of this #ThreadSafe class reach every `to_string` in the program (E0608).
@@ -182,7 +182,7 @@ export let Wire = module (
         export let minor_version = func -> int => version_minor(version);
 
         /// @brief Equal parts and equal header maps.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not head: RequestHead) {
                 return false;
             }
@@ -191,7 +191,7 @@ export let Wire = module (
         };
 
         /// @brief Combines the parts and the header map.
-        export let.override hash_code = func -> uint32 {
+        export override let hash_code = func -> uint32 {
             let hash: uint32 = 17;
             hash = hashing.combine(hash, strings.hash(method));
             hash = hashing.combine(hash, strings.hash(target));
@@ -200,7 +200,7 @@ export let Wire = module (
         };
 
         /// @brief The request-line and the header map.
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             "RequestHead{" .. method .. " " .. target .. " " .. version .. ", " .. headers.to_string() .. "}";
     );
 
@@ -240,7 +240,7 @@ export let Wire = module (
         export let minor_version = func -> int => version_minor(version);
 
         /// @brief Equal parts and equal header maps.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not head: ResponseHead) {
                 return false;
             }
@@ -249,7 +249,7 @@ export let Wire = module (
         };
 
         /// @brief Combines the parts and the header map.
-        export let.override hash_code = func -> uint32 {
+        export override let hash_code = func -> uint32 {
             let hash: uint32 = 17;
             hash = hashing.combine(hash, strings.hash(version));
             hash = hashing.combine(hash, status as uint32);
@@ -258,7 +258,7 @@ export let Wire = module (
         };
 
         /// @brief The status-line and the header map.
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             "ResponseHead{" .. version .. " " .. status.to_string() .. " " .. reason .. ", " .. headers.to_string() .. "}";
     );
 
@@ -364,7 +364,7 @@ export let Wire = module (
         };
 
         /// @brief The reader's progress as text.
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             $"HeadReader{{buffered={buffer.length}, head={head_end}, failed={failed}}}";
 
         /// @brief Traps unless the head is complete.

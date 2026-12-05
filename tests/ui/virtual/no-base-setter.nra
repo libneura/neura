@@ -2,11 +2,11 @@
 // 79), which may be missing.
 let Shape = class (
     export let label: string = "shape";
-        | get.virtual: label;
+        | virtual get: label;
 );
 let Circle = class : Shape (
-    export let.override label: string;
-        | get.override: {
+    export override let label: string;
+        | override get: {
             label = "x";
             return "circle";
         };

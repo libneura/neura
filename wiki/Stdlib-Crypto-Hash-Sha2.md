@@ -18,7 +18,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **Sha2** · [`export let Sha224 = class implements StreamingDigest<Sha224>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/hash/sha2.nra#L19)
-  A running SHA-224 digest. `finish` returns 28 bytes; an `update` or `finish` after it traps with "invalid state: digest finished". Tagged `#Final`. Since 0.3.0.
+  A running SHA-224 digest. `finish` returns 28 bytes; an `update` or `finish` after it traps with "invalid state: digest finished". Tagged `.Final`. Since 0.3.0.
 - **Sha2.Sha224** · [`export let init = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/hash/sha2.nra#L24)
   Checks the policy.
 - **Sha2.Sha224** · [`export static let create = func() -> Sha224`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/hash/sha2.nra#L29)
@@ -33,11 +33,11 @@ The following public declarations are taken from the module source; each links t
   Adds the bytes to the message.
 - **Sha2.Sha224** · [`export let finish = func -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/hash/sha2.nra#L46)
   Pads the message, ends the digest, and returns the 28-byte hash.
-- **Sha2.Sha224** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/hash/sha2.nra#L48)
+- **Sha2.Sha224** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/hash/sha2.nra#L48)
 - **Sha2** · [`export let sha224 = func(bytes: uint8[list]) -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/hash/sha2.nra#L53)
-  The SHA-224 hash of the bytes. Tagged `#NoDiscard`. Since 0.3.0.
+  The SHA-224 hash of the bytes. Tagged `.NoDiscard`. Since 0.3.0.
 - **Sha2** · [`export let Sha256 = class implements StreamingDigest<Sha256>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/hash/sha2.nra#L62)
-  A running SHA-256 digest. `finish` returns 32 bytes; an `update` or `finish` after it traps with "invalid state: digest finished". Tagged `#Final`. Since 0.3.0.
+  A running SHA-256 digest. `finish` returns 32 bytes; an `update` or `finish` after it traps with "invalid state: digest finished". Tagged `.Final`. Since 0.3.0.
 - **Sha2.Sha256** · [`export let init = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/hash/sha2.nra#L67)
   Checks the policy.
 - **Sha2.Sha256** · [`export static let create = func() -> Sha256`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/hash/sha2.nra#L72)
@@ -52,11 +52,11 @@ The following public declarations are taken from the module source; each links t
   Adds the bytes to the message.
 - **Sha2.Sha256** · [`export let finish = func -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/hash/sha2.nra#L89)
   Pads the message, ends the digest, and returns the 32-byte hash.
-- **Sha2.Sha256** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/hash/sha2.nra#L91)
+- **Sha2.Sha256** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/hash/sha2.nra#L91)
 - **Sha2** · [`export let sha256 = func(bytes: uint8[list]) -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/hash/sha2.nra#L96)
-  The SHA-256 hash of the bytes. Tagged `#NoDiscard`. Since 0.3.0.
+  The SHA-256 hash of the bytes. Tagged `.NoDiscard`. Since 0.3.0.
 - **Sha2** · [`export let Sha384 = class implements StreamingDigest<Sha384>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/hash/sha2.nra#L105)
-  A running SHA-384 digest. `finish` returns 48 bytes; an `update` or `finish` after it traps with "invalid state: digest finished". Tagged `#Final`. Since 0.3.0.
+  A running SHA-384 digest. `finish` returns 48 bytes; an `update` or `finish` after it traps with "invalid state: digest finished". Tagged `.Final`. Since 0.3.0.
 - **Sha2.Sha384** · [`export let init = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/hash/sha2.nra#L110)
   Checks the policy.
 - **Sha2.Sha384** · [`export static let create = func() -> Sha384`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/hash/sha2.nra#L115)
@@ -71,11 +71,11 @@ The following public declarations are taken from the module source; each links t
   Adds the bytes to the message.
 - **Sha2.Sha384** · [`export let finish = func -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/hash/sha2.nra#L132)
   Pads the message, ends the digest, and returns the 48-byte hash.
-- **Sha2.Sha384** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/hash/sha2.nra#L134)
+- **Sha2.Sha384** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/hash/sha2.nra#L134)
 - **Sha2** · [`export let sha384 = func(bytes: uint8[list]) -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/hash/sha2.nra#L139)
-  The SHA-384 hash of the bytes. Tagged `#NoDiscard`. Since 0.3.0.
+  The SHA-384 hash of the bytes. Tagged `.NoDiscard`. Since 0.3.0.
 - **Sha2** · [`export let Sha512 = class implements StreamingDigest<Sha512>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/hash/sha2.nra#L148)
-  A running SHA-512 digest. `finish` returns 64 bytes; an `update` or `finish` after it traps with "invalid state: digest finished". Tagged `#Final`. Since 0.3.0.
+  A running SHA-512 digest. `finish` returns 64 bytes; an `update` or `finish` after it traps with "invalid state: digest finished". Tagged `.Final`. Since 0.3.0.
 - **Sha2.Sha512** · [`export let init = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/hash/sha2.nra#L153)
   Checks the policy.
 - **Sha2.Sha512** · [`export static let create = func() -> Sha512`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/hash/sha2.nra#L158)
@@ -90,11 +90,11 @@ The following public declarations are taken from the module source; each links t
   Adds the bytes to the message.
 - **Sha2.Sha512** · [`export let finish = func -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/hash/sha2.nra#L175)
   Pads the message, ends the digest, and returns the 64-byte hash.
-- **Sha2.Sha512** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/hash/sha2.nra#L177)
+- **Sha2.Sha512** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/hash/sha2.nra#L177)
 - **Sha2** · [`export let sha512 = func(bytes: uint8[list]) -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/hash/sha2.nra#L182)
-  The SHA-512 hash of the bytes. Tagged `#NoDiscard`. Since 0.3.0.
+  The SHA-512 hash of the bytes. Tagged `.NoDiscard`. Since 0.3.0.
 - **Sha2** · [`export let Sha512_256 = class implements StreamingDigest<Sha512_256>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/hash/sha2.nra#L191)
-  A running SHA-512/256 digest. `finish` returns 32 bytes; an `update` or `finish` after it traps with "invalid state: digest finished". Tagged `#Final`. Since 0.3.0.
+  A running SHA-512/256 digest. `finish` returns 32 bytes; an `update` or `finish` after it traps with "invalid state: digest finished". Tagged `.Final`. Since 0.3.0.
 - **Sha2.Sha512_256** · [`export let init = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/hash/sha2.nra#L196)
   Checks the policy.
 - **Sha2.Sha512_256** · [`export static let create = func() -> Sha512_256`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/hash/sha2.nra#L201)
@@ -109,9 +109,9 @@ The following public declarations are taken from the module source; each links t
   Adds the bytes to the message.
 - **Sha2.Sha512_256** · [`export let finish = func -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/hash/sha2.nra#L218)
   Pads the message, ends the digest, and returns the 32-byte hash.
-- **Sha2.Sha512_256** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/hash/sha2.nra#L220)
+- **Sha2.Sha512_256** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/hash/sha2.nra#L220)
 - **Sha2** · [`export let sha512_256 = func(bytes: uint8[list]) -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/hash/sha2.nra#L225)
-  The SHA-512/256 hash of the bytes. Tagged `#NoDiscard`. Since 0.3.0.
+  The SHA-512/256 hash of the bytes. Tagged `.NoDiscard`. Since 0.3.0.
 <!-- END SOURCE API -->
 
 ## Detailed contracts

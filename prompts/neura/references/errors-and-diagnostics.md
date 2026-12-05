@@ -32,7 +32,7 @@ let validate = func(words: string[], limit: int) -> Validation {
     return Validation.Ok;
 };
 
-#NoDiscard
+.NoDiscard
 let checked_ratio = func(numerator: int, denominator: int) -> result.Result<int> {
     if (denominator == 0) {
         return result.Result<int>.Err(error.custom("math.zero", "division by zero"));
@@ -209,8 +209,12 @@ Every message and code below was produced by `neura check --error-format=short` 
 | Diagnostic | Cause and fix |
 | --- | --- |
 | `E0504` `member 'f' does not match the interface requirement` | The implementing class member must be `export`ed and match the signature exactly. An accessor cannot implement an interface member; keep a method. |
-| `E0502` `inherited member 'f' requires .override` | Use `let.override` / `const.override`. |
+| `E0502` `inherited member 'f' requires 'override'` | Use `override let` / `override const`. |
 | `E0502` `override does not match inherited member 'f'` | Parameter and result types must match the base exactly. |
+| `E0591` `'area' overrides nothing` (it implements an interface's requirement) | Remove `override`; it marks only the replacement of a base class's or module's member. |
+| `E0273` `the dot modifier 'let.override' is retired` | Write the word first: `override let`, `virtual get`, `invariant law`, `reverse rewrite`. `neura check --fix` rewrites it. |
+| `E0294` `the tag '.Sealed' is retired` | Write `sealed let` or `synchronized let`. `neura check --fix` rewrites it. |
+| `E0274` `the modifier 'override' is written twice` | Write each modifier once, and drop one of a pair that does not combine, such as `static override`. |
 | `E0505` `cannot instantiate abstract class A with unimplemented method 'f'` | Implement every bodyless method in a subclass and construct that. |
 | `E0503` `cannot inherit a constant module` | The base module was declared with `const`. |
 | `E0510` `'code' is read-only outside its class` | The field has only `\| get:`. Change it through a method of the class, or add a `\| set:`. |
@@ -223,15 +227,15 @@ Every message and code below was produced by `neura check --error-format=short` 
 
 | Diagnostic | Cause and fix |
 | --- | --- |
-| `E0900` `unknown tag #Deprecate` | Misspelled; the fix suggests the registered name (`neura tags` lists them). |
-| `E0901` `#Final does not apply to a function` | Each tag applies to certain declarations; see [tags.md](tags.md). |
-| `E0908` `#Memoize is reserved: the compiler does not do what it promises yet` | Reserved tags are errors; the message says what to write instead. |
+| `E0900` `unknown tag .Deprecate` | Misspelled; the fix suggests the registered name (`neura tags` lists them). |
+| `E0901` `.Final does not apply to a function` | Each tag applies to certain declarations; see [tags.md](tags.md). |
+| `E0908` `.Memoize is reserved: the compiler does not do what it promises yet` | Reserved tags are errors; the message says what to write instead. |
 | `E0909` `expected a declaration after tags` | Tags cannot precede a statement, a destructuring declaration, or `_`. |
 | `E0912` `class 'D' extends the final class 'B'` | `#Final` classes cannot be extended. |
-| `E0916` `#NoDiscard on function 'f', which returns nothing` | Remove the tag from a `void` function. |
-| `E0917` `#Pure function 'f' is not pure: it assigns the binding 'counter'` | A pure function writes no global state, makes no host request, and calls only pure functions. |
-| `E0918` `field 'x' of #Immutable class 'P' can be assigned after construction` | Declare every field of an `#Immutable` class `last` (or `const`). |
-| `E0921` `#Synchronized method 'init' is a constructor` | Constructors, destructors, static functions, and bodyless methods cannot be synchronized. |
+| `E0916` `.NoDiscard on function 'f', which returns nothing` | Remove the tag from a `void` function. |
+| `E0917` `.Pure function 'f' is not pure: it assigns the binding 'counter'` | A pure function writes no global state, makes no host request, and calls only pure functions. |
+| `E0918` `field 'x' of .Immutable class 'P' can be assigned after construction` | Declare every field of an `.Immutable` class `last` (or `const`). |
+| `E0921` `'synchronized' method 'init' is a constructor` | Constructors, destructors, and bodyless methods cannot be synchronized; `static synchronized` is `E0274`. |
 
 **Modules, entry point, and tasks**
 

@@ -1,0 +1,8 @@
+error[E0274]: the modifier 'invariant' is written twice
+ --> $DIR/invariant-twice-dot.nra:3:31
+  |
+3 |     let Ready = invariant law.invariant (
+  |                               ^^^^^^^^^ written again here
+  |                 --------- first written here
+
+For more information about this error, try `neura explain E0274`.

@@ -65,7 +65,7 @@ let Tier3Alloc = module:program.Entry (
         return sum + (bytes.length as int64) + (words.length as int64) + (nodes.length as int64);
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         if (churn(600) < 0) {
             return program.ExitCode.Ok;
         }

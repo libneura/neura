@@ -31,7 +31,7 @@ let program = import:Std.Program;
 let shapes = import:{source};
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {{
+    export override let main = func(args: string[]) -> program.ExitCode {{
         let a = new shapes.Point(1, 2);
         let segment = new shapes.Segment(a, new shapes.Point(3, 4), "s");
         let same = new shapes.Segment(new shapes.Point(1, 2), new shapes.Point(3, 4), "s");
@@ -66,6 +66,16 @@ def segment_hash():
         text = (31 * text + byte) % 2 ** 32
     return combine([combine([1, 2]), combine([3, 4]), text])
 
+
+
+def newest_nir_minor():
+    """The newest NeuraIR minor version this reader accepts, from src/neura-ir/nir_format.hpp."""
+    header = (pathlib.Path(__file__).resolve().parents[2] / 'src' / 'neura-ir' / 'nir_format.hpp').read_text()
+    constants = dict(re.findall(r'constexpr std::uint16_t (\w+) = (\w+);', header))
+    value = constants['nir_minor_version']
+    while not value.isdigit():
+        value = constants[value]
+    return int(value)
 
 class RecordBoundaryTests(unittest.TestCase):
     def setUp(self):
@@ -108,7 +118,7 @@ let Badge = class implements Named (
 let UserJson = derive json.Codec<User>;
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let named: Named[] = [new User(1 as int64, "ada"), new Badge()];
         for (let item in named) {
             console.print_line(item.name);
@@ -166,7 +176,7 @@ export let Main = module : program.Entry (
 let console = import:Std.Io.Console;
 let program = import:Std.Program;
 let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {{
+    export override let main = func(args: string[]) -> program.ExitCode {{
         let color = palette.Color.Rgb {{ blue: 4, red: 3 }};
         let red = match (color) {{ palette.Color.None => 0, palette.Color.Rgb {{ blue: _, red: value }} => value, }};
         console.print_line(color.to_string());
@@ -225,7 +235,7 @@ export let Envelope = module (
 let console = import:Std.Io.Console;
 let program = import:Std.Program;
 let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line(wrap.sample().to_string());
         return program.ExitCode.Ok;
     };
@@ -269,7 +279,7 @@ let Local = class implements library.Named (
 );
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {{
+    export override let main = func(args: string[]) -> program.ExitCode {{
         let items: library.Named[] = [new library.Plain(), new Local()];
         for (let item in items) {{
             console.print_line(item.name);
@@ -318,11 +328,11 @@ VIRTUAL = '''
 export let Shapes = module (
     export let Shape = class (
         export let label: string = "shape";
-            | get.virtual: label;
+            | virtual get: label;
     );
     export let Circle = class : Shape (
-        export let.override label: string;
-            | get.override: "circle of " + label;
+        export override let label: string;
+            | override get: "circle of " + label;
     );
 );
 '''
@@ -333,12 +343,12 @@ let program = import:Std.Program;
 let shapes = import:{source};
 
 let Ring = class : shapes.Circle (
-    export let.override label: string;
-        | get.override: "ring, " + label;
+    export override let label: string;
+        | override get: "ring, " + label;
 );
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {{
+    export override let main = func(args: string[]) -> program.ExitCode {{
         let all: shapes.Shape[] = [new shapes.Shape(), new shapes.Circle(), new Ring()];
         for (let shape in all) {{
             console.print_line(shape.label);
@@ -410,7 +420,7 @@ let Money = class implements numbers.Additive<Money> (
 );
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {{
+    export override let main = func(args: string[]) -> program.ExitCode {{
         let items: Money[] = [new Money(1), new Money(2), new Money(39)];
         console.print_line(numbers.sum<Money>(items).cents.to_string());
         return program.ExitCode.Ok;
@@ -472,7 +482,7 @@ let program = import:Std.Program;
 let totals = import:{source};
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {{
+    export override let main = func(args: string[]) -> program.ExitCode {{
         let items: int32[] = [1, 2, 39];
         console.print_line(totals.sum<int32>(items).to_string());
         return program.ExitCode.Ok;
@@ -500,12 +510,15 @@ export let Main = module : program.Entry (
             (directory / 'numbers.nra').write_text(STATIC)
             self.assertEqual(run('emit-ir', 'numbers.nra', '-o', 'numbers.nir', cwd=directory).returncode, 0)
             data = bytearray((directory / 'numbers.nir').read_bytes())
-            # NeuraIR 1.19 adds soft-pointer cells and is the newest supported minor.
-            data[6] = 20
+            # The newest minor is the reader's own constant, so the next one
+            # stays newer whatever revision is added.
+            newest = newest_nir_minor()
+            data[6] = newest + 1
             (directory / 'newer.nir').write_bytes(bytes(data))
             result = run('emit-ir', 'newer.nir', cwd=directory)
             self.assertNotEqual(result.returncode, 0)
-            self.assertIn('NeuraIR format 1.20 is not supported; this reader accepts 1.0 through 1.19', result.stderr)
+            self.assertIn(f'NeuraIR format 1.{newest + 1} is not supported; this reader accepts 1.0 through 1.{newest}',
+                          result.stderr)
 
     def test_images_from_source_and_through_nir_are_the_same(self):
         directory = pathlib.Path(__file__).resolve().parent / 'equivalence'

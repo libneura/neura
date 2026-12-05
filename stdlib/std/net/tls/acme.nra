@@ -364,7 +364,7 @@ export let Acme = module (
         };
 
         /// @brief Text such as "AcmeClient(https://ca.example/directory)".
-        export let.override to_string = func -> string => "AcmeClient(" .. directory_url .. ")";
+        export override let to_string = func -> string => "AcmeClient(" .. directory_url .. ")";
 
         let ready = func -> Result<bool> {
             if (signer == nil) {

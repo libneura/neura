@@ -107,7 +107,7 @@ export let GcraLimiter = module (
         };
 
         /// @brief Text such as "GcraLimiter(interval PT0.1S, burst 3)".
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             "GcraLimiter(interval " .. durations.of_nanos(interval).to_string() .. ", burst " .. burst.to_string() .. ")";
     );
 

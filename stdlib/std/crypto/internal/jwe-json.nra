@@ -24,7 +24,7 @@ export let JweJson = module (
             encrypted_key = encoded_key;
         };
 
-        export let.override to_string = func -> string => "JweJson.Recipient";
+        export override let to_string = func -> string => "JweJson.Recipient";
     );
 
     export let Envelope = class (
@@ -47,7 +47,7 @@ export let JweJson = module (
             external_aad = context;
         };
 
-        export let.override to_string = func -> string => "JweJson.Envelope";
+        export override let to_string = func -> string => "JweJson.Envelope";
     );
 
     // Limit work before the JSON parser compares object member names and allocates the value tree.

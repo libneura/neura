@@ -11,12 +11,14 @@
 #include "nvm/tls_internal.hpp"
 #include "nvm/generation_internal.hpp"
 #include "nvm/secret_services.hpp"
+#include "nvm/sql_services.hpp"
 #include "nvm/providers.hpp"
 #include "nvm/trace.hpp"
 #include "nvm/trace_file.hpp"
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cctype>
 #include <chrono>
 #include <cstdlib>
@@ -43,25 +45,18 @@
 #include <sys/syscall.h>
 #endif
 #include <unistd.h>
+#else
+#include <process.h>
 #endif
 
 namespace neura::testing {
 namespace {
 
-#ifndef _WIN32
+// The helpers above the platform guard below are used by the tests at the end
+// of this file, which every platform compiles.
 
-namespace host_error = nvm::host_error;
 using nvm::HostCompletion;
 using nvm::HostValue;
-
-HostValue text(std::string value) { return HostValue{0, std::move(value), {}}; }
-HostValue bytes(std::string value) { return text(std::move(value)); }
-HostValue i32(std::int32_t value) { return HostValue{static_cast<std::uint32_t>(value), {}, {}}; }
-HostValue i64(std::int64_t value) { return HostValue{static_cast<std::uint64_t>(value), {}, {}}; }
-HostValue boolean(bool value) { return HostValue{value ? 1u : 0u, {}, {}}; }
-
-std::int32_t as_i32(const HostValue& value) { return static_cast<std::int32_t>(static_cast<std::uint32_t>(value.bits)); }
-std::int64_t as_i64(const HostValue& value) { return static_cast<std::int64_t>(value.bits); }
 
 // The standard services with in-memory console streams.
 struct Host {
@@ -87,6 +82,63 @@ struct Host {
     }
 };
 
+// This process's id, which keeps the directories of concurrent runs apart.
+auto process_id() {
+#ifdef _WIN32
+    return _getpid();
+#else
+    return ::getpid();
+#endif
+}
+
+// A fresh directory below the system temporary directory, removed with
+// everything in it when the test ends.
+class TemporaryDirectory {
+public:
+    explicit TemporaryDirectory(std::string_view name) {
+        path_ = fs::temp_directory_path() /
+                ("neura-host-" + std::string(name) + "-" + std::to_string(process_id()));
+        fs::remove_all(path_);
+        fs::create_directories(path_);
+        path_ = fs::canonical(path_);
+    }
+    ~TemporaryDirectory() {
+        std::error_code ignored;
+        fs::remove_all(path_, ignored);
+    }
+    const fs::path& path() const { return path_; }
+    std::string operator/(std::string_view child) const { return (path_ / child).string(); }
+
+private:
+    fs::path path_;
+};
+
+void write_text_file(const fs::path& path, std::string_view contents) {
+    std::ofstream out(path, std::ios::binary);
+    out << contents;
+}
+
+// Builds a program with the installed standard library from the source tree.
+nvr::Image build_with_library(const Environment& environment, const fs::path& file) {
+    const auto canonical = fs::canonical(file);
+    auto program = neura::lower(
+        neura::read_sources({canonical}, {canonical.parent_path()}, environment.source_dir / "stdlib"));
+    return nvr::load(nvr::encode(backend::build(std::move(program), {}).image));
+}
+
+#ifndef _WIN32
+
+namespace host_error = nvm::host_error;
+
+HostValue text(std::string value) { return HostValue{0, std::move(value), {}}; }
+HostValue bytes(std::string value) { return text(std::move(value)); }
+HostValue i32(std::int32_t value) { return HostValue{static_cast<std::uint32_t>(value), {}, {}}; }
+HostValue i64(std::int64_t value) { return HostValue{static_cast<std::uint64_t>(value), {}, {}}; }
+HostValue boolean(bool value) { return HostValue{value ? 1u : 0u, {}, {}}; }
+
+std::int32_t as_i32(const HostValue& value) { return static_cast<std::int32_t>(static_cast<std::uint32_t>(value.bits)); }
+std::int64_t as_i64(const HostValue& value) { return static_cast<std::int64_t>(value.bits); }
+
 nvm::Capabilities everything() {
     nvm::Capabilities capabilities;
     capabilities.fs = capabilities.net = capabilities.env = capabilities.clock = capabilities.entropy = true;
@@ -109,33 +161,6 @@ void expect_error(const HostCompletion& completion, std::uint32_t code, std::str
                  std::to_string(completion.value.bits),
              where);
     }
-}
-
-// A fresh directory below the system temporary directory, removed with
-// everything in it when the test ends.
-class TemporaryDirectory {
-public:
-    explicit TemporaryDirectory(std::string_view name) {
-        path_ = fs::temp_directory_path() /
-                ("neura-host-" + std::string(name) + "-" + std::to_string(::getpid()));
-        fs::remove_all(path_);
-        fs::create_directories(path_);
-        path_ = fs::canonical(path_);
-    }
-    ~TemporaryDirectory() {
-        std::error_code ignored;
-        fs::remove_all(path_, ignored);
-    }
-    const fs::path& path() const { return path_; }
-    std::string operator/(std::string_view child) const { return (path_ / child).string(); }
-
-private:
-    fs::path path_;
-};
-
-void write_text_file(const fs::path& path, std::string_view contents) {
-    std::ofstream out(path, std::ios::binary);
-    out << contents;
 }
 
 // The system libraries the native interop tests open by name. macOS has no
@@ -776,7 +801,10 @@ NEURA_TEST(host, trace_files_round_trip) {
         fail("accepted malformed trace: " + std::string(text));
     };
     rejects("", 0, "missing the header");
-    rejects("neura-trace 4\n", 1, "unsupported trace version 4");
+    // The next version after the newest this reader accepts.
+    rejects("neura-trace " + std::to_string(nvm::trace_file_version + 1) + "\n", 1,
+            "unsupported trace version " + std::to_string(nvm::trace_file_version + 1) + "; expected 1 through " +
+                std::to_string(nvm::trace_file_version));
     rejects("neura-trace 2\nrequest a.b 1 []\ncallback c.d 1 []\nok 0\noutcome completed 0\n", 4,
             "expected 'request', 'return', or 'ended'");
     rejects("neura-trace 2\nrequest a.b 1 []\ncallback c.d 1 []\n", 3, "no return");
@@ -821,14 +849,6 @@ NEURA_TEST(host, trace_files_round_trip) {
     rejects("neura-trace 1\nreply 1\n", 2, "expected 'request' or 'outcome'");
 }
 
-// Builds a program with the installed standard library from the source tree.
-nvr::Image build_with_library(const Environment& environment, const fs::path& file) {
-    const auto canonical = fs::canonical(file);
-    auto program = neura::lower(
-        neura::read_sources({canonical}, {canonical.parent_path()}, environment.source_dir / "stdlib"));
-    return nvr::load(nvr::encode(backend::build(std::move(program), {}).image));
-}
-
 NEURA_TEST(host, library_programs_record_and_replay) {
     TemporaryDirectory dir("record");
     const auto source = dir.path() / "files.nra";
@@ -841,7 +861,7 @@ let result = import:Std.Core.Result;
 let unit = import:Std.Core.Unit;
 
 export let Files = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let dir = path.of(args[0]);
         result.expect<unit.Unit>(fs.write_text(dir.join("data.txt"), "recorded text"), "write");
         console.print_line(result.expect<string>(fs.read_text(dir.join("data.txt")), "read"));
@@ -916,7 +936,7 @@ let program = import:Std.Program;
 let result = import:Std.Core.Result;
 
 export let Forged = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let opened = result.expect<file.File>(file.open(path.of(args[0]), file.OpenMode.Read), "open");
         let chunk = result.expect<uint8[list]>(opened.read(10), "read");
         if (chunk.length > 10) { return program.ExitCode.Status(7); }
@@ -995,7 +1015,7 @@ let program = import:Std.Program;
 let result = import:Std.Core.Result;
 
 export let Short = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let opened = result.expect<file.File>(file.open(path.of(args[0]), file.OpenMode.Read), "open");
         let chunk = result.expect<uint8[list]>(opened.read(10), "read");
         if (chunk[0] == 1) { return program.ExitCode.Status(7); }
@@ -1093,7 +1113,7 @@ let program = import:Std.Program;
     }
     write_text_file(source, imports + R"(
 export let All = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {)" +
+    export override let main = func(args: string[]) -> program.ExitCode {)" +
                                 uses + R"(        return program.ExitCode.Ok;
     };
 );
@@ -2080,7 +2100,7 @@ export let BindingCheck = module (
 let program = import:Std.Program;
 
 export let Check = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         check.run();
         return program.ExitCode.Ok;
     };
@@ -2096,6 +2116,105 @@ export let Check = module:program.Entry (
     secrets.register_all(host.registry);
     nvm::bind(image, host.registry);
     check(image.imports.size() >= 35, "every internal binding is reached: " + std::to_string(image.imports.size()));
+}
+
+// A replay reads error 15 as a cancel only for the services on the lists in
+// trace.cpp, so every service a runner registers as cancellable must be on
+// one, and every listed one must exist.
+NEURA_TEST(host, cancellable_services_are_classified) {
+    Host host(everything());
+    nvm::ApplicationServices application(nullptr, true, true);
+    application.register_all(host.registry);
+    nvm::SqlServices sql(nullptr, true);
+    sql.register_all(host.registry);
+    nvm::SecretServices secrets(true);
+    secrets.register_all(host.registry);
+    std::size_t cancellable = 0;
+    for (const auto* service : host.registry.all()) {
+        const auto& signature = service->signature();
+        if (!service->overlapping() || !service->cancellable()) continue;
+        ++cancellable;
+        check(nvm::cancelled_answer(signature.name, signature.version) != nvm::CancelledAnswer::NotCancellable,
+              signature.name + " version " + std::to_string(signature.version) +
+                  " is cancellable and on neither list in src/nvm/trace.cpp");
+    }
+    std::size_t listed = 0;
+    for (const auto list : {nvm::CancelledAnswer::Own, nvm::CancelledAnswer::Earlier}) {
+        for (const auto& [name, version] : nvm::cancellable_services(list)) {
+            ++listed;
+            check(host.registry.find(name, version) != nullptr,
+                  std::string(name) + " version " + std::to_string(version) + " is listed but not registered");
+        }
+    }
+    check_equal(cancellable, listed, "every listed service is registered as cancellable");
+    check(nvm::cancelled_answer("neura.net.tls.read_overlapped", 1) == nvm::CancelledAnswer::Earlier,
+          "a TLS read may answer the error of a write a cancel ended");
+    check(nvm::cancelled_answer("neura.net.write", 1) == nvm::CancelledAnswer::NotCancellable,
+          "version 1 of an overlapping service is not cancellable");
+}
+
+// A started write (neura.net.write version 3) sends at most
+// write_bytes_per_check in one check, even to a peer that reads as fast as
+// it can, and then ends the check without an answer, so the driver reads its
+// clock and checks the other requests before the write goes on. The peer
+// receives no more than the bound times the number of checks, and the one
+// answer is still the whole length.
+NEURA_TEST(host, started_write_sends_a_bounded_share_in_each_check) {
+    constexpr auto bound = nvm::write_bytes_per_check;
+    const int listener = ::socket(AF_INET, SOCK_STREAM, 0);
+    check(listener >= 0, "listener");
+    sockaddr_in address{};
+    address.sin_family = AF_INET;
+    address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    check(::bind(listener, reinterpret_cast<sockaddr*>(&address), sizeof address) == 0, "bind");
+    check(::listen(listener, 1) == 0, "listen");
+    socklen_t length = sizeof address;
+    check(::getsockname(listener, reinterpret_cast<sockaddr*>(&address), &length) == 0, "port");
+    Host host(everything());
+    const auto client =
+        host.call("neura.net.connect", {text("127.0.0.1"), i32(ntohs(address.sin_port)), i64(5'000'000'000)});
+    expect_ok(client, "connect");
+    const int peer = ::accept(listener, nullptr, nullptr);
+    check(peer >= 0, "accept");
+    std::string data(8 * bound + 4097, '\0');
+    for (std::size_t i = 0; i < data.size(); ++i) data[i] = static_cast<char>(i * 7 + i / 251);
+    std::atomic<std::size_t> received{0};
+    std::string arrived;
+    std::thread reader([&] {
+        std::string chunk(1 << 20, '\0');
+        while (arrived.size() < data.size()) {
+            const auto count = ::recv(peer, chunk.data(), chunk.size(), 0);
+            if (count <= 0) break;
+            arrived.append(chunk.data(), static_cast<std::size_t>(count));
+            received.store(arrived.size());
+        }
+    });
+    auto* service = host.registry.find("neura.net.write", 3);
+    check(service != nullptr && service->overlapping() && service->cancellable(), "write version 3 overlaps");
+    auto started = service->begin(nvm::HostRequest{0, 0, {client.value, bytes(data)}});
+    std::size_t checks = 1;
+    std::optional<HostCompletion> answer;
+    if (auto* done = std::get_if<HostCompletion>(&started)) answer = *done;
+    check(!answer, "a write longer than the bound does not finish in its first check");
+    auto& operation = std::get<nvm::PendingOperation>(started);
+    check(received.load() <= checks * bound, "the first check sent at most the bound");
+    while (!answer) {
+        const auto interest = std::get<nvm::PosixWait>(operation.wait_source).current();
+        pollfd writable{static_cast<int>(interest.descriptor), POLLOUT, 0};
+        check(::poll(&writable, 1, 5000) == 1, "the socket becomes writable");
+        answer = operation.attempt(false);
+        ++checks;
+        check(received.load() <= checks * bound,
+              "check " + std::to_string(checks) + " left " + std::to_string(received.load()) + " bytes received");
+    }
+    reader.join();
+    expect_ok(*answer, "the started write");
+    check_equal(as_i32(answer->value), static_cast<std::int32_t>(data.size()), "one answer, the whole length");
+    check(checks >= (data.size() + bound - 1) / bound, "the write took one check per bound or more");
+    check(arrived == data, "the peer received every byte in order");
+    expect_ok(host.call("neura.net.close", {client.value}), "close");
+    ::close(peer);
+    ::close(listener);
 }
 
 
@@ -2616,213 +2735,6 @@ NEURA_TEST(host, tls_streams_verify_peers_and_negotiate_alpn) {
                  host_error::capability_denied, "tls denied");
 }
 
-#if !defined(OPENSSL_NO_QUIC)
-namespace {
-
-constexpr std::string_view test_dns_query{"\0\x11\0\0\0\0\0\1\0\0\0\0\0\0\0\0\1\0\1", 19};
-
-int doq_test_alpn(SSL*, const unsigned char** out, unsigned char* out_length, const unsigned char* input,
-                  unsigned int length, void*) {
-    static constexpr unsigned char protocol[] = {3, 'd', 'o', 'q'};
-    unsigned char* selected = nullptr;
-    if (SSL_select_next_proto(&selected, out_length, protocol, sizeof protocol, input, length) !=
-        OPENSSL_NPN_NEGOTIATED) {
-        return SSL_TLSEXT_ERR_ALERT_FATAL;
-    }
-    *out = selected;
-    return SSL_TLSEXT_ERR_OK;
-}
-
-class DoqTestServer {
-public:
-    explicit DoqTestServer(const std::string& certificate, const std::string& key)
-        : descriptor_(BIO_socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP, BIO_SOCK_NONBLOCK)),
-          context_(SSL_CTX_new(OSSL_QUIC_server_method()), SSL_CTX_free), listener_(nullptr, SSL_free) {
-        check(descriptor_ >= 0, "open UDP loopback listener");
-        sockaddr_in address{};
-        address.sin_family = AF_INET;
-        address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-        check(::bind(descriptor_, reinterpret_cast<sockaddr*>(&address), sizeof address) == 0, "bind QUIC listener");
-        socklen_t length = sizeof address;
-        check(::getsockname(descriptor_, reinterpret_cast<sockaddr*>(&address), &length) == 0, "read bound port");
-        port = ntohs(address.sin_port);
-        check(context_ != nullptr, "create QUIC server context");
-        check(SSL_CTX_use_certificate_file(context_.get(), certificate.c_str(), SSL_FILETYPE_PEM) == 1,
-              "load QUIC fallback certificate");
-        check(SSL_CTX_use_PrivateKey_file(context_.get(), key.c_str(), SSL_FILETYPE_PEM) == 1, "load QUIC key");
-        SSL_CTX_set_alpn_select_cb(context_.get(), doq_test_alpn, nullptr);
-        listener_.reset(SSL_new_listener(context_.get(), 0));
-        check(listener_ != nullptr, "allocate QUIC listener");
-        BIO* bio = BIO_new_dgram(descriptor_, BIO_NOCLOSE);
-        check(bio != nullptr, "wrap UDP descriptor");
-        SSL_set_bio(listener_.get(), bio, bio);
-        check(SSL_set_blocking_mode(listener_.get(), 0) == 1 && SSL_listen(listener_.get()) == 1, "listen QUIC");
-    }
-
-    ~DoqTestServer() {
-        listener_.reset();
-        BIO_closesocket(descriptor_);
-    }
-
-    enum class Response { Valid, Truncated, Rejected, Close };
-
-    void serve(std::stop_token stopping, Response response, bool& exchanged) {
-        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(6);
-        const auto retry = [&] { return !stopping.stop_requested() && std::chrono::steady_clock::now() < deadline; };
-        std::unique_ptr<SSL, decltype(&SSL_free)> connection(nullptr, SSL_free);
-        while (retry() && !connection) {
-            connection.reset(SSL_accept_connection(listener_.get(), SSL_ACCEPT_CONNECTION_NO_BLOCK));
-            if (!connection) std::this_thread::sleep_for(std::chrono::milliseconds(1));
-        }
-        if (!connection) return;
-        while (retry() && !SSL_is_init_finished(connection.get())) {
-            ERR_clear_error();
-            const auto accepted = SSL_accept(connection.get());
-            if (accepted == 1) break;
-            const auto error = SSL_get_error(connection.get(), accepted);
-            if (error != SSL_ERROR_WANT_READ && error != SSL_ERROR_WANT_WRITE) return;
-            std::this_thread::sleep_for(std::chrono::milliseconds(1));
-        }
-        if (!SSL_is_init_finished(connection.get())) return;
-        // The peer drives its connection's events while it waits. Polling
-        // only SSL_accept_stream with NO_BLOCK left the client's stream
-        // unaccepted on macOS, so every exchange timed out.
-        const auto idle = [&] {
-            static_cast<void>(SSL_handle_events(connection.get()));
-            std::this_thread::sleep_for(std::chrono::milliseconds(1));
-        };
-        std::unique_ptr<SSL, decltype(&SSL_free)> stream(nullptr, SSL_free);
-        while (retry() && !stream) {
-            stream.reset(SSL_accept_stream(connection.get(), SSL_ACCEPT_STREAM_NO_BLOCK));
-            if (!stream) idle();
-        }
-        if (!stream || response == Response::Rejected) return;
-
-        std::string query;
-        bool finished = false;
-        while (retry() && query.size() <= test_dns_query.size()) {
-            std::array<char, 32> data{};
-            std::size_t received = 0;
-            ERR_clear_error();
-            const int status = SSL_read_ex(stream.get(), data.data(), data.size(), &received);
-            if (status == 1) {
-                query.append(data.data(), received);
-            } else if (const auto error = SSL_get_error(stream.get(), status); error == SSL_ERROR_ZERO_RETURN) {
-                finished = true;
-                break;
-            } else if (error != SSL_ERROR_WANT_READ && error != SSL_ERROR_WANT_WRITE) {
-                return;
-            } else {
-                idle();
-            }
-        }
-        if (!finished || query != test_dns_query) return;
-        exchanged = true;
-        if (response == Response::Close) {
-            static_cast<void>(SSL_shutdown_ex(connection.get(), SSL_SHUTDOWN_FLAG_NO_BLOCK, nullptr, 0));
-            return;
-        }
-        query[4] = static_cast<char>(0x80);
-        if (response == Response::Truncated) query.resize(8);
-        std::size_t sent = 0;
-        while (retry()) {
-            ERR_clear_error();
-            const int status = SSL_write_ex2(stream.get(), query.data(), query.size(), SSL_WRITE_FLAG_CONCLUDE, &sent);
-            if (status == 1 && sent == query.size()) break;
-            const auto error = SSL_get_error(stream.get(), status);
-            if (error != SSL_ERROR_WANT_READ && error != SSL_ERROR_WANT_WRITE) return;
-            idle();
-        }
-        while (retry() && SSL_handle_events(connection.get())) std::this_thread::sleep_for(std::chrono::milliseconds(1));
-    }
-
-    int port = 0;
-
-private:
-    int descriptor_;
-    std::unique_ptr<SSL_CTX, decltype(&SSL_CTX_free)> context_;
-    std::unique_ptr<SSL, decltype(&SSL_free)> listener_;
-};
-
-} // namespace
-
-NEURA_TEST(host, doq_loopback_checks_identity_and_exact_stream_framing) {
-    TemporaryDirectory dir("doq");
-    const auto certificate = dir / "cert.pem";
-    const auto key = dir / "key.pem";
-    const auto command = openssl_cli() + " req -x509 -newkey rsa:2048 -nodes -keyout '" + key + "' -out '" +
-                         certificate + "' -days 2 -subj /CN=localhost -addext subjectAltName=DNS:localhost "
-                         ">/dev/null 2>&1";
-    if (std::system(command.c_str()) != 0) {
-        std::cout << "  (skipped: no openssl command)\n";
-        return;
-    }
-    const auto configure_trust = [](const std::string& path) {
-        check(::setenv("SSL_CERT_FILE", path.c_str(), 1) == 0, "set DoQ test trust store");
-    };
-    struct RestoreTrust {
-        std::optional<std::string> saved;
-        ~RestoreTrust() {
-            if (saved) ::setenv("SSL_CERT_FILE", saved->c_str(), 1);
-            else ::unsetenv("SSL_CERT_FILE");
-        }
-    } restore;
-    if (const char* old = std::getenv("SSL_CERT_FILE")) restore.saved = old;
-    Host client(everything());
-    Host denied({});
-    const auto arguments = [](int port, std::string name, std::string payload = std::string(test_dns_query)) {
-        return std::vector<HostValue>{text("127.0.0.1"), i32(port), text(std::move(name)), bytes(std::move(payload))};
-    };
-    const auto exchange = [&](DoqTestServer::Response response, std::string name, bool explicit_ca = false) {
-        DoqTestServer peer(certificate, key);
-        bool received_query = false;
-        std::jthread serving([&](std::stop_token stop) { peer.serve(stop, response, received_query); });
-        auto args = arguments(peer.port, std::move(name));
-        if (explicit_ca) args.push_back(text(certificate));
-        auto result = client.call("neura.net.quic.dns_exchange", std::move(args), explicit_ca ? 2 : 1);
-        serving.request_stop();
-        serving.join();
-        if (response != DoqTestServer::Response::Rejected) check(received_query, "query and stream FIN received");
-        return result;
-    };
-    configure_trust(certificate);
-    const auto reply = exchange(DoqTestServer::Response::Valid, "localhost");
-    expect_ok(reply, "verified DNS-over-QUIC exchange");
-    auto expected = std::string(test_dns_query.substr(2));
-    expected[2] = static_cast<char>(0x80);
-    check_equal(reply.value.bytes, expected, "complete response, without the length prefix");
-    expect_error(exchange(DoqTestServer::Response::Truncated, "localhost"), host_error::unexpected_end,
-                 "stream FIN with an incomplete record");
-    expect_error(exchange(DoqTestServer::Response::Close, "localhost"), host_error::connection_reset,
-                 "peer closes the connection before responding");
-    expect_error(exchange(DoqTestServer::Response::Rejected, "somewhere.invalid"), host_error::permission_denied,
-                 "certificate hostname does not match");
-    configure_trust(dir / "untrusted.pem");
-    expect_error(exchange(DoqTestServer::Response::Rejected, "localhost"), host_error::permission_denied,
-                 "certificate is not in the configured trust store");
-    const auto explicit_reply = exchange(DoqTestServer::Response::Valid, "localhost", true);
-    expect_ok(explicit_reply, "caller CA bundle works independently of system trust");
-    check_equal(explicit_reply.value.bytes, expected, "explicit CA DoQ response");
-    auto only_net = everything();
-    only_net.fs = false;
-    Host no_files(only_net);
-    auto with_ca = arguments(853, "localhost");
-    with_ca.push_back(text(certificate));
-    expect_error(no_files.call("neura.net.quic.dns_exchange", with_ca, 2), host_error::capability_denied,
-                 "explicit DoQ CA requires fs permission");
-    configure_trust(certificate);
-    DoqTestServer silent_peer(certificate, key);
-    expect_error(client.call("neura.net.quic.dns_exchange", arguments(silent_peer.port, "localhost")),
-                 host_error::timed_out, "loopback peer never replies");
-    expect_error(client.call("neura.net.quic.dns_exchange", arguments(silent_peer.port, "")),
-                 host_error::invalid_input, "missing server identity");
-    expect_error(client.call("neura.net.quic.dns_exchange", arguments(silent_peer.port, "localhost", "short")),
-                 host_error::invalid_input, "truncated query");
-    expect_error(denied.call("neura.net.quic.dns_exchange", arguments(silent_peer.port, "localhost")),
-                 host_error::capability_denied, "network disabled");
-}
-#endif
-
 #ifdef __linux__
 NEURA_TEST(ktls, both_directions_transfer_over_kernel_records) {
     const LoopbackTlsKeys material;
@@ -3240,6 +3152,102 @@ NEURA_TEST(host, tls_accept_default_bounds_a_stalled_handshake) {
 #endif
 
 #endif
+
+// Gap 34: the run that a clamped parallel item ends is recorded and replays.
+// A trace of such a run holds the trap as its outcome; a replay under the same
+// limit reproduces it. A trace recorded before the clamp of a run that did not
+// pass its step limit is unchanged; one of a run whose item outlasted the
+// limit (the only kind the clamp changes) ended in the item's trap or not at
+// all, and would now differ in that outcome.
+NEURA_TEST(host, a_run_ended_by_a_clamped_parallel_item_records_and_replays) {
+    TemporaryDirectory dir("clamped-item");
+    const auto source = dir.path() / "clamped.nra";
+    write_text_file(source, R"(let program = import:Std.Program;
+let parallel = import:Std.Concurrent.Parallel;
+
+let spin = func(start: int) -> int {
+    let total = start;
+    while (true) {
+        total = total + 1;
+    }
+    return total;
+};
+
+let Main = module : program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let results = parallel.map([1], spin, parallel.limits(5000000, 1000000));
+        return program.ExitCode.Ok;
+    };
+);
+)");
+    const auto image = build_with_library(environment, source);
+    Host host(nvm::Capabilities{});
+    const auto bindings = nvm::bind(image, host.registry);
+    nvm::RunLimits limits;
+    limits.max_steps = 4000;
+    const std::vector<std::string> arguments;
+    const auto recorded = nvm::record(image, bindings, arguments, limits);
+    check(!recorded.outcome.completed && recorded.outcome.trap == nvm::TrapKind::StepLimit,
+          "the recorded run ends on the step limit");
+    check(recorded.trap.detail.rfind("4000 steps", 0) == 0 && recorded.trap.detail.find("(item") == std::string::npos,
+          "with the run's text: " + recorded.trap.detail);
+    const auto stored = nvm::read_trace(nvm::write_trace(recorded));
+    check(stored.outcome == recorded.outcome, "the outcome survives the trace file");
+    for (const std::uint8_t tier : {std::uint8_t{0}, std::uint8_t{2}}) {
+        nvm::RunLimits again = limits;
+        again.tier = tier;
+        const auto replayed = nvm::replay(image, stored, arguments, again);
+        check(replayed.matches, "tier " + std::to_string(tier) + ": the replay matches: " + replayed.difference);
+        check(replayed.trace.outcome == recorded.outcome, "tier " + std::to_string(tier) + ": the same outcome");
+        check_equal(replayed.trace.steps, recorded.steps, "tier " + std::to_string(tier) + ": the same steps");
+    }
+}
+
+// Gap 35: a run ended by a clamped item's heap budget records and replays the
+// same way.
+NEURA_TEST(host, a_run_ended_by_a_clamped_parallel_items_heap_records_and_replays) {
+    TemporaryDirectory dir("clamped-heap");
+    const auto source = dir.path() / "clamped-heap.nra";
+    write_text_file(source, R"(let program = import:Std.Program;
+let parallel = import:Std.Concurrent.Parallel;
+
+let build = func(count: int) -> int {
+    let values: int[list] = new;
+    for (let i = 0; i < count; i++) {
+        values.append(i);
+    }
+    return values.length;
+};
+
+let Main = module : program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let results = parallel.map([100000], build, parallel.limits(100000000, 100000000000));
+        return program.ExitCode.Ok;
+    };
+);
+)");
+    const auto image = build_with_library(environment, source);
+    Host host(nvm::Capabilities{});
+    const auto bindings = nvm::bind(image, host.registry);
+    nvm::RunLimits limits;
+    limits.max_heap_cells = 1000;
+    const std::vector<std::string> arguments;
+    const auto recorded = nvm::record(image, bindings, arguments, limits);
+    check(!recorded.outcome.completed && recorded.outcome.trap == nvm::TrapKind::HeapLimit,
+          "the recorded run ends on the heap limit");
+    check(recorded.trap.detail.rfind("a parallel item passed the cells the run had left of its 1000-cell limit", 0) == 0,
+          "with the run's text: " + recorded.trap.detail);
+    const auto stored = nvm::read_trace(nvm::write_trace(recorded));
+    check(stored.outcome == recorded.outcome, "the outcome survives the trace file");
+    for (const std::uint8_t tier : {std::uint8_t{0}, std::uint8_t{2}}) {
+        nvm::RunLimits again = limits;
+        again.tier = tier;
+        const auto replayed = nvm::replay(image, stored, arguments, again);
+        check(replayed.matches, "tier " + std::to_string(tier) + ": the replay matches: " + replayed.difference);
+        check(replayed.trace.outcome == recorded.outcome, "tier " + std::to_string(tier) + ": the same outcome");
+        check_equal(replayed.trace.steps, recorded.steps, "tier " + std::to_string(tier) + ": the same steps");
+    }
+}
 
 } // namespace
 } // namespace neura::testing

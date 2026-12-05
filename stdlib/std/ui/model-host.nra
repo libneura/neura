@@ -30,7 +30,7 @@ export let ModelHost = module (
             target: ui.Component = nil) => set;
 
         /// @brief `Step(listener N)`.
-        export let.override to_string = func -> string => "Step(listener " .. listener.to_string() .. ")";
+        export override let to_string = func -> string => "Step(listener " .. listener.to_string() .. ")";
     );
 
     /// @brief The steps posted by one `wait`.
@@ -41,8 +41,22 @@ export let ModelHost = module (
         export let barrier: bool = false;
 
         /// @brief `Batch(` the number of steps `)`.
-        export let.override to_string = func -> string => "Batch(" .. steps.length.to_string() .. " steps)";
+        export override let to_string = func -> string => "Batch(" .. steps.length.to_string() .. " steps)";
     );
+
+    /// @brief The modifier keys held during a scripted event: a test passes them to `click`, `pointer_move` and
+    /// `key`, which give events without one no key held.
+    .Since("0.3.1")
+    export let modifiers = func(alt: bool, ctrl: bool, meta: bool, shift: bool) -> ui.Modifiers =>
+        new ui.Modifiers(alt, ctrl, meta, shift);
+
+    // The modifiers of an event scripted without them.
+    let held = func(keys: ui.Modifiers = nil) -> ui.Modifiers {
+        if (keys == nil) {
+            return new ui.Modifiers(false, false, false, false);
+        }
+        return keys;
+    };
 
     /// @brief A host whose document is memory and whose events are scripted.
     .[Final, NotThreadSafe]
@@ -81,27 +95,56 @@ export let ModelHost = module (
             root_limit = limit;
         };
 
-        /// @brief Adds a click on `target`'s listener `listener` to the batch being scripted.
-        export let click = func(listener: uint64, target: ui.Component, handler: func(ui.ClickEvent) -> void) {
-            last event = new ui.ClickEvent(0, 1.0, 2.0, new ui.Modifiers(false, false, false, false), 1);
+        /// @brief Adds a click on `target`'s listener `listener` to the batch being scripted: by default button 0 at
+        /// (1.0, 2.0), no key held, detail 1.
+        export let click = func(listener: uint64, target: ui.Component, handler: func(ui.ClickEvent) -> void,
+            button: uint8 = 0, x: float64 = 1.0, y: float64 = 2.0, keys: ui.Modifiers = nil, detail: int32 = 1) {
+            last event = new ui.ClickEvent(button, x, y, held(keys), detail);
             scripting.steps.append(new Step(listener, false, new func() {
                 handler(event);
             }, target));
         };
 
-        /// @brief Adds a pointer move, which a root coalesces per listener, to the batch being scripted.
+        /// @brief Adds a pointer press to the batch being scripted: by default button 0 of a mouse, no key held.
+        .Since("0.3.1")
+        export let pointer_down = func(listener: uint64, target: ui.Component, handler: func(ui.PointerEvent) -> void,
+            x: float64, y: float64, keys: ui.Modifiers = nil, button: uint8 = 0,
+            kind: ui.PointerKind = ui.PointerKind.Mouse) {
+            last event = new ui.PointerEvent(x, y, button, kind, held(keys));
+            scripting.steps.append(new Step(listener, false, new func() {
+                handler(event);
+            }, target));
+        };
+
+        /// @brief Adds a pointer release to the batch being scripted: by default button 0 of a mouse, no key held.
+        .Since("0.3.1")
+        export let pointer_up = func(listener: uint64, target: ui.Component, handler: func(ui.PointerEvent) -> void,
+            x: float64, y: float64, keys: ui.Modifiers = nil, button: uint8 = 0,
+            kind: ui.PointerKind = ui.PointerKind.Mouse) {
+            last event = new ui.PointerEvent(x, y, button, kind, held(keys));
+            scripting.steps.append(new Step(listener, false, new func() {
+                handler(event);
+            }, target));
+        };
+
+        /// @brief Adds a pointer move to the batch being scripted: by default button 0 of a mouse, no key held (a
+        /// browser gives a move button 255, no button changed). A root coalesces moves per listener, keeping the
+        /// later, and a listener is one element's registration for one event, so a test gives each scripted
+        /// listener its own number.
         export let pointer_move = func(listener: uint64, target: ui.Component, handler: func(ui.PointerEvent) -> void,
-            x: float64, y: float64) {
-            last event = new ui.PointerEvent(x, y, 0, ui.PointerKind.Mouse, new ui.Modifiers(false, false, false, false));
+            x: float64, y: float64, keys: ui.Modifiers = nil, button: uint8 = 0,
+            kind: ui.PointerKind = ui.PointerKind.Mouse) {
+            last event = new ui.PointerEvent(x, y, button, kind, held(keys));
             scripting.steps.append(new Step(listener, true, new func() {
                 handler(event);
             }, target));
         };
 
-        /// @brief Adds an input event with `value` to the batch being scripted.
+        /// @brief Adds an input event with `value` to the batch being scripted: by default not `checked` and not
+        /// `composing` (text an input method is still composing).
         export let input = func(listener: uint64, target: ui.Component, handler: func(ui.InputEvent) -> void,
-            value: string) {
-            last event = new ui.InputEvent(value, false, false);
+            value: string, checked: bool = false, composing: bool = false) {
+            last event = new ui.InputEvent(value, checked, composing);
             scripting.steps.append(new Step(listener, false, new func() {
                 handler(event);
             }, target));
@@ -116,9 +159,45 @@ export let ModelHost = module (
             }, target));
         };
 
-        /// @brief Adds a submit event to the batch being scripted.
-        export let submit = func(listener: uint64, target: ui.Component, handler: func(ui.SubmitEvent) -> void) {
-            last event = new ui.SubmitEvent("");
+        /// @brief Adds a submit event to the batch being scripted, by the element whose `id` is `submitter` (by
+        /// default none), as a browser gives it.
+        export let submit = func(listener: uint64, target: ui.Component, handler: func(ui.SubmitEvent) -> void,
+            submitter: string = "") {
+            last event = new ui.SubmitEvent(submitter);
+            scripting.steps.append(new Step(listener, false, new func() {
+                handler(event);
+            }, target));
+        };
+
+        /// @brief Adds a key event with the key's value `key` and physical `code` (as the browser names them, such
+        /// as "a" and "KeyA") to the batch being scripted; by default no modifier key is held and it is not a
+        /// repeat.
+        .Since("0.3.1")
+        export let key = func(listener: uint64, target: ui.Component, handler: func(ui.KeyEvent) -> void, key: string,
+            code: string, keys: ui.Modifiers = nil, repeat: bool = false) {
+            last event = new ui.KeyEvent(key, code, held(keys), repeat);
+            scripting.steps.append(new Step(listener, false, new func() {
+                handler(event);
+            }, target));
+        };
+
+        /// @brief Adds a scroll to the offsets `top` and `left` to the batch being scripted. A root coalesces scrolls
+        /// per listener, keeping the later, and a listener is one element's registration for one event, so a test
+        /// gives each scripted listener its own number.
+        .Since("0.3.1")
+        export let scroll = func(listener: uint64, target: ui.Component, handler: func(ui.ScrollEvent) -> void,
+            top: float64, left: float64) {
+            last event = new ui.ScrollEvent(top, left);
+            scripting.steps.append(new Step(listener, true, new func() {
+                handler(event);
+            }, target));
+        };
+
+        /// @brief Adds a focus event, an element gaining focus, to the batch being scripted. (`focus` is the
+        /// `ui.FocusHost` request that moves the focus.)
+        .Since("0.3.1")
+        export let focus_in = func(listener: uint64, target: ui.Component, handler: func(ui.FocusEvent) -> void) {
+            last event = new ui.FocusEvent();
             scripting.steps.append(new Step(listener, false, new func() {
                 handler(event);
             }, target));
@@ -127,6 +206,27 @@ export let ModelHost = module (
         /// @brief Adds a blur event to the batch being scripted.
         export let blur = func(listener: uint64, target: ui.Component, handler: func(ui.FocusEvent) -> void) {
             last event = new ui.FocusEvent();
+            scripting.steps.append(new Step(listener, false, new func() {
+                handler(event);
+            }, target));
+        };
+
+        /// @brief Adds a toggle event, a `details` or `dialog` element opening (`open`) or closing, to the batch
+        /// being scripted.
+        .Since("0.3.1")
+        export let toggle = func(listener: uint64, target: ui.Component, handler: func(ui.ToggleEvent) -> void,
+            open: bool) {
+            last event = new ui.ToggleEvent(open);
+            scripting.steps.append(new Step(listener, false, new func() {
+                handler(event);
+            }, target));
+        };
+
+        /// @brief Adds a close event of a `dialog` with its `return_value` to the batch being scripted.
+        .Since("0.3.1")
+        export let close_dialog = func(listener: uint64, target: ui.Component, handler: func(ui.CloseEvent) -> void,
+            return_value: string) {
+            last event = new ui.CloseEvent(return_value);
             scripting.steps.append(new Step(listener, false, new func() {
                 handler(event);
             }, target));
@@ -461,6 +561,6 @@ export let ModelHost = module (
         };
 
         /// @brief `ModelHost(` the number of roots opened `)`.
-        export let.override to_string = func -> string => "ModelHost(" .. targets.length.to_string() .. " roots)";
+        export override let to_string = func -> string => "ModelHost(" .. targets.length.to_string() .. " roots)";
     );
 );

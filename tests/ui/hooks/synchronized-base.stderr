@@ -1,10 +1,10 @@
 error[E0541]: a hook would read a 'Savings' outside its guard
-  --> $DIR/synchronized-base.nra:13:5
+  --> $DIR/synchronized-base.nra:12:5
    |
- 7 |     export let deposit = func(amount: int32) {
-   |                ------- this method is #Synchronized
+ 6 |     export synchronized let deposit = func(amount: int32) {
+   |                             ------- this method is 'synchronized'
 ...
-13 |     | get: instance;
+12 |     | get: instance;
    |     ^^^^^^^^^^^^^^^^ a class hook on a class with synchronized methods
    |
    = help: validate in the synchronized methods instead of a class hook

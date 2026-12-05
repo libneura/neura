@@ -39,11 +39,12 @@ CASES = ("round-trip", "mutual", "wrong-hostname", "wrong-ca", "missing-client-c
          "idle-read", "receive-error",
          "client-timeout", "server-timeout", "denied-net", "openssl-server", "openssl-client",
          "key-update", "key-update-drop", "key-update-reorder")
-# The cases that drive OpenSSL's command-line tool interactively, through a pipe on its standard input. The
-# key-update cases use neura_dtls_key_update_peer instead (tests/host-standalone/dtls-key-update-peer.cpp).
-INTERACTIVE_OPENSSL = ("openssl-server", "openssl-client")
-# A probe of a reduced openssl-server interop; it runs by default on Windows only and never fails the test.
-PROBE = "openssl-server-reduced"
+# The cases that drive OpenSSL's command-line tool interactively, through a pipe on its standard input, and
+# what of each can run where the tool cannot be given standard input that way: its standard input is at end of
+# file from the start and the Neura peer completes the handshake with it. The Windows run does these in place
+# of the interactive cases of the same names; `--case` selects them on any platform. The key-update cases
+# need no typing: their client is neura_dtls_key_update_peer (tests/host-standalone/dtls-key-update-peer.cpp).
+REDUCED_OPENSSL = {"openssl-server": "openssl-server-reduced", "openssl-client": "openssl-client-reduced"}
 
 
 # RFC 8446 section 4.1.3: the ServerHello random that marks a HelloRetryRequest.
@@ -552,48 +553,81 @@ def openssl_server(runner, openssl, certificates):
     print("PASS openssl-server-mutual-round-trip", flush=True)
 
 
-def probe_openssl_server(runner, openssl, certificates):
-    """A reduced openssl-server interop, printed and never failed. OpenSSL's s_server reads a
-    piped standard input before it looks at the socket on Windows (apps/s_server.c, has_stdin_waiting and
-    raw_read_stdin), so nothing can be typed to it there: this starts it with -quiet and standard input at
-    end of file from the start (-quiet prints no ACCEPT line, so the port is chosen here). Mutual
-    authentication is checked by the handshake itself. It prints whether the Neura client's handshake
-    completed, whether s_server printed the client's first ping and whether s_server sent anything after
-    it. s_server -rev and -www do not exist for DTLS, and with end of file on standard input s_server ends
-    after the handshake on Linux (it reads zero bytes and stops), so the ping is not expected to arrive there."""
+def reduced_openssl_server(runner, openssl, certificates):
+    """The handshake and the first datagrams of an OpenSSL s_server interop, with no typed input.
+
+    OpenSSL's s_server reads a piped standard input before it looks at the socket on Windows
+    (apps/s_server.c, has_stdin_waiting and raw_read_stdin), so nothing can be typed to it there. This starts
+    it with -quiet and standard input at end of file from the start (-quiet prints no ACCEPT line, so the
+    port is chosen here). Mutual authentication is checked by the handshake itself (the Neura client
+    completes it, and s_server verifies the client certificate with -Verify), and s_server must send a
+    datagram after the handshake or close the connection. The ping is not required to be printed: with end
+    of file on standard input s_server ends after the handshake (it reads zero bytes and stops), and
+    s_server -rev and -www do not exist for DTLS, so the full case (openssl_server) is the one that asserts
+    the printed ping."""
     cert, key, client_cert, client_key, _ = certificates
-    started = time.monotonic()
-    report = {"handshake": "no", "printed-ping": "no", "answered": "no"}
-    note = ""
-    try:
-        with contextlib.ExitStack() as stack:
-            relay = Relay()
-            stack.callback(relay.close)
-            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as chooser:
-                chooser.bind(("127.0.0.1", 0))
-                port = chooser.getsockname()[1]
-            server = Peer([str(openssl), "s_server", "-dtls1_3", "-quiet", "-accept", f"127.0.0.1:{port}",
-                           "-naccept", "1", "-cert", str(cert), "-key", str(key), "-CAfile", str(client_cert),
-                           "-Verify", "1", "-verify_return_error"], stdin=subprocess.DEVNULL)
-            stack.callback(server.close)
-            relay.connect(1, f"127.0.0.1:{port}")
-            client = neura_peer(stack, runner, relay, False, client_cert, client_key, cert)
-            client.related = server
-            client.relay = relay
-            server.relay = relay
-            client.expect("READY")
-            report["handshake"] = "yes"
-            before = relay.snapshot()["events"].get("packets-1", 0)
-            client.send()
-            time.sleep(2)
+    with contextlib.ExitStack() as stack:
+        relay = Relay()
+        stack.callback(relay.close)
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as chooser:
+            chooser.bind(("127.0.0.1", 0))
+            port = chooser.getsockname()[1]
+        server = Peer([str(openssl), "s_server", "-dtls1_3", "-quiet", "-accept", f"127.0.0.1:{port}",
+                       "-naccept", "1", "-cert", str(cert), "-key", str(key), "-CAfile", str(client_cert),
+                       "-Verify", "1", "-verify_return_error"], stdin=subprocess.DEVNULL)
+        stack.callback(server.close)
+        relay.connect(1, f"127.0.0.1:{port}")
+        client = neura_peer(stack, runner, relay, False, client_cert, client_key, cert)
+        client.related = server
+        client.relay = relay
+        server.relay = relay
+        client.expect("READY")
+        before = relay.snapshot()["events"].get("packets-1", 0)
+        client.send()
+        # s_server stops after the handshake (its standard input is at end of file), so its closing
+        # datagram can arrive before or after the ping: either a datagram after READY or the client
+        # reporting the closed connection is its answer. The peer prints "ERROR <code>" for a failed
+        # exchange, and the only acceptable one is the closed connection (the code of dtls-peer.nra's
+        # "peer closed before a message"): any other error fails with the client's diagnostic.
+        closed = "ERROR test.dtls.closed"
+        limit = time.monotonic() + WAIT
+        while True:
+            errors = [line for line in client.output["stdout"] if line.startswith("ERROR ")]
+            assert all(line == closed for line in errors), ("the client failed after the handshake", errors,
+                                                           client.diagnostic())
             if relay.snapshot()["events"].get("packets-1", 0) > before:
-                report["answered"] = "yes"
-            if any(wire_text("ping-one").rstrip("\n") in line for line in server.output["stdout"]):
-                report["printed-ping"] = "yes"
-            note = f" | s_server stderr: {server.output['stderr'][-5:]}, exited: {server.process.poll()}"
-    except BaseException as failure:  # noqa: BLE001 - a probe reports everything and never fails
-        note = f" | stopped: {str(failure)[:900]!r}"
-    print(f"PROBE {PROBE}: {report} after {time.monotonic() - started:.1f} s{note}", flush=True)
+                answer = "datagram"
+                break
+            if errors:
+                answer = "close"
+                break
+            assert time.monotonic() < limit, ("s_server sent nothing after the handshake", client.diagnostic())
+            time.sleep(0.1)
+        printed = any(wire_text("ping-one").rstrip("\n") in line for line in server.output["stdout"])
+    print(f"PASS openssl-server-handshake-and-answer (answered by {answer}; the ping was "
+          f"{'printed' if printed else 'not printed'})", flush=True)
+
+
+def reduced_openssl_client(runner, openssl, certificates):
+    """The handshake of an OpenSSL s_client interop, with no typed input (see reduced_openssl_server).
+
+    s_client starts with standard input at end of file; the Neura server must complete the mutual
+    DTLS 1.3 handshake with it (the server prints READY once it has)."""
+    cert, key, client_cert, client_key, _ = certificates
+    with contextlib.ExitStack() as stack:
+        relay = Relay()
+        stack.callback(relay.close)
+        server = neura_peer(stack, runner, relay, True, cert, key, client_cert)
+        client = Peer([str(openssl), "s_client", "-dtls1_3", "-connect", relay.endpoint(0),
+                       "-servername", "localhost", "-verify_hostname", "localhost", "-verify_return_error",
+                       "-CAfile", str(cert), "-cert", str(client_cert), "-key", str(client_key), "-ign_eof"],
+                      stdin=subprocess.DEVNULL)
+        stack.callback(client.close)
+        client.related = server
+        client.relay = relay
+        server.relay = relay
+        server.expect("READY")
+    print("PASS openssl-client-handshake", flush=True)
 
 
 def main():
@@ -602,7 +636,7 @@ def main():
     parser.add_argument("--openssl", type=pathlib.Path, required=True)
     parser.add_argument("--key-update-peer", type=pathlib.Path, required=True,
                         help="neura_dtls_key_update_peer, the client of the key-update cases")
-    parser.add_argument("--case", action="append", choices=CASES + (PROBE,),
+    parser.add_argument("--case", action="append", choices=CASES + tuple(REDUCED_OPENSSL.values()),
                         help="run only the selected case; repeat to select several")
     args = parser.parse_args()
     assert re.match(r"OpenSSL 4\.1\.0\b", run([str(args.openssl), "version"])), "requires pinned OpenSSL 4.1.0"
@@ -626,14 +660,15 @@ def main():
         runner = [str(args.neura), "run", str(image)]
         certificates = cert, key, client_cert, client_key, wrong_ca
         for case in args.case or CASES:
-            if sys.platform == "win32" and case in INTERACTIVE_OPENSSL:
+            if sys.platform == "win32" and case in REDUCED_OPENSSL:
                 # OpenSSL's s_server and s_client on Windows read a piped standard input before they look at
-                # the socket (apps/s_server.c, has_stdin_waiting and raw_read_stdin), so the tool cannot be
-                # driven interactively through a pipe: a Windows test exception (docs/ContinuousIntegration.md).
-                print(f"SKIP: public-{case}: OpenSSL's tool cannot be driven through a pipe on Windows", flush=True)
-                continue
-            if case == PROBE:
-                probe_openssl_server(runner, args.openssl, certificates)
+                # the socket (apps/s_server.c, has_stdin_waiting and raw_read_stdin), so the printed ping of
+                # the interactive case never arrives. The handshake and the answer do: check those.
+                case = REDUCED_OPENSSL[case]
+            if case == "openssl-server-reduced":
+                reduced_openssl_server(runner, args.openssl, certificates)
+            elif case == "openssl-client-reduced":
+                reduced_openssl_client(runner, args.openssl, certificates)
             elif case in {"client-timeout", "server-timeout"}:
                 timeout(runner, certificates, case == "server-timeout")
             elif case == "denied-net":
@@ -650,8 +685,6 @@ def main():
                            reorder=case == "key-update-reorder")
             else:
                 pair(runner, root, certificates, case, record=case == "round-trip")
-        if sys.platform == "win32" and not args.case:
-            probe_openssl_server(runner, args.openssl, certificates)
 
 
 if __name__ == "__main__":

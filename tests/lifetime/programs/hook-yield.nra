@@ -15,7 +15,7 @@ let App = module:program.Entry (
         yield item;
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let iter = one().iterator();
         if (!iter.has_next() || sets != 1) {
             console.println("yield setters {}", sets);

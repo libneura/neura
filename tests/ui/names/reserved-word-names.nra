@@ -1,0 +1,53 @@
+// A reserved word is not a name, except as a member name (E0284). The fix
+// renames a declaration and its uses to the word with '_' appended.
+let Gate = class (
+    export let open = func(sealed: bool) -> bool => !sealed;
+);
+
+let count = func(record: int, scope: int) -> int {
+    let last = record + scope;
+    for (let extension in [1, 2]) {
+        last = last + extension;
+    }
+    return last;
+};
+
+let use = func() -> int => count(record: 1, scope: 2);
+
+let with = 3;
+
+let more = func() -> int => with + 1;
+
+// A pattern's binding, positional, after a label, or after `is`.
+let Wrap = enum (One(int), Zero);
+
+let Pair = enum (Both { first: int, second: int }, Neither);
+
+let Shape = class ();
+
+let unwrap = func(w: Wrap) -> int {
+    match (w) {
+        Wrap.One(loop) => { return loop; },
+        Wrap.Zero => { return 0; }
+    }
+};
+
+let head = func(p: Pair) -> int {
+    match (p) {
+        Pair.Both { first: select, second: n } => { return select + n; },
+        Pair.Neither => { return 0; }
+    }
+};
+
+let known = func(value: any) -> bool {
+    if (value is sealed: Shape) {
+        return sealed != nil;
+    }
+    return false;
+};
+
+// The modifier `last` before a local named `last` stays.
+let final_index = func(items: int[]) -> int {
+    last last = items.length - 1;
+    return last;
+};

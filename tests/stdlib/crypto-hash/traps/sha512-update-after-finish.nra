@@ -4,7 +4,7 @@ let program = import:Std.Program;
 let sha2 = import:Std.Crypto.Hash.Sha2;
 
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let digest = new sha2.Sha512();
         let _ = digest.finish();
         digest.update(new([1]));

@@ -91,11 +91,7 @@ std::optional<std::string> test_failure_message(const neura::nvm::Trap& trap, co
                    std::to_string(location->column);
         }
     }
-    if (const auto location = block_location(image, trap.function, trap.block)) {
-        text += " at " + location->path + ":" + std::to_string(location->line) + ":" +
-                std::to_string(location->column);
-    }
-    return text;
+    return text + neura::nvm::location_suffix(neura::nvm::trap_location(trap, image));
 }
 
 struct TestSource {
@@ -324,7 +320,9 @@ int run_tests(const Options& options) {
                         if (location && test_labels.contains(location->path)) { place = location; break; }
                     }
                 }
-                if (!place) place = block_location(image, result.trap.function, result.trap.block);
+                if (!place) {
+                    if (const auto nearest = neura::nvm::trap_location(result.trap, image); nearest.at) place = *nearest.at;
+                }
                 if (place) {
                     std::string file;
                     for (const auto& input : options.files) {

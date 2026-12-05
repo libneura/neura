@@ -1,0 +1,8 @@
+// 'override' on a member that only implements an interface's requirement
+// replaces nothing; the fix removes the word and the space after it.
+let Shape = interface (
+    let sides = func -> int;
+);
+let Square = class implements Shape (
+    export let sides = func -> int => 4;
+);

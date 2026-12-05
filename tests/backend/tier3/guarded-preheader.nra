@@ -80,7 +80,7 @@ export let GuardedPreheader = module:program.Entry (
         console.println("{} {:x}", label, value.to_bits());
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         if (args.length != 3) {
             trap_with_message("guarded preheader: expected case, start, stop");
         }

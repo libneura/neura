@@ -137,15 +137,15 @@ let Dataflow = module (
     };
 
     export let keep_trapping_invariant = func(limit: int8, base: int16) -> int16 {
-        let last: int16 = 0;
+        let last_: int16 = 0;
         let index: int8 = 0;
         while (index < limit) {
             mark(index);
             let doubled: int16 = base * 2;
-            last = doubled;
+            last_ = doubled;
             index = index + 1;
         }
-        return last;
+        return last_;
     };
 
     export let keep_variant = func(limit: int8) -> int8 {
@@ -187,17 +187,17 @@ let Dataflow = module (
     };
 
     export let keep_store_before_break = func(limit: int8) -> int8 {
-        let last: int8 = 0;
+        let last_: int8 = 0;
         let index: int8 = 0;
         while (index < limit) {
-            last = index;
+            last_ = index;
             if (index == 3) {
                 break;
             }
-            last = 0;
+            last_ = 0;
             index = index + 1;
         }
-        return last;
+        return last_;
     };
 
     export let keep_reference_store = func(value: int8) -> int8 {
@@ -234,14 +234,14 @@ let Dataflow = module (
     };
 
     export let keep_zero_trip_trap = func(limit: int8, base: int16) -> int16 {
-        let last: int16 = 0;
+        let last_: int16 = 0;
         let index: int8 = 0;
         while (index < limit) {
             let scaled: int16 = base * 300;
-            last = scaled;
+            last_ = scaled;
             index = index + 1;
         }
-        return last;
+        return last_;
     };
 
     export let keep_text_store = func(flag: bool) -> bool {

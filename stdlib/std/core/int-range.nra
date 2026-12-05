@@ -40,7 +40,7 @@ export let IntRange = module (
 
         /// @brief Progressions compare by their defining bounds and step.
         /// Reading the argument can run its class hook.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: IntRange) {
                 return false;
             }
@@ -49,7 +49,7 @@ export let IntRange = module (
 
         /// @brief Combines the start, end, and step into a hash.
         .Pure
-        export let.override hash_code = func -> uint32 {
+        export override let hash_code = func -> uint32 {
             last start_hash = hashing.combine(17, start.hash_code());
             last bounds_hash = hashing.combine(start_hash, end.hash_code());
             return hashing.combine(bounds_hash, step.hash_code());
@@ -57,7 +57,7 @@ export let IntRange = module (
 
         /// @brief Formats the progression as `start..end:step`.
         .Pure
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             start.to_string() .. ".." .. end.to_string() .. ":" .. step.to_string();
 
         /// @brief The number of values. Computed in int64; a range with more than Int32.Max values traps
@@ -162,7 +162,7 @@ export let IntRange = module (
         };
 
         /// @brief Names the iterator and its current value.
-        export let.override to_string = func -> string => "IntRangeIterator(next " .. current.to_string() .. ")";
+        export override let to_string = func -> string => "IntRangeIterator(next " .. current.to_string() .. ")";
     );
 
     /// @brief The values from `start` up to, but not including, `end`.

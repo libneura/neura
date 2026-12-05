@@ -17,7 +17,7 @@ export let FloatCallee = module:program.Entry (
         return total;
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         for (let i = 0; i < 3; i += 1) {
             console.println("{:x}", repeat(4613937818241073152));
         }

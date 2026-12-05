@@ -3,7 +3,7 @@ let program = import:Std.Program;
 let library = import:Library;
 
 let Override = class:library.Base (
-    export let.override pick = func -> library.Node => nil;
+    export override let pick = func -> library.Node => nil;
 );
 
 let Implementation = class implements library.Provider (
@@ -21,7 +21,7 @@ let run_case = func(mode: string) -> int {
 };
 
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.println("{}", run_case(args[0]));
         return program.ExitCode.Ok;
     };

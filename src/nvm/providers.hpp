@@ -83,6 +83,11 @@ bool retry_send(int error);
 inline constexpr std::size_t max_open_ids = 1024;
 // The most bytes one read request returns, whatever maximum it asks for.
 inline constexpr std::size_t max_read_bytes = std::size_t{1} << 20;
+// The most bytes one check of a started write (neura.net.write version 3)
+// sends. At the bound the check ends without an answer and the socket is
+// still writable, so the next check goes on at once, after the driver has
+// read its clock and checked the other tasks' requests.
+inline constexpr std::size_t write_bytes_per_check = std::size_t{256} << 10;
 // The most bytes one entropy request may ask for.
 inline constexpr std::int32_t max_entropy_bytes = 1 << 20;
 
@@ -272,12 +277,16 @@ public:
     std::variant<HostCompletion, PendingOperation> begin(const HostRequest& request) override {
         return begin_ ? begin_(request) : HostService::begin(request);
     }
+    BackgroundWork* background() const override { return background_; }
+    // Shares the provider's background work, which outlives the service.
+    void set_background(BackgroundWork* work) { background_ = work; }
 
 private:
     HostSignature signature_;
     Handler handler_;
     Begin begin_;
     bool cancellable_ = false;
+    BackgroundWork* background_ = nullptr;
 };
 
 // The standard providers of neura run and neura test (Stdlib.md section 4.5):

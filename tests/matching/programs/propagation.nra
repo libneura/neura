@@ -90,7 +90,7 @@ let same = func(result: Result<int>) -> string => match (result) {
 let top = func() -> Result<int> => Result<int>.Ok(pair("bad", "one")? + 1);
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line(show(pair("one", "two")) + " " + show(pair("bad", "two")) + " " + show(pair("one", "bad")));
         console.print_line(show(named("one")));
         console.print_line(show(named("bad")));

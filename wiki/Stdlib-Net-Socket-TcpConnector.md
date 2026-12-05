@@ -19,7 +19,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **TcpConnector** · [`export let TcpConnector = class implements Connector<SocketAddr, TcpSocket>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/tcp-connector.nra#L20)
-  Dials `address()` for each `connect`. Tagged `#Final`.
+  Dials `address()` for each `connect`. Tagged `.Final`.
 - **TcpConnector.TcpConnector** · [`export last timeout: Duration`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/tcp-connector.nra#L24)
   The connect timeout; zero waits without limit.
 - **TcpConnector.TcpConnector** · [`export let init = func(address: SocketAddr, connect_timeout: Duration, options: SocketOptions)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/tcp-connector.nra#L30)
@@ -27,11 +27,11 @@ The following public declarations are taken from the module source; each links t
 - **TcpConnector.TcpConnector** · [`export let address = func -> SocketAddr`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/tcp-connector.nra#L39)
   The address this connector dials.
 - **TcpConnector.TcpConnector** · [`export let connect = func -> Result<TcpSocket>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/tcp-connector.nra#L43)
-  Opens a new connection to `address()`. Tagged `#NoDiscard`.
-- **TcpConnector.TcpConnector** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/tcp-connector.nra#L46)
+  Opens a new connection to `address()`. Tagged `.NoDiscard`.
+- **TcpConnector.TcpConnector** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/tcp-connector.nra#L46)
   Text such as "TcpConnector(127.0.0.1:8080)".
 - **TcpConnector** · [`export let create = func(address: SocketAddr, timeout: Duration) -> TcpConnector`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/tcp-connector.nra#L51)
-  A connector for `address` with `timeout` and no options. Tagged `#NoDiscard`.
+  A connector for `address` with `timeout` and no options. Tagged `.NoDiscard`.
 <!-- END SOURCE API -->
 
 ## Detailed contracts

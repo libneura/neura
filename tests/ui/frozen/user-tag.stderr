@@ -1,4 +1,4 @@
-error[E0581]: #Frozen is reserved for the standard library
+error[E0581]: .Frozen is reserved for the standard library
  --> $DIR/user-tag.nra:2:1
   |
 2 | .Frozen

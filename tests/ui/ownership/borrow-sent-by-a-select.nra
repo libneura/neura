@@ -3,8 +3,7 @@
 let.promote _ = import:Std.Core.Pointer;
 let channels = import:Std.Concurrent.Channel;
 
-.Synchronized
-let Counter = class (
+synchronized let Counter = class (
     let count: int64 = 0;
     export let add = func() -> void {
         count = count + 1;

@@ -1,12 +1,15 @@
 // Deep recursive values: a 100,000-element list and a 20,000-deep tree. Building, walking, copying and dropping
 // them adds no frames and no native recursion, because a box is filled with words that already exist and the
-// collector marks with a work list. Recursion through the program's own functions is bounded by the frame limit
-// as always; recursive-enum-depth.nra in tests/backend/traps shows that trap.
+// collector marks with a work list. The generated ===, hash_code and to_string walk the list's spine, its last
+// payload of its own type, with a loop, so they cost no frames either. Recursion through the program's own
+// functions, or through a payload of the enum's type that is not the last, is bounded by the frame limit as
+// always; recursive-enum-depth.nra and value-member-location.nra in tests/backend/traps show that trap.
 let console = import:Std.Io.Console;
 let program = import:Std.Program;
 
 let Ints = enum (Nil, Cons(int, Ints));
 let Tree = enum (Leaf(int), Node(Tree, Tree));
+let Chain = enum<T> (End, Link(T, Chain<T>));
 
 let build = func(count: int) -> Ints {
     let list = Ints.Nil;
@@ -53,6 +56,15 @@ let reverse = func(list: Ints) -> Ints {
     return result;
 };
 
+// build(count) with `last` instead of 0 as its innermost element.
+let build_ending = func(count: int, last_: int) -> Ints {
+    let list = Ints.Cons(last_, Ints.Nil);
+    for (let i in 1 .. count) {
+        list = Ints.Cons(i, list);
+    }
+    return list;
+};
+
 let first = func(list: Ints) -> int => match (list) {
     Ints.Cons(head, _) => head,
     Ints.Nil => -1,
@@ -86,7 +98,7 @@ let left_depth = func(tree: Tree) -> int {
 };
 
 let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let list = build(100000);
         console.print_line("total " + total(list).to_string());
         // A copy shares the boxes; the reversed list is a new chain of 100,000 boxes.
@@ -102,6 +114,16 @@ let Main = module:program.Entry (
             }
         }
         console.print_line("still " + total(list).to_string());
+        console.print_line("equal " + (list === build(100000)).to_string() + " " + (list === reversed).to_string() +
+            " " + (list === build_ending(100000, -1)).to_string());
+        console.print_line("hash " + list.hash_code().to_string() + " " + (list.hash_code() == copy.hash_code()).to_string());
+        console.print_line("text " + list.to_string().byte_length.to_string());
+        // The spine of a generic enum's instance.
+        let chain = Chain<int>.End;
+        for (let i in 0 .. 20000) {
+            chain = Chain<int>.Link(i, chain);
+        }
+        console.print_line("chain " + chain.to_string().byte_length.to_string() + " " + (chain === chain).to_string());
         let tree = spine(20000);
         console.print_line("depth " + left_depth(tree).to_string());
         return program.ExitCode.Ok;

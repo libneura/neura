@@ -4,6 +4,6 @@ error[E0202]: expected 'virtual' or 'override' after '.'
 4 |         | get.final: label;
   |               ^^^^^ expected 'virtual' or 'override', found 'final'
   |
-  = help: an accessor clause is '| get:', '| get.virtual:' or '| get.override:'
+  = help: an accessor clause is '| get:', '| virtual get:' or '| override get:'
 
 For more information about this error, try `neura explain E0202`.

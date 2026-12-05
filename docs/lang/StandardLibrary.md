@@ -11,7 +11,7 @@ let console = import:Std.Io.Console;
 let program = import:Std.Program;
 
 export let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let names = array_list.create<string>();
         names.add("Ada");
         for (let name in names) {
@@ -35,7 +35,7 @@ Ada
 | `Std.Collections` | The interfaces `Iterator`, `Iterable`, `Collection`, `MutableCollection`, `List`, `MutableList`, `Set`, `MutableSet`, `SortedSet`, `Queue`, `Deque`, `Map`, `MutableMap`, `SortedMap`; `ArrayList`, `ArrayDeque`, `LinkedList`, `PriorityQueue`, `BitSet`, `OrdinalMap`, `HashMap`, `HashSet`, `IntMap`, `StringMap`, `TreeMap`, `TreeSet`, `ImmutableList`, `ImmutableSet`, `ImmutableMap`, `Sequence`, `Sorting`, `Lists`, `Sets`, `Maps` |
 | `Std.Math` | `Math` (an fdlibm 5.3 port), `BigInteger`, `BigDecimal` |
 | `Std.Time` | `Duration`, `Instant`, `Clock`, `SystemClock`, `FixedClock`, `Stopwatch`, `LocalDate`, `LocalTime`, `LocalDateTime`, `ZoneOffset`, `DayOfWeek` |
-| `Std.Concurrent` | `Task`, `Scope`, `Channel`, `Cancellation`, `Timer`, `Tasks`, `WorkerGroup`, `Parallel`, `AtomicInt64`, `Semaphore`, `Guarded` ([below](#stdconcurrent)) |
+| `Std.Concurrent` | `Task`, `Scope`, `Channel`, `Cancellation`, `Timer`, `Tasks`, `WorkerGroup`, `Parallel`, `AtomicInt64`, `Semaphore`, `Guarded`, `Pending` ([below](#stdconcurrent)) |
 | `Std.Events` | `Event`, `EventView`, `Subscription`: task-local events delivered synchronously in registration order ([Stdlib](Stdlib.md#20-stdevents)) |
 | `Std.Random` | `Random` (xoshiro256**), `Uuid` |
 | `Std.Encoding` | `Utf8`, `Hex`, `Base64`, `Csv`, `Json` |
@@ -170,10 +170,11 @@ let [jobs, next_job, jobs_closer] = channels.open<int>(64);
 | `AtomicInt64` | A shared signed 64-bit integer. `create(initial)`, `load()`, `store(value)`, `add(delta)`, which returns the sum and traps on overflow leaving the value unchanged, and `compare_exchange(expected, desired)`, which reports whether it stored. All operations on one atomic form a single order consistent with each task's program order. |
 | `Semaphore` | A fixed number of permits. `create(permits)` traps with `invalid argument: permits` for a negative count. `acquire()` parks until a permit is free and returns `AcquireOutcome`: `Acquired` or `Cancelled`. `try_acquire()` returns a `bool` and never parks. `release()` returns a permit and wakes the task that has waited longest; releasing more permits than were created traps with `invalid state: released more permits than were created`. |
 | `Guarded` | Mutable state that tasks share one at a time. `create<T>(initializer)` builds the state inside the guard. `new Guarded<T>(state)` takes only a transferable state (E0602), because a caller could keep an alias to any other. `with<U>(body)` runs `body` with exclusive access and returns its result; a second task that calls `with` parks until the first returns, and that wait is not cancellable. The captures of `initializer` and `body` and the result `U` are transferable, and both functions are task-safe (E0601), so no reference to the state escapes. Calling `with` on a guard the task already holds traps with `invalid state: guard already held`. |
+| `Pending` | A host operation started rather than awaited ([Concurrency](Concurrency.md#61-waiting-for-a-host-request-in-a-select)). `start_sleep(span)` starts the sleep of `SystemClock.sleep` and returns a `Pending<Result<Unit>>` at once. `wait()` parks until the request has completed and returns its result, the same on every later call, and can be a `select` arm; `cancel()` asks the host to cancel it; `abandon()`, or `close()` through `using`, gives it up, after which `wait()` traps. A `Pending` belongs to the task that started it. |
 
-- **Transferable handles.** Channel ends, `Timer`, `AtomicInt64`, `Semaphore`, `Guarded<T>`, and a `WorkerGroup<T>` handle can be given to a spawned task or sent on a channel. `Task<T>` and `Scope` cannot leave their scope. No other library class is transferable: a collection belongs to the task that created it. The mutable collections, `StringBuilder`, `Regex`, `Random`, `Logger`, the I/O, file, and socket handles, and the `Std.DynamicForeign` handles are marked `#NotThreadSafe`, so the error for giving one to another task points at the tag ([Stdlib](Stdlib.md#58-task-safety)).
+- **Transferable handles.** Channel ends, `Timer`, `AtomicInt64`, `Semaphore`, `Guarded<T>`, and a `WorkerGroup<T>` handle can be given to a spawned task or sent on a channel. `Task<T>` and `Scope` cannot leave their scope, and a `Pending<T>` is `#NotThreadSafe`. No other library class is transferable: a collection belongs to the task that created it. The mutable collections, `StringBuilder`, `Regex`, `Random`, `Logger`, the I/O, file, and socket handles, and the `Std.DynamicForeign` handles are marked `#NotThreadSafe`, so the error for giving one to another task points at the tag ([Stdlib](Stdlib.md#58-task-safety)).
 - **Outcomes, not errors.** Closure and cancellation are expected events, so the operations above report them as enum values and return no `Error`.
-- **Cancellation is cooperative.** It wakes a parked channel operation, timer wait, or cancellable host request with `Cancelled`. A task that is computing asks `Cancellation.requested()`.
+- **Cancellation is cooperative.** It wakes a parked channel operation, timer wait, or cancellable host request with `Cancelled`, and cancels the task's started requests. A task that is computing asks `Cancellation.requested()`.
 - **The clock.** `cancel_after`, `cancel_at`, `Timer.after`, `Timer.at`, and `Cancellation.remaining` read the monotonic clock, which is granted by default and denied by `--deny-clock`. Under `--virtual-time` they read the virtual clock ([Testing](Testing.md#tests-of-concurrent-code)).
 - **Native code.** A program that uses any scheduler operation cannot use `Std.DynamicForeign` or a C import (the compiler rejects the combination; [Concurrency, section 16](Concurrency.md#16-limits)).
 

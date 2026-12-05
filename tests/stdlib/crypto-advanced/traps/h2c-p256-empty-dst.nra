@@ -6,7 +6,7 @@ let hash_to_curve = import:Std.Crypto.Advanced.HashToCurve;
 let program = import:Std.Program;
 
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let _ = hash_to_curve.hash_to_p256(new, new);
         return program.ExitCode.Ok;
     };

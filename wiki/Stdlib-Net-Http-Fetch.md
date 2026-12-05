@@ -25,7 +25,7 @@ The following public declarations are taken from the module source; each links t
 - **Fetch** · [`export const DefaultTimeoutSeconds: int64 = 30`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/fetch.nra#L55)
   The default timeout of a request, 30 seconds, as for generated clients.
 - **Fetch** · [`export let Response = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/fetch.nra#L60)
-  An HTTP response: the status, the header pairs the host exposes (in a browser, lowercase names, and for a cross-origin response only those CORS exposes), and the body bytes. Tagged `#Final`. Since 0.3.0.
+  An HTTP response: the status, the header pairs the host exposes (in a browser, lowercase names, and for a cross-origin response only those CORS exposes), and the body bytes. Tagged `.Final`. Since 0.3.0.
 - **Fetch.Response** · [`export last status: int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/fetch.nra#L62)
   The HTTP status code.
 - **Fetch.Response** · [`export last body: uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/fetch.nra#L64)
@@ -33,17 +33,17 @@ The following public declarations are taken from the module source; each links t
 - **Fetch.Response** · [`export let init = func(code: int, header_pairs: [string, string][list], bytes: uint8[list])`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/fetch.nra#L68)
   Creates a response from its parts.
 - **Fetch.Response** · [`export let ok = func -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/fetch.nra#L76)
-  Whether the status is 200 to 299. Tagged `#Pure`.
+  Whether the status is 200 to 299. Tagged `.Pure`.
 - **Fetch.Response** · [`export let headers = func -> [string, string][list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/fetch.nra#L80)
-  The header pairs in the host's order. Tagged `#Pure`.
+  The header pairs in the host's order. Tagged `.Pure`.
 - **Fetch.Response** · [`export let header = func(name: string) -> optional.Optional<string>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/fetch.nra#L90)
-  The value of the first header with this name, compared without regard to ASCII case. Tagged `#Pure`.
+  The value of the first header with this name, compared without regard to ASCII case. Tagged `.Pure`.
 - **Fetch.Response** · [`export let text = func -> result.Result<string>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/fetch.nra#L101)
-  The body as UTF-8 text, or an Encoding error. Tagged `#NoDiscard`.
-- **Fetch.Response** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/fetch.nra#L105)
-  The status and the body's size. Tagged `#Pure`.
+  The body as UTF-8 text, or an Encoding error. Tagged `.NoDiscard`.
+- **Fetch.Response** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/fetch.nra#L105)
+  The status and the body's size. Tagged `.Pure`.
 - **Fetch** · [`export let Request = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/fetch.nra#L112)
-  A request to send: a method, a URL (absolute, or relative to the page in a browser), headers, a body, a timeout and a credentials mode. Each `with_` member returns a new request. Tagged `#Final`. Since 0.3.0.
+  A request to send: a method, a URL (absolute, or relative to the page in a browser), headers, a body, a timeout and a credentials mode. Each `with_` member returns a new request. Tagged `.Final`. Since 0.3.0.
 - **Fetch.Request** · [`export last method: string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/fetch.nra#L114)
   The method, such as GET or POST.
 - **Fetch.Request** · [`export last url: string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/fetch.nra#L116)
@@ -57,27 +57,27 @@ The following public declarations are taken from the module source; each links t
 - **Fetch.Request** · [`export let init = func(verb: string, target: string, header_pairs: [string, string][list], bytes: uint8[list], limit: Duration, mode: Credentials)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/fetch.nra#L126)
   Creates a request from all of its parts.
 - **Fetch.Request** · [`export let headers = func -> [string, string][list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/fetch.nra#L138)
-  The header pairs in the order they were added. Tagged `#Pure`.
+  The header pairs in the order they were added. Tagged `.Pure`.
 - **Fetch.Request** · [`export let with_header = func(name: string, value: string) -> Request`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/fetch.nra#L142)
-  The same request with one more header. Tagged `#Pure`.
+  The same request with one more header. Tagged `.Pure`.
 - **Fetch.Request** · [`export let with_body = func(bytes: uint8[list]) -> Request`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/fetch.nra#L150)
-  The same request with this body. Tagged `#Pure`.
+  The same request with this body. Tagged `.Pure`.
 - **Fetch.Request** · [`export let with_text = func(content_type: string, text: string) -> Request`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/fetch.nra#L155)
-  The same request with a text body and a Content-Type header. Tagged `#Pure`.
+  The same request with a text body and a Content-Type header. Tagged `.Pure`.
 - **Fetch.Request** · [`export let with_timeout = func(limit: Duration) -> Request`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/fetch.nra#L163)
-  The same request with this timeout. Tagged `#Pure`.
+  The same request with this timeout. Tagged `.Pure`.
 - **Fetch.Request** · [`export let with_credentials = func(mode: Credentials) -> Request`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/fetch.nra#L167)
-  The same request with this credentials mode. Tagged `#Pure`.
+  The same request with this credentials mode. Tagged `.Pure`.
 - **Fetch.Request** · [`export let send = func -> result.Result<Response>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/fetch.nra#L172)
-  Sends the request and waits for the response. Tagged `#NoDiscard`.
-- **Fetch.Request** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/fetch.nra#L185)
-  The method and URL. Tagged `#Pure`.
+  Sends the request and waits for the response. Tagged `.NoDiscard`.
+- **Fetch.Request** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/fetch.nra#L185)
+  The method and URL. Tagged `.Pure`.
 - **Fetch** · [`export let request = func(method: string, url: string) -> Request`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/fetch.nra#L190)
-  A request with no headers or body, the default timeout, and same-origin credentials. Tagged `#Pure`.
+  A request with no headers or body, the default timeout, and same-origin credentials. Tagged `.Pure`.
 - **Fetch** · [`export let get = func(url: string) -> result.Result<Response>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/fetch.nra#L198)
-  Sends a GET request with the defaults of `request`. Tagged `#NoDiscard`.
+  Sends a GET request with the defaults of `request`. Tagged `.NoDiscard`.
 - **Fetch** · [`export let post_text = func(url: string, content_type: string, text: string) -> result.Result<Response>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/fetch.nra#L202)
-  Sends a POST request with a text body of the content type, and the defaults of `request`. Tagged `#NoDiscard`.
+  Sends a POST request with a text body of the content type, and the defaults of `request`. Tagged `.NoDiscard`.
 - **Fetch** · [`export let failure_of = func(e: Error) -> FetchFailure`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/fetch.nra#L207)
-  Classifies an error that `send` returned; any other error is Other. Tagged `#Pure`.
+  Classifies an error that `send` returned; any other error is Other. Tagged `.Pure`.
 <!-- END SOURCE API -->

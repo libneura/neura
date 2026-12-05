@@ -1,7 +1,9 @@
 #include "html_template.hpp"
 #include "island_positions.hpp"
+#include "nesting.hpp"
 
 #include "lexer/island.hpp"
+#include "util/deep_stack.hpp"
 
 #include <algorithm>
 #include <charconv>
@@ -147,6 +149,8 @@ private:
             auto tokens = neura_tokens(start + 1, *closing);
             return {span(start, offset_), TemplateHole{parse_template_expression(tokens, tag_sigils_)}};
         } catch (const Diagnostic& error) {
+            // The retired tag sigil keeps its own code and its fix.
+            if (error.code() == "E0272") throw;
             throw Diagnostic(span(start, offset_), "malformed template hole").with_code("E0247")
                 .label("write one Neura expression inside the braces").label(error.span, error.what());
         }
@@ -364,6 +368,8 @@ private:
 
     TemplateNode element(bool preserve, std::size_t depth) {
         check_depth(depth);
+        // An element counts one level of the program's nesting too (E0809).
+        const nesting::Level level(span(offset_, offset_ + 1));
         const auto start = offset_++;
         if (peek() == '!' || peek() == '?' || peek() == '{') {
             const auto end = source_.find('>', offset_);
@@ -462,6 +468,7 @@ private:
 
     TemplateNode control(bool preserve, std::size_t depth) {
         check_depth(depth);
+        const nesting::Level level(span(offset_, offset_ + 1));
         const auto start = offset_++;
         const auto word = name();
         if (word == "for") {
@@ -469,7 +476,7 @@ private:
                 try {
                     return parse_template_for_head(control_header(start), tag_sigils_);
                 } catch (const Diagnostic& error) {
-                    if (error.code() == "E0249") throw;
+                    if (error.code() == "E0249" || error.code() == "E0272") throw;
                     bad_control_head(start, error, "write '@for (let item in items; key: expression)'");
                 }
             }();
@@ -487,7 +494,7 @@ private:
                 try {
                     condition = parse_template_expression(control_header(branch), tag_sigils_);
                 } catch (const Diagnostic& error) {
-                    if (error.code() == "E0249") throw;
+                    if (error.code() == "E0249" || error.code() == "E0272") throw;
                     bad_control_head(branch, error, "write one Neura expression in the condition");
                 }
             }
@@ -557,7 +564,17 @@ private:
 } // namespace
 
 TemplateSyntax parse_template(std::string_view body, Span origin, std::vector<std::size_t>* tag_sigils) {
-    return TemplateParser(body, std::move(origin), tag_sigils).parse();
+    // A template read from a file is parsed with no source parser running. It is then the outermost parser of
+    // the nesting count (nesting.hpp): the parsers of its holes continue its count instead of each starting
+    // one, and the limit is reported here.
+    const nesting::Parsing parsing;
+    try {
+        return TemplateParser(body, std::move(origin), tag_sigils).parse();
+    } catch (const nesting::NestingExceeded& error) {
+        if (!parsing.outermost()) throw;
+        deep_stack::finish_unwind();
+        throw error.diagnostic;
+    }
 }
 
 std::vector<std::pair<std::size_t, std::size_t>> srcset_urls(std::string_view value) {

@@ -17,7 +17,7 @@ export let Main = module:program.Entry (
         return nil;
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line("before");
         console.print_line(decimals.of_float64(zero / zero).to_string());
         console.print_line("unreachable");

@@ -18,7 +18,7 @@ let count = func(text: string, wanted: byte) -> int {
 };
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let letter: byte = 'H';
         let plain = 'A';
         let code: int32 = '\n';

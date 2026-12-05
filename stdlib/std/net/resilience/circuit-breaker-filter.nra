@@ -46,7 +46,7 @@ export let CircuitBreakerFilter = module (
         };
 
         /// @brief Text such as "CircuitBreakerFilter(CircuitBreaker(Open))".
-        export let.override to_string = func -> string => "CircuitBreakerFilter(" .. breaker.to_string() .. ")";
+        export override let to_string = func -> string => "CircuitBreakerFilter(" .. breaker.to_string() .. ")";
     );
 
     /// @brief A filter over `breaker` that counts every `Err` as a failure.

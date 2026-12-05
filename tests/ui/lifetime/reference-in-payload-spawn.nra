@@ -10,7 +10,7 @@ let peek = func(s: S) -> int => match (s) {
 };
 
 let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let local: int = 41;
         scope {
             last task = spawn peek(S.Borrow(local));

@@ -39,8 +39,8 @@ let Holder = class (
 );
 
 let tasks = func() -> void {
-    let scope: int32 = Holder.scope;
+    let scope_: int32 = Holder.scope;
     scope {
-        console.print_line(scope.to_string());
+        console.print_line(scope_.to_string());
     }
 };

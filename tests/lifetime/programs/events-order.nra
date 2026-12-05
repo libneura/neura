@@ -28,7 +28,7 @@ let Ledger = class (
 );
 
 let EventsOrder = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         last account = new Account();
         last ledger = new Ledger();
         last book = account.balance_changed().subscribe(new func(change: [int, int]) {

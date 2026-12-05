@@ -12,7 +12,7 @@ let pick = func(n: int) -> int {
 };
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         for (let i = 0; i < 5; i++) {
             console.print_line(pick(note("condition", i)).to_string());
         }

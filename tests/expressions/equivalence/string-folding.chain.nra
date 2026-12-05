@@ -7,7 +7,7 @@ let program = import:Std.Program;
 let greeting = func() -> string => "hi " .. "there" .. "!";
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line("a" .. "b" .. "c");
         console.print_line(("a" .. "b") .. "c");
         console.print_line("" .. "");

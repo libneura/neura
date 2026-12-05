@@ -118,7 +118,7 @@ void Lowering::lower_hooks(SymbolId cls) {
             if (inherited != no_symbol && guarded() != no_symbol && symbol(guarded()).owner == cls) {
                 auto error = Diagnostic(name_span(guarded()), "a hook would read a " + hook_text::quoted(name) +
                                                                   " outside its guard").with_code("E0541")
-                    .label("a #Synchronized method of a class with a '" + word + "' hook");
+                    .label("a 'synchronized' method of a class with a '" + word + "' hook");
                 if (user_source(symbol(inherited).span.file))
                     error.label(symbol(inherited).span, "the inherited '" + word + "' hook");
                 throw error.help("validate in the synchronized methods instead of a class hook");
@@ -130,7 +130,7 @@ void Lowering::lower_hooks(SymbolId cls) {
             auto error = Diagnostic(clause.span, "a hook would read a " + hook_text::quoted(name) +
                                                      " outside its guard").with_code("E0541")
                 .label("a class hook on a class with synchronized methods");
-            if (user_source(symbol(method).span.file)) error.label(name_span(method), "this method is #Synchronized");
+            if (user_source(symbol(method).span.file)) error.label(name_span(method), "this method is 'synchronized'");
             throw error.help("validate in the synchronized methods instead of a class hook");
         }
         if (inherited != no_symbol && !clause.override_word) {
@@ -141,20 +141,32 @@ void Lowering::lower_hooks(SymbolId cls) {
                 .label("this clause replaces the inherited one");
             if (user_source(symbol(inherited).span.file))
                 error.label(symbol(inherited).span, "the inherited '" + word + "' hook");
-            const Span after{clause.keyword.file, clause.keyword.line, clause.keyword.column + 3,
-                             clause.keyword.offset + clause.keyword.length, 0};
-            throw error.suggest("mark the clause as replacing it", after, ".override",
+            const Span before{clause.keyword.file, clause.keyword.line, clause.keyword.column,
+                              clause.keyword.offset, 0};
+            throw error.suggest("mark the clause as replacing it", before, "override ",
                                 Applicability::MachineApplicable);
         }
         if (inherited == no_symbol && clause.override_word) {
             const auto& word_span = *clause.override_word;
-            const Span dotted{clause.keyword.file, clause.keyword.line, clause.keyword.column + 3,
-                              clause.keyword.offset + clause.keyword.length,
-                              word_span.offset + word_span.length - (clause.keyword.offset + clause.keyword.length)};
+            // `override set` loses the word and the blanks after it, never a
+            // comment; `set.override` loses the dot and the word.
+            const auto blanks = [&] {
+                const auto end = word_span.offset + word_span.length;
+                const auto gap = source_text(Span{word_span.file, word_span.line, word_span.column, end,
+                                                  clause.keyword.offset - end});
+                if (!gap) return clause.keyword.offset - end;
+                return std::min(gap->find_first_not_of(" \t\r\n"), gap->size());
+            };
+            const auto written = word_span.offset < clause.keyword.offset
+                ? Span{word_span.file, word_span.line, word_span.column, word_span.offset,
+                       word_span.length + blanks()}
+                : Span{clause.keyword.file, clause.keyword.line, clause.keyword.column + 3,
+                       clause.keyword.offset + clause.keyword.length,
+                       word_span.offset + word_span.length - (clause.keyword.offset + clause.keyword.length)};
             throw Diagnostic(word_span, "no base of " + hook_text::quoted(name) + " has a '" + word + "' hook")
                 .with_code("E0540")
                 .label("there is no '" + word + "' hook to override")
-                .suggest("remove '.override'", dotted, "", Applicability::MachineApplicable);
+                .suggest("remove 'override'", written, "", Applicability::MachineApplicable);
         }
         const auto class_type = symbol(cls).type;
         symbol(function).type = class_type;
@@ -196,7 +208,7 @@ void Lowering::lower_hooks(SymbolId cls) {
                 .with_code("E0543")
                 .label("a new " + hook_text::quoted(name) + " for every subclass's references")
                 .note("a hook's result must be nil or an object of exactly the class of the reference it handles")
-                .help("mark the class #Final, or return 'instance', 'value', 'nil' or an existing object of the "
+                .help("mark the class .Final, or return 'instance', 'value', 'nil' or an existing object of the "
                       "same class");
         if (!always_returns(instructions))
             throw Diagnostic(clause.close, "this path returns no value").with_code("E0542")

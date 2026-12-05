@@ -25,7 +25,7 @@ export let Forms = module (
         export let shows_error = func -> bool => touched && not valid;
 
         /// @brief `FieldState(` the draft, and `touched` and the message when they apply `)`.
-        export let.override to_string = func -> string {
+        export override let to_string = func -> string {
             let text = "FieldState(\"" .. draft .. "\"";
             if (touched) {
                 text ..= ", touched";
@@ -37,7 +37,7 @@ export let Forms = module (
         };
 
         /// @brief Another state with equal fields.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: FieldState) {
                 return false;
             }
@@ -45,7 +45,7 @@ export let Forms = module (
         };
 
         /// @brief Combines the hashes of the fields.
-        export let.override hash_code = func -> uint32 =>
+        export override let hash_code = func -> uint32 =>
             draft.hash_code() ^ touched.hash_code() ^ valid.hash_code() ^ message.hash_code();
     );
 
@@ -156,7 +156,7 @@ export let Forms = module (
         };
 
         /// @brief `Field(` the id and the state `)`.
-        export let.override to_string = func -> string => "Field(" .. id .. ", " .. state.get().to_string() .. ")";
+        export override let to_string = func -> string => "Field(" .. id .. ", " .. state.get().to_string() .. ")";
     );
 
     /// @brief What a form has done: the submits attempted, those that were valid, and the `id` of the
@@ -171,12 +171,12 @@ export let Forms = module (
         export let init = func(attempts: int32, submitted: int32, first_invalid: string) => set;
 
         /// @brief `FormState(` the counts and the first invalid field `)`.
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             "FormState(" .. attempts.to_string() .. " attempts, " .. submitted.to_string() .. " submitted, invalid '"
             .. first_invalid .. "')";
 
         /// @brief Another state with equal fields.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: FormState) {
                 return false;
             }
@@ -184,7 +184,7 @@ export let Forms = module (
         };
 
         /// @brief Combines the hashes of the fields.
-        export let.override hash_code = func -> uint32 =>
+        export override let hash_code = func -> uint32 =>
             attempts.hash_code() ^ submitted.hash_code() ^ first_invalid.hash_code();
     );
 
@@ -254,7 +254,7 @@ export let Forms = module (
         export let field_count = func -> int => fields.length;
 
         /// @brief `Form(` the number of fields and the state `)`.
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             "Form(" .. fields.length.to_string() .. " fields, " .. state.get().to_string() .. ")";
     );
 

@@ -1,0 +1,7 @@
+error[E0274]: 'mut' does not apply to this declaration
+ --> $DIR/modifier-mut.nra:2:1
+  |
+2 | mut let total = 4;
+  | ^^^ 'mut' modifies no declaration yet
+
+For more information about this error, try `neura explain E0274`.

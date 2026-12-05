@@ -23,13 +23,13 @@ The following public declarations are taken from the module source; each links t
 - **Date** · [`export const MaxEpochSeconds: int64 = 253402300799`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/date.nra#L27)
   The last second that IMF-fixdate can write: 9999-12-31T23:59:59Z.
 - **Date** · [`export let format = func(moment: instant.Instant) -> Result<string>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/date.nra#L32)
-  `moment` as IMF-fixdate, for example `Sun, 06 Nov 1994 08:49:37 GMT`. A fraction of a second is dropped (the time is rounded toward the past). Err (OutOfRange) outside years 0000 through 9999. Tagged `#NoDiscard`, `#Pure`, `#ThreadSafe`.
+  `moment` as IMF-fixdate, for example `Sun, 06 Nov 1994 08:49:37 GMT`. A fraction of a second is dropped (the time is rounded toward the past). Err (OutOfRange) outside years 0000 through 9999. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
 - **Date** · [`export let parse = func(text: string, reference: instant.Instant) -> Result<instant.Instant>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/date.nra#L54)
-  Parses an HTTP-date in any of the three formats, matching names exactly. `reference` (normally the time the message was received) resolves the two-digit year of the RFC 850 form. Errors are Parse errors at the offending byte: Empty for "", Syntax for text that fits no format, InvalidCharacter for a bad name, digit or separator, OutOfRange for an impossible date or time or a day name that is not the date's weekday, UnexpectedEnd for a cut text. Tagged `#NoDiscard`, `#Pure`, `#ThreadSafe`.
+  Parses an HTTP-date in any of the three formats, matching names exactly. `reference` (normally the time the message was received) resolves the two-digit year of the RFC 850 form. Errors are Parse errors at the offending byte: Empty for "", Syntax for text that fits no format, InvalidCharacter for a bad name, digit or separator, OutOfRange for an impossible date or time or a day name that is not the date's weekday, UnexpectedEnd for a cut text. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
 - **Date** · [`export let parse_ignoring_case = func(text: string, reference: instant.Instant) -> Result<instant.Instant>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/date.nra#L60)
-  `parse`, but day names, month names and `GMT` match without regard to ASCII case (RFC 9111 section 4.2). Tagged `#NoDiscard`, `#Pure`, `#ThreadSafe`.
+  `parse`, but day names, month names and `GMT` match without regard to ASCII case (RFC 9111 section 4.2). Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
 - **Date** · [`export let parse_imf_fixdate = func(text: string) -> Result<instant.Instant>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/date.nra#L65)
-  Parses only the preferred IMF-fixdate format, matching names exactly; no reference is needed. Tagged `#NoDiscard`, `#Pure`, `#ThreadSafe`.
+  Parses only the preferred IMF-fixdate format, matching names exactly; no reference is needed. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
 <!-- END SOURCE API -->
 
 ## Detailed contracts

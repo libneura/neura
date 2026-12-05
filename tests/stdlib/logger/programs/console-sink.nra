@@ -4,7 +4,7 @@ let program = import:Std.Program;
 
 // Console.print_line is a sink: each accepted record is one line.
 export let ConsoleSink = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let log = logger.create("main", console.print_line, logger.LogLevel.Info);
         log.debug("not shown");
         log.info("started");

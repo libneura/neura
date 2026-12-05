@@ -149,7 +149,7 @@ export let Pool = module (
         };
 
         /// @brief The text "HostLimits(default N)".
-        export let.override to_string = func -> string => "HostLimits(default " .. default_limit.to_string() .. ")";
+        export override let to_string = func -> string => "HostLimits(default " .. default_limit.to_string() .. ")";
 
         /// @brief The position of `key` among the active origins, or -1.
         let active_index = func(key: string) -> int {
@@ -253,7 +253,7 @@ export let Pool = module (
         };
 
         /// @brief The text "RetryPolicy(N attempts)".
-        export let.override to_string = func -> string => "RetryPolicy(" .. max_attempts.to_string() .. " attempts)";
+        export override let to_string = func -> string => "RetryPolicy(" .. max_attempts.to_string() .. " attempts)";
     );
 
     /// @brief The wait a `Retry-After` field asks for: delay-seconds, or an HTTP-date minus the clock's now (zero
@@ -372,7 +372,7 @@ export let Pool = module (
         export let attempts = func -> int => last_attempts;
 
         /// @brief The text "PooledClient".
-        export let.override to_string = func -> string => "PooledClient";
+        export override let to_string = func -> string => "PooledClient";
     );
 
     /// @brief Traps unless `limit` is at least 1.

@@ -9,7 +9,7 @@ let result = import:Std.Core.Result;
 // line that is not UTF-8, and a final line without LF. Replays
 // read-lines.trace, recorded with that input.
 export let ReadLines = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let count = 0;
         while (count < 10) {
             match (console.read_line()) {

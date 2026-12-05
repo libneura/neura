@@ -17,7 +17,7 @@ export let Main = module:program.Entry (
         return values;
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let items = array_list.create<int[list]>();
         let total: int64 = 0;
         let round = 0;

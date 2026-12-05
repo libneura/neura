@@ -21,7 +21,7 @@ The following public declarations are taken from the module source; each links t
 - **Query** · [`export let QueryMode = enum (Rfc3986, Form)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/query.nra#L27)
   How `+` is read and how text is encoded. Rfc3986: `+` is a literal plus and is written `%2B`, a space is written `%20`, and keys and values keep the RFC 3986 query characters except `&`, `=`, `+`. Form: application/x-www-form-urlencoded, where `+` is a space and only ALPHA, DIGIT, `*-._` stay unencoded. Since 0.3.0.
 - **Query** · [`export let QueryPair = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/query.nra#L31)
-  One decoded key and its optional value. Tagged `#Final`, `#Immutable`. Since 0.3.0.
+  One decoded key and its optional value. Tagged `.Final`, `.Immutable`. Since 0.3.0.
 - **Query.QueryPair** · [`export last key: string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/query.nra#L33)
   The decoded key.
 - **Query.QueryPair** · [`export last value: optional.Optional<string>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/query.nra#L35)
@@ -29,15 +29,15 @@ The following public declarations are taken from the module source; each links t
 - **Query.QueryPair** · [`export let init = func(pair_key: string, pair_value: optional.Optional<string>)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/query.nra#L38)
   A pair from a decoded key and an optional decoded value.
 - **Query.QueryPair** · [`export let value_or_empty = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/query.nra#L45)
-  The value, or the empty text for a flag. Tagged `#Pure`.
-- **Query.QueryPair** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/query.nra#L48)
+  The value, or the empty text for a flag. Tagged `.Pure`.
+- **Query.QueryPair** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/query.nra#L48)
   Pairs are equal when keys are equal and both values are absent or equal.
-- **Query.QueryPair** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/query.nra#L57)
-  Combines the key and value hashes. Tagged `#Pure`.
-- **Query.QueryPair** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/query.nra#L62)
-  The pair encoded in the Rfc3986 mode. Tagged `#Pure`.
+- **Query.QueryPair** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/query.nra#L57)
+  Combines the key and value hashes. Tagged `.Pure`.
+- **Query.QueryPair** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/query.nra#L62)
+  The pair encoded in the Rfc3986 mode. Tagged `.Pure`.
 - **Query** · [`export let QueryString = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/query.nra#L68)
-  An ordered, mutable list of query pairs. Tagged `#Final`, `#NotThreadSafe`. Since 0.3.0.
+  An ordered, mutable list of query pairs. Tagged `.Final`, `.NotThreadSafe`. Since 0.3.0.
 - **Query.QueryString** · [`export let init = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/query.nra#L73)
   An empty query.
 - **Query.QueryString** · [`export let size = func -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/query.nra#L77)
@@ -62,14 +62,14 @@ The following public declarations are taken from the module source; each links t
   The raw query text (without `?`): pairs joined by `&`, keys and values encoded for the mode.
 - **Query.QueryString** · [`export let tree = func -> QueryNode`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/query.nra#L178)
   The nested-key tree of the pairs (see the module comment).
-- **Query.QueryString** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/query.nra#L192)
+- **Query.QueryString** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/query.nra#L192)
   Two queries are equal when their pairs are equal in order.
-- **Query.QueryString** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/query.nra#L206)
+- **Query.QueryString** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/query.nra#L206)
   Combines the pair hashes in order.
-- **Query.QueryString** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/query.nra#L215)
+- **Query.QueryString** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/query.nra#L215)
   The query encoded in the Rfc3986 mode.
 - **Query** · [`export let QueryNode = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/query.nra#L221)
-  One node of the nested-key tree: the values assigned at its path and its children in first-seen order. Tagged `#Final`, `#NotThreadSafe`. Since 0.3.0.
+  One node of the nested-key tree: the values assigned at its path and its children in first-seen order. Tagged `.Final`, `.NotThreadSafe`. Since 0.3.0.
 - **Query.QueryNode** · [`export last name: string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/query.nra#L223)
   The node's segment name; the root's is empty.
 - **Query.QueryNode** · [`export last values: string[list] = new`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/query.nra#L225)
@@ -86,12 +86,12 @@ The following public declarations are taken from the module source; each links t
   The names of the children in order.
 - **Query.QueryNode** · [`export let child_for = func(segment: string) -> QueryNode`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/query.nra#L261)
   The existing child with the name, or a new one appended; the empty name appends a child named by its index.
-- **Query.QueryNode** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/query.nra#L278)
+- **Query.QueryNode** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/query.nra#L278)
   The node as `name{values}[children]`, for diagnostics.
 - **Query** · [`export let parse = func(raw: string, mode: QueryMode) -> Result<QueryString>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/query.nra#L302)
-  The pairs of a raw query (the text after `?`, without it). Errors: Parse InvalidCharacter at the offset in `raw` of a `%` not followed by two hex digits; Encoding at the offset in `raw` of decoded bytes that are not UTF-8. Tagged `#NoDiscard`. Since 0.3.0.
+  The pairs of a raw query (the text after `?`, without it). Errors: Parse InvalidCharacter at the offset in `raw` of a `%` not followed by two hex digits; Encoding at the offset in `raw` of decoded bytes that are not UTF-8. Tagged `.NoDiscard`. Since 0.3.0.
 - **Query** · [`export let key_path = func(key: string) -> string[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/query.nra#L333)
-  The path segments of a key under the bracket convention; a key that does not fit it is one segment. Tagged `#Pure`, `#ThreadSafe`.
+  The path segments of a key under the bracket convention; a key that does not fit it is one segment. Tagged `.Pure`, `.ThreadSafe`.
 <!-- END SOURCE API -->
 
 ## Detailed contracts

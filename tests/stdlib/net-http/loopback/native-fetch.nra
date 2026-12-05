@@ -12,7 +12,7 @@ let system_clock = import:Std.Time.SystemClock;
 // The Python fixture supplies only loopback URLs. Both public clients must
 // preserve the host's typed errors and finish within the request deadline.
 let NativeFetch = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         if (args[2] == "overlap") {
             console.print_line(overlap(args[1]));
             return program.ExitCode.Ok;

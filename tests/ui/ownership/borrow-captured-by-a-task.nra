@@ -2,8 +2,7 @@
 // callback.
 let.promote _ = import:Std.Core.Pointer;
 
-.Synchronized
-let Counter = class (
+synchronized let Counter = class (
     let count: int64 = 0;
     export let add = func() -> void {
         count = count + 1;

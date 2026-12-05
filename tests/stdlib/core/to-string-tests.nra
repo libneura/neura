@@ -6,8 +6,8 @@ let test = import:Std.Test;
 
 let ToStringTests = module (
     let Declined = class:error.ErrorDetail (
-        export let.override code = func() -> string => "billing.card_declined";
-        export let.override message = func() -> string => "card declined";
+        export override let code = func() -> string => "billing.card_declined";
+        export override let message = func() -> string => "card declined";
     );
 
     export let test_cell_shows_its_value = func() -> void {

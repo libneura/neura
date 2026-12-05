@@ -163,7 +163,7 @@ export let Random = module (
         };
 
         /// @brief Names the generator; the state is never shown.
-        export let.override to_string = func -> string => "Random";
+        export override let to_string = func -> string => "Random";
     );
 
     /// @brief The four words are successive outputs of SplitMix64 started at the seed.

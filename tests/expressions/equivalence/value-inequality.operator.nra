@@ -8,7 +8,7 @@ let Point = record (x: int, y: int);
 
 let Box = class (
     export let size: int = 0;
-    export let.override equals = func(other: class) -> bool {
+    export override let equals = func(other: class) -> bool {
         console.print_line("equals " + size.to_string());
         return other is Box && (other as Box).size == size;
     };
@@ -26,7 +26,7 @@ let differ = func(a: Point, b: Point, c: bool) -> string {
 };
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line(differ(new Point(1, 2), new Point(1, 2), true));
         console.print_line(differ(new Point(1, 2), new Point(2, 1), false));
         let box = new Box();

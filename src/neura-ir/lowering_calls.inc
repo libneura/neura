@@ -1591,6 +1591,7 @@ IrNode Lowering::name_of(const Expr& expr, Context& context) {
             .help("write a name or a dotted path, such as 'nameof(Invoice.total)'");
     const auto target = name_of_target(expr.operands.front(), context);
     program_.name_uses.emplace_back(expr.operands.front().span, target);
+    if (expr.operands.front().kind == ExprKind::Name) qualify_bare_name_of(target, context, expr.operands.front().span);
     auto result = node(IrOp::String, expr.span, string_type);
     result.text = symbol(target).name;
     return result;

@@ -1,5 +1,5 @@
 // Edge cases 1, 2, 3, 9 and 24 (docs/design/Lifetime030.md): the forms of
-// `defer`, and `defer` as an ordinary name where it is not a statement.
+// `defer`, and `defer` as a member's name where it is not a statement.
 let console = import:Std.Io.Console;
 
 let Section = class (
@@ -39,11 +39,13 @@ let work = func(log: Section, callback: func() -> void) -> void {
     defer drop<int>(3);
 };
 
-let defer = func<T>(value: T) -> T {
-    return value;
-};
+let Tools = module (
+    export let defer = func<T>(value: T) -> T {
+        return value;
+    };
+);
 
 let names = func() -> void {
-    let kept = defer<int>(4);
-    defer<int>(kept);
+    let kept = Tools.defer<int>(4);
+    Tools.defer<int>(kept);
 };

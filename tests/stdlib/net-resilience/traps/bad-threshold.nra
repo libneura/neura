@@ -9,7 +9,7 @@ let instant = import:Std.Time.Instant;
 let program = import:Std.Program;
 
 let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         last clock = fixed_clock.of(instant.Epoch);
         last ok = breakers.count_based(10, 50, 5, durations.of_seconds(1), 1, clock);
         console.print_line(ok.to_string());

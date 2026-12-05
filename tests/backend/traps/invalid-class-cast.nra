@@ -7,7 +7,7 @@ let InvalidClassCast = module:program.Entry (
     let First = class ();
     let Second = class ();
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let reference: class = new First();
         let wrong = reference as Second;
         return program.ExitCode.Ok;

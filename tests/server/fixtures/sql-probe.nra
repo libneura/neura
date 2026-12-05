@@ -22,7 +22,7 @@ let.promote _ = import:Std.Core.Result;
 let.promote _ = import:Std.Core.Unit;
 
 let SqlProbe = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode => app.run(serve);
+    export override let main = func(args: string[]) -> program.ExitCode => app.run(serve);
 
     /// @brief Serves one request with the pool "main".
     let serve = func(context: app.Context) -> Result<Unit> {

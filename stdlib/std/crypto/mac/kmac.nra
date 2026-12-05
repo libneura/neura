@@ -82,7 +82,7 @@ export let Kmac = module (
 
         export let verify = func(tag: uint8[list]) -> bool => constant_time.ct_eq(finish(), tag);
 
-        export let.override to_string = func -> string => "Kmac128(<redacted>)";
+        export override let to_string = func -> string => "Kmac128(<redacted>)";
     );
 
     /// @brief KMAC128(key, data, length, customization).
@@ -164,7 +164,7 @@ export let Kmac = module (
 
         export let verify = func(tag: uint8[list]) -> bool => constant_time.ct_eq(finish(), tag);
 
-        export let.override to_string = func -> string => "Kmac256(<redacted>)";
+        export override let to_string = func -> string => "Kmac256(<redacted>)";
     );
 
     /// @brief KMAC256(key, data, length, customization).

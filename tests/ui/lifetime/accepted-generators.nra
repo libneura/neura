@@ -1,6 +1,6 @@
 // Edge cases 50, 51, 52, 53, 55, 58, 60 and 76 (docs/design/Lifetime030.md):
-// the forms of generators, and `iterator` and `yield` as ordinary names
-// elsewhere.
+// the forms of generators, `yield` as an ordinary name elsewhere, and
+// `iterator` as a member's name.
 let sequences = import:Std.Collections.Sequence;
 let lists = import:Std.Collections.ArrayList;
 
@@ -33,10 +33,10 @@ let Catalog = class (
 );
 
 let names = func(items: lists.ArrayList<int>, limit: int) -> int {
-    let iterator = items.iterator();
+    let iterator_ = items.iterator();
     let yield = 1;
-    if (iterator.has_next()) {
-        return iterator.next() + yield;
+    if (iterator_.has_next()) {
+        return iterator_.next() + yield;
     }
     return limit;
 };
@@ -49,10 +49,10 @@ let pipeline = func() -> sequences.Sequence<int> {
     });
 };
 
-let iterator = func(value: int) -> int => value;
+let Tools = module (export let iterator = func(value: int) -> int => value;);
 
 let more_names = func(limit: int) -> bool {
-    let first = iterator(limit);
+    let first = Tools.iterator(limit);
     let below = first < limit;
     return below;
 };

@@ -53,18 +53,18 @@ export let Extensions = module (
             return writer.sequence(items);
         };
 
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: Extension) {
                 return false;
             }
             return that.oid.equals(oid) && that.critical == critical && same(that.value, value);
         };
 
-        export let.override hash_code = func -> uint32 =>
+        export override let hash_code = func -> uint32 =>
             ((oid.hash_code() as uint64 * 31 + der.hash_range(value, 0, value.length) as uint64) & 4294967295) as uint32;
 
         /// @brief "Extension(<oid>[, critical], <n> bytes)".
-        export let.override to_string = func -> string {
+        export override let to_string = func -> string {
             last mark = critical ? ", critical" : "";
             return $"Extension({oid.dotted}{mark}, {value.length} bytes)";
         };
@@ -83,11 +83,11 @@ export let Extensions = module (
             der_bytes = encoded;
         };
 
-        export let.override equals = func(other: class) -> bool => other is BasicConstraints
+        export override let equals = func(other: class) -> bool => other is BasicConstraints
             && same((other as BasicConstraints).der_bytes, der_bytes);
 
-        export let.override hash_code = func -> uint32 => der.hash_range(der_bytes, 0, der_bytes.length);
-        export let.override to_string = func -> string => $"BasicConstraints(ca {ca}, path length {path_length})";
+        export override let hash_code = func -> uint32 => der.hash_range(der_bytes, 0, der_bytes.length);
+        export override let to_string = func -> string => $"BasicConstraints(ca {ca}, path length {path_length})";
     );
 
     /// @brief keyUsage: a named bit list; `has(KeyCertSign)` and so on.
@@ -104,11 +104,11 @@ export let Extensions = module (
         /// @brief Whether the bit (DigitalSignature to DecipherOnly) is set.
         export let has = func(bit: int) -> bool => bits.bit(bit);
 
-        export let.override equals = func(other: class) -> bool => other is KeyUsage
+        export override let equals = func(other: class) -> bool => other is KeyUsage
             && same((other as KeyUsage).der_bytes, der_bytes);
 
-        export let.override hash_code = func -> uint32 => der.hash_range(der_bytes, 0, der_bytes.length);
-        export let.override to_string = func -> string {
+        export override let hash_code = func -> uint32 => der.hash_range(der_bytes, 0, der_bytes.length);
+        export override let to_string = func -> string {
             let names = "";
             last labels: string[] = ["digitalSignature", "nonRepudiation", "keyEncipherment", "dataEncipherment",
                 "keyAgreement", "keyCertSign", "cRLSign", "encipherOnly", "decipherOnly"];
@@ -142,11 +142,11 @@ export let Extensions = module (
             return false;
         };
 
-        export let.override equals = func(other: class) -> bool => other is ExtendedKeyUsage
+        export override let equals = func(other: class) -> bool => other is ExtendedKeyUsage
             && same((other as ExtendedKeyUsage).der_bytes, der_bytes);
 
-        export let.override hash_code = func -> uint32 => der.hash_range(der_bytes, 0, der_bytes.length);
-        export let.override to_string = func -> string => "ExtendedKeyUsage(" .. oid_list(purposes) .. ")";
+        export override let hash_code = func -> uint32 => der.hash_range(der_bytes, 0, der_bytes.length);
+        export override let to_string = func -> string => "ExtendedKeyUsage(" .. oid_list(purposes) .. ")";
     );
 
     /// @brief A GeneralSubtree of nameConstraints: the base name (minimum 0, maximum absent, as RFC 5280
@@ -159,11 +159,11 @@ export let Extensions = module (
             base = name;
         };
 
-        export let.override equals = func(other: class) -> bool => other is GeneralSubtree
+        export override let equals = func(other: class) -> bool => other is GeneralSubtree
             && (other as GeneralSubtree).base.equals(base);
 
-        export let.override hash_code = func -> uint32 => base.hash_code();
-        export let.override to_string = func -> string => "GeneralSubtree(" .. base.to_string() .. ")";
+        export override let hash_code = func -> uint32 => base.hash_code();
+        export override let to_string = func -> string => "GeneralSubtree(" .. base.to_string() .. ")";
     );
 
     /// @brief nameConstraints: permitted and excluded subtrees. `has_permitted` and `has_excluded` say
@@ -185,11 +185,11 @@ export let Extensions = module (
             der_bytes = encoded;
         };
 
-        export let.override equals = func(other: class) -> bool => other is NameConstraints
+        export override let equals = func(other: class) -> bool => other is NameConstraints
             && same((other as NameConstraints).der_bytes, der_bytes);
 
-        export let.override hash_code = func -> uint32 => der.hash_range(der_bytes, 0, der_bytes.length);
-        export let.override to_string = func -> string =>
+        export override let hash_code = func -> uint32 => der.hash_range(der_bytes, 0, der_bytes.length);
+        export override let to_string = func -> string =>
             $"NameConstraints({permitted.length} permitted, {excluded.length} excluded)";
     );
 
@@ -212,11 +212,11 @@ export let Extensions = module (
             der_bytes = encoded;
         };
 
-        export let.override equals = func(other: class) -> bool => other is AuthorityKeyIdentifier
+        export override let equals = func(other: class) -> bool => other is AuthorityKeyIdentifier
             && same((other as AuthorityKeyIdentifier).der_bytes, der_bytes);
 
-        export let.override hash_code = func -> uint32 => der.hash_range(der_bytes, 0, der_bytes.length);
-        export let.override to_string = func -> string => "AuthorityKeyIdentifier(" .. hex.encode(key_identifier) .. ")";
+        export override let hash_code = func -> uint32 => der.hash_range(der_bytes, 0, der_bytes.length);
+        export override let to_string = func -> string => "AuthorityKeyIdentifier(" .. hex.encode(key_identifier) .. ")";
     );
 
     /// @brief A policy qualifier: CPS pointer (`text` is the URI), user notice (`text` is the explicit text,
@@ -233,11 +233,11 @@ export let Extensions = module (
             der_bytes = encoded;
         };
 
-        export let.override equals = func(other: class) -> bool => other is PolicyQualifier
+        export override let equals = func(other: class) -> bool => other is PolicyQualifier
             && same((other as PolicyQualifier).der_bytes, der_bytes);
 
-        export let.override hash_code = func -> uint32 => der.hash_range(der_bytes, 0, der_bytes.length);
-        export let.override to_string = func -> string => $"PolicyQualifier({id.dotted}, {text})";
+        export override let hash_code = func -> uint32 => der.hash_range(der_bytes, 0, der_bytes.length);
+        export override let to_string = func -> string => $"PolicyQualifier({id.dotted}, {text})";
     );
 
     /// @brief One PolicyInformation of certificatePolicies.
@@ -253,11 +253,11 @@ export let Extensions = module (
             der_bytes = encoded;
         };
 
-        export let.override equals = func(other: class) -> bool => other is PolicyInformation
+        export override let equals = func(other: class) -> bool => other is PolicyInformation
             && same((other as PolicyInformation).der_bytes, der_bytes);
 
-        export let.override hash_code = func -> uint32 => der.hash_range(der_bytes, 0, der_bytes.length);
-        export let.override to_string = func -> string => $"PolicyInformation({policy.dotted}, {qualifiers.length} qualifiers)";
+        export override let hash_code = func -> uint32 => der.hash_range(der_bytes, 0, der_bytes.length);
+        export override let to_string = func -> string => $"PolicyInformation({policy.dotted}, {qualifiers.length} qualifiers)";
     );
 
     /// @brief One pair of policyMappings.
@@ -271,14 +271,14 @@ export let Extensions = module (
             subject_domain = subject_policy;
         };
 
-        export let.override equals = func(other: class) -> bool => other is PolicyMapping
+        export override let equals = func(other: class) -> bool => other is PolicyMapping
             && (other as PolicyMapping).issuer_domain.equals(issuer_domain)
             && (other as PolicyMapping).subject_domain.equals(subject_domain);
 
-        export let.override hash_code = func -> uint32 =>
+        export override let hash_code = func -> uint32 =>
             ((issuer_domain.hash_code() as uint64 * 31 + subject_domain.hash_code() as uint64) & 4294967295) as uint32;
 
-        export let.override to_string = func -> string => $"PolicyMapping({issuer_domain.dotted} -> {subject_domain.dotted})";
+        export override let to_string = func -> string => $"PolicyMapping({issuer_domain.dotted} -> {subject_domain.dotted})";
     );
 
     /// @brief policyConstraints: requireExplicitPolicy and inhibitPolicyMapping skip counts (-1 when absent).
@@ -294,11 +294,11 @@ export let Extensions = module (
             der_bytes = encoded;
         };
 
-        export let.override equals = func(other: class) -> bool => other is PolicyConstraints
+        export override let equals = func(other: class) -> bool => other is PolicyConstraints
             && same((other as PolicyConstraints).der_bytes, der_bytes);
 
-        export let.override hash_code = func -> uint32 => der.hash_range(der_bytes, 0, der_bytes.length);
-        export let.override to_string = func -> string =>
+        export override let hash_code = func -> uint32 => der.hash_range(der_bytes, 0, der_bytes.length);
+        export override let to_string = func -> string =>
             $"PolicyConstraints(require explicit {require_explicit_policy}, inhibit mapping {inhibit_policy_mapping})";
     );
 
@@ -321,11 +321,11 @@ export let Extensions = module (
             der_bytes = encoded;
         };
 
-        export let.override equals = func(other: class) -> bool => other is DistributionPoint
+        export override let equals = func(other: class) -> bool => other is DistributionPoint
             && same((other as DistributionPoint).der_bytes, der_bytes);
 
-        export let.override hash_code = func -> uint32 => der.hash_range(der_bytes, 0, der_bytes.length);
-        export let.override to_string = func -> string => $"DistributionPoint({full_name.length} names)";
+        export override let hash_code = func -> uint32 => der.hash_range(der_bytes, 0, der_bytes.length);
+        export override let to_string = func -> string => $"DistributionPoint({full_name.length} names)";
     );
 
     /// @brief One AccessDescription of authorityInfoAccess or subjectInfoAccess.
@@ -339,13 +339,13 @@ export let Extensions = module (
             location = where;
         };
 
-        export let.override equals = func(other: class) -> bool => other is AccessDescription
+        export override let equals = func(other: class) -> bool => other is AccessDescription
             && (other as AccessDescription).method.equals(method) && (other as AccessDescription).location.equals(location);
 
-        export let.override hash_code = func -> uint32 =>
+        export override let hash_code = func -> uint32 =>
             ((method.hash_code() as uint64 * 31 + location.hash_code() as uint64) & 4294967295) as uint32;
 
-        export let.override to_string = func -> string => "AccessDescription(" .. method.dotted .. ", " .. location.to_string() .. ")";
+        export override let to_string = func -> string => "AccessDescription(" .. method.dotted .. ", " .. location.to_string() .. ")";
     );
 
     let same = func(a: uint8[list], b: uint8[list]) -> bool {

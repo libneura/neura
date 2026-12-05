@@ -100,7 +100,7 @@ export let TlsConfig = module (
             min_version == TlsVersion.Tls12 && max_version == TlsVersion.Tls13;
 
         /// @brief Equal when every setting is.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: TlsConfig) {
                 return false;
             }
@@ -112,7 +112,7 @@ export let TlsConfig = module (
         };
 
         /// @brief A hash consistent with equals.
-        export let.override hash_code = func -> uint32 {
+        export override let hash_code = func -> uint32 {
             let h = hashing.combine(role.to_string().hash_code(), min_version.to_string().hash_code());
             h = hashing.combine(h, max_version.to_string().hash_code());
             for (let name in protocols) {
@@ -128,7 +128,7 @@ export let TlsConfig = module (
 
         /// @brief Text such as "TlsConfig(Client, Tls12..Tls13, alpn h2,http/1.1, sni example.com)". File
         /// paths are named; their contents are never read here.
-        export let.override to_string = func -> string {
+        export override let to_string = func -> string {
             let text = "TlsConfig(" .. role.to_string() .. ", " .. min_version.to_string() .. ".."
                 .. max_version.to_string();
             if (protocols.length > 0) {
@@ -249,7 +249,7 @@ export let TlsConfig = module (
         };
 
         /// @brief Text such as "TlsConfigBuilder".
-        export let.override to_string = func -> string => "TlsConfigBuilder";
+        export override let to_string = func -> string => "TlsConfigBuilder";
 
         /// @brief The checks shared by both roles.
         let check_common = func -> Result<Unit> {

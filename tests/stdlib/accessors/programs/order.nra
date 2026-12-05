@@ -39,7 +39,7 @@ let operand = func(number: int) -> int {
 };
 
 let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let counter = new Counter();
         console.print_line("-- assignment");
         pick(counter, "a").count = operand(5);

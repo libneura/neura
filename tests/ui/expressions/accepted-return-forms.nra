@@ -1,8 +1,8 @@
 // Return forms (docs/design/Expressions030.md, Return forms, edge cases
 // 48-54): compact arms with and without `;`, line breaks and comments, a
 // guard on a value, on a `return if` and on a `return match`, and `unless`
-// as an ordinary name.
-let unless = func(x: int) -> int => x;
+// as a member's name.
+let Names = module (export let unless = func(x: int) -> int => x;);
 let Mode = enum (Plain, Loud);
 
 let sign = func(x: int) -> string {
@@ -19,5 +19,5 @@ let spread = func(x: int, quiet: bool, mode: Mode) -> int {
         Mode.Plain => 1,
         Mode.Loud => 2,
     } unless x > 100;
-    return unless(x);
+    return Names.unless(x);
 };

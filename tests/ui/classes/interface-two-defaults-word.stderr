@@ -1,0 +1,19 @@
+error[E0591]: 'm' overrides nothing
+  --> $DIR/interface-two-defaults-word.nra:12:12
+   |
+ 4 |     let m = func -> int => 1;
+   |         - required here
+...
+ 8 |     let m = func -> int => 2;
+   |         - required here
+...
+12 |     export override let m = func -> int => 3;
+   |            ^^^^^^^^ 'm' implements 'A.m' and 'B.m', and replaces no inherited member
+   |
+   = note: 'override' marks a member that replaces a member of a base class or module
+help: remove 'override'
+   |
+12 |     export override let m = func -> int => 3;
+   |            ---------
+
+For more information about this error, try `neura explain E0591`.

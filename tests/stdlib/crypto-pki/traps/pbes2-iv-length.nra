@@ -8,7 +8,7 @@ let writer = import:Std.Crypto.Pki.DerWriter;
 let.promote _ = import:Std.Core.Result;
 
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         // OneAsymmetricKey v1 with an Ed25519 identifier and a 34-byte private key.
         let key: uint8[list] = new([4, 32]);
         for (let i = 0; i < 32; i++) {

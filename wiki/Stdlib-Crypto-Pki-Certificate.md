@@ -41,9 +41,9 @@ The following public declarations are taken from the module source; each links t
 - **Certificate.CertificateParts** · [`export let crl_distribution_points: Optional<DistributionPoint[list]> = Optional<DistributionPoint[list]>.None`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/certificate.nra#L63)
 - **Certificate.CertificateParts** · [`export let authority_info_access: Optional<AccessDescription[list]> = Optional<AccessDescription[list]>.None`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/certificate.nra#L64)
 - **Certificate.CertificateParts** · [`export let sct_list: Optional<uint8[list]> = Optional<uint8[list]>.None`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/certificate.nra#L65)
-- **Certificate.CertificateParts** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/certificate.nra#L67)
+- **Certificate.CertificateParts** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/certificate.nra#L67)
 - **Certificate** · [`export let Certificate = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/certificate.nra#L72)
-  A parsed certificate. Equal certificates have equal DER. Tagged `#Final`. Since 0.3.0.
+  A parsed certificate. Equal certificates have equal DER. Tagged `.Final`. Since 0.3.0.
 - **Certificate.Certificate** · [`export last der_bytes: uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/certificate.nra#L74)
   The DER of the whole certificate.
 - **Certificate.Certificate** · [`export last tbs_bytes: uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/certificate.nra#L76)
@@ -95,14 +95,14 @@ The following public declarations are taken from the module source; each links t
   The SHA-256 of the DER.
 - **Certificate.Certificate** · [`export let serial_hex = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/certificate.nra#L179)
   The serial number as lowercase hexadecimal of its content bytes.
-- **Certificate.Certificate** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/certificate.nra#L181)
-- **Certificate.Certificate** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/certificate.nra#L196)
-- **Certificate.Certificate** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/certificate.nra#L199)
+- **Certificate.Certificate** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/certificate.nra#L181)
+- **Certificate.Certificate** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/certificate.nra#L196)
+- **Certificate.Certificate** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/certificate.nra#L199)
   "Certificate(<subject>, serial <hex>)".
 - **Certificate** · [`export let parse = func(bytes: uint8[list]) -> Result<Certificate>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/certificate.nra#L219)
-  Parses a DER certificate. Tagged `#NoDiscard`. Since 0.3.0.
+  Parses a DER certificate. Tagged `.NoDiscard`. Since 0.3.0.
 - **Certificate** · [`export let parse_pem = func(text: string) -> Result<Certificate[list]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/certificate.nra#L264)
-  Every CERTIFICATE block of PEM text, parsed. Tagged `#NoDiscard`. Since 0.3.0.
+  Every CERTIFICATE block of PEM text, parsed. Tagged `.NoDiscard`. Since 0.3.0.
 <!-- END SOURCE API -->
 
 ## Shared contracts

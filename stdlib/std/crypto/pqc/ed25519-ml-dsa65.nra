@@ -52,7 +52,7 @@ export let Ed25519MlDsa65 = module (
         /// @brief Compares the encoded public keys by value.
         /// @see [Std.Crypto.Pqc.Ed25519MlDsa65](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Pqc-Ed25519MlDsa65)
         .Since("0.3.0")
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: CompositePublicKey) {
                 return false;
             }
@@ -68,7 +68,7 @@ export let Ed25519MlDsa65 = module (
         /// @brief Hashes the encoded public key.
         /// @see [Std.Crypto.Pqc.Ed25519MlDsa65](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Pqc-Ed25519MlDsa65)
         .Since("0.3.0")
-        export let.override hash_code = func -> uint32 {
+        export override let hash_code = func -> uint32 {
             let hash: uint32 = 65;
             for (let byte in encoded) {
                 hash = hashing.combine(hash, byte as uint32);
@@ -79,7 +79,7 @@ export let Ed25519MlDsa65 = module (
         /// @brief The composite public key type's name.
         /// @see [Std.Crypto.Pqc.Ed25519MlDsa65](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Pqc-Ed25519MlDsa65)
         .Since("0.3.0")
-        export let.override to_string = func -> string => "CompositePublicKey(ML-DSA-65 + Ed25519)";
+        export override let to_string = func -> string => "CompositePublicKey(ML-DSA-65 + Ed25519)";
     );
 
     /// @brief Two 32-byte private key seeds, ML-DSA-65 first, held with explicit wipe support.
@@ -143,7 +143,7 @@ export let Ed25519MlDsa65 = module (
         /// @brief Fixed redaction of private material.
         /// @see [Std.Crypto.Pqc.Ed25519MlDsa65](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Pqc-Ed25519MlDsa65)
         .Since("0.3.0")
-        export let.override to_string = func -> string => "CompositePrivateKey(<redacted>)";
+        export override let to_string = func -> string => "CompositePrivateKey(<redacted>)";
     );
 
     /// @brief A composite signer. The interface signs with an empty application context and hedged ML-DSA.
@@ -234,7 +234,7 @@ export let Ed25519MlDsa65 = module (
         /// @brief Fixed redaction of the signing key.
         /// @see [Std.Crypto.Pqc.Ed25519MlDsa65](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Pqc-Ed25519MlDsa65)
         .Since("0.3.0")
-        export let.override to_string = func -> string => "CompositeSigner(<redacted>)";
+        export override let to_string = func -> string => "CompositeSigner(<redacted>)";
     );
 
     /// @brief A verifier which requires both component signatures to verify under the corresponding keys.
@@ -276,7 +276,7 @@ export let Ed25519MlDsa65 = module (
         /// @brief The verifier class name.
         /// @see [Std.Crypto.Pqc.Ed25519MlDsa65](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Pqc-Ed25519MlDsa65)
         .Since("0.3.0")
-        export let.override to_string = func -> string => "CompositeVerifier";
+        export override let to_string = func -> string => "CompositeVerifier";
     );
 
     /// @brief Imports the public key's 1984-byte encoding, including a canonical Ed25519 public point.

@@ -59,16 +59,16 @@ export let AesGcmSiv = module (
             return out;
         };
 
-        export let open = func(nonce: uint8[list], sealed: uint8[list], associated_data: uint8[list])
+        export let open = func(nonce: uint8[list], sealed_bytes: uint8[list], associated_data: uint8[list])
             -> Result<uint8[list]> {
             aead.check_nonce(nonce, 12, "AES-GCM-SIV");
-            if (sealed.length < 16) {
+            if (sealed_bytes.length < 16) {
                 return aead.failure();
             }
             last keys = derive(nonce);
             last encryption = new aes.Cipher(keys[1]);
-            last tag = words.slice(sealed, sealed.length - 16, sealed.length);
-            let plaintext = ctr(encryption, tag, words.slice(sealed, 0, sealed.length - 16));
+            last tag = words.slice(sealed_bytes, sealed_bytes.length - 16, sealed_bytes.length);
+            let plaintext = ctr(encryption, tag, words.slice(sealed_bytes, 0, sealed_bytes.length - 16));
             if (not constant_time.ct_eq(tag_of(keys[0], encryption, nonce, plaintext, associated_data), tag)) {
                 words.wipe(plaintext);
                 return aead.failure();
@@ -135,6 +135,6 @@ export let AesGcmSiv = module (
             return out;
         };
 
-        export let.override to_string = func -> string => "AesGcmSiv(<redacted>)";
+        export override let to_string = func -> string => "AesGcmSiv(<redacted>)";
     );
 );

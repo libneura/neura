@@ -425,7 +425,7 @@ private:
                 return TokenKind::Symbol;
             }
         }
-        // '#' begins a tag (docs/lang/Tags.md).
+        // '#' is the retired tag sigil: the parser reports it (E0272).
         constexpr std::string_view symbols = "(){}[]:;,.?=+-*/%!<>&|^~#";
         if (symbols.find(peek()) != std::string_view::npos) {
             advance();

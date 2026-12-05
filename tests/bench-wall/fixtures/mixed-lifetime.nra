@@ -37,7 +37,7 @@ export let MixedLifetime = module:program.Entry (
     let fold = func(checksum: int64, sample: Snapshot) -> int64 =>
         (checksum * 31 + (sample.key as int64) + sample.value) & Mask;
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         if (args.length != 1) {
             return program.ExitCode.Failure;
         }

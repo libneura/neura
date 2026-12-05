@@ -47,7 +47,7 @@ let Attributes = module:program.Entry (
         return total;
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let point = new Point();
         point.set_x(4);
         console.print_line("x = " + point.get_x().to_string());

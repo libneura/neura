@@ -19,6 +19,8 @@
 #include <algorithm>
 #include <charconv>
 #include <cstddef>
+#include <functional>
+#include <map>
 #include <set>
 #include <utility>
 
@@ -397,7 +399,11 @@ private:
                     !valid(entry.owner) || symbol(entry.owner).kind != SymbolKind::Module ||
                     !valid(file) || symbol(file).library_path.empty() ||
                     entry.host_binding->version == 0 || !host_service_name(entry.host_binding->name) ||
-                    !host_variants(program_, entry.type)) {
+                    (entry.host_binding->started
+                         ? entry.type.kind != TypeKind::Object ||
+                               (entry.host_binding->success.kind != TypeKind::Void &&
+                                !host_data_type(entry.host_binding->success))
+                         : !host_variants(program_, entry.type))) {
                     report(entry.span, "invalid standard library host binding");
                 }
                 for (auto parameter : entry.parameters) {
@@ -967,8 +973,8 @@ private:
             while (index < node.operands.size()) {
                 const auto& kind = node.operands[index];
                 if (kind.op != IrOp::Integer || kind.type != uint32 ||
-                    (kind.text != "0" && kind.text != "1" && kind.text != "2" && kind.text != "3")) {
-                    report(kind.span, "a select arm begins with its kind, a uint32 literal from 0 to 3");
+                    (kind.text != "0" && kind.text != "1" && kind.text != "2" && kind.text != "3" && kind.text != "4")) {
+                    report(kind.span, "a select arm begins with its kind, a uint32 literal from 0 to 4");
                     return;
                 }
                 const std::size_t operands = kind.text == "1" ? 2 : 1;
@@ -977,8 +983,10 @@ private:
                     return;
                 }
                 const auto& target = node.operands[index + 1];
-                if (kind.text == "2" ? target.type != uint64 : target.type.kind != TypeKind::Object) {
-                    report(target.span, "a select arm waits on an object, or on a uint64 task for a join");
+                // A join waits on a uint64 task, a request arm (NeuraIR 1.20) on
+                // a started request's uint64 handle, every other arm on an object.
+                if (kind.text == "2" || kind.text == "4" ? target.type != uint64 : target.type.kind != TypeKind::Object) {
+                    report(target.span, "a select arm waits on an object, or on a uint64 task or request handle");
                 }
                 if (operands == 2 && !value(node.operands[index + 2].type)) {
                     report(node.operands[index + 2].span, "a select send arm needs a value");
@@ -1021,7 +1029,10 @@ private:
                                                std::to_string(i + 1) + " has type " + describe(node.operands[i].type));
             }
         }
-        if (!matches(operation->result, node.type)) {
+        // A take of a request whose service answers no value is void.
+        const bool void_take = node.text == "request.take" && node.type.kind == TypeKind::Void &&
+                               node.type_arguments.size() == 1 && node.type_arguments.front().kind == TypeKind::Void;
+        if (!void_take && !matches(operation->result, node.type)) {
             report(node.span, "scheduler operation '" + node.text + "' has result type " + describe(node.type));
         }
         // The function an isolated item runs is fixed where it is written.
@@ -1980,6 +1991,94 @@ std::vector<VerificationIssue> verify_ir(const IrProgram& program) {
 
 namespace {
 
+// The trusted files of started host requests (Concurrency.md section 6.1).
+bool started_request_file(const IrProgram& program, SymbolId id) {
+    const auto file = source_file(program, id);
+    if (file == no_symbol || file >= program.symbols.size()) return false;
+    const auto& path = program.symbols[file].library_path;
+    return path == "std/concurrent/internal/started.nra" || path == "std/concurrent/pending.nra";
+}
+
+void each_ir_node(const std::vector<IrNode>& nodes, const std::function<void(const IrNode&)>& visit) {
+    for (const auto& node : nodes) {
+        visit(node);
+        each_ir_node(node.operands, visit);
+        each_ir_node(node.body, visit);
+        each_ir_node(node.alternative, visit);
+    }
+}
+
+} // namespace
+
+std::vector<VerificationIssue> verify_started_requests(const IrProgram& program) {
+    std::vector<VerificationIssue> issues;
+    // A select_handle() call of the library class `name` declared in `path`.
+    const auto handle_call = [&](const IrNode& node, std::string_view name, std::string_view path) {
+        if ((node.op != IrOp::Call && node.op != IrOp::VirtualCall) || node.symbol >= program.symbols.size())
+            return false;
+        const auto& target = program.symbols[node.symbol];
+        if (target.name != "select_handle" || target.owner >= program.symbols.size()) return false;
+        const auto& owner = program.symbols[target.owner];
+        if (owner.kind != SymbolKind::Class || !owner.name.starts_with(name)) return false;
+        const auto file = source_file(program, target.owner);
+        return file != no_symbol && file < program.symbols.size() && program.symbols[file].library_path == path;
+    };
+    for (const auto& body : program.bodies) {
+        const bool trusted = started_request_file(program, body.owner);
+        // Locals that only an Initialize defines and only Loads read: a
+        // request arm's handle may be one, initialized by Pending.select_handle().
+        std::map<SymbolId, const IrNode*> defined;
+        std::map<SymbolId, int> definitions;
+        std::set<SymbolId> other_uses;
+        each_ir_node(body.instructions, [&](const IrNode& node) {
+            if (node.op == IrOp::Initialize && !node.operands.empty()) {
+                defined[node.symbol] = &node.operands.front();
+                ++definitions[node.symbol];
+            } else if (node.op != IrOp::Load && node.op != IrOp::Initialize && node.symbol != no_symbol) {
+                other_uses.insert(node.symbol);
+            }
+        });
+        each_ir_node(body.instructions, [&](const IrNode& node) {
+            if (node.op != IrOp::SchedulerCall) return;
+            if (!trusted && node.text.starts_with("request.")) {
+                issues.push_back({node.span, "scheduler operation '" + node.text +
+                                                 "' is used outside the library files of started requests"});
+                return;
+            }
+            if (node.text != "select" && node.text != "select+default") return;
+            for (std::size_t at = 0; at + 1 < node.operands.size();) {
+                const auto& kind = node.operands[at];
+                // verify_ir refuses such an arm as well; this pass reports it
+                // itself, so that it never stops checking on its own reading.
+                if (kind.op != IrOp::Integer) {
+                    issues.push_back({kind.span, "a select arm begins with its kind, a uint32 literal"});
+                    break;
+                }
+                if (kind.text == "3" || kind.text == "4") {
+                    const bool request = kind.text == "4";
+                    const auto name = request ? std::string_view("Pending") : std::string_view("Timer");
+                    const auto path = request ? std::string_view("std/concurrent/pending.nra")
+                                              : std::string_view("std/concurrent/timer.nra");
+                    const auto& handle = node.operands[at + 1];
+                    bool trusted_handle = handle_call(handle, name, path);
+                    if (!trusted_handle && handle.op == IrOp::Load && definitions[handle.symbol] == 1 &&
+                        !other_uses.contains(handle.symbol))
+                        trusted_handle = handle_call(*defined[handle.symbol], name, path);
+                    if (!trusted_handle)
+                        issues.push_back({handle.span, request ? "a request select arm waits on the select_handle() "
+                                                                 "of a Std.Concurrent.Pending"
+                                                               : "a timer select arm waits on the select_handle() of "
+                                                                 "a Std.Concurrent.Timer"});
+                }
+                at += kind.text == "1" ? 3 : 2;
+            }
+        });
+    }
+    return issues;
+}
+
+namespace {
+
 void throw_first(std::vector<VerificationIssue> issues, std::string_view stage) {
     if (!issues.empty()) {
         auto& first = issues.front();
@@ -1997,6 +2096,7 @@ void require_valid_ir(const IrProgram& program, std::string_view stage) { throw_
 
 void require_valid_lowered_ir(const IrProgram& program, std::string_view stage) {
     auto issues = verify_ir(program);
+    if (issues.empty()) issues = verify_started_requests(program);
     if (issues.empty()) issues = verify_library_visibility(program);
     throw_first(std::move(issues), stage);
 }

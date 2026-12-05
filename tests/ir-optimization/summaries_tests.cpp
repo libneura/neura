@@ -744,7 +744,7 @@ NEURA_TEST(structure, host_effects_tag_becomes_the_contract_attribute) {
         const std::string anchor = "    let write_line = func(text: string) -> WriteOutcome host(";
         const auto at = text.find(anchor);
         check(at != std::string::npos, "the console declares write_line");
-        text.insert(at, "    #HostEffects(allocates: false, retains: false)\n");
+        text.insert(at, "    .HostEffects(allocates: false, retains: false)\n");
         std::ofstream(path, std::ios::binary) << text;
     }
     const auto saved = library_root();

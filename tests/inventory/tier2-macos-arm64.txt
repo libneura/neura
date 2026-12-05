@@ -6,6 +6,7 @@
 app-frozen-storage
 app-html-styles
 app-html-typed
+app-ui-model-host-events
 app-ui-reconcile
 app-ui-retained
 app-ui-trace
@@ -85,6 +86,7 @@ expressions-nil-loop-scaling
 expressions-nil-narrowing
 expressions-nil-override-defaults
 expressions-nil-summary-kinds
+expressions-nil-table
 expressions-nil-warnings
 expressions-range-loop-stack
 expressions-string-joins
@@ -92,6 +94,7 @@ expressions-returned-conditionals
 frontend
 hook-operations
 hook-references
+host-quic-provider
 hpack-codec
 image-fuzz-append-runs
 image-fuzz-corpus
@@ -109,6 +112,8 @@ kernels-integer
 kernels-math
 kernels-sort
 kernels-table
+kernel-fuzz
+kernel-fuzz-exponents
 kernels-text
 laws-class-existentials
 laws-ordered-quantifiers
@@ -176,6 +181,7 @@ matching-nir
 matching-programs
 native-pe-container
 native-replay
+nesting-limits
 neura-libclang-env
 neura-libclang-load
 neura-libclang-missing
@@ -183,6 +189,10 @@ nil-conditions
 nir-link
 nir-library-identity
 nir-core-roundtrip
+migration-listings
+nir-corpus-subset
+parallel-step-clamp
+parallel-heap-clamp
 nir-visibility-routes
 nvm-wait-source
 parameters-equivalence
@@ -229,7 +239,6 @@ server-worker-wire
 service-unit-environment
 service-unit-protocol
 source-docs
-source-tag-style
 specialization-growing-arguments
 specialization-growing-wrapper-tuple
 specialization-growing-wrapper-wide
@@ -323,6 +332,7 @@ stdlib-net
 stdlib-net-contracts
 stdlib-net-core
 stdlib-net-dns
+stdlib-net-dns-doq-loopback
 stdlib-net-dtls-loopback
 stdlib-net-http
 stdlib-net-http-app
@@ -336,6 +346,7 @@ stdlib-net-http-proto-hpack
 stdlib-net-http-wire
 stdlib-net-mesh
 stdlib-net-quic
+stdlib-net-quic-loopback
 stdlib-net-resilience
 stdlib-net-rpc
 stdlib-net-rpc-deadline
@@ -346,6 +357,7 @@ stdlib-net-socket-raw
 stdlib-net-socket-seqpacket
 stdlib-net-socket-udp-coalescing
 stdlib-net-sse
+stdlib-net-tcp-started
 stdlib-net-tls
 stdlib-net-tls-loopback
 stdlib-net-uri

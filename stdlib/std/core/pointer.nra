@@ -240,7 +240,7 @@ export let Pointer = module (
         };
 
         /// @brief Names the pointer; the target is not shown.
-        export let.override to_string = func -> string => "UniquePointer";
+        export override let to_string = func -> string => "UniquePointer";
     );
 
     // Whether a shared target is still held. Owned: an owner claim holds it. Kept: no owner claim remains, and the
@@ -419,7 +419,7 @@ export let Pointer = module (
         };
 
         /// @brief Names the pointer; the target is not shown.
-        export let.override to_string = func -> string => "SharedPointer";
+        export override let to_string = func -> string => "SharedPointer";
     );
 
     /// @brief A non-owning reference to a shared object (section 2.6). It does not extend the target's owner
@@ -483,7 +483,7 @@ export let Pointer = module (
         };
 
         /// @brief Names the pointer.
-        export let.override to_string = func -> string => "WeakPointer";
+        export override let to_string = func -> string => "WeakPointer";
     );
 
     /// @brief A cache reference to a shared object (section 2.7). Each SoftPointer is one soft claim of the target's
@@ -605,7 +605,7 @@ export let Pointer = module (
         };
 
         /// @brief Names the pointer; the target is not shown.
-        export let.override to_string = func -> string => "SoftPointer";
+        export override let to_string = func -> string => "SoftPointer";
     );
 
     /// @brief An atomically replaced reference to a deeply immutable object (section 2.8). The slot holds one
@@ -724,7 +724,7 @@ export let Pointer = module (
         };
 
         /// @brief Names the pointer.
-        export let.override to_string = func -> string => "AtomicPointer";
+        export override let to_string = func -> string => "AtomicPointer";
     );
 
     // The value that a LockedPointer's guard owns.
@@ -769,7 +769,7 @@ export let Pointer = module (
             guard.with<U>(func(state: LockedState<T>) -> U => body(state.value));
 
         /// @brief Names the pointer; the value is not shown, since reading it needs the lock.
-        export let.override to_string = func -> string => "LockedPointer";
+        export override let to_string = func -> string => "LockedPointer";
     );
 
     /// @brief A LockedPointer of the value that `initializer` builds, for a value of any type. The initializer's

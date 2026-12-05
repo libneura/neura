@@ -56,6 +56,8 @@ neura::nvm::Capabilities granted_capabilities();
 struct Options {
     Command command = Command::Check;
     bool optimize = true;
+    // emit-ir --nil-table: print the per-declaration nil-state table after the listing.
+    bool nil_table = false;
     bool elide_nil_checks = true;
     bool source_map = true;
     // build: emit the optional LIFT section (--no-lift-hints omits it).

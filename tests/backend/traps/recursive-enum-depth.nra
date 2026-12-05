@@ -14,7 +14,7 @@ let size = func(tree: Tree) -> int => match (tree) {
 };
 
 let Depth = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let tree = Tree.Leaf(0);
         for (let i in 0 .. 5000) {
             tree = Tree.Node(tree, Tree.Leaf(i));

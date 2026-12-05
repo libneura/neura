@@ -7,7 +7,7 @@ let Node = class (
 let read_contract = func(item: Node) -> int => item.value;  // trap: contract
 
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         return read_contract(nil) == 17 ? program.ExitCode.Ok : program.ExitCode.Failure;
     };
 );

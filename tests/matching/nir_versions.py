@@ -44,7 +44,7 @@ let scoped = func() -> Result<int> {
 };
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let result = scoped();
         return program.ExitCode.Ok;
     };
@@ -136,7 +136,7 @@ def main():
             clause = 'let Item = class (| set: value;);' if hooked else ''
             source.write_text('let program = import:Std.Program; ' + clause +
                               ' let take = func(x: [' + ', '.join(['any'] * width) + ']) {};'
-                              ' let App = module:program.Entry (export let.override main = func(args: string[])'
+                              ' let App = module:program.Entry (export override let main = func(args: string[])'
                               ' -> program.ExitCode => program.ExitCode.Ok;);')
             result = run('build', str(source), '-o', str(scratch / 'width.nvr'))
             if words <= 64:

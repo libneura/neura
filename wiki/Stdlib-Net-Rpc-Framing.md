@@ -29,15 +29,15 @@ The following public declarations are taken from the module source; each links t
 - **Framing** · [`export let Compression = enum (Identity, Gzip, Deflate)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/framing.nra#L38)
   The `grpc-encoding` of a message.
 - **Framing** · [`export let compression_name = func(compression: Compression) -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/framing.nra#L42)
-  The `grpc-encoding` token: `identity`, `gzip` or `deflate`. Tagged `#NoDiscard`.
+  The `grpc-encoding` token: `identity`, `gzip` or `deflate`. Tagged `.NoDiscard`.
 - **Framing** · [`export let compression_of = func(token: string) -> Optional<Compression>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/framing.nra#L51)
-  The compression named by a `grpc-encoding` token, or `None` for an unknown one (a server answers UNIMPLEMENTED). Tagged `#NoDiscard`.
+  The compression named by a `grpc-encoding` token, or `None` for an unknown one (a server answers UNIMPLEMENTED). Tagged `.NoDiscard`.
 - **Framing** · [`export let compress = func(compression: Compression, payload: uint8[list]) -> Result<uint8[list]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/framing.nra#L65)
-  Compresses one message: a gzip member for `gzip`, a zlib stream for `deflate`; identity returns the bytes unchanged. Tagged `#NoDiscard`.
+  Compresses one message: a gzip member for `gzip`, a zlib stream for `deflate`; identity returns the bytes unchanged. Tagged `.NoDiscard`.
 - **Framing** · [`export let decompress = func(compression: Compression, payload: uint8[list], max_size: int) -> Result<uint8[list]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/framing.nra#L75)
-  Decompresses one message of at most `max_size` bytes; identity returns the bytes unchanged. A larger message fails with RESOURCE_EXHAUSTED and malformed data with INTERNAL. Tagged `#NoDiscard`.
+  Decompresses one message of at most `max_size` bytes; identity returns the bytes unchanged. A larger message fails with RESOURCE_EXHAUSTED and malformed data with INTERNAL. Tagged `.NoDiscard`.
 - **Framing** · [`export let Frame = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/framing.nra#L93)
-  One length-prefixed frame: its flags byte and its message bytes as sent. Tagged `#Final`.
+  One length-prefixed frame: its flags byte and its message bytes as sent. Tagged `.Final`.
 - **Framing.Frame** · [`export last flags: int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/framing.nra#L95)
   The flags byte.
 - **Framing.Frame** · [`export last payload: uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/framing.nra#L97)
@@ -45,50 +45,50 @@ The following public declarations are taken from the module source; each links t
 - **Framing.Frame** · [`export let init = func(bits: int, data: uint8[list])`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/framing.nra#L100)
   A frame with flags `bits` (0 to 255; otherwise traps with "invalid argument: flags").
 - **Framing.Frame** · [`export let is_compressed = func -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/framing.nra#L110)
-  Whether the compressed flag is set. Tagged `#NoDiscard`.
+  Whether the compressed flag is set. Tagged `.NoDiscard`.
 - **Framing.Frame** · [`export let is_trailer = func -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/framing.nra#L114)
-  Whether this is a gRPC-Web trailer frame. Tagged `#NoDiscard`.
-- **Framing.Frame** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/framing.nra#L117)
+  Whether this is a gRPC-Web trailer frame. Tagged `.NoDiscard`.
+- **Framing.Frame** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/framing.nra#L117)
   Equal when the flags and bytes are.
-- **Framing.Frame** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/framing.nra#L133)
+- **Framing.Frame** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/framing.nra#L133)
   Combines the flags and bytes.
-- **Framing.Frame** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/framing.nra#L142)
+- **Framing.Frame** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/framing.nra#L142)
   The flags and size.
 - **Framing** · [`export let append_frame = func(out: uint8[list], flags: int, payload: uint8[list])`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/framing.nra#L148)
   Appends a length-prefixed frame with `flags` to `out`. A payload of 2^32 bytes or more traps with "invalid argument: message too large".
 - **Framing** · [`export let encode_message = func(payload: uint8[list], compressed: bool) -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/framing.nra#L165)
-  The length-prefixed encoding of one message. Tagged `#NoDiscard`.
+  The length-prefixed encoding of one message. Tagged `.NoDiscard`.
 - **Framing** · [`export let encode_with = func(compression: Compression, payload: uint8[list]) -> Result<uint8[list]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/framing.nra#L173)
-  Compresses `payload` with `compression` (unless identity) and frames it with the matching flag. Tagged `#NoDiscard`.
+  Compresses `payload` with `compression` (unless identity) and frames it with the matching flag. Tagged `.NoDiscard`.
 - **Framing** · [`export let message_of = func(frame: Frame, compression: Compression, max_size: int) -> Result<uint8[list]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/framing.nra#L186)
-  The message bytes of a frame received on a call whose `grpc-encoding` is `compression`, at most `max_size` once decompressed. The compressed flag on an identity call fails with INTERNAL: "lacking a grpc-encoding entry different from identity in its metadata MUST fail with INTERNAL status" (doc/compression.md; PROTOCOL-HTTP2.md "Compressed-Flag"). Tagged `#NoDiscard`.
+  The message bytes of a frame received on a call whose `grpc-encoding` is `compression`, at most `max_size` once decompressed. The compressed flag on an identity call fails with INTERNAL: "lacking a grpc-encoding entry different from identity in its metadata MUST fail with INTERNAL status" (doc/compression.md; PROTOCOL-HTTP2.md "Compressed-Flag"). Tagged `.NoDiscard`.
 - **Framing** · [`export let MessageDecoder = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/framing.nra#L200)
-  Decodes length-prefixed frames from chunks of any size. With `web` false only flags 0 and 1 are valid; with `web` true flags 128 and 129 (trailer frames) are too. Any other flags byte fails. Tagged `#Final`, `#NotThreadSafe`.
+  Decodes length-prefixed frames from chunks of any size. With `web` false only flags 0 and 1 are valid; with `web` true flags 128 and 129 (trailer frames) are too. Any other flags byte fails. Tagged `.Final`, `.NotThreadSafe`.
 - **Framing.MessageDecoder** · [`export let init = func(max_message_size: int, grpc_web: bool)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/framing.nra#L213)
   A decoder; a maximum below 0 traps with "invalid argument: max_size".
 - **Framing.MessageDecoder** · [`export let push = func(chunk: uint8[list])`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/framing.nra#L222)
   Adds received bytes.
 - **Framing.MessageDecoder** · [`export let buffered = func -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/framing.nra#L230)
-  The number of bytes not yet decoded. Tagged `#NoDiscard`.
+  The number of bytes not yet decoded. Tagged `.NoDiscard`.
 - **Framing.MessageDecoder** · [`export let next = func -> Result<Optional<Frame>>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/framing.nra#L234)
-  The next whole frame, `None` when more bytes are needed, or the failure of a bad frame. Tagged `#NoDiscard`.
+  The next whole frame, `None` when more bytes are needed, or the failure of a bad frame. Tagged `.NoDiscard`.
 - **Framing.MessageDecoder** · [`export let finish = func -> Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/framing.nra#L268)
-  Checks the stream ended on a frame boundary: leftover bytes fail with INTERNAL. Tagged `#NoDiscard`.
-- **Framing.MessageDecoder** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/framing.nra#L277)
+  Checks the stream ended on a frame boundary: leftover bytes fail with INTERNAL. Tagged `.NoDiscard`.
+- **Framing.MessageDecoder** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/framing.nra#L277)
   The buffered byte count.
 - **Framing** · [`export let decode_all = func(body: uint8[list], max_message_size: int, grpc_web: bool) -> Result<Frame[list]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/framing.nra#L302)
-  Every frame of a complete body; fails on a bad frame or a body that ends inside a frame. Tagged `#NoDiscard`.
+  Every frame of a complete body; fails on a bad frame or a body that ends inside a frame. Tagged `.NoDiscard`.
 - **Framing** · [`export let encode_delimited = func(payload: uint8[list]) -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/framing.nra#L324)
-  The varint-delimited encoding of one message: a base-128 varint length, then the bytes (the protobuf `writeDelimitedTo` form). Tagged `#NoDiscard`.
+  The varint-delimited encoding of one message: a base-128 varint length, then the bytes (the protobuf `writeDelimitedTo` form). Tagged `.NoDiscard`.
 - **Framing** · [`export let DelimitedDecoder = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/framing.nra#L335)
-  Decodes varint-delimited messages from chunks of any size. Tagged `#Final`, `#NotThreadSafe`.
+  Decodes varint-delimited messages from chunks of any size. Tagged `.Final`, `.NotThreadSafe`.
 - **Framing.DelimitedDecoder** · [`export let init = func(max_message_size: int)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/framing.nra#L346)
   A decoder; a maximum below 0 traps with "invalid argument: max_size".
 - **Framing.DelimitedDecoder** · [`export let push = func(chunk: uint8[list])`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/framing.nra#L354)
   Adds received bytes.
 - **Framing.DelimitedDecoder** · [`export let next = func -> Result<Optional<uint8[list]>>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/framing.nra#L363)
-  The next whole message, `None` when more bytes are needed, or a failure: a varint over 10 bytes or 64 bits (INTERNAL) or a length above the maximum (RESOURCE_EXHAUSTED). Tagged `#NoDiscard`.
-- **Framing.DelimitedDecoder** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/framing.nra#L411)
+  The next whole message, `None` when more bytes are needed, or a failure: a varint over 10 bytes or 64 bits (INTERNAL) or a length above the maximum (RESOURCE_EXHAUSTED). Tagged `.NoDiscard`.
+- **Framing.DelimitedDecoder** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/framing.nra#L411)
   The buffered byte count.
 <!-- END SOURCE API -->
 

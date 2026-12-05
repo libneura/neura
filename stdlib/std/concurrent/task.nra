@@ -28,7 +28,7 @@ export let Task = module (
         export let join_selected = func(code: uint32) -> T => take<T>();
 
         /// @brief Names the task and its identifier.
-        export let.override to_string = func -> string => "Task(" .. id.to_string() .. ")";
+        export override let to_string = func -> string => "Task(" .. id.to_string() .. ")";
     );
 
     let join_task = func<T>(task: uint64) -> T scheduler("join");

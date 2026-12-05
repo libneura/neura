@@ -6,7 +6,7 @@ let program = import:Std.Program;
 // A connection buffer smaller than the body limit could never hold one whole request, so a client refused
 // with REFUSED_STREAM would retry without end: H2Settings refuses it.
 export let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         last settings = new h2.H2Settings(16384, 100, 65535, 1000000, 500000);
         return settings.connection_buffer == 500000 ? program.ExitCode.Ok : program.ExitCode.Failure;
     };

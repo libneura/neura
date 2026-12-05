@@ -1,15 +1,15 @@
-error[E0608]: method 'with<int32>' of #ThreadSafe class 'Guarded<int32>' is not task-safe: it uses the reassignable binding 'counter'
+error[E0608]: method 'with<int32>' of .ThreadSafe class 'Guarded<int32>' is not task-safe: it uses the reassignable binding 'counter'
  --> $DIR/guarded-with-unrelated-closure-global.nra:9:13
   |
 7 |     let y = apply(func(v: int) -> int { counter += v; return v; }, 2);
   |                                         ------- uses the reassignable binding 'counter' here
 8 |     let guard = guards.create<int>(func -> int => 5);
 9 |     let z = guard.with<int>(func(s: int) -> int => s + 1);
-  |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ calls a #ThreadSafe function that is not task-safe
+  |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ calls a .ThreadSafe function that is not task-safe
  ::: $ROOT/stdlib/std/concurrent/guarded.nra:7:14
   |
 7 |     .[Final, ThreadSafe]
-  |              ---------- #ThreadSafe promises task safety
+  |              ---------- .ThreadSafe promises task safety
   |
   = note: `neura check --task-safety` reports for every function whether it is task-safe, and why not
   = help: remove the use of shared state from the function labelled above; every function value of the same type is checked together, so it may be one that is not passed at this call

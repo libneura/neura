@@ -1,0 +1,212 @@
+neura-trace 1
+request neura.net.quic.connect 1 ["127.0.0.1", 853, 5000000000, "localhost", ["doq"], 0, 30000000000, 1200, 0, 0, 0]
+error 12
+request neura.console.write_line 1 ["handshake: TimedOut: DoQ exchange failed: the handshake did not complete within 5 s (127.0.0.1:853)"]
+ok 0
+request neura.net.quic.connect 1 ["127.0.0.1", 853, 5000000000, "localhost", ["doq"], 0, 30000000000, 1200, 0, 0, 0]
+ok [16777217, "h3", 0, "127.0.0.1", 853]
+request neura.net.quic.close 1 [16777217, 0, 0, 1]
+ok 0
+request neura.console.write_line 1 ["alpn: ConnectionReset: DoQ exchange failed: the server selected ALPN \"h3\" (127.0.0.1:853)"]
+ok 0
+request neura.net.quic.connect 1 ["127.0.0.1", 853, 5000000000, "localhost", ["doq"], 0, 30000000000, 1200, 0, 0, 0]
+ok [16777217, "doq", 0, "127.0.0.1", 853]
+request neura.net.quic.open_stream 1 [16777217, 1]
+error 17
+request neura.net.quic.close 1 [16777217, 0, 0, 1]
+ok 0
+request neura.console.write_line 1 ["busy: ConnectionReset: DoQ exchange failed: opening a stream (127.0.0.1:853)"]
+ok 0
+request neura.net.quic.connect 1 ["127.0.0.1", 853, 5000000000, "localhost", ["doq"], 0, 30000000000, 1200, 0, 0, 0]
+ok [16777217, "doq", 0, "127.0.0.1", 853]
+request neura.net.quic.open_stream 1 [16777217, 1]
+ok 0
+request neura.net.quic.stream_write 1 [16777217, 0, "\x00!\x00\x00\x01\x00\x00\x01\x00\x00\x00\x00\x00\x00\x03www\x07example\x03com\x00\x00\x01\x00\x01", 1, 500000000]
+ok [0, 1, 4, 0]
+request neura.net.quic.close 1 [16777217, 0, 0, 1]
+ok 0
+request neura.console.write_line 1 ["write-reset: ConnectionReset: DoQ exchange failed: the server reset the stream with application error 4 (127.0.0.1:853)"]
+ok 0
+request neura.net.quic.connect 1 ["127.0.0.1", 853, 5000000000, "localhost", ["doq"], 0, 30000000000, 1200, 0, 0, 0]
+ok [16777217, "doq", 0, "127.0.0.1", 853]
+request neura.net.quic.open_stream 1 [16777217, 1]
+ok 0
+request neura.net.quic.stream_write 1 [16777217, 0, "\x00!\x00\x00\x01\x00\x00\x01\x00\x00\x00\x00\x00\x00\x03www\x07example\x03com\x00\x00\x01\x00\x01", 1, 500000000]
+ok [10, 0, 18446744073709551615, 0]
+request neura.net.quic.close 1 [16777217, 0, 0, 1]
+ok 0
+request neura.console.write_line 1 ["write-short: TimedOut: DoQ exchange failed: sent 10 of 35 query bytes within 0.5 s (127.0.0.1:853)"]
+ok 0
+request neura.net.quic.connect 1 ["127.0.0.1", 853, 5000000000, "localhost", ["doq"], 0, 30000000000, 1200, 0, 0, 0]
+ok [16777217, "doq", 0, "127.0.0.1", 853]
+request neura.net.quic.open_stream 1 [16777217, 1]
+ok 0
+request neura.net.quic.stream_write 1 [16777217, 0, "\x00!\x00\x00\x01\x00\x00\x01\x00\x00\x00\x00\x00\x00\x03www\x07example\x03com\x00\x00\x01\x00\x01", 1, 500000000]
+ok [35, 0, 18446744073709551615, 1]
+request neura.net.quic.stream_read 2 [16777217, 0, 65538, 5000000000, 1]
+ok ["", 1, 9]
+request neura.net.quic.close 1 [16777217, 0, 0, 1]
+ok 0
+request neura.console.write_line 1 ["read-reset: ConnectionReset: DoQ exchange failed: the server reset the stream with application error 9 (127.0.0.1:853)"]
+ok 0
+request neura.net.quic.connect 1 ["127.0.0.1", 853, 5000000000, "localhost", ["doq"], 0, 30000000000, 1200, 0, 0, 0]
+ok [16777217, "doq", 0, "127.0.0.1", 853]
+request neura.net.quic.open_stream 1 [16777217, 1]
+ok 0
+request neura.net.quic.stream_write 1 [16777217, 0, "\x00!\x00\x00\x01\x00\x00\x01\x00\x00\x00\x00\x00\x00\x03www\x07example\x03com\x00\x00\x01\x00\x01", 1, 500000000]
+ok [35, 0, 18446744073709551615, 1]
+request neura.net.quic.stream_read 2 [16777217, 0, 65538, 5000000000, 1]
+ok ["\x00!\x00\x00\x81", 3, 10]
+request neura.net.quic.close 1 [16777217, 0, 0, 1]
+ok 0
+request neura.console.write_line 1 ["read-closed: ConnectionReset: DoQ exchange failed: the connection closed with transport error 10 (127.0.0.1:853)"]
+ok 0
+request neura.net.quic.connect 1 ["127.0.0.1", 853, 5000000000, "localhost", ["doq"], 0, 30000000000, 1200, 0, 0, 0]
+ok [16777217, "doq", 0, "127.0.0.1", 853]
+request neura.net.quic.open_stream 1 [16777217, 1]
+ok 0
+request neura.net.quic.stream_write 1 [16777217, 0, "\x00!\x00\x00\x01\x00\x00\x01\x00\x00\x00\x00\x00\x00\x03www\x07example\x03com\x00\x00\x01\x00\x01", 1, 500000000]
+ok [35, 0, 18446744073709551615, 1]
+request neura.net.quic.stream_read 2 [16777217, 0, 65538, 5000000000, 1]
+ok ["\x00!\x00\x00", 5, 15]
+request neura.net.quic.close 1 [16777217, 0, 0, 1]
+ok 0
+request neura.console.write_line 1 ["cancelled: Cancelled: DoQ exchange failed: reading the reply (127.0.0.1:853)"]
+ok 0
+request neura.net.quic.connect 1 ["127.0.0.1", 853, 5000000000, "localhost", ["doq"], 0, 30000000000, 1200, 0, 0, 0]
+ok [16777217, "doq", 0, "127.0.0.1", 853]
+request neura.net.quic.open_stream 1 [16777217, 1]
+error 1
+request neura.net.quic.close 1 [16777217, 0, 0, 1]
+ok 0
+request neura.console.write_line 1 ["open-closed: Closed: DoQ exchange failed: opening a stream: the connection is closed (127.0.0.1:853)"]
+ok 0
+request neura.net.quic.connect 1 ["127.0.0.1", 853, 5000000000, "localhost", ["doq"], 0, 30000000000, 1200, 0, 0, 0]
+ok [16777217, "doq", 0, "127.0.0.1", 853]
+request neura.net.quic.open_stream 1 [16777217, 1]
+ok 0
+request neura.net.quic.stream_write 1 [16777217, 0, "\x00!\x00\x00\x01\x00\x00\x01\x00\x00\x00\x00\x00\x00\x03www\x07example\x03com\x00\x00\x01\x00\x01", 1, 500000000]
+ok [35, 0, 18446744073709551615, 1]
+request neura.net.quic.stream_read 2 [16777217, 0, 65538, 5000000000, 1]
+error 1
+request neura.net.quic.close 1 [16777217, 0, 0, 1]
+ok 0
+request neura.console.write_line 1 ["read-closed-id: Closed: DoQ exchange failed: reading the reply: the connection is closed (127.0.0.1:853)"]
+ok 0
+request neura.net.quic.connect 1 ["127.0.0.1", 853, 5000000000, "localhost", ["doq"], 0, 30000000000, 1200, 0, 0, 0]
+ok [16777217, "doq", 0, "127.0.0.1", 853]
+request neura.net.quic.open_stream 1 [16777217, 1]
+ok 0
+request neura.net.quic.stream_write 1 [16777217, 0, "\x00!\x00\x00\x01\x00\x00\x01\x00\x00\x00\x00\x00\x00\x03www\x07example\x03com\x00\x00\x01\x00\x01", 1, 500000000]
+ok [99, 0, 18446744073709551615, 0]
+request neura.net.quic.close 1 [16777217, 0, 0, 1]
+ok 0
+request neura.console.write_line 1 ["write-over: Other: DoQ exchange failed: the query write reported 99 of 35 bytes sent (127.0.0.1:853)"]
+ok 0
+request neura.net.quic.connect 1 ["127.0.0.1", 853, 5000000000, "localhost", ["doq"], 0, 30000000000, 1200, 0, 0, 0]
+ok [16777217, "doq", 0, "127.0.0.1", 853]
+request neura.net.quic.open_stream 1 [16777217, 1]
+ok 0
+request neura.net.quic.stream_write 1 [16777217, 0, "\x00!\x00\x00\x01\x00\x00\x01\x00\x00\x00\x00\x00\x00\x03www\x07example\x03com\x00\x00\x01\x00\x01", 1, 500000000]
+ok [4294967291, 0, 18446744073709551615, 0]
+request neura.net.quic.close 1 [16777217, 0, 0, 1]
+ok 0
+request neura.console.write_line 1 ["write-negative: Other: DoQ exchange failed: the query write reported -5 of 35 bytes sent (127.0.0.1:853)"]
+ok 0
+request neura.net.quic.connect 1 ["127.0.0.1", 853, 5000000000, "localhost", ["doq"], 0, 30000000000, 1200, 0, 0, 0]
+ok [16777217, "doq", 0, "127.0.0.1", 853]
+request neura.net.quic.open_stream 1 [16777217, 1]
+ok 0
+request neura.net.quic.stream_write 1 [16777217, 0, "\x00!\x00\x00\x01\x00\x00\x01\x00\x00\x00\x00\x00\x00\x03www\x07example\x03com\x00\x00\x01\x00\x01", 1, 500000000]
+ok [35, 0, 18446744073709551615, 1]
+request neura.net.quic.stream_read 2 [16777217, 0, 65538, 5000000000, 1]
+ok ["\x00!", 5, 4294967296]
+request neura.net.quic.close 1 [16777217, 0, 0, 1]
+ok 0
+request neura.console.write_line 1 ["code-big: Other: DoQ exchange failed: reading the reply: the host answered error code 4294967296 (127.0.0.1:853)"]
+ok 0
+request neura.net.quic.connect 1 ["127.0.0.1", 853, 5000000000, "localhost", ["doq"], 0, 30000000000, 1200, 0, 0, 0]
+ok [16777217, "doq", 0, "127.0.0.1", 853]
+request neura.net.quic.open_stream 1 [16777217, 1]
+ok 0
+request neura.net.quic.stream_write 1 [16777217, 0, "\x00!\x00\x00\x01\x00\x00\x01\x00\x00\x00\x00\x00\x00\x03www\x07example\x03com\x00\x00\x01\x00\x01", 1, 500000000]
+ok [35, 0, 18446744073709551615, 1]
+request neura.net.quic.stream_read 2 [16777217, 0, 65538, 5000000000, 1]
+ok ["\x00!", 5, 18446744073709551615]
+request neura.net.quic.close 1 [16777217, 0, 0, 1]
+ok 0
+request neura.console.write_line 1 ["code-negative: Other: DoQ exchange failed: reading the reply: the host answered error code -1 (127.0.0.1:853)"]
+ok 0
+request neura.net.quic.connect 1 ["127.0.0.1", 853, 5000000000, "localhost", ["doq"], 0, 30000000000, 1200, 0, 0, 0]
+ok [16777217, "doq", 0, "127.0.0.1", 853]
+request neura.net.quic.open_stream 1 [16777217, 1]
+ok 0
+request neura.net.quic.stream_write 1 [16777217, 0, "\x00!\x00\x00\x01\x00\x00\x01\x00\x00\x00\x00\x00\x00\x03www\x07example\x03com\x00\x00\x01\x00\x01", 1, 500000000]
+ok [35, 0, 18446744073709551615, 1]
+request neura.net.quic.stream_read 2 [16777217, 0, 65538, 5000000000, 1]
+ok ["\x00\x05\x00\x00\x81\x00\x00", 4, 18446744073709551615]
+request neura.net.quic.close 1 [16777217, 2, 0, 1]
+ok 0
+request neura.console.write_line 1 ["short: InvalidInput: DoQ exchange failed: the reply is shorter than a DNS header (127.0.0.1:853)"]
+ok 0
+request neura.net.quic.connect 1 ["127.0.0.1", 853, 5000000000, "localhost", ["doq"], 0, 30000000000, 1200, 0, 0, 0]
+ok [16777217, "doq", 0, "127.0.0.1", 853]
+request neura.net.quic.open_stream 1 [16777217, 1]
+ok 0
+request neura.net.quic.stream_write 1 [16777217, 0, "\x00!\x00\x00\x01\x00\x00\x01\x00\x00\x00\x00\x00\x00\x03www\x07example\x03com\x00\x00\x01\x00\x01", 1, 500000000]
+ok [35, 0, 18446744073709551615, 1]
+request neura.net.quic.stream_read 2 [16777217, 0, 65538, 5000000000, 1]
+ok ["\x00!\x12\x34\x81\x00\x00\x01\x00\x00\x00\x00\x00\x00\x03www\x07example\x03com\x00\x00\x01\x00\x01", 4, 18446744073709551615]
+request neura.net.quic.close 1 [16777217, 2, 0, 1]
+ok 0
+request neura.console.write_line 1 ["bad-id: InvalidInput: DoQ exchange failed: the reply's DNS ID is not 0 (127.0.0.1:853)"]
+ok 0
+request neura.net.quic.connect 1 ["127.0.0.1", 853, 5000000000, "localhost", ["doq"], 0, 30000000000, 1200, 0, 0, 0]
+ok [16777217, "doq", 0, "127.0.0.1", 853]
+request neura.net.quic.open_stream 1 [16777217, 1]
+ok 0
+request neura.net.quic.stream_write 1 [16777217, 0, "\x00!\x00\x00\x01\x00\x00\x01\x00\x00\x00\x00\x00\x00\x03www\x07example\x03com\x00\x00\x01\x00\x01", 1, 500000000]
+ok [35, 0, 18446744073709551615, 1]
+request neura.net.quic.stream_read 2 [16777217, 0, 65538, 5000000000, 1]
+ok ["\x00!\x00\x00\x01\x00\x00\x01\x00\x00\x00\x00\x00\x00\x03www\x07example\x03com\x00\x00\x01\x00\x01", 4, 18446744073709551615]
+request neura.net.quic.close 1 [16777217, 2, 0, 1]
+ok 0
+request neura.console.write_line 1 ["not-response: InvalidInput: DoQ exchange failed: the reply is not a response (127.0.0.1:853)"]
+ok 0
+request neura.net.quic.connect 1 ["127.0.0.1", 853, 5000000000, "localhost", ["doq"], 0, 30000000000, 1200, 0, 0, 0]
+ok [16777217, "doq", 0, "127.0.0.1", 853]
+request neura.net.quic.open_stream 1 [16777217, 1]
+ok 0
+request neura.net.quic.stream_write 1 [16777217, 0, "\x00!\x00\x00\x01\x00\x00\x01\x00\x00\x00\x00\x00\x00\x03www\x07example\x03com\x00\x00\x01\x00\x01", 1, 500000000]
+ok [35, 0, 18446744073709551615, 1]
+request neura.net.quic.stream_read 2 [16777217, 0, 65538, 5000000000, 1]
+ok ["\x00!\x00\x00\x81\x00\x00\x01\x00\x00\x00\x00\x00\x00\x03www\x07example\x03com\x00\x00\x01\x00\x01X", 4, 18446744073709551615]
+request neura.net.quic.close 1 [16777217, 2, 0, 1]
+ok 0
+request neura.console.write_line 1 ["trailing: InvalidInput: DoQ exchange failed: bytes follow the reply (127.0.0.1:853)"]
+ok 0
+request neura.net.quic.connect 1 ["127.0.0.1", 853, 5000000000, "localhost", ["doq"], 0, 30000000000, 1200, 0, 0, 0]
+ok [16777217, "doq", 0, "127.0.0.1", 853]
+request neura.net.quic.open_stream 1 [16777217, 1]
+ok 0
+request neura.net.quic.stream_write 1 [16777217, 0, "\x00!\x00\x00\x01\x00\x00\x01\x00\x00\x00\x00\x00\x00\x03www\x07example\x03com\x00\x00\x01\x00\x01", 1, 500000000]
+ok [35, 0, 18446744073709551615, 1]
+request neura.net.quic.stream_read 2 [16777217, 0, 65538, 5000000000, 1]
+ok ["\x00!\x00\x00\x81", 4, 18446744073709551615]
+request neura.net.quic.close 1 [16777217, 2, 0, 1]
+ok 0
+request neura.console.write_line 1 ["truncated: UnexpectedEnd: DoQ exchange failed: the stream ended inside the reply (127.0.0.1:853)"]
+ok 0
+request neura.net.quic.connect 1 ["127.0.0.1", 853, 5000000000, "localhost", ["doq"], 0, 30000000000, 1200, 0, 0, 0]
+ok [16777217, "doq", 0, "127.0.0.1", 853]
+request neura.net.quic.open_stream 1 [16777217, 1]
+ok 0
+request neura.net.quic.stream_write 1 [16777217, 0, "\x00!\x00\x00\x01\x00\x00\x01\x00\x00\x00\x00\x00\x00\x03www\x07example\x03com\x00\x00\x01\x00\x01", 1, 500000000]
+ok [35, 0, 18446744073709551615, 1]
+request neura.net.quic.stream_read 2 [16777217, 0, 65538, 5000000000, 1]
+ok ["\x00!\x00\x00\x81\x00\x00\x01\x00\x00\x00\x00\x00\x00\x03www\x07example\x03com\x00\x00\x01\x00\x01", 4, 18446744073709551615]
+request neura.net.quic.close 1 [16777217, 0, 0, 1]
+ok 0
+request neura.console.write_line 1 ["valid: reply id 4660, response true"]
+ok 0
+outcome completed 0

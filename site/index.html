@@ -58,7 +58,7 @@
 <span class="k">let</span> program = <span class="k">import</span>:Std.Program;
 
 <span class="k">let</span> HelloWorld = <span class="k">module</span>:program.Entry ( <span class="c">// HelloWorld inherits Std.Program.Entry (main)</span>
-    <span class="k">export</span> <span class="k">let</span>.override main = <span class="k">func</span>(args: string[]) -&gt; program.ExitCode {
+    <span class="k">export</span> <span class="k">override</span> <span class="k">let</span> main = <span class="k">func</span>(args: string[]) -&gt; program.ExitCode {
         console.print_line("Hello, World!");
         <span class="k">return</span> program.ExitCode.Ok; <span class="c">// Enum ExitCode</span>
     };

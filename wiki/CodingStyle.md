@@ -96,7 +96,7 @@ let Logging = module (
 );
 
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         return program.ExitCode.Ok;
     };
 );
@@ -304,8 +304,8 @@ let timeout_ms = func(retrying: bool, attempts: int) -> int {
   ```neura
   let Shapes = module (
       /// The area of a square of the given width.
-      #[Since("0.2.0"), Stable]
-      #Deprecated(as_of: "0.3.0", use_instead: area, reason: "it takes the width twice")
+      .[Since("0.2.0"), Stable]
+      .Deprecated(as_of: "0.3.0", use_instead: area, reason: "it takes the width twice")
       export let square_area = func(width: int32, height: int32) -> int32 {
           return width * height;
       };
@@ -320,7 +320,7 @@ let timeout_ms = func(retrying: bool, attempts: int) -> int {
   <!-- example: check -->
   ```neura
   let Meter = class (
-      #Unit("mm")
+      .Unit("mm")
       export let reading: int = 0;
           | get: reading;
           | set: {
@@ -329,7 +329,7 @@ let timeout_ms = func(retrying: bool, attempts: int) -> int {
               }
           };
 
-      #Deprecated(use_instead: reading)
+      .Deprecated(use_instead: reading)
       export let raw: int = 0;
   );
   ```
@@ -340,13 +340,12 @@ let timeout_ms = func(retrying: bool, attempts: int) -> int {
   - `#Deprecated(as_of:, use_instead:, reason:)` before removing a declaration, with `use_instead` naming the replacement so that `neura check --fix` can apply it.
   - `#Internal` on a declaration that the other modules of the library use and its users must not.
 - Avoid tags on the members of an anonymous class that should stay fields-only: a tag makes the body a class of its own, so it no longer matches the same fields written elsewhere. Declare a named class when its fields need tags.
-- Write `#Pure`, `#Immutable`, `#ThreadSafe`, and `#Synchronized` where the property is part of a declaration's contract, such as an exported function of a library or a class that tasks share; the compiler checks each one, so the tag documents a promise that holds. Do not tag a function only to help the optimizer, which infers purity on its own.
-- Mark a class `#Synchronized` when every exported method should take the guard, rather than tagging each method, and keep a monitor's methods short: a method that waits holds its guard. Keep a collection that tasks share in a `Std.Concurrent.Guarded` field or with an owner task:
+- Write `#Pure`, `#Immutable`, `#ThreadSafe`, and `synchronized` where the property is part of a declaration's contract, such as an exported function of a library or a class that tasks share; the compiler checks each one, so the tag documents a promise that holds. Do not tag a function only to help the optimizer, which infers purity on its own.
+- Mark a class `synchronized` when every exported method should take the guard, rather than marking each method, and keep a monitor's methods short: a method that waits holds its guard. Keep a collection that tasks share in a `Std.Concurrent.Guarded` field or with an owner task:
   <!-- example: check -->
   ```neura
   /// A count that tasks share.
-  #Synchronized
-  let Hits = class (
+  synchronized let Hits = class (
       let count: int64 = 0;
 
       export let record = func() -> int64 {
@@ -358,7 +357,7 @@ let timeout_ms = func(retrying: bool, attempts: int) -> int {
   );
 
   /// A value that tasks share without a guard.
-  #Immutable
+  .Immutable
   let Point = class (
       export last x: int32;
       export last y: int32;
@@ -382,7 +381,7 @@ let timeout_ms = func(retrying: bool, attempts: int) -> int {
 
   let HelloWorld = module:program.Entry ( // Inherits from Std.Program.Entry
       // Implementation of entrypoint
-      export let.override main = func(args: string[]) -> program.ExitCode {
+      export override let main = func(args: string[]) -> program.ExitCode {
           return program.ExitCode.Ok;
       };
   );
@@ -413,7 +412,7 @@ let ServiceMonitor = module (
 
     // Classes: PascalCase, documented, then tagged
     /// The settings of one monitored service.
-    #Final
+    .Final
     export let ServiceConfig = class (
         // Set once by the constructor: last
         export last service_name: string;
@@ -428,7 +427,7 @@ let ServiceMonitor = module (
         };
 
         // Methods: snake_case
-        #NoDiscard
+        .NoDiscard
         export let connection_info = func() -> string {
             return service_name + ":" + DefaultPort;
         };
@@ -449,7 +448,7 @@ let ServiceMonitor = module (
 // Module inheritance: PascalCase
 let App = module:program.Entry (
     // Main entrypoint: snake_case
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let monitor_config: ServiceMonitor.ServiceConfig = new(ServiceMonitor.default_service_name);
         last health = ServiceMonitor.run_health_check(monitor_config);
         if (health == ServiceMonitor.Health.Healthy) {

@@ -9,23 +9,22 @@ Polymorphism lets one piece of code work with values of different types. This do
 
 A derived class is a subtype of its base. A value of a derived class can be passed to a parameter of the base type. The parameter exposes the base interface, while calls to overridden methods use the actual object's implementation. For example, `display(Renderable item)` calls `item.framed()`. The inherited `framed` method calls `render()` on that same object, so passing an `Alert` produces `[Alert: Attention]`, even though `framed` is defined on `Renderable`.
 
-An override uses `let.override` or `const.override` and must match the inherited method's parameter and return types. Calls through the base and calls from inherited methods dispatch to the most-derived override. Classes inherit fields and [overload groups](CoreLanguage#function-overloads). Overload groups support calls through the declaring class or a subclass. Override and interface declarations currently require a single signature per name.
+An override uses `override let` or `override const` and must match the inherited method's parameter and return types. Calls through the base and calls from inherited methods dispatch to the most-derived override. Classes inherit fields and [overload groups](CoreLanguage#function-overloads). Overload groups support calls through the declaring class or a subclass. Override and interface declarations currently require a single signature per name.
 
 A bodyless class method declares a requirement. A class with an unimplemented requirement is abstract and cannot be instantiated; a concrete subclass must implement every inherited requirement. An intermediate subclass may remain abstract. The example's `Renderable` is abstract, `Text` implements `render`, and `Alert` overrides it again. This extends the existing use of bodyless function signatures in module interfaces to classes.
 
-The [`#Final` tag](Tags#final-and-sealed) on a class forbids subclasses (`E0912`), and on a method forbids overrides (`E0913`). `#Sealed` on a class or interface allows subclasses and implementations only inside the module that declares it, or its file for a type declared at the top of a file (`E0914`), so every subtype is known where the type is declared.
+The [`#Final` tag](Tags#final-and-sealed) on a class forbids subclasses (`E0912`), and on a method forbids overrides (`E0913`). `sealed` on a class or interface allows subclasses and implementations only inside the module that declares it, or its file for a type declared at the top of a file (`E0914`), so every subtype is known where the type is declared.
 
 <!-- example: check -->
 ```neura
 let Shapes = module (
-    #Sealed
-    export let Shape = interface (
+    export sealed let Shape = interface (
         let sides = func() -> int32;
     );
 
-    #Final
+    .Final
     export let Square = class implements Shape (
-        export let.override sides = func() -> int32 {
+        export let sides = func() -> int32 {
             return 4;
         };
     );
@@ -115,7 +114,7 @@ For constructor and destructor behavior, including cleanup through a base-typed 
 
 ## Interfaces
 
-An interface declares method signatures and can give methods default bodies. An interface extends other interfaces after its colon. A class lists implemented interfaces after `implements` and can also name one class base after its colon.
+An interface declares method signatures and can give methods default bodies. An interface extends other interfaces after its colon. A class lists implemented interfaces after `implements` and can also name one class base after its colon. A member that implements an interface's requirement is declared without `override`, which marks only the replacement of a base class's or module's member; `override` on a member that only implements a requirement is [E0591](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0591.md). An implementation is bound to the requirement it implements as an override is to its base member, written with the word or without it: a requirement marked `.Final` cannot be implemented ([E0913](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0913.md)), and one marked `.Deprecated` warns at each implementation.
 
 <!-- example: check -->
 ```neura
@@ -131,7 +130,7 @@ let Rank = class implements Comparable<Rank> (
 );
 ```
 
-Interfaces can be used in bindings, parameters, return types, and bounds. A call on an interface reference dispatches using the receiver's concrete class. Interface requirements with identical signatures are shared. A class method with a matching signature takes precedence over interface defaults. A more specific declaration takes precedence over its ancestor, and independent inherited defaults for the same method require an explicit override. A class must declare a method for each remaining requirement, and can leave that declaration bodyless to make the class abstract.
+Interfaces can be used in bindings, parameters, return types, and bounds. A call on an interface reference dispatches using the receiver's concrete class. Interface requirements with identical signatures are shared. A class method with a matching signature takes precedence over interface defaults. A more specific declaration takes precedence over its ancestor, and independent inherited defaults for the same method require the class to declare that method itself, without `override` ([E0504](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0504.md)). A class must declare a method for each remaining requirement, and can leave that declaration bodyless to make the class abstract.
 
 ### Interface properties
 
@@ -172,9 +171,9 @@ A property requirement is a pair of hidden bodyless functions of the interface, 
 
 *Status: proposed in [the 0.3.0 records note](https://github.com/Kayyo321/neura/blob/main/docs/design/Records030.md); implemented.*
 
-`| get.virtual: body;` and `| set.virtual: body;` are [accessor clauses](Types#accessors) that also establish a *slot*: the field keeps its storage and every rule of accessors, and outside access through a receiver of the declaring class or a subclass runs the most derived override of the clause. An unmarked clause keeps its static behaviour exactly. The two clauses of one field are independent.
+`| virtual get: body;` and `| virtual set: body;` are [accessor clauses](Types#accessors) that also establish a *slot*: the field keeps its storage and every rule of accessors, and outside access through a receiver of the declaring class or a subclass runs the most derived override of the clause. An unmarked clause keeps its static behaviour exactly. The two clauses of one field are independent.
 
-A subclass overrides with `export let.override name: T;` followed by `| get.override: body;`, `| set.override: body;` or both. The declaration names the inherited property, declares no field, takes no initializer and repeats the property's type exactly; a clause it does not replace is inherited. Each `.override` clause needs a slot of that kind in a base, virtual or already overridden, so a further subclass may override again. The words may be separated by spaces or comments; `neura fmt` writes them joined. Errors are [E0575](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0575.md), and `.virtual` together with `.override`, or in an interface, is [E0574](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0574.md).
+A subclass overrides with `export override let name: T;` followed by `| override get: body;`, `| override set: body;` or both. The declaration names the inherited property, declares no field, takes no initializer and repeats the property's type exactly; a clause it does not replace is inherited. Each `override` clause needs a slot of that kind in a base, virtual or already overridden, so a further subclass may override again. Errors are [E0575](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0575.md), and `virtual` together with `override`, or in an interface, is [E0574](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0574.md).
 
 Inside an override clause of property `p`, the bare name `p` and `instance.p` call the accessor of the nearest base statically: a read calls its getter and a store its setter ([E0510](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0510.md) or [E0515](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0515.md) when the base has none). They never reach the storage, which stays private to the declaring class, and they never dispatch, so the override below does not call itself. In a setter override, `value` is the incoming value. Everywhere else in the subclass the inherited name dispatches, as an outside access does. A virtual accessor satisfies an [interface property](#interface-properties), and interface dispatch reaches the most derived override.
 
@@ -182,11 +181,11 @@ Inside an override clause of property `p`, the bare name `p` and `instance.p` ca
 ```neura
 let Shape = class (
     export let label: string = "shape";
-        | get.virtual: label;
+        | virtual get: label;
 );
 let Circle = class : Shape (
-    export let.override label: string;
-        | get.override: "circle of " + label;
+    export override let label: string;
+        | override get: "circle of " + label;
 );
 let describe = func(shape: Shape) -> string => shape.label;
 ```

@@ -74,7 +74,7 @@ let ExitOrder = module:program.Entry (
         return 6;
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         report(doubled("four"));
         report(doubled("bad"));
         say("drained " + drain().to_string());

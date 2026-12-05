@@ -1,0 +1,69 @@
+// A select over a started request and a timer (Concurrency.md section 6),
+// under --virtual-time so the order is exact. Case 1: the timer is due
+// first and its arm commits; in the second round the fired timer is still
+// ready and the request (due later) is not, so the timer commits again.
+// Case 2: the request is due first and its arm commits; in the second round
+// its kept result is ready at once and the timer is not yet due, so the
+// request arm commits again with the same result. Case 3: a request whose
+// result was already taken is ready at once, and a second wait returns the
+// same result. A fixture of the programs harness, so it opens a scope and
+// spawns.
+let console = import:Std.Io.Console;
+let program = import:Std.Program;
+let durations = import:Std.Time.Duration;
+let result = import:Std.Core.Result;
+let pending = import:Std.Concurrent.Pending;
+let timers = import:Std.Concurrent.Timer;
+let.promote _ = import:Std.Core.Unit;
+
+let text_of = func(outcome: result.Result<Unit>) -> string => match (outcome) {
+    result.Result.Ok(_) => "Ok",
+    result.Result.Err(_) => "Err",
+};
+
+// One select over a sleep of `request_ms` and a timer of `timer_ms`, then a
+// second one over what is left. Returns what committed, in order.
+let race = func(request_ms: int64, timer_ms: int64) -> string {
+    last sleeping = pending.start_sleep(durations.of_millis(request_ms));
+    last timer = result.expect<timers.Timer>(timers.after(durations.of_millis(timer_ms)), "timer");
+    let order = "";
+    let round = 0;
+    while (round < 2) {
+        select {
+            let outcome = sleeping.wait() => {
+                order = order + "request " + text_of(outcome) + "; ";
+            },
+            let fired = timer.wait() => {
+                order = order + "timer " + fired.to_string() + "; ";
+            },
+        }
+        round = round + 1;
+    }
+    return order;
+};
+
+let races = func -> string {
+    let lines = "case 1 (timer due first): " + race(10, 5) + "\n";
+    lines = lines + "case 2 (request due first): " + race(5, 10) + "\n";
+    last taken = pending.start_sleep(durations.of_millis(1));
+    last first = text_of(taken.wait());
+    select {
+        let again = taken.wait() => {
+            lines = lines + "case 3: taken " + first + ", ready again " + text_of(again);
+        },
+        _ => {
+            lines = lines + "case 3: taken " + first + ", not ready again";
+        },
+    }
+    return lines;
+};
+
+export let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        scope {
+            let worker = spawn races();
+            console.print_line(worker.join());
+        }
+        return program.ExitCode.Ok;
+    };
+);

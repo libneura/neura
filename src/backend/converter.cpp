@@ -532,6 +532,7 @@ private:
     void remove_unreachable_blocks();
     void lift_hint_section();
     void source_map();
+    static bool value_member(Role role);
     void names();
     std::string label(const std::string& file) const;
 
@@ -1030,11 +1031,18 @@ std::optional<std::uint32_t> Converter::external_import(SymbolId function, const
     // with a uint32 code (docs/runtime/NVM.md, Host calls).
     const auto& item = symbol(function);
     if (!host_import(item)) return std::nullopt;
+    // A starting binding's service answers with the T of its Started<T>
+    // (NeuraIR 1.20); any other binding's with its Ok payload.
+    const bool started = started_binding(item);
+    const auto started_value = started ? std::optional(started_success(program_, item)) : std::nullopt;
+    const auto success_payloads = started
+        ? (started_value->kind == TypeKind::Void ? std::vector<IrType>{} : std::vector<IrType>{*started_value})
+        : symbol(host_variants(program_, item.type).value().success).payload_types;
     // The runtime builds and reads a host collection element by element, as
     // objects; a collection of tuples would need its elements converted.
     if (std::ranges::any_of(item.parameters, [&](SymbolId parameter) {
             return holds_collection_of_inline(symbol(parameter).type, where);
-        }) || std::ranges::any_of(symbol(host_variants(program_, item.type).value().success).payload_types,
+        }) || std::ranges::any_of(success_payloads,
                                   [&](const IrType& type) { return holds_collection_of_inline(type, where); }))
         throw Diagnostic(where, "a collection of tuples cannot cross the host call '" + item.host_binding->name +
                                     "': IRtoNeuronConversion does not convert its elements")
@@ -1045,8 +1053,7 @@ std::optional<std::uint32_t> Converter::external_import(SymbolId function, const
     for (const auto parameter : item.parameters) {
         import.parameter_types.push_back(wire_type(symbol(parameter).type, where));
     }
-    const auto variants = host_variants(program_, item.type).value();
-    const auto& payload = symbol(variants.success).payload_types;
+    const auto& payload = success_payloads;
     // The host sees one word for each parameter and for the result: a tuple is boxed.
     import.success_type = payload.empty() ? scalar(nvr::TypeKind::Void) : wire_type(payload.front(), where);
     import.error_type = scalar(nvr::TypeKind::Unsigned, 32);
@@ -1931,6 +1938,10 @@ void Converter::names() {
     image_.other_sections.push_back(nvr::encode_names(names));
 }
 
+bool Converter::value_member(Role role) {
+    return role == Role::ValueEquals || role == Role::ValueHash || role == Role::ValueText;
+}
+
 void Converter::source_map() {
     std::vector<nvr::SourceLocation> entries;
     std::map<std::string, std::string> labels;
@@ -1938,6 +1949,12 @@ void Converter::source_map() {
         return static_cast<std::uint32_t>(std::min<std::size_t>(value, std::numeric_limits<std::uint32_t>::max()));
     };
     for (std::uint32_t f = 0; f < spans_.size(); ++f) {
+        // A generated value member (aggregate ===, hash_code, to_string) has
+        // no source line of its own: its blocks carry the span of the type's
+        // first use, which can be another line than the call. Mapping them
+        // would make a debugger see a new visit of that line each time the
+        // member runs, so its blocks get no entry.
+        if (f < origins_.size() && value_member(origins_[f].role)) continue;
         for (std::uint32_t b = 0; b < spans_[f].size(); ++b) {
             const auto& span = spans_[f][b];
             if (!span || span->file.empty()) {
@@ -4265,7 +4282,7 @@ Values FunctionCompiler::virtual_call(const IrNode& node) {
             throw Diagnostic(node.span, "module '" + c_.symbol(module).name + "' does not implement '" + name + "'")
                 .with_code("E0434")
                 .label("this call runs in module '" + c_.symbol(module).name + "', where '" + name + "' has no body")
-                .help("implement '" + name + "' with `let.override` in '" + c_.symbol(module).name +
+                .help("implement '" + name + "' with `override let` in '" + c_.symbol(module).name +
                       "', or in a module that inherits it and that the call goes through");
         }
         auto arguments = sequence(node.operands, 1);
@@ -4452,6 +4469,12 @@ Values FunctionCompiler::bound_host_call(const IrNode& node) {
     auto arguments = boxed_operands(node);
     for (auto& argument : arguments) argument = resolve(argument);
     const auto import_index = c_.external_import(node.symbol, node.span).value();
+    if (started_binding(c_.symbol(node.symbol))) {
+        // NVR 1.14 request-start: the request is issued without waiting and
+        // the call yields its uint64 handle (lowering made the Started<T>).
+        return {scheduler(nvr::SchedulerOp::RequestStart, import_index, std::move(arguments),
+                          c_.type_of(node.type, node.span), node.span)};
+    }
     const auto& import = c_.import_at(import_index);
     const auto variants = host_variants(c_.program(), node.type).value();
     const auto success_type = import.success_type;
@@ -4960,6 +4983,41 @@ void FunctionCompiler::compile_value_member(IrOp op) {
     };
     if (enumeration) {
         const auto layout = c_.value_layout(type, span);
+        const bool printing = !equality && !hashing;
+        // The spine of a recursive enum: a variant's last payload, boxed and
+        // of the enum's own type, as the tail of a list. The member walks it
+        // with a loop instead of calling itself once for each node, so its
+        // depth costs no frames; any other payload of the enum's type is
+        // still a call. The result is the recursive one: equality compares
+        // node by node; hash_code, whose node is h * 31 + hash(tail), adds
+        // each node's h * 31 to an accumulator and the last node's hash; and
+        // to_string writes each node's prefix and pushes its closing
+        // bracket, written in reverse after the last node.
+        std::vector<std::optional<std::size_t>> spine(layout.variants.size());
+        for (std::size_t i = 0; i < layout.variants.size(); ++i) {
+            const auto& variant = c_.symbol(layout.variants[i]);
+            if (variant.payload_types.empty()) continue;
+            const auto field = variant.payload_types.size() - 1;
+            if (variant.payload_types[field] == type && c_.boxed(layout.variants[i], field)) spine[i] = field;
+        }
+        const bool walks = std::ranges::any_of(spine, [](const auto& field) { return field.has_value(); });
+        const auto times_31 = [&](const Operand& value) {
+            auto word = lanes(value);
+            Word times_32(5, Signal::of(0));
+            times_32.insert(times_32.end(), word.begin(), word.end() - 5);
+            return subtract(current().synth.circuit(), times_32, word, false).value;
+        };
+        const auto bytes = c_.type_index({nvr::TypeKind::List, 0, byte});
+        const auto accumulated = walks && hashing ? new_slot(hash_type) : absent;
+        Operand closers;
+        auto head_of_walk = absent;
+        if (walks) {
+            if (hashing) assign(accumulated, immediate(hash_type, 0));
+            if (printing) closers = state(nvr::StateOp::AllocateCollection, bytes, {}, bytes, span);
+            head_of_walk = new_block();
+            jump(head_of_walk);
+            begin(head_of_walk, span);
+        }
         const auto tag = slot_operand(left);
         const auto same_tag = [&](const Operand& other) {
             auto same = bits(boolean, {equal(current().synth.circuit(), lanes(tag), lanes(other))});
@@ -4978,7 +5036,6 @@ void FunctionCompiler::compile_value_member(IrOp op) {
             }
             const auto& variant = c_.symbol(layout.variants[i]);
             const bool named = !variant.payload_names.empty();
-            const bool printing = !equality && !hashing;
             if (hashing) assign(hash, immediate(hash_type, i + 1));
             if (printing) {
                 for (const char ch : variant.name) append(ch);
@@ -4993,14 +5050,65 @@ void FunctionCompiler::compile_value_member(IrOp op) {
                         append(' ');
                     }
                 }
+                if (spine[i] == field) break;
                 component(variant.payload_types[field], layout.payloads[i][field],
                           c_.boxed(layout.variants[i], field));
+            }
+            if (spine[i]) {
+                // Down the spine: the tail's words replace the node's, of
+                // each operand, and the loop runs again.
+                const auto words = every_word(c_.value_layout(type, span).size());
+                const auto& positions = layout.payloads[i][*spine[i]];
+                const auto tail = unbox_payload(type, slots_at(left, positions).front(), words, span);
+                const auto other = equality ? unbox_payload(type, slots_at(right, positions).front(), words, span) : Values{};
+                if (hashing) {
+                    auto sum = add(current().synth.circuit(), lanes(slot_operand(accumulated)),
+                                   times_31(slot_operand(hash)), false).value;
+                    assign(accumulated, bits(hash_type, std::move(sum)));
+                }
+                if (printing) state(nvr::StateOp::AppendElement, 0, {closers, immediate(byte, named ? '}' : ')')}, none, span);
+                for (std::size_t word = 0; word < tail.size(); ++word) {
+                    assign(left + static_cast<std::uint32_t>(word), tail[word]);
+                    if (equality) assign(right + static_cast<std::uint32_t>(word), other[word]);
+                }
+                jump(head_of_walk);
+                if (!last) begin(next, span);
+                continue;
             }
             if (printing && !variant.payload_types.empty()) append(named ? '}' : ')');
             jump(done);
             if (!last) begin(next, span);
         }
         begin(done, span);
+        if (walks && hashing) {
+            auto sum = add(current().synth.circuit(), lanes(slot_operand(accumulated)), lanes(slot_operand(hash)), false).value;
+            assign(hash, bits(hash_type, std::move(sum)));
+        }
+        if (walks && printing) {
+            // The closing brackets, last pushed first.
+            const auto remaining = new_slot(count);
+            assign(remaining, state(nvr::StateOp::ReadLength, 0, {closers}, count, span));
+            const auto check = new_block();
+            const auto write = new_block();
+            const auto written = new_block();
+            jump(check);
+            begin(check, span);
+            const auto left_over = current().synth.circuit().any(lanes(slot_operand(remaining)));
+            branch(described(bits(boolean, {left_over}),
+                             binary_form("!=", boolean, slot_operand(remaining), immediate(count, 0))),
+                   write, written);
+            begin(write, span);
+            const auto lowered = [&] {
+                auto lower = subtract(current().synth.circuit(), lanes(slot_operand(remaining)), constant_word(1, 64), false);
+                return described(bits(count, lower.value),
+                                 binary_form("-~", count, slot_operand(remaining), immediate(count, 1)));
+            };
+            const auto bracket = state(nvr::StateOp::ReadElement, 0, {closers, lowered()}, byte, span);
+            state(nvr::StateOp::AppendElement, 0, {buffer, bracket}, none, span);
+            assign(remaining, lowered());
+            jump(check);
+            begin(written, span);
+        }
     } else if (inline_value) {
         const auto layout = c_.value_layout(type, span);
         for (std::size_t i = 0; i < layout.parts.size(); ++i) {

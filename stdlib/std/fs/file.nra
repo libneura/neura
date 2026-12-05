@@ -136,7 +136,7 @@ export let File = module (
         };
 
         /// @brief Names the file with its path and whether it is open.
-        export let.override to_string = func -> string => "File(" .. handle.path .. (open_now ? ")" : ", closed)");
+        export override let to_string = func -> string => "File(" .. handle.path .. (open_now ? ")" : ", closed)");
     );
 
     /// @brief Opens the normalized path using the selected mode and returns an owned file.

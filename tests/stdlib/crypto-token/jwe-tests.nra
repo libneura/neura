@@ -58,8 +58,8 @@ let JweTests = module (
         for (let i = 0; i < rows.length; i += 7) {
             last key = new jwe.DirectKey(enc(rows[i + 1]), bytes(rows[i + 2]));
             test.assert_equal_string(rows[i + 4], hex.encode(test.assert_ok(jwe.open(key, rows[i + 6]))));
-            last sealed = jwe.seal_with(key, bytes(rows[i + 4]), bytes(rows[i + 3]), ascii(rows[i + 5]));
-            test.assert_equal_string(rows[i + 6], test.assert_ok(sealed));
+            last sealed_ = jwe.seal_with(key, bytes(rows[i + 4]), bytes(rows[i + 3]), ascii(rows[i + 5]));
+            test.assert_equal_string(rows[i + 6], test.assert_ok(sealed_));
         }
     };
 
@@ -68,9 +68,9 @@ let JweTests = module (
         for (let i = 0; i < rows.length; i += 9) {
             last key = new jwe.WrappingKey(alg(rows[i + 1]), enc(rows[i + 2]), bytes(rows[i + 3]));
             test.assert_equal_string(rows[i + 6], hex.encode(test.assert_ok(jwe.open(key, rows[i + 8]))));
-            last sealed = jwe.seal_with(key, bytes(rows[i + 6]), bytes(rows[i + 4]), bytes(rows[i + 5]),
+            last sealed_ = jwe.seal_with(key, bytes(rows[i + 6]), bytes(rows[i + 4]), bytes(rows[i + 5]),
                 ascii(rows[i + 7]));
-            test.assert_equal_string(rows[i + 8], test.assert_ok(sealed));
+            test.assert_equal_string(rows[i + 8], test.assert_ok(sealed_));
         }
     };
 

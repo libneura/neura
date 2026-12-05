@@ -5,7 +5,9 @@
 /// packet that counts toward bytes in flight is sent, acknowledged or declared lost; on an ECN-CE increase
 /// (`on_congestion_event`); and when persistent congestion is established (RFC 9002 section 7.6). Times are
 /// nanoseconds on one monotonic clock (non-negative) and sizes are bytes; windows are capped at `MaxWindow`.
-/// `NewReno`, `Cubic` and `Ledbat` implement it; `Bbr.bbr3` is a stub. `delay_nanos` of an acknowledgment is
+/// `NewReno`, `Cubic` and `Ledbat` implement it; `Bbr.bbr3` is a typed `Unsupported`. In 0.3.1 they are library
+/// state machines: the pinned QUIC stack exposes no congestion-control hook, so a connection's sending is the
+/// stack's own NewReno whatever controller a program builds. `delay_nanos` of an acknowledgment is
 /// the latest round-trip time for loss-based controllers and the latest one-way delay for LEDBAT.
 /// @see [Std.Net.Quic.CongestionController](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Quic-CongestionController)
 .Since("0.3.0")

@@ -19,7 +19,7 @@ let adder = func -> func(int, int) -> int {
 };
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let names: string[list] = new(["a", "bc", "def"]);
         let lengths = transform(names, func(word) => word.byte_length);
         console.print_line(lengths.to_string());

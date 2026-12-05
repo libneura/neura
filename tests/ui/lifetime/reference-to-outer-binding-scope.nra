@@ -13,7 +13,7 @@ let peek = func(s: S) -> int => match (s) {
 let total: int = 5;
 
 let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let kept: S = S.Empty;
         scope {
             let local: int = 41;

@@ -4,7 +4,7 @@ let program = import:Std.Program;
 let Server = module:program.Entry (
     export let serve = func(path: string) -> string;
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         serve("/");
         return program.ExitCode.Ok;
     };

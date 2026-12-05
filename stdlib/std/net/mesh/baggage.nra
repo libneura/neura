@@ -54,7 +54,7 @@ export let Baggage = module (
         };
 
         /// @brief Equal when the key and value are.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: Property) {
                 return false;
             }
@@ -62,10 +62,10 @@ export let Baggage = module (
         };
 
         /// @brief The hash of the encoded form.
-        export let.override hash_code = func -> uint32 => strings.hash(to_header());
+        export override let hash_code = func -> uint32 => strings.hash(to_header());
 
         /// @brief The encoded form.
-        export let.override to_string = func -> string => to_header();
+        export override let to_string = func -> string => to_header();
     );
 
     /// @brief One list-member: key, decoded value, and properties in order.
@@ -111,7 +111,7 @@ export let Baggage = module (
         };
 
         /// @brief Equal when the encoded members are.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: Entry) {
                 return false;
             }
@@ -119,10 +119,10 @@ export let Baggage = module (
         };
 
         /// @brief The hash of the encoded member.
-        export let.override hash_code = func -> uint32 => strings.hash(to_header());
+        export override let hash_code = func -> uint32 => strings.hash(to_header());
 
         /// @brief The encoded member.
-        export let.override to_string = func -> string => to_header();
+        export override let to_string = func -> string => to_header();
     );
 
     /// @brief The list-members of one baggage, in order; duplicate keys are kept as received.
@@ -215,7 +215,7 @@ export let Baggage = module (
         };
 
         /// @brief Equal when every member and the order are.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: Baggage) {
                 return false;
             }
@@ -229,7 +229,7 @@ export let Baggage = module (
         };
 
         /// @brief Combines the member hashes.
-        export let.override hash_code = func -> uint32 {
+        export override let hash_code = func -> uint32 {
             let hash: uint32 = 17;
             for (let e in members) {
                 hash = hashing.combine(hash, e.hash_code());
@@ -238,7 +238,7 @@ export let Baggage = module (
         };
 
         /// @brief Text such as "Baggage(3 members)".
-        export let.override to_string = func -> string => "Baggage(" .. members.length.to_string() .. " members)";
+        export override let to_string = func -> string => "Baggage(" .. members.length.to_string() .. " members)";
     );
 
     /// @brief A baggage with no members.

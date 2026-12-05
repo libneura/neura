@@ -225,6 +225,7 @@ Lowering::CoverPattern Lowering::lower_pattern(const PatternSyntax& pattern, con
                                                std::vector<PatternStep>& steps,
                                                std::vector<IrNode>& declarations, Context& context,
                                                SymbolId owner) {
+    const Nest nest(*this, pattern.span);
     using Kind = PatternSyntax::Kind;
     const auto& type = value.type;
     switch (pattern.kind) {
@@ -238,6 +239,7 @@ Lowering::CoverPattern Lowering::lower_pattern(const PatternSyntax& pattern, con
         if (type.kind == TypeKind::Void)
             throw Diagnostic(pattern.span, "a pattern cannot bind a value of type void").with_code("E0416");
         const auto local = add(SymbolKind::Local, pattern.name, pattern.name_span, owner);
+        if (pattern.shorthand) shorthand_bindings_.insert(local);
         names.emplace(pattern.name, local);
         symbol(local).type = type;
         symbol(local).constant = true;
@@ -411,6 +413,7 @@ Lowering::IsCover Lowering::is_pattern(const PatternSyntax& pattern, const IrNod
         reject_erasure(subject, tested, pattern.span);
         auto& names = context.scopes.back();
         const auto local = add(SymbolKind::Local, pattern.name, pattern.name_span, owner);
+        if (pattern.shorthand) shorthand_bindings_.insert(local);
         names.emplace(pattern.name, local);
         symbol(local).type = tested;
         symbol(local).constant = true;
@@ -459,6 +462,7 @@ Lowering::IsCover Lowering::any_pattern(const PatternSyntax& pattern, const IrNo
     }
     if (pattern.kind == Kind::Binding) {
         const auto bound_local = add(SymbolKind::Local, pattern.name, pattern.name_span, owner);
+        if (pattern.shorthand) shorthand_bindings_.insert(bound_local);
         context.scopes.back().emplace(pattern.name, bound_local);
         symbol(bound_local).type = tested;
         symbol(bound_local).constant = true;

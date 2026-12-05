@@ -1,0 +1,69 @@
+// A write shutdown whose deadline has already passed, driven by
+// tests/stdlib/net-tls/loopback.py with CERT KEY MODE. In mode "adopt" the
+// program adopts the driver's connection, so the stream uses the overlapped
+// services; in mode "accept" the acceptor's own accept gives a stream on
+// the direct services. The program sets a write timeout of one nanosecond
+// and shuts the write side down. The socket takes the close_notify at once,
+// so the shutdown sends it and succeeds although its deadline has passed;
+// the driver's client then reads a close_notify, not an end of the
+// connection without one. The stream is still open for reading afterwards:
+// it reads the "ping" the client sent.
+let acceptors = import:Std.Net.Tls.TlsAcceptor;
+let config = import:Std.Net.Tls.TlsConfig;
+let console = import:Std.Io.Console;
+let duration = import:Std.Time.Duration;
+let errors = import:Std.Core.Error;
+let program = import:Std.Program;
+let result = import:Std.Core.Result;
+let socket_addr = import:Std.Net.Core.SocketAddr;
+let stream_socket = import:Std.Net.Socket.StreamSocket;
+let streams = import:Std.Net.Tls.TlsStream;
+
+let describe = func(failure: errors.Error) -> string => match (failure) {
+    errors.Error.Io { kind, message: _, path: _ } => kind.to_string(),
+    _ => "other",
+};
+
+let run = func(certificate: string, key: string, mode: string) -> result.Result<string> {
+    last builder = config.builder();
+    builder.set_certificate(certificate, key);
+    builder.set_handshake_timeout(duration.of_seconds(10));
+    last listener = acceptors.bind(socket_addr.parse("127.0.0.1:0")?, builder.build_server()?)?;
+    console.print_line(listener.address().to_string());
+    last stream = mode == "adopt" ? streams.adopt(listener.accept_handle()?)? : listener.accept()?;
+    stream.set_write_timeout(duration.of_nanos(1));
+    match (stream.shutdown(stream_socket.Shutdown.Write)) {
+        result.Result.Ok(_) => {
+            console.print_line("shutdown: Ok");
+        },
+        result.Result.Err(failure) => {
+            console.print_line("shutdown: " + describe(failure));
+        },
+    }
+    match (stream.read(16)) {
+        result.Result.Ok(chunk) => {
+            console.print_line("read: " + chunk.length.to_string() + " bytes");
+        },
+        result.Result.Err(failure) => {
+            console.print_line("read: " + describe(failure));
+        },
+    }
+    let _ = stream.close();
+    let _ = listener.close();
+    return result.Result<string>.Ok("done");
+};
+
+export let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        match (run(args[0], args[1], args[2])) {
+            result.Result.Ok(text) => {
+                console.print_line(text);
+                return program.ExitCode.Ok;
+            },
+            result.Result.Err(failure) => {
+                console.print_line("failed: " + failure.to_string());
+                return program.ExitCode.Failure;
+            },
+        }
+    };
+);

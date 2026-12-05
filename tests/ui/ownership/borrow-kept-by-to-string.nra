@@ -8,7 +8,7 @@ let Point = class (
     export let x: int64 = 0;
     export let next: Point = nil;
 
-    export let.override to_string = func -> string {
+    export override let to_string = func -> string {
         kept = next;
         return "point";
     };

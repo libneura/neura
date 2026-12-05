@@ -1,4 +1,5 @@
 #include "aggregate.hpp"
+#include "util/language_limits.hpp"
 #include "any.hpp"
 #include "attributes.hpp"
 #include "class_hooks.hpp"
@@ -14,6 +15,7 @@
 #include "scheduler_ops.hpp"
 #include "integer.hpp"
 #include "ir.hpp"
+#include "library_modules.hpp"
 #include "lifetime.hpp"
 #include "law_program.hpp"
 #include "linker.hpp"
@@ -31,6 +33,7 @@
 #include "tags.hpp"
 #include "parser/html_template.hpp"
 #include "parser/syntax.hpp"
+#include "lexer/lexer.hpp"
 #include "tooling/json.hpp"
 #include "util/sha256.hpp"
 #include "util/source_map.hpp"
@@ -220,6 +223,12 @@ SymbolId closure_owner(const Context& context) {
     return context.initializer == no_symbol ? context.owner : context.initializer;
 }
 
+// Past lowering's nesting limit (E0810). It is not a Diagnostic, so no
+// speculative lowering takes it; lower() reports it.
+struct LoweringNestingExceeded {
+    Diagnostic diagnostic;
+};
+
 class Lowering {
 public:
     IrProgram run(const std::vector<ParsedFile>& files, LinkedImports linked, std::size_t proof_fuel);
@@ -364,6 +373,22 @@ private:
     IrNode destructure_source(const Statement& stmt, Context& context);
 
     Span name_span(SymbolId id) const;
+    // Reserved words used as names (E0284), lowering_reserved.inc.
+    bool member_name_allowed(SymbolId id) const;
+    // Bindings written `{ label }` in a braced payload pattern.
+    std::set<SymbolId> shorthand_bindings_;
+    // Members with a reserved name that `find` resolved by their bare name,
+    // keyed by where the name is written, with the text that would reach
+    // the same member through a receiver there (empty when none does).
+    struct BareMemberUse {
+        Span span;
+        SymbolId member;
+        std::string receiver;
+    };
+    std::map<std::pair<std::string, std::size_t>, BareMemberUse> bare_member_uses_;
+    void record_bare_member_use(SymbolId id, const Context& context, const Span& span);
+    void qualify_bare_name_of(SymbolId id, const Context& context, const Span& span);
+    void check_reserved_names(SymbolId first);
     void record_names(SymbolId id, const Declaration& decl);
     std::vector<std::string> visible_names(const Context& context) const;
     std::vector<std::string> member_names(const IrType& receiver, bool exported) const;
@@ -396,13 +421,20 @@ private:
     void check_interfaces(SymbolId id);
     void check_constructor(SymbolId id, const Declaration& decl);
     void check_constructor_shorthand(SymbolId id, const Declaration& decl);
-    void require_implicit_constructor(SymbolId cls, const Span& span);
+    // The base constructor that a class without one, or `=> set`, calls with
+    // no arguments, or no_symbol when no base declares one: E0506 when it
+    // takes arguments. Its tags are checked by the class directly below its
+    // owner (check_implicit_base_use, or the `=> set` path), not here.
+    SymbolId require_implicit_constructor(SymbolId cls, const Span& span);
+    void check_implicit_base_use(SymbolId id, const Declaration& decl);
 
     SymbolId own_member(SymbolId owner, std::string_view name) const;
     SymbolId member(SymbolId owner, std::string_view name, bool exported) const;
     SymbolId value_member(const IrType& receiver, std::string_view name, bool exported) const;
     SymbolId find(std::string_view name, const Context& context, const Span& span,
                   SymbolId* promoted_receiver = nullptr);
+    SymbolId find_unrecorded(std::string_view name, const Context& context, const Span& span,
+                             SymbolId* promoted_receiver = nullptr);
     SymbolId qualified(const std::string& name, const Span& span, const Context& context, bool nominal_type = false);
     bool inside(SymbolId scope, SymbolId owner) const;
     IrType type(const TypeSyntax& syntax, const Context& context);
@@ -566,6 +598,34 @@ private:
     void hoist_operands(IrNode& call, std::vector<IrNode>& saved, std::size_t number, const Context& context);
     IrNode lower_using(const Statement& stmt, Context& context);
     std::size_t lifetime_statements_ = 0;
+    // Lowering's own nesting (docs/lang/CoreLanguage.md, "Limits"; E0810):
+    // one level for each expression, statement and type it lowers inside
+    // another, and for each declaration it resolves inside another because
+    // the declaration is used before it is resolved. `resolving_` holds those
+    // declarations, outermost first, for the message.
+    std::size_t nesting_ = 0;
+    std::vector<SymbolId> resolving_;
+    class Nest {
+    public:
+        Nest(Lowering& lowering, const Span& at) : lowering_(lowering) {
+            if (lowering.nesting_ >= limits::lowering_nesting) {
+                deep_stack::prepare_unwind();
+                lowering.nesting_exceeded(at);
+            }
+            ++lowering.nesting_;
+        }
+        ~Nest() {
+            deep_stack::leave();
+            --lowering_.nesting_;
+        }
+        Nest(const Nest&) = delete;
+        Nest& operator=(const Nest&) = delete;
+
+    private:
+        Lowering& lowering_;
+    };
+    [[noreturn]] void nesting_exceeded(const Span& at);
+    [[noreturn]] void lowered_code_too_deep(const IrNode& node, SymbolId owner);
     // A generator's state class and the `$resume` method that runs its body.
     struct GeneratorState {
         SymbolId cls = no_symbol;
@@ -609,6 +669,12 @@ private:
 
     // Scoped tasks (Concurrency.md sections 4 and 5).
     bool scope_bound_class(SymbolId id) const;
+    // Started host requests (NVR 1.14, NeuraIR 1.20): the class a starting
+    // host binding returns, and whether a type is Std.Core.Unit's Unit.
+    bool started_class(SymbolId id) const;
+    bool pending_class(SymbolId id) const;
+    bool timer_class(SymbolId id) const;
+    bool unit_enum(const IrType& type) const;
     bool scope_bound(const IrType& type) const;
     bool declared_in_task_scope(const IrNode& place, const Context& context) const;
     void require_scope_local(const IrNode& place, const IrType& stored, const Span& span,
@@ -1039,9 +1105,9 @@ SymbolId Lowering::declare(const Declaration& decl, SymbolId owner, SymbolKind k
         const auto& syntax = *decl.law;
         if (syntax.override_word || decl.override_member)
             throw Diagnostic(syntax.override_word.value_or(decl.span), "a law statement cannot be overridden")
-                .with_code("E1405").help("supply a proof with 'let.proof'");
+                .with_code("E1405").help("supply a proof with 'proof let'");
         if (syntax.invariant)
-            throw Diagnostic(*syntax.invariant, "law.invariant is deferred to Phase 3").with_code("E1421");
+            throw Diagnostic(*syntax.invariant, "an invariant law is deferred to Phase 3").with_code("E1421");
         if (symbol(owner).kind != SymbolKind::Module)
             throw Diagnostic(syntax.keyword, "Phase 1 supports laws inside modules; class, interface and file laws are deferred")
                 .with_code("E1421");
@@ -1351,12 +1417,21 @@ SymbolId Lowering::value_member(const IrType& receiver, std::string_view name, b
     return no_symbol;
 }
 
+// Every name written without a receiver is resolved here, so this is where a
+// member with a reserved name is seen reached by its bare name (E0284).
 SymbolId Lowering::find(std::string_view name, const Context& context, const Span& span,
                         SymbolId* promoted_receiver) {
+    const auto id = find_unrecorded(name, context, span, promoted_receiver);
+    if (id != no_symbol && reserved_name(name)) record_bare_member_use(id, context, span);
+    return id;
+}
+
+SymbolId Lowering::find_unrecorded(std::string_view name, const Context& context, const Span& span,
+                                   SymbolId* promoted_receiver) {
     for (auto it = context.scopes.rbegin(); it != context.scopes.rend(); ++it) {
         if (auto local = it->find(name); local != it->end()) return local->second;
     }
-    if (context.closure) return find(name, context.closure->enclosing, span, promoted_receiver);
+    if (context.closure) return find_unrecorded(name, context.closure->enclosing, span, promoted_receiver);
     bool static_context = false;
     for (auto scope = context.owner; scope != no_symbol; scope = symbol(scope).owner) {
         static_context |= is_static_scope(symbol(scope));
@@ -1496,6 +1571,7 @@ Substitution Lowering::type_arguments(const std::vector<SymbolId>& params,
 }
 
 IrType Lowering::type(const TypeSyntax& syntax, const Context& context) {
+    const Nest nest(*this, syntax.span);
     if (syntax.name == "[html View]") return html_view_type(syntax.span, context);
     IrType result;
     if (syntax.name == "[tuple]") {
@@ -2088,6 +2164,12 @@ void Lowering::resolve(SymbolId id) {
     if (state == Resolution::Resolved) return;
     if (state == Resolution::Resolving)
         throw Diagnostic(symbol(id).span, "cyclic declaration of '" + symbol(id).name + "'").with_code("E0309");
+    const Nest nest(*this, symbol(id).span);
+    resolving_.push_back(id);
+    struct Resolved {
+        std::vector<SymbolId>& chain;
+        ~Resolved() { chain.pop_back(); }
+    } resolved{resolving_};
     if (const auto* destructure = entries_[id].destructure) {
         resolve_destructure(*destructure, symbol(id).owner);
         return;
@@ -2241,11 +2323,22 @@ void Lowering::resolve(SymbolId id) {
                     throw Diagnostic(symbol(parameter).span, "this parameter cannot cross the host boundary")
                         .with_code("E0710");
             }
-            if (!host_variants(program_, symbol(id).type))
+            // A starting binding (NeuraIR 1.20) returns Started<T>: its call
+            // starts the request without waiting, and T is what the service
+            // answers on success, host data or Unit for no value.
+            const auto& result_type = symbol(id).type;
+            const bool started = result_type.kind == TypeKind::Object && started_class(result_type.symbol);
+            if (started && (result_type.arguments.size() != 1 ||
+                            (!host_data_type(result_type.arguments.front()) && !unit_enum(result_type.arguments.front()))))
+                throw Diagnostic(decl.span, "a starting host binding returns Started<T> with T host data or Unit")
+                    .with_code("E0710");
+            if (!started && !host_variants(program_, symbol(id).type))
                 throw Diagnostic(decl.span, "a host result needs exactly Ok or Ok(T), and Error(uint32)")
                     .with_code("E0710");
             symbol(id).external = true;
-            symbol(id).host_binding = IrHostBinding{decl.host_binding->first, decl.host_binding->second};
+            symbol(id).host_binding = IrHostBinding{decl.host_binding->first, decl.host_binding->second, started};
+            if (started && !unit_enum(result_type.arguments.front()))
+                symbol(id).host_binding->success = result_type.arguments.front();
         }
         if (decl.kernel_binding) {
             // A built-in C kernel implements the function (Kernels.md,
@@ -2354,7 +2447,7 @@ void Lowering::check_override(SymbolId id, const Declaration& decl) {
     if (inherited != no_symbol && symbol(inherited).kind == SymbolKind::Law)
         throw Diagnostic(decl.name_span.value_or(decl.span), "inherited law '" + decl.name +
                          "' cannot be overridden or shadowed").with_code("E1405")
-            .label(name_span(inherited), "inherited law declaration").help("supply a proof with 'let.proof'");
+            .label(name_span(inherited), "inherited law declaration").help("supply a proof with 'proof let'");
     if (symbol(owner).kind != SymbolKind::Class || decl.name != "init") {
         for (auto scope = base; scope != no_symbol; scope = symbol(scope).base) {
             const auto ancestor = own_member(scope, decl.name);
@@ -2366,7 +2459,7 @@ void Lowering::check_override(SymbolId id, const Declaration& decl) {
     }
     if (inherited != no_symbol && (decl.static_member || static_member(inherited))) {
         if (decl.override_member)
-            throw Diagnostic(decl.span, "a static member is hidden without .override").with_code("E0501");
+            throw Diagnostic(decl.span, "a static member is hidden without 'override'").with_code("E0501");
         if (symbol(id).kind == SymbolKind::Function || symbol(inherited).kind == SymbolKind::Function) {
             resolve(inherited);
             const auto same_parameter = [&](SymbolId a, SymbolId b) { return symbol(a).type == symbol(b).type; };
@@ -2382,39 +2475,70 @@ void Lowering::check_override(SymbolId id, const Declaration& decl) {
     }
     if (inherited != no_symbol && symbol(owner).kind == SymbolKind::Class &&
         (decl.name == "init" || decl.name == "deinit")) inherited = no_symbol;
-    if (decl.override_member && inherited == no_symbol) {
-        for (const auto& view : nominal_views(program_, symbol(owner).type)) {
-            if (view.symbol != owner && symbol(view.symbol).kind == SymbolKind::Interface) {
-                const auto requirement = own_member(view.symbol, decl.name);
-                if (requirement != no_symbol && !static_member(requirement)) {
-                    if (!symbol(id).exported) throw Diagnostic(decl.span, "an override must be exported")
-                        .with_code("E0502");
-                    resolve(requirement);
-                    check_parameter_names(id, requirement);
-                    symbol(id).overrides = requirement;
-                    return;
+    if (inherited == no_symbol) {
+        // A member that implements an interface's requirement is linked to
+        // it, written with or without `override`: the link carries the
+        // requirement's `.Final`, deprecation and parameter names to the
+        // implementation (docs/lang/Polymorphism.md, Interfaces).
+        const bool candidate = decl.override_member ||
+                               (!decl.static_member && symbol(id).kind == SymbolKind::Function);
+        for (const auto& view : candidate ? nominal_views(program_, symbol(owner).type) : std::vector<IrType>{}) {
+            if (view.symbol == owner || symbol(view.symbol).kind != SymbolKind::Interface) continue;
+            const auto requirement = own_member(view.symbol, decl.name);
+            if (requirement == no_symbol || static_member(requirement)) continue;
+            if (!decl.override_member && symbol(requirement).kind != SymbolKind::Function) continue;
+            if (decl.override_member) {
+                // The requirement replaces no inherited member, so the
+                // implementation takes no `override`. The label names every
+                // interface that requires the member, as when two give it a
+                // default (E0504).
+                std::vector<SymbolId> required;
+                for (const auto& other : nominal_views(program_, symbol(owner).type)) {
+                    if (other.symbol == owner || symbol(other.symbol).kind != SymbolKind::Interface) continue;
+                    const auto found = own_member(other.symbol, decl.name);
+                    if (found != no_symbol && !static_member(found) &&
+                        std::ranges::find(required, found) == required.end())
+                        required.push_back(found);
                 }
+                std::string names;
+                for (std::size_t i = 0; i < required.size(); ++i) {
+                    if (i > 0) names += i + 1 == required.size() ? " and " : ", ";
+                    names += "'" + symbol(symbol(required[i]).owner).name + "." + decl.name + "'";
+                }
+                auto error = Diagnostic(decl.override_word.value_or(decl.span),
+                                        "'" + decl.name + "' overrides nothing").with_code("E0591")
+                    .label("'" + decl.name + "' implements " + names + (required.size() > 1 ? "," : "") +
+                           " and replaces no inherited member");
+                for (const auto found : required)
+                    if (user_source(symbol(found).span.file)) error.label(name_span(found), "required here");
+                error.note("'override' marks a member that replaces a member of a base class or module");
+                if (decl.override_removal)
+                    error.suggest("remove 'override'", *decl.override_removal, "",
+                                  Applicability::MachineApplicable);
+                // Lowering goes on, so that one round of 'check --fix'
+                // finds every such member.
+                report_retired_form(std::move(error));
+                if (!symbol(id).exported) throw Diagnostic(decl.span, "an override must be exported")
+                    .with_code("E0502");
             }
+            resolve(requirement);
+            check_parameter_names(id, requirement);
+            symbol(id).overrides = requirement;
+            return;
         }
-        throw Diagnostic(decl.span, "no inherited member named '" + decl.name + "'").with_code("E0502");
+        if (decl.override_member)
+            throw Diagnostic(decl.span, "no inherited member named '" + decl.name + "'").with_code("E0502");
+        return;
     }
-    if (inherited == no_symbol) return;
     if (!decl.override_member) {
-        auto error = Diagnostic(decl.span, "inherited member '" + decl.name + "' requires .override").with_code("E0502")
+        auto error = Diagnostic(decl.span, "inherited member '" + decl.name + "' requires 'override'").with_code("E0502")
             .label("replaces the inherited '" + decl.name + "'")
             .label(name_span(inherited), "'" + decl.name + "' is inherited from here");
-        // The keyword of the declaration, `let` or `const`, takes `.override`.
-        if (const auto text = source_text(decl.span); text && user_source(decl.span.file)) {
-            const auto keyword = decl.constant ? std::string("const") : std::string("let");
-            for (std::size_t at = 0; (at = text->find(keyword, at)) != std::string::npos; at += keyword.size()) {
-                const bool word = (at == 0 || text->at(at - 1) == ' ') && at + keyword.size() < text->size() &&
-                                  text->at(at + keyword.size()) == ' ';
-                if (!word) continue;
-                if (const auto after = source_span(decl.span.file, decl.span.offset + at + keyword.size(), 0))
-                    error.suggest("declare it as an override", *after, ".override", Applicability::MaybeIncorrect);
-                break;
-            }
-        }
+        // The parser records where the word goes among the written
+        // modifiers, and leaves the place empty where it would not combine.
+        if (decl.override_place && user_source(decl.span.file))
+            error.suggest("declare it as an override", *decl.override_place, "override ",
+                          Applicability::MaybeIncorrect);
         throw error;
     }
     if (!decl.exported) throw Diagnostic(decl.span, "an override must be exported").with_code("E0502");
@@ -2500,8 +2624,12 @@ void Lowering::check_interfaces(SymbolId id) {
             if (!shadowed) ++defaults;
         }
         if (defaults > 1) {
-            throw Diagnostic(symbol(id).span, "multiple interface defaults for '" + name + "' require an override")
-                .with_code("E0504");
+            const auto kind = is_class ? std::string("class") : std::string("interface");
+            throw Diagnostic(symbol(id).span, "more than one interface gives '" + name +
+                                                  "' a default; the " + kind + " must declare '" + name + "' itself")
+                .with_code("E0504")
+                .help("declare '" + name + "' in '" + symbol(id).name + "', without 'override': it implements the "
+                      "requirement and replaces no inherited member");
         }
         if (defaults == 0 && is_class) {
             throw Diagnostic(symbol(id).span, "class must declare interface method '" + name + "'").with_code("E0504");
@@ -3061,7 +3189,10 @@ IrNode Lowering::call(const Expr& expr, Context& context, const IrType* expected
         }
         if (!expr.type_arguments.empty())
             throw Diagnostic(expr.span, "super.init takes no type arguments").with_code("E0417");
-        if (target == no_symbol) require_implicit_constructor(callee.operands.front().type.symbol, expr.span);
+        if (target == no_symbol)
+            require_implicit_constructor(callee.operands.front().type.symbol, expr.span);
+        else
+            check_tagged_use(program_, target, expr.span, lexical_owner(context));
         result.op = IrOp::BaseInitialize;
         result.operands = std::move(callee.operands);
         result.symbol = select_overload(target, expr, 1, {}, context, result);
@@ -3136,6 +3267,21 @@ IrNode Lowering::call(const Expr& expr, Context& context, const IrType* expected
         if (scheduler_operation(bound->second)->typed) {
             result.type_arguments.push_back(replacements.at(symbol(target).generics.front()));
         }
+        if (bound->second == "request.take" && unit_enum(result.type)) {
+            // A service that succeeds with no value: the take carries void
+            // and the call is Unit.Value.
+            const auto unit_type = result.type;
+            result.type_arguments = {IrType{TypeKind::Void, "void", no_symbol, {}}};
+            result.type = IrType{TypeKind::Void, "void", no_symbol, {}};
+            auto scoped = node(IrOp::ScopedValue, expr.span, unit_type);
+            auto discard = node(IrOp::Discard, expr.span);
+            discard.operands.push_back(finish_call(std::move(result)));
+            scoped.body.push_back(std::move(discard));
+            auto value = node(IrOp::Reference, expr.span, unit_type);
+            value.symbol = library_variant(unit_type.symbol, "Value", expr.span);
+            scoped.body.push_back(std::move(value));
+            return scoped;
+        }
         return finish_call(std::move(result));
     }
     if (!callee.operands.empty() && symbol(target).owner != callee.operands.front().type.symbol)
@@ -3166,6 +3312,20 @@ IrNode Lowering::call(const Expr& expr, Context& context, const IrType* expected
     result.symbol = select_overload(target, expr, 1, replacements, context, result,
                                     wrapped_receiver ? &*wrapped_receiver : nullptr);
     result.type = substitute(symbol(result.symbol).type, replacements);
+    if (const auto& bound = symbol(result.symbol).host_binding; bound && bound->started && !symbol(result.symbol).has_body) {
+        // A starting host binding: the call starts the request and yields
+        // its uint64 handle, which becomes a Started<T>, as a spawn's task
+        // identity becomes a Task<T>.
+        const auto started_type = result.type;
+        const auto init = own_member(started_type.symbol, "init");
+        if (init == no_symbol) throw Diagnostic(expr.span, "Started<T> must declare a constructor").with_code("E0899");
+        resolve(init);
+        result.type = uint64_type;
+        auto wrap = node(IrOp::Allocate, expr.span, started_type);
+        wrap.symbol = init;
+        wrap.operands.push_back(finish_call(std::move(result)));
+        return qualifier ? discard_before(std::move(*qualifier), std::move(wrap)) : std::move(wrap);
+    }
     result = finish_call(std::move(result));
     return qualifier ? discard_before(std::move(*qualifier), std::move(result)) : std::move(result);
 }
@@ -3197,6 +3357,9 @@ IrNode Lowering::allocate(const Expr& expr, Context& context, const IrType* targ
                                      trusted_pointer_declaration(program_, lexical_owner(context));
         if (!symbol(target).exported && !inside(lexical_owner(context), id) && !pointer_factory)
             throw Diagnostic(expr.span, "constructor is not exported").with_code("E0507");
+        // `new` uses the constructor as a call uses a function: its tags
+        // apply here (E0911, W0001, W0002). Alternatives share the group's.
+        check_tagged_use(program_, target, expr.span, lexical_owner(context));
     } else {
         require_implicit_constructor(id, expr.span);
     }
@@ -3996,6 +4159,7 @@ IrNode Lowering::concatenation_assignment(const Statement& stmt, Context& contex
 
 IrNode Lowering::expression(const Expr& expr, Context& context, const IrType* expected, bool call_argument,
                             ValueUse use) {
+    const Nest nest(*this, expr.span);
     if (lowering_probe) lowering_probe(expr);
     if (expr.kind == ExprKind::Binary && expr.text == "!==") {
         // docs/design/Expressions030.md, Value inequality: `a !== b` is
@@ -4555,6 +4719,11 @@ void Lowering::require_scope_local(const IrNode& place, const IrType& stored, co
 // first, as a primitive wrapper's does.
 SymbolId Lowering::library_module(std::string_view path, std::string_view module, const Span& span,
                                   const Context& context, const std::string& message) {
+    // The linker reads the same list (library_modules.hpp) to accept the
+    // dependency below in a library file of a .nir.
+    if (!library_module_listed(path, module))
+        throw Diagnostic(span, "standard library module " + std::string(path) + " is not in library_modules")
+            .with_code("E0899");
     const auto file = library_files_.find(path);
     if (file == library_files_.end()) {
         MissingPrimitiveWrapper missing(span, message, std::string(path));
@@ -4571,6 +4740,37 @@ SymbolId Lowering::library_module(std::string_view path, std::string_view module
         symbol(dependency).type = symbol(result).type;
     }
     return result;
+}
+
+bool Lowering::started_class(SymbolId id) const {
+    if (id >= program_.symbols.size()) return false;
+    const auto& item = program_.symbols[id];
+    if (item.kind != SymbolKind::Class || item.name != "Started" || item.generics.size() != 1) return false;
+    const auto file = source_file(program_, id);
+    return file != no_symbol && program_.symbols[file].library_path == "std/concurrent/internal/started.nra";
+}
+
+bool Lowering::pending_class(SymbolId id) const {
+    if (id >= program_.symbols.size()) return false;
+    const auto& item = program_.symbols[id];
+    if (item.kind != SymbolKind::Class || item.name != "Pending" || item.generics.size() != 1) return false;
+    const auto file = source_file(program_, id);
+    return file != no_symbol && program_.symbols[file].library_path == "std/concurrent/pending.nra";
+}
+
+bool Lowering::timer_class(SymbolId id) const {
+    if (id >= program_.symbols.size()) return false;
+    const auto& item = program_.symbols[id];
+    if (item.kind != SymbolKind::Class || item.name != "Timer") return false;
+    const auto file = source_file(program_, id);
+    return file != no_symbol && program_.symbols[file].library_path == "std/concurrent/timer.nra";
+}
+
+bool Lowering::unit_enum(const IrType& type) const {
+    if (type.kind != TypeKind::Enum || type.symbol >= program_.symbols.size()) return false;
+    const auto& item = program_.symbols[type.symbol];
+    const auto file = source_file(program_, type.symbol);
+    return item.name == "Unit" && file != no_symbol && program_.symbols[file].library_path == "std/core/unit.nra";
 }
 
 IrNode Lowering::task_scope(const Statement& stmt, Context& context) {
@@ -4680,12 +4880,27 @@ IrNode Lowering::select_statement(const Statement& stmt, Context& context) {
         const auto saved = save_temporary(std::move(receiver), result.body, context, lowered.receiver_name);
         context.scopes.back().emplace(lowered.receiver_name, saved.symbol);
         // kind, then select_handle() of the receiver, then a send's value.
+        const auto kind_operand = call.operands.size();
         call.operands.push_back(integer(uint32_type, std::to_string(kind), operation.span));
         auto handle_callee = synthetic(ExprKind::Member, receiver_span, "select_handle");
         handle_callee.operands.push_back(synthetic(ExprKind::Name, receiver_span, lowered.receiver_name));
         auto handle_call = synthetic(ExprKind::Call, receiver_span, {});
         handle_call.operands.push_back(std::move(handle_callee));
         auto handle = save_temporary(value(handle_call, context), result.body, context, "$handle" + index);
+        if (kind == select_timer) {
+            // A wait arm waits on a Std.Concurrent.Timer (kind 3) or on the
+            // started host request of a Std.Concurrent.Pending (kind 4, NVR
+            // 1.14), decided by the receiver's class: a program's own class
+            // cannot stand in for either, whatever its select_handle() gives.
+            const bool on_class = lowered.receiver_type.kind == TypeKind::Object;
+            if (on_class && pending_class(lowered.receiver_type.symbol) && handle.type == uint64_type) {
+                call.operands[kind_operand].text = std::to_string(select_request);
+            } else if (!on_class || !timer_class(lowered.receiver_type.symbol) || handle.type.kind != TypeKind::Object) {
+                throw Diagnostic(operation.span,
+                                 "a wait arm waits on a Std.Concurrent.Timer or a Std.Concurrent.Pending")
+                    .with_code("E0606");
+            }
+        }
         if (kind == select_send) {
             // Type the value as the member's parameter, as the call would.
             // A member has no parameters until it is resolved.
@@ -4915,6 +5130,7 @@ IrNode Lowering::spawn(const Expr& expr, Context& context, bool handle) {
 }
 
 IrNode Lowering::statement(const Statement& stmt, Context& context) {
+    const Nest nest(*this, stmt.span);
     switch (stmt.kind) {
     case StmtKind::Binding: {
         const auto& declaration = *stmt.declaration;
@@ -5469,6 +5685,7 @@ IrNode Lowering::for_each_iterable(const Statement& stmt, Context& context, IrNo
 }
 
 IrNode Lowering::lower_if(const Statement& stmt, Context& context, std::vector<IrNode>* hoisted, Names* after) {
+    const Nest nest(*this, stmt.span);
     const auto branch = [&] {
         if (!stmt.bindings.empty()) return narrowing_if(stmt, context, hoisted, after);
         auto result = node(IrOp::Branch, stmt.span);
@@ -5649,6 +5866,8 @@ IrNode Lowering::lower_match(const Statement& stmt, Context& context, bool produ
                 throw duplicate_local(binding.span, "duplicate match binding '" + binding.text + "'",
                                       names.find(binding.text)->second);
             const auto local = add(SymbolKind::Local, binding.text, binding.span, owner);
+            if (arm.pattern && i < arm.pattern->elements.size() && arm.pattern->elements[i].shorthand)
+                shorthand_bindings_.insert(local);
             names.emplace(binding.text, local);
             symbol(local).type = fields[field];
             symbol(local).constant = true;
@@ -5761,10 +5980,17 @@ void Lowering::check_constructor_shorthand(SymbolId id, const Declaration& decl)
     }
     if (symbol(owner).base != no_symbol && symbol(owner).base != root_class_) {
         try {
-            require_implicit_constructor(owner, *decl.set_shorthand);
+            // The constructor uses its direct base's: a constructor further up
+            // is used by the implicit constructor of the class between.
+            const auto inherited = require_implicit_constructor(owner, *decl.set_shorthand);
+            if (inherited != no_symbol && symbol(inherited).owner == symbol(owner).base)
+                check_tagged_use(program_, inherited, *decl.set_shorthand, owner);
         } catch (Diagnostic& error) {
-            error.help("'=> set' calls super.init() first; write the constructor as a block that calls "
-                       "super.init(...) itself");
+            // Only a missing zero-argument base constructor (E0506) is helped
+            // by an explicit super.init; an internal one (E0911) is not.
+            if (error.code() == "E0506")
+                error.help("'=> set' calls super.init() first; write the constructor as a block that calls "
+                           "super.init(...) itself");
             throw;
         }
     }
@@ -5802,7 +6028,7 @@ void Lowering::check_constructor(SymbolId id, const Declaration& decl) {
     throw Diagnostic(decl.span, "derived constructor must start with super.init").with_code("E0506");
 }
 
-void Lowering::require_implicit_constructor(SymbolId cls, const Span& span) {
+SymbolId Lowering::require_implicit_constructor(SymbolId cls, const Span& span) {
     for (auto base = symbol(cls).base; base != no_symbol; base = symbol(base).base) {
         const auto inherited = own_member(base, "init");
         if (inherited == no_symbol) continue;
@@ -5815,11 +6041,26 @@ void Lowering::require_implicit_constructor(SymbolId cls, const Span& span) {
         if (!accepts_zero(inherited) && std::ranges::none_of(branches, accepts_zero))
             throw Diagnostic(span, "class '" + symbol(cls).name + "' needs a constructor to initialize its base")
                 .with_code("E0506");
-        return;
+        return inherited;
     }
+    return no_symbol;
+}
+
+// A class without a constructor has an implicit one, which calls its direct
+// base's constructor: that is the class's use of it, made once, at the base
+// in its header, whether or not the class is ever constructed. A base without
+// a constructor of its own makes the same check for the constructor above it.
+void Lowering::check_implicit_base_use(SymbolId id, const Declaration& decl) {
+    const auto base = symbol(id).base;
+    if (!decl.base || base == no_symbol || base == root_class_ || own_member(id, "init") != no_symbol) return;
+    const auto inherited = own_member(base, "init");
+    if (inherited == no_symbol) return;
+    resolve(inherited);
+    check_tagged_use(program_, inherited, decl.base->span, id);
 }
 
 void Lowering::lower_declaration(SymbolId id) {
+    const Nest nest(*this, symbol(id).span);
     const TagScope tag_scope(id);
     resolve(id);
     const auto& declaration = *entries_[id].declaration;
@@ -5862,6 +6103,7 @@ void Lowering::lower_declaration(SymbolId id) {
         // (satisfies_by_conformance); any other module's is rejected here.
         if (declaration.kind == DeclKind::Module && !companion_primitive(id)) check_module_conformance(id);
         if (symbol(id).kind == SymbolKind::Class) {
+            check_implicit_base_use(id, declaration);
             const auto fields = reference_fields(declaration);
             if (!fields.empty()) {
                 auto ctx = context(id);
@@ -6151,6 +6393,15 @@ IrProgram Lowering::run(const std::vector<ParsedFile>& files, LinkedImports link
             body->instructions = std::move(constants);
         }
     }
+    // The passes below recurse over the lowered code, so its height is checked
+    // first, without recursion: a match lowers its arms, and a comparison chain
+    // its comparisons, one inside the next (E0810).
+    for (std::size_t i = linked_bodies; i < program_.bodies.size(); ++i) {
+        if (const auto* deep = deeper_than(program_.bodies[i].instructions, limits::lowering_nesting)) {
+            deep_stack::prepare_unwind();
+            lowered_code_too_deep(*deep, program_.bodies[i].owner);
+        }
+    }
     finish_tags(program_, linked_symbols, warning_mark, [&](SymbolId id) -> std::optional<TagDeclarationSpans> {
         if (id >= entries_.size() || !entries_[id].declaration) return std::nullopt;
         const auto& decl = *entries_[id].declaration;
@@ -6199,6 +6450,7 @@ IrProgram Lowering::run(const std::vector<ParsedFile>& files, LinkedImports link
         }
     }
     analyze_nil_references(program_, linked_bodies);
+    check_reserved_names(linked_symbols);
     // Warnings that #Deny made errors, and the retired forms reported on the
     // way (report_retired_form), end lowering here: a program with either is
     // never returned.
@@ -6230,6 +6482,7 @@ IrProgram Lowering::run(const std::vector<ParsedFile>& files, LinkedImports link
 #include "lowering_hooks.inc"
 #include "lowering_lifetime.inc"
 #include "lowering_laws.inc"
+#include "lowering_reserved.inc"
 
 // Anonymous classes and target-typed `new` (Types.md, Anonymous classes;
 // ObjectLifecycle.md, Target-typed new).
@@ -6674,6 +6927,34 @@ IrNode Lowering::destructure_source(const Statement& stmt, Context& context) {
     return result;
 }
 
+void Lowering::nesting_exceeded(const Span& at) {
+    static_assert(limits::lowering_nesting == 6144, "the messages below name the limit");
+    auto error = Diagnostic(at, "lowering nests more than 6,144 levels deep here").with_code("E0810");
+    error.label("this would be level 6,145");
+    if (resolving_.size() > 1) {
+        const auto& first = symbol(resolving_.front());
+        error.label(first.span, "'" + first.name + "' starts a chain of " + std::to_string(resolving_.size()) +
+                                    " declarations, each resolved inside the one before");
+        error.note("a declaration is resolved where it is first used, inside the declaration that uses it, and "
+                   "each level of the expressions, statements and types of every declaration in the chain counts");
+        error.help("declare each declaration before the declarations that use it, or make the chain shorter");
+    } else {
+        error.note("each expression, statement and type inside another counts one level");
+        error.help("give part of it a name with 'let', or move it into a function");
+    }
+    throw LoweringNestingExceeded{std::move(error)};
+}
+
+void Lowering::lowered_code_too_deep(const IrNode& node, SymbolId owner) {
+    static_assert(limits::lowering_nesting == 6144, "the messages below name the limit");
+    auto error = Diagnostic(node.span, "this lowers to code nested more than 6,144 levels deep").with_code("E0810");
+    error.label("this would be level 6,145 of the code of '" + symbol(owner).name + "'");
+    error.note("the arms of a match and the comparisons of a chain are lowered one inside the next, so each counts "
+               "one level, as each level of nested expressions and statements does");
+    error.help("split the match or the chain, for example into functions that each handle part of it");
+    throw LoweringNestingExceeded{std::move(error)};
+}
+
 } // namespace
 
 IrProgram lower(const std::vector<ParsedFile>& files) {
@@ -6683,6 +6964,16 @@ IrProgram lower(const std::vector<ParsedFile>& files) {
 IrProgram lower(const std::vector<ParsedFile>& files, LinkedImports linked, std::size_t proof_fuel) {
     auto* sink = DiagnosticSink::current();
     const auto mark = sink ? sink->size() : 0;
+    // An error that stops lowering carries the retired forms reported
+    // before it, each once and in source order after it, so that they
+    // are not lost and not printed again from the sink.
+    const auto with_retired_forms = [&](Diagnostic& error) {
+        if (!sink) return;
+        sink->deduplicate(mark);
+        auto deferred = sink->take_deferred(mark);
+        sort_by_source(deferred);
+        for (auto& retired : deferred) error.also(std::move(retired));
+    };
     try {
         auto program = Lowering{}.run(files, std::move(linked), proof_fuel);
         insert_polls(program);
@@ -6691,16 +6982,15 @@ IrProgram lower(const std::vector<ParsedFile>& files, LinkedImports linked, std:
         // The source loader adds the wrapper and lowers again, which reports
         // the retired forms again.
         throw;
+    } catch (const LoweringNestingExceeded& error) {
+        // Not a Diagnostic, so that no speculative lowering takes it; it is
+        // reported from here, as any other error that stops lowering.
+        deep_stack::finish_unwind();
+        auto diagnostic = error.diagnostic;
+        with_retired_forms(diagnostic);
+        throw diagnostic;
     } catch (Diagnostic& error) {
-        // An error that stops lowering carries the retired forms reported
-        // before it, each once and in source order after it, so that they
-        // are not lost and not printed again from the sink.
-        if (sink) {
-            sink->deduplicate(mark);
-            auto deferred = sink->take_deferred(mark);
-            sort_by_source(deferred);
-            for (auto& retired : deferred) error.also(std::move(retired));
-        }
+        with_retired_forms(error);
         throw;
     }
 }

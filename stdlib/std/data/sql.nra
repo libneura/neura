@@ -128,12 +128,12 @@ export let Sql = module (
 
         /// @brief "sql." and the kind in lower case with underscores, such as sql.constraint_violation.
         .Pure
-        export let.override code = func -> string => "sql." .. kind_code(kind);
+        export override let code = func -> string => "sql." .. kind_code(kind);
 
         /// @brief The kind, the action and the detail, such as
         /// "ConstraintViolation: execute: UNIQUE constraint failed: parts.code".
         .Pure
-        export let.override message = func -> string {
+        export override let message = func -> string {
             if (detail == "") {
                 return kind.to_string() .. ": " .. action;
             }
@@ -142,7 +142,7 @@ export let Sql = module (
 
         /// @brief Equal when kind, action and detail are.
         .Pure
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: SqlError) {
                 return false;
             }
@@ -151,12 +151,12 @@ export let Sql = module (
 
         /// @brief Combines the hashes of the kind, action and detail.
         .Pure
-        export let.override hash_code = func -> uint32 => hashing.combine(
+        export override let hash_code = func -> uint32 => hashing.combine(
             hashing.combine(hashing.combine(17, (kind as uint32)), action.hash_code()), detail.hash_code());
 
         /// @brief The message.
         .Pure
-        export let.override to_string = func -> string => message();
+        export override let to_string = func -> string => message();
     );
 
     /// @brief The ErrorKind of an SQL error, looking through Context errors; None for any other error.
@@ -350,7 +350,7 @@ export let Sql = module (
 
         /// @brief Equal kinds and payloads; Floats compare by their bits, so NaN equals NaN.
         .Pure
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: Value) {
                 return false;
             }
@@ -370,7 +370,7 @@ export let Sql = module (
 
         /// @brief Combines the kind and the payload.
         .Pure
-        export let.override hash_code = func -> uint32 {
+        export override let hash_code = func -> uint32 {
             let hash = hashing.combine(hashing.combine(17, kind as uint32), hashing.of_int64(integer));
             hash = hashing.combine(hash, hashing.of_uint64(real.to_bits()));
             hash = hashing.combine(hash, characters.hash_code());
@@ -383,7 +383,7 @@ export let Sql = module (
         /// @brief NULL, true or false, the number, the text in single quotes with quotes doubled, or the
         /// bytes as X'..' hexadecimal.
         .Pure
-        export let.override to_string = func -> string => match (kind) {
+        export override let to_string = func -> string => match (kind) {
             ValueKind.Null => "NULL",
             ValueKind.Bool => integer == 1 ? "true" : "false",
             ValueKind.Int => integer.to_string(),
@@ -531,7 +531,7 @@ export let Sql = module (
         };
 
         /// @brief A fixed description.
-        export let.override to_string = func -> string => "Wire(" .. kinds.length.to_string() .. " values)";
+        export override let to_string = func -> string => "Wire(" .. kinds.length.to_string() .. " values)";
     );
 
     /// @brief The values the host sent, in order.
@@ -609,7 +609,7 @@ export let Sql = module (
 
         /// @brief Equal names in the same order.
         .Pure
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: Columns) {
                 return false;
             }
@@ -626,7 +626,7 @@ export let Sql = module (
 
         /// @brief Combines the names' hashes.
         .Pure
-        export let.override hash_code = func -> uint32 {
+        export override let hash_code = func -> uint32 {
             let hash: uint32 = 23;
             for (let name in names) {
                 hash = hashing.combine(hash, name.hash_code());
@@ -636,7 +636,7 @@ export let Sql = module (
 
         /// @brief The names separated by commas.
         .Pure
-        export let.override to_string = func -> string {
+        export override let to_string = func -> string {
             let out = "";
             for (let i in 0 .. names.length) {
                 out = out + (i == 0 ? "" : ", ") + names[i];
@@ -811,7 +811,7 @@ export let Sql = module (
 
         /// @brief Equal column names and values.
         .Pure
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: Row) {
                 return false;
             }
@@ -828,7 +828,7 @@ export let Sql = module (
 
         /// @brief Combines the names and values.
         .Pure
-        export let.override hash_code = func -> uint32 {
+        export override let hash_code = func -> uint32 {
             let hash: uint32 = 19;
             for (let i in 0 .. cells.length) {
                 hash = hashing.combine(hashing.combine(hash, header.names[i].hash_code()), cells[i].hash_code());
@@ -838,7 +838,7 @@ export let Sql = module (
 
         /// @brief The columns and values, such as "Row(id=7, name='bolt')".
         .Pure
-        export let.override to_string = func -> string {
+        export override let to_string = func -> string {
             let out = "Row(";
             for (let i in 0 .. cells.length) {
                 out ..= (i == 0 ? "" : ", ") .. header.names[i] .. "=" .. cells[i].to_string();
@@ -988,11 +988,11 @@ export let Sql = module (
 
         /// @brief The pool's name, such as "Pool(main)"; the host keeps its URL and password.
         .Pure
-        export let.override to_string = func -> string => "Pool(" .. name .. ")";
+        export override let to_string = func -> string => "Pool(" .. name .. ")";
 
         /// @brief Equal names.
         .Pure
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: Pool) {
                 return false;
             }
@@ -1001,7 +1001,7 @@ export let Sql = module (
 
         /// @brief The name's hash.
         .Pure
-        export let.override hash_code = func -> uint32 => name.hash_code();
+        export override let hash_code = func -> uint32 => name.hash_code();
     );
 
     /// @brief The pool named `name`, or NotFound when the host has none; CapabilityDenied without a host.
@@ -1148,7 +1148,7 @@ export let Sql = module (
 
         /// @brief The pool and state, such as "Connection(main, open)"; never the URL or a password.
         .Pure
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             "Connection(" .. pool_name .. (open_now ? ", open)" : ", closed)");
     );
 
@@ -1273,7 +1273,7 @@ export let Sql = module (
 
         /// @brief The pool and state, such as "Transaction(main, active)".
         .Pure
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             "Transaction(" .. pool_name .. (active ? ", active)" : ", ended)");
     );
 
@@ -1373,7 +1373,7 @@ export let Sql = module (
 
         /// @brief The columns and state, such as "Cursor(id, name; open)".
         .Pure
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             "Cursor(" .. columns.to_string() .. (open_now ? "; open)" : "; closed)");
     );
 );

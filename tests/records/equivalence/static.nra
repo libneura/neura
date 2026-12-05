@@ -58,7 +58,7 @@ let shadowed = func<T: Additive<T>>() -> int {
 };
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line("start");
         // The first use of Money is the call of T.zero() in first<Money>.
         console.print_line(first<Money>().cents.to_string());

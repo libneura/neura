@@ -6,7 +6,7 @@ let merlin = import:Std.Crypto.Advanced.Merlin;
 let program = import:Std.Program;
 
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let transcript: merlin.Transcript = new(new);
         let _ = bulletproofs.prove_with(transcript, 8, 1, new, new);
         return program.ExitCode.Ok;

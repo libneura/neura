@@ -6,10 +6,10 @@ let Classes = module:program.Entry (
     let Integer = class (
         export let value: int;
         export let init = func(number: int) -> void { value = number; };
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             return other is Integer && value == (other as Integer).value;
         };
-        export let.override hash_code = func() -> uint32 {
+        export override let hash_code = func() -> uint32 {
             return value as uint32;
         };
     );
@@ -24,7 +24,7 @@ let Classes = module:program.Entry (
     let text = func<T>(value: T) -> string { return value.to_string(); };
     let bound_nil = func<T: class>() -> T { return nil; };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let xyz: class = new Integer(10);
         let equal: class = new Integer(10);
         let marker: class = new Marker();

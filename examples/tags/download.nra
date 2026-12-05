@@ -40,7 +40,7 @@ let Download = class (
 );
 
 let Example = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let download = new Download("https://example.com/data");
         download.attempts = 5;
 

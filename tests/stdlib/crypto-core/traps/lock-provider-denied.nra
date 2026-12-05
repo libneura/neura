@@ -6,7 +6,7 @@ let.promote _ = import:Std.Crypto.Core.SecretBytes;
 let program = import:Std.Program;
 
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         new SecretBytes(new([1])).lock();
         return program.ExitCode.Ok;
     };

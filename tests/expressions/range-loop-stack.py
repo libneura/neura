@@ -20,7 +20,7 @@ PROGRAM = """let console = import:Std.Io.Console;
 let program = import:Std.Program;
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let total = 0;
         SOURCE
         for (let value in RANGE) {

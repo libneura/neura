@@ -27,7 +27,7 @@ export let Utf8Writer = module (
             sink(bytes.of_string(text .. "\n"));
 
         /// @brief Names the writer.
-        export let.override to_string = func -> string => "Utf8Writer";
+        export override let to_string = func -> string => "Utf8Writer";
     );
 
     /// @brief Creates a UTF-8 writer over the supplied byte sink.

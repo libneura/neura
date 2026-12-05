@@ -50,7 +50,7 @@ let console = import:Std.Io.Console;
 let program = import:Std.Program;
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let digits = 0 ..= 9;                 // [0, 1, ..., 9]
         let countdown = 6 ..= 0 : -3;         // [6, 3, 0]
         let top: uint8[] = 250 ..= 255;       // ends at the uint8 maximum
@@ -116,7 +116,7 @@ let frozen = import:Std.Collections.Frozen;
 let program = import:Std.Program;
 
 let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let source: string[] = ["bolt", "nut"];
         let parts = frozen.copy_of<string>(source);
         source[0] = "gear";

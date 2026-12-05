@@ -232,7 +232,7 @@ export let ProtoWire = module (
         };
 
         /// @brief The number of bytes written.
-        export let.override to_string = func -> string => "ProtoWriter(" .. out.length.to_string() .. " bytes)";
+        export override let to_string = func -> string => "ProtoWriter(" .. out.length.to_string() .. " bytes)";
 
         /// @brief Appends the low `count` bytes of `value`, least significant first.
         let append_le = func(value: uint64, count: int) {
@@ -257,7 +257,7 @@ export let ProtoWire = module (
         };
 
         /// @brief Equal when the number and wire type are.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: FieldKey) {
                 return false;
             }
@@ -265,11 +265,11 @@ export let ProtoWire = module (
         };
 
         /// @brief Combines the number and wire type.
-        export let.override hash_code = func -> uint32 =>
+        export override let hash_code = func -> uint32 =>
             hashing.combine(hashing.combine(17, field as uint32), wire_type as uint32);
 
         /// @brief `field N, wire type W`.
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             "field " .. field.to_string() .. ", wire type " .. wire_type.to_string();
     );
 
@@ -456,7 +456,7 @@ export let ProtoWire = module (
         };
 
         /// @brief The position and the end.
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             "ProtoReader(at " .. offset.to_string() .. " of " .. end.to_string() .. ")";
 
         /// @brief Reads `count` little-endian bytes.

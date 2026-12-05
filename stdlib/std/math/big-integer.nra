@@ -270,7 +270,7 @@ export let BigInteger = module (
 
         /// @brief Tests whether another BigInteger has the same sign and magnitude.
         /// Reading the argument can run its class hook.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not value: BigInteger) {
                 return false;
             }
@@ -280,7 +280,7 @@ export let BigInteger = module (
         /// @brief Starts at 0, combines each limb from most to least significant, then negates (wrapping) for a
         /// negative value.
         .Pure
-        export let.override hash_code = func -> uint32 {
+        export override let hash_code = func -> uint32 {
             let h: uint32 = 0;
             for (let i = magnitude.length - 1; i >= 0; i--) {
                 h = hashing.combine(h, magnitude[i]);
@@ -338,7 +338,7 @@ export let BigInteger = module (
 
         /// @brief Decimal, by repeated division by 10^9 and nine-digit groups.
         .Pure
-        export let.override to_string = func -> string => magnitude_text(signum, magnitude, 10);
+        export override let to_string = func -> string => magnitude_text(signum, magnitude, 10);
 
         /// @brief Lowercase digits. A radix outside 2 through 36 traps.
         .Pure

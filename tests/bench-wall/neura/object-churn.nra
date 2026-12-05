@@ -37,7 +37,7 @@ export let ObjectChurn = module:program.Entry (
         };
     );
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         last n = result.value_or<int32>(int32s.parse(args[0]), 0);
         last random: Random = new;
         let survivors = array_list.create<Particle>();

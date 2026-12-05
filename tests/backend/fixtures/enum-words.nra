@@ -29,5 +29,5 @@ export let Words = module (
 let program = import:Std.Program;
 
 let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode => program.ExitCode.Ok;
+    export override let main = func(args: string[]) -> program.ExitCode => program.ExitCode.Ok;
 );

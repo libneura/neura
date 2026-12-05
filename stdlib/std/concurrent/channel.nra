@@ -23,7 +23,7 @@ export let Channel = module (
         export let init = func {};
 
         /// @brief Names the channel identity.
-        export let.override to_string = func -> string => "State";
+        export override let to_string = func -> string => "State";
     );
 
     /// @brief The sending end of a channel of T.
@@ -62,7 +62,7 @@ export let Channel = module (
         };
 
         /// @brief Names the sending end.
-        export let.override to_string = func -> string => "Sender";
+        export override let to_string = func -> string => "Sender";
     );
 
     /// @brief The receiving end of a channel of T.
@@ -102,7 +102,7 @@ export let Channel = module (
         };
 
         /// @brief Names the receiving end.
-        export let.override to_string = func -> string => "Receiver";
+        export override let to_string = func -> string => "Receiver";
     );
 
     /// @brief Closes a channel. A coordinator keeps the closer, so a task that only sends or receives cannot.
@@ -123,7 +123,7 @@ export let Channel = module (
         };
 
         /// @brief Names the closing end.
-        export let.override to_string = func -> string => "Closer";
+        export override let to_string = func -> string => "Closer";
     );
 
     /// @brief Opens a channel that buffers `capacity` values of the transferable type T. Capacity 0 is a

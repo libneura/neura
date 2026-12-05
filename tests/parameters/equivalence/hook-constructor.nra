@@ -2,22 +2,22 @@
 let console = import:Std.Io.Console;
 let program = import:Std.Program;
 let log: string = "";
-let record = func(line: string) {
+let record_ = func(line: string) {
     if (log != "") { log += "\n"; }
     log += line;
 };
 
 let Session = class (
-    | set: { record("admit"); return value; };
-    export let init = func(label: string) { record("evaluate " + label); };
+    | set: { record_("admit"); return value; };
+    export let init = func(label: string) { record_("evaluate " + label); };
 );
 let Pair = class (
     export let init = func(left: Session, right: Session) {
-        record("init pair");
+        record_("init pair");
     };
 );
 export let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let pair = new Pair(right: new Session("right"), left: new Session("left"));
         console.print_line(log);
         return program.ExitCode.Ok;

@@ -118,6 +118,6 @@ export let Walk = module (
             return false;
         };
 
-        export let.override to_string = func -> string => "WalkEngine";
+        export override let to_string = func -> string => "WalkEngine";
     );
 );

@@ -94,7 +94,7 @@ let board = html(title: string, rows: string[], columns: int32[], show: bool, di
 };
 
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line("shown");
         testing.walk(board("T", ["a", "b"], [1, 2], true, 4), "");
         console.print_line("skipped");

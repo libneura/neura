@@ -29,7 +29,7 @@ let running = func(ready: channels.Sender<int>) -> int {
 };
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let spin = args.length > 0 && args[0] == "running";
         let [ready, started, ready_closer] = channels.open<int>(64);
         let [unused, never, never_closer] = channels.open<int>(1);

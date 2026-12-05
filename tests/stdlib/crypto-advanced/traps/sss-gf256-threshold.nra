@@ -5,7 +5,7 @@ let program = import:Std.Program;
 let sss = import:Std.Crypto.Advanced.Sss;
 
 let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let _ = sss.combine(new, 1);
         return program.ExitCode.Ok;
     };

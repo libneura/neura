@@ -78,7 +78,7 @@ export let TcpListener = module (
         };
 
         /// @brief `TcpListener(port N, open)` or `TcpListener(port N, closed)`.
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             "TcpListener(port " .. local_port.to_string() .. (open_now ? ", open)" : ", closed)");
 
         /// @brief Waits for the next connection. Fails with Cancelled when the task's scope is cancelled first.
@@ -123,6 +123,26 @@ export let TcpListener = module (
                 DoneOutcome.Error(code) => Result<Unit>.Err(host_error.io(code, "listener close failed", handle.address)),
             };
         };
+
+        /// @brief The provider's socket ID while the listener is open, for `Std.Net.TcpPending`; -1 once closed.
+        .Hidden
+        export let started_socket = func -> int64 => open_now ? handle.id : 0 - 1;
+
+        /// @brief An accept on a closed listener, as `accept` returns it; for `Std.Net.TcpPending`.
+        .Hidden
+        export let accept_closed = func -> Result<TcpStream> =>
+            Result<TcpStream>.Err(bytes.closed("listener", handle.address));
+
+        /// @brief The stream an accept answered, as `accept` returns it; for `Std.Net.TcpPending`.
+        .Hidden
+        export let accept_answered = func(accepted: [int64, string, int]) -> Result<TcpStream> =>
+            Result<TcpStream>.Ok(new TcpStream(peer_handle(accepted)));
+
+        /// @brief The error of a failed accept, as `accept` returns it; for `Std.Net.TcpPending`. Code 1 is the
+        /// provider's answer to an accept whose listener the program closed while it was pending: Closed.
+        .Hidden
+        export let accept_failed = func(code: uint32) -> Result<TcpStream> => code == 1 ? accept_closed()
+            : Result<TcpStream>.Err(host_error.io(code, "accept failed", handle.address));
     );
 
     /// @brief Listens on `host` (a name or an address; empty for every interface) and `port`; port 0 asks the

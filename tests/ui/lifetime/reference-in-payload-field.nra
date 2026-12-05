@@ -15,7 +15,7 @@ let Holder = class (
 );
 
 let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let holder = new Holder();
         holder.keep();
         return program.ExitCode.Ok;

@@ -1008,8 +1008,7 @@ LinkedImports link_artifacts(const std::vector<ParsedFile>& parsed, std::vector<
         std::map<std::string, SymbolId> selectors;
         for (const auto& [selector, site] : artifact.selectors)
             selectors.emplace(selector, artifact_module(artifact, selector, site));
-        const auto remap = link_ir(linked.program, std::move(artifact.program), artifact.span,
-                                   artifact.minor_version < 6, proof_fuel);
+        const auto remap = link_ir(linked.program, std::move(artifact.program), artifact.span, proof_fuel);
         for (const auto mapped : remap) {
             if (mapped == no_symbol) continue;
             const auto& item = linked.program.symbols[mapped];

@@ -1,0 +1,21 @@
+neura-trace 4
+settings quantum 1024 max-tasks 65536 max-queued-messages 1048576 max-pending-requests 4096
+request neura.net.quic.connect 1 ["127.0.0.1", 4433, 0, "localhost", ["probe"], 0, 30000000000, 1200, 0, 0, 0] task 0 tick 0 cancellable
+ok [16777217, "probe", 0, "127.0.0.1", 4433]
+request neura.net.quic.open_stream 1 [16777217, 1] task 0 tick 1
+ok 0
+request neura.net.quic.stream_read 1 [16777217, 0, 4, 0] task 0 tick 1 cancellable
+ok ["pingpong", 0, 18446744073709551615]
+request neura.console.write_line 1 ["plain read: Other: QUIC stream read answered 8 bytes for at most 4 (127.0.0.1:4433)"] task 0 tick 2
+ok 0
+request neura.net.quic.stream_read 1 [16777217, 0, 4, 0] task 0 tick 2 cancellable started
+ok ["pingpong", 0, 18446744073709551615]
+request neura.console.write_line 1 ["started read: Other: QUIC stream read answered 8 bytes for at most 4 (127.0.0.1:4433)"] task 0 tick 3
+ok 0
+request neura.net.quic.close 1 [16777217, 0, 0, 0] task 0 tick 3 cancellable
+ok 1
+deliver 0 0
+deliver 1 2
+deliver 2 4
+deliver 3 6
+outcome completed 0

@@ -14,7 +14,7 @@ let Primitives = module:program.Entry (
         return float64.from_bits(bits).to_bits();
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let text = "Aé🙂";
         check(text.byte_length == 7);
         check(text.byte_at(1) == 195);

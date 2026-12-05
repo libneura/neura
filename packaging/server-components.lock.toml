@@ -46,3 +46,16 @@ signing_subkey = "516B622918D15C478AB1EA3A5339A2BE82E07DEC"
 license = "MIT"
 license_path = "nghttp2-1.71.0/COPYING"
 license_sha256 = "6b94f3abc1aabd0c72a7c7d92a77f79dda7c8a0cb3df839a97890b4116a2de2a"
+
+# The assembler of OpenSSL's x86_64 code on Windows (AES-NI, CLMUL and the
+# other perlasm routines; OpenSSL's VC-WIN64A target accepts only NASM). A
+# build tool: nothing of it is linked or shipped. The official win64 archive,
+# unpacked into the build's work directory and put first on PATH for
+# OpenSSL's configure and build; no installer, and no other NASM is looked
+# for. No signature is pinned for it: the SHA-256 below is the check. The
+# Windows build refuses to run while sha256 is empty.
+[providers.nasm]
+version = "2.16.03"
+source = "https://www.nasm.us/pub/nasm/releasebuilds/2.16.03/win64/nasm-2.16.03-win64.zip"
+sha256 = "3ee4782247bcb874378d02f7eab4e294a84d3d15f3f6ee2de2f47a46aa7226e6"
+license = "BSD-2-Clause"

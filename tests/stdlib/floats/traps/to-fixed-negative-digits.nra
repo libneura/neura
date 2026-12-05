@@ -5,7 +5,7 @@ let floats = import:Std.Core.Float64;
 let program = import:Std.Program;
 
 export let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line(floats.to_fixed(1.5, 0));
         console.print_line(floats.to_fixed(1.5, -1));
         console.print_line("unreachable");

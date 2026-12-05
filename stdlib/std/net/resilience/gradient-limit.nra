@@ -124,7 +124,7 @@ export let GradientLimit = module (
         };
 
         /// @brief Text such as "GradientLimit(limit 50)".
-        export let.override to_string = func -> string => "GradientLimit(limit " .. limit().to_string() .. ")";
+        export override let to_string = func -> string => "GradientLimit(limit " .. limit().to_string() .. ")";
     );
 
     /// @brief Netflix's defaults: initial 50, min 1, max 1000, smoothing 0.2, tolerance 2, backoff 0.9, queue floor 4.

@@ -199,7 +199,7 @@ export let TreeSet = module (
 
         /// @brief Another TreeSet of the same size whose elements this set all
         /// contains.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: TreeSet<T>) {
                 return false;
             }
@@ -217,7 +217,7 @@ export let TreeSet = module (
         };
 
         /// @brief The wrapping sum of the element hashes.
-        export let.override hash_code = func -> uint32 {
+        export override let hash_code = func -> uint32 {
             let total: uint64 = 0;
             last items = map.keys();
             last count = items.length;
@@ -231,7 +231,7 @@ export let TreeSet = module (
 
         /// @brief Formats elements as `{a, b, c}` in ascending order. The set prints "(this collection)"
         /// where its own text reaches it again.
-        export let.override to_string = func -> string {
+        export override let to_string = func -> string {
             if (printing) {
                 return "(this collection)";
             }

@@ -54,7 +54,7 @@ let operand = func(value: int) -> int {
 let label = func<T: Named>(value: T) -> string => value.name;
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let named: Named[] = [new Plain(), new Traced()];
         for (let item in named) {
             console.print_line(item.name);

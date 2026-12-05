@@ -29,7 +29,7 @@ The following public declarations are taken from the module source; each links t
 - **DnsCache** · [`export let CacheResult = enum ( Miss, Answer(messages.ResourceRecord[list]), NameError, NoData )`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/dns-cache.nra#L36)
   What a lookup found.
 - **DnsCache** · [`export let DnsCache = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/dns-cache.nra#L66)
-  The cache. Tagged `#Final`, `#NotThreadSafe`.
+  The cache. Tagged `.Final`, `.NotThreadSafe`.
 - **DnsCache.DnsCache** · [`export last capacity: int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/dns-cache.nra#L70)
   The most entries kept.
 - **DnsCache.DnsCache** · [`export last min_ttl: int64`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/dns-cache.nra#L72)
@@ -41,15 +41,15 @@ The following public declarations are taken from the module source; each links t
 - **DnsCache.DnsCache** · [`export let init = func(time: Clock)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/dns-cache.nra#L90)
   A cache over `time` with the defaults; or with a capacity and TTL clamps (seconds). A capacity below 1, a negative clamp or `min` above `max` traps with "invalid argument: cache".
 - **DnsCache.DnsCache** · [`export let size = func -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/dns-cache.nra#L109)
-  The entries held, expired ones included until they are dropped. Tagged `#NoDiscard`.
+  The entries held, expired ones included until they are dropped. Tagged `.NoDiscard`.
 - **DnsCache.DnsCache** · [`export let hits = func -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/dns-cache.nra#L113)
-  Lookups that found an entry. Tagged `#NoDiscard`.
+  Lookups that found an entry. Tagged `.NoDiscard`.
 - **DnsCache.DnsCache** · [`export let misses = func -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/dns-cache.nra#L117)
-  Lookups that found none. Tagged `#NoDiscard`.
+  Lookups that found none. Tagged `.NoDiscard`.
 - **DnsCache.DnsCache** · [`export let evictions = func -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/dns-cache.nra#L121)
-  Entries dropped to make room. Tagged `#NoDiscard`.
+  Entries dropped to make room. Tagged `.NoDiscard`.
 - **DnsCache.DnsCache** · [`export let get = func(question: messages.Question) -> CacheResult`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/dns-cache.nra#L126)
-  The cached result for a question: a name error for its name and class, otherwise the answer or no-data entry for its name, type and class; Miss when none is live. Tagged `#NoDiscard`.
+  The cached result for a question: a name error for its name and class, otherwise the answer or no-data entry for its name, type and class; Miss when none is live. Tagged `.NoDiscard`.
 - **DnsCache.DnsCache** · [`export let put_answer = func(question: messages.Question, records: messages.ResourceRecord[list]) -> int64`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/dns-cache.nra#L161)
   Caches `records` as the answer to `question` for their smallest TTL, clamped. An empty list stores nothing. Returns the TTL used in seconds, or -1 when nothing was stored.
 - **DnsCache.DnsCache** · [`export let put_negative = func(question: messages.Question, name_error: bool, authority: messages.ResourceRecord[list]) -> int64`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/dns-cache.nra#L178)
@@ -58,10 +58,10 @@ The following public declarations are taken from the module source; each links t
   Drops every entry for the question's name, type and class, and its name error.
 - **DnsCache.DnsCache** · [`export let clear = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/dns-cache.nra#L196)
   Drops everything.
-- **DnsCache.DnsCache** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/dns-cache.nra#L202)
+- **DnsCache.DnsCache** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/dns-cache.nra#L202)
   Text such as "DnsCache(3 of 1024 entries)".
 - **DnsCache** · [`export let negative_ttl = func(authority: messages.ResourceRecord[list]) -> int64`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/dns-cache.nra#L296)
-  The negative TTL of an authority section: the smaller of the first SOA record's TTL and its MINIMUM (RFC 2308 sections 3 and 5), or -1 when there is no SOA. Tagged `#NoDiscard`.
+  The negative TTL of an authority section: the smaller of the first SOA record's TTL and its MINIMUM (RFC 2308 sections 3 and 5), or -1 when there is no SOA. Tagged `.NoDiscard`.
 <!-- END SOURCE API -->
 
 ## Detailed contracts

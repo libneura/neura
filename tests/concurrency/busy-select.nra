@@ -12,7 +12,7 @@ let durations = import:Std.Time.Duration;
 let result = import:Std.Core.Result;
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let [out, incoming, closer] = channels.open<int>(0);
         let spins: int64 = 0;
         let received = false;

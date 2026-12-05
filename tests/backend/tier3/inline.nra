@@ -161,9 +161,9 @@ let Tier3Inline = module:program.Entry (
         return total;
     };
 
-    let weigh = func(all: Shape[list], first: int32, last: int32) -> int64 {
+    let weigh = func(all: Shape[list], first: int32, last_: int32) -> int64 {
         let total: int64 = 0;
-        for (let i = first; i < last; i = i + 1) {
+        for (let i = first; i < last_; i = i + 1) {
             total = add(total, all[i].weight(i as int64));
         }
         return total;
@@ -233,7 +233,7 @@ let Tier3Inline = module:program.Entry (
         return total;
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let kind = "calls";
         let size = 20;
         if (args.length > 0) {

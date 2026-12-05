@@ -178,7 +178,7 @@ export let Jwe = module (
         /// @brief A fixed placeholder for the key.
         /// @see [Std.Crypto.Token.Jwe](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Jwe)
         .Since("0.3.0")
-        export let.override to_string = func -> string => "Jwe.DirectKey(<redacted>)";
+        export override let to_string = func -> string => "Jwe.DirectKey(<redacted>)";
     );
 
     /// @brief An AES JWE key-encryption key with both expected algorithms fixed by the caller.
@@ -232,7 +232,7 @@ export let Jwe = module (
         /// @brief A fixed placeholder for the key.
         /// @see [Std.Crypto.Token.Jwe](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Jwe)
         .Since("0.3.0")
-        export let.override to_string = func -> string => "Jwe.WrappingKey(<redacted>)";
+        export override let to_string = func -> string => "Jwe.WrappingKey(<redacted>)";
     );
 
     /// @brief The AES-GCM key encryption algorithm bound to a JWE wrapping key.
@@ -327,7 +327,7 @@ export let Jwe = module (
         /// @brief A fixed redacted display.
         /// @see [Std.Crypto.Token.Jwe](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Jwe)
         .Since("0.3.0")
-        export let.override to_string = func -> string => "Jwe.GcmWrappingKey(<redacted>)";
+        export override let to_string = func -> string => "Jwe.GcmWrappingKey(<redacted>)";
     );
 
     /// @brief A password bound to a PBES2 algorithm, a content algorithm, and a PBKDF2 iteration budget.
@@ -396,7 +396,7 @@ export let Jwe = module (
         /// @brief A fixed redacted display.
         /// @see [Std.Crypto.Token.Jwe](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Jwe)
         .Since("0.3.0")
-        export let.override to_string = func -> string => "Jwe.Pbes2Key(<redacted>)";
+        export override let to_string = func -> string => "Jwe.Pbes2Key(<redacted>)";
     );
 
     const RsaOaep256 = "RSA-OAEP-256";
@@ -436,7 +436,7 @@ export let Jwe = module (
         /// @brief Whether the key and the content encryption algorithm are equal.
         /// @see [Std.Crypto.Token.Jwe](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Jwe)
         .Since("0.3.0")
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not right: RsaWrappingKey) {
                 return false;
             }
@@ -446,12 +446,12 @@ export let Jwe = module (
         /// @brief A hash of the public key and the content algorithm.
         /// @see [Std.Crypto.Token.Jwe](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Jwe)
         .Since("0.3.0")
-        export let.override hash_code = func -> uint32 => hashing.combine(public_key.hash_code(), (encryption as int) as uint32);
+        export override let hash_code = func -> uint32 => hashing.combine(public_key.hash_code(), (encryption as int) as uint32);
 
         /// @brief The key management and content encryption names.
         /// @see [Std.Crypto.Token.Jwe](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Jwe)
         .Since("0.3.0")
-        export let.override to_string = func -> string => "Jwe.RsaWrappingKey(" .. content_name(encryption) .. ")";
+        export override let to_string = func -> string => "Jwe.RsaWrappingKey(" .. content_name(encryption) .. ")";
     );
 
     /// @brief An RSA private key bound to RSA-OAEP-256 and one content encryption algorithm.
@@ -525,7 +525,7 @@ export let Jwe = module (
         /// @brief A fixed placeholder for the key.
         /// @see [Std.Crypto.Token.Jwe](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Jwe)
         .Since("0.3.0")
-        export let.override to_string = func -> string => "Jwe.RsaUnwrappingKey(<redacted>)";
+        export override let to_string = func -> string => "Jwe.RsaUnwrappingKey(<redacted>)";
     );
 
     let ecdh_name = func(alg: EcdhAlgorithm) -> string => match (alg) {
@@ -598,7 +598,7 @@ export let Jwe = module (
         /// @brief Whether the recipient and both algorithms are equal.
         /// @see [Std.Crypto.Token.Jwe](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Jwe)
         .Since("0.3.0")
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not right: EcdhEncryptionKey) {
                 return false;
             }
@@ -608,13 +608,13 @@ export let Jwe = module (
         /// @brief A hash of the recipient and both algorithms.
         /// @see [Std.Crypto.Token.Jwe](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Jwe)
         .Since("0.3.0")
-        export let.override hash_code = func -> uint32 =>
+        export override let hash_code = func -> uint32 =>
             hashing.combine(hashing.combine(public_key.hash_code(), (algorithm as int) as uint32), (encryption as int) as uint32);
 
         /// @brief The configured algorithm names.
         /// @see [Std.Crypto.Token.Jwe](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Jwe)
         .Since("0.3.0")
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             "Jwe.EcdhEncryptionKey(" .. ecdh_name(algorithm) .. ", " .. content_name(encryption) .. ")";
     );
 
@@ -685,7 +685,7 @@ export let Jwe = module (
         /// @brief A fixed placeholder for the key.
         /// @see [Std.Crypto.Token.Jwe](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Jwe)
         .Since("0.3.0")
-        export let.override to_string = func -> string => "Jwe.EcdhDecryptionKey(<redacted>)";
+        export override let to_string = func -> string => "Jwe.EcdhDecryptionKey(<redacted>)";
     );
 
     let auth_error = func<T> -> Result<T> => Result<T>.Err(error.custom("crypto.authentication_failed",
@@ -828,13 +828,13 @@ export let Jwe = module (
         // RFC 7516 section 5.1, step 13: compress before encrypting when the header asks for it.
         last zipped = zip_requested(protected);
         last content = zipped ? core.compress_raw(plaintext) : plaintext;
-        last sealed = seal_content(enc, cek, iv, content, words.utf8(header_part));
+        last sealed_bytes = seal_content(enc, cek, iv, content, words.utf8(header_part));
         if (zipped) {
             words.wipe(content);
         }
-        last split = sealed.length - tag_length(enc);
+        last split = sealed_bytes.length - tag_length(enc);
         return header_part .. "." .. jose.encode(encrypted_key) .. "." .. jose.encode(iv) .. "."
-            .. jose.encode(words.slice(sealed, 0, split)) .. "." .. jose.encode(words.slice(sealed, split, sealed.length));
+            .. jose.encode(words.slice(sealed_bytes, 0, split)) .. "." .. jose.encode(words.slice(sealed_bytes, split, sealed_bytes.length));
     };
 
     let OpenFields = class (
@@ -857,7 +857,7 @@ export let Jwe = module (
             tag = authentication_tag;
         };
 
-        export let.override to_string = func -> string => "Jwe.OpenFields";
+        export override let to_string = func -> string => "Jwe.OpenFields";
     );
 
     let decode_part = func(part: string, message: string) -> Result<uint8[list]> =>
@@ -945,8 +945,8 @@ export let Jwe = module (
             trap_with_message("invalid argument: JWE content encryption key must differ from its AES-GCM wrapping key");
         }
         defer words.wipe(kek);
-        last sealed = new aes_gcm.AesGcm(kek).seal(wrapping_iv, cek, new);
-        return [words.slice(sealed, 0, cek.length), words.slice(sealed, cek.length, sealed.length)];
+        last sealed_bytes = new aes_gcm.AesGcm(kek).seal(wrapping_iv, cek, new);
+        return [words.slice(sealed_bytes, 0, cek.length), words.slice(sealed_bytes, cek.length, sealed_bytes.length)];
     };
 
     let seal_gcm = func(key: GcmWrappingKey, plaintext, cek, content_iv, wrapping_iv: uint8[list]) -> Result<string> {

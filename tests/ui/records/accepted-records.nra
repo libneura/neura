@@ -17,12 +17,12 @@ let Split = record (
     name: string,
 );
 
-// Case 12: `record` stays a name everywhere else.
-let record = func(value: string) -> int => value.byte_length;
+// Case 12: elsewhere `record` names a member, reached through its owner.
+let Names = module (export let record = func(value: string) -> int => value.byte_length;);
 let first = "A";
 let second = "BC";
-let entry = record("B");
-let total = record(first) + record(second);
+let entry = Names.record("B");
+let total = Names.record(first) + Names.record(second);
 
 // Case 15: tags on the record and on a field.
 .Since("0.3.0")

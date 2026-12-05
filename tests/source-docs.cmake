@@ -271,27 +271,27 @@ endif()
 set(tagged "${TEST_DIR}/tagged.nra")
 file(WRITE "${tagged}" [=[
 /// Before the tags.
-#Deprecated(as_of: "0.2.0", use_instead: next)
-#[Since("0.1.0"), Author("Ada")]
+.Deprecated(as_of: "0.2.0", use_instead: next)
+.[Since("0.1.0"), Author("Ada")]
 let before = func() -> int32 {
     return 1;
 };
 
-#Stable
+.Stable
 /// Between the tags and the declaration.
 let between = func() -> int32 {
     return 2;
 };
 
-#Example("Tagged.count()")
+.Example("Tagged.count()")
 /// Among the tags.
-#SeeAlso(between)
+.SeeAlso(between)
 let among = func() -> int32 {
     return 3;
 };
 
 /// Not listed.
-#Hidden
+.Hidden
 let Secret = module (
     /// Not listed either.
     export let inner = func() -> int32 {
@@ -301,8 +301,8 @@ let Secret = module (
 
 let Colors = enum (
     /// The first color.
-    #Likely Red,
-    #Removed(version: "1.0.0", reason: "unused")
+    .Likely Red,
+    .Removed(version: "1.0.0", reason: "unused")
     /// The second color.
     Green,
 );

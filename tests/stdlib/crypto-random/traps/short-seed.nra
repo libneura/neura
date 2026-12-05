@@ -4,7 +4,7 @@ let drbg = import:Std.Crypto.Random.ChaCha20Drbg;
 let program = import:Std.Program;
 
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let _ = new drbg.ChaCha20Drbg(new([1, 2, 3]));
         return program.ExitCode.Ok;
     };

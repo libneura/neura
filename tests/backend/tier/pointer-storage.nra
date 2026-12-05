@@ -7,7 +7,7 @@ let program = import:Std.Program;
 let.promote _ = import:Std.Core.Pointer;
 
 let PointerStorage = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let storage = cell.of<int64>(0);
         let first: Pointer<int64> = new(storage);
         let second: Pointer<int64> = new(storage);

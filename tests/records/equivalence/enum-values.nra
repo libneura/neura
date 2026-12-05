@@ -9,14 +9,14 @@ let Shape = enum (Empty, Pair(int, int), Named { x: int, y: int }, Weight(float6
 let Box = enum (Store(Shape));
 let visits = 0;
 let Probe = class (
-    export let.override equals = func(other: class) -> bool {
+    export override let equals = func(other: class) -> bool {
         visits += 1;
         return false;
     };
 );
 let Values = enum (Missing, Pair(Probe, Probe));
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let named = Shape.Named { y: 4, x: 3 };
         let pair = Shape.Pair(3, 4);
         console.print_line(named.to_string());

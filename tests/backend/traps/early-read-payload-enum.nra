@@ -1,0 +1,23 @@
+// status: 139
+// stderr: read of an uninitialized global: global [0-9]+ in function 0 block [0-9]+ at early-read-payload-enum\.nra:19:20
+let console = import:Std.Io.Console;
+let program = import:Std.Program;
+
+let App = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        return program.ExitCode.Ok;
+    };
+);
+
+let Shape = enum (Empty, Square(int32), Pair(int32, string));
+
+console.print_line("start");
+
+// A payload enum is stored inline as its tag and payload words; none is
+// written before Later's initializer runs, so the read faults instead of
+// yielding tag 0 (Empty).
+let first: Shape = Later.shape;
+
+let Later = module (
+    export let shape: Shape = Shape.Square(2 * 3);
+);

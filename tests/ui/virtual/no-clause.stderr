@@ -2,8 +2,8 @@ error[E0575]: invalid accessor override
  --> $DIR/no-clause.nra:7:25
   |
 7 |     export let.override label: string;
-  |                         ^^^^^ an accessor override needs a '.override' clause
+  |                         ^^^^^ an accessor override needs an 'override' clause
   |
-  = help: follow the declaration with '| get.override: ...;' or '| set.override: ...;'
+  = help: follow the declaration with '| override get: ...;' or '| override set: ...;'
 
 For more information about this error, try `neura explain E0575`.

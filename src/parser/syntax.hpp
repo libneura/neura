@@ -417,9 +417,10 @@ struct AccessorClause {
     // `| get;` and `| set;` without a body: a clause of an interface property
     // (docs/design/Records030.md, Interface properties).
     bool bodyless{};
-    // The words written after the clause's word, `.virtual` or `.override`
-    // (Records030.md, Virtual accessors), each with its span. More than one
-    // is an error that lowering reports.
+    // The dispatch words `virtual` or `override` (Records030.md, Virtual
+    // accessors), written before the clause's word or, in the retiring form,
+    // after it with a '.', each with its span. More than one is an error that
+    // lowering reports.
     enum class Dispatch { None, Virtual, Override };
     Dispatch dispatch{Dispatch::None};
     std::vector<std::pair<std::string, Span>> dispatch_words{};
@@ -455,15 +456,16 @@ struct RecordSyntax {
 
 // A class hook clause, written after the '(' of a declared class and before
 // its first member (docs/design/Hooks030.md, Class hook clauses):
-// `| get: expression;`, `| set.override: { block };`. `get`, `set`, and
-// `value` are contextual words; `override` after the '.' is the keyword.
+// `| get: expression;`, `| override set: { block };`. `get`, `set`, and
+// `value` are contextual words; `override` is the keyword, written before
+// `get` or `set` or, in the retiring form, after a '.'.
 struct HookClause {
     bool setter{};
     // From the '|' through the clause's ';'.
     Span span;
     // The word `get` or `set`.
     Span keyword;
-    // The word `override` of `.override`, when written.
+    // The word `override`, when written.
     std::optional<Span> override_word{};
     // The expression form. Empty for a block body.
     std::optional<Expr> expression{};

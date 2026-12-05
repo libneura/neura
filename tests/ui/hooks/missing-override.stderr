@@ -9,7 +9,7 @@ error[E0539]: class 'Admin' inherits a 'set' hook from 'Session'
   |
 help: mark the clause as replacing it
   |
-9 |     | set.override: value;
-  |          +++++++++
+9 |     | override set: value;
+  |       +++++++++
 
 For more information about this error, try `neura explain E0539`.

@@ -4,8 +4,8 @@ error[E0575]: invalid accessor override
 7 |     export let size: int = 0;
   |                ---- 'size' declares a field
 8 |         | get.override: size;
-  |               ^^^^^^^^ '.override' needs 'let.override'
+  |               ^^^^^^^^ an 'override' clause needs 'override let'
   |
-  = help: override an inherited property with 'export let.override size: T;' followed by its '.override' clauses
+  = help: override an inherited property with 'export override let size: T;' followed by its 'override' clauses
 
 For more information about this error, try `neura explain E0575`.

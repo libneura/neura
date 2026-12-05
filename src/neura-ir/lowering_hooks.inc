@@ -141,20 +141,25 @@ void Lowering::lower_hooks(SymbolId cls) {
                 .label("this clause replaces the inherited one");
             if (user_source(symbol(inherited).span.file))
                 error.label(symbol(inherited).span, "the inherited '" + word + "' hook");
-            const Span after{clause.keyword.file, clause.keyword.line, clause.keyword.column + 3,
-                             clause.keyword.offset + clause.keyword.length, 0};
-            throw error.suggest("mark the clause as replacing it", after, ".override",
+            const Span before{clause.keyword.file, clause.keyword.line, clause.keyword.column,
+                              clause.keyword.offset, 0};
+            throw error.suggest("mark the clause as replacing it", before, "override ",
                                 Applicability::MachineApplicable);
         }
         if (inherited == no_symbol && clause.override_word) {
             const auto& word_span = *clause.override_word;
-            const Span dotted{clause.keyword.file, clause.keyword.line, clause.keyword.column + 3,
-                              clause.keyword.offset + clause.keyword.length,
-                              word_span.offset + word_span.length - (clause.keyword.offset + clause.keyword.length)};
+            // `override set` loses the word and the space after it;
+            // `set.override` loses the dot and the word.
+            const auto written = word_span.offset < clause.keyword.offset
+                ? Span{word_span.file, word_span.line, word_span.column, word_span.offset,
+                       clause.keyword.offset - word_span.offset}
+                : Span{clause.keyword.file, clause.keyword.line, clause.keyword.column + 3,
+                       clause.keyword.offset + clause.keyword.length,
+                       word_span.offset + word_span.length - (clause.keyword.offset + clause.keyword.length)};
             throw Diagnostic(word_span, "no base of " + hook_text::quoted(name) + " has a '" + word + "' hook")
                 .with_code("E0540")
                 .label("there is no '" + word + "' hook to override")
-                .suggest("remove '.override'", dotted, "", Applicability::MachineApplicable);
+                .suggest("remove 'override'", written, "", Applicability::MachineApplicable);
         }
         const auto class_type = symbol(cls).type;
         symbol(function).type = class_type;

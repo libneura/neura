@@ -1600,7 +1600,7 @@ private:
     }
 
     // Class hook clauses (docs/design/Hooks030.md, Class hook clauses):
-    //   hook-clause = "|" ("get" | "set") [ "." "override" ] ":" (expression | block) ";"
+    //   hook-clause = "|" ["override"] ("get" | "set") [ "." "override" ] ":" (expression | block) ";"
     // written after the '(' of a declared class and before its first member.
     // A clause there in an interface, a module, an enum or an anonymous class
     // is E0216 and is dropped. Tags or `export` before a clause are E0215.
@@ -1678,6 +1678,8 @@ private:
         }
         const auto start = cursor_;
         advance();
+        std::optional<Span> override_word;
+        if (at("override")) override_word = advance().span;
         const auto& keyword = current();
         if (keyword.kind != TokenKind::Identifier || (keyword.text != "get" && keyword.text != "set"))
             throw malformed_hook(keyword.span, "expected 'get' or 'set' after '|'")
@@ -1687,7 +1689,8 @@ private:
         HookClause clause;
         clause.setter = keyword.text == "set";
         clause.keyword = keyword.span;
-        if (match(".")) {
+        clause.override_word = override_word;
+        if (!override_word && match(".")) {
             if (!at("override"))
                 throw malformed_hook(current().span, "only '.override' may follow 'get' or 'set'")
                     .label("expected 'override', " + found_text(current()));
@@ -1759,6 +1762,16 @@ private:
             }
             const auto start = cursor_;
             advance();
+            AccessorClause clause;
+            // The dispatch words before the clause's word, `override` and
+            // `virtual`, in any order (Polymorphism.md, Virtual accessors).
+            while (at("override") || at_contextual("virtual")) {
+                const auto& word = advance();
+                clause.dispatch_words.emplace_back(word.text, word.span);
+                if (clause.dispatch == AccessorClause::Dispatch::None)
+                    clause.dispatch = word.text == "virtual" ? AccessorClause::Dispatch::Virtual
+                                                             : AccessorClause::Dispatch::Override;
+            }
             const auto& keyword = current();
             if (keyword.kind != TokenKind::Identifier || (keyword.text != "get" && keyword.text != "set"))
                 throw Diagnostic(keyword.span, "expected 'get' or 'set' after '|'").with_code("E0202")
@@ -1766,7 +1779,6 @@ private:
                                                           : "expected 'get' or 'set', " + found_text(keyword))
                     .help("an accessor clause is '| get: <expression>;' or '| set: <statement>;'");
             advance();
-            AccessorClause clause;
             clause.setter = keyword.text == "set";
             clause.keyword = keyword.span;
             // `.virtual` and `.override` (parser_records.inc), and the

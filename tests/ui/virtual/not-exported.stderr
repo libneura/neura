@@ -4,6 +4,6 @@ error[E0575]: invalid accessor override
 7 |     let.override label: string;
   |                  ^^^^^ an accessor override is exported
   |
-  = help: write 'export let.override label: T;'
+  = help: write 'export override let label: T;'
 
 For more information about this error, try `neura explain E0575`.

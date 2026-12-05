@@ -4,7 +4,7 @@ error[E0540]: no base of 'Session' has a 'get' hook
 3 |     | get.override: instance;
   |           ^^^^^^^^ there is no 'get' hook to override
   |
-help: remove '.override'
+help: remove 'override'
   |
 3 |     | get.override: instance;
   |          ---------

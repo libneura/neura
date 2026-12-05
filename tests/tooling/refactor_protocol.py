@@ -125,7 +125,7 @@ class RefactorTests(unittest.TestCase):
         actions = self.actions(source, 'Child', 'refactor.rewrite')
         action = next(item for item in actions if item['title'].startswith('Implement interface'))
         updated = self.assert_compiles_after(source, action)
-        self.assertIn('export let.override read', updated)
+        self.assertIn('export override let read', updated)
         self.assertIn('TODO: implement read', updated)
         self.assertNotIn('super.read', updated)
 

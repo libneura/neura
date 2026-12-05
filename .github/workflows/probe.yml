@@ -1,0 +1,91 @@
+name: Probe (macOS x86-64, two tests)
+
+# A throwaway check on a throwaway branch: builds as Tier 2's macOS x86-64 job
+# does and runs two tests repeatedly, alone and beside busy processes.
+on:
+  push:
+    branches:
+      - probe/pr74-macos-intel
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  probe:
+    name: Two tests, repeated (macOS x86-64)
+    runs-on: macos-15-intel
+    timeout-minutes: 150
+    env:
+      NEURA_LIBCLANG_REQUIRED: "1"
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+      HOMEBREW_NO_INSTALL_CLEANUP: "1"
+    steps:
+      - name: Check out the repository and its submodule
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: recursive
+
+      - name: The two shard selections
+        run: |
+          for shard in 1 2; do
+            python3 scripts/check-test-inventory.py select tests/inventory/tier2-macos-x86_64.txt --shards 2 --shard "$shard" --weights tests/inventory/macos-x86_64-weights.txt | wc -c
+          done
+
+      - name: Install the build dependencies
+        run: |
+          brew install libffi pkgconf gnu-tar gnupg
+          echo "PKG_CONFIG_PATH=$(brew --prefix libffi)/lib/pkgconfig" >> "$GITHUB_ENV"
+
+      - name: Restore the server components
+        id: server-components
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/server-components
+          key: server-components-${{ runner.os }}-${{ runner.arch }}-macos-15-intel-${{ hashFiles('packaging/server-components.lock.toml', 'packaging/build-server-components.sh', 'packaging/server-component-keys/*.asc') }}
+
+      - name: Build the server components
+        if: ${{ steps.server-components.outputs.cache-hit != 'true' }}
+        run: sh packaging/build-server-components.sh --jobs "$(sysctl -n hw.ncpu)" "$HOME/server-components"
+
+      - name: Describe the machine
+        run: |
+          uname -a
+          sw_vers
+          sysctl -n hw.ncpu
+          sysctl net.inet.tcp.sendspace net.inet.tcp.recvspace net.inet.tcp.autosndbufmax net.inet.tcp.autorcvbufmax || true
+
+      - name: Configure
+        run: >
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DNEURA_TEST_TIMEOUT_SCALE=12 -DNEURA_TEST_FRAME_HOOKS=ON
+          -DNEURA_ENABLE_SERVER_TLS=ON "-DOPENSSL_ROOT_DIR=$HOME/server-components/openssl"
+          "-DOPENSSL_INCLUDE_DIR=$HOME/server-components/openssl/include"
+          -DNEURA_ENABLE_SERVER_HTTP2=ON "-DNEURA_NGHTTP2_ROOT=$HOME/server-components/nghttp2"
+          -DNEURA_ENABLE_POSTGRES=ON "-DNEURA_LIBPQ_SOURCE=$HOME/server-components/postgresql"
+          "-DNEURA_LIBPQ_BUILD=$HOME/server-components/postgresql"
+          "-DNEURA_COMPONENT_LICENSES=$HOME/server-components/licenses"
+          "-DNEURA_SERVER_TEST_OPENSSL=$HOME/server-components/openssl/bin/openssl"
+
+      - name: Build
+        run: cmake --build build --parallel "$(sysctl -n hw.ncpu)" 2>&1 | tail -5
+
+      - name: The two tests alone, three times
+        run: ctest --test-dir build -R '^(stdlib-net-rpc-deadline|backend-host)$' --repeat until-fail:3 -V 2>&1 | grep -E 'RETRY|PASS (tcp|tls)-send|FAIL|AssertionError|Test +#|tests passed|host tests passed|expected'
+
+      - name: The two tests beside four busy processes, six times
+        if: ${{ !cancelled() }}
+        run: |
+          for n in 1 2 3 4; do (while :; do :; done) & done
+          trap 'kill $(jobs -p) 2>/dev/null || true' EXIT
+          ctest --test-dir build -R '^(stdlib-net-rpc-deadline|backend-host)$' --repeat until-fail:6 -V 2>&1 | grep -E 'RETRY|PASS (tcp|tls)-send|FAIL|AssertionError|Test +#|tests passed|host tests passed|expected'
+
+      - name: The two tests beside eight busy processes, three times
+        if: ${{ !cancelled() }}
+        run: |
+          for n in 1 2 3 4 5 6 7 8; do (while :; do :; done) & done
+          trap 'kill $(jobs -p) 2>/dev/null || true' EXIT
+          ctest --test-dir build -R '^(stdlib-net-rpc-deadline|backend-host)$' --repeat until-fail:3 -V 2>&1 | grep -E 'RETRY|PASS (tcp|tls)-send|FAIL|AssertionError|Test +#|tests passed|host tests passed|expected'

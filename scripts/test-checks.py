@@ -1075,6 +1075,19 @@ def migrate_reading() -> None:
         r'"let x = 1;\n#Pure\nlet f = 2;"', r'"\n#[Final]"', "sin#Pure", r"\n#endif")]),
          str([True, True, True] + [False] * 7 + [True, True, False, False]))
 
+    # A re-blessed expectation that no source edit reached is kept only where
+    # each changed line is the old one with the printed tag form replaced.
+    printed = module.CATEGORIES["tags"].printed
+    pattern = re.compile(printed[0])
+    before = "  = note: an #Internal declaration is usable only from 'acme'\n5 |  .Internal\n"
+    same("migrate: an expectation changed by the printed form alone", str([
+        module.printed_only(before, before.replace("#Internal", ".Internal"), pattern, printed[1]),
+        module.printed_only(before, before.replace("#Internal", ".Internal").replace("acme", "other"), pattern,
+                            printed[1]),
+        module.printed_only(before, before + "extra\n", pattern, printed[1]),
+        module.printed_only("color #fff and C#\n", "color .fff and C.\n", pattern, printed[1])]),
+        "[True, False, False, False]")
+
     # --verify compares blobs of the produced tree and of the commit.
     produced = module.tree_blobs("100644 aaa 0\ta.nra\n100644 bbb 0\tb.nra\n160000 ccc 0\tthird_party/x\n")
     wanted = module.tree_blobs("100644 blob aaa\ta.nra\n100644 blob ddd\tb.nra\n100644 blob eee\tc.nra\n"

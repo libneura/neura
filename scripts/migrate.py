@@ -37,7 +37,13 @@ kind of file that holds Neura source, so that one commit is one category:
    `prose` pattern) are listed for the documentation;
 5. then, unless --dry-run, the UI expectations of every area it touched are
    re-blessed (`ui-test.py --bless`; `.fixed` files are regenerated there),
-   and check-expectation-shift.py checks them against the source edits.
+   and check-expectation-shift.py checks them against the source edits;
+6. for a category whose compiler messages print the form differently (its
+   `printed` rule), unless --dry-run, every other UI area whose expectations
+   hold the old printed form is re-blessed too, so an expectation that no
+   source edit reached, such as one a merged base brought, follows the
+   compiler. Such an expectation is kept only where each changed line is the
+   old line with the printed form replaced; any other change needs a hand.
 
 Files that keep the retired form on purpose (its own tests, history) are the
 category's `skip` patterns. The script ends with what needs a hand: sites
@@ -96,6 +102,10 @@ class Category:
     # that is not a retired form (such as test templates): it runs only
     # with --dry-run.
     demonstration: bool = False
+    # The compiler's printed form changes with the category: (pattern of the
+    # old printed form, its replacement), applied line by line to a UI
+    # expectation. None when the messages do not change.
+    printed: tuple[str, str] | None = None
 
 
 HISTORY = ("CHANGELOG.md", "docs/design/*030.md", "docs/design/*031.md")
@@ -121,6 +131,8 @@ CATEGORIES = {
         # A tag name is capitalised, so neither a C preprocessor line nor a
         # CMake bracket comment (#[[, #[=[) nor an HTML entity matches.
         spelling=r"(?:(?<=\\n)|(?<![\w&]))#(?=\[(?![\[=])|[A-Z])",
+        # Diagnostics print a tag as '.Name' (and a group as '.[A, B]').
+        printed=(r"(?<![\w&])#(?=\[?[A-Z])", "."),
     ),
 }
 
@@ -561,6 +573,38 @@ def verify(options, scratch: Path) -> int:
     return 1
 
 
+def printed_only(before: str, after: str, pattern: re.Pattern, replacement: str) -> bool:
+    """Whether `after` is `before` with the old printed form replaced on
+    each line it changes, and nothing else."""
+    old, new = before.split("\n"), after.split("\n")
+    return len(old) == len(new) and all(
+        line == fresh or pattern.sub(replacement, line) == fresh for line, fresh in zip(old, new))
+
+
+def rebless_printed(neura: Path, category: Category, done: set[str], report: Report) -> None:
+    """Re-bless the UI areas not yet re-blessed whose expectations hold the
+    category's old printed form, and keep a re-blessed expectation only
+    where it changed by that form alone."""
+    pattern, replacement = re.compile(category.printed[0]), category.printed[1]
+    expectations = [path for path in tracked(["tests/ui/"])
+                    if path.endswith(".stderr") and not skipped(category, path)]
+    holding = sorted({str(Path(path).parent) for path in expectations
+                      if pattern.search((ROOT / path).read_text(encoding="utf-8"))} - done)
+    for area in holding:
+        files = [path for path in tracked([area + "/"]) if path.endswith((".stderr", ".fixed"))]
+        before = {path: (ROOT / path).read_text(encoding="utf-8") for path in files}
+        subprocess.run([sys.executable, str(ROOT / "scripts" / "ui-test.py"), "--neura", str(neura), "--bless",
+                        area], cwd=ROOT, check=False, capture_output=True)
+        for path in files:
+            after = (ROOT / path).read_text(encoding="utf-8")
+            if after == before[path]:
+                continue
+            if path.endswith(".stderr") and printed_only(before[path], after, pattern, replacement):
+                report.changed.add(path)
+            else:
+                report.hands.append(f"{path}: re-blessed with a change other than the printed form")
+
+
 def main() -> int:
     global ROOT
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
@@ -643,6 +687,8 @@ def main() -> int:
                                     "--worktree", "--paths", *areas], cwd=ROOT, capture_output=True, text=True)
             if shift.returncode != 0:
                 report.hands.append("re-blessed expectations not explained by the source edits:\n" + shift.stdout)
+        if category.printed:
+            rebless_printed(neura, category, set(areas), report)
 
     for code, count in sorted(report.edits.items()):
         print(f"{code}: {count} edits")

@@ -12,8 +12,8 @@ tree's standard library and one program, tests/program.nra:
   entry point and in a generic function: the images and the listings are
   the same, and the first site is in an image while the second is in the
   listing only;
-- tags respelled from `#` to `.` on a called function, on a function that
-  nothing calls and on a class: the listings are the same, and only the
+- tags respelled from `.Name` to the group `.[Name]` on a called function, on
+  a function that nothing calls and on a class: the listings are the same, and only the
   first tag is in an image;
 - a string literal whose text reads like positions: a change there is a
   difference;
@@ -55,7 +55,7 @@ let pick = func<T>(x: T, y: T, c: int) -> T {
 let unused = func(c: int) -> bool => c == 0 or 1;
 
 let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line("hi");
         return program.ExitCode.Ok;
     };
@@ -74,7 +74,7 @@ let either = func<T>(flag: bool, x: T, y: T) -> T {
 };
 
 let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line((not false).to_string());
         return program.ExitCode.Ok;
     };
@@ -87,22 +87,22 @@ TAGGED = """\
 let console = import:Std.Io.Console;
 let program = import:Std.Program;
 
-#Pure
+.Pure
 let total = func(n: int) -> int {
     if (n == 0) { return 0; }
     return n + total(n - 1);
 };
 
-#Pure
+.Pure
 let unused = func(n: int) -> int => n + 1;
 
-#Final
+.Final
 let Point = class (
     export let x: int = 0;
 );
 
 let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line(total(3).to_string());
         return program.ExitCode.Ok;
     };
@@ -115,7 +115,7 @@ let console = import:Std.Io.Console;
 let program = import:Std.Program;
 
 let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line("made at @a.nra:1:2 and at \\"a.nra\\":3:4 span(\\"a.nra\\":1:2+3)");
         return program.ExitCode.Ok;
     };
@@ -241,12 +241,13 @@ def main() -> int:
               f"site in no image (the listing comparison covers it): tests/program.nra:{template}\n" in output,
               output)
 
-        # Tags respelled from `#` to `.`.
-        dotted = TAGGED.replace("#Pure", ".Pure").replace("#Final", ".Final")
-        called, uncalled_tag = line_of(dotted, "let total") - 1, line_of(dotted, "let unused") - 1
-        class_tag = line_of(dotted, ".Final")
+        # Tags respelled from `.Name` to a group of one, `.[Name]` (the `#` sigil this case first respelled is
+        # retired, E0272, so a program written with it no longer builds at the base).
+        grouped = TAGGED.replace(".Pure", ".[Pure]").replace(".Final", ".[Final]")
+        called, uncalled_tag = line_of(grouped, "let total") - 1, line_of(grouped, "let unused") - 1
+        class_tag = line_of(grouped, ".[Final]")
         base = commit(repository, stdlib, {"tests/program.nra": TAGGED}, "tags")
-        tip = commit(repository, base, {"tests/program.nra": dotted}, "tags, respelled")
+        tip = commit(repository, base, {"tests/program.nra": grouped}, "tags, respelled")
         status, output = run(repository, base, tip)
         check("tags: the run passes", status == 0, output)
         check("tags: the listings are the same", "Listings differ (positions aside): 0," in output, output)

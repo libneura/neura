@@ -12,7 +12,7 @@ let linkers = import:Std.DynamicForeign.Linker;
 // every host's C library: Windows' ucrtbase.dll exports no printf (its headers
 // define it inline), so the variadic signature is declared for abs.
 export let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let linker = linkers.native_linker();
         let symbol = linker.default_lookup().find_or_trap("abs");
         console.print_line("found");

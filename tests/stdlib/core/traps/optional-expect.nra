@@ -4,7 +4,7 @@ let program = import:Std.Program;
 let optional = import:Std.Core.Optional;
 
 export let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let value = optional.expect<int>(optional.Optional<int>.None, "config value");
 
         return program.ExitCode.Ok;

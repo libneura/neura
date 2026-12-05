@@ -21,7 +21,7 @@ let combine = func(f, g: func(int, int) -> int, x, y: int) -> int {
 };
 
 let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line(distance(1.5, 2.0, "d="));
         console.print_line(sum(1, 2, 3, 4).to_string());
         console.print_line(pick(7, 8).to_string());

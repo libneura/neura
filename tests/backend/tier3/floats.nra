@@ -430,7 +430,7 @@ let Tier3Floats = module:program.Entry (
         console.println("plain lengths {:x}", total.to_bits());
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let kind = args[0];
         let size = 1;
         if (args.length > 1) {

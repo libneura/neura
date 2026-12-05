@@ -86,7 +86,7 @@ void report_inline_refusals(IrProgram& program) {
         if (!at || !seen.emplace(at->file, at->offset).second) continue;
         auto warning = Diagnostic::warning(*at, "inline", "cannot inline '" + function.name + "': " + refusal.reason)
             .with_code("W0004").label("inlining is required here");
-        warning.note("#Inline(always: true) lifts only the size budget of inline-calls; its other rules still apply");
+        warning.note(".Inline(always: true) lifts only the size budget of inline-calls; its other rules still apply");
         auto scoped = scoped_tag_warning(program, refusal.function, std::move(warning));
         if (!scoped) continue;
         if (scoped->severity() == Severity::Error) throw *scoped;

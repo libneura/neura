@@ -168,7 +168,7 @@ export let JsonBridge = module (
             return failure("reflect.json.type", path, "a value of type any cannot be decoded");
         }
         if (attributes.type_sensitive(type)) {
-            return failure("reflect.json.missing", path, "a #Sensitive " .. type.name .. " is not written as JSON");
+            return failure("reflect.json.missing", path, "a .Sensitive " .. type.name .. " is not written as JSON");
         }
         if (type.ordinal == 0) {
             return Result<model.Variant>.Ok(model.wrap(nil as class));
@@ -400,7 +400,7 @@ export let JsonBridge = module (
                 last at = path .. "." .. attributes.serial_name(field);
                 if (not readable(field)) {
                     // Encoding left the value out or wrote a placeholder, so nothing can rebuild it.
-                    return failure("reflect.json.missing", at, "a #Sensitive, #Skip, unexported or any field is not " ..
+                    return failure("reflect.json.missing", at, "a .Sensitive, .Skip, unexported or any field is not " ..
                         "written as JSON, so " .. type.name .. " cannot be rebuilt by its constructor");
                 }
                 match (wire_member(members, field)) {

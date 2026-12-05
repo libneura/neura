@@ -9,7 +9,7 @@ let Stock = class (
 
     export let init = func(name: string, count: int32) => set;
 
-    export let.override equals = func(other: class) -> bool {
+    export override let equals = func(other: class) -> bool {
         if (!(other is Stock)) {
             return false;
         }
@@ -17,9 +17,9 @@ let Stock = class (
         return name == that.name && count == that.count;
     };
 
-    export let.override hash_code = func -> uint32 => name.hash_code() ^ (count as uint32);
+    export override let hash_code = func -> uint32 => name.hash_code() ^ (count as uint32);
 
-    export let.override to_string = func -> string => name + ":" + count.to_string();
+    export override let to_string = func -> string => name + ":" + count.to_string();
 );
 
 let FrozenTests = module (

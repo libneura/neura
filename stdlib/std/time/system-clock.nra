@@ -61,7 +61,7 @@ export let SystemClock = module (
         };
 
         /// @brief Names the clock.
-        export let.override to_string = func -> string => "SystemClock";
+        export override let to_string = func -> string => "SystemClock";
     );
 
     /// @brief Creates a clock backed by the host's wall and monotonic clocks.

@@ -72,7 +72,7 @@ export let CloseStatus = module (
         };
 
         /// @brief Equal when the code and reason are.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: CloseReason) {
                 return false;
             }
@@ -80,11 +80,11 @@ export let CloseStatus = module (
         };
 
         /// @brief Combines the code and the reason.
-        export let.override hash_code = func -> uint32 =>
+        export override let hash_code = func -> uint32 =>
             hashing.combine(hashing.combine(17, hashing.of_int64(code as int64)), strings.hash(reason));
 
         /// @brief `code reason`, or the code alone.
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             reason.byte_length == 0 ? code.to_string() : code.to_string() .. " " .. reason;
     );
 
@@ -104,13 +104,13 @@ export let CloseStatus = module (
         };
 
         /// @brief Always `ws.protocol`.
-        export let.override code = func -> string => ErrorCode;
+        export override let code = func -> string => ErrorCode;
 
         /// @brief The message.
-        export let.override message = func -> string => text;
+        export override let message = func -> string => text;
 
         /// @brief Equal when the status and message are.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: ProtocolFailure) {
                 return false;
             }
@@ -118,11 +118,11 @@ export let CloseStatus = module (
         };
 
         /// @brief Combines the status and message.
-        export let.override hash_code = func -> uint32 =>
+        export override let hash_code = func -> uint32 =>
             hashing.combine(hashing.combine(17, hashing.of_int64(status as int64)), strings.hash(text));
 
         /// @brief `ws.protocol status: message`.
-        export let.override to_string = func -> string => ErrorCode .. " " .. status.to_string() .. ": " .. text;
+        export override let to_string = func -> string => ErrorCode .. " " .. status.to_string() .. ": " .. text;
     );
 
     /// @brief A Custom error holding a `ProtocolFailure`.

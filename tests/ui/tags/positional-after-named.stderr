@@ -1,4 +1,4 @@
-error[E0902]: a positional argument of #Deprecated follows a named one
+error[E0902]: a positional argument of .Deprecated follows a named one
  --> $DIR/positional-after-named.nra:2:29
   |
 2 | .Deprecated(as_of: "0.1.0", "it rounds")

@@ -5,7 +5,7 @@ let program = import:Std.Program;
 
 // A message decoder needs a limit of zero or more.
 export let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         last decoder = new framing.MessageDecoder(-1, false);
         return decoder.to_string() == "" ? program.ExitCode.Ok : program.ExitCode.Failure;
     };

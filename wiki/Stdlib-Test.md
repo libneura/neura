@@ -18,25 +18,25 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **Test** · [`export let assert = func(condition: bool)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/test.nra#L15)
-  Traps with the default assertion diagnostic when the condition is false. Tagged `#Pure`, `#ThreadSafe`.
+  Traps with the default assertion diagnostic when the condition is false. Tagged `.Pure`, `.ThreadSafe`.
 - **Test** · [`export let assert_with = func(condition: bool, message: string)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/test.nra#L23)
-  Traps with the supplied diagnostic when the condition is false. Tagged `#Pure`, `#ThreadSafe`.
+  Traps with the supplied diagnostic when the condition is false. Tagged `.Pure`, `.ThreadSafe`.
 - **Test** · [`export let fail = func(message: string)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/test.nra#L31)
-  Fails the current test with the supplied diagnostic. Tagged `#Pure`, `#ThreadSafe`.
+  Fails the current test with the supplied diagnostic. Tagged `.Pure`, `.ThreadSafe`.
 - **Test** · [`export let assert_equal_int32 = func(expected: int32, actual: int32)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/test.nra#L39)
-  Checks exact signed 32-bit equality. Tagged `#Pure`, `#ThreadSafe`.
+  Checks exact signed 32-bit equality. Tagged `.Pure`, `.ThreadSafe`.
 - **Test** · [`export let assert_equal_int64 = func(expected: int64, actual: int64)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/test.nra#L47)
-  Checks exact signed 64-bit equality. Tagged `#Pure`, `#ThreadSafe`.
+  Checks exact signed 64-bit equality. Tagged `.Pure`, `.ThreadSafe`.
 - **Test** · [`export let assert_equal_uint64 = func(expected: uint64, actual: uint64)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/test.nra#L55)
-  Checks exact unsigned 64-bit equality. Tagged `#Pure`, `#ThreadSafe`.
+  Checks exact unsigned 64-bit equality. Tagged `.Pure`, `.ThreadSafe`.
 - **Test** · [`export let assert_equal_bool = func(expected: bool, actual: bool)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/test.nra#L63)
-  Checks that both Boolean values agree. Tagged `#Pure`, `#ThreadSafe`.
+  Checks that both Boolean values agree. Tagged `.Pure`, `.ThreadSafe`.
 - **Test** · [`export let assert_equal_string = func(expected: string, actual: string)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/test.nra#L71)
-  Checks that both strings contain the same UTF-8 bytes. Tagged `#Pure`, `#ThreadSafe`.
+  Checks that both strings contain the same UTF-8 bytes. Tagged `.Pure`, `.ThreadSafe`.
 - **Test** · [`export let assert_equal_float64 = func(expected: float64, actual: float64)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/test.nra#L80)
-  Equal bit patterns, except that every NaN equals every NaN; 0.0 and -0.0 differ (Stdlib.md section 5.2). Tagged `#Pure`, `#ThreadSafe`.
+  Equal bit patterns, except that every NaN equals every NaN; 0.0 and -0.0 differ (Stdlib.md section 5.2). Tagged `.Pure`, `.ThreadSafe`.
 - **Test** · [`export let assert_float_near = func(expected: float64, actual: float64, tolerance: float64)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/test.nra#L88)
-  Fails when the absolute difference exceeds the tolerance or either value is NaN. Tagged `#Pure`, `#ThreadSafe`.
+  Fails when the absolute difference exceeds the tolerance or either value is NaN. Tagged `.Pure`, `.ThreadSafe`.
 - **Test** · [`export let assert_equal = func<T>(expected: T, actual: T)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/test.nra#L99)
   Checks equality with the type's equals operation.
 - **Test** · [`export let assert_not_equal = func<T>(unexpected: T, actual: T)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/test.nra#L106)

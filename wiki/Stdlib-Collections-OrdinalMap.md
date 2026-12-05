@@ -18,7 +18,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **OrdinalMap** · [`export let OrdinalMap = class<V> implements MutableMap<int, V>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/ordinal-map.nra#L16)
-  A mutable map for a fixed range of integer keys. A key outside that range causes a bounds trap. Tagged `#NotThreadSafe`.
+  A mutable map for a fixed range of integer keys. A key outside that range causes a bounds trap. Tagged `.NotThreadSafe`.
 - **OrdinalMap.OrdinalMap** · [`export let init = func(limit: int)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/ordinal-map.nra#L30)
   An empty map for the keys 0 through `limit` - 1. Traps with "invalid argument: negative size".
 - **OrdinalMap.OrdinalMap** · [`export let size = func -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/ordinal-map.nra#L80)
@@ -30,7 +30,7 @@ The following public declarations are taken from the module source; each links t
 - **OrdinalMap.OrdinalMap** · [`export let contains_key = func(key: int) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/ordinal-map.nra#L98)
   Reports whether an entry exists for `key`.
 - **OrdinalMap.OrdinalMap** · [`export let get = func(key: int) -> optional.Optional<V>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/ordinal-map.nra#L102)
-  Returns the associated value as `Some`, or `None` when the key is absent. Tagged `#NoDiscard`.
+  Returns the associated value as `Some`, or `None` when the key is absent. Tagged `.NoDiscard`.
 - **OrdinalMap.OrdinalMap** · [`export let get_or = func(key: int, fallback: V) -> V`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/ordinal-map.nra#L111)
   Returns the associated value, or `fallback` when the key is absent.
 - **OrdinalMap.OrdinalMap** · [`export let require = func(key: int) -> V`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/ordinal-map.nra#L117)
@@ -65,11 +65,11 @@ The following public declarations are taken from the module source; each links t
   Stores and returns `value` when the key is absent. Otherwise stores and returns `combine(old, value)`. The combiner leaves the map structure unchanged.
 - **OrdinalMap.OrdinalMap** · [`export let compute = func(key: int, f: func(int, optional.Optional<V>) -> optional.Optional<V>) -> optional.Optional<V>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/ordinal-map.nra#L305)
   Calls `f` with the key and its optional current value. Stores a `Some` result or removes the entry for `None`. The callback leaves the map structure unchanged. The result of the callback.
-- **OrdinalMap.OrdinalMap** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/ordinal-map.nra#L321)
+- **OrdinalMap.OrdinalMap** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/ordinal-map.nra#L321)
   Reports whether `other` is an OrdinalMap with the same value type and equal associations. The permitted key limits may differ.
-- **OrdinalMap.OrdinalMap** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/ordinal-map.nra#L343)
+- **OrdinalMap.OrdinalMap** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/ordinal-map.nra#L343)
   The wrapping sum over entries of the key's hash exclusive-or the value's hash.
-- **OrdinalMap.OrdinalMap** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/ordinal-map.nra#L357)
+- **OrdinalMap.OrdinalMap** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/ordinal-map.nra#L357)
   Formats entries as `{k: v, k2: v2}` in key order. The map prints "(this collection)" where its own text reaches it again.
 - **OrdinalMap** · [`export let create = func<V>(size: int) -> OrdinalMap<V>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/ordinal-map.nra#L439)
   An empty map for the keys 0 through `size` - 1. Traps with "invalid argument: negative size".

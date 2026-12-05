@@ -41,7 +41,7 @@ let text_of = func(value: Result<string>) -> string => match (value) {
 };
 
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         last wide = new Wide(-9223372036854775808, 9223372036854775807, 0, 18446744073709551615, -128);
         last encoded = text_of(WideJson.encode(wide));
         console.print_line(encoded);

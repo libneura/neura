@@ -14,7 +14,7 @@ let tls_stream = import:Std.Net.Tls.TlsStream;
 // TLS. The client requests offload through the public API, which must report Unsupported and leave the stream
 // usable for ordinary encrypted records. Arguments: the server address and its CA file.
 export let KtlsRefusal = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line(result.expect<string>(exercise(args), "kernel TLS refusal"));
         return program.ExitCode.Ok;
     };

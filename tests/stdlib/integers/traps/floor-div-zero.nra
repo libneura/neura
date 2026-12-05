@@ -5,7 +5,7 @@ let int32s = import:Std.Core.Int32;
 let program = import:Std.Program;
 
 export let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line(int32s.floor_div(-7, 2).to_string());
         console.print_line(int32s.floor_div(7, 0).to_string());
         console.print_line("unreachable");

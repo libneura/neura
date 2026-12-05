@@ -19,7 +19,7 @@ export let EntropyFailures = module:program.Entry (
         }
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         attempt();
         attempt();
         attempt();

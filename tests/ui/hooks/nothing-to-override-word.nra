@@ -1,0 +1,5 @@
+// `override` written before the clause's word, with nothing to override:
+// the fix removes the word and the space after it.
+let Session = class (
+    | override get: instance;
+);

@@ -191,7 +191,7 @@ export let Path = module (
 
         /// @brief Tests equality of the normalized path text.
         /// Reading the argument can run its class hook.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: Path) {
                 return false;
             }
@@ -200,11 +200,11 @@ export let Path = module (
 
         /// @brief Hashes the normalized path text.
         .Pure
-        export let.override hash_code = func -> uint32 => text.hash_code();
+        export override let hash_code = func -> uint32 => text.hash_code();
 
         /// @brief Returns the normalized path text.
         .Pure
-        export let.override to_string = func -> string => text;
+        export override let to_string = func -> string => text;
     );
 
     /// @brief Constructs a path and normalizes its separators and dot components.

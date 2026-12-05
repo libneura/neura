@@ -1,3 +1,4 @@
-// `with` is a name everywhere but after `new` (edge case 58).
-let with = 3;
-let w = with + 1;
+// A member may be named `with`: reached through its owner it is a name, and
+// `with` begins a copy only after `new` (edge case 58).
+let Names = module (export let with = 3;);
+let w = Names.with + 1;

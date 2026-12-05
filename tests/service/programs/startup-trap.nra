@@ -7,7 +7,7 @@ let zero = func -> int => 0;
 last ratio = 10 / zero();
 
 export let StartupTrap = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line(ratio.to_string());
         return program.ExitCode.Ok;
     };

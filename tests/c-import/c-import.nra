@@ -8,7 +8,7 @@ let mathops = import:c("mathops.h", "libmathops.a");
 // value, macros, enumerators, globals, out-parameters, strings, variadic
 // calls, and a static inline function.
 export let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line(mathops.add(5, 3).to_string());
         let big: int64 = 9000000000;
         console.print_line(mathops.add64(big, 1).to_string());

@@ -11,13 +11,13 @@ let HashSetTests = module (
         export let init = func(value: int) -> void {
             code = value;
         };
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             return other is Code && (other as Code).code == code;
         };
-        export let.override hash_code = func() -> uint32 {
+        export override let hash_code = func() -> uint32 {
             return (code % 2) as uint32;
         };
-        export let.override to_string = func() -> string {
+        export override let to_string = func() -> string {
             return "#" + code.to_string();
         };
     );

@@ -1,0 +1,10 @@
+error[E0921]: 'synchronized' method 'init' is a constructor
+ --> $DIR/synchronized-word-constructor.nra:4:5
+  |
+4 |     synchronized let init = func() { count = 1; };
+  |     ^^^^^^^^^^^^ 'synchronized' given here
+  |                      ---- declared here
+  |
+  = help: a constructor runs before any other task can reach the object; remove 'synchronized'
+
+For more information about this error, try `neura explain E0921`.

@@ -52,7 +52,7 @@ let touch = func() {
 };
 let program = import:Std.Program;
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let outcome = work();
         touch();
         return program.ExitCode.Ok;
@@ -66,8 +66,7 @@ let note_a = func(event: events.Event<int>, value: int) {
 };
 let note_b = func(event: events.Event<int>, value: int) {};
 let note_c = func(event: events.Event<int>, value: int) {};
-#Synchronized
-let Account = class (
+synchronized let Account = class (
     let balance: int = 0;
     let changed = new events.Event<int>();
     export let deposit = func(amount: int) {
@@ -85,7 +84,7 @@ let touch = func(changed: events.Event<int>) {
 };
 let program = import:Std.Program;
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let changed = new events.Event<int>();
         new Account().deposit(1);
         report(changed);

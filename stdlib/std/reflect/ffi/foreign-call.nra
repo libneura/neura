@@ -41,7 +41,7 @@ export let ForeignCall = module (
         /// @brief A new frame for one call.
         export let frame = func -> CallFrame => new CallFrame(instance);
 
-        export let.override to_string = func -> string {
+        export override let to_string = func -> string {
             let text = (returns_void ? "void" : result.to_string()) .. " " .. name .. "(";
             for (let i in 0 .. parameters.length) {
                 text ..= (i == 0 ? "" : ", ") .. parameters[i].to_string();
@@ -86,7 +86,7 @@ export let ForeignCall = module (
             else -> from_foreign(symbol.result, symbol.target, returned);
         };
 
-        export let.override to_string = func -> string => "frame for " .. symbol.to_string();
+        export override let to_string = func -> string => "frame for " .. symbol.to_string();
     );
 
     /// @brief The native function `name` in the default lookup of the running program (the C library and the

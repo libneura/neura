@@ -72,7 +72,7 @@ HOOKS = ('let Session = class (\n'
          '    export let user: string = "";\n'
          ');\n'
          'let Admin = class:Session (\n'
-         '    | set.override: {\n'
+         '    | override set: {\n'
          '        return value;\n'
          '    };\n'
          ');\n')
@@ -99,7 +99,12 @@ class HookEditorTests(unittest.TestCase):
         path = self.open('let Session = class (\n    | \n);\n')
         result = self.client.request('textDocument/completion', params(path, 1, 6))
         labels = [item['label'] for item in result['items']]
-        self.assertEqual(labels, ['get', 'set'])
+        self.assertEqual(labels, ['get', 'set', 'override'])
+
+    def test_completion_offers_get_and_set_after_override(self):
+        path = self.open('let Session = class (\n    | override \n);\n')
+        result = self.client.request('textDocument/completion', params(path, 1, 15))
+        self.assertEqual([item['label'] for item in result['items']], ['get', 'set'])
 
     def test_completion_offers_instance_and_value_inside_a_setter(self):
         path = self.open(HOOKS)
@@ -122,7 +127,7 @@ class HookEditorTests(unittest.TestCase):
 
     def test_override_navigates_to_the_inherited_clause(self):
         path = self.open(HOOKS)
-        location = self.client.request('textDocument/definition', params(path, 7, 15))
+        location = self.client.request('textDocument/definition', params(path, 7, 8))
         self.assertEqual(location['range']['start'], {'line': 2, 'character': 4})
 
     def test_formatter_puts_clauses_on_their_own_lines_before_the_members(self):

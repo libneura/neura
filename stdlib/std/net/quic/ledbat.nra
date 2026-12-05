@@ -153,7 +153,7 @@ export let Ledbat = module (
         export let name = func -> string => "Ledbat";
 
         /// @brief Text such as "Ledbat(window 2400, in flight 0)".
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             "Ledbat(window " .. cwnd.to_string() .. ", in flight " .. in_flight.to_string() .. ")";
 
         /// @brief update_base_delay of section 2.4.2.

@@ -18,7 +18,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **ImmutableMap** · [`export let ImmutableMap = class<K, V> implements Map<K, V>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/immutable-map.nra#L16)
-  A read-only hash map with entries in construction order. Tagged `#Final`, `#NoDiscard`.
+  A read-only hash map with entries in construction order. Tagged `.Final`, `.NoDiscard`.
 - **ImmutableMap.ImmutableMap** · [`export let init = func(seal: Seal, contents: hash_map.HashMap<K, V>)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/immutable-map.nra#L21)
   Adopts the privately built table without exposing it for mutation.
 - **ImmutableMap.ImmutableMap** · [`export let size = func -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/immutable-map.nra#L26)
@@ -28,7 +28,7 @@ The following public declarations are taken from the module source; each links t
 - **ImmutableMap.ImmutableMap** · [`export let contains_key = func(key: K) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/immutable-map.nra#L32)
   Reports whether an entry exists for `key`.
 - **ImmutableMap.ImmutableMap** · [`export let get = func(key: K) -> optional.Optional<V>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/immutable-map.nra#L36)
-  Returns the associated value as `Some`, or `None` when the key is absent. Tagged `#NoDiscard`.
+  Returns the associated value as `Some`, or `None` when the key is absent. Tagged `.NoDiscard`.
 - **ImmutableMap.ImmutableMap** · [`export let get_or = func(key: K, fallback: V) -> V`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/immutable-map.nra#L39)
   Returns the associated value, or `fallback` when the key is absent.
 - **ImmutableMap.ImmutableMap** · [`export let require = func(key: K) -> V`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/immutable-map.nra#L42)
@@ -45,11 +45,11 @@ The following public declarations are taken from the module source; each links t
   Calls `action` with the key and value of each entry in construction order.
 - **ImmutableMap.ImmutableMap** · [`export let iterator = func -> Iterator<[K, V]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/immutable-map.nra#L62)
   Returns an iterator over `[key, value]` tuples in construction order.
-- **ImmutableMap.ImmutableMap** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/immutable-map.nra#L66)
+- **ImmutableMap.ImmutableMap** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/immutable-map.nra#L66)
   Another ImmutableMap of the same size in which, for each of its entries, this map holds an equal value for the key.
-- **ImmutableMap.ImmutableMap** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/immutable-map.nra#L95)
+- **ImmutableMap.ImmutableMap** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/immutable-map.nra#L95)
   The wrapping sum over entries of the key hash exclusive-or the value hash.
-- **ImmutableMap.ImmutableMap** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/immutable-map.nra#L99)
+- **ImmutableMap.ImmutableMap** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/immutable-map.nra#L99)
   `{k: v, k2: v2}` in iteration order. The entries exist before the map, so it can never contain itself.
 - **ImmutableMap** · [`export let of = func<K, V>(entries: [K, V][list]) -> ImmutableMap<K, V>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/immutable-map.nra#L104)
   Copies `entries`. Traps with "invalid argument: duplicate key" when two entries have equal keys.

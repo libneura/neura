@@ -1,10 +1,12 @@
 #include "syntax.hpp"
 #include "util/language_limits.hpp"
 #include "util/source_map.hpp"
+#include "lexer/modifier_words.hpp"
 #include "html_template.hpp"
 #include "nesting.hpp"
 
 #include <algorithm>
+#include <array>
 #include <charconv>
 #include <functional>
 #include <cstddef>
@@ -24,17 +26,29 @@ public:
         try {
             auto value = expression();
             if (!at_end()) expected("the end of the expression");
+            raise_recorded();
             return value;
         } catch (const nesting::NestingExceeded& error) {
             if (!parsing_.outermost()) throw;
             deep_stack::finish_unwind();
             throw error.diagnostic;
+        } catch (const Diagnostic& error) {
+            throw stray_hash(error);
         }
     }
 
     bool outermost() const { return parsing_.outermost(); }
 
     TemplateForHead template_for_head() {
+        try {
+            return for_head();
+        } catch (const Diagnostic& error) {
+            throw stray_hash(error);
+        }
+    }
+
+private:
+    TemplateForHead for_head() {
         const bool constant = match("const");
         if (!constant) expect("let");
         const auto binding = identifier();
@@ -47,9 +61,11 @@ public:
         advance();
         expect(":");
         auto key = template_expression();
+        raise_recorded();
         return {constant, binding, std::move(annotation), std::move(input), std::move(key)};
     }
 
+public:
     ParsedFile file(std::vector<Diagnostic>* diagnostics = nullptr) {
         ParsedFile result;
         result.file = current().span.file;
@@ -83,6 +99,15 @@ public:
 private:
     // Declared first: the nesting count starts before anything is parsed.
     nesting::Parsing parsing_;
+    // A parse that is not a whole file (a template's expression) has no
+    // caller that collects what it recorded, so it throws them together.
+    void raise_recorded() const {
+        if (errors_.empty()) return;
+        auto first = errors_.front();
+        for (std::size_t i = 1; i < errors_.size(); ++i) first.also(errors_[i]);
+        throw first;
+    }
+
     const std::vector<Token>& tokens_;
     bool template_neura_;
     std::vector<std::size_t>* tag_sigils_;
@@ -220,9 +245,10 @@ private:
     // delimiter of the enclosing construct (which is left for the caller), or
     // to a keyword that begins the next statement. A speculative parse
     // never reaches here: it catches errors itself.
-    void recover(const Diagnostic& error, std::size_t start) {
+    void recover(const Diagnostic& thrown, std::size_t start) {
         // Past the limit, the combined error unwinds through every level.
         if (stopped_) throw;
+        const auto error = stray_hash(thrown);
         if (!(skipped_to_end_ && error.span.offset >= tokens_.back().span.offset)) errors_.push_back(error);
         if (errors_.size() >= error_limit()) {
             auto first = errors_.front();
@@ -278,6 +304,38 @@ private:
         skipped_to_end_ = true;
     }
 
+    // '#' is a token of the language only as the retired tag sigil. When
+    // the parse stops at one that does not begin a tag (a name or '[' after
+    // it, as tag_list reads it), that is the error (E0272, without a fix),
+    // in place of what the parser expected there. A '#' that begins a tag
+    // leaves the error that stopped there, such as a missing ';' before it.
+    Diagnostic stray_hash(const Diagnostic& error) const {
+        if (current().kind != TokenKind::Symbol || current().text != "#") return error;
+        if (next_is(1, "[") || (cursor_ + 1 < tokens_.size() && tokens_[cursor_ + 1].kind == TokenKind::Identifier))
+            return error;
+        return Diagnostic(current().span, "'#' is not a token of the language").with_code("E0272")
+            .label("'#' is the retired tag sigil")
+            .help("a tag is written '.Name', before a declaration, a parameter, a variant or a field");
+    }
+
+    // What record() has collected, so that a speculative parse that is
+    // abandoned leaves nothing behind: the errors it recorded belong to a
+    // reading that was not kept (as SpeculativeDiagnostics does for the sink).
+    struct RecordedMark {
+        std::size_t size;
+        bool stopped;
+    };
+
+    RecordedMark recorded_mark() const { return {errors_.size(), stopped_}; }
+
+    // Removes and returns what was recorded since `mark`.
+    std::vector<Diagnostic> take_recorded(const RecordedMark& mark) {
+        std::vector<Diagnostic> taken(errors_.begin() + static_cast<std::ptrdiff_t>(mark.size), errors_.end());
+        errors_.erase(errors_.begin() + static_cast<std::ptrdiff_t>(mark.size), errors_.end());
+        stopped_ = mark.stopped;
+        return taken;
+    }
+
     // Records an error that leaves the parse in a known state, so nothing
     // needs to be skipped, up to error_limit() errors.
     void record(const Diagnostic& error) {
@@ -292,7 +350,8 @@ private:
     }
 
     static bool statement_keyword(std::string_view text) {
-        return text == "let" || text == "const" || text == "export" || text == "static" || text == "return" ||
+        return text == "let" || text == "const" || text == "export" || text == "static" || text == "override" ||
+               text == "return" ||
                text == "if" || text == "while" || text == "for" || text == "do" || text == "break" ||
                text == "continue" || text == "destroy";
     }
@@ -773,8 +832,155 @@ private:
 
     bool at_declaration(std::size_t offset = 0) const {
         return next_keyword(offset, "export") || next_keyword(offset, "static") || next_keyword(offset, "let") ||
-               next_keyword(offset, "const") || at_last_declaration(offset);
+               next_keyword(offset, "const") || at_last_declaration(offset) || at_modified_declaration(offset);
     }
+
+    // A declaration's prefix modifier (lexer/modifier_words.hpp): `export`,
+    // `static` and `override` are keywords; `sealed`, `synchronized`,
+    // `extension` and `mut` are reserved words, and `proof` is a word only
+    // before a declaration's introducer.
+    static bool modifier_token(const Token& token) {
+        if (token.kind == TokenKind::Keyword)
+            return token.text == "export" || token.text == "static" || token.text == "override";
+        return token.kind == TokenKind::Identifier && neura::modifier_word(token.text);
+    }
+
+    bool modifier_word(std::size_t offset) const {
+        return cursor_ + offset < tokens_.size() && modifier_token(tokens_[cursor_ + offset]);
+    }
+
+    // Modifiers, at least one, then `let`, `const` or a `last` declaration.
+    // No expression statement begins so: every modifier word but `proof` is
+    // a keyword or a reserved word, and `proof` before `let` is not an
+    // expression either.
+    bool at_modified_declaration(std::size_t offset = 0) const {
+        auto i = offset;
+        while (modifier_word(i)) ++i;
+        return i > offset && (next_keyword(i, "let") || next_keyword(i, "const") || at_last_declaration(i));
+    }
+
+    // A pair of modifiers that do not combine (CoreLanguage.md, Modifiers).
+    static bool modifiers_conflict(std::string_view a, std::string_view b) {
+        const auto pair = [&](std::string_view x, std::string_view y) {
+            return (a == x && b == y) || (a == y && b == x);
+        };
+        if ((a == "proof" && b != "export") || (b == "proof" && a != "export")) return true;
+        return pair("static", "override") || pair("static", "extension") || pair("static", "synchronized") ||
+               pair("override", "extension") || pair("override", "sealed");
+    }
+
+    // A modifier written before a declaration's introducer.
+    struct WrittenModifier {
+        std::string word;
+        Span span;
+    };
+
+    // A retired dot form, `head.word` (E0273): the fix deletes the tokens
+    // `deleted` (each '.' and word, so that a comment between them stays)
+    // and writes `inserted` and a space at `at`.
+    static Diagnostic retired_dot_form(const Span& head, const std::vector<Span>& deleted, const std::string& form,
+                                       const std::string& written, const std::string& inserted, const Span& at,
+                                       const std::string& note) {
+        const Span insert{at.file, at.line, at.column, at.offset, 0};
+        const auto& last = deleted.back();
+        const Span whole{head.file, head.line, head.column, head.offset, last.offset + last.length - head.offset};
+        std::vector<DiagnosticEdit> edits;
+        for (const auto& span : deleted) edits.push_back({span, ""});
+        edits.push_back({insert, inserted + " "});
+        return Diagnostic(whole, "the dot modifier '" + form + "' is retired; write '" + written + "'")
+            .with_code("E0273")
+            .label("retired modifier form")
+            .note(note)
+            .suggest("write '" + inserted + "' before '" + written.substr(written.rfind(' ') + 1) + "'",
+                     std::move(edits), Applicability::MachineApplicable);
+    }
+
+    // The keyword-dot modifier `let.override` (and its siblings), retired
+    // for the word before the introducer (E0273). The fix deletes '.word'
+    // and writes the word at its canonical place among the modifiers
+    // already written, without reordering them.
+    static Diagnostic retired_dot_modifier(const std::vector<WrittenModifier>& modifiers, const Token& introducer,
+                                           const Span& dot, const Token& word) {
+        auto at = introducer.span;
+        for (const auto& modifier : modifiers)
+            if (modifier_rank(modifier.word) > modifier_rank(word.text)) {
+                at = modifier.span;
+                break;
+            }
+        return retired_dot_form(introducer.span, {dot, word.span}, introducer.text + "." + word.text,
+                                word.text + " " + introducer.text, word.text, at,
+                                "a modifier is a word before 'let', 'const' or 'last', in any order");
+    }
+
+    // The word at `word` with the blanks after it, up to the next token:
+    // what a fix that deletes the word removes, so that a comment after the
+    // word stays.
+    Span word_and_blanks(const Span& word) const {
+        auto end = current().span.offset;
+        if (const auto file = SourceMap::global().find(word.file)) {
+            const auto& text = file->text();
+            end = std::min(end, std::min(text.find_first_not_of(" \t\r\n", word.offset + word.length), text.size()));
+        }
+        return Span{word.file, word.line, word.column, word.offset, std::max(end, word.offset + word.length) - word.offset};
+    }
+
+    // A tag that is now a modifier word, `.Sealed` or `.Synchronized`
+    // (E0294). The fix removes the tag, or its item of a tag group, and
+    // writes the word at its canonical place among the declaration's
+    // modifiers, which start at token `first`.
+    void retired_modifier_tag(const TagSyntax& tag, const Token& sigil, const std::optional<Span>& group,
+                              const std::optional<Span>& removed_item, std::size_t first) {
+        const auto word = tag.name == "Sealed" ? std::string("sealed") : std::string("synchronized");
+        auto at = first;
+        while (at < tokens_.size()) {
+            const auto& token = tokens_[at];
+            if (!modifier_token(token) || modifier_rank(token.text) > modifier_rank(word)) break;
+            ++at;
+        }
+        // The tag, or the group, with the blanks after it up to the next
+        // character, so that a tag alone on its line leaves no blank line.
+        Span removed = removed_item.value_or(group.value_or(Span{sigil.span.file, sigil.span.line, sigil.span.column,
+                                                                 sigil.span.offset,
+                                                                 tag.span.offset + tag.span.length - sigil.span.offset}));
+        const auto& place = tokens_[std::min(at, tokens_.size() - 1)].span;
+        const Span insert{place.file, place.line, place.column, place.offset, 0};
+        std::vector<DiagnosticEdit> edits{{removed, ""}, {insert, word + " "}};
+        auto applicability = Applicability::MachineApplicable;
+        std::optional<std::string> kept;
+        if (!removed_item) {
+            if (const auto file = SourceMap::global().find(removed.file)) {
+                const auto& text = file->text();
+                const auto end = std::min(text.find_first_not_of(" \t\r\n", removed.offset + removed.length),
+                                          text.size());
+                if (text.compare(end, 2, "//") != 0 && text.compare(end, 2, "/*") != 0) {
+                    // Up to the next line's indentation, or the next word on
+                    // the same line.
+                    removed.length = end - removed.offset;
+                    edits.front().span = removed;
+                } else if (first == 0 || tokens_[first - 1].span.offset < end) {
+                    // A comment lies between the tag and the declaration:
+                    // removing the tag would put it between a documentation
+                    // comment and the declaration, which ends the
+                    // documentation (CoreLanguage.md, Comments). The word
+                    // takes the tag's place instead; `neura fmt` orders the
+                    // modifiers.
+                    edits = {{removed, word}};
+                } else {
+                    // A comment and then more tags follow: neither the tag's
+                    // place (before tags) nor the removal keeps both.
+                    applicability = Applicability::MaybeIncorrect;
+                    kept = "a comment follows the tag; check that the declaration keeps its documentation";
+                }
+            }
+        }
+        auto error = Diagnostic(tag.name_span, "the tag '." + tag.name + "' is retired; write the word '" + word + "'")
+                         .with_code("E0294")
+                         .label("retired tag")
+                         .note("'sealed' and 'synchronized' are modifiers, written before 'let', 'const' or 'last'");
+        if (kept) error.note(*kept);
+        record(error.suggest("write '" + word + "' before the declaration", std::move(edits), applicability));
+    }
+
 
     // `last` is contextual: it starts a declaration only when an identifier
     // follows, which no expression statement can begin with, so `last = v;`,
@@ -786,32 +992,76 @@ private:
                tokens_[cursor_ + offset + 1].kind == TokenKind::Identifier;
     }
 
+    // A tag begins with '.'. The retired sigil '#' is still recognised
+    // here, so that tag_list can report it (E0272) and go on.
     bool at_tag_sigil(std::size_t offset = 0) const {
         return next_is(offset, "#") || next_is(offset, ".");
     }
 
-    // Tag attachment (docs/lang/Tags.md, docs/lang/Neura0.3.1.md):
-    //   tags := ( sigil tag | sigil '[' tag (',' tag)* [','] ']' )+
-    //   sigil := '#' | '.'
+    // The retired '#' before a tag or a tag group (E0272), with the one-byte
+    // fix to '.'. The tags parse as with '.'. The fix is offered only when a
+    // tag name or '[' follows (the current token), so that it never turns
+    // one malformed tag into another with a different error.
+    void retired_tag_sigil(const Token& sigil) {
+        auto error = Diagnostic(sigil.span, "the '#' tag sigil is retired; write '.'").with_code("E0272")
+                         .label("write '.' here");
+        if (at("[") || current().kind == TokenKind::Identifier)
+            error.suggest("replace '#' with '.'", sigil.span, ".", Applicability::MachineApplicable);
+        record(error);
+    }
+
+    // Tag attachment (docs/lang/Tags.md):
+    //   tags := ( '.' tag | '.' '[' tag (',' tag)* [','] ']' )+
     //   tag  := Name [ '(' [ arg (',' arg)* [','] ] ')' ]
     //   arg  := [ident ':'] literal
     // where a literal is a string, a number, true or false, a qualified
     // name, or a bracketed list of those. Empty when no sigil is next.
-    std::vector<TagSyntax> tag_list() {
+    // Where a tag was written, for a fix that removes it: its sigil and,
+    // in a group, the group when the tag is its only item, or else the
+    // item with one ', ' beside it.
+    struct TagPlace {
+        std::size_t sigil{};
+        std::optional<Span> group;
+        std::optional<Span> item;
+    };
+
+    std::vector<TagSyntax> tag_list(std::vector<TagPlace>* places = nullptr) {
         std::vector<TagSyntax> result;
         while (at_tag_sigil()) {
             const auto start = cursor_;
             const auto& sigil = advance();
             if (tag_sigils_) tag_sigils_->push_back(sigil.span.offset);
+            if (sigil.text == "#") retired_tag_sigil(sigil);
             if (match("[")) {
+                const auto first = result.size();
                 do {
                     result.push_back(tag(cursor_));
                 } while (match(",") && !at("]"));
                 expect("]");
+                if (places) {
+                    const auto count = result.size() - first;
+                    for (auto i = first; i < result.size(); ++i) {
+                        TagPlace place{start, std::nullopt, std::nullopt};
+                        const auto& item = result[i].span;
+                        if (count == 1) {
+                            place.group = span_from(start);
+                        } else if (i + 1 < result.size()) {
+                            const auto& next = result[i + 1].span;
+                            place.item = Span{item.file, item.line, item.column, item.offset, next.offset - item.offset};
+                        } else {
+                            const auto& previous = result[i - 1].span;
+                            const auto from = previous.offset + previous.length;
+                            place.item = Span{previous.file, previous.line, previous.column + previous.length, from,
+                                              item.offset + item.length - from};
+                        }
+                        places->push_back(place);
+                    }
+                }
             } else {
                 if (sigil.text == "." && current().kind != TokenKind::Identifier)
                     throw Diagnostic(sigil.span, "expected a tag name or '[' after '.'").with_code("E0271");
                 result.push_back(tag(start));
+                if (places) places->push_back({start, std::nullopt, std::nullopt});
             }
         }
         return result;
@@ -822,7 +1072,7 @@ private:
             throw Diagnostic(current().span, "expected a tag name").with_code("E0910")
                 .label(current().kind == TokenKind::End ? "expected a tag name before the end of the file"
                                                         : "expected a tag name, " + found_text(current()))
-                .help("a tag is '#Name' or '#Name(arguments)', such as '#Deprecated(use_instead: \"next\")'");
+                .help("a tag is '.Name' or '.Name(arguments)', such as '.Deprecated(use_instead: \"next\")'");
         }
         TagSyntax result{};
         const auto& name = advance();
@@ -905,7 +1155,9 @@ private:
                                    bool let_initializer = false) {
         if (!at_tag_sigil()) return declaration(owner);
         const auto first = cursor_;
-        auto tags = tag_list();
+        std::vector<TagPlace> places;
+        auto tags = tag_list(&places);
+        const auto declaration_start = cursor_;
         const auto documentation = tag_documentation(first);
         const auto tags_span = span_from(first);
         if (at_startup_block())
@@ -933,6 +1185,13 @@ private:
                 .label(result.name_span.value_or(result.span), "'_' declares no name");
         }
         if (!result.documentation) result.documentation = documentation;
+        for (std::size_t i = 0; i < tags.size() && i < places.size(); ++i)
+            if ((tags[i].name == "Sealed" || tags[i].name == "Synchronized") && tags[i].arguments.empty())
+                retired_modifier_tag(tags[i], tokens_[places[i].sigil], places[i].group, places[i].item,
+                                     declaration_start);
+        // The tags written before the modifiers come first, in source order.
+        tags.insert(tags.end(), std::make_move_iterator(result.tags.begin()),
+                    std::make_move_iterator(result.tags.end()));
         result.tags = std::move(tags);
         return result;
     }
@@ -983,15 +1242,65 @@ private:
         std::optional<Span> override_word;
         result.kind = Declaration::Kind::Binding;
         result.documentation = current().documentation;
-        result.exported = match("export");
-        if (result.exported && at_startup_block())
-            throw Diagnostic(tokens_[cursor_ - 1].span, "a startup block takes no tags (no 'export')")
-                .with_code("E0217").label("a startup block is not exported")
-                .suggest("remove 'export'", Span{tokens_[cursor_ - 1].span.file, tokens_[cursor_ - 1].span.line,
-                         tokens_[cursor_ - 1].span.column, tokens_[cursor_ - 1].span.offset,
-                         current().span.offset - tokens_[cursor_ - 1].span.offset}, "",
-                         Applicability::MachineApplicable);
-        result.static_member = match("static");
+        std::vector<WrittenModifier> modifiers;
+        std::optional<Span> proof_word;
+        const auto malformed_extension = [&](const Span& word, const std::string& reason) {
+            return Diagnostic(word, "malformed extension declaration").with_code("E0228").label(reason);
+        };
+        while (modifier_word(0) && !at_startup_block()) {
+            const auto& word = advance();
+            // A repeated word is reported once, against its first copy, and
+            // otherwise ignored: its pairs and its meaning were taken from
+            // the first.
+            if (const auto first = std::ranges::find(modifiers, word.text, &WrittenModifier::word);
+                first != modifiers.end()) {
+                record(Diagnostic(word.span, "the modifier '" + word.text + "' is written twice").with_code("E0274")
+                           .label("written again here").label(first->span, "first written here"));
+                continue;
+            }
+            for (const auto& earlier : modifiers) {
+                if (modifiers_conflict(earlier.word, word.text))
+                    record(Diagnostic(word.span, "'" + word.text + "' does not combine with '" + earlier.word + "'")
+                               .with_code("E0274").label("not with '" + earlier.word + "'")
+                               .label(earlier.span, "'" + earlier.word + "' written here"));
+            }
+            modifiers.push_back({word.text, word.span});
+            if (word.text == "export") {
+                result.exported = true;
+                if (at_startup_block())
+                    throw Diagnostic(word.span, "a startup block takes no tags (no 'export')")
+                        .with_code("E0217").label("a startup block is not exported")
+                        .suggest("remove 'export'", Span{word.span.file, word.span.line, word.span.column,
+                                 word.span.offset, current().span.offset - word.span.offset}, "",
+                                 Applicability::MachineApplicable);
+            } else if (word.text == "static") {
+                result.static_member = true;
+            } else if (word.text == "override") {
+                result.override_member = true;
+                override_word = word.span;
+                result.override_removal = word_and_blanks(word.span);
+                result.override_word = word.span;
+            } else if (word.text == "extension") {
+                result.extension = true;
+                result.extension_word = word.span;
+                // As for 'let.extension', the declaration is not read on.
+                if (block_depth_ > 0)
+                    throw malformed_extension(word.span, "'extension' belongs to a file or a module, not a block");
+                if (owner == Declaration::Kind::Class || owner == Declaration::Kind::Interface)
+                    throw malformed_extension(word.span, "'extension' belongs to a file or a module, not a class");
+            } else if (word.text == "sealed" || word.text == "synchronized") {
+                // The word sets the attribute that the tag of the same name
+                // set (Tags.md): it is read as that tag, with the word's span.
+                result.tags.push_back(TagSyntax{word.span, word.span, word.text == "sealed" ? "Sealed" : "Synchronized",
+                                                {}, true});
+            } else if (word.text == "mut") {
+                record(Diagnostic(word.span, "'mut' does not apply to this declaration").with_code("E0274")
+                           .label("'mut' modifies no declaration yet"));
+            } else {
+                proof_word = word.span;
+            }
+        }
+        const auto introducer = cursor_;
         result.constant = match("const");
         if (!result.constant && at_last_declaration()) {
             advance();
@@ -999,12 +1308,53 @@ private:
         } else if (!result.constant) {
             expect("let");
         }
+        if (!result.override_member && !result.last &&
+            std::ranges::none_of(modifiers, [](const WrittenModifier& modifier) {
+                return modifiers_conflict(modifier.word, "override");
+            })) {
+            auto place = tokens_[introducer].span;
+            for (const auto& modifier : modifiers)
+                if (modifier_rank(modifier.word) > modifier_rank("override")) {
+                    place = modifier.span;
+                    break;
+                }
+            result.override_place = Span{place.file, place.line, place.column, place.offset, 0};
+        }
+        for (const auto& modifier : modifiers) {
+            if (modifier.word == "extension" && result.constant)
+                record(Diagnostic(modifier.span, "'extension' does not combine with '" + tokens_[introducer].text + "'")
+                           .with_code("E0274").label("an extension function is declared with 'let'"));
+            else if (modifier.word == "override" && result.last)
+                record(Diagnostic(modifier.span, "'override' does not combine with 'last'").with_code("E0274")
+                           .label("an override is declared with 'let' or 'const'"));
+            else if (modifier.word == "proof" && result.constant)
+                record(Diagnostic(modifier.span, "'proof' does not combine with '" + tokens_[introducer].text + "'")
+                           .with_code("E0274").label("a proof is declared with 'let'"));
+        }
+        if (at(".") && (next_keyword(1, "override") || next_is_word(1, "extension") ||
+                        (!result.constant && !result.static_member && next_is_word(1, "proof")))) {
+            const auto& word = tokens_[cursor_ + 1];
+            const auto earlier = std::ranges::find(modifiers, word.text, &WrittenModifier::word);
+            if (earlier != modifiers.end()) {
+                // Written before the introducer and again after its dot: as
+                // for an accessor clause, E0274, and the declaration reads as
+                // if '.word' were not written.
+                record(Diagnostic(word.span, "the modifier '" + word.text + "' is written twice").with_code("E0274")
+                           .label("written again here").label(earlier->span, "first written here"));
+                advance();
+                advance();
+            } else {
+                record(retired_dot_modifier(modifiers, tokens_[introducer], current().span, word));
+            }
+        }
+        if (proof_word && !result.constant) {
+            law_fulfillment(result, *proof_word);
+            result.span = span_from(start);
+            return result;
+        }
         if (match(".")) {
-            const auto malformed_extension = [&](const Span& word, const std::string& reason) {
-                return Diagnostic(word, "malformed extension declaration").with_code("E0228").label(reason);
-            };
             if (!result.constant && !result.static_member && at_contextual("proof")) {
-                law_fulfillment(result);
+                law_fulfillment(result, advance().span);
                 result.span = span_from(start);
                 return result;
             }
@@ -1042,6 +1392,10 @@ private:
                 override_word = current().span;
                 expect("override");
                 result.override_member = true;
+                const auto& dot = tokens_[cursor_ - 2].span;
+                result.override_removal = Span{dot.file, dot.line, dot.column, dot.offset,
+                                               override_word->offset + override_word->length - dot.offset};
+                result.override_word = override_word;
             }
         }
         if (!result.cast_target) {
@@ -1072,6 +1426,9 @@ private:
                     branch.constant = result.constant;
                     branch.exported = result.exported;
                     branch.override_member = result.override_member;
+                    branch.override_word = result.override_word;
+                    branch.override_removal = result.override_removal;
+                    branch.override_place = result.override_place;
                     branch.extension = result.extension;
                     branch.static_member = result.static_member;
                     if (result.cast_target) {
@@ -1295,7 +1652,7 @@ private:
         };
         if (declaration.extension) {
             if (declaration.kind != Declaration::Kind::Function)
-                throw malformed("'let.extension' declares a function, as in 'let.extension name = func(receiver: T)'");
+                throw malformed("'extension let' declares a function, as in 'extension let name = func(receiver: T)'");
             const auto no_receiver = [](const Declaration& branch) { return branch.parameters.empty(); };
             if (no_receiver(declaration) || std::ranges::any_of(declaration.overloads, no_receiver))
                 throw malformed("an extension function takes its receiver as its first parameter");
@@ -1425,7 +1782,7 @@ private:
     }
 
     // Class hook clauses (docs/design/Hooks030.md, Class hook clauses):
-    //   hook-clause = "|" ("get" | "set") [ "." "override" ] ":" (expression | block) ";"
+    //   hook-clause = "|" ["override"] ("get" | "set") [ "." "override" ] ":" (expression | block) ";"
     // written after the '(' of a declared class and before its first member.
     // A clause there in an interface, a module, an enum or an anonymous class
     // is E0216 and is dropped. Tags or `export` before a clause are E0215.
@@ -1503,6 +1860,8 @@ private:
         }
         const auto start = cursor_;
         advance();
+        std::optional<Span> override_word;
+        if (at("override")) override_word = advance().span;
         const auto& keyword = current();
         if (keyword.kind != TokenKind::Identifier || (keyword.text != "get" && keyword.text != "set"))
             throw malformed_hook(keyword.span, "expected 'get' or 'set' after '|'")
@@ -1512,11 +1871,23 @@ private:
         HookClause clause;
         clause.setter = keyword.text == "set";
         clause.keyword = keyword.span;
-        if (match(".")) {
+        clause.override_word = override_word;
+        if (at(".")) {
+            const auto& dot = advance();
             if (!at("override"))
                 throw malformed_hook(current().span, "only '.override' may follow 'get' or 'set'")
                     .label("expected 'override', " + found_text(current()));
-            clause.override_word = advance().span;
+            const auto word = advance().span;
+            if (override_word) {
+                record(Diagnostic(word, "the modifier 'override' is written twice").with_code("E0274")
+                           .label("written again here").label(*override_word, "first written here"));
+            } else {
+                clause.override_word = word;
+                // `set.override` is retired for `override set` (E0273).
+                record(retired_dot_form(keyword.span, {dot.span, word}, keyword.text + ".override",
+                                        "override " + keyword.text, "override", keyword.span,
+                                        "'override' stands before 'get' or 'set'"));
+            }
         }
         if (!at(":"))
             throw malformed_hook(current().kind == TokenKind::End ? after_previous() : current().span,
@@ -1584,6 +1955,16 @@ private:
             }
             const auto start = cursor_;
             advance();
+            AccessorClause clause;
+            // The dispatch words before the clause's word, `override` and
+            // `virtual`, in any order (Polymorphism.md, Virtual accessors).
+            while (at("override") || at_contextual("virtual")) {
+                const auto& word = advance();
+                clause.dispatch_words.emplace_back(word.text, word.span);
+                if (clause.dispatch == AccessorClause::Dispatch::None)
+                    clause.dispatch = word.text == "virtual" ? AccessorClause::Dispatch::Virtual
+                                                             : AccessorClause::Dispatch::Override;
+            }
             const auto& keyword = current();
             if (keyword.kind != TokenKind::Identifier || (keyword.text != "get" && keyword.text != "set"))
                 throw Diagnostic(keyword.span, "expected 'get' or 'set' after '|'").with_code("E0202")
@@ -1591,7 +1972,6 @@ private:
                                                           : "expected 'get' or 'set', " + found_text(keyword))
                     .help("an accessor clause is '| get: <expression>;' or '| set: <statement>;'");
             advance();
-            AccessorClause clause;
             clause.setter = keyword.text == "set";
             clause.keyword = keyword.span;
             // `.virtual` and `.override` (parser_records.inc), and the
@@ -2134,6 +2514,7 @@ private:
                         binding.span = field.span;
                         binding.name_span = field.span;
                         binding.name = field.text;
+                        binding.shorthand = true;
                         if (field.text == "_") binding.kind = PatternSyntax::Kind::Wildcard;
                         result.elements.push_back(std::move(binding));
                     }
@@ -2730,6 +3111,7 @@ private:
     std::vector<TypeSyntax> postfix_type_arguments() {
         const auto start = cursor_;
         advance();
+        const auto recorded = recorded_mark();
         SpeculativeDiagnostics speculative;
         try {
             auto result = type_arguments();
@@ -2740,6 +3122,7 @@ private:
         } catch (const Diagnostic&) {
             // The angle bracket can instead be an ordering operator.
         }
+        take_recorded(recorded);
         cursor_ = start;
         return {};
     }
@@ -3157,7 +3540,10 @@ private:
                 .help("write 'typeof(value)' for the type of a value, or 'typeof(Type)' for a type");
         const auto operand = cursor_;
         std::optional<std::size_t> type_end;
+        // What each reading recorded is kept only if that reading is.
+        std::vector<Diagnostic> type_recorded;
         {
+            const auto recorded = recorded_mark();
             SpeculativeDiagnostics speculative;
             try {
                 auto written = type();
@@ -3167,11 +3553,13 @@ private:
                 }
             } catch (const Diagnostic&) {
             }
+            type_recorded = take_recorded(recorded);
         }
         cursor_ = operand;
         if (!type_end) {
             result.operands.push_back(expression());
         } else {
+            const auto recorded = recorded_mark();
             SpeculativeDiagnostics speculative;
             try {
                 auto value = expression();
@@ -3181,7 +3569,11 @@ private:
                 }
             } catch (const Diagnostic&) {
             }
-            if (result.operands.empty()) cursor_ = *type_end;
+            if (result.operands.empty()) {
+                take_recorded(recorded);
+                cursor_ = *type_end;
+                for (const auto& error : type_recorded) record(error);
+            }
         }
         expect(")");
         result.span = span_from(start);
@@ -3290,11 +3682,16 @@ private:
         };
         const auto hole_expression = [&](const InterpolationPart& part) {
             Parser nested(part.tokens, false, tag_sigils_);
-            auto value = nested.expression();
-            if (!nested.at_end())
-                throw Diagnostic(nested.current().span, "expected the end of the hole").with_code("E0202")
-                    .label("the hole's expression ends before this");
-            return value;
+            try {
+                auto value = nested.expression();
+                if (!nested.at_end())
+                    throw Diagnostic(nested.current().span, "expected the end of the hole").with_code("E0202")
+                        .label("the hole's expression ends before this");
+                for (const auto& error : nested.errors_) record(error);
+                return value;
+            } catch (const Diagnostic& error) {
+                throw nested.stray_hash(error);
+            }
         };
         std::string text;
         for (const auto& part : *token.parts) {

@@ -77,7 +77,7 @@ let DeferCalls = module:program.Entry (
         console.print_line("body of kinds");
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         receivers();
         chained();
         kinds(func() -> void {

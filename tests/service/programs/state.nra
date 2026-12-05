@@ -15,7 +15,7 @@ let Counter = class (
 );
 
 export let State = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         launches = launches + 1;
         let i = 0;
         while (i < 1000) {

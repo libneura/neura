@@ -121,7 +121,7 @@ export let Emitter = module (
         export let send_keep_alive = func -> Result<Unit> => sink(strings.to_bytes(keep_alive()));
 
         /// @brief `EventWriter`.
-        export let.override to_string = func -> string => "EventWriter";
+        export override let to_string = func -> string => "EventWriter";
     );
 
     /// @brief Writes values of `T` as events through an encoder, for typed streams such as model tokens.
@@ -148,7 +148,7 @@ export let Emitter = module (
         };
 
         /// @brief `TypedEventWriter`.
-        export let.override to_string = func -> string => "TypedEventWriter";
+        export override let to_string = func -> string => "TypedEventWriter";
     );
 
     /// @brief The lines of the text split at CRLF, LF and CR; the empty text is one empty line.

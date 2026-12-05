@@ -33,6 +33,7 @@
 #include "tags.hpp"
 #include "parser/html_template.hpp"
 #include "parser/syntax.hpp"
+#include "lexer/lexer.hpp"
 #include "tooling/json.hpp"
 #include "util/sha256.hpp"
 #include "util/source_map.hpp"
@@ -372,6 +373,22 @@ private:
     IrNode destructure_source(const Statement& stmt, Context& context);
 
     Span name_span(SymbolId id) const;
+    // Reserved words used as names (E0284), lowering_reserved.inc.
+    bool member_name_allowed(SymbolId id) const;
+    // Bindings written `{ label }` in a braced payload pattern.
+    std::set<SymbolId> shorthand_bindings_;
+    // Members with a reserved name that `find` resolved by their bare name,
+    // keyed by where the name is written, with the text that would reach
+    // the same member through a receiver there (empty when none does).
+    struct BareMemberUse {
+        Span span;
+        SymbolId member;
+        std::string receiver;
+    };
+    std::map<std::pair<std::string, std::size_t>, BareMemberUse> bare_member_uses_;
+    void record_bare_member_use(SymbolId id, const Context& context, const Span& span);
+    void qualify_bare_name_of(SymbolId id, const Context& context, const Span& span);
+    void check_reserved_names(SymbolId first);
     void record_names(SymbolId id, const Declaration& decl);
     std::vector<std::string> visible_names(const Context& context) const;
     std::vector<std::string> member_names(const IrType& receiver, bool exported) const;
@@ -416,6 +433,8 @@ private:
     SymbolId value_member(const IrType& receiver, std::string_view name, bool exported) const;
     SymbolId find(std::string_view name, const Context& context, const Span& span,
                   SymbolId* promoted_receiver = nullptr);
+    SymbolId find_unrecorded(std::string_view name, const Context& context, const Span& span,
+                             SymbolId* promoted_receiver = nullptr);
     SymbolId qualified(const std::string& name, const Span& span, const Context& context, bool nominal_type = false);
     bool inside(SymbolId scope, SymbolId owner) const;
     IrType type(const TypeSyntax& syntax, const Context& context);
@@ -1086,9 +1105,9 @@ SymbolId Lowering::declare(const Declaration& decl, SymbolId owner, SymbolKind k
         const auto& syntax = *decl.law;
         if (syntax.override_word || decl.override_member)
             throw Diagnostic(syntax.override_word.value_or(decl.span), "a law statement cannot be overridden")
-                .with_code("E1405").help("supply a proof with 'let.proof'");
+                .with_code("E1405").help("supply a proof with 'proof let'");
         if (syntax.invariant)
-            throw Diagnostic(*syntax.invariant, "law.invariant is deferred to Phase 3").with_code("E1421");
+            throw Diagnostic(*syntax.invariant, "an invariant law is deferred to Phase 3").with_code("E1421");
         if (symbol(owner).kind != SymbolKind::Module)
             throw Diagnostic(syntax.keyword, "Phase 1 supports laws inside modules; class, interface and file laws are deferred")
                 .with_code("E1421");
@@ -1398,12 +1417,21 @@ SymbolId Lowering::value_member(const IrType& receiver, std::string_view name, b
     return no_symbol;
 }
 
+// Every name written without a receiver is resolved here, so this is where a
+// member with a reserved name is seen reached by its bare name (E0284).
 SymbolId Lowering::find(std::string_view name, const Context& context, const Span& span,
                         SymbolId* promoted_receiver) {
+    const auto id = find_unrecorded(name, context, span, promoted_receiver);
+    if (id != no_symbol && reserved_name(name)) record_bare_member_use(id, context, span);
+    return id;
+}
+
+SymbolId Lowering::find_unrecorded(std::string_view name, const Context& context, const Span& span,
+                                   SymbolId* promoted_receiver) {
     for (auto it = context.scopes.rbegin(); it != context.scopes.rend(); ++it) {
         if (auto local = it->find(name); local != it->end()) return local->second;
     }
-    if (context.closure) return find(name, context.closure->enclosing, span, promoted_receiver);
+    if (context.closure) return find_unrecorded(name, context.closure->enclosing, span, promoted_receiver);
     bool static_context = false;
     for (auto scope = context.owner; scope != no_symbol; scope = symbol(scope).owner) {
         static_context |= is_static_scope(symbol(scope));
@@ -2419,7 +2447,7 @@ void Lowering::check_override(SymbolId id, const Declaration& decl) {
     if (inherited != no_symbol && symbol(inherited).kind == SymbolKind::Law)
         throw Diagnostic(decl.name_span.value_or(decl.span), "inherited law '" + decl.name +
                          "' cannot be overridden or shadowed").with_code("E1405")
-            .label(name_span(inherited), "inherited law declaration").help("supply a proof with 'let.proof'");
+            .label(name_span(inherited), "inherited law declaration").help("supply a proof with 'proof let'");
     if (symbol(owner).kind != SymbolKind::Class || decl.name != "init") {
         for (auto scope = base; scope != no_symbol; scope = symbol(scope).base) {
             const auto ancestor = own_member(scope, decl.name);
@@ -2431,7 +2459,7 @@ void Lowering::check_override(SymbolId id, const Declaration& decl) {
     }
     if (inherited != no_symbol && (decl.static_member || static_member(inherited))) {
         if (decl.override_member)
-            throw Diagnostic(decl.span, "a static member is hidden without .override").with_code("E0501");
+            throw Diagnostic(decl.span, "a static member is hidden without 'override'").with_code("E0501");
         if (symbol(id).kind == SymbolKind::Function || symbol(inherited).kind == SymbolKind::Function) {
             resolve(inherited);
             const auto same_parameter = [&](SymbolId a, SymbolId b) { return symbol(a).type == symbol(b).type; };
@@ -2447,39 +2475,70 @@ void Lowering::check_override(SymbolId id, const Declaration& decl) {
     }
     if (inherited != no_symbol && symbol(owner).kind == SymbolKind::Class &&
         (decl.name == "init" || decl.name == "deinit")) inherited = no_symbol;
-    if (decl.override_member && inherited == no_symbol) {
-        for (const auto& view : nominal_views(program_, symbol(owner).type)) {
-            if (view.symbol != owner && symbol(view.symbol).kind == SymbolKind::Interface) {
-                const auto requirement = own_member(view.symbol, decl.name);
-                if (requirement != no_symbol && !static_member(requirement)) {
-                    if (!symbol(id).exported) throw Diagnostic(decl.span, "an override must be exported")
-                        .with_code("E0502");
-                    resolve(requirement);
-                    check_parameter_names(id, requirement);
-                    symbol(id).overrides = requirement;
-                    return;
+    if (inherited == no_symbol) {
+        // A member that implements an interface's requirement is linked to
+        // it, written with or without `override`: the link carries the
+        // requirement's `.Final`, deprecation and parameter names to the
+        // implementation (docs/lang/Polymorphism.md, Interfaces).
+        const bool candidate = decl.override_member ||
+                               (!decl.static_member && symbol(id).kind == SymbolKind::Function);
+        for (const auto& view : candidate ? nominal_views(program_, symbol(owner).type) : std::vector<IrType>{}) {
+            if (view.symbol == owner || symbol(view.symbol).kind != SymbolKind::Interface) continue;
+            const auto requirement = own_member(view.symbol, decl.name);
+            if (requirement == no_symbol || static_member(requirement)) continue;
+            if (!decl.override_member && symbol(requirement).kind != SymbolKind::Function) continue;
+            if (decl.override_member) {
+                // The requirement replaces no inherited member, so the
+                // implementation takes no `override`. The label names every
+                // interface that requires the member, as when two give it a
+                // default (E0504).
+                std::vector<SymbolId> required;
+                for (const auto& other : nominal_views(program_, symbol(owner).type)) {
+                    if (other.symbol == owner || symbol(other.symbol).kind != SymbolKind::Interface) continue;
+                    const auto found = own_member(other.symbol, decl.name);
+                    if (found != no_symbol && !static_member(found) &&
+                        std::ranges::find(required, found) == required.end())
+                        required.push_back(found);
                 }
+                std::string names;
+                for (std::size_t i = 0; i < required.size(); ++i) {
+                    if (i > 0) names += i + 1 == required.size() ? " and " : ", ";
+                    names += "'" + symbol(symbol(required[i]).owner).name + "." + decl.name + "'";
+                }
+                auto error = Diagnostic(decl.override_word.value_or(decl.span),
+                                        "'" + decl.name + "' overrides nothing").with_code("E0591")
+                    .label("'" + decl.name + "' implements " + names + (required.size() > 1 ? "," : "") +
+                           " and replaces no inherited member");
+                for (const auto found : required)
+                    if (user_source(symbol(found).span.file)) error.label(name_span(found), "required here");
+                error.note("'override' marks a member that replaces a member of a base class or module");
+                if (decl.override_removal)
+                    error.suggest("remove 'override'", *decl.override_removal, "",
+                                  Applicability::MachineApplicable);
+                // Lowering goes on, so that one round of 'check --fix'
+                // finds every such member.
+                report_retired_form(std::move(error));
+                if (!symbol(id).exported) throw Diagnostic(decl.span, "an override must be exported")
+                    .with_code("E0502");
             }
+            resolve(requirement);
+            check_parameter_names(id, requirement);
+            symbol(id).overrides = requirement;
+            return;
         }
-        throw Diagnostic(decl.span, "no inherited member named '" + decl.name + "'").with_code("E0502");
+        if (decl.override_member)
+            throw Diagnostic(decl.span, "no inherited member named '" + decl.name + "'").with_code("E0502");
+        return;
     }
-    if (inherited == no_symbol) return;
     if (!decl.override_member) {
-        auto error = Diagnostic(decl.span, "inherited member '" + decl.name + "' requires .override").with_code("E0502")
+        auto error = Diagnostic(decl.span, "inherited member '" + decl.name + "' requires 'override'").with_code("E0502")
             .label("replaces the inherited '" + decl.name + "'")
             .label(name_span(inherited), "'" + decl.name + "' is inherited from here");
-        // The keyword of the declaration, `let` or `const`, takes `.override`.
-        if (const auto text = source_text(decl.span); text && user_source(decl.span.file)) {
-            const auto keyword = decl.constant ? std::string("const") : std::string("let");
-            for (std::size_t at = 0; (at = text->find(keyword, at)) != std::string::npos; at += keyword.size()) {
-                const bool word = (at == 0 || text->at(at - 1) == ' ') && at + keyword.size() < text->size() &&
-                                  text->at(at + keyword.size()) == ' ';
-                if (!word) continue;
-                if (const auto after = source_span(decl.span.file, decl.span.offset + at + keyword.size(), 0))
-                    error.suggest("declare it as an override", *after, ".override", Applicability::MaybeIncorrect);
-                break;
-            }
-        }
+        // The parser records where the word goes among the written
+        // modifiers, and leaves the place empty where it would not combine.
+        if (decl.override_place && user_source(decl.span.file))
+            error.suggest("declare it as an override", *decl.override_place, "override ",
+                          Applicability::MaybeIncorrect);
         throw error;
     }
     if (!decl.exported) throw Diagnostic(decl.span, "an override must be exported").with_code("E0502");
@@ -2565,8 +2624,12 @@ void Lowering::check_interfaces(SymbolId id) {
             if (!shadowed) ++defaults;
         }
         if (defaults > 1) {
-            throw Diagnostic(symbol(id).span, "multiple interface defaults for '" + name + "' require an override")
-                .with_code("E0504");
+            const auto kind = is_class ? std::string("class") : std::string("interface");
+            throw Diagnostic(symbol(id).span, "more than one interface gives '" + name +
+                                                  "' a default; the " + kind + " must declare '" + name + "' itself")
+                .with_code("E0504")
+                .help("declare '" + name + "' in '" + symbol(id).name + "', without 'override': it implements the "
+                      "requirement and replaces no inherited member");
         }
         if (defaults == 0 && is_class) {
             throw Diagnostic(symbol(id).span, "class must declare interface method '" + name + "'").with_code("E0504");
@@ -5803,6 +5866,8 @@ IrNode Lowering::lower_match(const Statement& stmt, Context& context, bool produ
                 throw duplicate_local(binding.span, "duplicate match binding '" + binding.text + "'",
                                       names.find(binding.text)->second);
             const auto local = add(SymbolKind::Local, binding.text, binding.span, owner);
+            if (arm.pattern && i < arm.pattern->elements.size() && arm.pattern->elements[i].shorthand)
+                shorthand_bindings_.insert(local);
             names.emplace(binding.text, local);
             symbol(local).type = fields[field];
             symbol(local).constant = true;
@@ -6385,6 +6450,7 @@ IrProgram Lowering::run(const std::vector<ParsedFile>& files, LinkedImports link
         }
     }
     analyze_nil_references(program_, linked_bodies);
+    check_reserved_names(linked_symbols);
     // Warnings that #Deny made errors, and the retired forms reported on the
     // way (report_retired_form), end lowering here: a program with either is
     // never returned.
@@ -6416,6 +6482,7 @@ IrProgram Lowering::run(const std::vector<ParsedFile>& files, LinkedImports link
 #include "lowering_hooks.inc"
 #include "lowering_lifetime.inc"
 #include "lowering_laws.inc"
+#include "lowering_reserved.inc"
 
 // Anonymous classes and target-typed `new` (Types.md, Anonymous classes;
 // ObjectLifecycle.md, Target-typed new).

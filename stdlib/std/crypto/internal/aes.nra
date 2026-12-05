@@ -188,6 +188,6 @@ export let Aes = module (
             return s;
         };
 
-        export let.override to_string = func -> string => "Aes.Cipher(<redacted>)";
+        export override let to_string = func -> string => "Aes.Cipher(<redacted>)";
     );
 );

@@ -1,4 +1,4 @@
-error[E0916]: #NoDiscard on function 'log', which returns nothing
+error[E0916]: .NoDiscard on function 'log', which returns nothing
  --> $DIR/no-discard-void.nra:2:1
   |
 2 | .NoDiscard
@@ -6,6 +6,6 @@ error[E0916]: #NoDiscard on function 'log', which returns nothing
 3 | let log = func(message: string) -> void {
   |     --- 'log' returns void
   |
-  = help: remove #NoDiscard, or return a value
+  = help: remove .NoDiscard, or return a value
 
 For more information about this error, try `neura explain E0916`.

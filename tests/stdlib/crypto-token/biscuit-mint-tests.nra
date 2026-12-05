@@ -40,19 +40,19 @@ let BiscuitMintTests = module (
             "resource(\"file1\"); allow if right(\"file1\", \"read\");"));
         test.assert_equal_string("biscuit.check", code(test.assert_err(biscuit.authorize(attenuated, root, read_file2))));
 
-        last sealed = test.assert_ok(biscuit.seal(attenuated, root));
-        test.assert_equal_string(chain[5], hex.encode(sealed));
-        let _ = test.assert_ok(biscuit.verify(sealed, root));
-        let _ = test.assert_err(biscuit.append_with(sealed, root, "check if resource(\"file1\");", decode(chain[2])));
+        last sealed_ = test.assert_ok(biscuit.seal(attenuated, root));
+        test.assert_equal_string(chain[5], hex.encode(sealed_));
+        let _ = test.assert_ok(biscuit.verify(sealed_, root));
+        let _ = test.assert_err(biscuit.append_with(sealed_, root, "check if resource(\"file1\");", decode(chain[2])));
     };
 
     export let test_seal_official_legacy_token = func {
         let secret: ed25519.Ed25519PrivateKey = new(decode(samples.chain[0]));
         last root = secret.public_key();
         secret.wipe();
-        last sealed = test.assert_ok(biscuit.seal(decode(samples.legacy_seal[0]), root));
-        test.assert_equal_string(samples.legacy_seal[1], hex.encode(sealed));
-        let _ = test.assert_err(biscuit.seal(sealed, root));
+        last sealed_ = test.assert_ok(biscuit.seal(decode(samples.legacy_seal[0]), root));
+        test.assert_equal_string(samples.legacy_seal[1], hex.encode(sealed_));
+        let _ = test.assert_err(biscuit.seal(sealed_, root));
     };
 
     export let test_reject_reused_keys_and_non_check_attenuation = func {

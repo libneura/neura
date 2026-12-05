@@ -12,7 +12,7 @@ The following public declarations are taken from the module source; each links t
 - **Tpm** · [`export let Provider = interface:versioned.VersionedKeyStore<string>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/enclave/tpm.nra#L12)
   An opaque versioned key store for this backend. String handles have meaning only to their provider. Since 0.3.0.
 - **Tpm** · [`export let open = func(device_path: string) -> Result<Provider>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/enclave/tpm.nra#L18)
-  Opens this configured provider. Tagged `#NoDiscard`. Since 0.3.0.
+  Opens this configured provider. Tagged `.NoDiscard`. Since 0.3.0.
 <!-- END SOURCE API -->
 
 ## Shared contracts

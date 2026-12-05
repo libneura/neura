@@ -38,7 +38,7 @@ export let Fs = module (
 
         /// @brief Tests equality of the kind, size, and modification time.
         /// Reading the argument can run its class hook.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not metadata: FileMetadata) {
                 return false;
             }
@@ -48,13 +48,13 @@ export let Fs = module (
 
         /// @brief Combines the hashes of the kind, size, and modification time.
         .Pure
-        export let.override hash_code = func -> uint32 =>
+        export override let hash_code = func -> uint32 =>
             hashing.combine(hashing.combine(kind.hash_code(), size.hash_code()),
                 modified == nil ? 0 : modified.hash_code());
 
         /// @brief Formats the metadata as Kind(size, modified), with nil for an absent timestamp.
         .Pure
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             kind.to_string() .. "(" .. size.to_string() .. ", " ..
             (modified == nil ? "nil" : modified.to_string()) .. ")";
     );

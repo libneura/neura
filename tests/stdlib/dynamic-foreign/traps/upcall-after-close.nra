@@ -15,7 +15,7 @@ let segments = import:Std.DynamicForeign.MemorySegment;
 export let Main = module:program.Entry (
     let compare = func(arguments: values.ForeignValue[list]) -> values.ForeignValue => values.ForeignValue.Int32(0);
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let linker = linkers.native_linker();
         let stubs = arenas.of_confined();
         let stub = linker.upcall_stub(compare, descriptors.of(layouts.Int32, layouts.Address, layouts.Address), stubs);

@@ -23,7 +23,7 @@ The following public declarations are taken from the module source; each links t
 - **TlsConfig** · [`export let TlsRole = enum (Client, Server)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/tls-config.nra#L36)
   Whether a configuration is for the connecting or the accepting side.
 - **TlsConfig** · [`export let TlsConfig = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/tls-config.nra#L40)
-  A validated TLS configuration. Tagged `#Final`.
+  A validated TLS configuration. Tagged `.Final`.
 - **TlsConfig.TlsConfig** · [`export last role: TlsRole`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/tls-config.nra#L42)
   Client or server.
 - **TlsConfig.TlsConfig** · [`export last min_version: TlsVersion`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/tls-config.nra#L44)
@@ -47,19 +47,19 @@ The following public declarations are taken from the module source; each links t
 - **TlsConfig.TlsConfig** · [`export let init = func(for_role: TlsRole, lowest: TlsVersion, highest: TlsVersion, alpn: string[list], name: string, ca: string, certificate: string, key: string, client_ca: string, timeout: Duration, offload: bool = false)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/tls-config.nra#L66)
   Use `TlsConfigBuilder`.
 - **TlsConfig.TlsConfig** · [`export let alpn = func -> string[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/tls-config.nra#L84)
-  The ALPN protocols, most preferred first. A copy. Tagged `#NoDiscard`.
+  The ALPN protocols, most preferred first. A copy. Tagged `.NoDiscard`.
 - **TlsConfig.TlsConfig** · [`export let is_mutual = func -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/tls-config.nra#L94)
-  True when this side presents a certificate as a client (mutual TLS) or requires one as a server. Tagged `#Pure`.
+  True when this side presents a certificate as a client (mutual TLS) or requires one as a server. Tagged `.Pure`.
 - **TlsConfig.TlsConfig** · [`export let allows_both_versions = func -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/tls-config.nra#L99)
-  True when both TLS 1.2 and 1.3 are allowed, the range the host's basic TLS service negotiates. Tagged `#Pure`.
-- **TlsConfig.TlsConfig** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/tls-config.nra#L103)
+  True when both TLS 1.2 and 1.3 are allowed, the range the host's basic TLS service negotiates. Tagged `.Pure`.
+- **TlsConfig.TlsConfig** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/tls-config.nra#L103)
   Equal when every setting is.
-- **TlsConfig.TlsConfig** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/tls-config.nra#L115)
+- **TlsConfig.TlsConfig** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/tls-config.nra#L115)
   A hash consistent with equals.
-- **TlsConfig.TlsConfig** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/tls-config.nra#L131)
+- **TlsConfig.TlsConfig** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/tls-config.nra#L131)
   Text such as "TlsConfig(Client, Tls12..Tls13, alpn h2,http/1.1, sni example.com)". File paths are named; their contents are never read here.
 - **TlsConfig** · [`export let TlsConfigBuilder = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/tls-config.nra#L153)
-  Collects settings; `build_client` or `build_server` validates them. Setting a value again replaces it. Tagged `#Final`, `#NotThreadSafe`.
+  Collects settings; `build_client` or `build_server` validates them. Setting a value again replaces it. Tagged `.Final`, `.NotThreadSafe`.
 - **TlsConfig.TlsConfigBuilder** · [`export let set_versions = func(lowest_version: TlsVersion, highest_version: TlsVersion)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/tls-config.nra#L175)
   The versions accepted, from `lowest` through `highest` (default TLS 1.2 through 1.3).
 - **TlsConfig.TlsConfigBuilder** · [`export let set_alpn = func(names: string[list])`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/tls-config.nra#L181)
@@ -77,17 +77,17 @@ The following public declarations are taken from the module source; each links t
 - **TlsConfig.TlsConfigBuilder** · [`export let set_handshake_timeout = func(limit: Duration)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/tls-config.nra#L219)
   The longest a handshake may take; zero waits without limit.
 - **TlsConfig.TlsConfigBuilder** · [`export let build_client = func -> Result<TlsConfig>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/tls-config.nra#L225)
-  A validated client configuration, or a `tls.config` error. Tagged `#NoDiscard`.
+  A validated client configuration, or a `tls.config` error. Tagged `.NoDiscard`.
 - **TlsConfig.TlsConfigBuilder** · [`export let build_server = func -> Result<TlsConfig>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/tls-config.nra#L239)
-  A validated server configuration, or a `tls.config` error. Tagged `#NoDiscard`.
-- **TlsConfig.TlsConfigBuilder** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/tls-config.nra#L252)
+  A validated server configuration, or a `tls.config` error. Tagged `.NoDiscard`.
+- **TlsConfig.TlsConfigBuilder** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/tls-config.nra#L252)
   Text such as "TlsConfigBuilder".
 - **TlsConfig** · [`export let builder = func -> TlsConfigBuilder`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/tls-config.nra#L270)
-  An empty builder: TLS 1.2 through 1.3, no ALPN, the system trust store, no certificate. Tagged `#NoDiscard`.
+  An empty builder: TLS 1.2 through 1.3, no ALPN, the system trust store, no certificate. Tagged `.NoDiscard`.
 - **TlsConfig** · [`export let check_alpn = func(names: string[list]) -> Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/tls-config.nra#L274)
-  Ok when `names` is a valid ALPN list (RFC 7301 section 3.1), else a `tls.config` error. Tagged `#NoDiscard`.
+  Ok when `names` is a valid ALPN list (RFC 7301 section 3.1), else a `tls.config` error. Tagged `.NoDiscard`.
 - **TlsConfig** · [`export let check_server_name = func(name: string) -> Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/tls-config.nra#L289)
-  Ok when `name` is a valid SNI host name (RFC 6066 section 3, see the module documentation), else a `tls.config` error. Tagged `#NoDiscard`.
+  Ok when `name` is a valid SNI host name (RFC 6066 section 3, see the module documentation), else a `tls.config` error. Tagged `.NoDiscard`.
 <!-- END SOURCE API -->
 
 ## Detailed contracts

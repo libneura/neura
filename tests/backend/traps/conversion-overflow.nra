@@ -8,7 +8,7 @@ let Narrow = module:program.Entry (
         return value as byte;
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         if (to_byte(255) == 255) {
             console.print_line("255 fits in a byte");
         }

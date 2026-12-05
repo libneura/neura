@@ -44,11 +44,11 @@ let Delay = class (
 
     export let init = func(millis: int64) => set;
 
-    export let.override to_string = func -> string => "Delay(" + millis.to_string() + ")";
+    export override let to_string = func -> string => "Delay(" + millis.to_string() + ")";
 
-    export let.override equals = func(other: class) -> bool => other is Delay && (other as Delay).millis == millis;
+    export override let equals = func(other: class) -> bool => other is Delay && (other as Delay).millis == millis;
 
-    export let.override hash_code = func -> uint32 => millis.hash_code();
+    export override let hash_code = func -> uint32 => millis.hash_code();
 );
 
 // Task-safe work: waits on the page's clock, then answers 42. A cancelled wait ends it early.
@@ -78,7 +78,7 @@ let page = func(title: string) -> ui.Component =>
     });
 
 let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let load = new commands.Command<Delay, int32>(slow_load);
         let on_load = new func(event: ui.ClickEvent) {
             load.run(new Delay(4000));

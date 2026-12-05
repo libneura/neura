@@ -5,7 +5,7 @@ let program = import:Std.Program;
 let strings = import:Std.Text.Strings;
 
 export let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line("before");
         let value = strings.from_scalars(new([97, 55296]));
         console.print_line("after");

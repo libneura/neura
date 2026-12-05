@@ -75,7 +75,7 @@ let card = html(title: string) {
 };
 
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line(Local.class_name("row"));
         console.print_line(Local.keyframes_name("fade"));
         console.print_line(File.class_name("part"));
@@ -185,7 +185,7 @@ with TemporaryDirectory() as temporary:
     # A program without stylesheets writes no extra file.
     (root / "plain.nra").write_text("let console = import:Std.Io.Console;\nlet program = import:Std.Program;\n"
                                     "let App = module:program.Entry (\n"
-                                    "    export let.override main = func(args: string[]) -> program.ExitCode {\n"
+                                    "    export override let main = func(args: string[]) -> program.ExitCode {\n"
                                     "        console.print_line(\"plain\");\n        return program.ExitCode.Ok;\n    };\n);\n")
     plain = root / "plain"
     plain.mkdir()
@@ -225,7 +225,7 @@ let gallery = html() {
 
 let program = import:Std.Program;
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode => program.ExitCode.Ok;
+    export override let main = func(args: string[]) -> program.ExitCode => program.ExitCode.Ok;
 );
 """)
     media = root / "media"

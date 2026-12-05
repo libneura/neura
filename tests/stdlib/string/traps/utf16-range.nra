@@ -4,7 +4,7 @@ let program = import:Std.Program;
 let text = import:Std.Core.String;
 
 export let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let destination: uint16[] = [0, 0, 0];
         text.get_chars("🙂", 0, 3, destination, 0);
         return program.ExitCode.Ok;

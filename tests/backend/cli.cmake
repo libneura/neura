@@ -637,7 +637,7 @@ let user = import:"user.nir";
 let console = import:Std.Io.Console;
 let program = import:Std.Program;
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line((registry.count + user.count()).to_string());
         return program.ExitCode.Ok;
     };

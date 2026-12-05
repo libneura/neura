@@ -20,12 +20,12 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **Task** · [`export let Task = class<T>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/concurrent/task.nra#L8)
-  A call running as a task, or its result once the call has returned. Tagged `#Final`.
+  A call running as a task, or its result once the call has returned. Tagged `.Final`.
 - **Task.Task** · [`export let join = func -> T`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/concurrent/task.nra#L17)
   Waits until the task has finished and returns its result. Joining again returns the same value. A join is never cancelled.
 - **Task.Task** · [`export let is_finished = func -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/concurrent/task.nra#L20)
   Whether the task has finished. Never waits.
-- **Task.Task** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/concurrent/task.nra#L31)
+- **Task.Task** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/concurrent/task.nra#L31)
   Names the task and its identifier.
 <!-- END SOURCE API -->
 

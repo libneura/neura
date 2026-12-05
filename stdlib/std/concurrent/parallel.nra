@@ -31,7 +31,7 @@ export let Parallel = module (
         };
 
         /// @brief Formats the limits with both bounds.
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             "ItemLimits(" .. max_steps.to_string() .. " steps, " .. max_heap_cells.to_string() .. " heap cells)";
     );
 

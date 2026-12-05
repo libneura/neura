@@ -5,7 +5,7 @@ let program = import:Std.Program;
 let Rows = enum (Row(int), Next(Rows));
 
 let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let rows = Rows.Next(Rows.Row(1));
         return program.ExitCode.Ok;
     };

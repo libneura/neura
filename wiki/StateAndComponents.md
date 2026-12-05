@@ -13,7 +13,7 @@ let program = import:Std.Program;
 let result = import:Std.Core.Result;
 let ui = import:Std.Ui;
 
-#Immutable
+.Immutable
 let Stock = class (
     export last name: string;
     export last count: int32;
@@ -41,7 +41,7 @@ let make_stock = func(name: string) -> ui.Component {
 };
 
 let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let host = new model.Host();
         let stock = make_stock("bolt");
         let root = result.expect<ui.Root>(ui.mount(host, "#app", stock), "mount");
@@ -136,7 +136,7 @@ let describe = func(state: commands.CommandState<int32>) -> string => match (sta
 };
 
 let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let load = new commands.Command<string, int32>(count_parts);
         let on_load = new func(event: ui.ClickEvent) {
             load.run("bolts");
@@ -196,7 +196,7 @@ let page = func(title: string) -> ui.Component =>
     });
 
 let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let router = new routing.Router();
         router.add("/", new func(params: routing.Params) -> ui.Component => page("Home"));
         router.add("/parts/{id}", new func(params: routing.Params) -> ui.Component =>
@@ -249,7 +249,7 @@ let order_view = html(name: ui.View, count: ui.View, send: ui.View) {
 };
 
 let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let name = new forms.Field<string>("name", "Name", "", forms.required_text("Enter a name"));
         let count = new forms.Field<int64>("count", "Count", "1", forms.integer(1, 99, "Enter 1 to 99"));
         let order = new forms.Form();

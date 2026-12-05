@@ -338,7 +338,7 @@ export let IntMap = module (
 
         /// @brief Another IntMap with the same size in which, for each of its
         /// entries, this map holds an equal value for the key.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: IntMap<V>) {
                 return false;
             }
@@ -361,7 +361,7 @@ export let IntMap = module (
 
         /// @brief The wrapping sum over entries of the key hash exclusive-or the
         /// value hash.
-        export let.override hash_code = func -> uint32 {
+        export override let hash_code = func -> uint32 {
             let total: uint64 = 0;
             last live = core.live;
             last length = live.length;
@@ -378,7 +378,7 @@ export let IntMap = module (
 
         /// @brief Formats entries as `{k: v, k2: v2}` in iteration order. The map prints "(this collection)"
         /// where its own text reaches it again.
-        export let.override to_string = func -> string {
+        export override let to_string = func -> string {
             if (printing) {
                 return "(this collection)";
             }
@@ -449,9 +449,9 @@ export let IntMap = module (
         /// dead entries.
         let shorten = func(length: int) {
             while (stored_keys.length > length) {
-                last last = stored_keys.length - 1;
-                stored_keys.remove_at(last);
-                stored_values.remove_at(last);
+                last last_index = stored_keys.length - 1;
+                stored_keys.remove_at(last_index);
+                stored_values.remove_at(last_index);
             }
         };
 
@@ -508,7 +508,7 @@ export let IntMap = module (
         };
 
         /// @brief Names the iterator and its position.
-        export let.override to_string = func -> string => "IntMapIterator(position " .. position.to_string() .. ")";
+        export override let to_string = func -> string => "IntMapIterator(position " .. position.to_string() .. ")";
     );
 
     /// @brief Creates an empty map with the default table size.

@@ -36,7 +36,7 @@ let LoopbackTests = module (
             return client.read(max);
         };
 
-        export let.override to_string = func -> string => "Pump";
+        export override let to_string = func -> string => "Pump";
     );
 
     let text_of = func(socket: ws.WebSocket) -> string {

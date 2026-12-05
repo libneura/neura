@@ -10,7 +10,7 @@ export let CompoundInterest = module:program.Entry (
         return result.expect<decimals.BigDecimal>(decimals.parse(text), text);
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let balance = of("1000.00");
         let monthly = of("0.05").divide(of("12"), 10, decimals.RoundingMode.HalfEven);
         console.print_line(monthly.to_string());

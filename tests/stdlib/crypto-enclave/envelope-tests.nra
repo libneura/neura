@@ -48,7 +48,7 @@ let EnvelopeTests = module (
             return inner.unwrap_key(key, wrapped, associated_data);
         };
 
-        export let.override to_string = func -> string => "CountingStore(<redacted>)";
+        export override let to_string = func -> string => "CountingStore(<redacted>)";
     );
 
     let bytes = func(text: string) -> uint8[list] => test.assert_ok(hex.decode(text));
@@ -110,17 +110,17 @@ let EnvelopeTests = module (
         let _ = test.assert_ok(provider.import_key(Algorithm.Aes512Siv, label, bytes(keys[1])));
         last crypt = new envelope.Envelope<memory.MemoryKeyHandle>(provider, label, 1, 1);
         last aad = bytes(rows[5]);
-        last sealed = bytes(rows[6]);
+        last sealed_bytes = bytes(rows[6]);
         last rejected = vectors.reject;
         for (let i = 0; i < rejected.length; i += 3) {
             test.assert_equal_string(rejected[i + 1], code(test.assert_err(crypt.open(bytes(rejected[i + 2]), aad))));
         }
-        test.assert_equal_string("crypto.authentication", code(test.assert_err(crypt.open(sealed, new))));
+        test.assert_equal_string("crypto.authentication", code(test.assert_err(crypt.open(sealed_bytes, new))));
         test.assert_equal_string("crypto.envelope", code(test.assert_err(crypt.open(new, aad))));
         last other = new memory.MemoryKeyStore();
         let _ = test.assert_ok(other.import_key(Algorithm.Aes512Siv, label, bytes(keys[1])));
         last wrong = new envelope.Envelope<memory.MemoryKeyHandle>(other, label, 1, 1);
-        test.assert_equal_string("crypto.authentication", code(test.assert_err(wrong.open(sealed, aad))));
+        test.assert_equal_string("crypto.authentication", code(test.assert_err(wrong.open(sealed_bytes, aad))));
     };
 
     export let test_prepare_failure_has_no_cache_and_clear_requires_entropy = func {

@@ -9,7 +9,7 @@ export let TextSplitEdge = module:program.Entry (
         console.println("{} {} {}", parts.length, joined.byte_length, joined);
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         show("", ",");
         show("single", ",");
         show(",,", ",");

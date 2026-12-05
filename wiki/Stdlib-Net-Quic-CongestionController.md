@@ -25,17 +25,17 @@ The following public declarations are taken from the module source; each links t
 - **CongestionController** · [`export let CongestionController = interface`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/congestion-controller.nra#L21)
   A congestion controller.
 - **CongestionController** · [`export let initial_window = func(max_datagram_size: int64) -> int64`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/congestion-controller.nra#L46)
-  The initial window: min(10 * size, max(14,720, 2 * size)) (RFC 9002 section 7.2). Tagged `#Pure`.
+  The initial window: min(10 * size, max(14,720, 2 * size)) (RFC 9002 section 7.2). Tagged `.Pure`.
 - **CongestionController** · [`export let minimum_window = func(max_datagram_size: int64) -> int64`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/congestion-controller.nra#L54)
-  The minimum window: 2 * size (RFC 9002 section 7.2). Tagged `#Pure`.
+  The minimum window: 2 * size (RFC 9002 section 7.2). Tagged `.Pure`.
 - **CongestionController** · [`export let check_datagram_size = func(max_datagram_size: int64)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/congestion-controller.nra#L57)
   Traps with "invalid argument: max datagram size" unless the size is from 1,200 through 65,527.
 - **CongestionController** · [`export let check_event = func(bytes: int64, time_nanos: int64)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/congestion-controller.nra#L64)
   Traps unless the byte count and time are non-negative.
 - **CongestionController** · [`export let remove_in_flight = func(in_flight: int64, bytes: int64) -> int64`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/congestion-controller.nra#L75)
-  `bytes_in_flight - bytes`, trapping with "invalid argument: more bytes than in flight" below zero. Tagged `#Pure`.
+  `bytes_in_flight - bytes`, trapping with "invalid argument: more bytes than in flight" below zero. Tagged `.Pure`.
 - **CongestionController** · [`export let capped = func(window: int64) -> int64`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/congestion-controller.nra#L84)
-  `window` capped at `MaxWindow`. Tagged `#Pure`.
+  `window` capped at `MaxWindow`. Tagged `.Pure`.
 <!-- END SOURCE API -->
 
 ## Detailed contracts

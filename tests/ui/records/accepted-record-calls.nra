@@ -1,17 +1,19 @@
-// With a function `record` in scope, M5's call forms stay calls wherever the
-// record lookahead does not apply: only the whole initializer of an
-// unannotated `let` or `const` declaration is read as a record
-// (docs/design/Records030.md, Grammar, and edge cases 12 and 13).
-let record = func(count: int) -> int => count;
+// A member named `record`, reached through its owner, is called with a named
+// argument in every position, the whole initializer of an unannotated `let`
+// or `const` declaration included: the record lookahead reads only a
+// leading `record` (docs/design/Records030.md, Grammar, and edge cases 12
+// and 13).
+let Calls = module (export let record = func(count: int) -> int => count;);
 let limit = 3;
-let annotated: int = record(count: limit);
-last assigned_once = record(count: limit);
+let unannotated = Calls.record(count: limit);
+let annotated: int = Calls.record(count: limit);
+last assigned_once = Calls.record(count: limit);
 let twice = func(value: int) -> int => value * 2;
-let nested = twice(record(count: limit));
+let nested = twice(Calls.record(count: limit));
 let use = func() -> int {
-    record(count: limit);
+    Calls.record(count: limit);
     let local = 0;
-    local = record(count: limit);
-    let sum: int = record(count: 1) + record(count: 2);
-    return record(count: limit) + local + sum;
+    local = Calls.record(count: limit);
+    let sum: int = Calls.record(count: 1) + Calls.record(count: 2);
+    return Calls.record(count: limit) + local + sum;
 };

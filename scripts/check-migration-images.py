@@ -258,8 +258,19 @@ def without_positions(line: str, tree: str) -> str:
     for index, part in enumerate(parts):
         if index % 2 == 0 or (index == 1 and named) or parts[index - 1].endswith(ANONYMOUS_ATTRIBUTE):
             part = ANONYMOUS.sub(r"@\1", part)
-            parts[index] = part.replace(tree, "") if tree else part
+            parts[index] = strip_tree(part, tree)
     return "".join(parts)
+
+
+def strip_tree(text: str, tree: str) -> str:
+    """`text` without the tree's path wherever it occurs, compared as
+    relative() compares it: with '/' between its parts, as a listing writes
+    them on every host, and ignoring case on Windows."""
+    if not tree:
+        return text
+    parts = re.split(r"[\\/]", tree)
+    pattern = r"[\\/]".join(re.escape(part) for part in parts)
+    return re.sub(pattern, "", text, flags=re.IGNORECASE if os.name == "nt" else 0)
 
 
 def relative(path: str, tree: str) -> str:
@@ -324,7 +335,7 @@ class Listing:
             if symbol:
                 number = int(symbol.group(1))
                 self.symbols[number] = line
-                described[number] = (symbol.group(2), unquote(symbol.group(3)).replace(tree, ""))
+                described[number] = (symbol.group(2), strip_tree(unquote(symbol.group(3)), tree))
                 owner = OWNER.search(line[symbol.end():])
                 if owner:
                     owners[number] = int(owner.group(1))

@@ -1,6 +1,7 @@
 #include "c_import.hpp"
 
 #include "libclang_loader.h"
+#include "lexer/reserved_words.hpp"
 
 #include <algorithm>
 #include <array>
@@ -67,18 +68,21 @@ fs::path utf8_path(const std::string& text) {
 #endif
 }
 
-// Names a Neura program cannot use for a declaration: the keywords and the
-// built-in type names. A C name that collides gets a trailing underscore.
+// Names a Neura program cannot use for a declaration: the keywords, the
+// built-in type names, and the reserved words, which the lexer lists
+// (`reserved_name`) so that the two cannot disagree. A C name that collides
+// gets a trailing underscore.
 constexpr auto reserved = std::to_array<std::string_view>({
     "let", "const", "export", "override", "func", "module", "class", "import", "new", "destroy", "if", "else",
     "while", "do", "for", "in", "break", "continue", "return", "true", "false", "as", "is", "nil", "enum",
-    "match", "and", "or", "interface", "implements", "promote", "static", "singleton", "not", "typeof", "this", "int", "int8",
-    "int16", "int32", "int64", "uint", "uint8", "uint16", "uint32", "uint64", "float16", "bfloat16",
+    "match", "and", "or", "interface", "implements", "promote", "static", "singleton", "not", "typeof", "this",
+    "int", "int8", "int16", "int32", "int64", "uint", "uint8", "uint16", "uint32", "uint64", "float16", "bfloat16",
     "float32", "float64", "float", "bool", "string", "void", "unit", "host", "callback", "init",
 });
 
 std::string neura_name(const std::string& name) {
-    return std::ranges::find(reserved, name) != reserved.end() ? name + "_" : name;
+    const bool taken = std::ranges::find(reserved, name) != reserved.end() || reserved_name(name);
+    return taken ? name + "_" : name;
 }
 
 // The process's libclang, loaded on the first C import.

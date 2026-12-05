@@ -57,7 +57,7 @@ let DeferOrder = module:program.Entry (
     // A loop body runs its deferred call at the end of each iteration, and
     // on break and continue.
 
-    let loop = func() -> void {
+    let loop_ = func() -> void {
         for (let index = 0; index < 4; index++) {
             defer show("iteration end", index);
             if (index == 1) {
@@ -104,11 +104,11 @@ let DeferOrder = module:program.Entry (
         show("after lambda", 6);
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         two();
         saved();
         show("held", held());
-        loop();
+        loop_();
         branch(true);
         branch(false);
         show("early", early(true));

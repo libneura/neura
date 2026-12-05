@@ -3,7 +3,7 @@ let console = import:Std.Io.Console;
 let program = import:Std.Program;
 
 export let Environment = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         for (let name in args) {
             match (program.Environment.get(name)) {
                 program.Environment.Lookup.Found(value) => {

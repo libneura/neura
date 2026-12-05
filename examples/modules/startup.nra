@@ -20,7 +20,7 @@ let Registry = module (
 );
 
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line(Registry.first);
         return program.ExitCode.Ok;
     };

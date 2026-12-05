@@ -29,6 +29,7 @@ class Client:
                                   'sourceRoots': [str(root)], 'stdlibPath': str(REPOSITORY / 'stdlib'),
                                   'trusted': True}})
         assert result['capabilities']['positionEncoding'] == 'utf-16'
+        self.capabilities = result['capabilities']
         self.notify('initialized', {})
 
     def read(self):
@@ -470,7 +471,7 @@ class LanguageServerTests(unittest.TestCase):
                   'let program = import:Std.Program;\n'
                   'let.promote _ = import:Std.Core.Result;\n'
                   'let App = module:program.Entry (\n'
-                  '    export let.override main = func(args: string[]) -> program.ExitCode {\n'
+                  '    export override let main = func(args: string[]) -> program.ExitCode {\n'
                   '        last user = new User("Ada");\n'
                   '        match (A.encode(user)) { Result.Ok(text) => { console.print_line(text); }, '
                   'Result.Err(_) => { return program.ExitCode.Failure; }, }\n'
@@ -539,7 +540,7 @@ class LanguageServerTests(unittest.TestCase):
                   '    };\n'
                   '};\n'
                   'let App = module:program.Entry (\n'
-                  '    export let.override main = func(args: string[]) -> program.ExitCode {\n'
+                  '    export override let main = func(args: string[]) -> program.ExitCode {\n'
                   '        let slow = Mode.Slow { speed: 3, limit: 4 };\n'
                   '        console.print_line((describe(slow) + describe(Mode.Odd { speed: 9 })).to_string());\n'
                   '        match (ModeJson.encode(slow)) { Result.Ok(text) => { console.print_line(text); }, '
@@ -663,7 +664,7 @@ class LanguageServerTests(unittest.TestCase):
         other = self.root / 'partial-class.nra'
         self.client.open(other, 'let Box = class (\n    export let label: string = "";\n        |')
         items = self.client.request('textDocument/completion', params(other, 2, 9))['items']
-        self.assertEqual([item['label'] for item in items], ['get', 'set'])
+        self.assertEqual([item['label'] for item in items], ['get', 'set', 'virtual', 'override'])
 
     def test_unfinished_member_inside_a_module(self):
         # Edge cases 141 and 143 one level down: the module around the
@@ -693,7 +694,7 @@ class LanguageServerTests(unittest.TestCase):
     def test_property_rename_reaches_requirement_fields_and_overrides(self):
         # docs/design/Records030.md, Tooling: a property is one name across
         # its interface requirement, the field that satisfies it, the
-        # `let.override` of that field and every use, from any of them.
+        # `override let` of that field and every use, from any of them.
         path = self.root / 'property.nra'
         source = ('let Named = interface (\n'
                   '    let name: string;\n'
@@ -701,11 +702,11 @@ class LanguageServerTests(unittest.TestCase):
                   ');\n'
                   'let Shape = class implements Named (\n'
                   '    export let name: string = "shape";\n'
-                  '        | get.virtual: name;\n'
+                  '        | virtual get: name;\n'
                   ');\n'
                   'let Circle = class: Shape (\n'
-                  '    export let.override name: string;\n'
-                  '        | get.override: "circle of " + name;\n'
+                  '    export override let name: string;\n'
+                  '        | override get: "circle of " + name;\n'
                   ');\n'
                   'let read = func(n: Named) -> string => n.name;\n')
         self.client.open(path, source)
@@ -727,15 +728,63 @@ class LanguageServerTests(unittest.TestCase):
         result = subprocess.run([BINARY, 'check', path], capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_method_rename_reaches_requirement_and_implementations(self):
+        # docs/lang/Polymorphism.md, Interfaces: a member that implements a
+        # requirement is bound to it without `override`, so the method is one
+        # name across the requirement, every implementation and every call.
+        path = self.root / 'implemented.nra'
+        source = ('let Shape = interface (\n'
+                  '    let area = func() -> int;\n'
+                  ');\n'
+                  'let Square = class implements Shape (\n'
+                  '    export let area = func() -> int => 4;\n'
+                  ');\n'
+                  'let Circle = class implements Shape (\n'
+                  '    export let area = func() -> int => 3;\n'
+                  ');\n'
+                  'let read = func(s: Shape) -> int => s.area();\n')
+        self.client.open(path, source)
+        places = [(1, 8), (4, 15), (7, 15), (9, 38)]
+        for line, character in places:
+            with self.subTest(at=(line, character)):
+                rename = self.client.request('textDocument/rename',
+                                             {**params(path, line, character), 'newName': 'size'})
+                edits = [edit for item in rename['documentChanges'] for edit in item['edits']]
+                self.assertEqual(sorted((edit['range']['start']['line'], edit['range']['start']['character'])
+                                        for edit in edits), places)
+        # Go to implementation on the requirement lists both members.
+        implementations = self.client.request('textDocument/implementation', params(path, 1, 8))
+        self.assertEqual(sorted(item['range']['start']['line'] for item in implementations), [4, 7])
+        path.write_text(source.replace('area', 'size'))
+        result = subprocess.run([BINARY, 'check', path], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        # An implementation of a library interface's method keeps its name:
+        # renaming it alone would end the conformance.
+        library = self.root / 'closed.nra'
+        self.client.open(library,
+                         'let closeable = import:Std.Io.Closeable;\n'
+                         'let result = import:Std.Core.Result;\n'
+                         'let unit = import:Std.Core.Unit;\n'
+                         'let Door = class implements closeable.Closeable (\n'
+                         '    export let close = func() -> result.Result<unit.Unit> =>'
+                         ' result.Result<unit.Unit>.Ok(unit.Unit.Value);\n'
+                         ');\n')
+        with self.assertRaises(AssertionError) as refused:
+            self.client.request('textDocument/rename', {**params(library, 4, 15), 'newName': 'shut'})
+        self.assertIn('Rename would modify a library declaration', str(refused.exception))
+
     def test_record_completion_paths(self):
-        # docs/design/Records030.md, Language server: `let.override` offers
+        # docs/design/Records030.md, Language server: `override let` offers
         # the base's virtual properties, `T.` the static requirements of T's
         # bounds, and a derivation's mapping paths the fields, variants and
         # named payload fields of the shapes.
         path = self.root / 'paths.nra'
         cases = [
-            ('let Shape = class (\n    export let label: string = "s";\n        | get.virtual: label;\n'
-             '    export let plain: int = 1;\n);\nlet Circle = class: Shape (\n    export let.override ',
+            ('let Shape = class (\n    export let label: string = "s";\n        | virtual get: label;\n'
+             '    export let plain: int = 1;\n);\nlet Circle = class: Shape (\n    export override let ',
+             '\n);\n', {'label'}, {'plain'}),
+            ('let Shape = class (\n    export let label: string = "s";\n        | virtual get: label;\n'
+             '    export let plain: int = 1;\n);\nlet Circle = class: Shape (\n    export override let ',
              '\n);\n', {'label'}, {'plain'}),
             ('let Additive = interface<T> (\n    static let zero = func() -> T;\n'
              '    static let add = func(a: T, b: T) -> T;\n    let other = func() -> int;\n);\n'
@@ -881,25 +930,6 @@ class LanguageServerTests(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertIn('already exists', result.stderr)
         self.assertEqual({item: item.read_text() for item in project.rglob('*.nra')}, before)
-
-    def test_accessor_dispatch_word_completion(self):
-        # Edge case 144: after `| get.`, `override:` under `let.override`
-        # and `virtual:` under an ordinary field.
-        base = ('let Shape = class (\n    export let label: string = "s";\n        | get.virtual: label;\n);\n'
-                'let Circle = class: Shape (\n    export let.override label: string;\n')
-        for name, source, line, expected in (
-                ('override.nra', base + '        | get.', 6, 'override:'),
-                ('second.nra', base + '        | get.override: "c";\n        | set.', 7, 'override:'),
-                ('virtual.nra', 'let Shape = class (\n    export let label: string = "s";\n        | get.', 2,
-                 'virtual:')):
-            with self.subTest(name=name):
-                path = self.root / name
-                self.client.open(path, source)
-                items = self.client.request('textDocument/completion', params(path, line, 14))['items']
-                self.assertEqual([item['label'] for item in items], [expected])
-                reports = [n['params']['diagnostics'] for n in self.client.notifications
-                           if n['method'] == 'textDocument/publishDiagnostics' and n['params']['uri'] == path.as_uri()]
-                self.assertEqual([item['code'] for item in reports[-1]], ['E0202'])
 
     def test_incomplete_json_derivation_keeps_previous_symbols(self):
         path = self.root / 'model.nra'
@@ -1058,7 +1088,7 @@ class LanguageServerTests(unittest.TestCase):
         path = self.root / 'app.nra'
         source = ('let program = import:Std.Program;\n'
                   'let App = module:program.Entry (\n'
-                  ' export let.override main = func(args: string[]) -> program.ExitCode {\n'
+                  ' export override let main = func(args: string[]) -> program.ExitCode {\n'
                   '  return program.ExitCode.Ok;\n'
                   ' };\n'
                   ');\n'
@@ -1080,7 +1110,7 @@ class LanguageServerTests(unittest.TestCase):
         path = alias / 'app.nra'
         source = ('let program = import:Std.Program;\n'
                   'let App = module:program.Entry (\n'
-                  ' export let.override main = func(args: string[]) -> program.ExitCode {\n'
+                  ' export override let main = func(args: string[]) -> program.ExitCode {\n'
                   '  return program.ExitCode.Ok;\n'
                   ' };\n'
                   ');\n')

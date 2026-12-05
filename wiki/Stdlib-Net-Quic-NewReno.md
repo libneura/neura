@@ -19,7 +19,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **NewReno** · [`export let NewReno = class implements CongestionController`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/new-reno.nra#L18)
-  One connection's NewReno state. Tagged `#Final`, `#NotThreadSafe`.
+  One connection's NewReno state. Tagged `.Final`, `.NotThreadSafe`.
 - **NewReno.NewReno** · [`export last max_datagram_size: int64`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/new-reno.nra#L20)
   The maximum datagram size in bytes.
 - **NewReno.NewReno** · [`export let init = func(datagram_size: int64)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/new-reno.nra#L34)
@@ -27,11 +27,11 @@ The following public declarations are taken from the module source; each links t
 - **NewReno.NewReno** · [`export let window = func -> int64`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/new-reno.nra#L41)
   The congestion window.
 - **NewReno.NewReno** · [`export let ssthresh = func -> int64`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/new-reno.nra#L45)
-  The slow-start threshold. Tagged `#Pure`.
+  The slow-start threshold. Tagged `.Pure`.
 - **NewReno.NewReno** · [`export let bytes_in_flight = func -> int64`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/new-reno.nra#L48)
   The bytes in flight.
 - **NewReno.NewReno** · [`export let in_recovery = func(sent_nanos: int64) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/new-reno.nra#L52)
-  True when the sender is in a recovery period for a packet sent at `sent_nanos`. Tagged `#Pure`.
+  True when the sender is in a recovery period for a packet sent at `sent_nanos`. Tagged `.Pure`.
 - **NewReno.NewReno** · [`export let can_send = func(bytes: int64) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/new-reno.nra#L55)
   True when `bytes` more fit in the window.
 - **NewReno.NewReno** · [`export let on_packet_sent = func(bytes: int64, sent_nanos: int64)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/new-reno.nra#L58)
@@ -48,7 +48,7 @@ The following public declarations are taken from the module source; each links t
   Whether the sender is application- or flow-control-limited.
 - **NewReno.NewReno** · [`export let name = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/new-reno.nra#L108)
   "NewReno".
-- **NewReno.NewReno** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/new-reno.nra#L111)
+- **NewReno.NewReno** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/new-reno.nra#L111)
   Text such as "NewReno(window 12000, in flight 0)".
 <!-- END SOURCE API -->
 

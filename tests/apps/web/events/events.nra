@@ -59,7 +59,7 @@ let spare = func(name: string) -> ui.Component =>
     ui.component<string>(new ui.State<string>(name), new func(text: string) -> ui.View => empty_view(text));
 
 let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         last count = new ui.State<int32>(0);
         last held: ui.Root[list] = new;
         last on_flood = new func(event: ui.ClickEvent) {

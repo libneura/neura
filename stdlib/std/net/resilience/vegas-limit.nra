@@ -118,7 +118,7 @@ export let VegasLimit = module (
         };
 
         /// @brief Text such as "VegasLimit(limit 20)".
-        export let.override to_string = func -> string => "VegasLimit(limit " .. limit().to_string() .. ")";
+        export override let to_string = func -> string => "VegasLimit(limit " .. limit().to_string() .. ")";
 
         /// @brief max(1, floor(log10(x))).
         let log = func(x: int) -> int {

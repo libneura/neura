@@ -7,7 +7,7 @@ let service = singleton (
 );
 
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let erased: class = service;
         destroy erased;
         return program.ExitCode.Ok;

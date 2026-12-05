@@ -73,7 +73,7 @@ export let UnixListener = module (
         };
 
         /// @brief Text such as "UnixListener(/run/app.sock)".
-        export let.override to_string = func -> string => "UnixListener(" .. bound.to_string() .. ")";
+        export override let to_string = func -> string => "UnixListener(" .. bound.to_string() .. ")";
     );
 
     /// @brief Listens on `address`.

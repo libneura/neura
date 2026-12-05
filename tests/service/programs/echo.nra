@@ -7,7 +7,7 @@ let program = import:Std.Program;
 let result = import:Std.Core.Result;
 
 export let Echo = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         while (true) {
             match (console.read_line()) {
                 result.Result.Ok(line) => {

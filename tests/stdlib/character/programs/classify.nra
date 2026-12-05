@@ -7,7 +7,7 @@ let unicode_script = import:Std.Core.UnicodeScript;
 // Prints the category, script, and case mappings of each character of a
 // mixed-script string.
 export let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         for (let code_point in string.code_points("Aß ǅ٣€😀")) {
             last c = character.of(code_point);
             console.print_line($"{c} {character.category_code(c.get_type())} {unicode_script.of(code_point)} "

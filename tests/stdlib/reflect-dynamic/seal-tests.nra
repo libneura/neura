@@ -33,13 +33,13 @@ let SealTests = module (
     export let test_sealed_constructors_take_an_unknown_type = func() -> void {
         for (let described in [types.of<random.Random>(), types.of<builders.StringBuilder>(), types.of<uri.Uri>(),
             types.of<urn.Urn>(), types.of<spiffe.SpiffeId>(), types.of<h2.H2Client>(), types.of<grpc.ServerStream>()]) {
-            let sealed = 0;
+            let sealed_ = 0;
             for (let constructor in described.constructors) {
                 if (constructor.parameters.length > 0 && constructor.parameters[0].type_name() == "?") {
-                    sealed++;
+                    sealed_++;
                 }
             }
-            test.assert_equal_int32(1, sealed);
+            test.assert_equal_int32(1, sealed_);
         }
     };
 

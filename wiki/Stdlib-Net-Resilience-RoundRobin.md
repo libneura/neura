@@ -19,7 +19,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **RoundRobin** · [`export let RoundRobin = class<Endpoint> implements balancers.LoadBalancer<Endpoint>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/round-robin.nra#L13)
-  Round-robin over a fixed endpoint list. Tagged `#Final`, `#NotThreadSafe`.
+  Round-robin over a fixed endpoint list. Tagged `.Final`, `.NotThreadSafe`.
 - **RoundRobin.RoundRobin** · [`export let init = func(targets: Endpoint[list])`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/round-robin.nra#L22)
   A balancer over a copy of `targets`; the first pick is the first endpoint.
 - **RoundRobin.RoundRobin** · [`export let pick = func -> Result<balancers.Selection<Endpoint>>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/round-robin.nra#L30)
@@ -30,10 +30,10 @@ The following public declarations are taken from the module source; each links t
   The number of endpoints.
 - **RoundRobin.RoundRobin** · [`export let pending = func(index: int) -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/round-robin.nra#L54)
   The pending requests of endpoint `index`.
-- **RoundRobin.RoundRobin** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/round-robin.nra#L57)
+- **RoundRobin.RoundRobin** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/round-robin.nra#L57)
   Text such as "RoundRobin(3 endpoints)".
 - **RoundRobin** · [`export let of = func<Endpoint>(endpoints: Endpoint[list]) -> RoundRobin<Endpoint>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/round-robin.nra#L62)
-  A round-robin balancer over a copy of `endpoints`. Tagged `#NoDiscard`.
+  A round-robin balancer over a copy of `endpoints`. Tagged `.NoDiscard`.
 <!-- END SOURCE API -->
 
 ## Detailed contracts

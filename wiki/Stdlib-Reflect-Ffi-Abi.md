@@ -30,10 +30,10 @@ The following public declarations are taken from the module source; each links t
 - **Abi.CMember** · [`export last count: int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/reflect/ffi/abi.nra#L34)
 - **Abi.CMember** · [`export let init = func(label: string, type: CType, inner: CStruct, repeat: int)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/reflect/ffi/abi.nra#L37)
   A nested member repeated `repeat` times. The nested layout `inner` must not be nil.
-- **Abi.CMember** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/reflect/ffi/abi.nra#L52)
-- **Abi.CMember** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/reflect/ffi/abi.nra#L58)
+- **Abi.CMember** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/reflect/ffi/abi.nra#L52)
+- **Abi.CMember** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/reflect/ffi/abi.nra#L58)
   The same name, scalar or nested layout text, and count.
-- **Abi.CMember** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/reflect/ffi/abi.nra#L65)
+- **Abi.CMember** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/reflect/ffi/abi.nra#L65)
 - **Abi** · [`export let CStruct = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/reflect/ffi/abi.nra#L70)
   A C struct: its members in declaration order. Since 0.3.0.
 - **Abi.CStruct** · [`export last name: string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/reflect/ffi/abi.nra#L71)
@@ -45,7 +45,7 @@ The following public declarations are taken from the module source; each links t
   Adds a C array of `count` scalars and returns this struct.
 - **Abi.CStruct** · [`export let nested = func(label: string, inner: CStruct) -> CStruct`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/reflect/ffi/abi.nra#L95)
   Adds a nested struct member and returns this struct.
-- **Abi.CStruct** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/reflect/ffi/abi.nra#L100)
+- **Abi.CStruct** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/reflect/ffi/abi.nra#L100)
 - **Abi** · [`export let AbiLayout = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/reflect/ffi/abi.nra#L111)
   The layout of a struct on a target: size, alignment and each member's byte offset. Since 0.3.0.
 - **Abi.AbiLayout** · [`export last target: Target`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/reflect/ffi/abi.nra#L112)
@@ -55,9 +55,9 @@ The following public declarations are taken from the module source; each links t
 - **Abi.AbiLayout** · [`export let init = func(on: Target, bytes: int, align: int, at: [string, int][list])`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/reflect/ffi/abi.nra#L117)
 - **Abi.AbiLayout** · [`export let offset = func(name: string) -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/reflect/ffi/abi.nra#L125)
   The byte offset of the member named `name`; an unknown name traps.
-- **Abi.AbiLayout** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/reflect/ffi/abi.nra#L135)
-- **Abi.AbiLayout** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/reflect/ffi/abi.nra#L143)
-- **Abi.AbiLayout** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/reflect/ffi/abi.nra#L150)
+- **Abi.AbiLayout** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/reflect/ffi/abi.nra#L135)
+- **Abi.AbiLayout** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/reflect/ffi/abi.nra#L143)
+- **Abi.AbiLayout** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/reflect/ffi/abi.nra#L150)
 - **Abi** · [`export let ArgumentClass = enum (Integer, Sse, FloatRegisters, GeneralRegisters, Memory, Indirect)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/reflect/ffi/abi.nra#L157)
   How an aggregate argument is passed: per eightbyte in integer or SSE registers (System V), in floating-point registers (an AAPCS64 homogeneous floating-point aggregate), in general registers, or in memory (on the stack, or by a hidden reference on AAPCS64 and Windows x64). Since 0.3.0.
 - **Abi** · [`export let target = func(triple: string) -> Optional<Target>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/reflect/ffi/abi.nra#L163)

@@ -64,7 +64,7 @@ let Values = module:program.Entry (
         return add(10);
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let count: int32 = args.length as int32;
         console.print_line("propagate " + propagate(count + 2).to_string());
         console.print_line("reuse " + reuse(count + 3, count + 5).to_string());

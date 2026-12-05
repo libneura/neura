@@ -18,7 +18,7 @@ export let Main = module:program.Entry (
         return values;
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let items = ordinal_map.create<int[list]>(16);
         let total: int64 = 0;
         let round = 0;

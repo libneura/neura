@@ -163,7 +163,7 @@ export let MethodHandle = module (
         };
 
         /// @brief Names the handle with its signature and target.
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             "MethodHandle(" .. signature.to_string() .. " at " .. target.to_string() .. ")";
     );
 

@@ -13,7 +13,8 @@ file(MAKE_DIRECTORY "${TEST_DIR}")
 set(tests "${SOURCE_DIR}/tests/c-import")
 file(COPY "${tests}/c-import.nra" "${tests}/qsort.nra" "${tests}/nullability.nra" "${tests}/nullability.h"
      "${tests}/nullability-inner.h" "${tests}/umbrella.nra" "${tests}/umbrella.h" "${tests}/_umbrella.h"
-     "${tests}/_umbrella_inner.h" "${tests}/umbrella-plain.h" "${SOURCE_DIR}/tests/native/mathops.h"
+     "${tests}/_umbrella_inner.h" "${tests}/umbrella-plain.h" "${tests}/reserved-names.h"
+     "${SOURCE_DIR}/tests/native/mathops.h"
      "${SOURCE_DIR}/tests/native/mathops.c" "${NATIVE_DIR}/libmathops.a" DESTINATION "${TEST_DIR}")
 if(CMAKE_HOST_WIN32)
     # Check toolchain discovery here. windows-coff.cmake passes --cc explicitly.
@@ -161,9 +162,37 @@ if(NOT bindings STREQUAL expected_bindings)
                         "${TEST_DIR}/mathops.bindings")
 endif()
 
+# A C name that is a reserved word gets '_' wherever the importer declares it:
+# the generated class names its fields without a receiver (write_to), so a
+# field is renamed like a function or a parameter. The module then checks
+# without E0284.
+expect_ok(reserved c-bindings reserved-names.h)
+foreach(line IN ITEMS "export let last_: int32 = 0;" "segment.set_int32(4, last_);"
+        "export let select_ = func(last_: int32, with_: c_segment.MemorySegment) -> int32 {"
+        "find_or_trap(\"select\")")
+    string(FIND "${reserved_stdout}" "${line}" found)
+    if(found EQUAL -1)
+        message(FATAL_ERROR "c-bindings reserved-names.h lacks '${line}':\n${reserved_stdout}")
+    endif()
+endforeach()
+foreach(word IN ITEMS record last virtual extension defer using scope spawn select iterator loop unless with mut
+        sealed synchronized)
+    string(FIND "${reserved_stdout}" "export let ${word}_: int32 = 0;" found)
+    if(found EQUAL -1)
+        message(FATAL_ERROR "c-bindings reserved-names.h does not rename the field '${word}':\n${reserved_stdout}")
+    endif()
+endforeach()
+file(WRITE "${TEST_DIR}/reserved.nra"
+     "let r = import:c(\"reserved-names.h\");\nlet m = import:Std.DynamicForeign.MemorySegment;\n"
+     "let first = func(s: r.span, at: m.MemorySegment) -> int32 => r.select_(s.last_, at);\n")
+neura(reserved_check check reserved.nra)
+if(NOT reserved_check_status STREQUAL "0" OR NOT reserved_check_stderr STREQUAL "")
+    message(FATAL_ERROR "a program importing reserved-names.h should check:\n${reserved_check_stderr}")
+endif()
+
 # Diagnostics.
 set(prefix "let program = import:Std.Program;\nlet m = import:c(\"mathops.h\", \"libmathops.a\");\n")
-set(body "export let Main = module:program.Entry (\n    export let.override main = func(args: string[]) -> program.ExitCode {\n")
+set(body "export let Main = module:program.Entry (\n    export override let main = func(args: string[]) -> program.ExitCode {\n")
 set(tail "        return program.ExitCode.Ok;\n    };\n);\n")
 expect_error("${prefix}${body}        m.MATHOPS_TWICE(2);\n${tail}"
              "the C declaration 'MATHOPS_TWICE' was not imported: it is a function-like macro")

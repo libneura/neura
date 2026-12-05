@@ -50,7 +50,7 @@ export let TupleHash = module (
         /// @brief The next `count` bytes after `finish_xof`.
         export let squeeze = func(count: int) -> uint8[list] => sponge.squeeze(count);
 
-        export let.override to_string = func -> string => "TupleHash128";
+        export override let to_string = func -> string => "TupleHash128";
     );
 
     /// @brief TupleHash128(items, length, customization).
@@ -110,7 +110,7 @@ export let TupleHash = module (
         /// @brief The next `count` bytes after `finish_xof`.
         export let squeeze = func(count: int) -> uint8[list] => sponge.squeeze(count);
 
-        export let.override to_string = func -> string => "TupleHash256";
+        export override let to_string = func -> string => "TupleHash256";
     );
 
     /// @brief TupleHash256(items, length, customization).

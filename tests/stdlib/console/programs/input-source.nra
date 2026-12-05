@@ -19,7 +19,7 @@ export let InputSource = module:program.Entry (
         }
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         match (console.read_line()) {
             result.Result.Ok(line) => {
                 console.print_line(optional.value_or<string>(line, "none"));

@@ -49,20 +49,20 @@ export let Abi = module (
             count = repeat;
         };
 
-        export let.override to_string = func -> string {
+        export override let to_string = func -> string {
             last base = nested == nil ? scalar.to_string() : nested.to_string();
             return name .. ": " .. base .. (count == 1 ? "" : "[" .. count.to_string() .. "]");
         };
 
         /// @brief The same name, scalar or nested layout text, and count.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is that: CMember) {
                 return to_string() == that.to_string();
             }
             return false;
         };
 
-        export let.override hash_code = func -> uint32 => to_string().hash_code();
+        export override let hash_code = func -> uint32 => to_string().hash_code();
     );
 
     /// @brief A C struct: its members in declaration order.
@@ -97,7 +97,7 @@ export let Abi = module (
             return instance;
         };
 
-        export let.override to_string = func -> string {
+        export override let to_string = func -> string {
             let text = "struct " .. name .. " {";
             for (let i in 0 .. members.length) {
                 text ..= (i == 0 ? " " : "; ") .. members[i].to_string();
@@ -132,7 +132,7 @@ export let Abi = module (
             return -1;
         };
 
-        export let.override to_string = func -> string {
+        export override let to_string = func -> string {
             let text = "size " .. size.to_string() .. " align " .. alignment.to_string();
             for (let entry in offsets) {
                 text ..= " " .. entry[0] .. "@" .. entry[1].to_string();
@@ -140,14 +140,14 @@ export let Abi = module (
             return text;
         };
 
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is that: AbiLayout) {
                 return to_string() == that.to_string() && target === that.target;
             }
             return false;
         };
 
-        export let.override hash_code = func -> uint32 => to_string().hash_code();
+        export override let hash_code = func -> uint32 => to_string().hash_code();
     );
 
     /// @brief How an aggregate argument is passed: per eightbyte in integer or SSE registers (System V), in

@@ -16,7 +16,7 @@ let ShortCircuit = module:program.Entry (
         return value + 1 > value;
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         if (noisy(false, "left of &&") && noisy(true, "right of &&")) {
             console.print_line("unexpected");
         }

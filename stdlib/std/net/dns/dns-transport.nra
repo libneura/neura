@@ -60,13 +60,13 @@ export let DnsTransport = module (
         };
 
         /// @brief Adds a record to the zone.
-        export let add = func(record: messages.ResourceRecord) {
-            zone.append(record);
+        export let add = func(resource_record: messages.ResourceRecord) {
+            zone.append(resource_record);
         };
 
         /// @brief Sets the SOA record for negative answers (it must hold SOA data).
-        export let set_soa = func(record: messages.ResourceRecord) {
-            soa = Optional<messages.ResourceRecord>.Some(record);
+        export let set_soa = func(resource_record: messages.ResourceRecord) {
+            soa = Optional<messages.ResourceRecord>.Some(resource_record);
         };
 
         /// @brief The number of queries received.
@@ -116,26 +116,26 @@ export let DnsTransport = module (
         };
 
         /// @brief Text such as "MemoryTransport(primary, 3 records)".
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             "MemoryTransport(" .. label .. ", " .. zone.length.to_string() .. " records)";
 
         /// @brief Fills the sections of `response` for `question`.
         let answer = func(question: messages.Question, response: messages.Message) {
             let owner_known = false;
-            for (let record in zone) {
-                if (record.name.equals(question.name)) {
+            for (let resource_record in zone) {
+                if (resource_record.name.equals(question.name)) {
                     owner_known = true;
-                    if (record.rtype == question.qtype || question.qtype == messages.TypeAny) {
-                        response.answers.append(record);
+                    if (resource_record.rtype == question.qtype || question.qtype == messages.TypeAny) {
+                        response.answers.append(resource_record);
                     }
                 }
             }
             if (response.answers.length > 0) {
                 return;
             }
-            for (let record in zone) {
-                if (record.name.equals(question.name) && record.rtype == messages.TypeCname) {
-                    response.answers.append(record);
+            for (let resource_record in zone) {
+                if (resource_record.name.equals(question.name) && resource_record.rtype == messages.TypeCname) {
+                    response.answers.append(resource_record);
                     return;
                 }
             }
@@ -143,8 +143,8 @@ export let DnsTransport = module (
                 response.header.rcode = messages.RcodeNameError;
             }
             match (soa) {
-                Optional.Some(record) => {
-                    response.authorities.append(record);
+                Optional.Some(resource_record) => {
+                    response.authorities.append(resource_record);
                 },
                 Optional.None => {
                 },

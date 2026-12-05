@@ -5,7 +5,7 @@ let int16s = import:Std.Core.Int16;
 let program = import:Std.Program;
 
 export let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line(int16s.floor_div(int16s.Min, 1).to_string());
         console.print_line(int16s.floor_div(int16s.Min, -1).to_string());
         console.print_line("unreachable");

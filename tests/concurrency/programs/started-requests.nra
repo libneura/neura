@@ -121,7 +121,7 @@ let in_cancelled_context = func -> string {
 };
 
 export let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         scope {
             console.print_line((spawn rotation()).join());
         }

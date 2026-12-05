@@ -21,9 +21,9 @@ The following public declarations are taken from the module source; each links t
 - **Crc32c** · [`export const Polynomial: uint32 = 2197175160`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/crc32c.nra#L12)
   The reflected polynomial 0x82F63B78 (`python3 -I -c "print(0x82F63B78)"` prints 2197175160).
 - **Crc32c** · [`export let of = func(bytes: uint8[list]) -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/crc32c.nra#L19)
-  The CRC32C of every byte of `bytes`. Tagged `#NoDiscard`.
+  The CRC32C of every byte of `bytes`. Tagged `.NoDiscard`.
 - **Crc32c** · [`export let of_range = func(bytes: uint8[list], start: int, end: int) -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/crc32c.nra#L24)
-  The CRC32C of `bytes[start]` up to but not including `bytes[end]`. Traps with "invalid argument: range" unless 0 <= start <= end <= length. Tagged `#NoDiscard`.
+  The CRC32C of `bytes[start]` up to but not including `bytes[end]`. Traps with "invalid argument: range" unless 0 <= start <= end <= length. Tagged `.NoDiscard`.
 <!-- END SOURCE API -->
 
 ## Detailed contracts

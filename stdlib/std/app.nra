@@ -103,7 +103,7 @@ export let App = module (
         export let body_text = func -> Result<string> => strings.from_bytes(body);
 
         /// @brief The method and target, such as "GET /parts?page=2".
-        export let.override to_string = func -> string => method .. " " .. target;
+        export override let to_string = func -> string => method .. " " .. target;
     );
 
     /// @brief Reads the body of a request handled by `Context.serve_streamed` as the client sends it.
@@ -161,7 +161,7 @@ export let App = module (
         };
 
         /// @brief A fixed description.
-        export let.override to_string = func -> string => "BodyReader";
+        export override let to_string = func -> string => "BodyReader";
     );
 
     /// @brief Writes the body of a streamed response (`stream`) to the client as it is produced.
@@ -189,7 +189,7 @@ export let App = module (
         export let write_text = func(content: string) -> Result<Unit> => write(strings.to_bytes(content));
 
         /// @brief A fixed description.
-        export let.override to_string = func -> string => "BodyWriter";
+        export override let to_string = func -> string => "BodyWriter";
     );
 
     /// @brief An HTTP response: a status from 100 through 599, header fields, and the body bytes, or for a
@@ -248,7 +248,7 @@ export let App = module (
         export let write_stream = func(writer: BodyWriter) -> Result<Unit> => producer(writer);
 
         /// @brief The status and the body size, such as "200 (5 bytes)".
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             status.to_string() .. " (" .. body.length.to_string() .. " bytes)";
     );
 
@@ -289,7 +289,7 @@ export let App = module (
         export let handle = func(request: Request, body: BodyReader) -> Result<Response> => answer(request, body);
 
         /// @brief A fixed description.
-        export let.override to_string = func -> string => "FunctionStreamingHandler";
+        export override let to_string = func -> string => "FunctionStreamingHandler";
     );
 
     /// @brief A streaming handler that calls `function` for each request.
@@ -319,7 +319,7 @@ export let App = module (
         export let handle = func(request: Request) -> Result<Response> => answer(request);
 
         /// @brief A fixed description.
-        export let.override to_string = func -> string => "FunctionHandler";
+        export override let to_string = func -> string => "FunctionHandler";
     );
 
     /// @brief A handler that calls `function` for each request.
@@ -548,7 +548,7 @@ export let App = module (
         };
 
         /// @brief A fixed description.
-        export let.override to_string = func -> string => "Context";
+        export override let to_string = func -> string => "Context";
     );
 
     /// @brief Pairs of a flat list of alternating names and values.

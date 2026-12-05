@@ -1,4 +1,4 @@
-error[E0915]: unknown warning 'unused_reslt' in #Allow
+error[E0915]: unknown warning 'unused_reslt' in .Allow
  --> $DIR/unknown-warning.nra:2:8
   |
 2 | .Allow(unused_reslt)

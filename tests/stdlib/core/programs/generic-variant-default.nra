@@ -12,7 +12,7 @@ let Repro = module:program.Entry (
         optional.Optional.Some(item) => item,
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line("omitted " + pick().to_string());
         console.print_line("passed " + pick(optional.Optional<int>.Some(4)).to_string());
         return pick() == 0 ? program.ExitCode.Ok : program.ExitCode.Failure;

@@ -22,7 +22,7 @@ let GeneratorReentry = module:program.Entry (
         yield items.next();
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         last items = looping().iterator();
         holder.items = items;
         console.print_line(items.next().to_string());

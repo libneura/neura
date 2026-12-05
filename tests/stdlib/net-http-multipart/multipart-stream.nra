@@ -71,7 +71,7 @@ let MultipartStreamTests = module (
             }
         };
 
-        export let.override to_string = func -> string => "Collector";
+        export override let to_string = func -> string => "Collector";
     );
 
     let feed = func(parser: multipart.MultipartParser, collector: Collector, bytes: uint8[list]) {

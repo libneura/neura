@@ -33,7 +33,7 @@ let arm_and_return = func(out: channels.Sender<timers.Timer>, hand_over: bool) -
 };
 
 export let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         last hand_over = args[0] == "handed";
         let [out, incoming, closer] = channels.open<timers.Timer>(1);
         scope {

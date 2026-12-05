@@ -27,7 +27,7 @@ export let Edwards25519 = module (
             t = pt;
         };
 
-        export let.override to_string = func -> string => "Edwards25519.Point";
+        export override let to_string = func -> string => "Edwards25519.Point";
     );
 
     /// @brief The group: the field modulo p = 2^255 - 19, the scalars modulo L, and the constants. Build one
@@ -102,7 +102,7 @@ export let Edwards25519 = module (
         export let subtract = func(p: Point, q: Point) -> Point => add(p, negate(q));
 
         /// @brief Selects `a` when `choice` is 1 and `b` when it is 0, coordinate by coordinate.
-        export let select = func(choice: uint32, a: Point, b: Point) -> Point =>
+        export let select_point = func(choice: uint32, a: Point, b: Point) -> Point =>
             new(mp.select(choice, a.x, b.x), mp.select(choice, a.y, b.y), mp.select(choice, a.z, b.z),
                 mp.select(choice, a.t, b.t));
 
@@ -116,7 +116,7 @@ export let Edwards25519 = module (
                 last digit = (k[window / 8] >> ((window % 8) * 4)) & 15;
                 let chosen = identity();
                 for (let i = 0; i < 16; i++) {
-                    chosen = select(mp.eq32(i as uint32, digit), table[i], chosen);
+                    chosen = select_point(mp.eq32(i as uint32, digit), table[i], chosen);
                 }
                 acc = add(acc, chosen);
             }
@@ -235,6 +235,6 @@ export let Edwards25519 = module (
         /// @brief The 32 little-endian bytes of a scalar.
         export let scalar_bytes = func(s: uint32[list]) -> uint8[list] => mp.to_bytes_le(s, 32);
 
-        export let.override to_string = func -> string => "Edwards25519.Group";
+        export override let to_string = func -> string => "Edwards25519.Group";
     );
 );

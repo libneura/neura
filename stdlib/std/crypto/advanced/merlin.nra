@@ -136,6 +136,6 @@ export let Merlin = module (
         /// @brief Omits the transcript state.
         /// @see [Std.Crypto.Advanced.Merlin](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Advanced-Merlin)
         .Since("0.3.0")
-        export let.override to_string = func -> string => "Merlin.Transcript(<redacted>)";
+        export override let to_string = func -> string => "Merlin.Transcript(<redacted>)";
     );
 );

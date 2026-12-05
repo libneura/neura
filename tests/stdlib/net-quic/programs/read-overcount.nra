@@ -25,7 +25,7 @@ let text_of = func(outcome: result.Result<optional.Optional<uint8[list]>>) -> st
 };
 
 export let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let builder = tls.builder();
         builder.set_versions(tls.TlsVersion.Tls13, tls.TlsVersion.Tls13);
         builder.set_alpn(new(["probe"]));

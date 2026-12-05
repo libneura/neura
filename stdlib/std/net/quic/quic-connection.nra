@@ -193,7 +193,7 @@ export let QuicConnection = module (
         };
 
         /// @brief Text such as "QuicConnection(client, h3, 192.0.2.1:443)".
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             "QuicConnection(" .. (client ? "client" : "server") .. ", " .. alpn .. ", " .. label .. ")";
 
         let accept_within = func(nanos: int64) -> Result<QuicStream> {

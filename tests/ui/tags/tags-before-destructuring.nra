@@ -3,5 +3,5 @@ let pair = func() -> [int32, int32] {
     return [1, 2];
 };
 
-#Todo("name the parts")
+.Todo("name the parts")
 let [first, second] = pair();

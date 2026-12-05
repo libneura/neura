@@ -56,15 +56,15 @@ export let Name = module (
             return same_bytes(value_der, other.value_der);
         };
 
-        export let.override equals = func(other: class) -> bool => other is AttributeTypeAndValue
+        export override let equals = func(other: class) -> bool => other is AttributeTypeAndValue
             && matches(other as AttributeTypeAndValue);
 
-        export let.override hash_code = func -> uint32 =>
+        export override let hash_code = func -> uint32 =>
             ((type.hash_code() as uint64) * 31 + ((is_text ? normalized.hash_code() : der.hash_range(value_der, 0,
                 value_der.length)) as uint64) & 4294967295) as uint32;
 
         /// @brief `<type>=<value>` in RFC 4514 form.
-        export let.override to_string = func -> string {
+        export override let to_string = func -> string {
             last label = short_name(type.dotted);
             return label .. "=#" .. hex.encode(value_der) unless is_text;
             return label .. "=" .. escape(text);
@@ -121,14 +121,14 @@ export let Name = module (
             return true;
         };
 
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: Name) {
                 return false;
             }
             return that.rdns.length == rdns.length && starts_with(that);
         };
 
-        export let.override hash_code = func -> uint32 {
+        export override let hash_code = func -> uint32 {
             let h: uint64 = 17;
             for (let rdn in rdns) {
                 // A sum ignores the order of the pairs within each RDN.
@@ -142,7 +142,7 @@ export let Name = module (
         };
 
         /// @brief RFC 4514 text: the most specific RDN first, RDNs joined by ',' and the pairs of one RDN by '+'.
-        export let.override to_string = func -> string {
+        export override let to_string = func -> string {
             // Bytes are gathered in one list, so a long name costs time in proportion to its length.
             let out: uint8[list] = new;
             for (let i = rdns.length - 1; i >= 0; i--) {

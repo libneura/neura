@@ -9,7 +9,7 @@ let Recursion = module:program.Entry (
         return depth(n + 1);
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         if (depth(0) == 0) {
             console.print_line("unreachable");
         }

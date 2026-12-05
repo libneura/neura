@@ -19,7 +19,7 @@ let make = func(size: int64) -> SharedPointer<Blob> {
 };
 
 let SoftPointers = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let caches: SoftPointer<Blob>[list] = new;
         let available: int64 = 0;
         for (let i: int = 0; i < 400; i++) {

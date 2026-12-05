@@ -22,7 +22,7 @@ The following public declarations are taken from the module source; each links t
 - **ForeignCall.ForeignSymbol** · [`export let init = func(label: string, at: segments.MemorySegment, on: abi.Target, no_result: bool, result_type: abi.CType, parameter_types: abi.CType[list])`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/reflect/ffi/foreign-call.nra#L31)
 - **ForeignCall.ForeignSymbol** · [`export let frame = func -> CallFrame`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/reflect/ffi/foreign-call.nra#L42)
   A new frame for one call.
-- **ForeignCall.ForeignSymbol** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/reflect/ffi/foreign-call.nra#L44)
+- **ForeignCall.ForeignSymbol** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/reflect/ffi/foreign-call.nra#L44)
 - **ForeignCall** · [`export let CallFrame = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/reflect/ffi/foreign-call.nra#L57)
   The arguments of one call. Each argument is checked against its C type when the call is made: an integer type takes a Variant of the Neura integer of the same width and signedness, `Float` a float32, `Double` a float64, `Bool` a bool, and `Pointer` a `Std.DynamicForeign.MemorySegment.MemorySegment`. Since 0.3.0.
 - **ForeignCall.CallFrame** · [`export last symbol: ForeignSymbol`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/reflect/ffi/foreign-call.nra#L58)
@@ -32,7 +32,7 @@ The following public declarations are taken from the module source; each links t
   Adds the next argument and returns this frame.
 - **ForeignCall.CallFrame** · [`export let invoke = func -> model.Variant`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/reflect/ffi/foreign-call.nra#L74)
   Makes the call; the result is a Variant of the result's Neura type, nil for `void`. A wrong argument count or type traps before the call.
-- **ForeignCall.CallFrame** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/reflect/ffi/foreign-call.nra#L89)
+- **ForeignCall.CallFrame** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/reflect/ffi/foreign-call.nra#L89)
 - **ForeignCall** · [`export let lookup = func(name: string, on: abi.Target, returns_void: bool, result: abi.CType, parameters: abi.CType[list]) -> Optional<ForeignSymbol>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/reflect/ffi/foreign-call.nra#L95)
   The native function `name` in the default lookup of the running program (the C library and the program's own native code), or None. Since 0.3.0.
 - **ForeignCall** · [`export let lookup_in = func(library: lookups.SymbolLookup, name: string, on: abi.Target, returns_void: bool, result: abi.CType, parameters: abi.CType[list]) -> Optional<ForeignSymbol>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/reflect/ffi/foreign-call.nra#L101)

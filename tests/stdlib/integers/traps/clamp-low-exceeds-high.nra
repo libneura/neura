@@ -5,7 +5,7 @@ let uint32s = import:Std.Core.UInt32;
 let program = import:Std.Program;
 
 export let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line(uint32s.clamp(5, 7, 7).to_string());
         console.print_line(uint32s.clamp(5, 8, 7).to_string());
         console.print_line("unreachable");

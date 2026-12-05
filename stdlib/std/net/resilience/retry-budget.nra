@@ -59,7 +59,7 @@ export let RetryBudget = module (
         export let available = func -> int => (balance / 100) as int;
 
         /// @brief Text such as "RetryBudget(20 percent, balance 1.50)", or "RetryBudget(unlimited)".
-        export let.override to_string = func -> string {
+        export override let to_string = func -> string {
             if (unbounded) {
                 return "RetryBudget(unlimited)";
             }

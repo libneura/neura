@@ -1,23 +1,18 @@
 #pragma once
 
-#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
 
 namespace neura::tooling {
 
-enum class TagStyle { Keep, Dot, Hash };
-std::optional<TagStyle> parse_tag_style(std::string_view value);
-
 struct FormatOptions {
     unsigned tab_size{4};
     bool insert_spaces{true};
-    TagStyle tag_style{TagStyle::Keep};
 };
 
 // Formats a complete source snapshot. Syntax is checked before and after
-// formatting. Explicit Dot and Hash modes replace only tag sigils.
+// formatting.
 // Throws Diagnostic for invalid source, and invalid_argument for bad options.
 std::string format_source(std::string_view source, const std::string& file,
                           FormatOptions options = {});

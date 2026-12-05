@@ -77,7 +77,7 @@ export let Phc = module (
             return out;
         };
 
-        export let.override to_string = func -> string {
+        export override let to_string = func -> string {
             last text = builders.create();
             text.append("$" .. algorithm);
             if (version >= 0) {
@@ -101,14 +101,14 @@ export let Phc = module (
             return text.to_string();
         };
 
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: PhcString) {
                 return false;
             }
             return to_string() == that.to_string();
         };
 
-        export let.override hash_code = func -> uint32 => to_string().hash_code();
+        export override let hash_code = func -> uint32 => to_string().hash_code();
     );
 
     let copy_strings = func(items: string[list]) -> string[list] {

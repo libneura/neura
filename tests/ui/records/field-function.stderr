@@ -4,6 +4,6 @@ error[E0571]: field 'f' has type 'func<int32>', which a record cannot hold
 2 | let P = record (f: func() -> int);
   |                    ^^^^^^^^^^^^^ 'func<int32>' is a function, which has no value equality
   |
-  = help: hold a record, a tuple or an enum of eligible types, or declare 'P' as an #Immutable class and not as a record
+  = help: hold a record, a tuple or an enum of eligible types, or declare 'P' as an .Immutable class and not as a record
 
 For more information about this error, try `neura explain E0571`.

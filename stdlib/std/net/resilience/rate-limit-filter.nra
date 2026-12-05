@@ -57,7 +57,7 @@ export let RateLimitFilter = module (
         };
 
         /// @brief The fixed text "RateLimitFilter".
-        export let.override to_string = func -> string => "RateLimitFilter";
+        export override let to_string = func -> string => "RateLimitFilter";
     );
 
     /// @brief A filter over `limiter` keyed by `key`.

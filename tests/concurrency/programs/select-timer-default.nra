@@ -50,7 +50,7 @@ let first_timer = func -> string {
 };
 
 export let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         scope {
             let first = spawn first_timer();
             console.print_line(first.join());

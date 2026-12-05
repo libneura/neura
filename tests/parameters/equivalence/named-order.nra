@@ -48,7 +48,7 @@ let Derived = class : Base (
     export let init = func(z: int) {
         super.init(y: note("y", z), x: note("x", 1));
     };
-    export let.override shift = func(dx: int, dy: int) -> int {
+    export override let shift = func(dx: int, dy: int) -> int {
         console.print_line("derived shift " + dx.to_string() + " " + dy.to_string());
         return dx - dy;
     };
@@ -64,7 +64,7 @@ let work = func(limit: int, job: int) -> int {
 };
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         three(note("a", 1), c: note("c", 3), b: note("b", 2));
         three(c: note("c", 3), b: note("b", 2), a: note("a", 1));
         three(a: note("a", 1), b: note("b", 2), c: note("c", 3));

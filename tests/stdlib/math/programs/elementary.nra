@@ -5,7 +5,7 @@ let program = import:Std.Program;
 // A program using Std.Math end to end: the image runs optimized and
 // unoptimized and round-trips through disassemble and assemble.
 export let Elementary = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let x = 0.5;
         console.print_line(math.sqrt(2.0).to_string());
         console.print_line(math.exp(x).to_string());

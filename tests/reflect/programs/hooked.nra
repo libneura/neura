@@ -26,7 +26,7 @@ let Admin = class : Session (
 );
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let session: Session = new Admin("root");
         let before = reads;
         let described = types.of_value(session);

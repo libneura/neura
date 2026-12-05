@@ -64,7 +64,7 @@ export let Certificate = module (
         export let authority_info_access: Optional<AccessDescription[list]> = Optional<AccessDescription[list]>.None;
         export let sct_list: Optional<uint8[list]> = Optional<uint8[list]>.None;
 
-        export let.override to_string = func -> string => "CertificateParts";
+        export override let to_string = func -> string => "CertificateParts";
     );
 
     /// @brief A parsed certificate. Equal certificates have equal DER.
@@ -178,7 +178,7 @@ export let Certificate = module (
         /// @brief The serial number as lowercase hexadecimal of its content bytes.
         export let serial_hex = func -> string => hex.encode(serial);
 
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: Certificate) {
                 return false;
             }
@@ -193,10 +193,10 @@ export let Certificate = module (
             return true;
         };
 
-        export let.override hash_code = func -> uint32 => der.hash_range(der_bytes, 0, der_bytes.length);
+        export override let hash_code = func -> uint32 => der.hash_range(der_bytes, 0, der_bytes.length);
 
         /// @brief "Certificate(<subject>, serial <hex>)".
-        export let.override to_string = func -> string => "Certificate(" .. subject.to_string() .. ", serial " .. serial_hex() .. ")";
+        export override let to_string = func -> string => "Certificate(" .. subject.to_string() .. ", serial " .. serial_hex() .. ")";
     );
 
     let must = func<T>(value: Optional<T>) -> T {

@@ -1,0 +1,8 @@
+error[E0574]: invalid virtual accessor
+ --> $DIR/both-words-before.nra:5:20
+  |
+5 |         | override virtual get: label;
+  |                    ^^^^^^^ a clause is 'virtual' or 'override', not both
+  |           -------- the clause is already 'override'
+
+For more information about this error, try `neura explain E0574`.

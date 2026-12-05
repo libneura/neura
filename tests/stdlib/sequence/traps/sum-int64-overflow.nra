@@ -4,7 +4,7 @@ let program = import:Std.Program;
 let sequence = import:Std.Collections.Sequence;
 
 export let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let values: int64[list] = new([-9223372036854775807, -2]);
         sequence.sum_int64(sequence.from_list<int64>(values));
         return program.ExitCode.Ok;

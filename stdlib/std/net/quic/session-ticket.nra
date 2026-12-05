@@ -94,7 +94,7 @@ export let SessionTicket = module (
         };
 
         /// @brief Equal when every field is.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: SessionTicket) {
                 return false;
             }
@@ -104,11 +104,11 @@ export let SessionTicket = module (
         };
 
         /// @brief A hash consistent with equals.
-        export let.override hash_code = func -> uint32 =>
+        export override let hash_code = func -> uint32 =>
             hashing.combine(hashing.combine(ticket.length as uint32, server_name.hash_code()), received.hash_code());
 
         /// @brief Text such as "SessionTicket(example.com, h3, 7200 s, 0-RTT, ticket redacted)".
-        export let.override to_string = func -> string => "SessionTicket(" .. server_name .. ", " .. alpn .. ", "
+        export override let to_string = func -> string => "SessionTicket(" .. server_name .. ", " .. alpn .. ", "
             .. lifetime_seconds.to_string() .. " s" .. (early_data ? ", 0-RTT" : "") .. ", ticket redacted)";
     );
 

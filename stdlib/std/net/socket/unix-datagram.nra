@@ -93,7 +93,7 @@ export let UnixDatagram = module (
         };
 
         /// @brief Text such as "UnixDatagram(/run/app.sock)" or "UnixDatagram(unbound)".
-        export let.override to_string = func -> string => "UnixDatagram(" .. label() .. ")";
+        export override let to_string = func -> string => "UnixDatagram(" .. label() .. ")";
 
         /// @brief The bound address text, or "unbound".
         let label = func -> string => match (bound) {

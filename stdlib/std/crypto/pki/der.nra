@@ -432,7 +432,7 @@ export let Der = module (
         };
 
         /// @brief Equal when the encodings are equal.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: Element) {
                 return false;
             }
@@ -447,10 +447,10 @@ export let Der = module (
             return true;
         };
 
-        export let.override hash_code = func -> uint32 => hash_range(data, offset, end());
+        export override let hash_code = func -> uint32 => hash_range(data, offset, end());
 
         /// @brief "Element(class <c>, tag <n>, <length> bytes at <offset>)".
-        export let.override to_string = func -> string {
+        export override let to_string = func -> string {
             last form = constructed ? " constructed" : "";
             return $"Element(class {tag_class}, tag {tag_number}{form}, {length} bytes at {offset})";
         };
@@ -561,7 +561,7 @@ export let Der = module (
         };
 
         /// @brief "Reader(<position>..<limit>)".
-        export let.override to_string = func -> string => $"Reader({position}..{limit})";
+        export override let to_string = func -> string => $"Reader({position}..{limit})";
     );
 
     /// @brief Parses an input that holds exactly one DER element, with the default nesting limit.

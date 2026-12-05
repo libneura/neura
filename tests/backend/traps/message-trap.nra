@@ -7,7 +7,7 @@ let Main = module:program.Entry (
         trap_with_message("rejected: " + reason);
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         stop("café");
         return program.ExitCode.Ok;
     };

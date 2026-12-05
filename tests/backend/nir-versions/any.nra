@@ -42,7 +42,7 @@ let Values = module:program.Entry (
         let maybe = Optional<any>.Some(either);
         return count(7 as int64, "seven", 7.0, nil) + pick(1 as int32) + pick("s") + describe(tuple[0]);
     };
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let holder = new Holder();
         holder.value = 7 as int64;
         let local: any = "seven";

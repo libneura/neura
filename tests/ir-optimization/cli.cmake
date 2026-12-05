@@ -296,7 +296,7 @@ endif()
 # says why, once per tag, when it optimizes; #Deny(inline) makes it an error.
 file(WRITE "${TEST_DIR}/inline-refused.nra" [=[
 let Math = module (
-    #Inline(always: true)
+    .Inline(always: true)
     export let factorial = func(value: int64) -> int64 {
         if (value <= 1) {
             return 1;
@@ -320,6 +320,6 @@ if(NOT status STREQUAL "0" OR stderr MATCHES "W0004")
     message(FATAL_ERROR "Expected no W0004 without optimization (${status})\n${stderr}")
 endif()
 file(READ "${TEST_DIR}/inline-refused.nra" refused_source)
-string(REPLACE "#Inline(always: true)" "#Inline(always: true)\n    #Deny(inline)" denied_source "${refused_source}")
+string(REPLACE ".Inline(always: true)" ".Inline(always: true)\n    .Deny(inline)" denied_source "${refused_source}")
 file(WRITE "${TEST_DIR}/inline-denied.nra" "${denied_source}")
 run_failure(inline-denied "inline-denied[.]nra:2:5: error\\[W0004\\]" emit-ir --error-format=short inline-denied.nra)

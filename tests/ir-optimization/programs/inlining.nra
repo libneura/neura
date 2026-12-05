@@ -43,7 +43,7 @@ let Inlined = module:program.Entry (
         return left + right;
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let text: string = "a1b2-c3 zz9";
         if (args.length > 0) {
             text = args[0];

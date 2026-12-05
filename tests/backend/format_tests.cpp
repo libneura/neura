@@ -1735,7 +1735,7 @@ NEURA_TEST(format, concat_text_needs_version_1_9) {
 let join = func(a: string, b: string, c: string) -> string => a .. b .. c;
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         if (join("a", "b", "c") != "abc") { return program.ExitCode.Failure; }
         return program.ExitCode.Ok;
     };
@@ -1798,7 +1798,7 @@ let program = import:Std.Program;
 let strings = import:Std.Text.Strings;
 
 export let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         last bytes = lists.filled<uint8>(513, 97);
         last buffer = buffers.create();
         buffer.write(bytes);

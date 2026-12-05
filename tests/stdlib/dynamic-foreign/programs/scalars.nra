@@ -18,7 +18,7 @@ export let Main = module:program.Entry (
     let handle = func(lib: lookups.SymbolLookup, name: string, descriptor: descriptor_types.FunctionDescriptor)
         -> methods.MethodHandle => linkers.native_linker().downcall_handle(lib.find_or_trap(name), descriptor);
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let arena = arenas.of_confined();
         last lib = result.expect<lookups.SymbolLookup>(lookups.library_lookup(args[0], arena), "load libmathops");
 

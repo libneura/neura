@@ -129,7 +129,7 @@ export let UnixSeqPacketSocket = module (
         };
 
         /// @brief Text such as "UnixSeqPacketSocket(to @bus)" or "UnixSeqPacketSocket(accepted on @bus)".
-        export let.override to_string = func -> string => match (peer) {
+        export override let to_string = func -> string => match (peer) {
             Optional.Some(address) => "UnixSeqPacketSocket(to " .. address.to_string() .. ")",
             Optional.None => "UnixSeqPacketSocket(accepted on " .. label .. ")",
         };

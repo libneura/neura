@@ -45,7 +45,7 @@ export let GeneralName = module (
         };
 
         /// @brief Equal when the encodings are equal.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: GeneralName) {
                 return false;
             }
@@ -60,11 +60,11 @@ export let GeneralName = module (
             return true;
         };
 
-        export let.override hash_code = func -> uint32 => der.hash_range(der_bytes, 0, der_bytes.length);
+        export override let hash_code = func -> uint32 => der.hash_range(der_bytes, 0, der_bytes.length);
 
         /// @brief "DNS:<name>", "email:<address>", "URI:<uri>", "IP:<address>[/<mask>]", "DirName:<name>",
         /// "RID:<oid>", "othername:<oid>", or "<kind>:<hex>" for the rest.
-        export let.override to_string = func -> string {
+        export override let to_string = func -> string {
             match (kind) {
                 GeneralNameKind.DnsName => {
                     return "DNS:" .. text;

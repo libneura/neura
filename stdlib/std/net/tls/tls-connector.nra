@@ -63,7 +63,7 @@ export let TlsConnector = module (
         };
 
         /// @brief Text such as "TlsConnector(192.0.2.1:443)".
-        export let.override to_string = func -> string => "TlsConnector(" .. target.to_string() .. ")";
+        export override let to_string = func -> string => "TlsConnector(" .. target.to_string() .. ")";
     );
 
     /// @brief The host's version number: 12 or 13.

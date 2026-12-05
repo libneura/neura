@@ -76,7 +76,7 @@ let RemoveWhileIndexing = module:program.Entry (
         return items.length as int64;
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let kind = "sieve";
         let size = 40;
         if (args.length > 0) {

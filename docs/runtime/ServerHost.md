@@ -16,7 +16,7 @@ let.promote _ = import:Std.Core.Result;
 let.promote _ = import:Std.Core.Unit;
 
 let Hello = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode => app.run(serve);
+    export override let main = func(args: string[]) -> program.ExitCode => app.run(serve);
 
     let serve = func(context: app.Context) -> Result<Unit> =>
         context.serve(app.handler_of(new func(request: app.Request) -> Result<app.Response> =>
@@ -64,7 +64,7 @@ let.promote _ = import:Std.Core.Result;
 let.promote _ = import:Std.Core.Unit;
 
 let Events = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode => app.run(serve);
+    export override let main = func(args: string[]) -> program.ExitCode => app.run(serve);
 
     let serve = func(context: app.Context) -> Result<Unit> =>
         context.serve(app.handler_of(new func(request: app.Request) -> Result<app.Response> => events()));

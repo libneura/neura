@@ -17,7 +17,7 @@ let build = func(count: int) -> Tree {
 };
 
 let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let tree = build(20000);
         console.print_line("built");
         console.print_line(tree.to_string());

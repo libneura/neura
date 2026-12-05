@@ -26,9 +26,9 @@ let CacheTests = module (
         return list;
     };
 
-    let one = func(record: messages.ResourceRecord) -> messages.ResourceRecord[list] {
+    let one = func(resource_record: messages.ResourceRecord) -> messages.ResourceRecord[list] {
         last list: messages.ResourceRecord[list] = new;
-        list.append(record);
+        list.append(resource_record);
         return list;
     };
 

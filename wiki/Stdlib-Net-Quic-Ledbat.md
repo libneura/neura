@@ -25,7 +25,7 @@ The following public declarations are taken from the module source; each links t
 - **Ledbat** · [`export const MinSegments: int64 = 2`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/ledbat.nra#L30)
   INIT_CWND and MIN_CWND, in segments.
 - **Ledbat** · [`export let Ledbat = class implements CongestionController`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/ledbat.nra#L36)
-  One connection's LEDBAT state. Tagged `#Final`, `#NotThreadSafe`.
+  One connection's LEDBAT state. Tagged `.Final`, `.NotThreadSafe`.
 - **Ledbat.Ledbat** · [`export last max_datagram_size: int64`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/ledbat.nra#L38)
   The MSS (maximum datagram size) in bytes.
 - **Ledbat.Ledbat** · [`export last target_micros: int64`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/ledbat.nra#L40)
@@ -39,7 +39,7 @@ The following public declarations are taken from the module source; each links t
 - **Ledbat.Ledbat** · [`export let can_send = func(bytes: int64) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/ledbat.nra#L75)
   True when `bytes` more fit in the window.
 - **Ledbat.Ledbat** · [`export let queuing_delay_micros = func -> int64`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/ledbat.nra#L79)
-  The filtered current delay minus the base delay in microseconds; 0 before any sample. Tagged `#Pure`.
+  The filtered current delay minus the base delay in microseconds; 0 before any sample. Tagged `.Pure`.
 - **Ledbat.Ledbat** · [`export let on_packet_sent = func(bytes: int64, sent_nanos: int64)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/ledbat.nra#L85)
   Adds a sent packet to the bytes in flight.
 - **Ledbat.Ledbat** · [`export let on_packet_acked = func(bytes: int64, sent_nanos: int64, now_nanos: int64, delay_nanos: int64)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/ledbat.nra#L91)
@@ -54,7 +54,7 @@ The following public declarations are taken from the module source; each links t
   Whether the sender is application- or flow-control-limited.
 - **Ledbat.Ledbat** · [`export let name = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/ledbat.nra#L153)
   "Ledbat".
-- **Ledbat.Ledbat** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/ledbat.nra#L156)
+- **Ledbat.Ledbat** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/ledbat.nra#L156)
   Text such as "Ledbat(window 2400, in flight 0)".
 <!-- END SOURCE API -->
 

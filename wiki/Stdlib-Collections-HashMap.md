@@ -18,7 +18,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **HashMap** · [`export let HashMap = class<K, V> implements MutableMap<K, V>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/hash-map.nra#L22)
-  A mutable hash table that visits entries in insertion order. Tagged `#NotThreadSafe`.
+  A mutable hash table that visits entries in insertion order. Tagged `.NotThreadSafe`.
 - **HashMap.HashMap** · [`export let init = func(seal: Seal, table: hash_core.HashCore, hash: func(K) -> uint32, equal: func(K, K) -> bool)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/hash-map.nra#L37)
   Initializes a map over the empty table supplied by the module factory.
 - **HashMap.HashMap** · [`export let size = func -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/hash-map.nra#L44)
@@ -30,7 +30,7 @@ The following public declarations are taken from the module source; each links t
 - **HashMap.HashMap** · [`export let contains_key = func(key: K) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/hash-map.nra#L57)
   Reports whether an entry exists for `key`.
 - **HashMap.HashMap** · [`export let get = func(key: K) -> optional.Optional<V>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/hash-map.nra#L61)
-  Returns the associated value as `Some`, or `None` when the key is absent. Tagged `#NoDiscard`.
+  Returns the associated value as `Some`, or `None` when the key is absent. Tagged `.NoDiscard`.
 - **HashMap.HashMap** · [`export let get_or = func(key: K, fallback: V) -> V`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/hash-map.nra#L70)
   Returns the associated value, or `fallback` when the key is absent.
 - **HashMap.HashMap** · [`export let require = func(key: K) -> V`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/hash-map.nra#L76)
@@ -69,11 +69,11 @@ The following public declarations are taken from the module source; each links t
   Compacts to the smallest table that holds the live entries and invalidates iterators.
 - **HashMap.HashMap** · [`export let validate = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/hash-map.nra#L330)
   Traps with "invalid state: ..." on a broken table invariant or when a live key's hash differs from its cached hash.
-- **HashMap.HashMap** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/hash-map.nra#L347)
+- **HashMap.HashMap** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/hash-map.nra#L347)
   Another HashMap with the same size in which, for each of its entries, this map holds an equal value for the key.
-- **HashMap.HashMap** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/hash-map.nra#L370)
+- **HashMap.HashMap** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/hash-map.nra#L370)
   The wrapping sum over entries of the key hash exclusive-or the value hash.
-- **HashMap.HashMap** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/hash-map.nra#L387)
+- **HashMap.HashMap** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/hash-map.nra#L387)
   Formats entries as `{k: v, k2: v2}` in iteration order. The map prints "(this collection)" where its own text reaches it again.
 - **HashMap** · [`export let create = func<K, V> -> HashMap<K, V>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/hash-map.nra#L521)
   Creates an empty map using `equals` and `hash_code` for its keys.

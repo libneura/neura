@@ -64,7 +64,7 @@ set(status_deadlock 134)
 set(stderr_deadlock "trap: deadlock: all tasks are parked\nwait chain: task 0 \\(parked: join of task 1\\) -> task 1 \\(parked: guard 2 \\(held by task 2\\)\\) -> task 2 \\(parked: guard 1 \\(held by task 1\\)\\)\n")
 # A trap inside a synchronized method ends the run, naming the task.
 set(status_trap 136)
-set(stderr_trap "trap: source arithmetic failure \\(trap reason 1\\): \\(task 3 spawned at trap.nra:26:25 by task 0\\)[^\n]* at trap.nra:13:16\n$")
+set(stderr_trap "trap: source arithmetic failure \\(trap reason 1\\): \\(task 3 spawned at trap.nra:25:25 by task 0\\)[^\n]* at trap.nra:12:16\n$")
 
 set(quanta 1 2 3 7 64 1024)
 foreach(name IN LISTS fixtures)
@@ -139,11 +139,11 @@ if(NOT must_stdout STREQUAL recorded)
 endif()
 
 # A program without tasks: the methods stay plain, so the run takes the same
-# steps and cells with and without the tag, and the image has no guard.
+# steps and cells with and without the word, and the image has no guard.
 file(READ "${programs}/plain.nra" plain_source)
-string(REPLACE ".Synchronized\n" "// untagged\n" untagged_source "${plain_source}")
+string(REPLACE "synchronized let Account" "let Account" untagged_source "${plain_source}")
 if(untagged_source STREQUAL plain_source)
-    message(FATAL_ERROR "plain: no .Synchronized tag to remove")
+    message(FATAL_ERROR "plain: no 'synchronized' to remove")
 endif()
 file(WRITE "${TEST_DIR}/untagged.nra" "${untagged_source}")
 must("plain" build "${programs}/plain.nra" -o plain.nvr)
@@ -168,8 +168,7 @@ endif()
 # tag is part of the module's interface.
 file(WRITE "${TEST_DIR}/lib.nra" [=[
 let Lib = module (
-    #Synchronized
-    export let Counter = class (
+    export synchronized let Counter = class (
         let count: int64 = 0;
         export let add = func(amount: int64) -> int64 {
             count = count + amount;
@@ -178,7 +177,7 @@ let Lib = module (
         export let total = func -> int64 => count;
     );
 
-    #Immutable
+    .Immutable
     export let Point = class (
         export last x: int64;
         export let init = func(value: int64) {
@@ -186,7 +185,7 @@ let Lib = module (
         };
     );
 
-    #Pure
+    .Pure
     export let double = func(value: int64) -> int64 => value * 2;
 
     export let triple = func(value: int64) -> int64 => value * 3;
@@ -204,13 +203,13 @@ let lib = import:"lib.nir";
 let console = import:Std.Io.Console;
 let program = import:Std.Program;
 
-#Pure
+.Pure
 let quadruple = func(value: int64) -> int64 => lib.double(lib.double(value));
 
 let work = func(counter: lib.Counter, point: lib.Point) -> int64 => counter.add(quadruple(point.x));
 
 let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let counter = new lib.Counter();
         scope {
             for (let i: int64 = 1; i <= 4; i++) {
@@ -235,16 +234,16 @@ endforeach()
 file(READ "${TEST_DIR}/app.nra" app_source)
 string(REPLACE "lib.double(lib.double(value))" "lib.triple(value)" untagged_app "${app_source}")
 file(WRITE "${TEST_DIR}/untagged-app.nra" "${untagged_app}")
-reject("library" "untagged-app.nra:5:1: error\\[E0917\\]: #Pure function 'quadruple' is not pure: it reaches 'triple', which is declared in a prebuilt module without #Pure" untagged-app.nra)
+reject("library" "untagged-app.nra:5:1: error\\[E0917\\]: .Pure function 'quadruple' is not pure: it reaches 'triple', which is declared in a prebuilt module without .Pure" untagged-app.nra)
 
-# Without #Synchronized the spawn is rejected, naming the member that keeps
+# Without 'synchronized' the spawn is rejected, naming the member that keeps
 # the class from being shared; a state access through another instance does
 # too.
 file(READ "${programs}/counter.nra" counter_source)
-string(REPLACE "    export let total = func -> int64 => count;" "    export let total = func -> int64 => count;\n\n    .Synchronized\n    export let peek = func -> int64 => count;" with_peek "${counter_source}")
-string(REPLACE ".Synchronized\nlet Tally" "let Tally" unsynchronized "${with_peek}")
-string(REPLACE "    export let add = func" "    .Synchronized\n    export let add = func" unsynchronized "${unsynchronized}")
-string(REPLACE "    .Synchronized\n    export let peek" "    export let peek" unsynchronized "${unsynchronized}")
+string(REPLACE "    export let total = func -> int64 => count;" "    export let total = func -> int64 => count;\n\n    export synchronized let peek = func -> int64 => count;" with_peek "${counter_source}")
+string(REPLACE "synchronized let Tally" "let Tally" unsynchronized "${with_peek}")
+string(REPLACE "    export let add = func" "    export synchronized let add = func" unsynchronized "${unsynchronized}")
+string(REPLACE "    export synchronized let peek" "    export let peek" unsynchronized "${unsynchronized}")
 file(WRITE "${TEST_DIR}/unsynchronized.nra" "${unsynchronized}")
 reject("unsynchronized" "unsynchronized.nra:[0-9]+:[0-9]+: error\\[E0602\\]: a value of type Tally is not transferable" unsynchronized.nra)
 neura(rendered check unsynchronized.nra)
@@ -252,8 +251,7 @@ if(NOT rendered_stderr MATCHES "'Tally' is not shareable: method 'add_twice' is 
     message(FATAL_ERROR "unsynchronized: the reason is not labelled\n${rendered_stderr}")
 endif()
 file(WRITE "${TEST_DIR}/stray.nra" [=[
-#Synchronized
-let Account = class (
+synchronized let Account = class (
     let balance: int64 = 0;
 
     export let take_all = func(other: Account) -> int64 {
@@ -283,8 +281,7 @@ endif()
 file(WRITE "${TEST_DIR}/items.nra" [=[
 let parallel = import:Std.Concurrent.Parallel;
 
-#Synchronized
-let Counter = class (
+synchronized let Counter = class (
     let count: int64 = 0;
     export let add = func -> int64 {
         count = count + 1;

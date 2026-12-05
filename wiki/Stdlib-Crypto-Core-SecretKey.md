@@ -18,7 +18,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **SecretKey** · [`export let SecretKey = class<Alg> implements SymmetricKey<Alg>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/core/secret-key.nra#L11)
-  Key bytes in a `SecretBytes`, for the primitive class `Alg`: a `SecretKey<AesGcm>` is accepted by `AesGcm` and by nothing else. Printing, equality and wiping are those of `SecretBytes`. Tagged `#Final`. Since 0.3.0.
+  Key bytes in a `SecretBytes`, for the primitive class `Alg`: a `SecretKey<AesGcm>` is accepted by `AesGcm` and by nothing else. Printing, equality and wiping are those of `SecretBytes`. Tagged `.Final`. Since 0.3.0.
 - **SecretKey.SecretKey** · [`export let init = func(key: uint8[list])`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/core/secret-key.nra#L16)
   Copies the key bytes.
 - **SecretKey.SecretKey** · [`export let expose = func -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/core/secret-key.nra#L20)
@@ -27,8 +27,8 @@ The following public declarations are taken from the module source; each links t
 - **SecretKey.SecretKey** · [`export let lock = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/core/secret-key.nra#L23)
 - **SecretKey.SecretKey** · [`export let key_length = func -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/core/secret-key.nra#L24)
 - **SecretKey.SecretKey** · [`export let ct_equals = func(other: SecretKey<Alg>) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/core/secret-key.nra#L28)
-  Whether `other` holds the same key bytes, compared without a data-dependent branch. Tagged `#NoDiscard`.
-- **SecretKey.SecretKey** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/core/secret-key.nra#L31)
+  Whether `other` holds the same key bytes, compared without a data-dependent branch. Tagged `.NoDiscard`.
+- **SecretKey.SecretKey** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/core/secret-key.nra#L31)
   A fixed redacted placeholder.
 <!-- END SOURCE API -->
 

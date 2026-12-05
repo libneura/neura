@@ -92,7 +92,7 @@ let WideSum = module:program.Entry (
             p290 + p291 + p292 + p293 + p294 + p295 + p296 + p297 + p298 + p299;
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let total: int64 = 0;
         for (let round = 0; round < 3; round = round + 1) {
             total = total + add_all(

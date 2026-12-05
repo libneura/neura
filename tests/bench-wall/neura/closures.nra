@@ -45,7 +45,7 @@ export let Closures = module:program.Entry (
         return new func(value: int64) -> int64 => (value * factor + offset) & Mask;
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         last n = result.value_or<int32>(int32s.parse(args[0]), 0);
         last values: int64[list] = new;
         let seed: int64 = 12345;

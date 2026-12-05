@@ -154,7 +154,7 @@ let receive_all = func(stream: streams.QuicStream, written: channels.Receiver<in
 };
 
 export let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         if (args.length != 2) {
             console.print_line("usage: started <certificate> <key>");
             return program.ExitCode.Failure;

@@ -22,7 +22,7 @@ export let Main = module:program.Entry (
         return values;
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let map = hash_map.with_capacity<int, int[list]>(1000);
         let i = 0;
         while (i < 7) {

@@ -84,7 +84,7 @@ export let Heartbeat = module (
         export let next_deadline = func -> Duration => waiting ? ping_sent_at.plus(timeout) : last_heard.plus(interval);
 
         /// @brief The interval, timeout and state.
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             "Heartbeat(every " .. interval.to_string() .. ", timeout " .. timeout.to_string() .. ", "
             .. (dead ? "dead" : (waiting ? "awaiting pong" : "idle")) .. ")";
     );

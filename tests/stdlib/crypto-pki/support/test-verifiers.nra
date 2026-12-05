@@ -12,7 +12,7 @@ export let TestVerifiers = module (
         export let verify_signature = func(algorithm: AlgorithmIdentifier, key: SubjectPublicKeyInfo, signed: uint8[list],
                 signature: uint8[list]) -> SignatureCheck => SignatureCheck.Valid;
 
-        export let.override to_string = func -> string => "AcceptAll";
+        export override let to_string = func -> string => "AcceptAll";
     );
 
     /// @brief Answers from a table computed by the generator with Python `cryptography` (or `openssl`): the key is
@@ -46,6 +46,6 @@ export let TestVerifiers = module (
             return SignatureCheck.UnsupportedAlgorithm;
         };
 
-        export let.override to_string = func -> string => "Table";
+        export override let to_string = func -> string => "Table";
     );
 );

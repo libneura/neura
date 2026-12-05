@@ -6,7 +6,7 @@ let.promote _ = import:Std.Crypto.Core.SecretKey;
 let test = import:Std.Test;
 
 let Marker = class (
-    export let.override to_string = func -> string => "Marker";
+    export override let to_string = func -> string => "Marker";
 );
 
 let LockTests = module (

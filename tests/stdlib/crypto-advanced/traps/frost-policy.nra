@@ -7,7 +7,7 @@ let frost = import:Std.Crypto.Advanced.Frost;
 let program = import:Std.Program;
 
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         crypto_policy.set_policy(crypto_policy.Policy.Fips140_3);
         let _ = frost.deal(2, 3);
         return program.ExitCode.Ok;

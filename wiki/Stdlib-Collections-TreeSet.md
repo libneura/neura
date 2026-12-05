@@ -18,7 +18,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **TreeSet** · [`export let TreeSet = class<T> implements MutableSet<T>, SortedSet<T>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/tree-set.nra#L22)
-  A mutable set that identifies and orders elements using its comparator. Tagged `#NotThreadSafe`.
+  A mutable set that identifies and orders elements using its comparator. Tagged `.NotThreadSafe`.
 - **TreeSet.TreeSet** · [`export let init = func(seal: Seal, comparator: func(T, T) -> ordering.Ordering)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/tree-set.nra#L31)
   Creates an empty backing tree with the comparator supplied by the factory.
 - **TreeSet.TreeSet** · [`export let size = func -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/tree-set.nra#L37)
@@ -58,13 +58,13 @@ The following public declarations are taken from the module source; each links t
 - **TreeSet.TreeSet** · [`export let descending = func -> T[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/tree-set.nra#L133)
   Copies the elements into a new list in descending order.
 - **TreeSet.TreeSet** · [`export let floor = func(value: T) -> optional.Optional<T>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/tree-set.nra#L137)
-  Returns the greatest element at most `value` as `Some`, or `None` when absent. Tagged `#NoDiscard`.
+  Returns the greatest element at most `value` as `Some`, or `None` when absent. Tagged `.NoDiscard`.
 - **TreeSet.TreeSet** · [`export let ceiling = func(value: T) -> optional.Optional<T>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/tree-set.nra#L141)
-  Returns the least element at least `value` as `Some`, or `None` when absent. Tagged `#NoDiscard`.
+  Returns the least element at least `value` as `Some`, or `None` when absent. Tagged `.NoDiscard`.
 - **TreeSet.TreeSet** · [`export let lower = func(value: T) -> optional.Optional<T>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/tree-set.nra#L145)
-  Returns the greatest element strictly below `value` as `Some`, or `None` when absent. Tagged `#NoDiscard`.
+  Returns the greatest element strictly below `value` as `Some`, or `None` when absent. Tagged `.NoDiscard`.
 - **TreeSet.TreeSet** · [`export let higher = func(value: T) -> optional.Optional<T>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/tree-set.nra#L149)
-  Returns the least element strictly above `value` as `Some`, or `None` when absent. Tagged `#NoDiscard`.
+  Returns the least element strictly above `value` as `Some`, or `None` when absent. Tagged `.NoDiscard`.
 - **TreeSet.TreeSet** · [`export let is_subset_of = func(other: TreeSet<T>) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/tree-set.nra#L153)
   Whether every element of this set is in `other`, by the other set's comparator.
 - **TreeSet.TreeSet** · [`export let is_disjoint_from = func(other: TreeSet<T>) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/tree-set.nra#L168)
@@ -77,11 +77,11 @@ The following public declarations are taken from the module source; each links t
   This set's elements that are not in `other`.
 - **TreeSet.TreeSet** · [`export let validate = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/tree-set.nra#L196)
   Traps with "invalid state: tree ..." on a broken AVL invariant.
-- **TreeSet.TreeSet** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/tree-set.nra#L202)
+- **TreeSet.TreeSet** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/tree-set.nra#L202)
   Another TreeSet of the same size whose elements this set all contains.
-- **TreeSet.TreeSet** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/tree-set.nra#L220)
+- **TreeSet.TreeSet** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/tree-set.nra#L220)
   The wrapping sum of the element hashes.
-- **TreeSet.TreeSet** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/tree-set.nra#L234)
+- **TreeSet.TreeSet** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/tree-set.nra#L234)
   Formats elements as `{a, b, c}` in ascending order. The set prints "(this collection)" where its own text reaches it again.
 - **TreeSet** · [`export let create = func<T>(comparator: func(T, T) -> ordering.Ordering) -> TreeSet<T>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/tree-set.nra#L261)
   An empty set ordered by `comparator`, which must define a total order.

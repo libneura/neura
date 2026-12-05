@@ -102,7 +102,7 @@ export let DcapCollateral = module (
         /// @brief Whether the signed content, signature and signing certificate are equal.
         /// @see [Std.Crypto.Enclave.DcapCollateral](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-DcapCollateral)
         .Since("0.3.0")
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not right: SignedJson) {
                 return false;
             }
@@ -113,7 +113,7 @@ export let DcapCollateral = module (
         /// @brief A hash of the signed body and supporting bytes.
         /// @see [Std.Crypto.Enclave.DcapCollateral](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-DcapCollateral)
         .Since("0.3.0")
-        export let.override hash_code = func -> uint32 {
+        export override let hash_code = func -> uint32 {
             let hash = body.hash_code();
             for (let byte in raw_signature) {
                 hash = hashing.combine(hash, byte as uint32);
@@ -127,7 +127,7 @@ export let DcapCollateral = module (
         /// @brief The type without the signed body.
         /// @see [Std.Crypto.Enclave.DcapCollateral](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-DcapCollateral)
         .Since("0.3.0")
-        export let.override to_string = func -> string => "DcapCollateral.SignedJson";
+        export override let to_string = func -> string => "DcapCollateral.SignedJson";
     );
 
     let key_usage = func(cert: certificate.Certificate, bit: int) -> bool => match (cert.key_usage) {
@@ -263,7 +263,7 @@ export let DcapCollateral = module (
             fmspc = family;
         };
 
-        export let.override to_string = func -> string => "DcapCollateral.PckTcb";
+        export override let to_string = func -> string => "DcapCollateral.PckTcb";
     );
 
     let pck_extension = func(cert: certificate.Certificate) -> Result<uint8[list]> =>
@@ -802,7 +802,7 @@ export let DcapCollateral = module (
             return check_status(platform_tcb(platform, pck_tcb, new, at)?, allowed);
         };
 
-        export let.override to_string = func -> string => "DcapCollateral.Collateral";
+        export override let to_string = func -> string => "DcapCollateral.Collateral";
     );
 
     /// @brief Validates SGX v3 collateral for Dcap.verify. This profile supports
@@ -832,7 +832,7 @@ export let DcapCollateral = module (
         /// @brief The verifier type without the collateral bytes.
         /// @see [Std.Crypto.Enclave.DcapCollateral](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-DcapCollateral)
         .Since("0.3.0")
-        export let.override to_string = func -> string => "DcapCollateral.SgxCollateralVerifier";
+        export override let to_string = func -> string => "DcapCollateral.SgxCollateralVerifier";
     );
 
     /// @brief Validates TDX v4 collateral for Dcap.verify. This profile supports
@@ -863,6 +863,6 @@ export let DcapCollateral = module (
         /// @brief The verifier type without the collateral bytes.
         /// @see [Std.Crypto.Enclave.DcapCollateral](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-DcapCollateral)
         .Since("0.3.0")
-        export let.override to_string = func -> string => "DcapCollateral.TdxCollateralVerifier";
+        export override let to_string = func -> string => "DcapCollateral.TdxCollateralVerifier";
     );
 );

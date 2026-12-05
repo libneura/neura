@@ -10,7 +10,7 @@ let result = import:Std.Core.Result;
 // not one, so a replay takes its error 15 as recorded, although the run
 // cancels nothing, and the library reports the kind that code names.
 export let ReplayError15 = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         match (fs.remove_file(path.of("absent.txt"))) {
             result.Result.Ok(_) => {
                 console.print_line("removed");

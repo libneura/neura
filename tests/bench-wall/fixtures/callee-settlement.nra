@@ -20,7 +20,7 @@ let accumulate = func(seed: int, count: int, use_step: bool) -> int {
 };
 
 let Entry = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line(accumulate(0, 300, false).to_string());
         console.print_line(accumulate(0, 300, true).to_string());
         if (args.length > 0) {

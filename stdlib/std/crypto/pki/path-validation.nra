@@ -85,7 +85,7 @@ export let PathValidation = module (
             verifier = signature_verifier;
         };
 
-        export let.override to_string = func -> string => "ValidationOptions(" .. time.to_string() .. ")";
+        export override let to_string = func -> string => "ValidationOptions(" .. time.to_string() .. ")";
     );
 
     /// @brief A validated path: the certificates from the leaf to the trust anchor, and the outputs of section
@@ -106,7 +106,7 @@ export let PathValidation = module (
         /// @brief The trust anchor.
         export let anchor = func -> Certificate => chain[chain.length - 1];
 
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: ValidatedPath) {
                 return false;
             }
@@ -121,7 +121,7 @@ export let PathValidation = module (
             return true;
         };
 
-        export let.override hash_code = func -> uint32 {
+        export override let hash_code = func -> uint32 {
             let h: uint64 = 17;
             for (let c in chain) {
                 h = (h * 31 + c.hash_code() as uint64) & 4294967295;
@@ -129,7 +129,7 @@ export let PathValidation = module (
             return h as uint32;
         };
 
-        export let.override to_string = func -> string => $"ValidatedPath({chain.length} certificates)";
+        export override let to_string = func -> string => $"ValidatedPath({chain.length} certificates)";
     );
 
     /// @brief The failure of one validation: a code such as "pki.signature" (see Stdlib.md section 21.10) and a
@@ -167,7 +167,7 @@ export let PathValidation = module (
             }
         };
 
-        export let.override to_string = func -> string => "Search";
+        export override let to_string = func -> string => "Search";
     );
 
     /// @brief Builds and validates a path from the leaf to one of the anchors. Failures are `Custom` errors

@@ -111,7 +111,7 @@ export let ProxyProtocol = module (
         };
 
         /// @brief Equal when the type and every value byte are.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: Tlv) {
                 return false;
             }
@@ -119,10 +119,10 @@ export let ProxyProtocol = module (
         };
 
         /// @brief Combines the type and the value bytes.
-        export let.override hash_code = func -> uint32 => hashing.combine(type_code as uint32, hash_bytes(value));
+        export override let hash_code = func -> uint32 => hashing.combine(type_code as uint32, hash_bytes(value));
 
         /// @brief Text such as "Tlv(1, 2 bytes)": the type in decimal and the value length.
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             "Tlv(" .. type_code.to_string() .. ", " .. value.length.to_string() .. " bytes)";
     );
 
@@ -206,7 +206,7 @@ export let ProxyProtocol = module (
         };
 
         /// @brief Equal when the bits, the verify result and the sub-TLVs are.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: SslInfo) {
                 return false;
             }
@@ -214,11 +214,11 @@ export let ProxyProtocol = module (
         };
 
         /// @brief Combines the fields.
-        export let.override hash_code = func -> uint32 =>
+        export override let hash_code = func -> uint32 =>
             hashing.combine(hashing.combine(client as uint32, verify), hash_tlvs(subs));
 
         /// @brief Text such as "SslInfo(client 7, verify 0, 5 sub-TLVs)".
-        export let.override to_string = func -> string => "SslInfo(client " .. client.to_string() .. ", verify "
+        export override let to_string = func -> string => "SslInfo(client " .. client.to_string() .. ", verify "
             .. verify.to_string() .. ", " .. subs.length.to_string() .. " sub-TLVs)";
     );
 
@@ -322,7 +322,7 @@ export let ProxyProtocol = module (
         };
 
         /// @brief Equal when every field and TLV are.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: ProxyHeader) {
                 return false;
             }
@@ -331,7 +331,7 @@ export let ProxyProtocol = module (
         };
 
         /// @brief Combines the fields.
-        export let.override hash_code = func -> uint32 {
+        export override let hash_code = func -> uint32 {
             let hash = hashing.combine(version as uint32, command == Command.Local ? 1 : 2);
             hash = hashing.combine(hash, transport_code(transport) as uint32);
             hash = hashing.combine(hash, addresses_text(addresses).hash_code());
@@ -339,7 +339,7 @@ export let ProxyProtocol = module (
         };
 
         /// @brief Text such as "ProxyHeader(v2 PROXY STREAM 192.168.0.1:56324 -> 192.168.0.11:443, 0 TLVs)".
-        export let.override to_string = func -> string => "ProxyHeader(v" .. version.to_string() .. " "
+        export override let to_string = func -> string => "ProxyHeader(v" .. version.to_string() .. " "
             .. (command == Command.Local ? "LOCAL" : "PROXY") .. " " .. transport_name(transport) .. " "
             .. addresses_text(addresses) .. ", " .. tlvs.length.to_string() .. " TLVs)";
 
@@ -577,7 +577,7 @@ export let ProxyProtocol = module (
         };
 
         /// @brief Text such as "ProxyDecoder(12 bytes buffered)".
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             "ProxyDecoder(" .. buffer.length.to_string() .. " bytes buffered)";
     );
 
@@ -596,7 +596,7 @@ export let ProxyProtocol = module (
         };
 
         /// @brief The fixed text "Decoded".
-        export let.override to_string = func -> string => "Decoded";
+        export override let to_string = func -> string => "Decoded";
     );
 
     /// @brief The 12-byte version 2 signature `\r\n\r\n\0\r\nQUIT\n`.

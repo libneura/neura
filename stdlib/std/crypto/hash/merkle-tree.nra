@@ -155,7 +155,7 @@ export let MerkleTree = module (
             }
         };
 
-        export let.override to_string = func -> string => "MerkleTree(" .. leaves.length.to_string() .. " leaves)";
+        export override let to_string = func -> string => "MerkleTree(" .. leaves.length.to_string() .. " leaves)";
     );
 
     /// @brief Whether `proof` shows that the leaf hash is at `index` in the tree of `tree_size` leaves with

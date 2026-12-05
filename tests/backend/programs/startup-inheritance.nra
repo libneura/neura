@@ -12,7 +12,7 @@ let Derived = module:Base (
     export let more: int32 = 2;
 );
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line((Derived.value + Derived.more).to_string());
         return program.ExitCode.Ok;
     };

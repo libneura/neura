@@ -59,6 +59,17 @@ constexpr std::pair<TagId, TagId> conflicts[] = {
 
 std::string in_quotes(std::string_view name) { return "'" + std::string(name) + "'"; }
 
+// How a diagnostic names a tag, as it was written: the words `sealed` and
+// `synchronized` set the tags Sealed and Synchronized (CoreLanguage.md,
+// Modifiers) and are named as words; a tag written with its '.', the
+// retired `.Sealed` included, is named with it.
+std::string written_tag(const TagSyntax& tag) {
+    if (!tag.word) return "." + tag.name;
+    std::string word = tag.name;
+    word.front() = static_cast<char>(word.front() - 'A' + 'a');
+    return "'" + word + "'";
+}
+
 // The declarations being resolved or lowered, innermost last (TagScope).
 thread_local std::vector<SymbolId> frames;
 
@@ -159,7 +170,7 @@ IrAttributeValue argument_value(const TagInfo& tag, const TagParameter& paramete
                                 const TagArgumentSyntax& argument) {
     using Kind = TagArgumentSyntax::Kind;
     const auto mismatch = [&] {
-        auto error = Diagnostic(argument.span, "#" + std::string(tag.name) + " expects " +
+        auto error = Diagnostic(argument.span, "." + std::string(tag.name) + " expects " +
                                                    article(type_name(parameter.type)) + " for " +
                                                    in_quotes(parameter.name) + ", found " +
                                                    std::string(literal_kind(argument.kind)))
@@ -169,7 +180,7 @@ IrAttributeValue argument_value(const TagInfo& tag, const TagParameter& paramete
                 error.suggest("write it as a string", argument.span, "\"" + *text + "\"",
                               Applicability::MaybeIncorrect);
         }
-        error.help("the signature is #" + tag_signature(tag));
+        error.help("the signature is ." + tag_signature(tag));
         return error;
     };
     switch (parameter.type) {
@@ -186,7 +197,7 @@ IrAttributeValue argument_value(const TagInfo& tag, const TagParameter& paramete
         if (argument.kind != Kind::Name && argument.kind != Kind::String) throw mismatch();
         const auto* warning = find_warning(normalized_warning(argument.text));
         if (!warning) {
-            auto error = Diagnostic(argument.span, "unknown warning " + in_quotes(argument.text) + " in #" +
+            auto error = Diagnostic(argument.span, "unknown warning " + in_quotes(argument.text) + " in ." +
                                                        std::string(tag.name))
                 .with_code("E0915").label("not a warning name or code");
             std::vector<std::string> names;
@@ -211,7 +222,7 @@ IrAttributeValue argument_value(const TagInfo& tag, const TagParameter& paramete
             const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), value);
             if (error != std::errc{} || end != text.data() + text.size())
                 throw Diagnostic(argument.span, "the integer " + text + " does not fit in 64 bits")
-                    .with_code("E0905").label("out of range for #" + std::string(tag.name));
+                    .with_code("E0905").label("out of range for ." + std::string(tag.name));
             return attribute_signed(value);
         }
         if (parameter.type == 'x' && argument.kind == Kind::Float) return attribute_text(argument.text);
@@ -238,7 +249,7 @@ std::vector<TagArgument> bind_arguments(const TagInfo& tag, const TagSyntax& syn
     std::vector<const TagArgumentSyntax*> given(parameters.size(), nullptr);
     std::size_t position = 0;
     bool named = false;
-    const std::string written = "#" + std::string(tag.name);
+    const std::string written = "." + std::string(tag.name);
     for (const auto& argument : syntax.arguments) {
         std::size_t index = 0;
         if (!argument.name.empty()) {
@@ -253,7 +264,7 @@ std::vector<TagArgument> bind_arguments(const TagInfo& tag, const TagSyntax& syn
                     error.suggest("there is an argument with a similar name", *argument.name_span, *close,
                                   Applicability::MaybeIncorrect);
                 error.help(parameters.empty() ? written + " takes no arguments"
-                                              : "the signature is #" + tag_signature(tag));
+                                              : "the signature is ." + tag_signature(tag));
                 throw error;
             }
             index = static_cast<std::size_t>(found - parameters.begin());
@@ -278,7 +289,7 @@ std::vector<TagArgument> bind_arguments(const TagInfo& tag, const TagSyntax& syn
                 throw Diagnostic(argument.span, written + " takes " + std::to_string(parameters.size()) +
                                                     (parameters.size() == 1 ? " argument" : " arguments"))
                     .with_code("E0902").label("unexpected argument")
-                    .help("the signature is #" + tag_signature(tag));
+                    .help("the signature is ." + tag_signature(tag));
             }
             index = std::min(position, parameters.size() - 1);
             if (given[index] && !parameters[index].rest) {
@@ -311,7 +322,7 @@ std::vector<TagArgument> bind_arguments(const TagInfo& tag, const TagSyntax& syn
                                               (parameter.rest ? "at least one " + type_name(parameter.type) + " for "
                                                               : "the argument ") + in_quotes(parameter.name))
                 .with_code("E0903").label("missing " + in_quotes(parameter.name))
-                .help("the signature is #" + tag_signature(tag));
+                .help("the signature is ." + tag_signature(tag));
         }
     }
     return result;
@@ -476,9 +487,9 @@ void internal_use(const IrProgram& program, SymbolId target, const Span& use, Sy
     if (const auto at = tag_span(item, TagId::Internal))
         error.label(*at, in_quotes(item.name) + " is marked internal here");
     if (declared->standard) {
-        error.note("an #Internal declaration of the standard library is usable only inside the standard library");
+        error.note("an .Internal declaration of the standard library is usable only inside the standard library");
     } else {
-        error.note("an #Internal declaration is usable only from files in " +
+        error.note("an .Internal declaration is usable only from files in " +
                    in_quotes(declared->directory.generic_string()) + " and its subdirectories");
     }
     throw error;
@@ -612,7 +623,7 @@ std::string describe_tag_targets(std::uint32_t mask) {
 }
 
 void print_tag(std::ostream& out, const TagInfo& tag) {
-    out << "#" << tag_signature(tag) << "\n";
+    out << "." << tag_signature(tag) << "\n";
     out << "    status:  " << tag_status_name(tag.status) << (tag.repeats ? ", repeatable" : "") << ", since "
         << tag.since << "\n";
     out << "    applies to " << describe_tag_targets(tag.targets) << "\n";
@@ -712,30 +723,30 @@ void attach_tags(IrProgram& program, SymbolId id, TagTarget target, const std::v
     for (const auto& tag : tags) {
         const auto* info = find_tag(tag.name);
         if (!info) {
-            auto error = Diagnostic(tag.name_span, "unknown tag #" + tag.name).with_code("E0900")
+            auto error = Diagnostic(tag.name_span, "unknown tag ." + tag.name).with_code("E0900")
                 .label("not a registered tag").arg("kind", "tag").arg("name", tag.name);
             std::vector<std::string> names;
             for (const auto& entry : registry) names.emplace_back(entry.name);
             if (const auto close = closest_name(tag.name, names)) {
                 const auto distance = edit_distance(tag.name, *close);
                 error.arg("suggestion", *close);
-                error.suggest("there is a tag with a similar name: #" + *close, tag.name_span, *close,
+                error.suggest("there is a tag with a similar name: ." + *close, tag.name_span, *close,
                               distance <= 2 ? Applicability::MachineApplicable : Applicability::MaybeIncorrect);
             }
             error.note("`neura tags` lists every tag");
             throw error;
         }
         if (!(info->targets & bit(target))) {
-            throw Diagnostic(tag.name_span, "#" + tag.name + " does not apply to " +
+            throw Diagnostic(tag.name_span, written_tag(tag) + " does not apply to " +
                                                 article(tag_target_name(target)))
-                .with_code("E0901").label("#" + tag.name + " applies to " + describe_tag_targets(info->targets))
+                .with_code("E0901").label(written_tag(tag) + " applies to " + describe_tag_targets(info->targets))
                 .label(declaration, "this is " + article(tag_target_name(target)));
         }
         auto arguments = bind_arguments(*info, tag);
         if (!info->repeats) {
             for (const auto& earlier : accepted) {
                 if (earlier.info == info)
-                    throw Diagnostic(tag.span, "#" + tag.name + " is given twice").with_code("E0906")
+                    throw Diagnostic(tag.span, written_tag(tag) + " is given twice").with_code("E0906")
                         .label("given again here").label(earlier.syntax->span, "first given here")
                         .help("remove one of them");
             }
@@ -743,9 +754,10 @@ void attach_tags(IrProgram& program, SymbolId id, TagTarget target, const std::v
         for (const auto& earlier : accepted) {
             for (const auto& [a, b] : conflicts) {
                 if ((earlier.info->id == a && info->id == b) || (earlier.info->id == b && info->id == a))
-                    throw Diagnostic(tag.span, "#" + tag.name + " conflicts with #" + std::string(earlier.info->name))
-                        .with_code("E0907").label("#" + tag.name + " given here")
-                        .label(earlier.syntax->span, "#" + std::string(earlier.info->name) + " given here")
+                    throw Diagnostic(tag.span,
+                                     written_tag(tag) + " conflicts with " + written_tag(*earlier.syntax))
+                        .with_code("E0907").label(written_tag(tag) + " given here")
+                        .label(earlier.syntax->span, written_tag(*earlier.syntax) + " given here")
                         .help("keep one of them");
             }
             const bool opposite = (earlier.info->id == TagId::Allow && info->id == TagId::Deny) ||
@@ -754,18 +766,19 @@ void attach_tags(IrProgram& program, SymbolId id, TagTarget target, const std::v
             for (const auto& mine : arguments) {
                 for (const auto& theirs : earlier.arguments) {
                     if (mine.value.text != theirs.value.text) continue;
-                    throw Diagnostic(tag.span, "#" + tag.name + " conflicts with #" + std::string(earlier.info->name) +
-                                                   " for warning " + mine.value.text)
-                        .with_code("E0907").label("#" + tag.name + " given here")
-                        .label(earlier.syntax->span, "#" + std::string(earlier.info->name) + " given here")
+                    throw Diagnostic(tag.span, written_tag(tag) + " conflicts with " +
+                                                   written_tag(*earlier.syntax) + " for warning " + mine.value.text)
+                        .with_code("E0907").label(written_tag(tag) + " given here")
+                        .label(earlier.syntax->span, written_tag(*earlier.syntax) + " given here")
                         .help("keep one of them");
                 }
             }
         }
         if (info->status == TagStatus::Reserved) {
-            throw Diagnostic(tag.span, "#" + tag.name + " is reserved: the compiler does not do what it promises yet")
+            throw Diagnostic(tag.span,
+                             written_tag(tag) + " is reserved: the compiler does not do what it promises yet")
                 .with_code("E0908").label("reserved tag")
-                .note("#" + tag.name + ": " + std::string(info->meaning))
+                .note(written_tag(tag) + ": " + std::string(info->meaning))
                 .help(std::string(info->alternative))
                 .note("reserved tags are rejected so that no program relies on a promise the compiler does not keep");
         }
@@ -832,14 +845,14 @@ void check_discarded_result(const IrProgram& program, const IrNode& value, const
     if (tagged == no_symbol) return;
     const auto& item = program.symbols[tagged];
     const auto reason = tag_text(item, TagId::NoDiscard, "reason").value_or("");
-    std::string message = by_type ? "unused value of #NoDiscard type " + in_quotes(item.name)
-                                  : "unused result of #NoDiscard " + std::string(kind_word(program, tagged)) + " " +
+    std::string message = by_type ? "unused value of .NoDiscard type " + in_quotes(item.name)
+                                  : "unused result of .NoDiscard " + std::string(kind_word(program, tagged)) + " " +
                                         in_quotes(item.name);
     if (!reason.empty()) message += ": " + reason;
     auto warning = Diagnostic::warning(value.span, "unused-result", std::move(message)).with_code("W0003")
         .label("the result is discarded");
     if (const auto at = tag_span(item, TagId::NoDiscard))
-        warning.label(*at, in_quotes(item.name) + " is marked #NoDiscard here");
+        warning.label(*at, in_quotes(item.name) + " is marked .NoDiscard here");
     if (const auto start = source_span(statement.file, statement.offset, 0); start && user_source(statement.file))
         warning.suggest("bind the result to '_' to discard it on purpose", *start, "let _ = ",
                         Applicability::MaybeIncorrect);
@@ -875,7 +888,7 @@ void finish_tags(const IrProgram& program, SymbolId first, std::size_t mark,
                                             in_quotes(parent.name))
                 .with_code("E0912").label("extends a final class");
             if (const auto tag = tag_span(parent, TagId::Final))
-                error.label(*tag, in_quotes(parent.name) + " is marked #Final here");
+                error.label(*tag, in_quotes(parent.name) + " is marked .Final here");
             error.help("extend another class, or hold a " + in_quotes(parent.name) + " in a field instead");
             throw error;
         }
@@ -889,8 +902,8 @@ void finish_tags(const IrProgram& program, SymbolId first, std::size_t mark,
                                             " outside " + place)
                 .with_code("E0914").label("outside the declaring module");
             if (const auto tag = tag_span(parent, TagId::Sealed))
-                error.label(*tag, in_quotes(parent.name) + " is marked #Sealed here");
-            error.note("a #Sealed type is extended or implemented only inside the module or file that declares it");
+                error.label(*tag, in_quotes(parent.name) + " is marked 'sealed' here");
+            error.note("a 'sealed' type is extended or implemented only inside the module or file that declares it");
             throw error;
         }
     };
@@ -913,19 +926,26 @@ void finish_tags(const IrProgram& program, SymbolId first, std::size_t mark,
             if (item.kind != SymbolKind::Function) continue;
             if (valid(program, item.overrides)) {
                 const auto& overridden = program.symbols[item.overrides];
+                // An implementation of an interface's requirement is linked
+                // to it as an override is to its base method.
+                const std::string verb = valid(program, overridden.owner) &&
+                                                 program.symbols[overridden.owner].kind == SymbolKind::Interface
+                                             ? "implements"
+                                             : "overrides";
                 if (has_tag(overridden, TagId::Final)) {
-                    auto error = Diagnostic(declared->name, "method " + in_quotes(item.name) +
-                                                                " overrides a final method")
-                        .with_code("E0913").label("overrides a final method");
+                    auto error = Diagnostic(declared->name, "method " + in_quotes(item.name) + " " + verb +
+                                                                " a final method")
+                        .with_code("E0913").label(verb + " a final method");
                     if (const auto tag = tag_span(overridden, TagId::Final))
-                        error.label(*tag, in_quotes(overridden.name) + " is marked #Final here");
-                    error.help("give the method another name, or remove #Final from the base method");
+                        error.label(*tag, in_quotes(overridden.name) + " is marked .Final here");
+                    error.help(verb == "implements" ? "give the method another name, or remove .Final from the interface's method"
+                                                     : "give the method another name, or remove .Final from the base method");
                     throw error;
                 }
                 if (has_tag(overridden, TagId::Deprecated) && !inside_tagged(program, id, TagId::Deprecated)) {
                     const auto as_of = tag_text(overridden, TagId::Deprecated, "as_of").value_or("");
                     const auto reason = tag_text(overridden, TagId::Deprecated, "reason").value_or("");
-                    std::string message = "method " + in_quotes(item.name) + " overrides a deprecated method";
+                    std::string message = "method " + in_quotes(item.name) + " " + verb + " a deprecated method";
                     if (!as_of.empty()) message += ", deprecated since " + as_of;
                     if (!reason.empty()) message += ": " + reason;
                     auto warning =
@@ -934,19 +954,19 @@ void finish_tags(const IrProgram& program, SymbolId first, std::size_t mark,
                         warning.label(*tag, in_quotes(overridden.name) + " is marked deprecated here");
                     const auto instead = tag_text(overridden, TagId::Deprecated, "use_instead");
                     if (instead && !instead->empty())
-                        warning.help("override " + in_quotes(*instead) + " instead");
+                        warning.help((verb == "implements" ? "implement " : "override ") + in_quotes(*instead) + " instead");
                     report_scoped_warning(program, id, std::move(warning));
                 }
             }
             if (item.type.kind == TypeKind::Void && has_tag(item, TagId::NoDiscard) &&
                 item.overload_group == no_symbol) {
                 const auto tag = tag_span(item, TagId::NoDiscard);
-                throw Diagnostic(tag.value_or(declared->name), "#NoDiscard on " +
+                throw Diagnostic(tag.value_or(declared->name), ".NoDiscard on " +
                                                                    std::string(kind_word(program, id)) + " " +
                                                                    in_quotes(item.name) + ", which returns nothing")
                     .with_code("E0916").label("there is no result to discard")
                     .label(declared->name, in_quotes(item.name) + " returns void")
-                    .help("remove #NoDiscard, or return a value");
+                    .help("remove .NoDiscard, or return a value");
             }
         }
     };

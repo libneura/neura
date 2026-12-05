@@ -5,7 +5,7 @@ let int64s = import:Std.Core.Int64;
 let program = import:Std.Program;
 
 export let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line(int64s.pow(3, 0).to_string());
         console.print_line(int64s.pow(3, -1).to_string());
         console.print_line("unreachable");

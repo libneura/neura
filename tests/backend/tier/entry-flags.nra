@@ -19,7 +19,7 @@ let EntryFlags = module:program.Entry (
         return total;
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let n = result.value_or<int32>(int32s.parse(args[0]), 0);
         let total = 0;
         for (let i = 0; i < n; i = i + 1) {

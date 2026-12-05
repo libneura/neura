@@ -18,7 +18,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **ImmutableList** · [`export let ImmutableList = class<T> implements List<T>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/immutable-list.nra#L14)
-  A positional collection with its own shallow copy of the supplied list. Tagged `#Final`, `#NoDiscard`.
+  A positional collection with its own shallow copy of the supplied list. Tagged `.Final`, `.NoDiscard`.
 - **ImmutableList.ImmutableList** · [`export let init = func(values: T[list])`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/immutable-list.nra#L19)
   Copies `values`.
 - **ImmutableList.ImmutableList** · [`export let size = func -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/immutable-list.nra#L31)
@@ -32,9 +32,9 @@ The following public declarations are taken from the module source; each links t
 - **ImmutableList.ImmutableList** · [`export let last = func -> T`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/immutable-list.nra#L48)
   Returns the last element. Traps with `no such element` when empty.
 - **ImmutableList.ImmutableList** · [`export let first_or_none = func -> optional.Optional<T>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/immutable-list.nra#L57)
-  Returns the first element as `Some`, or `None` when empty. Tagged `#NoDiscard`.
+  Returns the first element as `Some`, or `None` when empty. Tagged `.NoDiscard`.
 - **ImmutableList.ImmutableList** · [`export let last_or_none = func -> optional.Optional<T>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/immutable-list.nra#L66)
-  Returns the last element as `Some`, or `None` when empty. Tagged `#NoDiscard`.
+  Returns the last element as `Some`, or `None` when empty. Tagged `.NoDiscard`.
 - **ImmutableList.ImmutableList** · [`export let contains = func(value: T) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/immutable-list.nra#L74)
   Tests membership with `value.equals(element)`.
 - **ImmutableList.ImmutableList** · [`export let index_of = func(value: T) -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/immutable-list.nra#L77)
@@ -53,11 +53,11 @@ The following public declarations are taken from the module source; each links t
   A new built-in list in order.
 - **ImmutableList.ImmutableList** · [`export let iterator = func -> Iterator<T>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/immutable-list.nra#L158)
   Returns an iterator over the stable list in index order.
-- **ImmutableList.ImmutableList** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/immutable-list.nra#L162)
+- **ImmutableList.ImmutableList** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/immutable-list.nra#L162)
   Another ImmutableList with the same element type, size, and equal elements at each index.
-- **ImmutableList.ImmutableList** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/immutable-list.nra#L179)
+- **ImmutableList.ImmutableList** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/immutable-list.nra#L179)
   Folds the element hashes in list order from 1, multiplying by 31 before each addition with 32-bit wraparound.
-- **ImmutableList.ImmutableList** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/immutable-list.nra#L183)
+- **ImmutableList.ImmutableList** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/immutable-list.nra#L183)
   `[a, b, c]`. The elements exist before the list, so it can never contain itself.
 - **ImmutableList** · [`export let of = func<T>(items: T[list]) -> ImmutableList<T>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/immutable-list.nra#L217)
   Copies `items`.

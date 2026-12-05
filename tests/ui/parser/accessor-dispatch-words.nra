@@ -1,0 +1,39 @@
+// An accessor or hook clause's dispatch word stands before 'get' or 'set'.
+let console = import:Std.Io.Console;
+let program = import:Std.Program;
+
+let Shape = class (
+    export let label: string = "shape";
+        | virtual get: label;
+        | virtual set: label = value;
+);
+
+let Ring = class : Shape (
+    export override let label: string;
+        | override get: "ring, " + label;
+        | override set: label = value + "!";
+);
+
+let log: string = "";
+
+let Session = class (
+    | set: value;
+);
+
+let Guest = class : Session (
+    | override set: {
+        log += "G";
+        return value;
+    };
+);
+
+export let Main = module : program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let shape: Shape = new Ring();
+        shape.label = "r";
+        console.print_line(shape.label);
+        let box: Session = new Guest();
+        console.print_line(log);
+        return program.ExitCode.Ok;
+    };
+);

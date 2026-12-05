@@ -37,7 +37,7 @@ let GenericEnums = module:program.Entry (
         export let item: Optional<T> = Optional<T>.None;
     );
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let a = present<int>(10);
         let b = Optional<Optional<int>>.Some(a);
         let c = IntOptional.Some(11);

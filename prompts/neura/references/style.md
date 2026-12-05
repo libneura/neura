@@ -42,7 +42,7 @@ The conventions of [Coding style](https://github.com/Kayyo321/neura/blob/main/do
 | `#Final` on a class not designed for extension | an open class by default | Value classes and resource handles are `#Final` in the library. |
 | `#NoDiscard` on a function returning `Result`/`Optional` or a resource | a result callers may drop silently | Dropping it then warns `W0003`. |
 | `let _ = file.write(bytes);` | `file.write(bytes);` | Drop a `#NoDiscard` result on purpose. |
-| `#Synchronized` class shared by tasks | a mutable class passed between tasks | Only monitors and `#Immutable` objects can be shared. |
+| `synchronized` class shared by tasks | a mutable class passed between tasks | Only monitors and `#Immutable` objects can be shared. |
 
 ## Example
 
@@ -60,7 +60,7 @@ let ServiceMonitor = module (
     export let Health = enum (Healthy, Degraded, Down);
 
     /// The settings of one monitored service.
-    #Final
+    .Final
     export let ServiceConfig = class (
         export last service_name: string;
         export let retry_count: int = MaxConnectionAttempts;
@@ -72,7 +72,7 @@ let ServiceMonitor = module (
             service_name = name;
         };
 
-        #NoDiscard
+        .NoDiscard
         export let connection_info = func() -> string {
             return service_name + ":" + DefaultPort;
         };
@@ -90,7 +90,7 @@ let ServiceMonitor = module (
 );
 
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let monitor_config: ServiceMonitor.ServiceConfig = new(ServiceMonitor.default_service_name);
         last health = ServiceMonitor.run_health_check(monitor_config);
         if (health == ServiceMonitor.Health.Healthy) {

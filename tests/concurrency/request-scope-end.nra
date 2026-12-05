@@ -43,7 +43,7 @@ let pause = func {
 };
 
 export let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         if (args[0] == "cancel") {
             scope (work) {
                 let waiting = spawn wait_long();

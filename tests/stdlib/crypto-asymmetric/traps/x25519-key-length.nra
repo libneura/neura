@@ -4,7 +4,7 @@ let program = import:Std.Program;
 let x25519 = import:Std.Crypto.Asymmetric.X25519;
 
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let _ = new x25519.X25519PrivateKey(new([1, 2, 3]));
         return program.ExitCode.Ok;
     };

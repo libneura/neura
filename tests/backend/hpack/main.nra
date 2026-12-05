@@ -6,7 +6,7 @@ let.promote _ = import:Std.Core.Result;
 // Runs the manifest named by the first argument through the HPACK harness and prints how many operations
 // ran (tests/backend/hpack.cmake).
 let HpackVectors = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         match (harness.run(args[0])) {
             Result.Ok(count) => {
                 console.print_line("ran " .. count.to_string());

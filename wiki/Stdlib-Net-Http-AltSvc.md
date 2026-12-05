@@ -21,7 +21,7 @@ The following public declarations are taken from the module source; each links t
 - **AltSvc** · [`export const DefaultMaxAge: int64 = 86400`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/alt-svc.nra#L26)
   The freshness of an advertisement without `ma`: 24 hours (section 3.1).
 - **AltSvc** · [`export let Alternative = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/alt-svc.nra#L30)
-  One alternative service: a protocol, an optional host, a port and the parameters. Tagged `#Final`, `#NotThreadSafe`.
+  One alternative service: a protocol, an optional host, a port and the parameters. Tagged `.Final`, `.NotThreadSafe`.
 - **AltSvc.Alternative** · [`export last protocol_id: string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/alt-svc.nra#L32)
   The protocol-id as written (percent-encoded).
 - **AltSvc.Alternative** · [`export last protocol: uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/alt-svc.nra#L34)
@@ -40,14 +40,14 @@ The following public declarations are taken from the module source; each links t
   The values of the other parameters (unquoted), parallel to `parameter_names`.
 - **AltSvc.Alternative** · [`export let init = func(written_id: string, decoded: uint8[list], alt_host: string, alt_port: int, ma: int64, keep: bool, names: string[list], values: string[list])`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/alt-svc.nra#L49)
   Stores the fields; the parameter lists are copied.
-- **AltSvc.Alternative** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/alt-svc.nra#L67)
+- **AltSvc.Alternative** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/alt-svc.nra#L67)
   The alternative as written in a field value, with `ma` only when it is not the default.
-- **AltSvc.Alternative** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/alt-svc.nra#L83)
+- **AltSvc.Alternative** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/alt-svc.nra#L83)
   Equal written forms.
-- **AltSvc.Alternative** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/alt-svc.nra#L91)
+- **AltSvc.Alternative** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/alt-svc.nra#L91)
   The hash of the written form.
 - **AltSvc** · [`export let AltSvc = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/alt-svc.nra#L96)
-  A parsed `Alt-Svc` field: `clear`, or the alternatives in preference order. Tagged `#Final`, `#NotThreadSafe`.
+  A parsed `Alt-Svc` field: `clear`, or the alternatives in preference order. Tagged `.Final`, `.NotThreadSafe`.
 - **AltSvc.AltSvc** · [`export last clear: bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/alt-svc.nra#L98)
   Whether the field is `clear`.
 - **AltSvc.AltSvc** · [`export let init = func(is_clear: bool)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/alt-svc.nra#L103)
@@ -58,20 +58,20 @@ The following public declarations are taken from the module source; each links t
   The number of alternatives.
 - **AltSvc.AltSvc** · [`export let at = func(index: int) -> Alternative`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/alt-svc.nra#L119)
   Alternative `index`.
-- **AltSvc.AltSvc** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/alt-svc.nra#L122)
+- **AltSvc.AltSvc** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/alt-svc.nra#L122)
   The field value: `clear`, or the alternatives joined with ", ".
-- **AltSvc.AltSvc** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/alt-svc.nra#L134)
+- **AltSvc.AltSvc** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/alt-svc.nra#L134)
   Equal field values.
-- **AltSvc.AltSvc** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/alt-svc.nra#L142)
+- **AltSvc.AltSvc** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/alt-svc.nra#L142)
   The hash of the field value.
 - **AltSvc** · [`export let parse = func(text: string) -> Result<AltSvc>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/alt-svc.nra#L147)
-  Parses an `Alt-Svc` field value (section 3); see the module description for the errors. Tagged `#NoDiscard`.
+  Parses an `Alt-Svc` field value (section 3); see the module description for the errors. Tagged `.NoDiscard`.
 - **AltSvc** · [`export let preferred = func(value: AltSvc, supported: uint8[list][list]) -> Optional<Alternative>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/alt-svc.nra#L167)
-  The first alternative, in the server's preference order, whose protocol is one of `supported`; None for `clear` or when none matches. Tagged `#NoDiscard`.
+  The first alternative, in the server's preference order, whose protocol is one of `supported`; None for `clear` or when none matches. Tagged `.NoDiscard`.
 - **AltSvc** · [`export let encode_protocol_id = func(name: uint8[list]) -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/alt-svc.nra#L182)
-  The protocol-id of an ALPN name (section 3): token characters other than `%` stay, every other byte becomes `%XX` with uppercase hex digits. Tagged `#Pure`, `#ThreadSafe`.
+  The protocol-id of an ALPN name (section 3): token characters other than `%` stay, every other byte becomes `%XX` with uppercase hex digits. Tagged `.Pure`, `.ThreadSafe`.
 - **AltSvc** · [`export let decode_protocol_id = func(text: string) -> Result<uint8[list]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/alt-svc.nra#L200)
-  The ALPN name of a protocol-id: `%XX` escapes (either case) decoded, other bytes kept. Err (InvalidCharacter) at a byte that is not a token character or at a broken escape. Tagged `#NoDiscard`, `#Pure`, `#ThreadSafe`.
+  The ALPN name of a protocol-id: `%XX` escapes (either case) decoded, other bytes kept. Err (InvalidCharacter) at a byte that is not a token character or at a broken escape. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
 <!-- END SOURCE API -->
 
 ## Detailed contracts

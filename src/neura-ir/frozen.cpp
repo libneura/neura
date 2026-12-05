@@ -169,9 +169,9 @@ private:
         const auto& declared = program_.symbols[field];
         auto error = Diagnostic(node.span, "frozen storage is exposed or changed").with_code("E0581").label(reason);
         if (const auto tag = tag_span(declared, TagId::Frozen)) {
-            error.label(*tag, quoted(declared.name) + " is #Frozen here");
+            error.label(*tag, quoted(declared.name) + " is .Frozen here");
         }
-        error.note("a #Frozen field may only be read by index and length, after one constructor assignment from a "
+        error.note("a .Frozen field may only be read by index and length, after one constructor assignment from a "
                    "list the constructor created");
         error.help("copy the elements instead");
         throw error;
@@ -223,7 +223,7 @@ std::optional<MutablePart> mutable_part(const IrProgram& program, const IrType& 
                                    cls.span};
             }
             if (cls.kind != SymbolKind::Class || !has_tag(cls, TagId::Immutable)) {
-                return MutablePart{"class " + quoted(cls.name) + " is not #Immutable", cls.span};
+                return MutablePart{"class " + quoted(cls.name) + " is not .Immutable", cls.span};
             }
             for (const auto& argument : item.arguments) {
                 if (auto found = find(argument)) return found;
@@ -290,9 +290,9 @@ void check_frozen_arguments(const IrProgram& program, const std::vector<WrittenT
         } else {
             error.note(part->text);
         }
-        error.note("deeply immutable types are bool, numbers, string, tuples and enums of such types, #Immutable "
+        error.note("deeply immutable types are bool, numbers, string, tuples and enums of such types, .Immutable "
                    "classes whose fields are too, and FrozenList of them");
-        error.help("make the class #Immutable, or replace a list with a FrozenList");
+        error.help("make the class .Immutable, or replace a list with a FrozenList");
         throw error;
     }
 }
@@ -304,14 +304,14 @@ void check_frozen_storage(const IrProgram& program, SymbolId first, std::size_t 
         if (!has_tag(item, TagId::Frozen)) continue;
         const auto tag = tag_span(item, TagId::Frozen).value_or(name_span(id));
         if (!frozen_library(program, id)) {
-            throw Diagnostic(tag, "#Frozen is reserved for the standard library").with_code("E0581")
+            throw Diagnostic(tag, ".Frozen is reserved for the standard library").with_code("E0581")
                 .label("used outside Std.Collections.Frozen and Std.Ui")
                 .help("use frozen.FrozenList, which holds its own frozen storage");
         }
         if (item.kind == SymbolKind::Field && (!item.constant || item.type.kind != TypeKind::List)) {
             throw Diagnostic(name_span(id), "frozen storage must be a last list field").with_code("E0581")
                 .label(item.constant ? "not a list" : "declared with let, so it can be assigned again")
-                .label(tag, "#Frozen given here");
+                .label(tag, ".Frozen given here");
         }
     }
     for (std::size_t index = first_body; index < program.bodies.size(); ++index) {

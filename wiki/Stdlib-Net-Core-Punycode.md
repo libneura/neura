@@ -19,13 +19,13 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **Punycode** · [`export let encode = func(code_points: uint32[list]) -> Result<string>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/punycode.nra#L33)
-  The Punycode encoding of the code points, without any ACE prefix. Errors: Parse OutOfRange at the index of a value that is not a Unicode scalar value (a surrogate 0xD800-0xDFFF or above 0x10FFFF), or at 0 when the delta arithmetic would pass maxint. Tagged `#NoDiscard`, `#Pure`, `#ThreadSafe`.
+  The Punycode encoding of the code points, without any ACE prefix. Errors: Parse OutOfRange at the index of a value that is not a Unicode scalar value (a surrogate 0xD800-0xDFFF or above 0x10FFFF), or at 0 when the delta arithmetic would pass maxint. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
 - **Punycode** · [`export let decode = func(text: string) -> Result<uint32[list]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/punycode.nra#L111)
-  The code points a Punycode string encodes (the text after any ACE prefix). Errors (Parse, offset in bytes of the input): InvalidCharacter for a non-ASCII byte before the last delimiter or a byte that is not a base-36 digit after it; UnexpectedEnd when the last variable-length integer is cut short; OutOfRange when the arithmetic passes maxint or a decoded value is basic (below 0x80), a surrogate, or above 0x10FFFF. Tagged `#NoDiscard`, `#Pure`, `#ThreadSafe`.
+  The code points a Punycode string encodes (the text after any ACE prefix). Errors (Parse, offset in bytes of the input): InvalidCharacter for a non-ASCII byte before the last delimiter or a byte that is not a base-36 digit after it; UnexpectedEnd when the last variable-length integer is cut short; OutOfRange when the arithmetic passes maxint or a decoded value is basic (below 0x80), a surrogate, or above 0x10FFFF. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
 - **Punycode** · [`export let encode_text = func(text: string) -> Result<string>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/punycode.nra#L181)
-  The Punycode encoding of the text's scalar values. Errors as in encode (only overflow can occur). Tagged `#NoDiscard`, `#Pure`, `#ThreadSafe`.
+  The Punycode encoding of the text's scalar values. Errors as in encode (only overflow can occur). Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
 - **Punycode** · [`export let decode_text = func(text: string) -> Result<string>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/punycode.nra#L185)
-  The text a Punycode string encodes. Errors as in decode. Tagged `#NoDiscard`, `#Pure`, `#ThreadSafe`.
+  The text a Punycode string encodes. Errors as in decode. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
 <!-- END SOURCE API -->
 
 ## Detailed contracts

@@ -1,0 +1,9 @@
+error[E0218]: a startup block is written at file or module level
+ --> $DIR/in-interpolation.nra:3:51
+  |
+3 | let f = func() -> string => $"{(func() -> int32 { static scope { } return 1; })()}";
+  |                                                   ^^^^^^^^^^^^ not at file or module level
+  |
+  = help: move it to the top level of the file or into a module, or call a function from a file-level block
+
+For more information about this error, try `neura explain E0218`.

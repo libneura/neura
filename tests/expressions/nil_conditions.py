@@ -117,7 +117,7 @@ let Hooked = class (
 );
 
 let Entry = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
 BODY
         return program.ExitCode.Ok;
     };

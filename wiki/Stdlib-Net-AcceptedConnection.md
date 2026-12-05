@@ -28,7 +28,7 @@ The following public declarations are taken from the module source; each links t
 - **AcceptedConnection** · [`export const KindCode: string = "net.handoff_kind"`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/accepted-connection.nra#L43)
   The code of the Custom error of an adoption as the wrong kind of stream: "net.handoff_kind".
 - **AcceptedConnection** · [`export let AcceptedConnection = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/accepted-connection.nra#L47)
-  An accepted connection waiting for the task that will serve it. Tagged `#Final`, `#Immutable`.
+  An accepted connection waiting for the task that will serve it. Tagged `.Final`, `.Immutable`.
 - **AcceptedConnection.AcceptedConnection** · [`export last kind: ConnectionKind`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/accepted-connection.nra#L49)
   The kind of stream it becomes.
 - **AcceptedConnection.AcceptedConnection** · [`export last id: int64`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/accepted-connection.nra#L51)
@@ -54,8 +54,8 @@ The following public declarations are taken from the module source; each links t
 - **AcceptedConnection.AcceptedConnection** · [`export let init = func(opened: socket.Handle)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/accepted-connection.nra#L74)
   A TCP connection. Only the library creates one: its argument comes from an internal module.
 - **AcceptedConnection.AcceptedConnection** · [`export let close = func -> Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/accepted-connection.nra#L106)
-  Adopts the connection and closes it, for a connection no task will serve. Fails as `adopt` does, and then closes nothing: a connection another task adopted stays that task's. Tagged `#NoDiscard`.
-- **AcceptedConnection.AcceptedConnection** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/accepted-connection.nra#L115)
+  Adopts the connection and closes it, for a connection no task will serve. Fails as `adopt` does, and then closes nothing: a connection another task adopted stays that task's. Tagged `.NoDiscard`.
+- **AcceptedConnection.AcceptedConnection** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/accepted-connection.nra#L115)
   "AcceptedConnection(Tcp, ID)" or "AcceptedConnection(Tls, ID)".
 <!-- END SOURCE API -->
 

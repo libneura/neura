@@ -15,7 +15,7 @@ let Wrong = class implements proxies.InvocationHandler (
 );
 
 export let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line("before");
         console.print_line(proxies.create<Named>(new Wrong()).name());
         return program.ExitCode.Ok;

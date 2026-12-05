@@ -173,7 +173,7 @@ let keep_timeout = func(address: string, ca: string) -> result.Result<string> {
 };
 
 export let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         last name = args[0];
         last deadline = int64s.parse(args[2]);
         last granularity = int64s.parse(args[3]);

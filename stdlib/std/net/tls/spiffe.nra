@@ -74,7 +74,7 @@ export let Spiffe = module (
         export let trust_domain_id = func -> SpiffeId => new SpiffeId(Seal.Token, trust_domain, "");
 
         /// @brief Equal when the trust domain and path are.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: SpiffeId) {
                 return false;
             }
@@ -82,10 +82,10 @@ export let Spiffe = module (
         };
 
         /// @brief A hash consistent with equals.
-        export let.override hash_code = func -> uint32 => hashing.combine(trust_domain.hash_code(), path.hash_code());
+        export override let hash_code = func -> uint32 => hashing.combine(trust_domain.hash_code(), path.hash_code());
 
         /// @brief The URI text, `spiffe://<trust domain><path>`.
-        export let.override to_string = func -> string => "spiffe://" .. trust_domain .. path;
+        export override let to_string = func -> string => "spiffe://" .. trust_domain .. path;
     );
 
     /// @brief Parses a SPIFFE ID (see the module documentation).

@@ -45,7 +45,7 @@ let reassign = func(node: Node = nil) -> int {
     return 0;
 };
 
-let loop = func(node: Node) -> int {
+let loop_ = func(node: Node) -> int {
     let item = node;
     if (!item) {
         return 0;
@@ -148,7 +148,7 @@ let run_case = func(mode: string) -> int {
         return reassign(new Node());
     }
     if (mode == "loop") {
-        return loop(new Node());
+        return loop_(new Node());
     }
     if (mode == "closure") {
         return capture();
@@ -184,7 +184,7 @@ let run_case = func(mode: string) -> int {
 };
 
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.println("{}", run_case(args[0]));
         return program.ExitCode.Ok;
     };

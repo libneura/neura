@@ -168,7 +168,7 @@ export let Poly1305 = module (
 
         export let verify = func(tag: uint8[list]) -> bool => constant_time.ct_eq(finish(), tag);
 
-        export let.override to_string = func -> string => "Poly1305(<redacted>)";
+        export override let to_string = func -> string => "Poly1305(<redacted>)";
     );
 
     /// @brief The 16-byte Poly1305 tag of the message under the one-time key.

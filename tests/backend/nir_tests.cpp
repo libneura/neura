@@ -897,7 +897,7 @@ export let Forge = module (
     std::ofstream(main, std::ios::binary) << R"(let program = import:Std.Program;
 let forge = import:Std.Zz.Forge;
 export let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         forge.forge(2u64).cancel();
         return program.ExitCode.Ok;
     };
@@ -2150,7 +2150,7 @@ let sum = func<T: Additive<T>>(items: T[]) -> T {
 };
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let items: int8[] = [100, 20, 7];
         console.print_line(sum(items).to_string());
         return program.ExitCode.Ok;
@@ -2266,7 +2266,7 @@ let sum = func<T: Additive<T>>(items: T[]) -> T {
 };
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let items: int8[] = [100, 20, 7];
         let one: int16 = 1;
         console.print_line(sum(items).to_string() + " " + shadow.add(one, one).to_string());
@@ -2478,7 +2478,7 @@ let page = func(params: routing.Params) -> ui.Component =>
     ui.component<string>(new ui.State<string>("part"), new func(title: string) -> ui.View => page_view(title));
 
 export let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let router = new routing.Router();
         router.add("/parts/{id}", page);
         return program.ExitCode.Ok;
@@ -2703,7 +2703,7 @@ let twice = func(value: int) -> Result<int> {
 };
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         for (let value: int in local(2)) {
             console.print_line(value.to_string());
         }
@@ -3492,7 +3492,7 @@ let Timed = class : stopwatches.Stopwatch (
 );
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line(random.seeded(1).next_uint64().to_string());
         last maybe = Optional<int32>.Some(3);
         console.print_line(maybe.to_string());
@@ -4344,7 +4344,7 @@ let program = import:Std.Program;
 let lib = import:"lib.nir".Lib;
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line(lib.make().next_uint64().to_string());
         return program.ExitCode.Ok;
     };
@@ -6134,7 +6134,7 @@ let types = import:Std.Reflect.Type.TypeDescriptor;
 let variants = import:Std.Reflect.Dynamic.Variant;
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
 )" << body << R"(        return program.ExitCode.Ok;
     };
 );

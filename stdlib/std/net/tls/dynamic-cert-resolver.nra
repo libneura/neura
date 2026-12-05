@@ -57,7 +57,7 @@ export let DynamicCertResolver = module (
         export let trust_anchor_count = func -> int => count_certificates(trust_pem);
 
         /// @brief Equal when the chain, key and trust bundle are.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: CertificateBundle) {
                 return false;
             }
@@ -66,10 +66,10 @@ export let DynamicCertResolver = module (
         };
 
         /// @brief A hash of the chain and trust bundle (not the key), consistent with equals.
-        export let.override hash_code = func -> uint32 => hashing.combine(chain_pem.hash_code(), trust_pem.hash_code());
+        export override let hash_code = func -> uint32 => hashing.combine(chain_pem.hash_code(), trust_pem.hash_code());
 
         /// @brief Text such as "CertificateBundle(2 certificates, key redacted, 1 trust anchors)".
-        export let.override to_string = func -> string => "CertificateBundle(" .. chain_length().to_string()
+        export override let to_string = func -> string => "CertificateBundle(" .. chain_length().to_string()
             .. " certificates, key redacted, " .. trust_anchor_count().to_string() .. " trust anchors)";
     );
 
@@ -148,7 +148,7 @@ export let DynamicCertResolver = module (
         };
 
         /// @brief Text such as "DynamicCertResolver(generation 2, CertificateBundle(...))".
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             "DynamicCertResolver(generation " .. swaps.to_string() .. ", " .. active.to_string() .. ")";
 
         /// @brief Sets the file paths watched by `poll` and captures their initial metadata.

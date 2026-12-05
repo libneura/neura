@@ -145,7 +145,7 @@ The following public declarations are taken from the module source; each links t
   OCSP (RFC 6960).
 - **Oids** · [`export const OcspNonce: string = "1.3.6.1.5.5.7.48.1.2"`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/oids.nra#L158)
 - **Oids** · [`export let name_of = func(dotted: string) -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/oids.nra#L163)
-  A short name for a dotted OID this module knows, such as "commonName" or "ecdsa-with-SHA256"; otherwise the dotted text itself. Tagged `#NoDiscard`. Since 0.3.0.
+  A short name for a dotted OID this module knows, such as "commonName" or "ecdsa-with-SHA256"; otherwise the dotted text itself. Tagged `.NoDiscard`. Since 0.3.0.
 <!-- END SOURCE API -->
 
 ## Shared contracts

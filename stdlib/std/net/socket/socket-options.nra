@@ -96,7 +96,7 @@ export let SocketOptions = module (
         };
 
         /// @brief Equal when the kind, the settings and the multipath flag are.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: SocketOptions) {
                 return false;
             }
@@ -116,7 +116,7 @@ export let SocketOptions = module (
         };
 
         /// @brief A hash consistent with equals.
-        export let.override hash_code = func -> uint32 {
+        export override let hash_code = func -> uint32 {
             let h = hashing.combine(hashing.of_bool(multipath), kind.to_string().hash_code());
             for (let pair in pairs) {
                 let [number, value] = pair;
@@ -127,7 +127,7 @@ export let SocketOptions = module (
         };
 
         /// @brief Text such as "SocketOptions(TcpStream: no_delay=1, keep_alive=1)".
-        export let.override to_string = func -> string {
+        export override let to_string = func -> string {
             let text = "SocketOptions(" .. kind.to_string() .. ":";
             let first = true;
             for (let pair in pairs) {
@@ -290,7 +290,7 @@ export let SocketOptions = module (
         };
 
         /// @brief Text such as "SocketOptionsBuilder".
-        export let.override to_string = func -> string => "SocketOptionsBuilder";
+        export override let to_string = func -> string => "SocketOptionsBuilder";
 
         /// @brief Records a requested value.
         let put = func(number: int, value: int64) {

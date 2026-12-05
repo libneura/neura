@@ -147,11 +147,28 @@ No expression or statement starts with `.`, so a `.` where a declaration, a vari
 
 Whatever is an error with `#` is the same error with `.`: a dot tag before a statement that takes no tags is `E0909`, and an unknown or misspelled tag name is reported as it is for `#`. A `.` at the start of a declaration that is followed by neither a tag name nor `[` is a syntax error at the `.`.
 
-`neura fmt` keeps the sigil the author wrote: `--tag-style=keep` is the default on the command line and in the editor's formatter. `--tag-style=dot` rewrites every tag's sigil to `.` and `--tag-style=hash` rewrites every sigil to `#`. Each is an explicit conversion that changes sigils and nothing else. The standard library, the examples, and the tests are written with `.`, and dedicated fixtures keep the `#` spelling and mixed spellings under test. Diagnostics and generated documentation that print a tag keep printing it as `#Name` in 0.3.1.
+Later in 0.3.1 the `#` sigil was retired: `#` before a tag is [E0272](../diagnostics/E0272.md), which `neura check --fix` rewrites to `.`, and `neura fmt --tag-style` was removed ([Tags](Tags.md#the-tag-sigil)). Diagnostics, `neura tags` and generated documentation print a tag as `.Name`.
+
+## Modifiers
+
+A declaration's modifiers are words before its `let`, `const` or `last`, in any order: `export`, `static`, `override`, `sealed`, `synchronized`, `extension`, `mut` and `proof` ([Modifiers](CoreLanguage.md#modifiers)). `neura fmt` writes them in that order. `virtual` and `override` stand before an accessor clause's `get` or `set`, `invariant` before `law`, and `reverse` before `rewrite`.
+
+<!-- example: check -->
+```neura
+let Shape = interface (
+    let area = func -> int;
+);
+
+sealed let Square = class implements Shape (
+    export let area = func -> int => 4;
+);
+```
+
+A word written twice, or a pair that does not combine, is [E0274](../diagnostics/E0274.md). The earlier dot forms, such as `let.override` and `get.virtual`, are [E0273](../diagnostics/E0273.md), and the tags `.Sealed` and `.Synchronized` are [E0294](../diagnostics/E0294.md); `neura check --fix` rewrites both into the words, which changes nothing else in the program. A member that only implements an interface's requirement takes no `override` ([E0591](../diagnostics/E0591.md)).
 
 ## Laws
 
-0.3.1 ships Phase 1 of [laws and mathematical proofs](../design/Laws031.md): module-level `law (...)` declarations with `| proof:` and `let.proof`, checked at compile time and erased before optimization and circuit conversion. Phases 2 to 4 of that design stay on the roadmap. The design page records the grammar, the proof rules, the NeuraIR revision, the diagnostics, and what 0.3.1 must demonstrate.
+0.3.1 ships Phase 1 of [laws and mathematical proofs](../design/Laws031.md): module-level `law (...)` declarations with `| proof:` and `proof let`, checked at compile time and erased before optimization and circuit conversion. Phases 2 to 4 of that design stay on the roadmap. The design page records the grammar, the proof rules, the NeuraIR revision, the diagnostics, and what 0.3.1 must demonstrate.
 
 ## Recursive enums
 
@@ -1167,7 +1184,7 @@ let Node = class (
     };
 );
 
-#Immutable
+.Immutable
 let Config = class (
     export last debug: bool;
 
@@ -1187,7 +1204,7 @@ let sum = func(data: ConstPointer<int64>) -> int64 {
 // ---------- Program ----------
 
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
 
         // ========================================
         // Pointer and ConstPointer

@@ -4,8 +4,7 @@
 let Buffer = class (
     let size: int64 = 0;
 
-    .Synchronized
-    export let grow = func() -> int64 {
+    export synchronized let grow = func() -> int64 {
         size = size + 1;
         return size;
     };

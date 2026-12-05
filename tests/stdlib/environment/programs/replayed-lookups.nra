@@ -20,7 +20,7 @@ export let ReplayedLookups = module:program.Entry (
         }
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         show("NEURA_GREETING");
         show("NEURA_EMPTY");
         show("NEURA_UNSET");

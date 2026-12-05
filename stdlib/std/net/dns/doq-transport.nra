@@ -95,7 +95,7 @@ export let DoqTransport = module (
         };
 
         /// @brief Text such as "DoqTransport(192.0.2.53:853)".
-        export let.override to_string = func -> string => "DoqTransport(" .. server.to_string() .. ")";
+        export override let to_string = func -> string => "DoqTransport(" .. server.to_string() .. ")";
 
         /// @brief Connects, exchanges `payload` on one stream, and closes the connection whatever the outcome.
         let quic_exchange = func(payload: uint8[list]) -> Result<uint8[list]> {

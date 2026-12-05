@@ -32,7 +32,7 @@ let sum = func(item: Tagged) -> int => match (item) {
 };
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let total = 0;
         let last_name = "";
         for (let i = 0; i < 3000; i += 1) {

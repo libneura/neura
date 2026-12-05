@@ -62,29 +62,20 @@ class EditorFormattingTests(unittest.TestCase):
         self.assertIn('func -> int => 1;', edits[0]['newText'])
         self.assertIn(') = new;', edits[0]['newText'])
 
-    def test_tag_style_preserves_spelling_by_default_and_converts_on_request(self):
+    def test_dot_tags_format_and_the_retired_hash_sigil_is_left_alone(self):
         path = self.root / 'tags.nra'
-        mixed = '#Note("one")\r\nlet one = 1;\r\n.Note("two")\r\nlet two = 2;\r\n'
-        self.client.open(path, mixed)
+        dot = '.Note("one")\r\nlet one = 1;\r\n.Note("two")\r\nlet two = 2;\r\n'
+        self.client.open(path, dot)
         full = 'textDocument/formatting'
         self.assertEqual(self.formatting(path, full), [])
-        self.assertEqual(self.formatting(path, full, tagStyle='keep'), [])
-        self.assertEqual(self.formatting(path, full, tagStyle='dot')[0]['newText'],
-                         mixed.replace('#Note', '.Note'))
-        self.assertEqual(self.formatting(path, 'textDocument/rangeFormatting', tagStyle='hash')[0]['newText'],
-                         mixed.replace('.Note', '#Note'))
-
-        unformatted = mixed.replace(' = ', '=').replace('1;\r\n', '1;\n', 1).rstrip()
-        converted = unformatted.replace('#Note', '.Note')
+        # '#' before a tag is E0272; the formatter makes no edit, and the
+        # former tagStyle option converts nothing.
+        hashed = dot.replace('.Note', '#Note')
         self.client.notify('textDocument/didChange', {
             'textDocument': {'uri': path.as_uri(), 'version': 2},
-            'contentChanges': [{'text': unformatted}],
+            'contentChanges': [{'text': hashed}],
         })
-        self.assertEqual(self.formatting(path, full, tagStyle='dot')[0]['newText'], converted)
-        self.client.notify('textDocument/didChange', {
-            'textDocument': {'uri': path.as_uri(), 'version': 3},
-            'contentChanges': [{'text': converted}],
-        })
+        self.assertEqual(self.formatting(path, full), [])
         self.assertEqual(self.formatting(path, full, tagStyle='dot'), [])
 
     def test_next_valid_snapshot_formats_after_incomplete_source(self):

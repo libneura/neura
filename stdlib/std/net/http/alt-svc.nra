@@ -64,7 +64,7 @@ export let AltSvc = module (
         };
 
         /// @brief The alternative as written in a field value, with `ma` only when it is not the default.
-        export let.override to_string = func -> string {
+        export override let to_string = func -> string {
             let text = protocol_id .. "=" .. cc.quote(host .. ":" .. port.to_string());
             if (max_age != DefaultMaxAge) {
                 text ..= "; ma=" .. max_age.to_string();
@@ -80,7 +80,7 @@ export let AltSvc = module (
         };
 
         /// @brief Equal written forms.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: Alternative) {
                 return false;
             }
@@ -88,7 +88,7 @@ export let AltSvc = module (
         };
 
         /// @brief The hash of the written form.
-        export let.override hash_code = func -> uint32 => hashing.combine(17, strings.hash(to_string()));
+        export override let hash_code = func -> uint32 => hashing.combine(17, strings.hash(to_string()));
     );
 
     /// @brief A parsed `Alt-Svc` field: `clear`, or the alternatives in preference order.
@@ -119,7 +119,7 @@ export let AltSvc = module (
         export let at = func(index: int) -> Alternative => alternatives[index];
 
         /// @brief The field value: `clear`, or the alternatives joined with ", ".
-        export let.override to_string = func -> string {
+        export override let to_string = func -> string {
             if (clear) {
                 return "clear";
             }
@@ -131,7 +131,7 @@ export let AltSvc = module (
         };
 
         /// @brief Equal field values.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: AltSvc) {
                 return false;
             }
@@ -139,7 +139,7 @@ export let AltSvc = module (
         };
 
         /// @brief The hash of the field value.
-        export let.override hash_code = func -> uint32 => hashing.combine(17, strings.hash(to_string()));
+        export override let hash_code = func -> uint32 => hashing.combine(17, strings.hash(to_string()));
     );
 
     /// @brief Parses an `Alt-Svc` field value (section 3); see the module description for the errors.

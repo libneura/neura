@@ -40,9 +40,9 @@ export let Accounts = module (
     export let Owner = record (name: string, age: int32);
     export let Account = class (
         export let owner: Owner = nil;
-        #SerialName("total")
+        .SerialName("total")
         export let balance: int64 = 0;
-        #Sensitive
+        .Sensitive
         export let pin: string = "0000";
         export let init = func { };
     );
@@ -58,7 +58,7 @@ let types = import:Std.Reflect.Type.TypeDescriptor;
 let variants = import:Std.Reflect.Dynamic.Variant;
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {{
+    export override let main = func(args: string[]) -> program.ExitCode {{
         let account = new accounts.Account();
         account.owner = new accounts.Owner("Ada", 36);
         account.balance = 12;
@@ -150,13 +150,14 @@ def public_names():
     names = set()
     for file in (STDLIB / 'std').rglob('*.nra'):
         if not internal_path(file.relative_to(STDLIB).as_posix()):
-            names.update(re.findall(r'export let(?:\.\w+)? (\w+)\b', file.read_text(encoding='utf-8')))
+            names.update(re.findall(r'export (?:(?:static|override|sealed|synchronized|extension) )*let(?:\.\w+)? (\w+)\b',
+                                    file.read_text(encoding='utf-8')))
     return names
 
 
 WALK = '''
 export let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         for (let i: int = 0; i < registry.count(); i++) {
             console.print_line(registry.at(i).identity);
         }
@@ -169,7 +170,7 @@ export let Main = module:program.Entry (
 SEAL_IMPORT = '''let program = import:Std.Program;
 let sealed = import:{module};
 export let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {{
+    export override let main = func(args: string[]) -> program.ExitCode {{
         let seal = sealed.Seal.Library;
         return program.ExitCode.Ok;
     }};
@@ -189,7 +190,7 @@ let quic_stream = import:Std.Net.Quic.QuicStream;
 let held: pending.Pending<int>[list] = new;
 
 export let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line("held " .. held.length.to_string());
         for (let i: int = 0; i < registry.count(); i++) {
             last d = registry.at(i);
@@ -251,7 +252,7 @@ let Button = class (
     export let init = func(press: func() -> int32) => set;
 );
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line("before");
         let read = variants.of(new Button(func -> int32 => 1)).field_named("press");
         console.print_line("after");
@@ -285,7 +286,7 @@ let Button = class (
     export let handler = func -> func() -> int32 => press;
 );
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line("before");
         let result = variants.of(new Button(func -> int32 => 1)).invoke_named("handler", new);
         console.print_line("after");
@@ -304,7 +305,7 @@ let Recorder = class implements proxies.InvocationHandler (
     export let invoke = func(context: proxies.MethodCallContext) -> variants.Variant => variants.of(1 as int32);
 );
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let clicks: Clicks = proxies.create<Clicks>(new Recorder());
         console.print_line("before");
         let result = clicks.on_click(func -> int32 => 1);
@@ -345,7 +346,7 @@ let Shape = class (
     export let init = func {{}};
 );
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {{
+    export override let main = func(args: string[]) -> program.ExitCode {{
         last shape = variants.of(new Shape());
         console.print_line("number " + shape.field_named("number").to_string());
         console.print_line("twice " + shape.invoke_named("twice", new([variants.of(3 as int32)])).to_string());

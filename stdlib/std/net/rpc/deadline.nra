@@ -41,7 +41,7 @@ export let Deadline = module (
         };
 
         /// @brief Equal when the readings are.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: Deadline) {
                 return false;
             }
@@ -49,10 +49,10 @@ export let Deadline = module (
         };
 
         /// @brief The reading's hash.
-        export let.override hash_code = func -> uint32 => at.hash_code();
+        export override let hash_code = func -> uint32 => at.hash_code();
 
         /// @brief `Deadline(at ...)`.
-        export let.override to_string = func -> string => "Deadline(at " .. at.to_string() .. ")";
+        export override let to_string = func -> string => "Deadline(at " .. at.to_string() .. ")";
     );
 
     /// @brief The deadline `budget` after now on `clock`.
@@ -108,6 +108,6 @@ export let Deadline = module (
         };
 
         /// @brief The deadline.
-        export let.override to_string = func -> string => "DeadlineFilter(" .. deadline.to_string() .. ")";
+        export override let to_string = func -> string => "DeadlineFilter(" .. deadline.to_string() .. ")";
     );
 );

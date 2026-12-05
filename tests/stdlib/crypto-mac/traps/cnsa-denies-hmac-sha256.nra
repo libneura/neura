@@ -6,7 +6,7 @@ let program = import:Std.Program;
 let sha2 = import:Std.Crypto.Hash.Sha2;
 
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         crypto_policy.set_policy(crypto_policy.Policy.Cnsa2_0);
         let _ = hmac.mac<sha2.Sha384>(new([1]), new([2]));
         let _ = hmac.mac<sha2.Sha256>(new([1]), new([2]));

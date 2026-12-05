@@ -19,14 +19,14 @@ let spawn_pair = func(out: channels.Sender<int>) -> void {
 let alone = func -> int => 7;
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let [out, incoming, closer] = channels.open<int>(8);
         let sum = 0;
         scope {
             for (let i: int = 0; i < 5; i++) {
                 spawn report(out, i);
             }
-            let last = spawn alone();
+            let last_ = spawn alone();
             spawn_pair(out);
             for (let n: int = 0; n < 7; n++) {
                 match (incoming.receive()) {
@@ -34,7 +34,7 @@ export let Main = module : program.Entry (
                     _ => { },
                 }
             }
-            sum += last.join();
+            sum += last_.join();
         }
         console.print_line("sum " + sum.to_string());
         return program.ExitCode.Ok;

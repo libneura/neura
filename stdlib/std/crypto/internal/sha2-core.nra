@@ -158,7 +158,7 @@ export let Sha2Core = module (
             state[7] = words.add32(state[7], h);
         };
 
-        export let.override to_string = func -> string => "Sha2Core.Core256";
+        export override let to_string = func -> string => "Sha2Core.Core256";
     );
 
     /// @brief SHA-512 compression over 64-bit words, with the initial value and the number of output bytes.
@@ -279,6 +279,6 @@ export let Sha2Core = module (
             state[7] = words.add64(state[7], h);
         };
 
-        export let.override to_string = func -> string => "Sha2Core.Core512";
+        export override let to_string = func -> string => "Sha2Core.Core512";
     );
 );

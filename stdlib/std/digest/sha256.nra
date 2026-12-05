@@ -33,7 +33,7 @@ export let Sha256 = module (
         export let finish = func -> uint8[list] => kernels.sha256_finish(state);
 
         /// @brief Names the hasher.
-        export let.override to_string = func -> string => "Sha256";
+        export override let to_string = func -> string => "Sha256";
     );
 
     /// @brief A new digest with no bytes added.

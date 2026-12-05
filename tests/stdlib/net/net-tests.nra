@@ -146,11 +146,11 @@ let NetTests = module (
             streams.append(connect(port));
             streams.append(test.assert_ok<tcp_stream.TcpStream>(listener.accept()));
         }
-        let last = connect(port);
+        let last_ = connect(port);
         expect_kind<tcp_stream.TcpStream>(listener.accept(), error.IoErrorKind.Other);
         expect_kind<tcp_stream.TcpStream>(tcp_stream.connect("127.0.0.1", port, duration.of_seconds(5)), error.IoErrorKind.Other);
         expect_kind<tcp_listener.TcpListener>(tcp_listener.bind("127.0.0.1", 0), error.IoErrorKind.Other);
-        test.assert_ok<unit.Unit>(last.close());
+        test.assert_ok<unit.Unit>(last_.close());
         let _ = test.assert_ok<tcp_stream.TcpStream>(listener.accept());
     };
 

@@ -21,7 +21,7 @@ let UsingTrap = module:program.Entry (
         }
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let first = work(2);
         console.print_line("first done");
         let second = work(0);

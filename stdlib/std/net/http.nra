@@ -87,7 +87,7 @@ export let Http = module (
         export let close = func -> Result<Unit> => Result<Unit>.Ok(Unit.Value);
 
         /// @brief The text "MemoryBody(N bytes)".
-        export let.override to_string = func -> string => "MemoryBody(" .. data.length.to_string() .. " bytes)";
+        export override let to_string = func -> string => "MemoryBody(" .. data.length.to_string() .. " bytes)";
     );
 
     /// @brief The body of the request the server host assigned to this worker. Outside a server worker, reads
@@ -117,7 +117,7 @@ export let Http = module (
         export let close = func -> Result<Unit> => Result<Unit>.Ok(Unit.Value);
 
         /// @brief The text "HostBody".
-        export let.override to_string = func -> string => "HostBody";
+        export override let to_string = func -> string => "HostBody";
     );
 
     /// @brief Reads a request body in chunks within the request's limit; a closeable owner (close it when done;
@@ -168,7 +168,7 @@ export let Http = module (
         };
 
         /// @brief The text "BodyReader(N bytes read)".
-        export let.override to_string = func -> string => "BodyReader(" .. total.to_string() .. " bytes read)";
+        export override let to_string = func -> string => "BodyReader(" .. total.to_string() .. " bytes read)";
     );
 
     /// @brief Where a response body goes: memory, or the server host.
@@ -215,7 +215,7 @@ export let Http = module (
         export let is_closed = func -> bool => closed;
 
         /// @brief The text "MemorySink(N bytes)".
-        export let.override to_string = func -> string => "MemorySink(" .. collected.length.to_string() .. " bytes)";
+        export override let to_string = func -> string => "MemorySink(" .. collected.length.to_string() .. " bytes)";
     );
 
     /// @brief The response body of the current host request, after its response head has been sent. Writes and
@@ -233,7 +233,7 @@ export let Http = module (
         export let close = func -> Result<Unit> => host_body_close();
 
         /// @brief The text "HostSink".
-        export let.override to_string = func -> string => "HostSink";
+        export override let to_string = func -> string => "HostSink";
     );
 
     // ---------------------------------------------------------------- requests
@@ -273,9 +273,9 @@ export let Http = module (
         };
 
         /// @brief Whether `scope` was granted.
-        export let has_scope = func(scope: string) -> bool {
+        export let has_scope = func(scope_name: string) -> bool {
             for (let s in granted) {
-                if (s == scope) {
+                if (s == scope_name) {
                     return true;
                 }
             }
@@ -283,7 +283,7 @@ export let Http = module (
         };
 
         /// @brief Equal subject, scheme and scopes.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not p: Principal) {
                 return false;
             }
@@ -303,7 +303,7 @@ export let Http = module (
         };
 
         /// @brief Combines subject, scheme and scopes.
-        export let.override hash_code = func -> uint32 {
+        export override let hash_code = func -> uint32 {
             let hash = hashing.combine(17, strings.hash(subject));
             hash = hashing.combine(hash, strings.hash(scheme));
             for (let s in granted) {
@@ -313,7 +313,7 @@ export let Http = module (
         };
 
         /// @brief The text "Principal(scheme:subject)".
-        export let.override to_string = func -> string => "Principal(" .. scheme .. ":" .. subject .. ")";
+        export override let to_string = func -> string => "Principal(" .. scheme .. ":" .. subject .. ")";
     );
 
     /// @brief An ordered list of names and values: the path parameters of a matched route, or query pairs.
@@ -378,7 +378,7 @@ export let Http = module (
         export let value_at = func(index: int) -> string => values[index];
 
         /// @brief Equal pairs in equal order.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not p: Params) {
                 return false;
             }
@@ -394,7 +394,7 @@ export let Http = module (
         };
 
         /// @brief Combines every name and value.
-        export let.override hash_code = func -> uint32 {
+        export override let hash_code = func -> uint32 {
             let hash: uint32 = 17;
             for (let i = 0; i < names.length; i++) {
                 hash = hashing.combine(hash, strings.hash(names[i]));
@@ -404,7 +404,7 @@ export let Http = module (
         };
 
         /// @brief The text "Params{a=1, b=2}".
-        export let.override to_string = func -> string {
+        export override let to_string = func -> string {
             last parts: string[list] = new;
             for (let i = 0; i < names.length; i++) {
                 parts.append(names[i] .. "=" .. values[i]);
@@ -577,7 +577,7 @@ export let Http = module (
         };
 
         /// @brief The text "Request(METHOD target)".
-        export let.override to_string = func -> string => "Request(" .. method .. " " .. target .. ")";
+        export override let to_string = func -> string => "Request(" .. method .. " " .. target .. ")";
     );
 
     // ---------------------------------------------------------------- responses
@@ -657,7 +657,7 @@ export let Http = module (
         };
 
         /// @brief The text "Response(STATUS, N bytes)" or "Response(STATUS, streamed)".
-        export let.override to_string = func -> string {
+        export override let to_string = func -> string {
             return if (streamed) -> "Response(" .. status.to_string() .. ", streamed)"
                 else -> "Response(" .. status.to_string() .. ", " .. content.length.to_string() .. " bytes)";
         };
@@ -787,7 +787,7 @@ export let Http = module (
         export let call = func(request: Request) -> Result<Response> => rest.call(request);
 
         /// @brief The text "Next".
-        export let.override to_string = func -> string => "Next";
+        export override let to_string = func -> string => "Next";
     );
 
     /// @brief One middleware stored in a router or route group.
@@ -802,7 +802,7 @@ export let Http = module (
         };
 
         /// @brief The text "Layer".
-        export let.override to_string = func -> string => "Layer";
+        export override let to_string = func -> string => "Layer";
     );
 
     /// @brief A middleware applied around a service.
@@ -826,7 +826,7 @@ export let Http = module (
         };
 
         /// @brief The text "LayerService".
-        export let.override to_string = func -> string => "LayerService";
+        export override let to_string = func -> string => "LayerService";
     );
 
     /// @brief A matched route's handler with its parameters, as a service.
@@ -850,7 +850,7 @@ export let Http = module (
         };
 
         /// @brief The text "HandlerService".
-        export let.override to_string = func -> string => "HandlerService";
+        export override let to_string = func -> string => "HandlerService";
     );
 
     /// @brief A fixed response, as a service (404, 405).
@@ -883,7 +883,7 @@ export let Http = module (
         };
 
         /// @brief The text "FixedService(STATUS)".
-        export let.override to_string = func -> string => "FixedService(" .. status.to_string() .. ")";
+        export override let to_string = func -> string => "FixedService(" .. status.to_string() .. ")";
     );
 
     /// @brief A middleware as a `Std.Net.Filter.SimpleFilter<Request, Response>`.
@@ -904,7 +904,7 @@ export let Http = module (
         };
 
         /// @brief The text "MiddlewareFilter".
-        export let.override to_string = func -> string => "MiddlewareFilter";
+        export override let to_string = func -> string => "MiddlewareFilter";
     );
 
     /// @brief `middleware` as a simple filter.
@@ -975,7 +975,7 @@ export let Http = module (
         export let middleware_count = func -> int => layers.length;
 
         /// @brief The text "Route(METHOD host/pattern)".
-        export let.override to_string = func -> string => "Route(" .. method .. " " .. host .. pattern .. ")";
+        export override let to_string = func -> string => "Route(" .. method .. " " .. host .. pattern .. ")";
     );
 
     /// @brief A group of routes for `Router.mount`, such as a generated contract adapter's.
@@ -1041,7 +1041,7 @@ export let Http = module (
         export let route_at = func(index: int) -> Route => entries[index];
 
         /// @brief The text "Routes(host, N routes)".
-        export let.override to_string = func -> string => "Routes(" .. host .. ", " .. entries.length.to_string() .. " routes)";
+        export override let to_string = func -> string => "Routes(" .. host .. ", " .. entries.length.to_string() .. " routes)";
     );
 
     /// @brief A registered route with its group's middleware and parsed pattern.
@@ -1062,7 +1062,7 @@ export let Http = module (
         };
 
         /// @brief The text "Entry".
-        export let.override to_string = func -> string => "Entry(" .. route.to_string() .. ")";
+        export override let to_string = func -> string => "Entry(" .. route.to_string() .. ")";
     );
 
     /// @brief The routes of one host pattern.
@@ -1079,7 +1079,7 @@ export let Http = module (
         };
 
         /// @brief The text "HostTree(host)".
-        export let.override to_string = func -> string => "HostTree(" .. host .. ")";
+        export override let to_string = func -> string => "HostTree(" .. host .. ")";
     );
 
     /// @brief The application's routes and middleware; dispatches one request to one response (Backend030,
@@ -1264,7 +1264,7 @@ export let Http = module (
         export let call = func(request: Request) -> Result<Response> => Result<Response>.Ok(dispatch(request));
 
         /// @brief The text "Router(N routes)".
-        export let.override to_string = func -> string => "Router(" .. size().to_string() .. " routes)";
+        export override let to_string = func -> string => "Router(" .. size().to_string() .. " routes)";
 
         /// @brief The handler of `entry` wrapped in its group's and its own middleware.
         let route_service = func(entry: Entry, values: string[list]) -> services.Service<Request, Response> {
@@ -1373,7 +1373,7 @@ export let Http = module (
         };
 
         /// @brief The fixed text "BearerAuthenticator" (it holds no token).
-        export let.override to_string = func -> string => "BearerAuthenticator";
+        export override let to_string = func -> string => "BearerAuthenticator";
     );
 
     /// @brief A bearer authenticator over `check`.
@@ -1595,7 +1595,7 @@ export let Http = module (
         };
 
         /// @brief The text "CorsPolicy(origins)".
-        export let.override to_string = func -> string => "CorsPolicy(" .. strings.join(origins, ", ") .. ")";
+        export override let to_string = func -> string => "CorsPolicy(" .. strings.join(origins, ", ") .. ")";
     );
 
     /// @brief A middleware applying `policy` (Fetch standard CORS protocol). A request without `Origin` passes
@@ -1701,7 +1701,7 @@ export let Http = module (
         };
 
         /// @brief The text "ClientRequest(METHOD url)".
-        export let.override to_string = func -> string => "ClientRequest(" .. method .. " " .. url .. ")";
+        export override let to_string = func -> string => "ClientRequest(" .. method .. " " .. url .. ")";
     );
 
     /// @brief What carries a client request: the host's `neura.http.fetch`, or a test double.
@@ -1721,7 +1721,7 @@ export let Http = module (
         export let fetch = func(request: ClientRequest) -> Result<Response> => host_fetch(request);
 
         /// @brief The text "HostTransport".
-        export let.override to_string = func -> string => "HostTransport";
+        export override let to_string = func -> string => "HostTransport";
     );
 
     /// @brief An HTTP client over a transport (Components030, "HTTP clients"); a `Std.Net.Service<ClientRequest,
@@ -1778,7 +1778,7 @@ export let Http = module (
         };
 
         /// @brief The text "Client".
-        export let.override to_string = func -> string => "Client";
+        export override let to_string = func -> string => "Client";
     );
 
     // ---------------------------------------------------------------- host service wrappers

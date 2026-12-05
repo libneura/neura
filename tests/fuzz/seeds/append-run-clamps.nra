@@ -10,7 +10,7 @@ let program = import:Std.Program;
 let strings = import:Std.Text.Strings;
 
 let AppendRunClamps = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let numbers = lists.filled<int64>(120, 5);
         let words = lists.filled<string>(40, "word");
         let b = builders.create();

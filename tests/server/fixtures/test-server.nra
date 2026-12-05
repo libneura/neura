@@ -12,7 +12,7 @@ let.promote _ = import:Std.Core.Unit;
 let.promote _ = import:Std.Time.Duration;
 
 let TestServer = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode => app.run(serve);
+    export override let main = func(args: string[]) -> program.ExitCode => app.run(serve);
 
     /// @brief Serves the test routes. The startup check fails when the configuration says so.
     let serve = func(context: app.Context) -> Result<Unit> {

@@ -5,7 +5,7 @@ let duration = import:Std.Time.Duration;
 let program = import:Std.Program;
 
 export let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let low = duration.of_nanos(-9223372036854775807);
         console.print_line("before");
         console.print_line(low.minus(duration.of_nanos(2)).to_string());

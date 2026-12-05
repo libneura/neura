@@ -44,8 +44,8 @@ void Lowering::check_property_requirement(const Declaration& decl) const {
         if (!clause.dispatch_words.empty()) {
             const auto& [word, at] = clause.dispatch_words.front();
             throw Diagnostic(at, "invalid virtual accessor").with_code("E0574")
-                .label(word == "virtual" ? "'.virtual' has no meaning in an interface"
-                                         : "'.override' has no meaning in an interface")
+                .label(word == "virtual" ? "'virtual' has no meaning in an interface"
+                                         : "'override' has no meaning in an interface")
                 .note("every property of an interface is reached through the receiver's class")
                 .help("write the clause as '| " + std::string(clause.setter ? "set" : "get") + ";'");
         }
@@ -296,14 +296,14 @@ void Lowering::check_dispatch_words(const Declaration& decl) const {
     for (const auto& clause : decl.accessors) {
         if (clause.dispatch_words.size() > 1)
             throw Diagnostic(clause.dispatch_words[1].second, "invalid virtual accessor").with_code("E0574")
-                .label("a clause is '.virtual' or '.override', not both")
-                .label(clause.dispatch_words[0].second, "the clause is already '." + clause.dispatch_words[0].first + "'");
+                .label("a clause is 'virtual' or 'override', not both")
+                .label(clause.dispatch_words[0].second, "the clause is already '" + clause.dispatch_words[0].first + "'");
         if (clause.dispatch == AccessorClause::Dispatch::Override && !decl.override_member)
             throw Diagnostic(clause.dispatch_words.front().second, "invalid accessor override").with_code("E0575")
-                .label("'.override' needs 'let.override'")
+                .label("an 'override' clause needs 'override let'")
                 .label(decl.name_span.value_or(decl.span), "'" + decl.name + "' declares a field")
-                .help("override an inherited property with 'export let.override " + decl.name +
-                      ": T;' followed by its '.override' clauses");
+                .help("override an inherited property with 'export override let " + decl.name +
+                      ": T;' followed by its 'override' clauses");
     }
 }
 
@@ -313,7 +313,7 @@ SymbolId Lowering::declare_accessor_override(const Declaration& decl, SymbolId o
     if (!decl.exported)
         throw Diagnostic(name, "invalid accessor override").with_code("E0575")
             .label("an accessor override is exported")
-            .help("write 'export let.override " + decl.name + ": T;'");
+            .help("write 'export override let " + decl.name + ": T;'");
     if (decl.initializer)
         throw Diagnostic(decl.initializer->span, "invalid accessor override").with_code("E0575")
             .label("an accessor override has no initializer")
@@ -321,14 +321,14 @@ SymbolId Lowering::declare_accessor_override(const Declaration& decl, SymbolId o
             .help("remove the initializer");
     if (decl.accessors.empty())
         throw Diagnostic(name, "invalid accessor override").with_code("E0575")
-            .label("an accessor override needs a '.override' clause")
-            .help("follow the declaration with '| get.override: ...;' or '| set.override: ...;'");
+            .label("an accessor override needs an 'override' clause")
+            .help("follow the declaration with '| override get: ...;' or '| override set: ...;'");
     const AccessorClause* seen[2] = {nullptr, nullptr};
     for (const auto& clause : decl.accessors) {
         if (clause.dispatch != AccessorClause::Dispatch::Override)
             throw Diagnostic(clause.keyword, "invalid accessor override").with_code("E0575")
-                .label("an accessor override needs a '.override' clause")
-                .help("write '| " + std::string(clause.setter ? "set" : "get") + ".override:'");
+                .label("an accessor override needs an 'override' clause")
+                .help("write '| override " + std::string(clause.setter ? "set" : "get") + ":'");
         if (const auto* earlier = seen[clause.setter ? 1 : 0]) {
             const auto word = std::string(clause.setter ? "set" : "get");
             throw Diagnostic(clause.keyword, "duplicate '" + word + "' accessor for '" + decl.name + "'")
@@ -509,8 +509,8 @@ void Lowering::lower_accessor_overrides(SymbolId id) {
                     .label("'" + symbol(symbol(field).owner).name + "." + decl.name + "' has no virtual " +
                            (clause.setter ? "setter" : "getter") + " to override");
                 if (slot != no_symbol && user_source(symbol(slot).span.file))
-                    error.label(symbol(slot).span, "this clause is not '.virtual'");
-                throw error.help("mark it '| " + word + ".virtual:'");
+                    error.label(symbol(slot).span, "this clause is not 'virtual'");
+                throw error.help("mark it '| virtual " + word + ":'");
             }
             symbol(function).overrides = slot;
             set_attribute(symbol(function), AttributeId::AccessorOf,

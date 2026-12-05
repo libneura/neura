@@ -1,6 +1,6 @@
 # Concurrency: tasks, channels, and select
 
-Neura has structured concurrency with no `async`/`await`. A call runs as a *task* with `spawn`, every task belongs to a `scope` that waits for it, and tasks share no mutable state except through channels, a few handle types, monitors (classes whose methods are `#Synchronized`), and `#Immutable` objects. The compiler enforces the isolation. Specification: [Concurrency](https://github.com/Kayyo321/neura/blob/main/docs/lang/Concurrency.md).
+Neura has structured concurrency with no `async`/`await`. A call runs as a *task* with `spawn`, every task belongs to a `scope` that waits for it, and tasks share no mutable state except through channels, a few handle types, monitors (classes whose methods are `synchronized`), and `#Immutable` objects. The compiler enforces the isolation. Specification: [Concurrency](https://github.com/Kayyo321/neura/blob/main/docs/lang/Concurrency.md).
 
 ## Contents
 
@@ -46,7 +46,7 @@ let report = func -> int {
 };
 
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line(report().to_string());
         return program.ExitCode.Ok;
     };
@@ -82,7 +82,7 @@ let produce = func(out: channels.Sender<int>, closer: channels.Closer<int>, coun
 };
 
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let [sender, receiver, closer] = channels.open<int>(2);   // capacity 2; 0 = rendezvous
         let total = 0;
         scope {
@@ -243,7 +243,7 @@ let tally = func -> int64 {
 
 ## Monitors
 
-A *monitor* is a class whose instances tasks share and whose methods exclude one another. `#Synchronized` on the class marks every exported method with a body; each runs under a per-instance guard, first come, first served.
+A *monitor* is a class whose instances tasks share and whose methods exclude one another. `synchronized` on the class marks every exported method with a body; each runs under a per-instance guard, first come, first served.
 
 <!-- example: run -->
 ```neura
@@ -251,8 +251,7 @@ let console = import:Std.Io.Console;
 let program = import:Std.Program;
 
 /// A running total that tasks share.
-#Synchronized
-let Tally = class (
+synchronized let Tally = class (
     let count: int64 = 0;
 
     export let add = func(amount: int64) -> int64 {
@@ -271,7 +270,7 @@ let Tally = class (
 let contribute = func(tally: Tally) -> int64 => tally.add_twice(25);
 
 let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let tally: Tally = new;
         scope {
             for (let i = 0; i < 8; i++) {
@@ -290,13 +289,13 @@ let Main = module:program.Entry (
 
 The compiler lets tasks share an instance only when the class is a monitor (the **shared-object rule**):
 
-- every exported method of the class and its bases is `#Synchronized` (constructors, destructors, and bodyless requirements are exempt); accessors of such a class take the guard too;
+- every exported method of the class and its bases is `synchronized` (constructors, destructors, and bodyless requirements are exempt); accessors of such a class take the guard too;
 - every exported field is `last` or `const` of an immutable type, or has accessors;
 - **every field has a transferable type**: numbers, text, `#Immutable` objects, other monitors, `Std.Concurrent` handles. A monitor cannot hold a list, an array, or a map directly; keep one in a `Guarded<T>` field or with an owner task;
 - its state is reached only through `instance` (or a bare member name) inside its own methods; touching another instance's field is rejected;
 - every subclass is a monitor, and the class is not `#NotThreadSafe`.
 
-A spawn that shares a class breaking a rule is rejected with the reason as a label. Re-entry works only for calls on the receiver: calling back into the same instance through a function value or another reference while holding the guard traps with `invalid state: guard already held`. A synchronized method that waits (join, receive, timer, scope exit) holds its guard while it waits, so keep waits out of monitor methods. In a program without `spawn`, synchronized methods compile to plain methods. `#Synchronized` cannot go on a constructor, destructor, static, or bodyless method (`E0921`); an override of a synchronized method must be synchronized (`E0922`).
+A spawn that shares a class breaking a rule is rejected with the reason as a label. Re-entry works only for calls on the receiver: calling back into the same instance through a function value or another reference while holding the guard traps with `invalid state: guard already held`. A synchronized method that waits (join, receive, timer, scope exit) holds its guard while it waits, so keep waits out of monitor methods. In a program without `spawn`, synchronized methods compile to plain methods. `synchronized` cannot go on a constructor, destructor, static, or bodyless method (`E0921`); an override of a synchronized method must be synchronized (`E0922`).
 
 Choose a monitor for an object with a few short operations that tasks call directly; choose `Guarded<T>` for a collection or any state whose methods you do not own; choose an owner task and a channel for anything that waits.
 
@@ -306,7 +305,7 @@ Choose a monitor for an object with a few short operations that tasks call direc
 
 <!-- example: check -->
 ```neura
-#[Immutable, Final]
+.[Immutable, Final]
 let Reading = class (
     export last sensor: string;
     export last celsius: int32;
@@ -317,13 +316,13 @@ let Reading = class (
     };
 );
 
-#ThreadSafe
+.ThreadSafe
 let describe = func(reading: Reading) -> string => reading.sensor + " " + reading.celsius.to_string();
 
 let report = func -> string {
     let reading: Reading = new("greenhouse", 22);
     scope {
-        let text = spawn describe(reading);   // an #Immutable object crosses to the task
+        let text = spawn describe(reading);   // an .Immutable object crosses to the task
         return text.join();
     }
 };
@@ -343,7 +342,7 @@ let one = func -> int => 1;
 let two = func -> int => 2;
 
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let squares = parallel.map<int, int>([1, 2, 3, 4], square, parallel.limits(100000, 100000));
         console.println("{} {}", squares[3], squares.length);
         let calls: (func() -> int)[list] = new([one, two]);

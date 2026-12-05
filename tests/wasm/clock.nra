@@ -6,7 +6,7 @@ let result = import:Std.Core.Result;
 let system_clock = import:Std.Time.SystemClock;
 
 export let Clock = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let clock = system_clock.create();
         console.print_line(args[0]);
         console.print_line(result.expect<instant.Instant>(clock.now(), "wall").to_string());

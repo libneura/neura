@@ -1249,11 +1249,17 @@ private:
         };
         while (modifier_word(0) && !at_startup_block()) {
             const auto& word = advance();
+            // A repeated word is reported once, against its first copy, and
+            // otherwise ignored: its pairs and its meaning were taken from
+            // the first.
+            if (const auto first = std::ranges::find(modifiers, word.text, &WrittenModifier::word);
+                first != modifiers.end()) {
+                record(Diagnostic(word.span, "the modifier '" + word.text + "' is written twice").with_code("E0274")
+                           .label("written again here").label(first->span, "first written here"));
+                continue;
+            }
             for (const auto& earlier : modifiers) {
-                if (earlier.word == word.text)
-                    record(Diagnostic(word.span, "the modifier '" + word.text + "' is written twice").with_code("E0274")
-                               .label("written again here").label(earlier.span, "first written here"));
-                else if (modifiers_conflict(earlier.word, word.text))
+                if (modifiers_conflict(earlier.word, word.text))
                     record(Diagnostic(word.span, "'" + word.text + "' does not combine with '" + earlier.word + "'")
                                .with_code("E0274").label("not with '" + earlier.word + "'")
                                .label(earlier.span, "'" + earlier.word + "' written here"));

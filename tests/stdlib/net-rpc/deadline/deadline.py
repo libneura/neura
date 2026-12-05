@@ -21,7 +21,8 @@ its trace with --deny-all; the replay prints the same lines.
 
 tcp-send is the documented limit: over plain TCP the same peer leaves the client's write blocked, since the TCP
 write has no timeout. The case checks that the client is still running GRACE seconds after the deadline (and on
-Linux that its threads are asleep, so blocked rather than computing), then stops it.
+Linux that its threads are asleep, so blocked rather than computing), then stops it. If the deadline passes before the
+client has filled the socket buffers, the case runs once more with a longer deadline (TCP_SEND_DEADLINES_MS).
 """
 
 import argparse
@@ -234,11 +235,34 @@ def thread_states(pid):
     return [(task / "stat").read_text().rsplit(")", 1)[1].split()[0] for task in tasks.iterdir()]
 
 
+# tcp-send's deadlines, tried in turn. The case is about a write that is blocked when the deadline passes, so the
+# client must fill the socket buffers first. Where tier 2 has no JIT a loaded machine can take longer than the first
+# deadline for that (a macOS x86-64 runner sent 7 messages in its 6 s); the deadline then passes while the client
+# computes, the next wait notices it (STARTED_LATE) and the client ends without any write having waited. That run
+# shows nothing about the limit, so the case runs once more with a longer deadline. A client that ends in any other
+# way, or that ends at the last deadline, fails the case.
+TCP_SEND_DEADLINES_MS = (FLOOD_DEADLINE_MS["tier 2"], 4 * FLOOD_DEADLINE_MS["tier 2"])
+
+
 def tcp_write_limit(args, image):
     """The plain-TCP write the deadline cannot reach: GRACE seconds after its deadline the client is still running,
     and on Linux every one of its threads is asleep (not computing), twice a second apart: blocked in the write."""
     label, options = tiers()[1]
-    deadline = FLOOD_DEADLINE_MS["tier 2"]
+    for attempt, deadline in enumerate(TCP_SEND_DEADLINES_MS):
+        ended = tcp_write_blocked(args, image, label, options, deadline)
+        if ended is None:
+            return
+        lines = ended.strip().split("\n")
+        computing = len(lines) == 2 and re.match(r"tcp-send: status 4, 0 messages, on time, \d+ sent$", lines[0]) \
+            and ended_by("tcp-send", lines[1], (STARTED_LATE,))
+        if not computing or attempt + 1 == len(TCP_SEND_DEADLINES_MS):
+            raise AssertionError(f"tcp-send ended, though the TCP write has no timeout: {ended!r}")
+        print(f"RETRY tcp-send ({label}, {deadline} ms): the deadline passed before a write waited: {lines[0]}")
+
+
+def tcp_write_blocked(args, image, label, options, deadline):
+    """Runs tcp-send with `deadline` and checks that its write is blocked GRACE seconds after it. Returns None then,
+    or what the client printed if it ended first."""
     peer = Peer("tcp-send")
     process = subprocess.Popen([args.neura, "run", *options, *BIG_STEPS, str(image), "--", "tcp-send",
                                 f"127.0.0.1:{peer.port}", str(deadline), str(GRANULARITY_MS)],
@@ -246,7 +270,7 @@ def tcp_write_limit(args, image):
     try:
         try:
             process.wait(timeout=deadline / 1000 + GRACE)
-            raise AssertionError(f"tcp-send ended, though the TCP write has no timeout: {process.stdout.read()!r}")
+            return process.stdout.read()
         except subprocess.TimeoutExpired:
             pass
         states = []
@@ -261,6 +285,7 @@ def tcp_write_limit(args, image):
             how = f"still running with all {len(states[0])} threads asleep"
         print(f"PASS tcp-send ({label}): {GRACE} s after its {deadline} ms deadline the client is {how}: its "
               "plain-TCP write is blocked (a known limit: the TCP write has no timeout)")
+        return None
     finally:
         process.kill()
         process.wait(timeout=10)

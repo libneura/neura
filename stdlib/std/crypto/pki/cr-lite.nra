@@ -1,6 +1,7 @@
 let.promote _ = import:Std.Core.Error;
 let.promote _ = import:Std.Core.Result;
 let.promote _ = import:Std.Crypto.Pki.Certificate;
+let certificates = import:Std.Crypto.Pki.Certificate;
 let constant_time = import:Std.Crypto.Core.ConstantTime;
 let der = import:Std.Crypto.Pki.Der;
 let hashing = import:Std.Core.Hash;
@@ -314,9 +315,23 @@ export let CrLite = module (
             der.copy_range(bytes, 0, bytes.length)));
     };
 
-    /// @brief The CRLite key: SHA-256 of the issuer's SubjectPublicKeyInfo, then the serial's content bytes.
+    /// @brief The CRLite key: SHA-256 of the issuer's SubjectPublicKeyInfo, then the serial's content bytes, both
+    /// read from the certificates' encodings. An encoding that does not parse is an invalid argument.
     .[NoDiscard, Since("0.3.0")]
-    export let key_of = func(certificate: Certificate, issuer: Certificate) -> uint8[list] {
+    export let key_of = func(certificate: Certificate, issuer: Certificate) -> uint8[list] =>
+        key_from(read(certificate), read(issuer));
+
+    let read = func(given: Certificate) -> Certificate {
+        match (certificates.from_encoding(given)) {
+            Result.Ok(parsed) => {
+                return parsed;
+            },
+            Result.Err(_) => {},
+        }
+        trap_with_message("invalid argument: the certificate's encoding does not parse");
+    };
+
+    let key_from = func(certificate: Certificate, issuer: Certificate) -> uint8[list] {
         let key = sha2.sha256(issuer.public_key.der_bytes);
         words.append_all(key, certificate.serial);
         return key;
@@ -324,10 +339,14 @@ export let CrLite = module (
 
     /// @brief The decision for the certificate: `NotCovered` unless SHA-256 of its issuer's SubjectPublicKeyInfo
     /// is in `covered_issuers` (empty means the caller vouches that the filter covers the issuer), else `Revoked`
-    /// when the cascade holds its key, else `NotRevoked`. The cascade must hold the revoked certificates.
+    /// when the cascade holds its key, else `NotRevoked`. The cascade must hold the revoked certificates. The
+    /// certificate and the issuer are read from their encodings; an encoding that does not parse is an invalid
+    /// argument.
     .[NoDiscard, Since("0.3.0")]
-    export let check = func(cascade: FilterCascade, certificate: Certificate, issuer: Certificate,
+    export let check = func(cascade: FilterCascade, given_certificate: Certificate, given_issuer: Certificate,
         covered_issuers: uint8[list][list]) -> Decision {
+        last certificate = read(given_certificate);
+        last issuer = read(given_issuer);
         if (covered_issuers.length > 0) {
             last issuer_hash = sha2.sha256(issuer.public_key.der_bytes);
             let covered = false;
@@ -346,6 +365,6 @@ export let CrLite = module (
             }
             return Decision.NotCovered unless covered;
         }
-        return cascade.has(key_of(certificate, issuer)) ? Decision.Revoked : Decision.NotRevoked;
+        return cascade.has(key_from(certificate, issuer)) ? Decision.Revoked : Decision.NotRevoked;
     };
 );

@@ -82,6 +82,34 @@ let CrliteTests = module (
         test.assert(crlite.check(cascade, subject, issuer, other) == crlite.Decision.NotCovered);
     };
 
+    // The decision follows the certificates' encodings: a serial byte of the parsed subject and a byte of the
+    // parsed issuer's SubjectPublicKeyInfo changed after parsing are not read.
+    export let test_verdict_follows_the_encoding = func {
+        last cascade = test.assert_ok(crlite.parse(decode(vectors.cascades[1])));
+        last issuer = test.assert_ok(certificate.parse(decode(vectors.issuer[0])));
+        last covered: uint8[list][list] = new([sha2.sha256(issuer.public_key.der_bytes)]);
+        last rows = vectors.decisions;
+        let checked = 0;
+        for (let i = 0; i < rows.length; i += 2) {
+            if (rows[i + 1] != "revoked") {
+                continue;
+            }
+            last subject = test.assert_ok(certificate.parse(decode(vectors.subjects[i + 1])));
+            last key = crlite.key_of(subject, issuer);
+            last serial = subject.serial;
+            serial[serial.length - 1] = serial[serial.length - 1] ^ 1;
+            test.assert(crlite.check(cascade, subject, issuer, covered) == crlite.Decision.Revoked);
+            test.assert_equal_string(hex.encode(key), hex.encode(crlite.key_of(subject, issuer)));
+            checked++;
+        }
+        test.assert(checked > 0);
+        last subject = test.assert_ok(certificate.parse(decode(vectors.subjects[1])));
+        last decision = crlite.check(cascade, subject, issuer, covered);
+        last spki = issuer.public_key.der_bytes;
+        spki[spki.length - 1] = spki[spki.length - 1] ^ 1;
+        test.assert(crlite.check(cascade, subject, issuer, covered) == decision);
+    };
+
     export let test_malformed_cascades = func {
         last good = decode(vectors.cascades[1]);
         let _ = test.assert_err(crlite.parse(new));

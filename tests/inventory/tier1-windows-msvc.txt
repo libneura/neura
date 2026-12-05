@@ -16,6 +16,7 @@ app-ui-trace
 app-web-backend
 app-web-browser
 backend-capabilities
+backend-boundary
 backend-circuits
 backend-cli
 backend-concurrency

@@ -728,6 +728,51 @@ class LanguageServerTests(unittest.TestCase):
         result = subprocess.run([BINARY, 'check', path], capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_method_rename_reaches_requirement_and_implementations(self):
+        # docs/lang/Polymorphism.md, Interfaces: a member that implements a
+        # requirement is bound to it without `override`, so the method is one
+        # name across the requirement, every implementation and every call.
+        path = self.root / 'implemented.nra'
+        source = ('let Shape = interface (\n'
+                  '    let area = func() -> int;\n'
+                  ');\n'
+                  'let Square = class implements Shape (\n'
+                  '    export let area = func() -> int => 4;\n'
+                  ');\n'
+                  'let Circle = class implements Shape (\n'
+                  '    export let area = func() -> int => 3;\n'
+                  ');\n'
+                  'let read = func(s: Shape) -> int => s.area();\n')
+        self.client.open(path, source)
+        places = [(1, 8), (4, 15), (7, 15), (9, 38)]
+        for line, character in places:
+            with self.subTest(at=(line, character)):
+                rename = self.client.request('textDocument/rename',
+                                             {**params(path, line, character), 'newName': 'size'})
+                edits = [edit for item in rename['documentChanges'] for edit in item['edits']]
+                self.assertEqual(sorted((edit['range']['start']['line'], edit['range']['start']['character'])
+                                        for edit in edits), places)
+        # Go to implementation on the requirement lists both members.
+        implementations = self.client.request('textDocument/implementation', params(path, 1, 8))
+        self.assertEqual(sorted(item['range']['start']['line'] for item in implementations), [4, 7])
+        path.write_text(source.replace('area', 'size'))
+        result = subprocess.run([BINARY, 'check', path], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        # An implementation of a library interface's method keeps its name:
+        # renaming it alone would end the conformance.
+        library = self.root / 'closed.nra'
+        self.client.open(library,
+                         'let closeable = import:Std.Io.Closeable;\n'
+                         'let result = import:Std.Core.Result;\n'
+                         'let unit = import:Std.Core.Unit;\n'
+                         'let Door = class implements closeable.Closeable (\n'
+                         '    export let close = func() -> result.Result<unit.Unit> =>'
+                         ' result.Result<unit.Unit>.Ok(unit.Unit.Value);\n'
+                         ');\n')
+        with self.assertRaises(AssertionError) as refused:
+            self.client.request('textDocument/rename', {**params(library, 4, 15), 'newName': 'shut'})
+        self.assertIn('Rename would modify a library declaration', str(refused.exception))
+
     def test_record_completion_paths(self):
         # docs/design/Records030.md, Language server: `override let` offers
         # the base's virtual properties, `T.` the static requirements of T's

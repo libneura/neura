@@ -32,26 +32,27 @@ The following public declarations are taken from the module source; each links t
 - **Csr.CertificationRequest** · [`export last challenge_password: Optional<string>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/csr.nra#L74)
 - **Csr.CertificationRequest** · [`export last signature_algorithm: AlgorithmIdentifier`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/csr.nra#L75)
 - **Csr.CertificationRequest** · [`export last signature: uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/csr.nra#L76)
-- **Csr.CertificationRequest** · [`export let init = func(encoded: uint8[list], info: uint8[list], name: Name, key: SubjectPublicKeyInfo, attrs: Attribute[list], requested: Extension[list], password: Optional<string>, algorithm: AlgorithmIdentifier, signature_bytes: uint8[list])`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/csr.nra#L78)
-- **Csr.CertificationRequest** · [`export let verify_signature = func -> SignatureCheck`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/csr.nra#L96)
-  Checks the request's signature under its public key. A supplied verifier overrides the library's AlgorithmVerifier. Tagged `#NoDiscard`. Since 0.3.0.
-- **Csr.CertificationRequest** · [`export let subject_alt_names = func -> Result<Optional<GeneralName[list]>>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/csr.nra#L104)
+- **Csr.CertificationRequest** · [`export let init = func(encoded: uint8[list], info: uint8[list], name: Name, key: SubjectPublicKeyInfo, attrs: Attribute[list], requested: Extension[list], password: Optional<string>, algorithm: AlgorithmIdentifier, signature_bytes: uint8[list])`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/csr.nra#L80)
+  Takes the parts a successful `parse` read.
+- **Csr.CertificationRequest** · [`export let verify_signature = func -> SignatureCheck`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/csr.nra#L99)
+  Checks the request's signature under its public key, with the signed part, the key, the algorithm and the signature read again from `der_bytes`; an encoding that does not parse is Invalid. A supplied verifier overrides the library's AlgorithmVerifier. Tagged `#NoDiscard`. Since 0.3.0.
+- **Csr.CertificationRequest** · [`export let subject_alt_names = func -> Result<Optional<GeneralName[list]>>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/csr.nra#L111)
   The requested subjectAltName entries, if the extensionRequest has them. Tagged `#NoDiscard`.
-- **Csr.CertificationRequest** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/csr.nra#L114)
-- **Csr.CertificationRequest** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/csr.nra#L117)
-- **Csr.CertificationRequest** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/csr.nra#L120)
+- **Csr.CertificationRequest** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/csr.nra#L121)
+- **Csr.CertificationRequest** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/csr.nra#L124)
+- **Csr.CertificationRequest** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/csr.nra#L127)
   A fixed placeholder for a request that may contain a challenge password.
-- **Csr** · [`export let parse = func(bytes: uint8[list]) -> Result<CertificationRequest>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/csr.nra#L143)
+- **Csr** · [`export let parse = func(bytes: uint8[list]) -> Result<CertificationRequest>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/csr.nra#L150)
   Parses a DER certification request (version v1 only). Tagged `#NoDiscard`. Since 0.3.0.
-- **Csr** · [`export let parse_pem = func(text: string) -> Result<CertificationRequest>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/csr.nra#L204)
+- **Csr** · [`export let parse_pem = func(text: string) -> Result<CertificationRequest>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/csr.nra#L211)
   The only CERTIFICATE REQUEST block of PEM text, parsed. Tagged `#NoDiscard`. Since 0.3.0.
-- **Csr** · [`export let verify_signature = func(request: CertificationRequest) -> SignatureCheck`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/csr.nra#L210)
+- **Csr** · [`export let verify_signature = func(request: CertificationRequest) -> SignatureCheck`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/csr.nra#L217)
   Checks the request's signature under its public key using the library verifier or a supplied verifier. Tagged `#NoDiscard`. Since 0.3.0.
-- **Csr** · [`export let extension_request = func(items: Extension[list]) -> Attribute`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/csr.nra#L218)
+- **Csr** · [`export let extension_request = func(items: Extension[list]) -> Attribute`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/csr.nra#L225)
   The extensionRequest attribute carrying the extensions. Tagged `#NoDiscard`. Since 0.3.0.
-- **Csr** · [`export let challenge_password = func(password: string) -> Attribute`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/csr.nra#L229)
+- **Csr** · [`export let challenge_password = func(password: string) -> Attribute`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/csr.nra#L236)
   The challengePassword attribute (a PrintableString when every character allows it, else UTF8String). Tagged `#NoDiscard`. Since 0.3.0.
-- **Csr** · [`export let build = func(subject: Name, public_key: SubjectPublicKeyInfo, attributes: Attribute[list], algorithm: AlgorithmIdentifier, sign: func(uint8[list]) -> uint8[list]) -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/csr.nra#L248)
+- **Csr** · [`export let build = func(subject: Name, public_key: SubjectPublicKeyInfo, attributes: Attribute[list], algorithm: AlgorithmIdentifier, sign: func(uint8[list]) -> uint8[list]) -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/csr.nra#L255)
   The DER of a certification request: CertificationRequestInfo (v1, the subject, the key, the attributes) signed by `sign`, which receives the DER of CertificationRequestInfo and returns the signature bytes for `algorithm`. The function is the caller's signer (a private key never enters this module). Tagged `#NoDiscard`. Since 0.3.0.
 <!-- END SOURCE API -->
 

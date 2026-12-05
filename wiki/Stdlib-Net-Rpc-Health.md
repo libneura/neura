@@ -23,23 +23,23 @@ The following public declarations are taken from the module source; each links t
 - **Health** · [`export let ServingStatus = enum (Unknown, Serving, NotServing, ServiceUnknown)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/health.nra#L31)
   `HealthCheckResponse.ServingStatus`, numbered 0 to 3 in declaration order.
 - **Health** · [`export let number = func(value: ServingStatus) -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/health.nra#L35)
-  The proto number of a status. Tagged `#NoDiscard`.
+  The proto number of a status. Tagged `.NoDiscard`.
 - **Health** · [`export let of_number = func(value: int64) -> ServingStatus`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/health.nra#L44)
-  The status with a proto number; numbers outside 0 to 3 read as UNKNOWN (proto3 open enum). Tagged `#NoDiscard`.
+  The status with a proto number; numbers outside 0 to 3 read as UNKNOWN (proto3 open enum). Tagged `.NoDiscard`.
 - **Health** · [`export let check_path = func -> calls.MethodPath`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/health.nra#L57)
-  The `Check` method path. Tagged `#NoDiscard`.
+  The `Check` method path. Tagged `.NoDiscard`.
 - **Health** · [`export let watch_path = func -> calls.MethodPath`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/health.nra#L61)
-  The `Watch` method path. Tagged `#NoDiscard`.
+  The `Watch` method path. Tagged `.NoDiscard`.
 - **Health** · [`export let encode_request = func(service: string) -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/health.nra#L65)
-  A `HealthCheckRequest` (field 1 omitted for the empty name, as proto3 does). Tagged `#NoDiscard`.
+  A `HealthCheckRequest` (field 1 omitted for the empty name, as proto3 does). Tagged `.NoDiscard`.
 - **Health** · [`export let decode_request = func(bytes: uint8[list]) -> Result<string>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/health.nra#L75)
-  The service name of a `HealthCheckRequest`; unknown fields are skipped. Tagged `#NoDiscard`.
+  The service name of a `HealthCheckRequest`; unknown fields are skipped. Tagged `.NoDiscard`.
 - **Health** · [`export let encode_response = func(value: ServingStatus) -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/health.nra#L91)
-  A `HealthCheckResponse` (field 1 omitted for UNKNOWN). Tagged `#NoDiscard`.
+  A `HealthCheckResponse` (field 1 omitted for UNKNOWN). Tagged `.NoDiscard`.
 - **Health** · [`export let decode_response = func(bytes: uint8[list]) -> Result<ServingStatus>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/health.nra#L101)
-  The status of a `HealthCheckResponse`; unknown fields are skipped. Tagged `#NoDiscard`.
+  The status of a `HealthCheckResponse`; unknown fields are skipped. Tagged `.NoDiscard`.
 - **Health** · [`export let Watcher = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/health.nra#L117)
-  A registered watcher of one service name. Tagged `#Final`.
+  A registered watcher of one service name. Tagged `.Final`.
 - **Health.Watcher** · [`export last id: int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/health.nra#L119)
   The id `watch` returned.
 - **Health.Watcher** · [`export last service: string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/health.nra#L121)
@@ -51,7 +51,7 @@ The following public declarations are taken from the module source; each links t
 - **Health.Watcher** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/health.nra#L136)
   The id and name.
 - **Health** · [`export let HealthService = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/health.nra#L141)
-  Serving statuses by service name, with watchers. Tagged `#Final`, `#NotThreadSafe`.
+  Serving statuses by service name, with watchers. Tagged `.Final`, `.NotThreadSafe`.
 - **Health.HealthService** · [`export let init = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/health.nra#L152)
   A registry with only the server entry `""` set to SERVING.
 - **Health.HealthService** · [`export let set_status = func(service: string, value: ServingStatus)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/health.nra#L158)
@@ -61,13 +61,13 @@ The following public declarations are taken from the module source; each links t
 - **Health.HealthService** · [`export let shutdown = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/health.nra#L191)
   Marks every registered service NOT_SERVING, as a server does when it shuts down.
 - **Health.HealthService** · [`export let check = func(service: string) -> Result<ServingStatus>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/health.nra#L202)
-  The status of a registered `service`, or a NOT_FOUND status error. Tagged `#NoDiscard`.
+  The status of a registered `service`, or a NOT_FOUND status error. Tagged `.NoDiscard`.
 - **Health.HealthService** · [`export let watch = func(service: string, callback: func(ServingStatus) -> void) -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/health.nra#L213)
   Reports the current status of `service` to `callback` at once (SERVICE_UNKNOWN when not registered), then every change; returns the watcher id.
 - **Health.HealthService** · [`export let cancel_watch = func(id: int) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/health.nra#L225)
   Removes a watcher; returns whether it existed.
 - **Health.HealthService** · [`export let check_handler = func -> Service<calls.RpcRequest, calls.RpcResponse>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/health.nra#L239)
-  The `Check` handler: decodes the request, answers the status or NOT_FOUND. Tagged `#NoDiscard`.
+  The `Check` handler: decodes the request, answers the status or NOT_FOUND. Tagged `.NoDiscard`.
 - **Health.HealthService** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/health.nra#L243)
   The number of registered names.
 - **Health** · [`export const WatchUnavailable: string = "Health.Watch is not implemented by this server, since a watch would " .. "hold the connection's other calls while it runs: poll Check"`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/health.nra#L269)
@@ -75,7 +75,7 @@ The following public declarations are taken from the module source; each links t
 - **Health** · [`export let register = func(health: HealthService, server: grpc.GrpcServer)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/health.nra#L274)
   Installs the `Check` method of `health` on `server`, and `Watch`, which answers UNIMPLEMENTED with `WatchUnavailable` in this release.
 - **Health** · [`export let check_remote = func(channel: grpc.GrpcChannel, service: string, budget: optional.Optional<Duration>) -> Result<ServingStatus>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/health.nra#L285)
-  Calls `Check` for `service` over `channel`. Tagged `#NoDiscard`.
+  Calls `Check` for `service` over `channel`. Tagged `.NoDiscard`.
 <!-- END SOURCE API -->
 
 ## Detailed contracts

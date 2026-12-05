@@ -19,7 +19,7 @@ The following public declarations are taken from the module source; each links t
 - **ModelHost** · [`export let modifiers = func(alt: bool, ctrl: bool, meta: bool, shift: bool) -> ui.Modifiers`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui/model-host.nra#L50)
   The modifier keys held during a scripted event: a test passes them to `click`, `pointer_move` and `key`, which give events without one no key held. Since 0.3.1.
 - **ModelHost** · [`export let Host = class implements ui.Host, ui.TaskHost, ui.HistoryHost, ui.FocusHost`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui/model-host.nra#L63)
-  A host whose document is memory and whose events are scripted. Tagged `#Final`, `#NotThreadSafe`.
+  A host whose document is memory and whose events are scripted. Tagged `.Final`, `.NotThreadSafe`.
 - **ModelHost.Host** · [`export let focused: string = ""`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui/model-host.nra#L79)
   The `id` of the element last focused through `focus`, or empty.
 - **ModelHost.Host** · [`export last log: string[list] = new`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui/model-host.nra#L81)

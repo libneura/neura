@@ -85,8 +85,8 @@ def accessors(lines: list[str], start: int) -> str:
 
 # Tags shown before a signature: the API's history and the tags that constrain callers
 # (docs/lang/Tags.md), such as .NoDiscard, whose result a caller must use.
-LISTED_TAGS = {"Deprecated", "Since", "Experimental", "NoDiscard", "Final", "Sealed", "Pure", "Immutable",
-               "ThreadSafe", "NotThreadSafe", "Synchronized"}
+LISTED_TAGS = {"Deprecated", "Since", "Experimental", "NoDiscard", "Final", "Pure", "Immutable", "ThreadSafe",
+               "NotThreadSafe"}
 
 
 # The tag sigil before a tag name, which is capitalised, or a group.

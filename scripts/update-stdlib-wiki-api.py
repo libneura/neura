@@ -99,8 +99,7 @@ def tags_above(lines, start):
 
 
 # Tags that change how a caller may use a declaration, listed after its notes as they are written.
-CALLER_TAGS = ("Experimental", "NoDiscard", "Final", "Sealed", "Pure", "Immutable", "ThreadSafe",
-               "NotThreadSafe", "Synchronized")
+CALLER_TAGS = ("Experimental", "NoDiscard", "Final", "Pure", "Immutable", "ThreadSafe", "NotThreadSafe")
 
 
 def tag_notes(tags):

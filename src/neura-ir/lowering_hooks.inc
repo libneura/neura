@@ -118,7 +118,7 @@ void Lowering::lower_hooks(SymbolId cls) {
             if (inherited != no_symbol && guarded() != no_symbol && symbol(guarded()).owner == cls) {
                 auto error = Diagnostic(name_span(guarded()), "a hook would read a " + hook_text::quoted(name) +
                                                                   " outside its guard").with_code("E0541")
-                    .label("a .Synchronized method of a class with a '" + word + "' hook");
+                    .label("a 'synchronized' method of a class with a '" + word + "' hook");
                 if (user_source(symbol(inherited).span.file))
                     error.label(symbol(inherited).span, "the inherited '" + word + "' hook");
                 throw error.help("validate in the synchronized methods instead of a class hook");
@@ -130,7 +130,7 @@ void Lowering::lower_hooks(SymbolId cls) {
             auto error = Diagnostic(clause.span, "a hook would read a " + hook_text::quoted(name) +
                                                      " outside its guard").with_code("E0541")
                 .label("a class hook on a class with synchronized methods");
-            if (user_source(symbol(method).span.file)) error.label(name_span(method), "this method is .Synchronized");
+            if (user_source(symbol(method).span.file)) error.label(name_span(method), "this method is 'synchronized'");
             throw error.help("validate in the synchronized methods instead of a class hook");
         }
         if (inherited != no_symbol && !clause.override_word) {

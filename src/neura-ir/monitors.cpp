@@ -96,7 +96,7 @@ std::optional<MemberProblem> monitor_problem(const IrProgram& program, SymbolId 
     }
     const auto& item = program.symbols[cls];
     if (!has_synchronized_methods(program, cls)) {
-        return MemberProblem{"it has no .Synchronized method", item.span};
+        return MemberProblem{"it has no 'synchronized' method", item.span};
     }
     if (valid(program, item.base) && !umbrella_class(program, item.base)) {
         if (const auto problem = monitor_problem(program, item.base)) {
@@ -140,23 +140,23 @@ void declare_checked_tags(IrProgram& program, SymbolId first, const std::functio
         const auto at = tag_or(id, TagId::Synchronized);
         const auto owner = item.owner;
         const auto reject = [&](const std::string& why, const std::string& help) {
-            throw Diagnostic(at, ".Synchronized method " + quoted(item.name) + " " + why).with_code("E0921")
-                .label(".Synchronized given here").label(name_span(id), "declared here").help(help);
+            throw Diagnostic(at, "'synchronized' method " + quoted(item.name) + " " + why).with_code("E0921")
+                .label("'synchronized' given here").label(name_span(id), "declared here").help(help);
         };
         if (!valid(program, owner) || program.symbols[owner].kind == SymbolKind::Interface) {
             reject("has no body to synchronize: it is an interface method",
-                   "mark the implementations .Synchronized instead");
+                   "mark the implementations 'synchronized' instead");
         }
         if (is_static_scope(program.symbols[owner]) || program.symbols[owner].kind != SymbolKind::Class) {
             reject("is static: it has no receiver whose guard it could take",
-                   "remove .Synchronized, or make it an instance method");
+                   "remove 'synchronized', or make it an instance method");
         }
-        if (item.name == "init") reject("is a constructor", "a constructor runs before any other task can reach the object; remove .Synchronized");
-        if (item.name == "deinit") reject("is a destructor", "remove .Synchronized");
+        if (item.name == "init") reject("is a constructor", "a constructor runs before any other task can reach the object; remove 'synchronized'");
+        if (item.name == "deinit") reject("is a destructor", "remove 'synchronized'");
         if (item.host_binding || kernel_bound(item)) {
-            reject("is bound to a host service or a kernel and has no body to synchronize", "remove .Synchronized");
+            reject("is bound to a host service or a kernel and has no body to synchronize", "remove 'synchronized'");
         }
-        if (!item.has_body) reject("has no body to synchronize", "remove .Synchronized");
+        if (!item.has_body) reject("has no body to synchronize", "remove 'synchronized'");
         set_attribute(program.symbols[id], AttributeId::Synchronized, attribute_bool(true));
     }
     // #HostEffects on a host binding: the contract that its summary takes.
@@ -209,14 +209,14 @@ void declare_checked_tags(IrProgram& program, SymbolId first, const std::functio
                  base = program.symbols[base].overrides) {
                 if (!synchronized_method(program.symbols[base])) continue;
                 auto error = Diagnostic(name_span(id), "method " + quoted(item.name) +
-                                                           " overrides a synchronized method and is not .Synchronized")
+                                                           " overrides a synchronized method and is not 'synchronized'")
                     .with_code("E0922").label("not synchronized");
                 if (const auto tag = tag_span(program.symbols[base], TagId::Synchronized)) {
                     error.label(*tag, quoted(program.symbols[base].name) + " is synchronized here");
                 } else {
                     error.label(program.symbols[base].span, quoted(program.symbols[base].name) + " is synchronized");
                 }
-                error.help("mark the override .Synchronized, so that every implementation runs under the guard");
+                error.help("mark the override 'synchronized', so that every implementation runs under the guard");
                 throw error;
             }
         }
@@ -259,8 +259,8 @@ void declare_checked_tags(IrProgram& program, SymbolId first, const std::functio
                     auto at = tag_span(function, TagId::Synchronized);
                     if (!at) at = tag_span(program.symbols[function.owner], TagId::Synchronized);
                     throw conflict(at.value_or(function.span),
-                                   "cannot be a monitor: method " + quoted(function.name) + " is .Synchronized",
-                                   ".Synchronized given here");
+                                   "cannot be a monitor: method " + quoted(function.name) + " is 'synchronized'",
+                                   "'synchronized' given here");
                 }
             }
         }

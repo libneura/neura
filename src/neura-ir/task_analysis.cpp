@@ -453,13 +453,13 @@ void TaskAnalysis::explain_class(Diagnostic& error, const IrType& type) const {
         // A class of the program's own, which its author could make shareable.
         if (!library_code(cls) && !signature_layout(cls) && !capture_layout(cls) && !concurrent_handle(cls)) {
             error.note("tasks may share an instance of a class marked .Immutable, or of a monitor, whose exported "
-                       "methods are .Synchronized");
+                       "methods are 'synchronized'");
         }
         return;
     }
     if (const auto problem = shareable_problem(cls)) {
         error.label(problem->span, "'" + item.name + "' is not shareable: " + problem->text);
-        error.note("tasks may share an instance of a monitor: a class whose exported methods are all .Synchronized, "
+        error.note("tasks may share an instance of a monitor: a class whose exported methods are all 'synchronized', "
                    "whose fields are transferable, and whose state only its own methods reach through their "
                    "receiver");
     }
@@ -1060,9 +1060,9 @@ void TaskAnalysis::check_tags() const {
                 error.label(problem->span, problem->text);
             }
             error.note("tasks may share an instance of an .Immutable class, or of a monitor: a class whose exported "
-                       "methods are all .Synchronized, whose fields are transferable, and whose state only its own "
+                       "methods are all 'synchronized', whose fields are transferable, and whose state only its own "
                        "methods reach through their receiver");
-            error.help("mark the class .Immutable or .Synchronized, or remove .ThreadSafe");
+            error.help("mark the class .Immutable or 'synchronized', or remove .ThreadSafe");
             throw error;
         }
         // Every exported method, on a shared instance, from any task.

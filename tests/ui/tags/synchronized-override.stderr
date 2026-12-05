@@ -1,4 +1,4 @@
-error[E0922]: method 'deposit' overrides a synchronized method and is not .Synchronized
+error[E0922]: method 'deposit' overrides a synchronized method and is not 'synchronized'
   --> $DIR/synchronized-override.nra:14:25
    |
  6 |     .Synchronized
@@ -7,6 +7,6 @@ error[E0922]: method 'deposit' overrides a synchronized method and is not .Synch
 14 |     export let.override deposit = func(amount: int64) -> int64 {
    |                         ^^^^^^^ not synchronized
    |
-   = help: mark the override .Synchronized, so that every implementation runs under the guard
+   = help: mark the override 'synchronized', so that every implementation runs under the guard
 
 For more information about this error, try `neura explain E0922`.

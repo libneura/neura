@@ -1257,16 +1257,16 @@ check_rejection(frozen-string-builder "let frozen = import:Std.Collections.Froze
 check_rejection(spawned-ui-state "let ui = import:Std.Ui;\nlet read = func(state: ui.State<int32>) -> int32 => state.get();\nlet start = func() -> int32 {\n    let state = new ui.State<int32>(1);\n    scope {\n        let task = spawn read(state);\n        return task.join();\n    }\n};" "7:31" "error\\[E0602\\]")
 check_rejection(tag-immutable-base "let B = class (\n    export let x: int32 = 0;\n);\n.Immutable\nlet P = class:B ();" "5:1" "error\\[E0920\\]: .Immutable class 'P' extends 'B'")
 check_rejection(tag-synchronized-interface "let I = interface (\n    .Synchronized\n    let f = func() -> int32;\n);" "3:5" "error\\[E0921\\].*interface method")
-check_rejection(tag-synchronized-static "let C = class (\n    .Synchronized\n    export static let f = func() -> int32 {\n        return 1;\n    };\n);" "3:5" "error\\[E0921\\]: .Synchronized method 'f' is static")
+check_rejection(tag-synchronized-static "let C = class (\n    .Synchronized\n    export static let f = func() -> int32 {\n        return 1;\n    };\n);" "3:5" "error\\[E0921\\]: 'synchronized' method 'f' is static")
 check_rejection(tag-thread-safe-class ".ThreadSafe\nlet C = class (\n    export let x: int32 = 0;\n);" "2:1" "error\\[E0609\\]: .ThreadSafe class 'C' cannot be shared between tasks")
 check_rejection(tag-not-thread-safe-class ".NotThreadSafe\nlet P = class (\n    export const x: int32 = 0;\n);\nlet use = func(p: P) {};\nlet run = func() {\n    scope {\n        spawn use(new P());\n    }\n};" "9:19" "error\\[E0602\\]: a value of type P is not transferable")
 # #NotThreadSafe on a class keeps its instances in one task: it cannot be
 # #Immutable or #Synchronized (E0907), and no class that extends it can be
 # #ThreadSafe (E0610).
 check_rejection(tag-not-thread-safe-immutable ".NotThreadSafe\n.Immutable\nlet P = class (\n    export const x: int32 = 0;\n);" "3:1" "error\\[E0907\\]: .Immutable conflicts with .NotThreadSafe")
-check_rejection(tag-not-thread-safe-synchronized ".[NotThreadSafe, Synchronized]\nlet P = class (\n    let x: int32 = 0;\n);" "2:18" "error\\[E0907\\]: .Synchronized conflicts with .NotThreadSafe")
+check_rejection(tag-not-thread-safe-synchronized ".[NotThreadSafe, Synchronized]\nlet P = class (\n    let x: int32 = 0;\n);" "2:18" "error\\[E0907\\]: 'synchronized' conflicts with .NotThreadSafe")
 check_rejection(tag-not-thread-safe-subclass ".NotThreadSafe\nlet B = class (\n    export let x: int32 = 0;\n);\n.ThreadSafe\nlet C = class:B ();" "6:1" "error\\[E0610\\]: class 'C' is .NotThreadSafe and cannot be .ThreadSafe")
-check_rejection(tag-not-thread-safe-monitor-base ".Synchronized\nlet Counter = class (\n    let n: int32 = 0;\n    export let bump = func() -> int32 {\n        n = n + 1;\n        return n;\n    };\n);\n.NotThreadSafe\nlet Local = class:Counter ();" "2:1" "error\\[E0610\\]: class 'Local' is .NotThreadSafe and cannot be a monitor: method 'bump' is .Synchronized")
+check_rejection(tag-not-thread-safe-monitor-base ".Synchronized\nlet Counter = class (\n    let n: int32 = 0;\n    export let bump = func() -> int32 {\n        n = n + 1;\n        return n;\n    };\n);\n.NotThreadSafe\nlet Local = class:Counter ();" "2:1" "error\\[E0610\\]: class 'Local' is .NotThreadSafe and cannot be a monitor: method 'bump' is 'synchronized'")
 # A task may allocate and use an instance of a #NotThreadSafe class of its
 # own, and the task that runs main may call a #NotThreadSafe function in a
 # program that spawns other tasks: only what a spawned call or a parallel
@@ -1314,7 +1314,7 @@ run_success(own_output run tag-not-thread-safe-own.nvr)
 if(NOT own_output STREQUAL "6\n2\n")
     message(FATAL_ERROR "Unexpected output of tag-not-thread-safe-own.nvr: ${own_output}")
 endif()
-check_rejection(tag-final-sealed ".[Final, Sealed]\nlet C = class ();" "2:10" ".Sealed conflicts with .Final")
+check_rejection(tag-final-sealed ".[Final, Sealed]\nlet C = class ();" "2:10" "'sealed' conflicts with .Final")
 check_rejection(tag-hot-cold ".Hot\n.Cold\nlet f = func() -> int32 {\n    return 1;\n};" "3:1" ".Cold conflicts with .Hot")
 check_rejection(tag-discard-name ".Stable\nlet _ = 3;" "2:1" "tags cannot apply to '_'")
 check_rejection(tag-end-of-file "let x: int32 = 1;\n.Stable" "3:8" "expected a declaration after tags")

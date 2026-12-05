@@ -7,7 +7,7 @@ error[E0609]: .ThreadSafe class 'Stats' cannot be shared between tasks
 13 |     export let peek = func() -> int64 => hits;
    |     ------ method 'peek' is exported and not synchronized
    |
-   = note: tasks may share an instance of an .Immutable class, or of a monitor: a class whose exported methods are all .Synchronized, whose fields are transferable, and whose state only its own methods reach through their receiver
-   = help: mark the class .Immutable or .Synchronized, or remove .ThreadSafe
+   = note: tasks may share an instance of an .Immutable class, or of a monitor: a class whose exported methods are all 'synchronized', whose fields are transferable, and whose state only its own methods reach through their receiver
+   = help: mark the class .Immutable or 'synchronized', or remove .ThreadSafe
 
 For more information about this error, try `neura explain E0609`.

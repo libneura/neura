@@ -59,6 +59,15 @@ constexpr std::pair<TagId, TagId> conflicts[] = {
 
 std::string in_quotes(std::string_view name) { return "'" + std::string(name) + "'"; }
 
+// How a diagnostic names a tag: the words `sealed` and `synchronized` stand
+// for the tags Sealed and Synchronized (Declarations.md, Modifiers); every
+// other tag is named with its '.'.
+std::string written_tag(std::string_view name) {
+    if (name == "Sealed") return "'sealed'";
+    if (name == "Synchronized") return "'synchronized'";
+    return "." + std::string(name);
+}
+
 // The declarations being resolved or lowered, innermost last (TagScope).
 thread_local std::vector<SymbolId> frames;
 
@@ -726,16 +735,16 @@ void attach_tags(IrProgram& program, SymbolId id, TagTarget target, const std::v
             throw error;
         }
         if (!(info->targets & bit(target))) {
-            throw Diagnostic(tag.name_span, "." + tag.name + " does not apply to " +
+            throw Diagnostic(tag.name_span, written_tag(tag.name) + " does not apply to " +
                                                 article(tag_target_name(target)))
-                .with_code("E0901").label("." + tag.name + " applies to " + describe_tag_targets(info->targets))
+                .with_code("E0901").label(written_tag(tag.name) + " applies to " + describe_tag_targets(info->targets))
                 .label(declaration, "this is " + article(tag_target_name(target)));
         }
         auto arguments = bind_arguments(*info, tag);
         if (!info->repeats) {
             for (const auto& earlier : accepted) {
                 if (earlier.info == info)
-                    throw Diagnostic(tag.span, "." + tag.name + " is given twice").with_code("E0906")
+                    throw Diagnostic(tag.span, written_tag(tag.name) + " is given twice").with_code("E0906")
                         .label("given again here").label(earlier.syntax->span, "first given here")
                         .help("remove one of them");
             }
@@ -743,9 +752,10 @@ void attach_tags(IrProgram& program, SymbolId id, TagTarget target, const std::v
         for (const auto& earlier : accepted) {
             for (const auto& [a, b] : conflicts) {
                 if ((earlier.info->id == a && info->id == b) || (earlier.info->id == b && info->id == a))
-                    throw Diagnostic(tag.span, "." + tag.name + " conflicts with ." + std::string(earlier.info->name))
-                        .with_code("E0907").label("." + tag.name + " given here")
-                        .label(earlier.syntax->span, "." + std::string(earlier.info->name) + " given here")
+                    throw Diagnostic(tag.span,
+                                     written_tag(tag.name) + " conflicts with " + written_tag(earlier.info->name))
+                        .with_code("E0907").label(written_tag(tag.name) + " given here")
+                        .label(earlier.syntax->span, written_tag(earlier.info->name) + " given here")
                         .help("keep one of them");
             }
             const bool opposite = (earlier.info->id == TagId::Allow && info->id == TagId::Deny) ||
@@ -754,18 +764,19 @@ void attach_tags(IrProgram& program, SymbolId id, TagTarget target, const std::v
             for (const auto& mine : arguments) {
                 for (const auto& theirs : earlier.arguments) {
                     if (mine.value.text != theirs.value.text) continue;
-                    throw Diagnostic(tag.span, "." + tag.name + " conflicts with ." + std::string(earlier.info->name) +
-                                                   " for warning " + mine.value.text)
-                        .with_code("E0907").label("." + tag.name + " given here")
-                        .label(earlier.syntax->span, "." + std::string(earlier.info->name) + " given here")
+                    throw Diagnostic(tag.span, written_tag(tag.name) + " conflicts with " +
+                                                   written_tag(earlier.info->name) + " for warning " + mine.value.text)
+                        .with_code("E0907").label(written_tag(tag.name) + " given here")
+                        .label(earlier.syntax->span, written_tag(earlier.info->name) + " given here")
                         .help("keep one of them");
                 }
             }
         }
         if (info->status == TagStatus::Reserved) {
-            throw Diagnostic(tag.span, "." + tag.name + " is reserved: the compiler does not do what it promises yet")
+            throw Diagnostic(tag.span,
+                             written_tag(tag.name) + " is reserved: the compiler does not do what it promises yet")
                 .with_code("E0908").label("reserved tag")
-                .note("." + tag.name + ": " + std::string(info->meaning))
+                .note(written_tag(tag.name) + ": " + std::string(info->meaning))
                 .help(std::string(info->alternative))
                 .note("reserved tags are rejected so that no program relies on a promise the compiler does not keep");
         }
@@ -889,8 +900,8 @@ void finish_tags(const IrProgram& program, SymbolId first, std::size_t mark,
                                             " outside " + place)
                 .with_code("E0914").label("outside the declaring module");
             if (const auto tag = tag_span(parent, TagId::Sealed))
-                error.label(*tag, in_quotes(parent.name) + " is marked .Sealed here");
-            error.note("a .Sealed type is extended or implemented only inside the module or file that declares it");
+                error.label(*tag, in_quotes(parent.name) + " is marked 'sealed' here");
+            error.note("a 'sealed' type is extended or implemented only inside the module or file that declares it");
             throw error;
         }
     };

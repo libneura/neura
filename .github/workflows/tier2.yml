@@ -144,12 +144,16 @@ jobs:
           retention-days: 30
 
   macos:
-    name: Build and test (macOS ${{ matrix.architecture }})
+    name: Build and test (macOS ${{ matrix.title }})
     runs-on: ${{ matrix.runner }}
     # Without the x86-64 JIT the suite takes hours on these runners. The
     # time-limit scale and the crypto suites the Intel runner leaves to the
     # other targets follow release.yml (docs/ContinuousIntegration.md, "Time
-    # limits" and "Tests that run on fewer targets").
+    # limits" and "Tests that run on fewer targets"). The Intel runner's
+    # speed varies by a factor of two: one job took 2 h 49 min for the suite
+    # and the next did not finish it in 5 h 30 min, so its suite runs in two
+    # jobs of one build each, split by the times in its weights file
+    # (docs/ContinuousIntegration.md, "Test inventories").
     timeout-minutes: 360
     strategy:
       fail-fast: false
@@ -159,11 +163,23 @@ jobs:
           # server-sql-postgres, which starts its servers in Docker, which the
           # macOS runners lack, and x86-64 also the slowest crypto suites.
           - architecture: arm64
+            title: arm64
+            artifact: tier2-macos-arm64
             runner: macos-15
             inventory: tests/inventory/tier2-macos-arm64.txt
+            sharding: ""
           - architecture: x86-64
+            title: x86-64, shard 1 of 2
+            artifact: tier2-macos-x86-64-shard-1
             runner: macos-15-intel
             inventory: tests/inventory/tier2-macos-x86_64.txt
+            sharding: --shards 2 --shard 1 --weights tests/inventory/macos-x86_64-weights.txt
+          - architecture: x86-64
+            title: x86-64, shard 2 of 2
+            artifact: tier2-macos-x86-64-shard-2
+            runner: macos-15-intel
+            inventory: tests/inventory/tier2-macos-x86_64.txt
+            sharding: --shards 2 --shard 2 --weights tests/inventory/macos-x86_64-weights.txt
     env:
       NEURA_LIBCLANG_REQUIRED: "1"
       HOMEBREW_NO_AUTO_UPDATE: "1"
@@ -240,17 +256,20 @@ jobs:
       - name: Test
         env:
           INVENTORY: ${{ matrix.inventory }}
+          SHARDING: ${{ matrix.sharding }}
         run: |
-          selection=$(python3 scripts/check-test-inventory.py select "$INVENTORY")
+          # SHARDING holds no shell pattern characters, so it splits into words.
+          selection=$(python3 scripts/check-test-inventory.py select "$INVENTORY" $SHARDING)
           ctest --test-dir build --parallel "$(sysctl -n hw.ncpu)" --no-tests=error \
             --output-on-failure --output-junit ctest-junit.xml -R "$selection"
 
       # docs/ContinuousIntegration.md, "Test inventories"
-      - name: Require every inventoried test to have run
+      - name: Require every test of this job to have run
         if: ${{ !cancelled() }}
         env:
           INVENTORY: ${{ matrix.inventory }}
-        run: python3 scripts/check-test-inventory.py ran "$INVENTORY" build/ctest-inventory.json build/ctest-junit.xml
+          SHARDING: ${{ matrix.sharding }}
+        run: python3 scripts/check-test-inventory.py ran "$INVENTORY" build/ctest-inventory.json build/ctest-junit.xml $SHARDING
 
       - name: Require the registered tests to match the inventory
         if: ${{ !cancelled() }}
@@ -262,7 +281,7 @@ jobs:
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: tier2-macos-${{ matrix.architecture }}
+          name: ${{ matrix.artifact }}
           path: |
             build/build.log
             build/ctest-inventory.json

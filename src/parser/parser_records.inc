@@ -311,6 +311,15 @@ bool accessor_clause_form(AccessorClause& clause, Declaration::Kind owner) {
                 .help("an accessor clause is '| get:', '| virtual get:' or '| override get:'");
         }
         const auto& word = advance();
+        // A word written before the keyword and again after the dot.
+        const auto first = std::find_if(clause.dispatch_words.begin(), clause.dispatch_words.end(),
+                                        [&](const auto& written) { return written.first == word.text; });
+        if (first != clause.dispatch_words.end()) {
+            record(Diagnostic(word.span, "the modifier '" + word.text + "' is written twice").with_code("E0274")
+                       .label("written again here").label(first->second, "first written here"));
+            dots.pop_back();
+            continue;
+        }
         clause.dispatch_words.emplace_back(word.text, word.span);
         if (clause.dispatch == AccessorClause::Dispatch::None)
             clause.dispatch = word.text == "virtual" ? AccessorClause::Dispatch::Virtual

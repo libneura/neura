@@ -28,7 +28,7 @@
     bool at_law_initializer() const {
         const std::size_t at_law = at_contextual("invariant") && next_is_word(1, "law") ? 1 : 0;
         if (!next_is_word(at_law, "law")) return false;
-        if (next_is(at_law + 1, ".")) return at_law == 0 && next_is_word(2, "invariant") && next_is(3, "(");
+        if (next_is(at_law + 1, ".")) return next_is_word(at_law + 2, "invariant") && next_is(at_law + 3, "(");
         if (!next_is(at_law + 1, "<")) return at_law_body(at_law + 1);
         if (next_is(at_law + 2, "<")) return false;
         // A comparison can contain balanced angle brackets, and an ordinary
@@ -95,12 +95,18 @@
         if (at_contextual("invariant")) law.invariant = advance().span;
         law.keyword = advance().span;
         law.override_word = std::move(override_word);
-        if (!law.invariant && at(".")) {
+        if (at(".")) {
             const auto& dot = advance();
-            law.invariant = identifier().span;
-            // `law.invariant` is retired for `invariant law` (E0273).
-            record(retired_dot_form(law.keyword, {dot.span, *law.invariant}, "law.invariant", "invariant law",
-                                    "invariant", law.keyword, "'invariant' stands before 'law'"));
+            const auto word = identifier().span;
+            if (law.invariant) {
+                record(Diagnostic(word, "the modifier 'invariant' is written twice").with_code("E0274")
+                           .label("written again here").label(*law.invariant, "first written here"));
+            } else {
+                law.invariant = word;
+                // `law.invariant` is retired for `invariant law` (E0273).
+                record(retired_dot_form(law.keyword, {dot.span, word}, "law.invariant", "invariant law",
+                                        "invariant", law.keyword, "'invariant' stands before 'law'"));
+            }
         }
         declaration.generics = generic_parameters();
         law.open = current().span;

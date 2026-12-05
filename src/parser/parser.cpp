@@ -1817,16 +1817,22 @@ private:
         clause.setter = keyword.text == "set";
         clause.keyword = keyword.span;
         clause.override_word = override_word;
-        if (!override_word && at(".")) {
+        if (at(".")) {
             const auto& dot = advance();
             if (!at("override"))
                 throw malformed_hook(current().span, "only '.override' may follow 'get' or 'set'")
                     .label("expected 'override', " + found_text(current()));
-            clause.override_word = advance().span;
-            // `set.override` is retired for `override set` (E0273).
-            record(retired_dot_form(keyword.span, {dot.span, *clause.override_word}, keyword.text + ".override",
-                                    "override " + keyword.text, "override", keyword.span,
-                                    "'override' stands before 'get' or 'set'"));
+            const auto word = advance().span;
+            if (override_word) {
+                record(Diagnostic(word, "the modifier 'override' is written twice").with_code("E0274")
+                           .label("written again here").label(*override_word, "first written here"));
+            } else {
+                clause.override_word = word;
+                // `set.override` is retired for `override set` (E0273).
+                record(retired_dot_form(keyword.span, {dot.span, word}, keyword.text + ".override",
+                                        "override " + keyword.text, "override", keyword.span,
+                                        "'override' stands before 'get' or 'set'"));
+            }
         }
         if (!at(":"))
             throw malformed_hook(current().kind == TokenKind::End ? after_previous() : current().span,

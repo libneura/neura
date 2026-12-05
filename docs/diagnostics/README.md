@@ -96,6 +96,7 @@ Errors about declarations, scopes, and name resolution.
 | [E0273](E0273.md) | retired dot modifier |
 | [E0274](E0274.md) | modifier written twice or in a combination that does not apply |
 | [E0284](E0284.md) | reserved word used as a name |
+| [E0294](E0294.md) | retired modifier tag |
 | [E0301](E0301.md) | duplicate local binding |
 | [E0302](E0302.md) | duplicate declaration |
 | [E0303](E0303.md) | duplicate parameter or field name |

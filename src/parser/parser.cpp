@@ -916,6 +916,47 @@ private:
                                 "a modifier is a word before 'let', 'const' or 'last', in any order");
     }
 
+    // A tag that is now a modifier word, `.Sealed` or `.Synchronized`
+    // (E0294). The fix removes the tag, or its item of a tag group, and
+    // writes the word at its canonical place among the declaration's
+    // modifiers, which start at token `first`.
+    void retired_modifier_tag(const TagSyntax& tag, const Token& sigil, const std::optional<Span>& group,
+                              const std::optional<Span>& removed_item, std::size_t first) {
+        const auto word = tag.name == "Sealed" ? std::string("sealed") : std::string("synchronized");
+        auto at = first;
+        while (at < tokens_.size()) {
+            const auto& token = tokens_[at];
+            const bool modifier = (token.kind == TokenKind::Keyword &&
+                                   (token.text == "export" || token.text == "static" || token.text == "override")) ||
+                                  (token.kind == TokenKind::Identifier && modifier_rank(token.text) < modifier_order.size());
+            if (!modifier || modifier_rank(token.text) > modifier_rank(word)) break;
+            ++at;
+        }
+        // The tag, or the group, with the blanks after it up to the next
+        // character, so that a tag alone on its line leaves no blank line.
+        Span removed = removed_item.value_or(group.value_or(Span{sigil.span.file, sigil.span.line, sigil.span.column,
+                                                                 sigil.span.offset,
+                                                                 tag.span.offset + tag.span.length - sigil.span.offset}));
+        if (!removed_item) {
+            if (const auto file = SourceMap::global().find(removed.file)) {
+                const auto& text = file->text();
+                auto end = removed.offset + removed.length;
+                end = std::min(text.find_first_not_of(" \t\r\n", end), text.size());
+                // Up to the next line's indentation, or the next word on
+                // the same line.
+                removed.length = end - removed.offset;
+            }
+        }
+        const auto& place = tokens_[std::min(at, tokens_.size() - 1)].span;
+        const Span insert{place.file, place.line, place.column, place.offset, 0};
+        record(Diagnostic(tag.name_span, "the tag '." + tag.name + "' is retired; write the word '" + word + "'")
+                   .with_code("E0294")
+                   .label("retired tag")
+                   .note("'sealed' and 'synchronized' are modifiers, written before 'let', 'const' or 'last'")
+                   .suggest("write '" + word + "' before the declaration", {{removed, ""}, {insert, word + " "}},
+                            Applicability::MachineApplicable));
+    }
+
 
     // `last` is contextual: it starts a declaration only when an identifier
     // follows, which no expression statement can begin with, so `last = v;`,
@@ -951,7 +992,16 @@ private:
     //   arg  := [ident ':'] literal
     // where a literal is a string, a number, true or false, a qualified
     // name, or a bracketed list of those. Empty when no sigil is next.
-    std::vector<TagSyntax> tag_list() {
+    // Where a tag was written, for a fix that removes it: its sigil and,
+    // in a group, the group when the tag is its only item, or else the
+    // item with one ', ' beside it.
+    struct TagPlace {
+        std::size_t sigil{};
+        std::optional<Span> group;
+        std::optional<Span> item;
+    };
+
+    std::vector<TagSyntax> tag_list(std::vector<TagPlace>* places = nullptr) {
         std::vector<TagSyntax> result;
         while (at_tag_sigil()) {
             const auto start = cursor_;
@@ -959,14 +1009,35 @@ private:
             if (tag_sigils_) tag_sigils_->push_back(sigil.span.offset);
             if (sigil.text == "#") retired_tag_sigil(sigil);
             if (match("[")) {
+                const auto first = result.size();
                 do {
                     result.push_back(tag(cursor_));
                 } while (match(",") && !at("]"));
                 expect("]");
+                if (places) {
+                    const auto count = result.size() - first;
+                    for (auto i = first; i < result.size(); ++i) {
+                        TagPlace place{start, std::nullopt, std::nullopt};
+                        const auto& item = result[i].span;
+                        if (count == 1) {
+                            place.group = span_from(start);
+                        } else if (i + 1 < result.size()) {
+                            const auto& next = result[i + 1].span;
+                            place.item = Span{item.file, item.line, item.column, item.offset, next.offset - item.offset};
+                        } else {
+                            const auto& previous = result[i - 1].span;
+                            const auto from = previous.offset + previous.length;
+                            place.item = Span{previous.file, previous.line, previous.column + previous.length, from,
+                                              item.offset + item.length - from};
+                        }
+                        places->push_back(place);
+                    }
+                }
             } else {
                 if (sigil.text == "." && current().kind != TokenKind::Identifier)
                     throw Diagnostic(sigil.span, "expected a tag name or '[' after '.'").with_code("E0271");
                 result.push_back(tag(start));
+                if (places) places->push_back({start, std::nullopt, std::nullopt});
             }
         }
         return result;
@@ -1060,7 +1131,9 @@ private:
                                    bool let_initializer = false) {
         if (!at_tag_sigil()) return declaration(owner);
         const auto first = cursor_;
-        auto tags = tag_list();
+        std::vector<TagPlace> places;
+        auto tags = tag_list(&places);
+        const auto declaration_start = cursor_;
         const auto documentation = tag_documentation(first);
         const auto tags_span = span_from(first);
         if (at_startup_block())
@@ -1088,6 +1161,10 @@ private:
                 .label(result.name_span.value_or(result.span), "'_' declares no name");
         }
         if (!result.documentation) result.documentation = documentation;
+        for (std::size_t i = 0; i < tags.size() && i < places.size(); ++i)
+            if ((tags[i].name == "Sealed" || tags[i].name == "Synchronized") && tags[i].arguments.empty())
+                retired_modifier_tag(tags[i], tokens_[places[i].sigil], places[i].group, places[i].item,
+                                     declaration_start);
         // The tags written before the modifiers come first, in source order.
         tags.insert(tags.end(), std::make_move_iterator(result.tags.begin()),
                     std::make_move_iterator(result.tags.end()));

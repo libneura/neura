@@ -1,4 +1,4 @@
-error[E0906]: #Stable is given twice
+error[E0906]: .Stable is given twice
  --> $DIR/duplicate-tag.nra:4:19
   |
 3 | .Stable

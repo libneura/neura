@@ -848,7 +848,7 @@ A `#` tag on the lines above a declaration tells the compiler how to treat it; [
 <!-- example: check -->
 ```neura
 /// Doc comment first, then the tags, then the declaration.
-#[Final, Since("0.2.0")]
+.[Final, Since("0.2.0")]
 let Temperature = class (
     export last celsius: float64;
 
@@ -856,7 +856,7 @@ let Temperature = class (
         celsius = degrees;
     };
 
-    #NoDiscard
+    .NoDiscard
     export let to_fahrenheit = func -> float64 => celsius * 9.0 / 5.0 + 32.0;
 );
 ```

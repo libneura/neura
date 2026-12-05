@@ -24,7 +24,7 @@ The following public declarations are taken from the module source; each links t
 - **WorkerGroup** · [`export let TrySubmitOutcome = enum (Submitted, Full, Closed)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/concurrent/worker-group.nra#L15)
   What try_submit reports.
 - **WorkerGroup** · [`export let WorkerGroup = class<T>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/concurrent/worker-group.nra#L20)
-  The handle through which a body gives a group its jobs. It holds channel ends, so it can be given to a task. A job is a value of the transferable type T. Tagged `#Final`, `#ThreadSafe`.
+  The handle through which a body gives a group its jobs. It holds channel ends, so it can be given to a task. A job is a value of the transferable type T. Tagged `.Final`, `.ThreadSafe`.
 - **WorkerGroup.WorkerGroup** · [`export let init = func(jobs: channels.Sender<T>, closing: channels.Closer<T>, stops: channels.Receiver<int>, worker_count: int)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/concurrent/worker-group.nra#L28)
   Wraps the ends of a group's channels. Use with_workers.
 - **WorkerGroup.WorkerGroup** · [`export let submit = func(job: T) -> SubmitOutcome`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/concurrent/worker-group.nra#L39)

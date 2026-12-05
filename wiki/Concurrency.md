@@ -511,7 +511,7 @@ let console = import:Std.Io.Console;
 let program = import:Std.Program;
 
 /// A running total that tasks share.
-#Synchronized
+.Synchronized
 let Tally = class (
     let count: int64 = 0;
 

@@ -18,61 +18,61 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **Duration** · [`export let Duration = class implements Comparable<Duration>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/duration.nra#L15)
-  An immutable signed duration represented as an exact count of nanoseconds. Tagged `#Final`, `#NoDiscard`, `#Immutable`, `#ThreadSafe`.
+  An immutable signed duration represented as an exact count of nanoseconds. Tagged `.Final`, `.NoDiscard`, `.Immutable`, `.ThreadSafe`.
 - **Duration.Duration** · [`export let init = func(nanos: int64)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/duration.nra#L20)
   Stores the signed nanosecond count.
 - **Duration.Duration** · [`export let plus = func(other: Duration) -> Duration`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/duration.nra#L26)
-  Adds two durations with checked nanosecond arithmetic. Tagged `#Pure`.
+  Adds two durations with checked nanosecond arithmetic. Tagged `.Pure`.
 - **Duration.Duration** · [`export let minus = func(other: Duration) -> Duration`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/duration.nra#L30)
-  Subtracts another duration with checked nanosecond arithmetic. Tagged `#Pure`.
+  Subtracts another duration with checked nanosecond arithmetic. Tagged `.Pure`.
 - **Duration.Duration** · [`export let multiplied_by = func(factor: int64) -> Duration`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/duration.nra#L34)
-  Scales the duration by an integer. Overflow traps. Tagged `#Pure`.
+  Scales the duration by an integer. Overflow traps. Tagged `.Pure`.
 - **Duration.Duration** · [`export let divided_by = func(divisor: int64) -> Duration`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/duration.nra#L39)
-  Truncates toward zero. A zero divisor traps (reason 1), as does the most negative duration divided by -1. Tagged `#Pure`.
+  Truncates toward zero. A zero divisor traps (reason 1), as does the most negative duration divided by -1. Tagged `.Pure`.
 - **Duration.Duration** · [`export let negated = func -> Duration`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/duration.nra#L43)
-  Reverses the sign. The most negative duration cannot be negated. Tagged `#Pure`.
+  Reverses the sign. The most negative duration cannot be negated. Tagged `.Pure`.
 - **Duration.Duration** · [`export let abs = func -> Duration`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/duration.nra#L47)
-  Returns the nonnegative magnitude. The most negative duration traps. Tagged `#Pure`.
+  Returns the nonnegative magnitude. The most negative duration traps. Tagged `.Pure`.
 - **Duration.Duration** · [`export let is_zero = func -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/duration.nra#L53)
-  Reports whether the nanosecond count is zero. Tagged `#Pure`.
+  Reports whether the nanosecond count is zero. Tagged `.Pure`.
 - **Duration.Duration** · [`export let is_negative = func -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/duration.nra#L57)
-  Reports whether the nanosecond count is below zero. Tagged `#Pure`.
+  Reports whether the nanosecond count is below zero. Tagged `.Pure`.
 - **Duration.Duration** · [`export let to_nanos = func -> int64`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/duration.nra#L61)
-  Returns the exact signed nanosecond count. Tagged `#Pure`.
+  Returns the exact signed nanosecond count. Tagged `.Pure`.
 - **Duration.Duration** · [`export let to_micros = func -> int64`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/duration.nra#L65)
-  The to_ conversions truncate toward zero. Tagged `#Pure`.
+  The to_ conversions truncate toward zero. Tagged `.Pure`.
 - **Duration.Duration** · [`export let to_millis = func -> int64`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/duration.nra#L69)
-  Returns whole milliseconds, truncating toward zero. Tagged `#Pure`.
+  Returns whole milliseconds, truncating toward zero. Tagged `.Pure`.
 - **Duration.Duration** · [`export let to_seconds = func -> int64`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/duration.nra#L73)
-  Returns whole seconds, truncating toward zero. Tagged `#Pure`.
+  Returns whole seconds, truncating toward zero. Tagged `.Pure`.
 - **Duration.Duration** · [`export let to_seconds_float64 = func -> float64`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/duration.nra#L78)
-  The nanoseconds converted to float64, divided by 10^9. Exact conversion, so correctly rounded, while the count is at most 2^53. Tagged `#Pure`.
+  The nanoseconds converted to float64, divided by 10^9. Exact conversion, so correctly rounded, while the count is at most 2^53. Tagged `.Pure`.
 - **Duration.Duration** · [`export let compare_to = func(other: Duration) -> Ordering`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/duration.nra#L82)
-  Orders durations by their signed nanosecond counts. Tagged `#Pure`.
+  Orders durations by their signed nanosecond counts. Tagged `.Pure`.
 - **Duration.Duration** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/duration.nra#L91)
   Tests equality of signed nanosecond counts. Reading the argument can run its class hook.
 - **Duration.Duration** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/duration.nra#L100)
-  Hashes the signed nanosecond count. Tagged `#Pure`.
+  Hashes the signed nanosecond count. Tagged `.Pure`.
 - **Duration.Duration** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/duration.nra#L107)
-  ISO 8601: PT, then hours, minutes, and seconds with their unit letters, zero units omitted, the fraction trimmed of trailing zeros. Zero is PT0S; a negative duration is - and the text of its magnitude. Tagged `#Pure`.
+  ISO 8601: PT, then hours, minutes, and seconds with their unit letters, zero units omitted, the fraction trimmed of trailing zeros. Zero is PT0S; a negative duration is - and the text of its magnitude. Tagged `.Pure`.
 - **Duration** · [`export const Zero: Duration = new Duration(0)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/duration.nra#L133)
   The duration of zero nanoseconds.
 - **Duration** · [`export let of_nanos = func(nanos: int64) -> Duration`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/duration.nra#L137)
-  Constructs a duration from an exact nanosecond count. Tagged `#Pure`, `#ThreadSafe`.
+  Constructs a duration from an exact nanosecond count. Tagged `.Pure`, `.ThreadSafe`.
 - **Duration** · [`export let of_micros = func(micros: int64) -> Duration`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/duration.nra#L141)
-  Converts microseconds to nanoseconds. Overflow traps. Tagged `#Pure`, `#ThreadSafe`.
+  Converts microseconds to nanoseconds. Overflow traps. Tagged `.Pure`, `.ThreadSafe`.
 - **Duration** · [`export let of_millis = func(millis: int64) -> Duration`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/duration.nra#L145)
-  Converts milliseconds to nanoseconds. Overflow traps. Tagged `#Pure`, `#ThreadSafe`.
+  Converts milliseconds to nanoseconds. Overflow traps. Tagged `.Pure`, `.ThreadSafe`.
 - **Duration** · [`export let of_seconds = func(seconds: int64) -> Duration`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/duration.nra#L149)
-  Converts seconds to nanoseconds. Overflow traps. Tagged `#Pure`, `#ThreadSafe`.
+  Converts seconds to nanoseconds. Overflow traps. Tagged `.Pure`, `.ThreadSafe`.
 - **Duration** · [`export let of_minutes = func(minutes: int64) -> Duration`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/duration.nra#L153)
-  Converts 60-second minutes to nanoseconds. Overflow traps. Tagged `#Pure`, `#ThreadSafe`.
+  Converts 60-second minutes to nanoseconds. Overflow traps. Tagged `.Pure`, `.ThreadSafe`.
 - **Duration** · [`export let of_hours = func(hours: int64) -> Duration`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/duration.nra#L157)
-  Converts 60-minute hours to nanoseconds. Overflow traps. Tagged `#Pure`, `#ThreadSafe`.
+  Converts 60-minute hours to nanoseconds. Overflow traps. Tagged `.Pure`, `.ThreadSafe`.
 - **Duration** · [`export let of_days = func(days: int64) -> Duration`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/duration.nra#L161)
-  A day is 24 hours. Tagged `#Pure`, `#ThreadSafe`.
+  A day is 24 hours. Tagged `.Pure`, `.ThreadSafe`.
 - **Duration** · [`export let parse = func(text: string) -> result.Result<Duration>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/duration.nra#L170)
-  An optional sign, P, an optional day count with D, then optionally T and at least one of hours (H), minutes (M), and seconds (S) in that order; seconds may have a fraction of one through nine digits. At least one component is required, and letters are uppercase. The to_string form always parses. Errors: Empty; InvalidCharacter or UnexpectedEnd at the first byte that does not fit; OutOfRange at the first digit of the component that leaves int64. Tagged `#NoDiscard`, `#Pure`, `#ThreadSafe`.
+  An optional sign, P, an optional day count with D, then optionally T and at least one of hours (H), minutes (M), and seconds (S) in that order; seconds may have a fraction of one through nine digits. At least one component is required, and letters are uppercase. The to_string form always parses. Errors: Empty; InvalidCharacter or UnexpectedEnd at the first byte that does not fit; OutOfRange at the first digit of the component that leaves int64. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
 <!-- END SOURCE API -->
 
 ## Detailed contracts

@@ -20,7 +20,7 @@ The following public declarations are taken from the module source; each links t
 - **Desktop** · [`export const MaxWindows: int = 8`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/desktop.nra#L46)
   The most windows open at once (D-1). `open_window` answers Busy beyond it. The window host refuses a package that raises D-1 or D-3, because this child keeps the defaults.
 - **Desktop** · [`export let Registry = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/desktop.nra#L65)
-  The operation identifiers a desktop target's bridge serves, as `registry.json` lists them. An identifier has 1 to 128 bytes of lowercase ASCII letters, digits, `.`, `_` and `-`. The canonical text is `{"operations":[...],"schema":1}` with the identifiers in ascending byte order and no spaces; the host and the child compare the SHA-256 of exactly that text. Tagged `#Final`.
+  The operation identifiers a desktop target's bridge serves, as `registry.json` lists them. An identifier has 1 to 128 bytes of lowercase ASCII letters, digits, `.`, `_` and `-`. The canonical text is `{"operations":[...],"schema":1}` with the identifiers in ascending byte order and no spaces; the host and the child compare the SHA-256 of exactly that text. Tagged `.Final`.
 - **Desktop.Registry** · [`export last operations: string[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/desktop.nra#L67)
   The identifiers in ascending byte order.
 - **Desktop.Registry** · [`export let init = func(ids: string[list])`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/desktop.nra#L71)
@@ -35,7 +35,7 @@ The following public declarations are taken from the module source; each links t
 - **Desktop.Registry** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/desktop.nra#L110)
 - **Desktop.Registry** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/desktop.nra#L117)
 - **Desktop** · [`export let Host = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/desktop.nra#L162)
-  The services of the window host, usable from any task. Each request waits for its answer while the reader task runs; a request of a cancelled task answers Cancelled. Requests made through one `Host` take turns; `Context.host()` and `Call.host()` give every call its own. Tagged `#Final`, `#Synchronized`.
+  The services of the window host, usable from any task. Each request waits for its answer while the reader task runs; a request of a cancelled task answers Cancelled. Requests made through one `Host` take turns; `Context.host()` and `Call.host()` give every call its own. Tagged `.Final`, `.Synchronized`.
 - **Desktop.Host** · [`export let init = func(frames: Writer, requests: atomics.AtomicInt64, registrations: channels.Sender<Waiter>, status: atomics.AtomicInt64, windows: atomics.AtomicInt64)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/desktop.nra#L175)
   Built by `run_application` and `Context`; shares the connection's handles.
 - **Desktop.Host** · [`export let fork = func -> Host`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/desktop.nra#L185)
@@ -66,7 +66,7 @@ The following public declarations are taken from the module source; each links t
   The status given to `quit`, or 0.
 - **Desktop.Host** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/desktop.nra#L430)
 - **Desktop** · [`export let Window = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/desktop.nra#L435)
-  A window of this application, identified by the host's handle. Usable from any task. Tagged `#Final`, `#Synchronized`.
+  A window of this application, identified by the host's handle. Usable from any task. Tagged `.Final`, `.Synchronized`.
 - **Desktop.Window** · [`export last handle: uint32 { get }`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/desktop.nra#L437)
   The host's handle; never reused while the application runs.
 - **Desktop.Window** · [`export let init = func(window_handle: uint32, through: Host)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/desktop.nra#L444)
@@ -91,7 +91,7 @@ The following public declarations are taken from the module source; each links t
 - **Desktop** · [`export let MenuTarget = enum (Native, Window)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/desktop.nra#L491)
   Where activating a menu item goes: a `MenuActivated` event for the child, or the focused window's page through `next_host_event()`.
 - **Desktop** · [`export let FileFilter = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/desktop.nra#L496)
-  A group of file types a dialog offers, such as "Images" with `png` and `jpg`. An extension is 1 to 16 ASCII letters and digits, or `*` for every file. Tagged `#Final`.
+  A group of file types a dialog offers, such as "Images" with `png` and `jpg`. An extension is 1 to 16 ASCII letters and digits, or `*` for every file. Tagged `.Final`.
 - **Desktop.FileFilter** · [`export last label: string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/desktop.nra#L498)
   The text the dialog shows for the group.
 - **Desktop.FileFilter** · [`export last extensions: string[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/desktop.nra#L500)
@@ -104,7 +104,7 @@ The following public declarations are taken from the module source; each links t
   Combines the label and the extensions into a hash that agrees with equals.
 - **Desktop.FileFilter** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/desktop.nra#L531)
 - **Desktop** · [`export let MenuItem = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/desktop.nra#L538)
-  One entry of an application menu: an item, a separator, or a submenu. Immutable; the `with_` functions answer a changed copy. Roles (`copy`, `paste`, `cut`, `undo`, `redo`, `select_all`, `quit`, `about`) are performed by the system, and their items never reach the child or the page. Tagged `#Final`.
+  One entry of an application menu: an item, a separator, or a submenu. Immutable; the `with_` functions answer a changed copy. Roles (`copy`, `paste`, `cut`, `undo`, `redo`, `select_all`, `quit`, `about`) are performed by the system, and their items never reach the child or the page. Tagged `.Final`.
 - **Desktop.MenuItem** · [`export last kind: string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/desktop.nra#L540)
   "item", "separator" or "submenu".
 - **Desktop.MenuItem** · [`export last id: string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/desktop.nra#L542)
@@ -141,7 +141,7 @@ The following public declarations are taken from the module source; each links t
 - **Desktop** · [`export let submenu = func(label: string, items: MenuItem[list]) -> MenuItem`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/desktop.nra#L637)
   A submenu labelled `label` holding `items`.
 - **Desktop** · [`export let GrantedFile = class implements closeable.Closeable`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/desktop.nra#L646)
-  The capability to read or to write the one file the user chose in a dialog. It names the file and never its directory. The window host performs the reads and writes; the child needs no `fs` capability. A read grant only reads and a write grant only writes (PermissionDenied otherwise); the file is replaced at the first write. `close` revokes the grant, after which every use is InvalidInput and another `close` does nothing. Tagged `#Final`, `#Synchronized`.
+  The capability to read or to write the one file the user chose in a dialog. It names the file and never its directory. The window host performs the reads and writes; the child needs no `fs` capability. A read grant only reads and a write grant only writes (PermissionDenied otherwise); the file is replaced at the first write. `close` revokes the grant, after which every use is InvalidInput and another `close` does nothing. Tagged `.Final`, `.Synchronized`.
 - **Desktop.GrantedFile** · [`export last handle: uint32 { get }`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/desktop.nra#L648)
   The host's handle of the grant.
 - **Desktop.GrantedFile** · [`export last name: string { get }`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/desktop.nra#L652)
@@ -158,7 +158,7 @@ The following public declarations are taken from the module source; each links t
   Revokes the grant. Closing again does nothing and answers Ok.
 - **Desktop.GrantedFile** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/desktop.nra#L724)
 - **Desktop** · [`export let Call = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/desktop.nra#L730)
-  One bridge call from a window. It carries nothing of the page: no URL, no script, no path. A call is handed to the task that runs its operation. Tagged `#Final`, `#Synchronized`.
+  One bridge call from a window. It carries nothing of the page: no URL, no script, no path. A call is handed to the task that runs its operation. Tagged `.Final`, `.Synchronized`.
 - **Desktop.Call** · [`export last id: uint32 { get }`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/desktop.nra#L732)
   The host's request identifier.
 - **Desktop.Call** · [`export last operation: string { get }`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/desktop.nra#L736)
@@ -177,7 +177,7 @@ The following public declarations are taken from the module source; each links t
   The window host's services for this call. Requests through it answer Cancelled once the call is cancelled.
 - **Desktop.Call** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/desktop.nra#L778)
 - **Desktop** · [`export let Dispatcher = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/desktop.nra#L803)
-  Maps each operation of a registry to its implementation. An operation without one answers the caller with error 13 (Unsupported). Each implementation runs as its own task: it must be task-safe and capture only transferable values (docs/lang/Concurrency.md section 5). Tagged `#Final`.
+  Maps each operation of a registry to its implementation. An operation without one answers the caller with error 13 (Unsupported). Each implementation runs as its own task: it must be task-safe and capture only transferable values (docs/lang/Concurrency.md section 5). Tagged `.Final`.
 - **Desktop.Dispatcher** · [`export last registry: Registry`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/desktop.nra#L805)
   The operations this dispatcher serves.
 - **Desktop.Dispatcher** · [`export let init = func(served: Registry)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/desktop.nra#L812)
@@ -190,7 +190,7 @@ The following public declarations are taken from the module source; each links t
   Runs `call` on the calling task: the status and reply bytes, 0 and the reply, or an error code and the UTF-8 message. `Context.run` runs each call as a task instead.
 - **Desktop.Dispatcher** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/desktop.nra#L870)
 - **Desktop** · [`export let Context = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/desktop.nra#L893)
-  The connection of the native child to its window host, used by the task that runs `start`. Tagged `#Final`, `#NotThreadSafe`.
+  The connection of the native child to its window host, used by the task that runs `start`. Tagged `.Final`, `.NotThreadSafe`.
 - **Desktop.Context** · [`export last registry: Registry`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/desktop.nra#L895)
   The registry sent in Hello.
 - **Desktop.Context** · [`export let init = func(served: Registry)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/desktop.nra#L922)

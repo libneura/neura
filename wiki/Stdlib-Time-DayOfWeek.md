@@ -20,9 +20,9 @@ The following public declarations are taken from the module source; each links t
 - **DayOfWeek** · [`export let DayOfWeek = enum (Monday, Tuesday, Wednesday, Thursday, Friday, Saturday, Sunday)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/day-of-week.nra#L7)
   The seven weekdays in ISO order, with Monday at ordinal zero.
 - **DayOfWeek** · [`export let plus = func(day: DayOfWeek, days: int64) -> DayOfWeek`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/day-of-week.nra#L11)
-  The day `days` after `day`; negative counts go back. Tagged `#Pure`, `#ThreadSafe`.
+  The day `days` after `day`; negative counts go back. Tagged `.Pure`, `.ThreadSafe`.
 - **DayOfWeek** · [`export let of_ordinal = func(ordinal: int) -> DayOfWeek`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/day-of-week.nra#L18)
-  0 for Monday through 6 for Sunday; anything else traps with "invalid argument: day of week". Tagged `#Pure`, `#ThreadSafe`.
+  0 for Monday through 6 for Sunday; anything else traps with "invalid argument: day of week". Tagged `.Pure`, `.ThreadSafe`.
 <!-- END SOURCE API -->
 
 ## Detailed contracts

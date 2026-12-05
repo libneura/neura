@@ -18,7 +18,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **ImmutableSet** · [`export let ImmutableSet = class<T> implements Set<T>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/immutable-set.nra#L15)
-  A read-only hash set with elements in first-occurrence order. Tagged `#Final`, `#NoDiscard`.
+  A read-only hash set with elements in first-occurrence order. Tagged `.Final`, `.NoDiscard`.
 - **ImmutableSet.ImmutableSet** · [`export let init = func(seal: Seal, values: T[list])`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/immutable-set.nra#L20)
   Copies the supplied elements into a private hash set, dropping later duplicates.
 - **ImmutableSet.ImmutableSet** · [`export let size = func -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/immutable-set.nra#L26)

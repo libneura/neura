@@ -145,7 +145,7 @@ No expression or statement starts with `.`, so a `.` where a declaration, a vari
 
 Whatever is an error with `#` is the same error with `.`: a dot tag before a statement that takes no tags is `E0909`, and an unknown or misspelled tag name is reported as it is for `#`. A `.` at the start of a declaration that is followed by neither a tag name nor `[` is a syntax error at the `.`.
 
-`neura fmt` keeps the sigil the author wrote: `--tag-style=keep` is the default on the command line and in the editor's formatter. `--tag-style=dot` rewrites every tag's sigil to `.` and `--tag-style=hash` rewrites every sigil to `#`. Each is an explicit conversion that changes sigils and nothing else. The standard library, the examples, and the tests are written with `.`, and dedicated fixtures keep the `#` spelling and mixed spellings under test. Diagnostics and generated documentation that print a tag keep printing it as `#Name` in 0.3.1.
+Later in 0.3.1 the `#` sigil was retired: `#` before a tag is [E0272](../diagnostics/E0272.md), which `neura check --fix` rewrites to `.`, and `neura fmt --tag-style` was removed ([Tags](Tags.md#the-tag-sigil)). Diagnostics, `neura tags` and generated documentation print a tag as `.Name`.
 
 ## Laws
 
@@ -1165,7 +1165,7 @@ let Node = class (
     };
 );
 
-#Immutable
+.Immutable
 let Config = class (
     export last debug: bool;
 

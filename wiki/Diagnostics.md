@@ -95,6 +95,7 @@ Errors about declarations, scopes, and name resolution.
 | [E0269](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0269.md) | Unicode escape that is not a scalar value |
 | [E0270](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0270.md) | string literal escapes that are not valid UTF-8 |
 | [E0271](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0271.md) | dot tag without a name or group |
+| [E0272](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0272.md) | retired '#' tag sigil |
 | [E0301](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0301.md) | duplicate local binding |
 | [E0302](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0302.md) | duplicate declaration |
 | [E0303](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0303.md) | duplicate parameter or field name |
@@ -281,9 +282,9 @@ Errors about tasks, scopes, and isolation.
 | [E0605](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0605.md) | scope-bound value leaves its scope |
 | [E0606](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0606.md) | invalid select |
 | [E0607](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0607.md) | scope block outside a function body |
-| [E0608](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0608.md) | #ThreadSafe function that is not task-safe |
-| [E0609](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0609.md) | #ThreadSafe class whose instances cannot be shared |
-| [E0610](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0610.md) | #NotThreadSafe class that promises sharing |
+| [E0608](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0608.md) | .ThreadSafe function that is not task-safe |
+| [E0609](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0609.md) | .ThreadSafe class whose instances cannot be shared |
+| [E0610](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0610.md) | .NotThreadSafe class that promises sharing |
 
 ## E07xx: Modules and imports
 
@@ -348,13 +349,13 @@ Errors about `#` tags before declarations ([Tags](Tags)).
 | [E0914](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0914.md) | extension of a sealed type outside its module |
 | [E0915](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0915.md) | unknown warning in a tag |
 | [E0916](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0916.md) | result tag on a function without a result |
-| [E0917](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0917.md) | #Pure function that is not pure |
-| [E0918](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0918.md) | assignable field in an #Immutable class |
-| [E0919](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0919.md) | field of a mutable type in an #Immutable class |
-| [E0920](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0920.md) | #Immutable class with a base or subclass that is not #Immutable |
-| [E0921](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0921.md) | #Synchronized on a method without a body to guard |
+| [E0917](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0917.md) | .Pure function that is not pure |
+| [E0918](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0918.md) | assignable field in an .Immutable class |
+| [E0919](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0919.md) | field of a mutable type in an .Immutable class |
+| [E0920](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0920.md) | .Immutable class with a base or subclass that is not .Immutable |
+| [E0921](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0921.md) | .Synchronized on a method without a body to guard |
 | [E0922](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0922.md) | override of a synchronized method that is not synchronized |
-| [E0923](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0923.md) | #HostEffects on a function that is not a host binding without a body |
+| [E0923](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0923.md) | .HostEffects on a function that is not a host binding without a body |
 | [E1100](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E1100.md) | string chain operand that is not a string |
 
 ## E10xx: Applications
@@ -446,8 +447,8 @@ Warnings do not stop compilation unless `-Werror` or a `#Deny` tag makes them er
 | --- | --- | --- |
 | [W0001](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/W0001.md) | `deprecated` | use of a deprecated declaration |
 | [W0002](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/W0002.md) | `experimental` | use of an experimental declaration |
-| [W0003](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/W0003.md) | `unused-result` | discarded result of a #NoDiscard call |
-| [W0004](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/W0004.md) | `inline` | #Inline(always: true) function that cannot be inlined |
+| [W0003](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/W0003.md) | `unused-result` | discarded result of a .NoDiscard call |
+| [W0004](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/W0004.md) | `inline` | .Inline(always: true) function that cannot be inlined |
 | [W0005](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/W0005.md) | `setter-never-stores` | setter that never stores its field |
 | [W0006](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/W0006.md) | `nil-access` | access through a reference that may be nil |
 | [W0007](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/W0007.md) | `nil-argument` | possibly nil value goes into a non-nil binding |

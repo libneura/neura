@@ -28,8 +28,11 @@ kind of file that holds Neura source, so that one commit is one category:
    `test` blocks as programs; the others with `--syntax-only`, and only as
    a literal is (no other diagnostic, every edit on the retired spelling),
    so an expression fragment gets no ';'. An `error`, `rejected` or
-   `warning` example shows its diagnostic on purpose and is left alone,
-   and listed when it holds a site. Running text
+   `warning` example of one of the category's codes shows the form on
+   purpose and is left alone (listed when it holds a site); an example of
+   another code is edited where every edit is on the retired spelling, is
+   listed as a diagnostic example edited, and must then still report its
+   documented code (check-doc-examples.py). Running text
    is never edited; the lines that mention the retired form (the category's
    `prose` pattern) are listed for the documentation;
 5. then, unless --dry-run, the UI expectations of every area it touched are
@@ -106,13 +109,31 @@ CATEGORIES = {
         skip=HISTORY + ("tests/ui/parser/*", "docs/diagnostics/E0201.md", "tests/frontend.cmake"),
         demonstration=True,
     ),
+    # The retired '#' tag sigil (E0272): '#' before a tag or a group becomes
+    # '.'. The sigil's own tests keep '#': the fixtures of tests/tags, and
+    # the UI tests that expect E0272 (skipped as the category's own).
+    "tags": Category(
+        codes=("E0272",),
+        skip=HISTORY + ("tests/tags/hash-tags.nra", "tests/tags/mixed-tags.nra", "tests/tags/dot_tags.py",
+                        "tests/ui/tags/hash-after-missing-semicolon.nra",
+                        "docs/diagnostics/E0272.md", "docs/lang/Neura0.3.1.md"),
+        prose=r"(?<![\w&])#\[?[A-Z][A-Za-z0-9]*",
+        # A tag name is capitalised, so neither a C preprocessor line nor a
+        # CMake bracket comment (#[[, #[=[) nor an HTML entity matches.
+        spelling=r"(?:(?<=\\n)|(?<![\w&]))#(?=\[(?![\[=])|[A-Z])",
+    ),
 }
 
 # Strings in tests that may hold Neura source, as (pattern, group, raw).
 # A raw string is written back as it is; one with escapes is only listed.
 EMBEDDED = {
-    ".cmake": [re.compile(r"\[(=*)\[\n?(.*?)\]\1\]", re.DOTALL)],
-    ".py": [re.compile(r'(?<![\w])(r?)"""(.*?)"""', re.DOTALL), re.compile(r"(?<![\w])(r?)'''(.*?)'''", re.DOTALL)],
+    # A bracket argument (or a bracket comment, after "#") opens after a
+    # space, a "(" or a line start, never inside a quoted regular
+    # expression such as "\\[[EW]".
+    ".cmake": [re.compile(r"(?<![^\s(#])\[(=*)\[\n?(.*?)\]\1\]", re.DOTALL)],
+    # One pattern for both quotes, so that the text is read left to right
+    # as Python reads it; the content is group 2 or group 3.
+    ".py": [re.compile(r'''(?<![\w])(r?)(?:"""(.*?)"""|\'\'\'(.*?)\'\'\')''', re.DOTALL)],
     ".cpp": [re.compile(r'R"([^(\s]*)\((.*?)\)\1"', re.DOTALL)],
     ".hpp": [re.compile(r'R"([^(\s]*)\((.*?)\)\1"', re.DOTALL)],
 }
@@ -132,6 +153,9 @@ class Report:
     literal_edits: list[str] = dataclasses.field(default_factory=list)
     # Literals and lines that hold the retired spelling and are left alone.
     left_alone: list[str] = dataclasses.field(default_factory=list)
+    # Examples of another diagnostic that were edited: each must still
+    # report exactly its documented code (check-doc-examples.py).
+    diagnostic_examples: list[str] = dataclasses.field(default_factory=list)
     # Errors of other codes: a stage stops at one, so sites after it are
     # not seen (many tests fail on purpose).
     stopped: list[str] = dataclasses.field(default_factory=list)
@@ -290,6 +314,9 @@ def literal_verdict(before: str, found: str, after: str | None) -> str | None:
     typed sites); `after` the --syntax-only report of the fixed text with
     every code, which must hold no record at all.
     """
+    # In --syntax-only mode every other diagnostic is a lexer or parser one,
+    # so "refused for another diagnostic" and "does not parse" are this one
+    # verdict; there is no second check to look for.
     if records(before, "error"):
         return "it does not lex and parse as Neura apart from the category's sites"
     if not records(before, "edit", "nofix", "conflict") and not records(found, "edit", "nofix", "conflict"):
@@ -343,13 +370,23 @@ def embedded_blocks(path: str, text: str, spelling: re.Pattern | None = None):
     A literal is a candidate when it looks like Neura or holds the retired
     spelling; whether it is Neura is decided by literal_verdict.
     """
-    for pattern in EMBEDDED.get(Path(path).suffix, []):
-        for match in pattern.finditer(text):
-            content = match.group(2)
-            if not NEURA_HINT.search(content) and not (spelling and spelling.search(content)):
-                continue
-            raw = path.endswith((".cmake", ".cpp", ".hpp")) or match.group(1) == "r" or "\\" not in content
-            yield match.start(2), match.end(2), content, raw
+    # The patterns of one kind of file are read together, left to right, as
+    # the file's own language reads them: a literal that starts inside an
+    # earlier one (a ''' inside a \"\"\" string) is part of it, not a
+    # literal of its own, so no text is ever taken by two literals.
+    matches = sorted((match for pattern in EMBEDDED.get(Path(path).suffix, []) for match in pattern.finditer(text)),
+                     key=lambda match: match.start())
+    taken = 0
+    for match in matches:
+        if match.start() < taken:
+            continue
+        taken = match.end()
+        group = 3 if match.re.groups >= 3 and match.group(3) is not None else 2
+        content = match.group(group)
+        if not NEURA_HINT.search(content) and not (spelling and spelling.search(content)):
+            continue
+        raw = path.endswith((".cmake", ".cpp", ".hpp")) or match.group(1) == "r" or "\\" not in content
+        yield match.start(group), match.end(group), content, raw
 
 
 def fix_embedded(neura: Path, path: str, category: Category, dry_run: bool, report: Report) -> None:
@@ -422,13 +459,21 @@ def fix_markdown(neura: Path, path: str, category: Category, dry_run: bool, repo
         fixed, found = fix_text(neura, body, "example.nra", codes, whole)
         where = f"{path}:{index + 1}"
         sited = records(found, "edit", "nofix", "conflict")
-        # An example of a diagnostic shows the mistake on purpose. A block
-        # that is not a whole program is edited only as a literal is: no
-        # other diagnostic, and every edit on the retired spelling, so that
-        # an expression fragment, which is not a statement, gets no ';'.
+        # An example of one of the category's own diagnostics shows the
+        # retired form on purpose and is left alone. An example of another
+        # diagnostic is edited where every edit is on the retired spelling;
+        # the diagnostic it shows is its own, so other errors do not refuse
+        # it, and check-doc-examples.py must then show it reporting exactly
+        # its documented code. Any other block that is not a whole program
+        # is edited only as a literal is: no other diagnostic, and every
+        # edit on the retired spelling, so that an expression fragment,
+        # which is not a statement, gets no ';'.
         refusal = None
-        if block is not None and block.kind in ("error", "rejected", "warning"):
-            refusal = f"it is an `example: {block.kind}` block, which shows a diagnostic"
+        shown = block is not None and block.kind in ("error", "rejected", "warning")
+        if shown and any(code in block.argument for code in category.codes):
+            refusal = f"it is an `example: {block.kind}` block of the category's own diagnostic"
+        elif shown:
+            refusal = edits_off_spelling(body, found, spelling)
         elif not whole and records(found, "error"):
             refusal = "it is a fragment with diagnostics outside the category"
         elif not whole:
@@ -439,6 +484,8 @@ def fix_markdown(neura: Path, path: str, category: Category, dry_run: bool, repo
             continue
         report.read(where, found)
         if has_edits(found) and fixed is not None and fixed != body:
+            if shown:
+                report.diagnostic_examples.append(f"{where}: `example: {block.kind}: {block.argument}`")
             new = "\n".join((" " * indent + line) if line else line for line in fixed.split("\n"))
             replacements.append((index + 1, end, new.rstrip("\n").split("\n")))
     if prose:
@@ -609,6 +656,8 @@ def main() -> int:
         print(f"needs a hand: {line}")
     for line in report.literal_edits:
         print(f"literal edit: {line}")
+    for line in report.diagnostic_examples:
+        print(f"diagnostic example edited: {line}")
     for line in report.left_alone:
         print(f"literal: {line}")
     for line in report.prose:
@@ -619,7 +668,8 @@ def main() -> int:
             print(f"stopped: {line}")
     needs = bool(report.hands or report.refused)
     print(f"{len(report.hands)} sites or blocks need a hand; {len(report.refused)} refusals; "
-          f"{len(report.literal_edits)} literal edits to read; {len(report.left_alone)} literals or lines "
+          f"{len(report.literal_edits)} literal edits to read; "
+          f"diagnostic examples edited: {len(report.diagnostic_examples)}; {len(report.left_alone)} literals or lines "
           f"left alone that hold the retired form; "
           f"{len(report.prose)} prose lines to edit in the documentation phase; "
           f"{len(report.stopped)} checks stopped at an error of another code.")

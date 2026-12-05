@@ -270,7 +270,7 @@ neura test -I src tests/greeter-tests.nra  # tests need the source root
 ```neura
 let Retry = module (
     /// Shared with the other modules of acme/http-client; not part of the public API.
-    #Internal
+    .Internal
     export let backoff_ms = func(attempt: int) -> int => 100 * attempt;
 
     export let delays = func(attempts: int) -> int[list] {

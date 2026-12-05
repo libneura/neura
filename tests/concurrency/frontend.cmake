@@ -462,7 +462,7 @@ let Token = class (
     };
     export let id = func() -> int => 7;
 );
-#ThreadSafe
+.ThreadSafe
 let admitted = func() -> int {
     last value: Token = new Token();
     return value.id();
@@ -483,7 +483,7 @@ let Token = class (
     | set: value;
     export let id = func() -> int => 7;
 );
-#ThreadSafe
+.ThreadSafe
 let child = func() -> int {
     last value: Token = new Token();
     return value.id();

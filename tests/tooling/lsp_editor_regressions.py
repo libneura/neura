@@ -129,7 +129,7 @@ class EditorRegressionTests(unittest.TestCase):
     def test_class_override_candidates_filter_forbidden_members(self):
         source = ('let View = interface (let required = func -> int;);\n'
                   'let Base = class (\n export let open = func -> int => 1;\n'
-                  ' #Final\n export let closed = func -> int => 1;\n'
+                  ' .Final\n export let closed = func -> int => 1;\n'
                   ' export let field = 1;\n export let init = func {};\n'
                   ' export static let utility = func -> int => 1;\n'
                   ' export let generic = func<T>(value: T) -> T => value;\n'
@@ -321,12 +321,24 @@ class EditorRegressionTests(unittest.TestCase):
         self.assertNotIn('@brief', hover)
 
     def test_dot_tag_completion_uses_parser_context(self):
-        for index, prefix in enumerate(('.', '#', '.[', '#[')):
+        for index, prefix in enumerate(('.', '.[')):
             with self.subTest(prefix=prefix):
                 path = self.root / f'tags-{index}.nra'
                 self.client.open(path, prefix + 'Not')
                 items = self.client.request('textDocument/completion', params(path, 0, len(prefix) + 3))['items']
                 self.assertIn('Note', [item['label'] for item in items])
+
+        # The retired '#' (E0272) is not a tag opener: the answer holds no
+        # tag name, and '#' does not trigger completion.
+        self.assertNotIn('#', self.client.capabilities['completionProvider']['triggerCharacters'])
+        for index, prefix in enumerate(('#', '#[')):
+            with self.subTest(prefix=prefix):
+                path = self.root / f'retired-tags-{index}.nra'
+                self.client.open(path, prefix + 'Not')
+                result = self.client.request('textDocument/completion', params(path, 0, len(prefix) + 3))
+                labels = [item['label'] for item in result['items']]
+                self.assertNotIn('Note', labels)
+                self.assertNotIn('NotThreadSafe', labels)
 
         path = self.root / 'continued-member.nra'
         self.client.open(path, 'let Store = module (export let Notice = 1;);\n'
@@ -335,6 +347,15 @@ class EditorRegressionTests(unittest.TestCase):
         labels = [item['label'] for item in items]
         self.assertIn('Notice', labels)
         self.assertNotIn('Note', labels)
+
+    def test_tag_hover_shows_the_dot_sigil_only(self):
+        path = self.root / 'tag-hover.nra'
+        self.client.open(path, '.Final\nlet A = class ();\n#Final\nlet B = class ();\n')
+        hover = self.client.request('textDocument/hover', params(path, 0, 2))['contents']['value']
+        self.assertIn('.Final', hover)
+        self.assertNotIn('#Final', hover)
+        # A tag written with the retired '#' is presented only through E0272.
+        self.assertIsNone(self.client.request('textDocument/hover', params(path, 2, 2)))
 
     def test_completion_ignores_strings_and_comments(self):
         self.assertEqual(self.labels('let text = "import:Std.<cursor>";'), set())

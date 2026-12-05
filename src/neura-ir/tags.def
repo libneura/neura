@@ -119,7 +119,7 @@ NEURA_TAG(Specialize, 33, Optimization, Callables | Class, reserved, true, "type
 NEURA_TAG(TailCall, 34, Optimization, Callables, reserved, false, "", "0.2.0",
           "require that the self-calls in tail position reuse the frame", "rewrite the recursion as a loop")
 NEURA_TAG(Flatten, 35, Optimization, Callables, reserved, false, "", "0.2.0",
-          "inline every call made by the function", "mark the callees #Inline(always: true)")
+          "inline every call made by the function", "mark the callees .Inline(always: true)")
 NEURA_TAG(CompileTime, 36, Optimization, Callables | Values, reserved, false, "", "0.2.0",
           "evaluate during compilation",
           "a const binding with a literal initializer is already folded; use const")
@@ -207,7 +207,7 @@ NEURA_TAG(Allow, 70, Diagnostics, Declarations & ~Variant, implemented, true, "w
 NEURA_TAG(Deny, 71, Diagnostics, Declarations & ~Variant, implemented, true, "warnings:w+", "0.2.0",
           "turns the named warnings into errors inside the declaration", "")
 NEURA_TAG(Expect, 72, Diagnostics, Declarations & ~Variant, reserved, true, "warnings:w+", "0.2.0",
-          "silences the named warnings and reports when none occurs", "use #Allow")
+          "silences the named warnings and reports when none occurs", "use .Allow")
 
 // Security
 NEURA_TAG(RequiresCapability, 73, Security, Callables | Module, reserved, true, "capability:n+", "0.2.0",

@@ -4,7 +4,7 @@ error[E0602]: a value of type Box is not transferable, so it cannot be given to 
 11 | ...ed = guard.with<guards.Guarded<Box>>(func(state: Box) -> guards.Guarded<Box> => new(state));
    |                                                                                    ^^^^^^^^^^ not transferable
    |
-   = note: tasks may share an instance of a class marked #Immutable, or of a monitor, whose exported methods are #Synchronized
+   = note: tasks may share an instance of a class marked .Immutable, or of a monitor, whose exported methods are .Synchronized
    = help: build the state inside the guard with Guarded.create(initializer)
 
 For more information about this error, try `neura explain E0602`.

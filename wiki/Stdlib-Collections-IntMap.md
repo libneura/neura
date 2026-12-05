@@ -18,7 +18,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **IntMap** · [`export let IntMap = class<V> implements MutableMap<int, V>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/int-map.nra#L22)
-  A mutable hash table that visits entries in insertion order. Tagged `#NotThreadSafe`.
+  A mutable hash table that visits entries in insertion order. Tagged `.NotThreadSafe`.
 - **IntMap.IntMap** · [`export let init = func(seal: Seal, table: hash_core.HashCore)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/int-map.nra#L33)
   Initializes a map over the empty table supplied by the module factory.
 - **IntMap.IntMap** · [`export let size = func -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/int-map.nra#L38)
@@ -30,7 +30,7 @@ The following public declarations are taken from the module source; each links t
 - **IntMap.IntMap** · [`export let contains_key = func(key: int) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/int-map.nra#L51)
   Reports whether an entry exists for `key`.
 - **IntMap.IntMap** · [`export let get = func(key: int) -> optional.Optional<V>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/int-map.nra#L55)
-  Returns the associated value as `Some`, or `None` when the key is absent. Tagged `#NoDiscard`.
+  Returns the associated value as `Some`, or `None` when the key is absent. Tagged `.NoDiscard`.
 - **IntMap.IntMap** · [`export let get_or = func(key: int, fallback: V) -> V`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/int-map.nra#L64)
   Returns the associated value, or `fallback` when the key is absent.
 - **IntMap.IntMap** · [`export let require = func(key: int) -> V`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/int-map.nra#L70)

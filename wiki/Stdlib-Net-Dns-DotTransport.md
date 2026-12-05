@@ -21,7 +21,7 @@ The following public declarations are taken from the module source; each links t
 - **DotTransport** · [`export const DotPort: int = 853`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/dot-transport.nra#L20)
   The DoT port (RFC 7858 section 3.1).
 - **DotTransport** · [`export let DotTransport = class implements transports.DnsTransport`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/dot-transport.nra#L24)
-  A DoT transport: one TLS connection per exchange. Tagged `#Final`, `#NotThreadSafe`.
+  A DoT transport: one TLS connection per exchange. Tagged `.Final`, `.NotThreadSafe`.
 - **DotTransport.DotTransport** · [`export last server: SocketAddr`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/dot-transport.nra#L26)
   The server.
 - **DotTransport.DotTransport** · [`export last config: TlsConfig`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/dot-transport.nra#L28)

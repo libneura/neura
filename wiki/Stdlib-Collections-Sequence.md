@@ -18,7 +18,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **Sequence** · [`export let Sequence = class<T> implements Iterable<T>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/sequence.nra#L27)
-  A lazy traversal that can be handed to a downstream operation only once. Tagged `#Final`, `#NoDiscard`, `#NotThreadSafe`.
+  A lazy traversal that can be handed to a downstream operation only once. Tagged `.Final`, `.NoDiscard`, `.NotThreadSafe`.
 - **Sequence.Sequence** · [`export let init = func(more: func() -> bool, pull: func() -> T)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/sequence.nra#L38)
   Constructs a lazy sequence from an availability check and an element pull.
 - **Sequence.Sequence** · [`export let iterator = func -> Iterator<T>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/sequence.nra#L48)
@@ -74,17 +74,17 @@ The following public declarations are taken from the module source; each links t
 - **Sequence.Sequence** · [`export let none = func(test: func(T) -> bool) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/sequence.nra#L462)
   Returns false at the first element accepted by `test`, or true at exhaustion.
 - **Sequence.Sequence** · [`export let reduce = func(f: func(T, T) -> T) -> optional.Optional<T>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/sequence.nra#L474)
-  Combines elements from left to right, starting with the first. Returns `None` when empty. Tagged `#NoDiscard`.
+  Combines elements from left to right, starting with the first. Returns `None` when empty. Tagged `.NoDiscard`.
 - **Sequence.Sequence** · [`export let first = func -> optional.Optional<T>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/sequence.nra#L486)
-  Returns the first element as `Some`, or `None` when empty. Pulls at most one element. Tagged `#NoDiscard`.
+  Returns the first element as `Some`, or `None` when empty. Pulls at most one element. Tagged `.NoDiscard`.
 - **Sequence.Sequence** · [`export let last = func -> optional.Optional<T>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/sequence.nra#L494)
-  Consumes all elements and returns the last as `Some`, or `None` when empty. Tagged `#NoDiscard`.
+  Consumes all elements and returns the last as `Some`, or `None` when empty. Tagged `.NoDiscard`.
 - **Sequence.Sequence** · [`export let find = func(test: func(T) -> bool) -> optional.Optional<T>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/sequence.nra#L506)
-  Returns the first element accepted by `test` as `Some`, or `None` at exhaustion. Tagged `#NoDiscard`.
+  Returns the first element accepted by `test` as `Some`, or `None` at exhaustion. Tagged `.NoDiscard`.
 - **Sequence.Sequence** · [`export let min = func(c: func(T, T) -> ordering.Ordering) -> optional.Optional<T>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/sequence.nra#L519)
-  Returns the first of the least elements according to `c`, or `None` when empty. Tagged `#NoDiscard`.
+  Returns the first of the least elements according to `c`, or `None` when empty. Tagged `.NoDiscard`.
 - **Sequence.Sequence** · [`export let max = func(c: func(T, T) -> ordering.Ordering) -> optional.Optional<T>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/sequence.nra#L524)
-  Returns the first of the greatest elements according to `c`, or `None` when empty. Tagged `#NoDiscard`.
+  Returns the first of the greatest elements according to `c`, or `None` when empty. Tagged `.NoDiscard`.
 - **Sequence.Sequence** · [`export let to_set = func -> hash_set.HashSet<T>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/sequence.nra#L529)
   A HashSet of the elements in first-occurrence order, by equals and hash_code.
 - **Sequence.Sequence** · [`export let to_map = func<K, V>(key: func(T) -> K, value: func(T) -> V) -> hash_map.HashMap<K, V>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/sequence.nra#L541)
@@ -104,7 +104,7 @@ The following public declarations are taken from the module source; each links t
 - **Sequence** · [`export let iterate = func<T>(seed: T, step: func(T) -> T) -> Sequence<T>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/sequence.nra#L707)
   Returns an infinite sequence starting with `seed` and repeatedly applying `step`. The step runs only when the next element is pulled.
 - **Sequence** · [`export let range = func(start: int, end: int) -> Sequence<int>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/sequence.nra#L725)
-  Returns the integers in ascending order from `start` inclusive to `end` exclusive. The sequence is empty when `end` is at or below `start`. Tagged `#Pure`, `#ThreadSafe`.
+  Returns the integers in ascending order from `start` inclusive to `end` exclusive. The sequence is empty when `end` is at or below `start`. Tagged `.Pure`, `.ThreadSafe`.
 - **Sequence** · [`export let join = func(s: Sequence<string>, separator: string) -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/sequence.nra#L739)
   The strings with `separator` between consecutive ones.
 - **Sequence** · [`export let sum_int32 = func(s: Sequence<int>) -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/sequence.nra#L755)

@@ -10,7 +10,7 @@ Import `Std.Crypto.Enclave.MemoryKeyStore` to use this module. The [package spec
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **MemoryKeyStore** · [`export let MemoryKeyHandle = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/enclave/memory-key-store.nra#L34)
-  A versioned key capability scoped to the store that issued it. Tagged `#Final`. Since 0.3.0.
+  A versioned key capability scoped to the store that issued it. Tagged `.Final`. Since 0.3.0.
 - **MemoryKeyStore.MemoryKeyHandle** · [`export last label: string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/enclave/memory-key-store.nra#L40)
   The key's textual label. Since 0.3.0.
 - **MemoryKeyStore.MemoryKeyHandle** · [`export last version: uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/enclave/memory-key-store.nra#L45)
@@ -25,25 +25,25 @@ The following public declarations are taken from the module source; each links t
 - **MemoryKeyStore.MemoryKeyHandle** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/enclave/memory-key-store.nra#L79)
   A fixed placeholder that hides key handles and labels. Since 0.3.0.
 - **MemoryKeyStore** · [`export let MemoryKeyStore = class implements VersionedKeyStore<MemoryKeyHandle>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/enclave/memory-key-store.nra#L112)
-  An isolated in-memory store. An instance belongs to one task at a time. Tagged `#Final`, `#NotThreadSafe`. Since 0.3.0.
+  An isolated in-memory store. An instance belongs to one task at a time. Tagged `.Final`, `.NotThreadSafe`. Since 0.3.0.
 - **MemoryKeyStore.MemoryKeyStore** · [`export let provider_name = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/enclave/memory-key-store.nra#L120)
-  The provider name `memory`. Tagged `#NoDiscard`. Since 0.3.0.
+  The provider name `memory`. Tagged `.NoDiscard`. Since 0.3.0.
 - **MemoryKeyStore.MemoryKeyStore** · [`export let generate_key = func(algorithm: Algorithm, label: string) -> Result<MemoryKeyHandle>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/enclave/memory-key-store.nra#L125)
-  Generates a fresh key using the operating system. Returns entropy or unsupported-algorithm errors. Tagged `#NoDiscard`. Since 0.3.0.
+  Generates a fresh key using the operating system. Returns entropy or unsupported-algorithm errors. Tagged `.NoDiscard`. Since 0.3.0.
 - **MemoryKeyStore.MemoryKeyStore** · [`export let generate_key_with_drbg = func(algorithm: Algorithm, label: string, generator: drbg.ChaCha20Drbg) -> Result<MemoryKeyHandle>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/enclave/memory-key-store.nra#L134)
-  Generates a fresh key with a caller-supplied generator. Tagged `#NoDiscard`. Since 0.3.0.
+  Generates a fresh key with a caller-supplied generator. Tagged `.NoDiscard`. Since 0.3.0.
 - **MemoryKeyStore.MemoryKeyStore** · [`export let import_key = func(algorithm: Algorithm, label: string, material: uint8[list]) -> Result<MemoryKeyHandle>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/enclave/memory-key-store.nra#L144)
-  Imports a private copy and issues the next version. AES-SIV expects a 64-byte key and the other supported algorithms expect 32 bytes. A wrong length or malformed label traps. Tagged `#NoDiscard`. Since 0.3.0.
+  Imports a private copy and issues the next version. AES-SIV expects a 64-byte key and the other supported algorithms expect 32 bytes. A wrong length or malformed label traps. Tagged `.NoDiscard`. Since 0.3.0.
 - **MemoryKeyStore.MemoryKeyStore** · [`export let resolve = func(label: string, version: uint32) -> Result<MemoryKeyHandle>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/enclave/memory-key-store.nra#L200)
-  Resolves one live version under an exact label. Deleted or unknown keys return crypto.key; policy denial returns crypto.policy. Tagged `#NoDiscard`. Since 0.3.0.
+  Resolves one live version under an exact label. Deleted or unknown keys return crypto.key; policy denial returns crypto.policy. Tagged `.NoDiscard`. Since 0.3.0.
 - **MemoryKeyStore.MemoryKeyStore** · [`export let sign = func(key: MemoryKeyHandle, message: uint8[list]) -> Result<uint8[list]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/enclave/memory-key-store.nra#L215)
-  Ed25519 signature or HMAC-SHA-256 under a live signing key. Tagged `#NoDiscard`. Since 0.3.0.
+  Ed25519 signature or HMAC-SHA-256 under a live signing key. Tagged `.NoDiscard`. Since 0.3.0.
 - **MemoryKeyStore.MemoryKeyStore** · [`export let wrap_key = func(key: MemoryKeyHandle, data_key: uint8[list], associated_data: uint8[list]) -> Result<uint8[list]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/enclave/memory-key-store.nra#L232)
-  AES-SIV wrapping with the supplied associated data under a live wrapping key. Tagged `#NoDiscard`. Since 0.3.0.
+  AES-SIV wrapping with the supplied associated data under a live wrapping key. Tagged `.NoDiscard`. Since 0.3.0.
 - **MemoryKeyStore.MemoryKeyStore** · [`export let unwrap_key = func(key: MemoryKeyHandle, wrapped: uint8[list], associated_data: uint8[list]) -> Result<uint8[list]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/enclave/memory-key-store.nra#L241)
-  Authenticates and unwraps a data key under a live wrapping key. Tagged `#NoDiscard`. Since 0.3.0.
+  Authenticates and unwraps a data key under a live wrapping key. Tagged `.NoDiscard`. Since 0.3.0.
 - **MemoryKeyStore.MemoryKeyStore** · [`export let delete_key = func(key: MemoryKeyHandle) -> Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/enclave/memory-key-store.nra#L250)
-  Wipes the stored copy, removes the live key and retires that version. Tagged `#NoDiscard`. Since 0.3.0.
+  Wipes the stored copy, removes the live key and retires that version. Tagged `.NoDiscard`. Since 0.3.0.
 - **MemoryKeyStore.MemoryKeyStore** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/enclave/memory-key-store.nra#L264)
   A fixed placeholder for the store contents. Since 0.3.0.
 <!-- END SOURCE API -->

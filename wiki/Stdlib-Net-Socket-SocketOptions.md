@@ -21,7 +21,7 @@ The following public declarations are taken from the module source; each links t
 - **SocketOptions** · [`export let SocketKind = enum (TcpStream, TcpListener, Udp, UnixStream, UnixDatagram)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/socket-options.nra#L33)
   The kind of socket an option set is built for.
 - **SocketOptions** · [`export let SocketOptions = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/socket-options.nra#L55)
-  A validated option set: the host option numbers and values in option-number order, and whether the socket uses Multipath TCP. Tagged `#Final`.
+  A validated option set: the host option numbers and values in option-number order, and whether the socket uses Multipath TCP. Tagged `.Final`.
 - **SocketOptions.SocketOptions** · [`export last kind: SocketKind`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/socket-options.nra#L57)
   The kind the set was validated for.
 - **SocketOptions.SocketOptions** · [`export last multipath: bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/socket-options.nra#L59)
@@ -29,11 +29,11 @@ The following public declarations are taken from the module source; each links t
 - **SocketOptions.SocketOptions** · [`export let init = func(for_kind: SocketKind, settings: [int, int64][list], uses_multipath: bool)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/socket-options.nra#L64)
   Use `SocketOptionsBuilder.build` or `none`.
 - **SocketOptions.SocketOptions** · [`export let settings = func -> [int, int64][list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/socket-options.nra#L74)
-  The option numbers and values in option-number order (the numbers of `neura.net.option.set`: 1 `SO_REUSEADDR` through 12 `SO_BROADCAST`; booleans are 0 or 1, the user timeout is in milliseconds and the keepalive timers in seconds). A copy. Tagged `#NoDiscard`.
+  The option numbers and values in option-number order (the numbers of `neura.net.option.set`: 1 `SO_REUSEADDR` through 12 `SO_BROADCAST`; booleans are 0 or 1, the user timeout is in milliseconds and the keepalive timers in seconds). A copy. Tagged `.NoDiscard`.
 - **SocketOptions.SocketOptions** · [`export let is_empty = func -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/socket-options.nra#L84)
-  True when no option is set and multipath is off, so applying needs no host call. Tagged `#Pure`.
+  True when no option is set and multipath is off, so applying needs no host call. Tagged `.Pure`.
 - **SocketOptions.SocketOptions** · [`export let value_of = func(option: int) -> int64`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/socket-options.nra#L88)
-  The value set for option number `option`, or -1 when it is not set. Tagged `#Pure`.
+  The value set for option number `option`, or -1 when it is not set. Tagged `.Pure`.
 - **SocketOptions.SocketOptions** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/socket-options.nra#L99)
   Equal when the kind, the settings and the multipath flag are.
 - **SocketOptions.SocketOptions** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/socket-options.nra#L119)
@@ -41,7 +41,7 @@ The following public declarations are taken from the module source; each links t
 - **SocketOptions.SocketOptions** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/socket-options.nra#L130)
   Text such as "SocketOptions(TcpStream: no_delay=1, keep_alive=1)".
 - **SocketOptions** · [`export let SocketOptionsBuilder = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/socket-options.nra#L148)
-  Collects option values; `build` validates them for one socket kind. Setting an option again replaces its value. Tagged `#Final`, `#NotThreadSafe`.
+  Collects option values; `build` validates them for one socket kind. Setting an option again replaces its value. Tagged `.Final`, `.NotThreadSafe`.
 - **SocketOptions.SocketOptionsBuilder** · [`export let init = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/socket-options.nra#L155)
   An empty builder.
 - **SocketOptions.SocketOptionsBuilder** · [`export let set_reuse_address = func(enabled: bool)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/socket-options.nra#L165)
@@ -71,15 +71,15 @@ The following public declarations are taken from the module source; each links t
 - **SocketOptions.SocketOptionsBuilder** · [`export let set_multipath = func(enabled: bool)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/socket-options.nra#L228)
   Creates the socket with Multipath TCP (`IPPROTO_MPTCP`, Linux 5.6 and later; Unsupported on Windows).
 - **SocketOptions.SocketOptionsBuilder** · [`export let build = func(kind: SocketKind) -> Result<SocketOptions>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/socket-options.nra#L235)
-  The validated option set for `kind`, or the first problem as a Custom error with the code `socket.options` (see the module documentation). Tagged `#NoDiscard`.
+  The validated option set for `kind`, or the first problem as a Custom error with the code `socket.options` (see the module documentation). Tagged `.NoDiscard`.
 - **SocketOptions.SocketOptionsBuilder** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/socket-options.nra#L293)
   Text such as "SocketOptionsBuilder".
 - **SocketOptions** · [`export let builder = func -> SocketOptionsBuilder`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/socket-options.nra#L311)
-  An empty builder. Tagged `#NoDiscard`.
+  An empty builder. Tagged `.NoDiscard`.
 - **SocketOptions** · [`export let none = func(kind: SocketKind) -> SocketOptions`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/socket-options.nra#L315)
-  The empty option set for `kind`: nothing to apply. Tagged `#NoDiscard`.
+  The empty option set for `kind`: nothing to apply. Tagged `.NoDiscard`.
 - **SocketOptions** · [`export let applies = func(option: int, kind: SocketKind) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/socket-options.nra#L320)
-  Whether option number `option` (13 for multipath) applies to sockets of `kind`. Tagged `#Pure`.
+  Whether option number `option` (13 for multipath) applies to sockets of `kind`. Tagged `.Pure`.
 <!-- END SOURCE API -->
 
 ## Detailed contracts

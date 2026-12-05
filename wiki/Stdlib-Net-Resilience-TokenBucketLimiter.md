@@ -19,7 +19,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **TokenBucketLimiter** · [`export let TokenBucketLimiter = class implements limiters.RateLimiter`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/token-bucket-limiter.nra#L16)
-  One token bucket per key. Tagged `#Final`, `#NotThreadSafe`.
+  One token bucket per key. Tagged `.Final`, `.NotThreadSafe`.
 - **TokenBucketLimiter.TokenBucketLimiter** · [`export let init = func(size: int, refill: int, refill_period: durations.Duration, source: Clock)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/token-bucket-limiter.nra#L31)
   A limiter whose buckets hold `size` tokens and gain `refill` tokens per `refill_period`. The arguments are checked as for `TokenBucket`.
 - **TokenBucketLimiter.TokenBucketLimiter** · [`export let try_acquire = func(key: string, permits: int) -> Result<limiters.RateDecision>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/token-bucket-limiter.nra#L41)

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check compiler, artifact, source-doc, diagnostic and formatter parity of tag sigils."""
+"""Check dot tags end to end, and the retired '#' sigil (E0272) and its fix."""
 import json
 import os
 from pathlib import Path
@@ -44,23 +44,33 @@ class DotTagTests(unittest.TestCase):
         ).splitlines(), [b"15"])
         return {"IR": ir, "unoptimized IR": plain_ir, "image": image, "docs": docs}
 
-    def test_tag_spellings_produce_identical_ir_images_and_docs(self):
-        reference = self.observe("hash")
-        for spelling in ("dot", "mixed"):
-            with self.subTest(spelling=spelling):
-                observed = self.observe(spelling)
-                for output, expected in reference.items():
-                    self.assertTrue(observed[output] == expected, f"{output} bytes differ from hash spelling")
-        symbols = json.loads(reference["docs"])["files"][0]["symbols"]
+    def test_dot_tags_build_run_and_document(self):
+        docs = self.observe("dot")["docs"]
+        symbols = json.loads(docs)["files"][0]["symbols"]
         metrics = next(symbol for symbol in symbols if symbol["name"] == "Metrics")
         self.assertEqual(metrics["documentation"]["text"], "Reads the elapsed time with calibration.")
         self.assertEqual([tag["name"] for tag in metrics["tags"]], ["Since", "Stable", "Example"])
         self.assertNotIn("internal_count", [symbol["name"] for symbol in symbols])
 
+    def test_hash_sigils_are_reported_and_fixed_to_the_dot_spelling(self):
+        # The fixtures differ from dot-tags.nra only in sigils, so the fix
+        # turns each into it byte for byte.
+        dot = (FIXTURES / "dot-tags.nra").read_bytes()
+        for spelling in ("hash", "mixed"):
+            with self.subTest(spelling=spelling):
+                source = (FIXTURES / f"{spelling}-tags.nra").read_bytes()
+                self.source.write_bytes(source)
+                result = self.neura("check", "program.nra", "--error-format=short")
+                self.assertNotEqual(result.returncode, 0)
+                reported = [line for line in result.stderr.splitlines() if b"error[" in line]
+                self.assertEqual(len(reported), source.count(b"#"), result.stderr.decode("utf-8"))
+                self.assertTrue(all(b"error[E0272]" in line for line in reported))
+                self.require_success("check", "--fix", "--fix-only=E0272", "program.nra")
+                self.assertEqual(self.source.read_bytes(), dot)
+
     def test_tag_fixtures_are_formatted(self):
-        self.require_success("fmt", "--check", *(
-            str(FIXTURES / f"{spelling}-tags.nra") for spelling in ("hash", "dot", "mixed")
-        ))
+        self.require_success("fmt", "--check", str(FIXTURES / "dot-tags.nra"))
+        self.assertNotEqual(self.neura("fmt", "--check", str(FIXTURES / "hash-tags.nra")).returncode, 0)
 
     def diagnostic(self, source, code, line, column, length):
         self.source.write_bytes(source.encode("utf-8"))
@@ -79,7 +89,7 @@ class DotTagTests(unittest.TestCase):
                          (line, column, length))
         return short.stderr
 
-    def test_both_spellings_reject_the_same_input(self):
+    def test_hash_is_reported_before_the_error_the_dot_spelling_gives(self):
         cases = (
             ("@Depricated\nlet value = 1;\n", "E0900", 1, 2, 10),
             ("let read = func(@Pure value: int) -> int => value;\n", "E0901", 1, 18, 4),
@@ -92,9 +102,66 @@ class DotTagTests(unittest.TestCase):
         )
         for source, *location in cases:
             with self.subTest(source=source):
-                hash_error = self.diagnostic(source.replace("@", "#"), *location)
-                dot_error = self.diagnostic(source.replace("@", "."), *location)
-                self.assertEqual(hash_error, dot_error)
+                self.diagnostic(source.replace("@", "."), *location)
+                before = source[:source.index("@")]
+                line = before.count("\n") + 1
+                column = len(before) - (before.rfind("\n") + 1) + 1
+                self.diagnostic(source.replace("@", "#"), "E0272", line, column, 1)
+
+    def test_hash_outside_a_tag_is_reported_without_a_fix(self):
+        self.diagnostic("let value = 1 # 2;\n", "E0272", 1, 15, 1)
+        self.diagnostic("let value = #;\n", "E0272", 1, 13, 1)
+        result = self.neura("check", "--fix", "--dry-run", "program.nra")
+        self.assertNotIn(b"edit ", result.stdout)
+        # Inside an interpolation hole, an HTML hole and an @if condition.
+        self.diagnostic('let f = func() -> string => $"{1 # 2}";\n', "E0272", 1, 34, 1)
+        self.diagnostic("let page = html() { <p>{ 1 # 2 }</p> };\n", "E0272", 1, 28, 1)
+        self.diagnostic("let page = html() { @if (1 # 2) { <p>x</p> } };\n", "E0272", 1, 28, 1)
+        # A '#' that begins a tag leaves the error that stopped there.
+        self.diagnostic("let page = html() { @if (# ready) { <p>x</p> } };\n", "E0249", 1, 21, 6)
+
+    def test_hash_before_no_tag_name_has_no_fix(self):
+        # '# (' is E0272 without a fix, then the tag's own error: a fix to
+        # '.' would turn it into E0271, a different malformed tag.
+        self.diagnostic("# (Deprecated)\nlet value = 1;\n", "E0272", 1, 1, 1)
+        result = self.neura("check", "--fix", "--dry-run", "program.nra")
+        self.assertNotIn(b"edit ", result.stdout)
+        self.assertIn(b"E0910", self.neura("check", "program.nra").stderr)
+
+    def test_hash_under_typeof_is_reported_once(self):
+        # typeof reads its operand as a type first, speculatively.
+        self.source.write_text('let t = typeof(func(#Note("x") v: int32) -> int32 => v);\n')
+        result = self.neura("check", "program.nra", "--error-format=short")
+        self.assertEqual(result.stderr.count(b"error[E0272]"), 1, result.stderr.decode("utf-8"))
+
+    def test_hash_in_a_hole_under_typeof_is_reported_once(self):
+        self.source.write_text('let t = typeof($"{(func(#Note("x") v: int32) -> int32 => v)(1)}");\n')
+        result = self.neura("check", "program.nra", "--error-format=short")
+        self.assertEqual(result.stderr.count(b"error[E0272]"), 1, result.stderr.decode("utf-8"))
+
+    def test_hash_read_only_by_an_abandoned_reading_is_not_reported(self):
+        # `a < class (...) >` reads as type arguments only when '(' follows;
+        # the reading reaches the sigil (the first program shows it), and
+        # when it is abandoned for the comparison, which stops at 'class',
+        # what it recorded goes with it.
+        kept = "let a = func<T>() -> int32 => 1;\nlet v = a < class ( #Note let x: int32 = 1; ) >();\n"
+        self.diagnostic(kept, "E0272", 2, 21, 1)
+        abandoned = "let a = 1;\nlet c = 2;\nlet v = a < class ( #Note let x = 1; ) > c;\n"
+        self.source.write_text(abandoned)
+        result = self.neura("check", "program.nra", "--error-format=short")
+        self.assertNotIn(b"E0272", result.stderr)
+        self.assertIn(b"program.nra:3:13: error[E0204]", result.stderr)
+
+    def test_hash_in_an_interpolation_is_reported_and_fixed(self):
+        source = 'let f = func() -> string => $"{(func(#Note("x") v: int32) -> int32 => v)(3)}";\n'
+        self.diagnostic(source, "E0272", 1, 38, 1)
+        self.require_success("check", "--fix", "--fix-only=E0272", "program.nra")
+        self.assertEqual(self.source.read_text(), source.replace("#Note", ".Note"))
+
+    def test_hash_in_html_and_css_is_not_a_tag(self):
+        self.source.write_text('let page = html() {\n    <p id="top">&#38; done</p>\n};\n'
+                               'const sheet = css { #top { color: red; } };\n')
+        self.require_success("check", "program.nra")
 
     def test_dot_opener_needs_a_name_or_a_group(self):
         self.diagnostic(".\nlet value = 1;\n", "E0271", 1, 1, 1)

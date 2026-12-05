@@ -18,25 +18,25 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **ZoneOffset** · [`export let ZoneOffset = class implements Comparable<ZoneOffset>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/zone-offset.nra#L14)
-  An immutable fixed offset from UTC with whole-minute resolution. Tagged `#Final`, `#NoDiscard`, `#Immutable`, `#ThreadSafe`.
+  An immutable fixed offset from UTC with whole-minute resolution. Tagged `.Final`, `.NoDiscard`, `.Immutable`, `.ThreadSafe`.
 - **ZoneOffset.ZoneOffset** · [`export last total_seconds: int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/zone-offset.nra#L16)
   The signed offset in seconds east of UTC: -64,800 through 64,800, a multiple of 60.
 - **ZoneOffset.ZoneOffset** · [`export let init = func(total: int)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/zone-offset.nra#L19)
   Stores the supplied offset in seconds.
 - **ZoneOffset.ZoneOffset** · [`export let compare_to = func(other: ZoneOffset) -> Ordering`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/zone-offset.nra#L25)
-  By total seconds, west before east. Tagged `#Pure`.
+  By total seconds, west before east. Tagged `.Pure`.
 - **ZoneOffset.ZoneOffset** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/zone-offset.nra#L34)
   Tests equality of offsets in seconds. Reading the argument can run its class hook.
 - **ZoneOffset.ZoneOffset** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/zone-offset.nra#L43)
-  Hashes the offset in seconds. Tagged `#Pure`.
+  Hashes the offset in seconds. Tagged `.Pure`.
 - **ZoneOffset.ZoneOffset** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/zone-offset.nra#L47)
-  Z for zero; otherwise +HH:MM or -HH:MM. Tagged `#Pure`.
+  Z for zero; otherwise +HH:MM or -HH:MM. Tagged `.Pure`.
 - **ZoneOffset** · [`export const Utc: ZoneOffset = new ZoneOffset(0)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/zone-offset.nra#L51)
   The zero offset from UTC.
 - **ZoneOffset** · [`export let of_hours_minutes = func(hours: int, minutes: int) -> ZoneOffset`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/zone-offset.nra#L56)
-  Hours -18 through 18 and minutes -59 through 59 with the same sign (either may be zero), at most 18:00 from zero. Anything else traps with "invalid argument: invalid zone offset". Tagged `#Pure`, `#ThreadSafe`.
+  Hours -18 through 18 and minutes -59 through 59 with the same sign (either may be zero), at most 18:00 from zero. Anything else traps with "invalid argument: invalid zone offset". Tagged `.Pure`, `.ThreadSafe`.
 - **ZoneOffset** · [`export let parse = func(text: string) -> result.Result<ZoneOffset>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/zone-offset.nra#L73)
-  Z, or a sign and HH:MM no further than 18:00 from zero. -00:00 and +00:00 are Utc. Errors: Empty; InvalidCharacter or UnexpectedEnd at the first byte that does not fit; OutOfRange at an hour above 18 or a minute above 59, or at the sign when the total exceeds 18:00. Tagged `#NoDiscard`, `#Pure`, `#ThreadSafe`.
+  Z, or a sign and HH:MM no further than 18:00 from zero. -00:00 and +00:00 are Utc. Errors: Empty; InvalidCharacter or UnexpectedEnd at the first byte that does not fit; OutOfRange at an hour above 18 or a minute above 59, or at the sign when the total exceeds 18:00. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
 <!-- END SOURCE API -->
 
 ## Detailed contracts

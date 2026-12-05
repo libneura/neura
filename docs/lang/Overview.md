@@ -24,12 +24,12 @@ let console = import:Std.Io.Console;
 let program = import:Std.Program;
 
 /// An account whose balance only its own methods change.
-#Final
+.Final
 let Account = class (
     export last owner: string;
 
     /// The balance in cents: read-only outside the class.
-    #Unit("cents")
+    .Unit("cents")
     export let balance: int64 = 0;
         | get: balance;
 
@@ -41,7 +41,7 @@ let Account = class (
         balance += amount;
     };
 
-    #NoDiscard(reason: "the result says whether the money moved")
+    .NoDiscard(reason: "the result says whether the money moved")
     export let withdraw = func(amount: int64) -> bool {
         if (amount > balance) {
             return false;

@@ -5,7 +5,7 @@ error[E0541]: a hook would read a 'Account' outside its guard
   |     ^^^^^^^^^^^^^^^^ a class hook on a class with synchronized methods
 ...
 8 |     export let deposit = func(amount: int32) {
-  |                ------- this method is #Synchronized
+  |                ------- this method is .Synchronized
   |
   = help: validate in the synchronized methods instead of a class hook
 

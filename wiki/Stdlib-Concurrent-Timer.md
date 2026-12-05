@@ -22,7 +22,7 @@ The following public declarations are taken from the module source; each links t
 - **Timer** · [`export let TimerOutcome = enum (Fired, Cancelled)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/concurrent/timer.nra#L12)
   What a wait reports.
 - **Timer** · [`export let Timer = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/concurrent/timer.nra#L16)
-  A timer that fires once, at a reading of the monotonic clock. Tagged `#Final`, `#ThreadSafe`.
+  A timer that fires once, at a reading of the monotonic clock. Tagged `.Final`, `.ThreadSafe`.
 - **Timer.Timer** · [`export let init = func(at: int64)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/concurrent/timer.nra#L18)
   A timer that fires when the monotonic clock reads `at` nanoseconds. Use after or at.
 - **Timer.Timer** · [`export let wait = func -> TimerOutcome`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/concurrent/timer.nra#L23)
@@ -30,9 +30,9 @@ The following public declarations are taken from the module source; each links t
 - **Timer.Timer** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/concurrent/timer.nra#L36)
   Names the timer.
 - **Timer** · [`export let after = func(span: duration.Duration) -> result.Result<Timer>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/concurrent/timer.nra#L41)
-  A timer that fires once the duration has passed. Needs the clock capability. Tagged `#NoDiscard`.
+  A timer that fires once the duration has passed. Needs the clock capability. Tagged `.NoDiscard`.
 - **Timer** · [`export let at = func(moment: instant.Instant) -> result.Result<Timer>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/concurrent/timer.nra#L49)
-  A timer that fires at the instant. Needs the clock capability. Tagged `#NoDiscard`.
+  A timer that fires at the instant. Needs the clock capability. Tagged `.NoDiscard`.
 <!-- END SOURCE API -->
 
 ## Detailed contracts

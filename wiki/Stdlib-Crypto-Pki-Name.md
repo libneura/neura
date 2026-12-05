@@ -10,7 +10,7 @@ Import `Std.Crypto.Pki.Name` to use this module. The [package specification](Std
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **Name** · [`export let AttributeTypeAndValue = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/name.nra#L24)
-  One attribute type and value. Tagged `#Final`. Since 0.3.0.
+  One attribute type and value. Tagged `.Final`. Since 0.3.0.
 - **Name.AttributeTypeAndValue** · [`export last type: Oid`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/name.nra#L26)
   The attribute type, such as 2.5.4.3 (commonName).
 - **Name.AttributeTypeAndValue** · [`export last value_der: uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/name.nra#L28)
@@ -30,7 +30,7 @@ The following public declarations are taken from the module source; each links t
 - **Name.AttributeTypeAndValue** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/name.nra#L67)
   `<type>=<value>` in RFC 4514 form.
 - **Name** · [`export let Name = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/name.nra#L76)
-  A distinguished name: RDNs from the most general (such as C) to the most specific (such as CN). Tagged `#Final`. Since 0.3.0.
+  A distinguished name: RDNs from the most general (such as C) to the most specific (such as CN). Tagged `.Final`. Since 0.3.0.
 - **Name.Name** · [`export last rdns: AttributeTypeAndValue[list][list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/name.nra#L78)
   The RDNs in encoding order; each holds one or more pairs.
 - **Name.Name** · [`export last der_bytes: uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/name.nra#L80)
@@ -52,11 +52,11 @@ The following public declarations are taken from the module source; each links t
 - **Name.Name** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/name.nra#L145)
   RFC 4514 text: the most specific RDN first, RDNs joined by ',' and the pairs of one RDN by '+'.
 - **Name** · [`export let parse = func(element: der.Element) -> Result<Name>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/name.nra#L249)
-  Reads a Name (an RDNSequence) from its element. An empty RDN, a non-SET RDN or a pair that is not SEQUENCE { OBJECT IDENTIFIER, value } is a `Parse` error; a string value must be valid for its type. Tagged `#NoDiscard`. Since 0.3.0.
+  Reads a Name (an RDNSequence) from its element. An empty RDN, a non-SET RDN or a pair that is not SEQUENCE { OBJECT IDENTIFIER, value } is a `Parse` error; a string value must be valid for its type. Tagged `.NoDiscard`. Since 0.3.0.
 - **Name** · [`export let parse_der = func(bytes: uint8[list]) -> Result<Name>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/name.nra#L283)
-  Parses the DER encoding of a Name. Tagged `#NoDiscard`. Since 0.3.0.
+  Parses the DER encoding of a Name. Tagged `.NoDiscard`. Since 0.3.0.
 - **Name** · [`export let of = func(types: string[], values: string[]) -> Name`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/name.nra#L290)
-  A name of single-valued RDNs in the order given, such as `of(["C", "O", "CN"], ["US", "Example", "host"])` with attribute types given by short name (C, O, OU, L, ST, CN, DC, UID, serialNumber, emailAddress) or dotted OID. Country and serialNumber are PrintableString, emailAddress and DC are IA5String, the others UTF8String. An unknown short name traps. Tagged `#NoDiscard`. Since 0.3.0.
+  A name of single-valued RDNs in the order given, such as `of(["C", "O", "CN"], ["US", "Example", "host"])` with attribute types given by short name (C, O, OU, L, ST, CN, DC, UID, serialNumber, emailAddress) or dotted OID. Country and serialNumber are PrintableString, emailAddress and DC are IA5String, the others UTF8String. An unknown short name traps. Tagged `.NoDiscard`. Since 0.3.0.
 <!-- END SOURCE API -->
 
 ## Shared contracts

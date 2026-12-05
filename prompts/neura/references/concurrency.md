@@ -251,7 +251,7 @@ let console = import:Std.Io.Console;
 let program = import:Std.Program;
 
 /// A running total that tasks share.
-#Synchronized
+.Synchronized
 let Tally = class (
     let count: int64 = 0;
 
@@ -306,7 +306,7 @@ Choose a monitor for an object with a few short operations that tasks call direc
 
 <!-- example: check -->
 ```neura
-#[Immutable, Final]
+.[Immutable, Final]
 let Reading = class (
     export last sensor: string;
     export last celsius: int32;
@@ -317,7 +317,7 @@ let Reading = class (
     };
 );
 
-#ThreadSafe
+.ThreadSafe
 let describe = func(reading: Reading) -> string => reading.sensor + " " + reading.celsius.to_string();
 
 let report = func -> string {

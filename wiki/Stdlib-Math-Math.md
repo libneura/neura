@@ -30,49 +30,49 @@ The following public declarations are taken from the module source; each links t
 - **Math** · [`export const Sqrt2: float64 = float64.from_bits(4609047870845172685)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/math/math.nra#L21)
   The nearest float64 approximation to the square root of two.
 - **Math** · [`export let sqrt = func(x: float64) -> float64 kernel("neura.math.sqrt", 1)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/math/math.nra#L26)
-  Correctly rounded square root, to nearest with ties to even. sqrt(-0.0) is -0.0; other negatives give NaN. Tagged `#Pure`, `#ThreadSafe`.
+  Correctly rounded square root, to nearest with ties to even. sqrt(-0.0) is -0.0; other negatives give NaN. Tagged `.Pure`, `.ThreadSafe`.
 - **Math** · [`export let cbrt = func(x: float64) -> float64 kernel("neura.math.cbrt", 1)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/math/math.nra#L30)
-  The cube root (s_cbrt.c). Tagged `#Pure`, `#ThreadSafe`.
+  The cube root (s_cbrt.c). Tagged `.Pure`, `.ThreadSafe`.
 - **Math** · [`export let hypot = func(x: float64, y: float64) -> float64 kernel("neura.math.hypot", 1)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/math/math.nra#L34)
-  sqrt(x*x + y*y) without undue overflow or underflow (e_hypot.c). Tagged `#Pure`, `#ThreadSafe`.
+  sqrt(x*x + y*y) without undue overflow or underflow (e_hypot.c). Tagged `.Pure`, `.ThreadSafe`.
 - **Math** · [`export let exp = func(x: float64) -> float64 kernel("neura.math.exp", 1)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/math/math.nra#L38)
-  e raised to x (e_exp.c). Tagged `#Pure`, `#ThreadSafe`.
+  e raised to x (e_exp.c). Tagged `.Pure`, `.ThreadSafe`.
 - **Math** · [`export let expm1 = func(x: float64) -> float64 kernel("neura.math.expm1", 1)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/math/math.nra#L42)
-  exp(x) - 1, accurate near zero (s_expm1.c). Tagged `#Pure`, `#ThreadSafe`.
+  exp(x) - 1, accurate near zero (s_expm1.c). Tagged `.Pure`, `.ThreadSafe`.
 - **Math** · [`export let log = func(x: float64) -> float64 kernel("neura.math.log", 1)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/math/math.nra#L46)
-  The natural logarithm (e_log.c). Tagged `#Pure`, `#ThreadSafe`.
+  The natural logarithm (e_log.c). Tagged `.Pure`, `.ThreadSafe`.
 - **Math** · [`export let log1p = func(x: float64) -> float64 kernel("neura.math.log1p", 1)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/math/math.nra#L50)
-  log(1 + x), accurate near zero (s_log1p.c). Tagged `#Pure`, `#ThreadSafe`.
+  log(1 + x), accurate near zero (s_log1p.c). Tagged `.Pure`, `.ThreadSafe`.
 - **Math** · [`export let log10 = func(x: float64) -> float64 kernel("neura.math.log10", 1)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/math/math.nra#L54)
-  The base-10 logarithm (e_log10.c). Tagged `#Pure`, `#ThreadSafe`.
+  The base-10 logarithm (e_log10.c). Tagged `.Pure`, `.ThreadSafe`.
 - **Math** · [`export let log2 = func(x: float64) -> float64 kernel("neura.math.log2", 1)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/math/math.nra#L59)
-  The base-2 logarithm, shaped like e_log10.c: for x = 2^k * m it returns (k + i) + log(m') / ln 2, where m' is m or m/2 so that the logarithm is taken near 1, and exactly k for a power of two. Tagged `#Pure`, `#ThreadSafe`.
+  The base-2 logarithm, shaped like e_log10.c: for x = 2^k * m it returns (k + i) + log(m') / ln 2, where m' is m or m/2 so that the logarithm is taken near 1, and exactly k for a power of two. Tagged `.Pure`, `.ThreadSafe`.
 - **Math** · [`export let pow = func(x: float64, y: float64) -> float64 kernel("neura.math.pow", 1)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/math/math.nra#L63)
-  x raised to y (e_pow.c, 2004). pow(±1, ±∞) and pow(1, NaN) are NaN, as in fdlibm. Tagged `#Pure`, `#ThreadSafe`.
+  x raised to y (e_pow.c, 2004). pow(±1, ±∞) and pow(1, NaN) are NaN, as in fdlibm. Tagged `.Pure`, `.ThreadSafe`.
 - **Math** · [`export let sin = func(x: float64) -> float64 kernel("neura.math.sin", 1)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/math/math.nra#L67)
-  The sine (s_sin.c, with the argument reduction of e_rem_pio2.c and k_rem_pio2.c). Tagged `#Pure`, `#ThreadSafe`.
+  The sine (s_sin.c, with the argument reduction of e_rem_pio2.c and k_rem_pio2.c). Tagged `.Pure`, `.ThreadSafe`.
 - **Math** · [`export let cos = func(x: float64) -> float64 kernel("neura.math.cos", 1)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/math/math.nra#L71)
-  The cosine (s_cos.c). Tagged `#Pure`, `#ThreadSafe`.
+  The cosine (s_cos.c). Tagged `.Pure`, `.ThreadSafe`.
 - **Math** · [`export let tan = func(x: float64) -> float64 kernel("neura.math.tan", 1)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/math/math.nra#L75)
-  The tangent (s_tan.c). Tagged `#Pure`, `#ThreadSafe`.
+  The tangent (s_tan.c). Tagged `.Pure`, `.ThreadSafe`.
 - **Math** · [`export let asin = func(x: float64) -> float64 kernel("neura.math.asin", 1)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/math/math.nra#L79)
-  The arc sine (e_asin.c). Tagged `#Pure`, `#ThreadSafe`.
+  The arc sine (e_asin.c). Tagged `.Pure`, `.ThreadSafe`.
 - **Math** · [`export let acos = func(x: float64) -> float64 kernel("neura.math.acos", 1)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/math/math.nra#L83)
-  The arc cosine (e_acos.c). Tagged `#Pure`, `#ThreadSafe`.
+  The arc cosine (e_acos.c). Tagged `.Pure`, `.ThreadSafe`.
 - **Math** · [`export let atan = func(x: float64) -> float64 kernel("neura.math.atan", 1)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/math/math.nra#L87)
-  The arc tangent (s_atan.c). Tagged `#Pure`, `#ThreadSafe`.
+  The arc tangent (s_atan.c). Tagged `.Pure`, `.ThreadSafe`.
 - **Math** · [`export let atan2 = func(y: float64, x: float64) -> float64 kernel("neura.math.atan2", 1)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/math/math.nra#L91)
-  The angle of the point (x, y): the arc tangent of y/x in the point's quadrant (e_atan2.c). Tagged `#Pure`, `#ThreadSafe`.
+  The angle of the point (x, y): the arc tangent of y/x in the point's quadrant (e_atan2.c). Tagged `.Pure`, `.ThreadSafe`.
 - **Math** · [`export let sinh = func(x: float64) -> float64 kernel("neura.math.sinh", 1)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/math/math.nra#L95)
-  The hyperbolic sine (e_sinh.c). Tagged `#Pure`, `#ThreadSafe`.
+  The hyperbolic sine (e_sinh.c). Tagged `.Pure`, `.ThreadSafe`.
 - **Math** · [`export let cosh = func(x: float64) -> float64 kernel("neura.math.cosh", 1)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/math/math.nra#L99)
-  The hyperbolic cosine (e_cosh.c). Tagged `#Pure`, `#ThreadSafe`.
+  The hyperbolic cosine (e_cosh.c). Tagged `.Pure`, `.ThreadSafe`.
 - **Math** · [`export let tanh = func(x: float64) -> float64 kernel("neura.math.tanh", 1)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/math/math.nra#L103)
-  The hyperbolic tangent (s_tanh.c). Tagged `#Pure`, `#ThreadSafe`.
+  The hyperbolic tangent (s_tanh.c). Tagged `.Pure`, `.ThreadSafe`.
 - **Math** · [`export let to_radians = func(degrees: float64) -> float64 kernel("neura.math.to_radians", 1)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/math/math.nra#L107)
-  Degrees to radians: x times the nearest float64 to pi/180. Tagged `#Pure`, `#ThreadSafe`.
+  Degrees to radians: x times the nearest float64 to pi/180. Tagged `.Pure`, `.ThreadSafe`.
 - **Math** · [`export let to_degrees = func(radians: float64) -> float64 kernel("neura.math.to_degrees", 1)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/math/math.nra#L111)
-  Radians to degrees: x times the nearest float64 to 180/pi. Tagged `#Pure`, `#ThreadSafe`.
+  Radians to degrees: x times the nearest float64 to 180/pi. Tagged `.Pure`, `.ThreadSafe`.
 <!-- END SOURCE API -->
 
 ## Detailed contracts

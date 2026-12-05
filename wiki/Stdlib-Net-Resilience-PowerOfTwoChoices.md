@@ -19,7 +19,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **PowerOfTwoChoices** · [`export let PowerOfTwoChoices = class<Endpoint> implements balancers.LoadBalancer<Endpoint>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/power-of-two-choices.nra#L20)
-  Least pending of two random endpoints. Tagged `#Final`, `#NotThreadSafe`.
+  Least pending of two random endpoints. Tagged `.Final`, `.NotThreadSafe`.
 - **PowerOfTwoChoices.PowerOfTwoChoices** · [`export let init = func(targets: Endpoint[list], source: randoms.Random)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/power-of-two-choices.nra#L29)
   A balancer over a copy of `targets` drawing from `source`.
 - **PowerOfTwoChoices.PowerOfTwoChoices** · [`export let pick = func -> Result<balancers.Selection<Endpoint>>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/power-of-two-choices.nra#L38)
@@ -33,7 +33,7 @@ The following public declarations are taken from the module source; each links t
 - **PowerOfTwoChoices.PowerOfTwoChoices** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/power-of-two-choices.nra#L73)
   Text such as "PowerOfTwoChoices(3 endpoints)".
 - **PowerOfTwoChoices** · [`export let of = func<Endpoint>(endpoints: Endpoint[list], random: randoms.Random) -> PowerOfTwoChoices<Endpoint>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/power-of-two-choices.nra#L79)
-  A P2C balancer over a copy of `endpoints`. Tagged `#NoDiscard`.
+  A P2C balancer over a copy of `endpoints`. Tagged `.NoDiscard`.
 <!-- END SOURCE API -->
 
 ## Detailed contracts

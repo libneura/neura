@@ -1837,9 +1837,10 @@ Json AnalysisSession::completion(const EditorDocument &doc, std::size_t offset, 
     }
     const auto tag_open = before != std::string::npos && before > 0 && doc.source[before] == '['
                               ? doc.source.find_last_not_of(" \t\r\n", before - 1) : before;
-    if (tag_open != std::string::npos &&
-        (doc.source[tag_open] == '#' ||
-         std::binary_search(doc.tag_sigils.begin(), doc.tag_sigils.end(), tag_open))) {
+    // Tags are completed after the '.' sigil only. The parser also records
+    // the retired '#' sigil, which is E0272 and is offered no tag name.
+    if (tag_open != std::string::npos && doc.source[tag_open] == '.' &&
+        std::binary_search(doc.tag_sigils.begin(), doc.tag_sigils.end(), tag_open)) {
         for (const auto &tag : tag_registry()) {
             if (tag.status == TagStatus::Reserved) continue;
             add(std::string(tag.name), 14, tag_signature(tag) + " — " + std::string(tag_status_name(tag.status)),

@@ -46,9 +46,9 @@ CASES = [
 ]
 
 TEMPLATE = """export let Leak = module (
-    #[Final, Immutable, Frozen]
+    .[Final, Immutable, Frozen]
     export let Box = class<T> (
-        #Frozen
+        .Frozen
         last storage: T[list];
         export let init = func(values: T[list]) {{
             {init}

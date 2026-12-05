@@ -21,7 +21,7 @@ The following public declarations are taken from the module source; each links t
 - **Heartbeat** · [`export let HeartbeatAction = enum (Wait, SendPing, PeerDead)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/ws/heartbeat.nra#L15)
   What the connection should do now.
 - **Heartbeat** · [`export let Heartbeat = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/ws/heartbeat.nra#L19)
-  The supervision state of one connection. Tagged `#Final`, `#NotThreadSafe`.
+  The supervision state of one connection. Tagged `.Final`, `.NotThreadSafe`.
 - **Heartbeat.Heartbeat** · [`export last interval: Duration`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/ws/heartbeat.nra#L21)
   The idle time after which a ping is sent.
 - **Heartbeat.Heartbeat** · [`export last timeout: Duration`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/ws/heartbeat.nra#L23)
@@ -31,13 +31,13 @@ The following public declarations are taken from the module source; each links t
 - **Heartbeat.Heartbeat** · [`export let init = func(every: Duration, patience: Duration, now: Duration)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/ws/heartbeat.nra#L38)
   A supervisor started at monotonic time `now`. A non-positive interval or timeout traps with "invalid argument: heartbeat duration".
 - **Heartbeat.Heartbeat** · [`export let awaiting_pong = func -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/ws/heartbeat.nra#L49)
-  Whether a ping is waiting for an answer. Tagged `#NoDiscard`.
+  Whether a ping is waiting for an answer. Tagged `.NoDiscard`.
 - **Heartbeat.Heartbeat** · [`export let record_activity = func(now: Duration)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/ws/heartbeat.nra#L52)
   Records that something arrived from the peer at `now`.
 - **Heartbeat.Heartbeat** · [`export let poll = func(now: Duration) -> HeartbeatAction`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/ws/heartbeat.nra#L62)
-  The action due at `now`. `SendPing` marks the ping as sent at `now`. Tagged `#NoDiscard`.
+  The action due at `now`. `SendPing` marks the ping as sent at `now`. Tagged `.NoDiscard`.
 - **Heartbeat.Heartbeat** · [`export let next_deadline = func -> Duration`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/ws/heartbeat.nra#L84)
-  The monotonic time of the next action: the ping deadline, or the timeout of the outstanding ping. Tagged `#NoDiscard`.
+  The monotonic time of the next action: the ping deadline, or the timeout of the outstanding ping. Tagged `.NoDiscard`.
 - **Heartbeat.Heartbeat** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/ws/heartbeat.nra#L87)
   The interval, timeout and state.
 <!-- END SOURCE API -->

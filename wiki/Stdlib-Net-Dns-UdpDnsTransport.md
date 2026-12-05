@@ -21,7 +21,7 @@ The following public declarations are taken from the module source; each links t
 - **UdpDnsTransport** · [`export const MaxDatagram: int = 65535`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/udp-dns-transport.nra#L25)
   The largest datagram read.
 - **UdpDnsTransport** · [`export let UdpDnsTransport = class implements transports.DnsTransport`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/udp-dns-transport.nra#L29)
-  A DNS transport over UDP datagrams. Tagged `#Final`, `#NotThreadSafe`.
+  A DNS transport over UDP datagrams. Tagged `.Final`, `.NotThreadSafe`.
 - **UdpDnsTransport.UdpDnsTransport** · [`export last server: SocketAddr`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/udp-dns-transport.nra#L31)
   The server.
 - **UdpDnsTransport.UdpDnsTransport** · [`export last timeout: durations.Duration`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/udp-dns-transport.nra#L33)

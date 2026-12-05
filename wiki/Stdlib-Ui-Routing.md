@@ -17,7 +17,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **Routing** · [`export let Params = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui/routing.nra#L18)
-  The parameter values of a matched route, by name, percent-decoded. Tagged `#Final`, `#Immutable`.
+  The parameter values of a matched route, by name, percent-decoded. Tagged `.Final`, `.Immutable`.
 - **Routing.Params** · [`export let init = func(names: frozen.FrozenList<string>, values: frozen.FrozenList<string>)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui/routing.nra#L23)
 - **Routing.Params** · [`export let get = func(name: string) -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui/routing.nra#L26)
   The value of the parameter `name`; traps when the route has no such parameter.
@@ -32,7 +32,7 @@ The following public declarations are taken from the module source; each links t
 - **Routing.Params** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui/routing.nra#L61)
   The hash of the text.
 - **Routing** · [`export let Location = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui/routing.nra#L67)
-  Where the router is: the path, the query after `?`, the pattern it matched (empty when none did) and the route's parameters. Tagged `#Final`, `#Immutable`.
+  Where the router is: the path, the query after `?`, the pattern it matched (empty when none did) and the route's parameters. Tagged `.Final`, `.Immutable`.
 - **Routing.Location** · [`export last path: string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui/routing.nra#L68)
 - **Routing.Location** · [`export last query: string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui/routing.nra#L69)
 - **Routing.Location** · [`export last route: string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui/routing.nra#L70)
@@ -47,7 +47,7 @@ The following public declarations are taken from the module source; each links t
 - **Routing.Location** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui/routing.nra#L93)
   Combines the hashes of the path, query and route.
 - **Routing** · [`export let Router = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui/routing.nra#L120)
-  Paths to components, and the location that chooses one. Build it, `add` the routes, and mount `component()` (or embed it with `ui.slot`). Tagged `#Final`, `#NotThreadSafe`.
+  Paths to components, and the location that chooses one. Build it, `add` the routes, and mount `component()` (or embed it with `ui.slot`). Tagged `.Final`, `.NotThreadSafe`.
 - **Routing.Router** · [`export last location: ui.State<Location>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui/routing.nra#L125)
   The current location; the router's component renders it.
 - **Routing.Router** · [`export let init = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui/routing.nra#L136)

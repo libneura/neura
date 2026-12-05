@@ -923,7 +923,7 @@ A class marked `#Immutable` promises that no field of an instance changes after 
 
 <!-- example: check -->
 ```neura
-#Immutable
+.Immutable
 let Money = class (
     export last currency: string;
     export last cents: int64;

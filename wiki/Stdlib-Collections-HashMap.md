@@ -18,7 +18,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **HashMap** · [`export let HashMap = class<K, V> implements MutableMap<K, V>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/hash-map.nra#L22)
-  A mutable hash table that visits entries in insertion order. Tagged `#NotThreadSafe`.
+  A mutable hash table that visits entries in insertion order. Tagged `.NotThreadSafe`.
 - **HashMap.HashMap** · [`export let init = func(seal: Seal, table: hash_core.HashCore, hash: func(K) -> uint32, equal: func(K, K) -> bool)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/hash-map.nra#L37)
   Initializes a map over the empty table supplied by the module factory.
 - **HashMap.HashMap** · [`export let size = func -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/hash-map.nra#L44)
@@ -30,7 +30,7 @@ The following public declarations are taken from the module source; each links t
 - **HashMap.HashMap** · [`export let contains_key = func(key: K) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/hash-map.nra#L57)
   Reports whether an entry exists for `key`.
 - **HashMap.HashMap** · [`export let get = func(key: K) -> optional.Optional<V>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/hash-map.nra#L61)
-  Returns the associated value as `Some`, or `None` when the key is absent. Tagged `#NoDiscard`.
+  Returns the associated value as `Some`, or `None` when the key is absent. Tagged `.NoDiscard`.
 - **HashMap.HashMap** · [`export let get_or = func(key: K, fallback: V) -> V`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/hash-map.nra#L70)
   Returns the associated value, or `fallback` when the key is absent.
 - **HashMap.HashMap** · [`export let require = func(key: K) -> V`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/hash-map.nra#L76)

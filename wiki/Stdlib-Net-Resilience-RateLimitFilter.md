@@ -21,17 +21,17 @@ The following public declarations are taken from the module source; each links t
 - **RateLimitFilter** · [`export const LimitedCode = "resilience.rate_limited"`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/rate-limit-filter.nra#L19)
   The error code of a request the limiter denied.
 - **RateLimitFilter** · [`export let RateLimitFilter = class<Req, Resp> implements SimpleFilter<Req, Resp>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/rate-limit-filter.nra#L23)
-  Admits requests through a keyed limiter. Tagged `#Final`, `#NotThreadSafe`.
+  Admits requests through a keyed limiter. Tagged `.Final`, `.NotThreadSafe`.
 - **RateLimitFilter.RateLimitFilter** · [`export let init = func(rates: limiters.RateLimiter, key: func(Req) -> string)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/rate-limit-filter.nra#L32)
   A filter that asks `rates` for one permit under `key(request)`.
 - **RateLimitFilter.RateLimitFilter** · [`export let apply = func(request: Req, next: Service<Req, Resp>) -> Result<Resp>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/rate-limit-filter.nra#L38)
   Calls `next` when the limiter grants a permit for the request's key.
 - **RateLimitFilter.RateLimitFilter** · [`export let last_decision = func -> optional.Optional<limiters.RateDecision>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/rate-limit-filter.nra#L54)
-  The decision for the latest request that reached the limiter, or None before the first. Tagged `#NoDiscard`.
+  The decision for the latest request that reached the limiter, or None before the first. Tagged `.NoDiscard`.
 - **RateLimitFilter.RateLimitFilter** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/rate-limit-filter.nra#L60)
   The fixed text "RateLimitFilter".
 - **RateLimitFilter** · [`export let of = func<Req, Resp>(limiter: limiters.RateLimiter, key: func(Req) -> string) -> RateLimitFilter<Req, Resp>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/rate-limit-filter.nra#L65)
-  A filter over `limiter` keyed by `key`. Tagged `#NoDiscard`.
+  A filter over `limiter` keyed by `key`. Tagged `.NoDiscard`.
 <!-- END SOURCE API -->
 
 ## Detailed contracts

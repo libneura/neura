@@ -18,7 +18,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **Blake3** · [`export let Blake3 = class implements ExtendableOutput<Blake3>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/hash/blake3.nra#L161)
-  A running BLAKE3 hash in one of its three modes. `finish` returns 32 bytes; `squeeze` and `read` continue the output stream. Tagged `#Final`. Since 0.3.0.
+  A running BLAKE3 hash in one of its three modes. `finish` returns 32 bytes; `squeeze` and `read` continue the output stream. Tagged `.Final`. Since 0.3.0.
 - **Blake3.Blake3** · [`export let init = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/hash/blake3.nra#L176)
   The plain hash; with a 32-byte key, the keyed hash (any other key length traps).
 - **Blake3.Blake3** · [`export let start = func(key_value: uint32[list], mode: int)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/hash/blake3.nra#L187)
@@ -39,11 +39,11 @@ The following public declarations are taken from the module source; each links t
   The next `count` bytes of output.
 - **Blake3.Blake3** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/hash/blake3.nra#L283)
 - **Blake3** · [`export let hash = func(bytes: uint8[list], length: int) -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/hash/blake3.nra#L288)
-  The first `length` bytes of the BLAKE3 hash of the bytes. Tagged `#NoDiscard`. Since 0.3.0.
+  The first `length` bytes of the BLAKE3 hash of the bytes. Tagged `.NoDiscard`. Since 0.3.0.
 - **Blake3** · [`export let keyed_hash = func(key: uint8[list], bytes: uint8[list], length: int) -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/hash/blake3.nra#L296)
-  The first `length` bytes of the keyed hash under a 32-byte key. Tagged `#NoDiscard`. Since 0.3.0.
+  The first `length` bytes of the keyed hash under a 32-byte key. Tagged `.NoDiscard`. Since 0.3.0.
 - **Blake3** · [`export let derive_key = func(context: string, material: uint8[list], length: int) -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/hash/blake3.nra#L305)
-  `length` bytes of key material derived from `material` under the context string, which should be a hardcoded, globally unique, application-specific text. Tagged `#NoDiscard`. Since 0.3.0.
+  `length` bytes of key material derived from `material` under the context string, which should be a hardcoded, globally unique, application-specific text. Tagged `.NoDiscard`. Since 0.3.0.
 <!-- END SOURCE API -->
 
 ## Detailed contracts

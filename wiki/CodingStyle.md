@@ -304,8 +304,8 @@ let timeout_ms = func(retrying: bool, attempts: int) -> int {
   ```neura
   let Shapes = module (
       /// The area of a square of the given width.
-      #[Since("0.2.0"), Stable]
-      #Deprecated(as_of: "0.3.0", use_instead: area, reason: "it takes the width twice")
+      .[Since("0.2.0"), Stable]
+      .Deprecated(as_of: "0.3.0", use_instead: area, reason: "it takes the width twice")
       export let square_area = func(width: int32, height: int32) -> int32 {
           return width * height;
       };
@@ -320,7 +320,7 @@ let timeout_ms = func(retrying: bool, attempts: int) -> int {
   <!-- example: check -->
   ```neura
   let Meter = class (
-      #Unit("mm")
+      .Unit("mm")
       export let reading: int = 0;
           | get: reading;
           | set: {
@@ -329,7 +329,7 @@ let timeout_ms = func(retrying: bool, attempts: int) -> int {
               }
           };
 
-      #Deprecated(use_instead: reading)
+      .Deprecated(use_instead: reading)
       export let raw: int = 0;
   );
   ```
@@ -345,7 +345,7 @@ let timeout_ms = func(retrying: bool, attempts: int) -> int {
   <!-- example: check -->
   ```neura
   /// A count that tasks share.
-  #Synchronized
+  .Synchronized
   let Hits = class (
       let count: int64 = 0;
 
@@ -358,7 +358,7 @@ let timeout_ms = func(retrying: bool, attempts: int) -> int {
   );
 
   /// A value that tasks share without a guard.
-  #Immutable
+  .Immutable
   let Point = class (
       export last x: int32;
       export last y: int32;
@@ -413,7 +413,7 @@ let ServiceMonitor = module (
 
     // Classes: PascalCase, documented, then tagged
     /// The settings of one monitored service.
-    #Final
+    .Final
     export let ServiceConfig = class (
         // Set once by the constructor: last
         export last service_name: string;
@@ -428,7 +428,7 @@ let ServiceMonitor = module (
         };
 
         // Methods: snake_case
-        #NoDiscard
+        .NoDiscard
         export let connection_info = func() -> string {
             return service_name + ":" + DefaultPort;
         };

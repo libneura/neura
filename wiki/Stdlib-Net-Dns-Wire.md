@@ -21,39 +21,39 @@ The following public declarations are taken from the module source; each links t
 - **Wire** · [`export const MaxPointerOffset: int = 16383`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/wire.nra#L20)
   The largest offset a compression pointer can hold.
 - **Wire** · [`export let WireReader = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/wire.nra#L24)
-  A bounds-checked reader over one DNS message. Tagged `#Final`, `#NotThreadSafe`.
+  A bounds-checked reader over one DNS message. Tagged `.Final`, `.NotThreadSafe`.
 - **Wire.WireReader** · [`export let init = func(message: uint8[list])`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/wire.nra#L31)
   A reader at offset 0 of `message`; or at `start`.
 - **Wire.WireReader** · [`export let offset = func -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/wire.nra#L40)
-  The offset of the next byte. Tagged `#NoDiscard`.
+  The offset of the next byte. Tagged `.NoDiscard`.
 - **Wire.WireReader** · [`export let seek = func(target: int)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/wire.nra#L43)
   Moves to `target` (0 to the message length).
 - **Wire.WireReader** · [`export let remaining = func -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/wire.nra#L52)
-  The bytes left. Tagged `#NoDiscard`.
+  The bytes left. Tagged `.NoDiscard`.
 - **Wire.WireReader** · [`export let length = func -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/wire.nra#L56)
-  The message length. Tagged `#NoDiscard`.
+  The message length. Tagged `.NoDiscard`.
 - **Wire.WireReader** · [`export let read_u8 = func -> Result<int>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/wire.nra#L60)
-  One byte. Tagged `#NoDiscard`.
+  One byte. Tagged `.NoDiscard`.
 - **Wire.WireReader** · [`export let read_u16 = func -> Result<int>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/wire.nra#L71)
-  A big-endian 16-bit value. Tagged `#NoDiscard`.
+  A big-endian 16-bit value. Tagged `.NoDiscard`.
 - **Wire.WireReader** · [`export let read_u32 = func -> Result<int64>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/wire.nra#L82)
-  A big-endian 32-bit unsigned value. Tagged `#NoDiscard`.
+  A big-endian 32-bit unsigned value. Tagged `.NoDiscard`.
 - **Wire.WireReader** · [`export let read_bytes = func(count: int) -> Result<uint8[list]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/wire.nra#L96)
-  The next `count` bytes. Tagged `#NoDiscard`.
+  The next `count` bytes. Tagged `.NoDiscard`.
 - **Wire.WireReader** · [`export let read_character_string = func -> Result<uint8[list]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/wire.nra#L110)
-  A character-string: a length byte and that many bytes (RFC 1035 section 3.3). Tagged `#NoDiscard`.
+  A character-string: a length byte and that many bytes (RFC 1035 section 3.3). Tagged `.NoDiscard`.
 - **Wire.WireReader** · [`export let read_name = func -> Result<names.DnsName>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/wire.nra#L118)
-  A domain name, following compression pointers; the reader moves past the name as written here (past the first pointer when there is one). Tagged `#NoDiscard`.
+  A domain name, following compression pointers; the reader moves past the name as written here (past the first pointer when there is one). Tagged `.NoDiscard`.
 - **Wire.WireReader** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/wire.nra#L173)
   The text "WireReader(offset N of M)".
 - **Wire** · [`export let WireWriter = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/wire.nra#L179)
-  A writer that builds one DNS message and remembers name offsets for compression. Tagged `#Final`, `#NotThreadSafe`.
+  A writer that builds one DNS message and remembers name offsets for compression. Tagged `.Final`, `.NotThreadSafe`.
 - **Wire.WireWriter** · [`export let init = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/wire.nra#L186)
   An empty writer.
 - **Wire.WireWriter** · [`export let bytes = func -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/wire.nra#L191)
-  The bytes written so far (the writer's own list). Tagged `#NoDiscard`.
+  The bytes written so far (the writer's own list). Tagged `.NoDiscard`.
 - **Wire.WireWriter** · [`export let length = func -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/wire.nra#L195)
-  The number of bytes written. Tagged `#NoDiscard`.
+  The number of bytes written. Tagged `.NoDiscard`.
 - **Wire.WireWriter** · [`export let write_u8 = func(value: int)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/wire.nra#L198)
   Appends one byte; a value outside 0-255 traps with "invalid argument: u8".
 - **Wire.WireWriter** · [`export let write_u16 = func(value: int)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/wire.nra#L206)

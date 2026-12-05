@@ -31,7 +31,7 @@ The following public declarations are taken from the module source; each links t
 - **TraceParent** · [`export const ParentIdBytes: int = 8`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/trace-parent.nra#L30)
   The parent id length in bytes.
 - **TraceParent** · [`export let TraceParent = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/trace-parent.nra#L34)
-  One parsed or generated `traceparent` value. Tagged `#Final`.
+  One parsed or generated `traceparent` value. Tagged `.Final`.
 - **TraceParent.TraceParent** · [`export last version: int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/trace-parent.nra#L37)
   The version the value was parsed from (0 for a value this library made). Emission always writes version 00.
 - **TraceParent.TraceParent** · [`export last trace_id: uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/trace-parent.nra#L39)
@@ -43,19 +43,19 @@ The following public declarations are taken from the module source; each links t
 - **TraceParent.TraceParent** · [`export let init = func(parsed_version: int, trace: uint8[list], parent: uint8[list], trace_flags: int)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/trace-parent.nra#L47)
   A value with every field given. Wrong lengths, all-zero ids, flags outside 0 to 255 or a version outside 0 to 254 trap with "invalid argument: <name>"; use `parse` for untrusted text.
 - **TraceParent.TraceParent** · [`export let sampled = func -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/trace-parent.nra#L68)
-  Whether the sampled flag is set. Tagged `#NoDiscard`.
+  Whether the sampled flag is set. Tagged `.NoDiscard`.
 - **TraceParent.TraceParent** · [`export let random_trace_id = func -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/trace-parent.nra#L72)
-  Whether the random-trace-id flag is set. Tagged `#NoDiscard`.
+  Whether the random-trace-id flag is set. Tagged `.NoDiscard`.
 - **TraceParent.TraceParent** · [`export let trace_id_hex = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/trace-parent.nra#L76)
-  The trace id as 32 lowercase hex digits. Tagged `#NoDiscard`.
+  The trace id as 32 lowercase hex digits. Tagged `.NoDiscard`.
 - **TraceParent.TraceParent** · [`export let parent_id_hex = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/trace-parent.nra#L80)
-  The parent id as 16 lowercase hex digits. Tagged `#NoDiscard`.
+  The parent id as 16 lowercase hex digits. Tagged `.NoDiscard`.
 - **TraceParent.TraceParent** · [`export let to_header = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/trace-parent.nra#L84)
-  The version-00 header value, with the flags this version does not define cleared. Tagged `#NoDiscard`.
+  The version-00 header value, with the flags this version does not define cleared. Tagged `.NoDiscard`.
 - **TraceParent.TraceParent** · [`export let child = func(span_id: uint8[list]) -> TraceParent`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/trace-parent.nra#L91)
-  The same trace continued by a new span: the same trace id, `span_id` as the parent id, the known flags kept (the random-trace-id flag must not change while the trace id is kept). Traps like `init` on a bad `span_id`. Tagged `#NoDiscard`.
+  The same trace continued by a new span: the same trace id, `span_id` as the parent id, the known flags kept (the random-trace-id flag must not change while the trace id is kept). Traps like `init` on a bad `span_id`. Tagged `.NoDiscard`.
 - **TraceParent.TraceParent** · [`export let child_sampled = func(span_id: uint8[list], sample: bool) -> TraceParent`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/trace-parent.nra#L97)
-  As `child` with the sampled flag set to `sample`; the spec allows changing it only together with the parent id. Tagged `#NoDiscard`.
+  As `child` with the sampled flag set to `sample`; the spec allows changing it only together with the parent id. Tagged `.NoDiscard`.
 - **TraceParent.TraceParent** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/trace-parent.nra#L101)
   Equal when the version, both ids and the flags are.
 - **TraceParent.TraceParent** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/trace-parent.nra#L110)
@@ -63,11 +63,11 @@ The following public declarations are taken from the module source; each links t
 - **TraceParent.TraceParent** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/trace-parent.nra#L122)
   The version-00 header value.
 - **TraceParent** · [`export let parse = func(text: string) -> Result<TraceParent>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/trace-parent.nra#L127)
-  Parses a `traceparent` value by the rules described for the module. Tagged `#NoDiscard`.
+  Parses a `traceparent` value by the rules described for the module. Tagged `.NoDiscard`.
 - **TraceParent** · [`export let random_id = func(random: Random, count: int) -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/trace-parent.nra#L167)
-  `count` random bytes from `random` that are not all zero (drawn again in the rare all-zero case). Tagged `#NoDiscard`.
+  `count` random bytes from `random` that are not all zero (drawn again in the rare all-zero case). Tagged `.NoDiscard`.
 - **TraceParent** · [`export let start = func(random: Random, sample: bool) -> TraceParent`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/trace-parent.nra#L178)
-  A new trace: a random trace id (with the random-trace-id flag set), a random parent id, and the sampled flag set to `sample`. Tagged `#NoDiscard`.
+  A new trace: a random trace id (with the random-trace-id flag set), a random parent id, and the sampled flag set to `sample`. Tagged `.NoDiscard`.
 <!-- END SOURCE API -->
 
 ## Detailed contracts

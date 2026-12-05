@@ -107,7 +107,7 @@ def tag_notes(tags):
     """Notes for the tags a reader of the API needs: deprecation, the tags that
     constrain callers (docs/lang/Tags.md), and since."""
     notes = []
-    shown = [f"`#{tag}`" for tag in tags if tag_name(tag) in CALLER_TAGS]
+    shown = [f"`.{tag}`" for tag in tags if tag_name(tag) in CALLER_TAGS]
     if shown:
         notes.append("Tagged " + ", ".join(shown) + ".")
     for tag in tags:
@@ -198,7 +198,7 @@ def declaration(lines, start):
                     split_tags(chunk[index:], sigils)
                     letters = list(chunk)
                     for sigil in sigils:
-                        letters[index + sigil] = "#"
+                        letters[index + sigil] = "."
                     chunk = "".join(letters)
                     char = chunk[index]
                 tag_position = False

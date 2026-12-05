@@ -29,6 +29,7 @@ class Client:
                                   'sourceRoots': [str(root)], 'stdlibPath': str(REPOSITORY / 'stdlib'),
                                   'trusted': True}})
         assert result['capabilities']['positionEncoding'] == 'utf-16'
+        self.capabilities = result['capabilities']
         self.notify('initialized', {})
 
     def read(self):

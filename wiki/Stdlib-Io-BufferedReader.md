@@ -22,21 +22,21 @@ The following public declarations are taken from the module source; each links t
 - **BufferedReader** · [`export const MinimumCapacity: int = 16`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/io/buffered-reader.nra#L15)
   The smallest supported buffer capacity in bytes.
 - **BufferedReader** · [`export let BufferedReader = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/io/buffered-reader.nra#L19)
-  Wraps a byte source and retains unread bytes between reads. Tagged `#Final`, `#NotThreadSafe`.
+  Wraps a byte source and retains unread bytes between reads. Tagged `.Final`, `.NotThreadSafe`.
 - **BufferedReader.BufferedReader** · [`export let init = func(input: func(int) -> Result<uint8[list]>, size: int)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/io/buffered-reader.nra#L30)
   Use create or with_capacity.
 - **BufferedReader.BufferedReader** · [`export let read = func(max: int) -> Result<uint8[list]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/io/buffered-reader.nra#L40)
-  Up to `max` bytes, at least one unless the source has ended. A maximum below 1 traps. Tagged `#NoDiscard`.
+  Up to `max` bytes, at least one unless the source has ended. A maximum below 1 traps. Tagged `.NoDiscard`.
 - **BufferedReader.BufferedReader** · [`export let read_exact = func(count: int) -> Result<uint8[list]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/io/buffered-reader.nra#L71)
-  Exactly `count` bytes; the source ending first fails with UnexpectedEnd. A negative count traps. Tagged `#NoDiscard`.
+  Exactly `count` bytes; the source ending first fails with UnexpectedEnd. A negative count traps. Tagged `.NoDiscard`.
 - **BufferedReader.BufferedReader** · [`export let read_all = func -> Result<uint8[list]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/io/buffered-reader.nra#L94)
-  Every remaining byte. Tagged `#NoDiscard`.
+  Every remaining byte. Tagged `.NoDiscard`.
 - **BufferedReader.BufferedReader** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/io/buffered-reader.nra#L116)
   Names the reader and its buffer capacity.
 - **BufferedReader** · [`export let create = func(source: func(int) -> Result<uint8[list]>) -> BufferedReader`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/io/buffered-reader.nra#L121)
-  A reader holding up to 8,192 bytes. Tagged `#Pure`, `#ThreadSafe`.
+  A reader holding up to 8,192 bytes. Tagged `.Pure`, `.ThreadSafe`.
 - **BufferedReader** · [`export let with_capacity = func(source: func(int) -> Result<uint8[list]>, capacity: int) -> BufferedReader`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/io/buffered-reader.nra#L126)
-  A capacity below 16 traps with "invalid argument: capacity below 16". Tagged `#Pure`, `#ThreadSafe`.
+  A capacity below 16 traps with "invalid argument: capacity below 16". Tagged `.Pure`, `.ThreadSafe`.
 <!-- END SOURCE API -->
 
 ## Detailed contracts

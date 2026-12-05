@@ -25,9 +25,9 @@ The following public declarations are taken from the module source; each links t
 - **SystemResolver** · [`export const Ipv6Only: int = 6`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/system-resolver.nra#L18)
   IPv6 only.
 - **SystemResolver** · [`export let resolve = func(host: string, family: int) -> Result<ips.IpAddr[list]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/system-resolver.nra#L27)
-  The addresses of `host` from the system resolver: `family` 0 (any), 4 or 6. Err (Io NotFound) when the name does not exist; other host errors as Stdlib.md section 4.5 maps them. A family other than 0, 4 or 6 traps with "invalid argument: family". Addresses the host returns that do not parse are skipped. Tagged `#NoDiscard`.
+  The addresses of `host` from the system resolver: `family` 0 (any), 4 or 6. Err (Io NotFound) when the name does not exist; other host errors as Stdlib.md section 4.5 maps them. A family other than 0, 4 or 6 traps with "invalid argument: family". Addresses the host returns that do not parse are skipped. Tagged `.NoDiscard`.
 - **SystemResolver** · [`export let parse_all = func(texts: string[list]) -> ips.IpAddr[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/system-resolver.nra#L40)
-  The addresses among host texts, skipping any that do not parse. Tagged `#NoDiscard`.
+  The addresses among host texts, skipping any that do not parse. Tagged `.NoDiscard`.
 <!-- END SOURCE API -->
 
 ## Detailed contracts

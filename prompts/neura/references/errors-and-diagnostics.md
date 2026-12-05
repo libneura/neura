@@ -32,7 +32,7 @@ let validate = func(words: string[], limit: int) -> Validation {
     return Validation.Ok;
 };
 
-#NoDiscard
+.NoDiscard
 let checked_ratio = func(numerator: int, denominator: int) -> result.Result<int> {
     if (denominator == 0) {
         return result.Result<int>.Err(error.custom("math.zero", "division by zero"));

@@ -23,8 +23,8 @@ arg  := [name ':'] literal        -- string, number, true/false, a qualified nam
 ```neura
 let Shapes = module (
     /// The area of a square. The doc comment goes above the tags.
-    #[Since("0.2.0"), Stable]
-    #Deprecated(as_of: "0.2.0", use_instead: area, reason: "it rounds the result")
+    .[Since("0.2.0"), Stable]
+    .Deprecated(as_of: "0.2.0", use_instead: area, reason: "it rounds the result")
     export let rough_area = func(width: int32) -> int32 {
         return width * width;
     };
@@ -33,17 +33,17 @@ let Shapes = module (
         return width * width;
     };
 
-    export let Status = enum (#Likely Ready, #Unlikely Failed);
+    export let Status = enum (.Likely Ready, .Unlikely Failed);
 
-    export let wait = func(#Unit("ms") timeout: int64) -> int64 => timeout;
+    export let wait = func(.Unit("ms") timeout: int64) -> int64 => timeout;
 );
 
 let Meter = class (
-    #Unit("mm")
+    .Unit("mm")
     export let reading: int = 0;
         | get: reading;
 
-    #Note("set once by the constructor")
+    .Note("set once by the constructor")
     export last label: string;
 
     export let init = func(text: string) {
@@ -90,7 +90,7 @@ Tags persist in `.nir` files, so a program that imports a prebuilt module sees a
 
 <!-- example: warning: W0003 -->
 ```neura
-#NoDiscard(reason: "the result says whether the write happened")
+.NoDiscard(reason: "the result says whether the write happened")
 let write = func(text: string) -> bool {
     return text.byte_length > 0;
 };
@@ -104,7 +104,7 @@ The fix is `let _ = write("data");`, or using the result.
 
 <!-- example: check -->
 ```neura
-#Pure
+.Pure
 let squares = func(count: int32) -> int64[list] {
     let result: int64[list] = new;
     for (let i = 0; i < count; i++) {
@@ -114,7 +114,7 @@ let squares = func(count: int32) -> int64[list] {
 };
 
 /// A value tasks can share without a guard.
-#[Immutable, Final]
+.[Immutable, Final]
 let Point = class (
     export last x: int32;
     export last y: int32;

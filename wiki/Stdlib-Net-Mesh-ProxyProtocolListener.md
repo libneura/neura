@@ -21,7 +21,7 @@ The following public declarations are taken from the module source; each links t
 - **ProxyProtocolListener** · [`export const InvalidCode = "mesh.proxy_header_invalid"`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/proxy-protocol-listener.nra#L27)
   The `Custom` error code for a connection whose PROXY header is invalid or incomplete.
 - **ProxyProtocolListener** · [`export let ProxiedConnection = class<C>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/proxy-protocol-listener.nra#L31)
-  An accepted connection with the PROXY header already read. Tagged `#Final`, `#NotThreadSafe`.
+  An accepted connection with the PROXY header already read. Tagged `.Final`, `.NotThreadSafe`.
 - **ProxyProtocolListener.ProxiedConnection** · [`export last connection: C`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/proxy-protocol-listener.nra#L33)
   The underlying connection, positioned after the header (and after `prefix`).
 - **ProxyProtocolListener.ProxiedConnection** · [`export last header: pp.ProxyHeader`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/proxy-protocol-listener.nra#L35)
@@ -31,15 +31,15 @@ The following public declarations are taken from the module source; each links t
 - **ProxyProtocolListener.ProxiedConnection** · [`export let init = func(conn: C, received: pp.ProxyHeader, extra: uint8[list])`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/proxy-protocol-listener.nra#L40)
   Pairs a connection with its header and the bytes read past it.
 - **ProxyProtocolListener.ProxiedConnection** · [`export let source = func -> Optional<sockets.SocketAddr>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/proxy-protocol-listener.nra#L49)
-  The real client address, or None for LOCAL, UNKNOWN, Unix and UNSPEC headers, where the connection's own peer address applies. Tagged `#NoDiscard`.
+  The real client address, or None for LOCAL, UNKNOWN, Unix and UNSPEC headers, where the connection's own peer address applies. Tagged `.NoDiscard`.
 - **ProxyProtocolListener.ProxiedConnection** · [`export let destination = func -> Optional<sockets.SocketAddr>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/proxy-protocol-listener.nra#L53)
-  The address the client originally connected to, when the header carries one. Tagged `#NoDiscard`.
+  The address the client originally connected to, when the header carries one. Tagged `.NoDiscard`.
 - **ProxyProtocolListener.ProxiedConnection** · [`export let client_or = func(peer: sockets.SocketAddr) -> sockets.SocketAddr`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/proxy-protocol-listener.nra#L57)
-  The client address if the header gives one, else `peer` (the connection's own peer address). Tagged `#NoDiscard`.
+  The client address if the header gives one, else `peer` (the connection's own peer address). Tagged `.NoDiscard`.
 - **ProxyProtocolListener.ProxiedConnection** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/proxy-protocol-listener.nra#L63)
   Text such as "ProxiedConnection(ProxyHeader(...), 0 prefix bytes)".
 - **ProxyProtocolListener** · [`export let ProxyProtocolListener = class<A, C> implements Listener<A, ProxiedConnection<C>>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/proxy-protocol-listener.nra#L69)
-  A listener whose connections start with a PROXY header (version 1 or 2). Tagged `#Final`, `#NotThreadSafe`.
+  A listener whose connections start with a PROXY header (version 1 or 2). Tagged `.Final`, `.NotThreadSafe`.
 - **ProxyProtocolListener.ProxyProtocolListener** · [`export let init = func(listener: Listener<A, C>, reader: func(C, int) -> Result<uint8[list]>, closer: func(C) -> Result<Unit>)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/proxy-protocol-listener.nra#L78)
   Wraps `listener`, reading through `reader` and closing rejected connections with `closer`.
 - **ProxyProtocolListener.ProxyProtocolListener** · [`export let address = func -> A`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/proxy-protocol-listener.nra#L86)
@@ -51,7 +51,7 @@ The following public declarations are taken from the module source; each links t
 - **ProxyProtocolListener.ProxyProtocolListener** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/proxy-protocol-listener.nra#L129)
   The fixed text "ProxyProtocolListener".
 - **ProxyProtocolListener** · [`export let ProxyProtocolConnector = class<A, C> implements Connector<A, C>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/proxy-protocol-listener.nra#L140)
-  A connector that writes a PROXY header on each new connection before returning it. Tagged `#Final`, `#NotThreadSafe`.
+  A connector that writes a PROXY header on each new connection before returning it. Tagged `.Final`, `.NotThreadSafe`.
 - **ProxyProtocolListener.ProxyProtocolConnector** · [`export let init = func(connector: Connector<A, C>, header: func(C) -> Result<uint8[list]>, writer: func(C, uint8[list]) -> Result<Unit>, closer: func(C) -> Result<Unit>)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/proxy-protocol-listener.nra#L151)
   Wraps `connector`; `header` gives each connection's header bytes.
 - **ProxyProtocolListener.ProxyProtocolConnector** · [`export let address = func -> A`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/proxy-protocol-listener.nra#L160)
@@ -61,7 +61,7 @@ The following public declarations are taken from the module source; each links t
 - **ProxyProtocolListener.ProxyProtocolConnector** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/proxy-protocol-listener.nra#L186)
   The fixed text "ProxyProtocolConnector".
 - **ProxyProtocolListener** · [`export let fixed_header = func<C>(header: pp.ProxyHeader, with_crc: bool) -> func(C) -> Result<uint8[list]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/proxy-protocol-listener.nra#L192)
-  The header bytes of a fixed `header` (in its own version, version 2 with a CRC32C when `with_crc`), as a `header_for` function that ignores the connection. Tagged `#NoDiscard`.
+  The header bytes of a fixed `header` (in its own version, version 2 with a CRC32C when `with_crc`), as a `header_for` function that ignores the connection. Tagged `.NoDiscard`.
 <!-- END SOURCE API -->
 
 ## Detailed contracts

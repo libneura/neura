@@ -4,7 +4,7 @@ let console = import:Std.Io.Console;
 let program = import:Std.Program;
 let.promote _ = import:Std.Core.Pointer;
 
-#Immutable
+.Immutable
 let Config = class (
     export last debug: bool;
 

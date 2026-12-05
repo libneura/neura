@@ -25,19 +25,19 @@ The following public declarations are taken from the module source; each links t
 - **CapnProtoWire** · [`export const MaxSegments: int = 512`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L37)
   The most segments a framed message may have.
 - **CapnProtoWire** · [`export let CapnpBuilder = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L41)
-  Builds one single-segment message. Tagged `#Final`, `#NotThreadSafe`.
+  Builds one single-segment message. Tagged `.Final`, `.NotThreadSafe`.
 - **CapnProtoWire.CapnpBuilder** · [`export let init = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L46)
   An empty message with its root pointer word.
 - **CapnProtoWire.CapnpBuilder** · [`export let init_root = func(data_words: int, pointer_count: int) -> CapnpStructBuilder`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L52)
   The root struct, with `data_words` words of data and `pointer_count` pointers. Setting the root again traps with "invalid argument: root".
 - **CapnProtoWire.CapnpBuilder** · [`export let to_bytes = func -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L61)
-  The message framed for a stream: the segment table and the segment. Tagged `#NoDiscard`.
+  The message framed for a stream: the segment table and the segment. Tagged `.NoDiscard`.
 - **CapnProtoWire.CapnpBuilder** · [`export let to_segment = func -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L73)
-  The segment alone, without the table (the form of Cap'n Proto's `flat` test data). Tagged `#NoDiscard`.
+  The segment alone, without the table (the form of Cap'n Proto's `flat` test data). Tagged `.NoDiscard`.
 - **CapnProtoWire.CapnpBuilder** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L82)
   `CapnpBuilder(N words)`.
 - **CapnProtoWire** · [`export let CapnpStructBuilder = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L88)
-  One struct of a message being built. Tagged `#Final`, `#NotThreadSafe`.
+  One struct of a message being built. Tagged `.Final`, `.NotThreadSafe`.
 - **CapnProtoWire.CapnpStructBuilder** · [`export last data_words: int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L94)
   The data section's size in words.
 - **CapnProtoWire.CapnpStructBuilder** · [`export last pointer_count: int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L96)
@@ -105,7 +105,7 @@ The following public declarations are taken from the module source; each links t
 - **CapnProtoWire.CapnpStructBuilder** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L315)
   `CapnpStructBuilder(W data words, P pointers)`.
 - **CapnProtoWire** · [`export let CapnpListBuilder = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L348)
-  A list of structs being built. Tagged `#Final`, `#NotThreadSafe`.
+  A list of structs being built. Tagged `.Final`, `.NotThreadSafe`.
 - **CapnProtoWire.CapnpListBuilder** · [`export last length: int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L354)
   The number of elements.
 - **CapnProtoWire.CapnpListBuilder** · [`export let init = func(owner: uint8[list], first: int, count: int, data_words: int, pointer_count: int)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L361)
@@ -115,11 +115,11 @@ The following public declarations are taken from the module source; each links t
 - **CapnProtoWire.CapnpListBuilder** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L378)
   `CapnpListBuilder(N structs)`.
 - **CapnProtoWire** · [`export let read = func(bytes: uint8[list]) -> Result<CapnpStruct>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L383)
-  The root struct of a framed message, with the default traversal limit. Tagged `#NoDiscard`.
+  The root struct of a framed message, with the default traversal limit. Tagged `.NoDiscard`.
 - **CapnProtoWire** · [`export let read_with_limit = func(bytes: uint8[list], traversal_words: int64) -> Result<CapnpStruct>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L387)
-  The root struct of a framed message whose reader visits at most `traversal_words` words. Tagged `#NoDiscard`.
+  The root struct of a framed message whose reader visits at most `traversal_words` words. Tagged `.NoDiscard`.
 - **CapnProtoWire** · [`export let CapnpMessage = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L424)
-  A framed message being read: its segments and what is left of its traversal limit. Tagged `#Final`, `#NotThreadSafe`.
+  A framed message being read: its segments and what is left of its traversal limit. Tagged `.Final`, `.NotThreadSafe`.
 - **CapnProtoWire.CapnpMessage** · [`export let init = func(message: uint8[list], first_bytes: int[list], words: int[list], limit: int64)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L435)
   Use `read`; the segments come from a checked table.
 - **CapnProtoWire.CapnpMessage** · [`export let bits = func(at: int, width: int) -> uint64`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L443)
@@ -137,7 +137,7 @@ The following public declarations are taken from the module source; each links t
 - **CapnProtoWire.CapnpMessage** · [`export let charge = func(words: int64, at: int) -> Result<int>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L514)
   Takes `words` from the traversal limit.
 - **CapnProtoWire** · [`export let CapnpStruct = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L523)
-  One struct of a message being read. Tagged `#Final`, `#NotThreadSafe`.
+  One struct of a message being read. Tagged `.Final`, `.NotThreadSafe`.
 - **CapnProtoWire.CapnpStruct** · [`export last data_bytes: int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L531)
   The data section's size in bytes.
 - **CapnProtoWire.CapnpStruct** · [`export last pointer_count: int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L535)
@@ -145,39 +145,39 @@ The following public declarations are taken from the module source; each links t
 - **CapnProtoWire.CapnpStruct** · [`export let init = func(owner: CapnpMessage, in_segment: int, first: int, bytes: int, pointers_at: int, pointers: int, nesting: int)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L540)
   Use `read` or a reader; the positions come from a checked message.
 - **CapnProtoWire.CapnpStruct** · [`export let bool_at = func(bit: int, default_value: bool) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L553)
-  The `Bool` at data bit `bit`, or the default outside the data section. Tagged `#NoDiscard`.
+  The `Bool` at data bit `bit`, or the default outside the data section. Tagged `.NoDiscard`.
 - **CapnProtoWire.CapnpStruct** · [`export let int8_at = func(offset: int, default_value: int8) -> int8`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L563)
-  The `Int8` at byte `offset`. Tagged `#NoDiscard`.
+  The `Int8` at byte `offset`. Tagged `.NoDiscard`.
 - **CapnProtoWire.CapnpStruct** · [`export let uint8_at = func(offset: int, default_value: uint8) -> uint8`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L568)
-  The `UInt8` at byte `offset`. Tagged `#NoDiscard`.
+  The `UInt8` at byte `offset`. Tagged `.NoDiscard`.
 - **CapnProtoWire.CapnpStruct** · [`export let int16_at = func(offset: int, default_value: int16) -> int16`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L573)
-  The `Int16` at `offset` in 16-bit units. Tagged `#NoDiscard`.
+  The `Int16` at `offset` in 16-bit units. Tagged `.NoDiscard`.
 - **CapnProtoWire.CapnpStruct** · [`export let uint16_at = func(offset: int, default_value: uint16) -> uint16`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L578)
-  The `UInt16` (or an enum) at `offset` in 16-bit units. Tagged `#NoDiscard`.
+  The `UInt16` (or an enum) at `offset` in 16-bit units. Tagged `.NoDiscard`.
 - **CapnProtoWire.CapnpStruct** · [`export let int32_at = func(offset: int, default_value: int32) -> int32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L583)
-  The `Int32` at `offset` in 32-bit units. Tagged `#NoDiscard`.
+  The `Int32` at `offset` in 32-bit units. Tagged `.NoDiscard`.
 - **CapnProtoWire.CapnpStruct** · [`export let uint32_at = func(offset: int, default_value: uint32) -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L588)
-  The `UInt32` at `offset` in 32-bit units. Tagged `#NoDiscard`.
+  The `UInt32` at `offset` in 32-bit units. Tagged `.NoDiscard`.
 - **CapnProtoWire.CapnpStruct** · [`export let int64_at = func(offset: int, default_value: int64) -> int64`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L593)
-  The `Int64` at `offset` in 64-bit units. Tagged `#NoDiscard`.
+  The `Int64` at `offset` in 64-bit units. Tagged `.NoDiscard`.
 - **CapnProtoWire.CapnpStruct** · [`export let uint64_at = func(offset: int, default_value: uint64) -> uint64`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L598)
-  The `UInt64` at `offset` in 64-bit units. Tagged `#NoDiscard`.
+  The `UInt64` at `offset` in 64-bit units. Tagged `.NoDiscard`.
 - **CapnProtoWire.CapnpStruct** · [`export let float32_at = func(offset: int, default_value: float32) -> float32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L602)
-  The `Float32` at `offset` in 32-bit units. Tagged `#NoDiscard`.
+  The `Float32` at `offset` in 32-bit units. Tagged `.NoDiscard`.
 - **CapnProtoWire.CapnpStruct** · [`export let float64_at = func(offset: int, default_value: float64) -> float64`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L607)
-  The `Float64` at `offset` in 64-bit units. Tagged `#NoDiscard`.
+  The `Float64` at `offset` in 64-bit units. Tagged `.NoDiscard`.
 - **CapnProtoWire.CapnpStruct** · [`export let text_at = func(index: int) -> Result<Optional<string>>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L612)
-  The `Text` in pointer `index`, or `None` when null or outside the pointer section. Tagged `#NoDiscard`.
+  The `Text` in pointer `index`, or `None` when null or outside the pointer section. Tagged `.NoDiscard`.
 - **CapnProtoWire.CapnpStruct** · [`export let data_at = func(index: int) -> Result<Optional<uint8[list]>>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L621)
-  The `Data` in pointer `index`, or `None` when null or outside the pointer section. Tagged `#NoDiscard`.
+  The `Data` in pointer `index`, or `None` when null or outside the pointer section. Tagged `.NoDiscard`.
 - **CapnProtoWire.CapnpStruct** · [`export let struct_at = func(index: int) -> Result<Optional<CapnpStruct>>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L630)
-  The struct in pointer `index`, or `None` when null or outside the pointer section. Tagged `#NoDiscard`.
+  The struct in pointer `index`, or `None` when null or outside the pointer section. Tagged `.NoDiscard`.
 - **CapnProtoWire.CapnpStruct** · [`export let list_at = func(index: int) -> Result<Optional<CapnpList>>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L637)
-  The list in pointer `index`, or `None` when null or outside the pointer section. Tagged `#NoDiscard`.
+  The list in pointer `index`, or `None` when null or outside the pointer section. Tagged `.NoDiscard`.
 - **CapnProtoWire.CapnpStruct** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L643)
   `CapnpStruct(B data bytes, P pointers)`.
 - **CapnProtoWire** · [`export let CapnpList = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L657)
-  One list of a message being read. Tagged `#Final`, `#NotThreadSafe`.
+  One list of a message being read. Tagged `.Final`, `.NotThreadSafe`.
 - **CapnProtoWire.CapnpList** · [`export last length: int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L665)
   The number of elements.
 - **CapnProtoWire.CapnpList** · [`export last element_code: int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L667)
@@ -185,37 +185,37 @@ The following public declarations are taken from the module source; each links t
 - **CapnProtoWire.CapnpList** · [`export let init = func(owner: CapnpMessage, in_segment: int, first: int, count: int, code: int, data_words: int, pointer_count: int, nesting: int)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L676)
   Use a reader; the positions come from a checked message.
 - **CapnProtoWire.CapnpList** · [`export let bool_at = func(index: int) -> Result<bool>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L690)
-  Element `index` of a `List(Bool)`. Tagged `#NoDiscard`.
+  Element `index` of a `List(Bool)`. Tagged `.NoDiscard`.
 - **CapnProtoWire.CapnpList** · [`export let int8_at = func(index: int) -> Result<int8>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L698)
-  Element `index` of a `List(Int8)`. Tagged `#NoDiscard`.
+  Element `index` of a `List(Int8)`. Tagged `.NoDiscard`.
 - **CapnProtoWire.CapnpList** · [`export let uint8_at = func(index: int) -> Result<uint8>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L702)
-  Element `index` of a `List(UInt8)`. Tagged `#NoDiscard`.
+  Element `index` of a `List(UInt8)`. Tagged `.NoDiscard`.
 - **CapnProtoWire.CapnpList** · [`export let int16_at = func(index: int) -> Result<int16>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L706)
-  Element `index` of a `List(Int16)`. Tagged `#NoDiscard`.
+  Element `index` of a `List(Int16)`. Tagged `.NoDiscard`.
 - **CapnProtoWire.CapnpList** · [`export let uint16_at = func(index: int) -> Result<uint16>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L711)
-  Element `index` of a `List(UInt16)` or of a list of an enum. Tagged `#NoDiscard`.
+  Element `index` of a `List(UInt16)` or of a list of an enum. Tagged `.NoDiscard`.
 - **CapnProtoWire.CapnpList** · [`export let int32_at = func(index: int) -> Result<int32>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L715)
-  Element `index` of a `List(Int32)`. Tagged `#NoDiscard`.
+  Element `index` of a `List(Int32)`. Tagged `.NoDiscard`.
 - **CapnProtoWire.CapnpList** · [`export let uint32_at = func(index: int) -> Result<uint32>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L719)
-  Element `index` of a `List(UInt32)`. Tagged `#NoDiscard`.
+  Element `index` of a `List(UInt32)`. Tagged `.NoDiscard`.
 - **CapnProtoWire.CapnpList** · [`export let int64_at = func(index: int) -> Result<int64>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L723)
-  Element `index` of a `List(Int64)`. Tagged `#NoDiscard`.
+  Element `index` of a `List(Int64)`. Tagged `.NoDiscard`.
 - **CapnProtoWire.CapnpList** · [`export let uint64_at = func(index: int) -> Result<uint64>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L727)
-  Element `index` of a `List(UInt64)`. Tagged `#NoDiscard`.
+  Element `index` of a `List(UInt64)`. Tagged `.NoDiscard`.
 - **CapnProtoWire.CapnpList** · [`export let float32_at = func(index: int) -> Result<float32>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L731)
-  Element `index` of a `List(Float32)`. Tagged `#NoDiscard`.
+  Element `index` of a `List(Float32)`. Tagged `.NoDiscard`.
 - **CapnProtoWire.CapnpList** · [`export let float64_at = func(index: int) -> Result<float64>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L736)
-  Element `index` of a `List(Float64)`. Tagged `#NoDiscard`.
+  Element `index` of a `List(Float64)`. Tagged `.NoDiscard`.
 - **CapnProtoWire.CapnpList** · [`export let text_at = func(index: int) -> Result<Optional<string>>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L741)
-  Element `index` of a `List(Text)`, or `None` when null. Tagged `#NoDiscard`.
+  Element `index` of a `List(Text)`, or `None` when null. Tagged `.NoDiscard`.
 - **CapnProtoWire.CapnpList** · [`export let data_at = func(index: int) -> Result<Optional<uint8[list]>>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L751)
-  Element `index` of a `List(Data)`, or `None` when null. Tagged `#NoDiscard`.
+  Element `index` of a `List(Data)`, or `None` when null. Tagged `.NoDiscard`.
 - **CapnProtoWire.CapnpList** · [`export let struct_at = func(index: int) -> Result<CapnpStruct>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L761)
-  Element `index` of a list of structs. Tagged `#NoDiscard`.
+  Element `index` of a list of structs. Tagged `.NoDiscard`.
 - **CapnProtoWire.CapnpList** · [`export let to_bytes = func -> Result<uint8[list]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L770)
-  The elements of a byte list as bytes. Tagged `#NoDiscard`.
+  The elements of a byte list as bytes. Tagged `.NoDiscard`.
 - **CapnProtoWire.CapnpList** · [`export let to_text = func -> Result<string>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L784)
-  The text of a byte list that ends with a NUL and is UTF-8 before it. Tagged `#NoDiscard`.
+  The text of a byte list that ends with a NUL and is UTF-8 before it. Tagged `.NoDiscard`.
 - **CapnProtoWire.CapnpList** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L799)
   `CapnpList(N elements)`.
 <!-- END SOURCE API -->

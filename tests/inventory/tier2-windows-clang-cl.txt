@@ -254,7 +254,6 @@ service-unit-environment
 service-unit-protocol
 service-worker
 source-docs
-source-tag-style
 specialization-growing-arguments
 specialization-growing-wrapper-tuple
 specialization-growing-wrapper-wide

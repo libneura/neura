@@ -24,17 +24,29 @@ public:
         try {
             auto value = expression();
             if (!at_end()) expected("the end of the expression");
+            raise_recorded();
             return value;
         } catch (const nesting::NestingExceeded& error) {
             if (!parsing_.outermost()) throw;
             deep_stack::finish_unwind();
             throw error.diagnostic;
+        } catch (const Diagnostic& error) {
+            throw stray_hash(error);
         }
     }
 
     bool outermost() const { return parsing_.outermost(); }
 
     TemplateForHead template_for_head() {
+        try {
+            return for_head();
+        } catch (const Diagnostic& error) {
+            throw stray_hash(error);
+        }
+    }
+
+private:
+    TemplateForHead for_head() {
         const bool constant = match("const");
         if (!constant) expect("let");
         const auto binding = identifier();
@@ -47,9 +59,11 @@ public:
         advance();
         expect(":");
         auto key = template_expression();
+        raise_recorded();
         return {constant, binding, std::move(annotation), std::move(input), std::move(key)};
     }
 
+public:
     ParsedFile file(std::vector<Diagnostic>* diagnostics = nullptr) {
         ParsedFile result;
         result.file = current().span.file;
@@ -83,6 +97,15 @@ public:
 private:
     // Declared first: the nesting count starts before anything is parsed.
     nesting::Parsing parsing_;
+    // A parse that is not a whole file (a template's expression) has no
+    // caller that collects what it recorded, so it throws them together.
+    void raise_recorded() const {
+        if (errors_.empty()) return;
+        auto first = errors_.front();
+        for (std::size_t i = 1; i < errors_.size(); ++i) first.also(errors_[i]);
+        throw first;
+    }
+
     const std::vector<Token>& tokens_;
     bool template_neura_;
     std::vector<std::size_t>* tag_sigils_;
@@ -220,9 +243,10 @@ private:
     // delimiter of the enclosing construct (which is left for the caller), or
     // to a keyword that begins the next statement. A speculative parse
     // never reaches here: it catches errors itself.
-    void recover(const Diagnostic& error, std::size_t start) {
+    void recover(const Diagnostic& thrown, std::size_t start) {
         // Past the limit, the combined error unwinds through every level.
         if (stopped_) throw;
+        const auto error = stray_hash(thrown);
         if (!(skipped_to_end_ && error.span.offset >= tokens_.back().span.offset)) errors_.push_back(error);
         if (errors_.size() >= error_limit()) {
             auto first = errors_.front();
@@ -276,6 +300,38 @@ private:
             advance();
         }
         skipped_to_end_ = true;
+    }
+
+    // '#' is a token of the language only as the retired tag sigil. When
+    // the parse stops at one that does not begin a tag (a name or '[' after
+    // it, as tag_list reads it), that is the error (E0272, without a fix),
+    // in place of what the parser expected there. A '#' that begins a tag
+    // leaves the error that stopped there, such as a missing ';' before it.
+    Diagnostic stray_hash(const Diagnostic& error) const {
+        if (current().kind != TokenKind::Symbol || current().text != "#") return error;
+        if (next_is(1, "[") || (cursor_ + 1 < tokens_.size() && tokens_[cursor_ + 1].kind == TokenKind::Identifier))
+            return error;
+        return Diagnostic(current().span, "'#' is not a token of the language").with_code("E0272")
+            .label("'#' is the retired tag sigil")
+            .help("a tag is written '.Name', before a declaration, a parameter, a variant or a field");
+    }
+
+    // What record() has collected, so that a speculative parse that is
+    // abandoned leaves nothing behind: the errors it recorded belong to a
+    // reading that was not kept (as SpeculativeDiagnostics does for the sink).
+    struct RecordedMark {
+        std::size_t size;
+        bool stopped;
+    };
+
+    RecordedMark recorded_mark() const { return {errors_.size(), stopped_}; }
+
+    // Removes and returns what was recorded since `mark`.
+    std::vector<Diagnostic> take_recorded(const RecordedMark& mark) {
+        std::vector<Diagnostic> taken(errors_.begin() + static_cast<std::ptrdiff_t>(mark.size), errors_.end());
+        errors_.erase(errors_.begin() + static_cast<std::ptrdiff_t>(mark.size), errors_.end());
+        stopped_ = mark.stopped;
+        return taken;
     }
 
     // Records an error that leaves the parse in a known state, so nothing
@@ -786,13 +842,26 @@ private:
                tokens_[cursor_ + offset + 1].kind == TokenKind::Identifier;
     }
 
+    // A tag begins with '.'. The retired sigil '#' is still recognised
+    // here, so that tag_list can report it (E0272) and go on.
     bool at_tag_sigil(std::size_t offset = 0) const {
         return next_is(offset, "#") || next_is(offset, ".");
     }
 
-    // Tag attachment (docs/lang/Tags.md, docs/lang/Neura0.3.1.md):
-    //   tags := ( sigil tag | sigil '[' tag (',' tag)* [','] ']' )+
-    //   sigil := '#' | '.'
+    // The retired '#' before a tag or a tag group (E0272), with the one-byte
+    // fix to '.'. The tags parse as with '.'. The fix is offered only when a
+    // tag name or '[' follows (the current token), so that it never turns
+    // one malformed tag into another with a different error.
+    void retired_tag_sigil(const Token& sigil) {
+        auto error = Diagnostic(sigil.span, "the '#' tag sigil is retired; write '.'").with_code("E0272")
+                         .label("write '.' here");
+        if (at("[") || current().kind == TokenKind::Identifier)
+            error.suggest("replace '#' with '.'", sigil.span, ".", Applicability::MachineApplicable);
+        record(error);
+    }
+
+    // Tag attachment (docs/lang/Tags.md):
+    //   tags := ( '.' tag | '.' '[' tag (',' tag)* [','] ']' )+
     //   tag  := Name [ '(' [ arg (',' arg)* [','] ] ')' ]
     //   arg  := [ident ':'] literal
     // where a literal is a string, a number, true or false, a qualified
@@ -803,6 +872,7 @@ private:
             const auto start = cursor_;
             const auto& sigil = advance();
             if (tag_sigils_) tag_sigils_->push_back(sigil.span.offset);
+            if (sigil.text == "#") retired_tag_sigil(sigil);
             if (match("[")) {
                 do {
                     result.push_back(tag(cursor_));
@@ -822,7 +892,7 @@ private:
             throw Diagnostic(current().span, "expected a tag name").with_code("E0910")
                 .label(current().kind == TokenKind::End ? "expected a tag name before the end of the file"
                                                         : "expected a tag name, " + found_text(current()))
-                .help("a tag is '#Name' or '#Name(arguments)', such as '#Deprecated(use_instead: \"next\")'");
+                .help("a tag is '.Name' or '.Name(arguments)', such as '.Deprecated(use_instead: \"next\")'");
         }
         TagSyntax result{};
         const auto& name = advance();
@@ -2730,6 +2800,7 @@ private:
     std::vector<TypeSyntax> postfix_type_arguments() {
         const auto start = cursor_;
         advance();
+        const auto recorded = recorded_mark();
         SpeculativeDiagnostics speculative;
         try {
             auto result = type_arguments();
@@ -2740,6 +2811,7 @@ private:
         } catch (const Diagnostic&) {
             // The angle bracket can instead be an ordering operator.
         }
+        take_recorded(recorded);
         cursor_ = start;
         return {};
     }
@@ -3157,7 +3229,10 @@ private:
                 .help("write 'typeof(value)' for the type of a value, or 'typeof(Type)' for a type");
         const auto operand = cursor_;
         std::optional<std::size_t> type_end;
+        // What each reading recorded is kept only if that reading is.
+        std::vector<Diagnostic> type_recorded;
         {
+            const auto recorded = recorded_mark();
             SpeculativeDiagnostics speculative;
             try {
                 auto written = type();
@@ -3167,11 +3242,13 @@ private:
                 }
             } catch (const Diagnostic&) {
             }
+            type_recorded = take_recorded(recorded);
         }
         cursor_ = operand;
         if (!type_end) {
             result.operands.push_back(expression());
         } else {
+            const auto recorded = recorded_mark();
             SpeculativeDiagnostics speculative;
             try {
                 auto value = expression();
@@ -3181,7 +3258,11 @@ private:
                 }
             } catch (const Diagnostic&) {
             }
-            if (result.operands.empty()) cursor_ = *type_end;
+            if (result.operands.empty()) {
+                take_recorded(recorded);
+                cursor_ = *type_end;
+                for (const auto& error : type_recorded) record(error);
+            }
         }
         expect(")");
         result.span = span_from(start);
@@ -3290,11 +3371,16 @@ private:
         };
         const auto hole_expression = [&](const InterpolationPart& part) {
             Parser nested(part.tokens, false, tag_sigils_);
-            auto value = nested.expression();
-            if (!nested.at_end())
-                throw Diagnostic(nested.current().span, "expected the end of the hole").with_code("E0202")
-                    .label("the hole's expression ends before this");
-            return value;
+            try {
+                auto value = nested.expression();
+                if (!nested.at_end())
+                    throw Diagnostic(nested.current().span, "expected the end of the hole").with_code("E0202")
+                        .label("the hole's expression ends before this");
+                for (const auto& error : nested.errors_) record(error);
+                return value;
+            } catch (const Diagnostic& error) {
+                throw nested.stray_hash(error);
+            }
         };
         std::string text;
         for (const auto& part : *token.parts) {

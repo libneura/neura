@@ -926,6 +926,15 @@ def migration_images() -> None:
          module.without_positions('  %4 class "class(x)@a.nra:3:9" : class(x)@a.nra:3:9#4 @class.anonymous([false, '
                                   '"class(x)@a.nra:3:9", span("/s/tree/a.nra":3:9+1)]) at "/s/tree/a.nra":3:9', tree),
          '  %4 class "class(x)@a.nra" : class(x)@a.nra#4 @class.anonymous([false, "class(x)@a.nra", span()])')
+    # The tree's path leaves a listing in either separator, as relative()
+    # reads it: a listing writes '/' and a Windows tree has '\\'.
+    windows = "C:\\s\\tree\\"
+    same("migration listings: the tree's path with either separator", str([
+        module.without_positions('  %0 file "C:/s/tree/tests/a.nra" : void at "C:/s/tree/tests/a.nra":1:1', windows),
+        module.strip_tree("C:/s/tree/tests/a.nra", windows),
+        module.relative("C:/s/tree/tests/a.nra", windows),
+        module.without_positions('      string "a\\\\b" : string at "/s/tree/a.nra":4:24', tree)]),
+        str(['  %0 file "tests/a.nra" : void', "tests/a.nra", "tests/a.nra", '      string "a\\\\b" : string']))
     # A string literal is program text, even where it reads like a position.
     literal = lambda text: f'      string "made at @a.nra:{text} and at \\"a.nra\\":{text}" : string at "/s/tree/a.nra":4:24'
     same("migration listings: a position in a string literal",

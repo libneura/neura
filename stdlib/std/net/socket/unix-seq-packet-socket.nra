@@ -50,6 +50,7 @@ export let UnixSeqPacketSocket = module (
             | get: truncated;
 
         /// @brief Use `connect` or `UnixSeqPacketListener.accept`; the ID comes from the library.
+        .Internal
         export let init = func(opened: int64, text: string, dialed: Optional<UnixAddr>, local: Optional<UnixAddr>) {
             id = opened;
             label = text;

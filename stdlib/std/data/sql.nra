@@ -1058,6 +1058,7 @@ export let Sql = module (
         let open_now: bool = true;
 
         /// @brief Wraps a lease; use `Pool.acquire`.
+        .Internal
         export let init = func(pool_value: string, handle_value: int64) {
             pool_name = pool_value;
             lease = handle_value;
@@ -1170,6 +1171,7 @@ export let Sql = module (
         let closed_now: bool = false;
 
         /// @brief Wraps a begun transaction; use `Pool.begin` or `Connection.begin`.
+        .Internal
         export let init = func(lease_value: int64, pool_value: string, owns: bool) {
             lease = lease_value;
             pool_name = pool_value;
@@ -1331,6 +1333,7 @@ export let Sql = module (
         let remaining: bool = true;
 
         /// @brief Wraps an open cursor; use `open_cursor`.
+        .Internal
         export let init = func(cursor: int64, names: Columns) {
             handle = cursor;
             columns = names;

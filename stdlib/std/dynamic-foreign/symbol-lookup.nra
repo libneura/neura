@@ -24,6 +24,7 @@ export let SymbolLookup = module (
         let fallback: SymbolLookup = nil;
 
         /// @brief Use library_lookup, Linker.default_lookup, or embedded.
+        .Internal
         export let init = func(library_id: int64, memory_scope: scopes.Scope) {
             library = library_id;
             owner = memory_scope;

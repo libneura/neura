@@ -20,25 +20,25 @@ The following public declarations are taken from the module source; each links t
 
 - **UnixDatagram** · [`export let UnixDatagram = class implements DatagramSocket<UnixAddr>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/unix-datagram.nra#L27)
   One Unix-domain datagram socket. Tagged `.Final`, `.NoDiscard(reason: "a socket must be closed")`, `.NotThreadSafe`.
-- **UnixDatagram.UnixDatagram** · [`export let init = func(opened: int64, address: Optional<UnixAddr>)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/unix-datagram.nra#L38)
+- **UnixDatagram.UnixDatagram** · [`export let init = func(opened: int64, address: Optional<UnixAddr>)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/unix-datagram.nra#L39)
   Use `bind` or `unbound`; the ID comes from the library.
-- **UnixDatagram.UnixDatagram** · [`export let local_address = func -> Result<UnixAddr>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/unix-datagram.nra#L45)
+- **UnixDatagram.UnixDatagram** · [`export let local_address = func -> Result<UnixAddr>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/unix-datagram.nra#L46)
   The bound address. An unbound socket has none: Err with InvalidInput. Tagged `.NoDiscard`.
-- **UnixDatagram.UnixDatagram** · [`export let send_to = func(data: uint8[list], target: UnixAddr) -> Result<int>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/unix-datagram.nra#L56)
+- **UnixDatagram.UnixDatagram** · [`export let send_to = func(data: uint8[list], target: UnixAddr) -> Result<int>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/unix-datagram.nra#L57)
   Sends `data` as one datagram to `target`; the count the host sent. Tagged `.NoDiscard`.
-- **UnixDatagram.UnixDatagram** · [`export let receive_from = func(max: int) -> Result<Datagram<UnixAddr>>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/unix-datagram.nra#L67)
+- **UnixDatagram.UnixDatagram** · [`export let receive_from = func(max: int) -> Result<Datagram<UnixAddr>>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/unix-datagram.nra#L68)
   One datagram of at most `max` bytes, waiting up to the read timeout. A maximum below 1 traps. Tagged `.NoDiscard`.
-- **UnixDatagram.UnixDatagram** · [`export let read_timeout = func -> Duration`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/unix-datagram.nra#L78)
+- **UnixDatagram.UnixDatagram** · [`export let read_timeout = func -> Duration`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/unix-datagram.nra#L79)
   The longest a receive waits; zero waits without limit.
-- **UnixDatagram.UnixDatagram** · [`export let set_read_timeout = func(timeout: Duration)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/unix-datagram.nra#L81)
+- **UnixDatagram.UnixDatagram** · [`export let set_read_timeout = func(timeout: Duration)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/unix-datagram.nra#L82)
   Sets the read timeout. A negative timeout traps with "invalid argument: negative timeout".
-- **UnixDatagram.UnixDatagram** · [`export let close = func -> Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/unix-datagram.nra#L86)
+- **UnixDatagram.UnixDatagram** · [`export let close = func -> Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/unix-datagram.nra#L87)
   Releases the socket. Closing again returns Ok.
-- **UnixDatagram.UnixDatagram** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/unix-datagram.nra#L96)
+- **UnixDatagram.UnixDatagram** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/unix-datagram.nra#L97)
   Text such as "UnixDatagram(/run/app.sock)" or "UnixDatagram(unbound)".
-- **UnixDatagram** · [`export let bind = func(address: UnixAddr) -> Result<UnixDatagram>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/unix-datagram.nra#L107)
+- **UnixDatagram** · [`export let bind = func(address: UnixAddr) -> Result<UnixDatagram>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/unix-datagram.nra#L108)
   A socket bound to `address`. Tagged `.NoDiscard`.
-- **UnixDatagram** · [`export let unbound = func -> Result<UnixDatagram>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/unix-datagram.nra#L112)
+- **UnixDatagram** · [`export let unbound = func -> Result<UnixDatagram>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/unix-datagram.nra#L113)
   An unnamed socket. Tagged `.NoDiscard`.
 <!-- END SOURCE API -->
 

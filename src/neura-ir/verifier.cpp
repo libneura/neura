@@ -1821,6 +1821,10 @@ private:
             if (!valid(node.symbol) || symbol(node.symbol).kind != SymbolKind::Function) return;
             const auto& function = symbol(node.symbol);
             given = substitute_type(function.type, function.generics, node.type_arguments);
+            // A starting binding's call yields the request's handle, which
+            // lowering wraps in the Started<T> its declaration gives.
+            if (node.op == IrOp::ExternalCall && started_binding(function))
+                given = IrType{TypeKind::Integer, "uint64", no_symbol, {}};
             if (node.op == IrOp::VirtualCall) given = through_owner(std::move(*given), function.owner, receiver);
             role = node.op == IrOp::Call ? "call" : node.op == IrOp::VirtualCall ? "virtual call" : "external call";
             break;

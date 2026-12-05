@@ -114,7 +114,7 @@ For constructor and destructor behavior, including cleanup through a base-typed 
 
 ## Interfaces
 
-An interface declares method signatures and can give methods default bodies. An interface extends other interfaces after its colon. A class lists implemented interfaces after `implements` and can also name one class base after its colon. A member that implements an interface's requirement is declared without `override`, which marks only the replacement of a base class's or module's member; `override` on a member that only implements a requirement is [E0591](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0591.md).
+An interface declares method signatures and can give methods default bodies. An interface extends other interfaces after its colon. A class lists implemented interfaces after `implements` and can also name one class base after its colon. A member that implements an interface's requirement is declared without `override`, which marks only the replacement of a base class's or module's member; `override` on a member that only implements a requirement is [E0591](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0591.md). An implementation is bound to the requirement it implements as an override is to its base member, written with the word or without it: a requirement marked `.Final` cannot be implemented ([E0913](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0913.md)), and one marked `.Deprecated` warns at each implementation.
 
 <!-- example: check -->
 ```neura

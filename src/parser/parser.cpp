@@ -912,6 +912,18 @@ private:
                                 "a modifier is a word before 'let', 'const' or 'last', in any order");
     }
 
+    // The word at `word` with the blanks after it, up to the next token:
+    // what a fix that deletes the word removes, so that a comment after the
+    // word stays.
+    Span word_and_blanks(const Span& word) const {
+        auto end = current().span.offset;
+        if (const auto file = SourceMap::global().find(word.file)) {
+            const auto& text = file->text();
+            end = std::min(end, std::min(text.find_first_not_of(" \t\r\n", word.offset + word.length), text.size()));
+        }
+        return Span{word.file, word.line, word.column, word.offset, std::max(end, word.offset + word.length) - word.offset};
+    }
+
     // A tag that is now a modifier word, `.Sealed` or `.Synchronized`
     // (E0294). The fix removes the tag, or its item of a tag group, and
     // writes the word at its canonical place among the declaration's
@@ -1260,8 +1272,7 @@ private:
             } else if (word.text == "override") {
                 result.override_member = true;
                 override_word = word.span;
-                result.override_removal = Span{word.span.file, word.span.line, word.span.column, word.span.offset,
-                                               current().span.offset - word.span.offset};
+                result.override_removal = word_and_blanks(word.span);
                 result.override_word = word.span;
             } else if (word.text == "extension") {
                 result.extension = true;

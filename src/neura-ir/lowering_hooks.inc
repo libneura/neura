@@ -148,11 +148,18 @@ void Lowering::lower_hooks(SymbolId cls) {
         }
         if (inherited == no_symbol && clause.override_word) {
             const auto& word_span = *clause.override_word;
-            // `override set` loses the word and the space after it;
-            // `set.override` loses the dot and the word.
+            // `override set` loses the word and the blanks after it, never a
+            // comment; `set.override` loses the dot and the word.
+            const auto blanks = [&] {
+                const auto end = word_span.offset + word_span.length;
+                const auto gap = source_text(Span{word_span.file, word_span.line, word_span.column, end,
+                                                  clause.keyword.offset - end});
+                if (!gap) return clause.keyword.offset - end;
+                return std::min(gap->find_first_not_of(" \t\r\n"), gap->size());
+            };
             const auto written = word_span.offset < clause.keyword.offset
                 ? Span{word_span.file, word_span.line, word_span.column, word_span.offset,
-                       clause.keyword.offset - word_span.offset}
+                       word_span.length + blanks()}
                 : Span{clause.keyword.file, clause.keyword.line, clause.keyword.column + 3,
                        clause.keyword.offset + clause.keyword.length,
                        word_span.offset + word_span.length - (clause.keyword.offset + clause.keyword.length)};

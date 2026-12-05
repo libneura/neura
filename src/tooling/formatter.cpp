@@ -1297,10 +1297,77 @@ void write(const fs::path& file, const std::string& original, const std::string&
 #endif
 }
 
+// A declaration's modifiers in the canonical order (docs/lang/CoreLanguage.md,
+// Modifiers). The parser accepts them in any order; the formatter writes them
+// in this one.
+constexpr std::string_view modifier_order[] = {"export", "static", "override", "sealed",
+                                               "synchronized", "extension", "mut", "proof"};
+
+std::optional<std::size_t> modifier_rank(const Token& token) {
+    if (token.kind != TokenKind::Keyword && token.kind != TokenKind::Identifier) return std::nullopt;
+    const auto found = std::ranges::find(modifier_order, token.text);
+    if (found == std::end(modifier_order)) return std::nullopt;
+    return static_cast<std::size_t>(found - std::begin(modifier_order));
+}
+
+bool introducer(const Token& token) {
+    return (token.kind == TokenKind::Keyword || token.kind == TokenKind::Identifier) &&
+           (token.text == "let" || token.text == "const" || token.text == "last");
+}
+
+// The source with each run of two or more modifiers before 'let', 'const' or
+// 'last' written in the canonical order, when a run was not. A run is
+// reordered only when its words are separated by spaces alone, so that no
+// comment or line break moves.
+std::optional<std::string> canonical_modifiers(std::string_view source, const std::vector<Token>& tokens) {
+    std::string result;
+    std::size_t copied = 0;
+    for (std::size_t first = 0; first < tokens.size();) {
+        if (!modifier_rank(tokens[first])) {
+            ++first;
+            continue;
+        }
+        auto end = first;
+        while (end < tokens.size() && modifier_rank(tokens[end])) ++end;
+        const auto next = end;
+        if (end - first < 2 || end == tokens.size() || !introducer(tokens[end])) {
+            first = next;
+            continue;
+        }
+        bool spaces = true;
+        for (auto i = first; i + 1 < end && spaces; ++i) {
+            const auto gap_begin = tokens[i].span.offset + tokens[i].span.length;
+            const auto gap = source.substr(gap_begin, tokens[i + 1].span.offset - gap_begin);
+            spaces = !gap.empty() && gap.find_first_not_of(" \t") == std::string_view::npos;
+        }
+        std::vector<const Token*> words;
+        for (auto i = first; i < end; ++i) words.push_back(&tokens[i]);
+        std::ranges::stable_sort(words, {}, [](const Token* token) { return *modifier_rank(*token); });
+        bool ordered = true;
+        for (auto i = first; i < end; ++i) ordered = ordered && words[i - first] == &tokens[i];
+        if (spaces && !ordered) {
+            result += source.substr(copied, tokens[first].span.offset - copied);
+            for (std::size_t i = 0; i < words.size(); ++i) {
+                if (i != 0) result += ' ';
+                result += words[i]->text;
+            }
+            copied = tokens[end - 1].span.offset + tokens[end - 1].span.length;
+        }
+        first = next;
+    }
+    if (copied == 0) return std::nullopt;
+    result += source.substr(copied);
+    return result;
+}
+
 } // namespace
 
 std::string format_source(std::string_view source, const std::string& file, FormatOptions options) {
     if (options.tab_size == 0 || options.tab_size > 16) throw std::invalid_argument("format tab size must be between 1 and 16");
+    // The modifiers are put in order first; the checks below then compare
+    // the formatted text with the reordered source.
+    const auto reordered = canonical_modifiers(source, lex(source, file));
+    if (reordered) source = *reordered;
     const auto tokens = lex(source, file);
     std::vector<std::size_t> tag_sigils;
     const auto syntax = parse(tokens, &tag_sigils);

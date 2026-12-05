@@ -51,6 +51,35 @@ class FormatterTests(unittest.TestCase):
         self.assertEqual(self.formatted("let count=1;"), "let count = 1;\n")
         self.assertEqual(self.formatted(""), "")
 
+    def test_modifiers_in_canonical_order(self):
+        # docs/lang/CoreLanguage.md, Modifiers: the parser reads modifiers in
+        # any order and the formatter writes the canonical one, keeping each
+        # word a word and a tag a tag.
+        source = """static export let made: int = 0;
+sealed let Shape = class (
+    override export let sides = func -> int => 4;
+);
+synchronized let Counter = class ();
+extension export let shout = func(text: string) -> string => text;
+.Sealed
+let Kept = class ();
+"""
+        self.assertEqual(self.formatted(source), """export static let made: int = 0;
+sealed let Shape = class (
+    export override let sides = func -> int => 4;
+);
+synchronized let Counter = class ();
+export extension let shout = func(text: string) -> string => text;
+.Sealed
+let Kept = class ();
+""")
+
+    def test_modifiers_split_by_a_comment_stay_in_place(self):
+        source = "static // made at startup\nexport let made: int = 0;\n"
+        formatted = self.formatted(source)
+        self.assertTrue(formatted.startswith("static // made at startup\n"), formatted)
+        self.assertIn("export let made: int = 0;", formatted)
+
     def test_matching_operators_patterns_and_match_is(self):
         # docs/design/Matching030.md, Grammar: `a?.b` and `r?` without
         # spaces, `a ?? b` with spaces, single spaces around a guard, and

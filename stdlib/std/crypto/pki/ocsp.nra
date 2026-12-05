@@ -625,6 +625,7 @@ export let Ocsp = module (
         }
         let certs: Certificate[list] = new;
         for (let c in given.certificates) {
+            // Parsed with `parse`, as `parse_response` read them.
             certs.append(certificates.parse(c.der_bytes)?);
         }
         return read_signed(tbs, given.signature_algorithm, der.copy_range(given.signature, 0, given.signature.length), certs);

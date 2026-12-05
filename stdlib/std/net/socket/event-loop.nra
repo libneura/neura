@@ -48,7 +48,7 @@ export let EventLoop = module (
             major > major_version || (major == major_version && minor >= minor_version);
 
         /// @brief Equal when the system and version are.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: Platform) {
                 return false;
             }
@@ -56,11 +56,11 @@ export let EventLoop = module (
         };
 
         /// @brief A hash consistent with equals.
-        export let.override hash_code = func -> uint32 =>
+        export override let hash_code = func -> uint32 =>
             hashing.combine(hashing.combine(system.hash_code(), major as uint32), minor as uint32);
 
         /// @brief Text such as "linux 6.1".
-        export let.override to_string = func -> string => system .. " " .. major.to_string() .. "." .. minor.to_string();
+        export override let to_string = func -> string => system .. " " .. major.to_string() .. "." .. minor.to_string();
     );
 
     /// @brief The default preference: `IoUring`, `Epoll`, `Kqueue`, `Poll`.

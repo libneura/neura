@@ -125,7 +125,7 @@ let RetryTests = module (
             return result.Result<string>.Ok(request + " after " + calls.to_string());
         };
 
-        export let.override to_string = func -> string => "Flaky";
+        export override let to_string = func -> string => "Flaky";
     );
 
     let elapsed = func(clock: fixed_clock.FixedClock) -> int64 =>

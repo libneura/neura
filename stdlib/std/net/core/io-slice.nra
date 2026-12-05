@@ -120,7 +120,7 @@ export let IoSlice = module (
         export let offset = func -> int => first;
 
         /// @brief `IoSlice(offset N, length M)`; the bytes are not shown.
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             "IoSlice(offset " .. first.to_string() .. ", length " .. count.to_string() .. ")";
     );
 
@@ -171,7 +171,7 @@ export let IoSlice = module (
             write_gather(items, writer);
 
         /// @brief `IoSliceList(N slices, M bytes)`.
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             "IoSliceList(" .. items.length.to_string() .. " slices, " .. total_length_of(items).to_string() .. " bytes)";
     );
 

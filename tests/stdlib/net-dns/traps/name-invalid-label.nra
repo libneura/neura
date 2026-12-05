@@ -4,7 +4,7 @@ let names = import:Std.Net.Dns.Name;
 let program = import:Std.Program;
 
 export let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         last labels: uint8[list][list] = new;
         labels.append(new);
         let _ = new names.DnsName(labels);

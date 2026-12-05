@@ -4,7 +4,7 @@ error[E0913]: method 'sides' overrides a final method
  3 |     .Final
    |     ------ 'sides' is marked .Final here
 ...
-10 |     export let.override sides = func() -> int32 {
+10 |     export override let sides = func() -> int32 {
    |                         ^^^^^ overrides a final method
    |
    = help: give the method another name, or remove .Final from the base method

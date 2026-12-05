@@ -166,7 +166,7 @@ export let Jwk = module (
         /// @brief Fixed redacted display.
         /// @see [Std.Crypto.Token.Jwk](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Jwk)
         .Since("0.3.0")
-        export let.override to_string = func -> string => "HmacKey(<redacted>)";
+        export override let to_string = func -> string => "HmacKey(<redacted>)";
     );
 
     /// @brief An octet signing key restricted to one HMAC SHA-2 algorithm in JWS.
@@ -208,7 +208,7 @@ export let Jwk = module (
         /// @brief A fixed redacted display.
         /// @see [Std.Crypto.Token.Jwk](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Jwk)
         .Since("0.3.0")
-        export let.override to_string = func -> string => "HmacSigningKey(<redacted>)";
+        export override let to_string = func -> string => "HmacSigningKey(<redacted>)";
     );
 
     /// @brief An RSA public key restricted to one JOSE signature algorithm.
@@ -250,7 +250,7 @@ export let Jwk = module (
         /// @brief Equality by public key and JOSE algorithm.
         /// @see [Std.Crypto.Token.Jwk](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Jwk)
         .Since("0.3.0")
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not key: RsaKey) {
                 return false;
             }
@@ -260,12 +260,12 @@ export let Jwk = module (
         /// @brief Hash of the public key and JOSE algorithm.
         /// @see [Std.Crypto.Token.Jwk](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Jwk)
         .Since("0.3.0")
-        export let.override hash_code = func -> uint32 => public_key.hash_code() ^ jose_algorithm().hash_code();
+        export override let hash_code = func -> uint32 => public_key.hash_code() ^ jose_algorithm().hash_code();
 
         /// @brief Displays the JOSE algorithm and modulus size.
         /// @see [Std.Crypto.Token.Jwk](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Jwk)
         .Since("0.3.0")
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             "RsaKey(" .. jose_algorithm() .. ", " .. public_key.bits().to_string() .. " bits)";
     );
 
@@ -298,18 +298,18 @@ export let Jwk = module (
         /// @brief Equality by curve and public key.
         /// @see [Std.Crypto.Token.Jwk](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Jwk)
         .Since("0.3.0")
-        export let.override equals = func(other: class) -> bool =>
+        export override let equals = func(other: class) -> bool =>
             other is EcKey && public_key.equals((other as EcKey).public_key);
 
         /// @brief Hash of the public key.
         /// @see [Std.Crypto.Token.Jwk](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Jwk)
         .Since("0.3.0")
-        export let.override hash_code = func -> uint32 => public_key.hash_code();
+        export override let hash_code = func -> uint32 => public_key.hash_code();
 
         /// @brief Displays the JOSE algorithm name.
         /// @see [Std.Crypto.Token.Jwk](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Jwk)
         .Since("0.3.0")
-        export let.override to_string = func -> string => "EcKey(" .. jose_algorithm() .. ")";
+        export override let to_string = func -> string => "EcKey(" .. jose_algorithm() .. ")";
     );
 
     /// @brief An Ed25519 verification key for EdDSA in JWS (RFC 8037).
@@ -348,18 +348,18 @@ export let Jwk = module (
         /// @brief Equality by public key.
         /// @see [Std.Crypto.Token.Jwk](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Jwk)
         .Since("0.3.0")
-        export let.override equals = func(other: class) -> bool =>
+        export override let equals = func(other: class) -> bool =>
             other is Ed25519Key && public_key.equals((other as Ed25519Key).public_key);
 
         /// @brief Hash of the public key.
         /// @see [Std.Crypto.Token.Jwk](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Jwk)
         .Since("0.3.0")
-        export let.override hash_code = func -> uint32 => public_key.hash_code();
+        export override let hash_code = func -> uint32 => public_key.hash_code();
 
         /// @brief The key type's name.
         /// @see [Std.Crypto.Token.Jwk](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Jwk)
         .Since("0.3.0")
-        export let.override to_string = func -> string => "Ed25519Key";
+        export override let to_string = func -> string => "Ed25519Key";
     );
 
     /// @brief A JWS verification key for the fully specified Ed448 algorithm (RFC 9864).
@@ -390,18 +390,18 @@ export let Jwk = module (
         /// @brief Equality by public key.
         /// @see [Std.Crypto.Token.Jwk](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Jwk)
         .Since("0.3.0")
-        export let.override equals = func(other: class) -> bool =>
+        export override let equals = func(other: class) -> bool =>
             other is Ed448Key && public_key.equals((other as Ed448Key).public_key);
 
         /// @brief Hash of the public key.
         /// @see [Std.Crypto.Token.Jwk](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Jwk)
         .Since("0.3.0")
-        export let.override hash_code = func -> uint32 => public_key.hash_code();
+        export override let hash_code = func -> uint32 => public_key.hash_code();
 
         /// @brief The key type's name.
         /// @see [Std.Crypto.Token.Jwk](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Jwk)
         .Since("0.3.0")
-        export let.override to_string = func -> string => "Ed448Key";
+        export override let to_string = func -> string => "Ed448Key";
     );
 
     let metadata = func(members: [string, json.JsonValue][list], kind: string, alg: string, required: string = "verify") -> Result<Unit> {

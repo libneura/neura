@@ -52,7 +52,7 @@ let touch = func() {
 };
 let program = import:Std.Program;
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let outcome = work();
         touch();
         return program.ExitCode.Ok;
@@ -85,7 +85,7 @@ let touch = func(changed: events.Event<int>) {
 };
 let program = import:Std.Program;
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let changed = new events.Event<int>();
         new Account().deposit(1);
         report(changed);

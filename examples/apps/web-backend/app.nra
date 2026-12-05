@@ -55,13 +55,13 @@ let Call = class (
 
     export let init = func(method: string, path: string, body: string) => set;
 
-    export let.override to_string = func -> string => method + " " + path;
+    export override let to_string = func -> string => method + " " + path;
 
-    export let.override equals = func(other: class) -> bool =>
+    export override let equals = func(other: class) -> bool =>
         other is Call && (other as Call).method == method && (other as Call).path == path
         && (other as Call).body == body;
 
-    export let.override hash_code = func -> uint32 => (method + " " + path + " " + body).hash_code();
+    export override let hash_code = func -> uint32 => (method + " " + path + " " + body).hash_code();
 );
 
 // Percent-encodes `text` for a query value: unreserved ASCII stays, every other byte becomes %XX.
@@ -118,7 +118,7 @@ let describe = func(state: commands.CommandState<string>) -> string => match (st
 };
 
 let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         last name = new ui.State<string>("Ada");
         last message = new ui.State<string>("");
         last call = new commands.Command<Call, string>(send_call);

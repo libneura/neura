@@ -90,7 +90,7 @@ export let GrpcWeb = module (
         };
 
         /// @brief The message count and trailers.
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             "WebBody(" .. messages.length.to_string() .. " messages, " .. trailers.to_string() .. ")";
     );
 
@@ -171,7 +171,7 @@ export let GrpcWeb = module (
         export let is_complete = func -> bool => pending.byte_length == 0;
 
         /// @brief The pending character count.
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             "TextDecoder(" .. pending.byte_length.to_string() .. " characters pending)";
     );
 

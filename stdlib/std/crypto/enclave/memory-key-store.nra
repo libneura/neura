@@ -25,7 +25,7 @@ let words = import:Std.Crypto.Internal.Words;
 export let MemoryKeyStore = module (
     .Final
     let Owner = class (
-        export let.override to_string = func -> string => "MemoryKeyStore.Owner";
+        export override let to_string = func -> string => "MemoryKeyStore.Owner";
     );
 
     /// @brief A versioned key capability scoped to the store that issued it.
@@ -60,7 +60,7 @@ export let MemoryKeyStore = module (
         /// @brief Whether the handles identify the same key in the same store.
         /// @see [Std.Crypto.Enclave.MemoryKeyStore](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-MemoryKeyStore)
         .Since("0.3.0")
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: MemoryKeyHandle) {
                 return false;
             }
@@ -70,13 +70,13 @@ export let MemoryKeyStore = module (
         /// @brief The hash of the store identity, label and version.
         /// @see [Std.Crypto.Enclave.MemoryKeyStore](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-MemoryKeyStore)
         .Since("0.3.0")
-        export let.override hash_code = func -> uint32 =>
+        export override let hash_code = func -> uint32 =>
             hashing.combine(hashing.combine(owner.hash_code(), label.hash_code()), version);
 
         /// @brief A fixed placeholder that hides key handles and labels.
         /// @see [Std.Crypto.Enclave.MemoryKeyStore](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-MemoryKeyStore)
         .Since("0.3.0")
-        export let.override to_string = func -> string => "MemoryKeyHandle(<redacted>)";
+        export override let to_string = func -> string => "MemoryKeyHandle(<redacted>)";
     );
 
     .Final
@@ -89,7 +89,7 @@ export let MemoryKeyStore = module (
             material = new(bytes);
         };
 
-        export let.override to_string = func -> string => "MemoryKeyStore.KeyRecord(<redacted>)";
+        export override let to_string = func -> string => "MemoryKeyStore.KeyRecord(<redacted>)";
     );
 
     .Final
@@ -103,7 +103,7 @@ export let MemoryKeyStore = module (
             algorithm = use;
         };
 
-        export let.override to_string = func -> string => "MemoryKeyStore.LabelRecord(<redacted>)";
+        export override let to_string = func -> string => "MemoryKeyStore.LabelRecord(<redacted>)";
     );
 
     /// @brief An isolated in-memory store. An instance belongs to one task at a time.
@@ -261,7 +261,7 @@ export let MemoryKeyStore = module (
         /// @brief A fixed placeholder for the store contents.
         /// @see [Std.Crypto.Enclave.MemoryKeyStore](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-MemoryKeyStore)
         .Since("0.3.0")
-        export let.override to_string = func -> string => "MemoryKeyStore(<redacted>)";
+        export override let to_string = func -> string => "MemoryKeyStore(<redacted>)";
 
         let label_index = func(label: string) -> int {
             for (let i = 0; i < labels.length; i++) {

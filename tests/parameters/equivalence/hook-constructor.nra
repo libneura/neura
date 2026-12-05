@@ -17,7 +17,7 @@ let Pair = class (
     };
 );
 export let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let pair = new Pair(right: new Session("right"), left: new Session("left"));
         console.print_line(log);
         return program.ExitCode.Ok;

@@ -180,7 +180,7 @@ export let HealthServer = module (
             table.with<bool>(new func(state: Table) -> bool => state.unsubscribe(id));
 
         /// @brief The number of registered names.
-        export let.override to_string = func -> string => "HealthRegistry("
+        export override let to_string = func -> string => "HealthRegistry("
             .. table.with<int>(new func(state: Table) -> int => state.size()).to_string() .. " services)";
     );
 

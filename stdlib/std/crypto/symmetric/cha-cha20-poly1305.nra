@@ -53,7 +53,7 @@ export let ChaCha20Poly1305 = module (
             return open_with(key_bytes, nonce, sealed_bytes, associated_data);
         };
 
-        export let.override to_string = func -> string => "ChaCha20Poly1305(<redacted>)";
+        export override let to_string = func -> string => "ChaCha20Poly1305(<redacted>)";
     );
 
     /// @brief The tag of RFC 8439, section 2.8: Poly1305 under the first 32 bytes of block 0, over the data,

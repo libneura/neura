@@ -566,7 +566,7 @@ export let Sequence = module (
         };
 
         /// @brief Returns `Sequence` without claiming or evaluating the pipeline.
-        export let.override to_string = func -> string => "Sequence";
+        export override let to_string = func -> string => "Sequence";
 
         /// @brief Marks the sequence used and returns its has_next function, for an
         /// operation of another sequence that consumes this one.
@@ -626,7 +626,7 @@ export let Sequence = module (
         };
 
         /// @brief Names the iterator.
-        export let.override to_string = func -> string => "SequenceIterator";
+        export override let to_string = func -> string => "SequenceIterator";
     );
 
     /// @brief A sequence whose elements come from `buffer`, which `refill` appends

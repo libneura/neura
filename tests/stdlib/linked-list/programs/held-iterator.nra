@@ -17,7 +17,7 @@ export let Main = module:program.Entry (
         return values;
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let items = linked_list.create<int[list]>();
         items.add(block(0));
         let walk = items.iterator();

@@ -233,7 +233,7 @@ export let FlatBuffersWire = module (
         };
 
         /// @brief `FlatBuilder(N bytes)`.
-        export let.override to_string = func -> string => "FlatBuilder(" .. data.length.to_string() .. " bytes)";
+        export override let to_string = func -> string => "FlatBuilder(" .. data.length.to_string() .. " bytes)";
 
         /// @brief A table must not be open.
         let check_outside_table = func {
@@ -484,7 +484,7 @@ export let FlatBuffersWire = module (
         };
 
         /// @brief `FlatTable(at N)`.
-        export let.override to_string = func -> string => "FlatTable(at " .. position.to_string() .. ")";
+        export override let to_string = func -> string => "FlatTable(at " .. position.to_string() .. ")";
 
         /// @brief The field's offset in the table, 0 when absent; a field outside the table is a Parse error.
         let field_offset = func(slot: int) -> Result<int> {
@@ -591,7 +591,7 @@ export let FlatBuffersWire = module (
         };
 
         /// @brief `FlatVector(N elements)`.
-        export let.override to_string = func -> string => "FlatVector(" .. length.to_string() .. " elements)";
+        export override let to_string = func -> string => "FlatVector(" .. length.to_string() .. " elements)";
 
         /// @brief The vector's elements of `width` bytes must lie inside the buffer.
         let check_span = func(width: int) -> Result<int> {

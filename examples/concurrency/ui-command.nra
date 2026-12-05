@@ -31,7 +31,7 @@ let describe = func(state: commands.CommandState<int32>) -> string => match (sta
 };
 
 let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let load = new commands.Command<string, int32>(count_projects);
         let on_load = new func(event: ui.ClickEvent) {
             load.run("ada");

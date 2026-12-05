@@ -8,7 +8,7 @@ let program = import:Std.Program;
 let Server = module:program.Entry (
     export let serve = func(path: string) -> string;
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line(serve("/"));
         console.print_line(serve("/about"));
         return program.ExitCode.Ok;
@@ -16,5 +16,5 @@ let Server = module:program.Entry (
 );
 
 let Site = module:Server (
-    export let.override serve = func(path: string) -> string => "served " + path;
+    export override let serve = func(path: string) -> string => "served " + path;
 );

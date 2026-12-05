@@ -4,7 +4,7 @@ let program = import:Std.Program;
 let sequence = import:Std.Collections.Sequence;
 
 export let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let items = sequence.range(0, 4).filter(func(v: int) -> bool {
             return v > 2;
         }).iterator();

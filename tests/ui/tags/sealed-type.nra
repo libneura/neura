@@ -7,14 +7,14 @@ let Shapes = module (
     );
 
     export let Square = class implements Shape (
-        export let.override area = func() -> int32 {
+        export override let area = func() -> int32 {
             return 4;
         };
     );
 );
 
 let Circle = class implements Shapes.Shape (
-    export let.override area = func() -> int32 {
+    export override let area = func() -> int32 {
         return 3;
     };
 );

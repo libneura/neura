@@ -83,7 +83,7 @@ export let Pending = module (
         export let wait_selected = func(code: uint32) -> T => wait();
 
         /// @brief Names the pending request.
-        export let.override to_string = func -> string => "Pending";
+        export override let to_string = func -> string => "Pending";
     );
 
     /// @brief A Pending of a request a starting host binding started, whose result `collect` makes from the

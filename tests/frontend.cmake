@@ -427,7 +427,7 @@ let Base = class (
     };
 );
 let Derived = class:Base (
-    export let.override make = func<T>() -> int32 {
+    export override let make = func<T>() -> int32 {
         return 1;
     };
 );
@@ -1198,7 +1198,7 @@ let program = import:Std.Program;
 let counter: int64 = 0;
 
 let Box = class (
-    export let.override to_string = func -> string {
+    export override let to_string = func -> string {
         counter = counter + 1;
         return "box";
     };
@@ -1212,7 +1212,7 @@ let Lib = module (
 );
 
 let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let plain = Lib.text<int32>(3);
         let boxed = Lib.text<Box>(new Box());
         return program.ExitCode.Ok;
@@ -1241,7 +1241,7 @@ let Lib = module (
 );
 
 let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let plain = Lib.text<int32>(3);
         let pair = Lib.text<[int32, string]>([1, "a"]);
         return program.ExitCode.Ok;
@@ -1297,7 +1297,7 @@ let work = func(n: int64) -> int64 {
 };
 
 let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let mine = new Bag();
         mine.add(1);
         scope {
@@ -1491,7 +1491,7 @@ const sheet = css {
 };
 
 let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         // A comment on a line of its own.
         let total = 1 +
             2;

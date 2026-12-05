@@ -30,7 +30,7 @@ export let ModelHost = module (
             target: ui.Component = nil) => set;
 
         /// @brief `Step(listener N)`.
-        export let.override to_string = func -> string => "Step(listener " .. listener.to_string() .. ")";
+        export override let to_string = func -> string => "Step(listener " .. listener.to_string() .. ")";
     );
 
     /// @brief The steps posted by one `wait`.
@@ -41,7 +41,7 @@ export let ModelHost = module (
         export let barrier: bool = false;
 
         /// @brief `Batch(` the number of steps `)`.
-        export let.override to_string = func -> string => "Batch(" .. steps.length.to_string() .. " steps)";
+        export override let to_string = func -> string => "Batch(" .. steps.length.to_string() .. " steps)";
     );
 
     /// @brief The modifier keys held during a scripted event: a test passes them to `click`, `pointer_move` and
@@ -561,6 +561,6 @@ export let ModelHost = module (
         };
 
         /// @brief `ModelHost(` the number of roots opened `)`.
-        export let.override to_string = func -> string => "ModelHost(" .. targets.length.to_string() .. " roots)";
+        export override let to_string = func -> string => "ModelHost(" .. targets.length.to_string() .. " roots)";
     );
 );

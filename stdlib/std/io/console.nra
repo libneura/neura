@@ -66,7 +66,7 @@ export let Console = module (
         export static let format = func(pattern: string, args: ...) -> string => vformat(pattern, args);
 
         /// @brief Names the formatter.
-        export let.override to_string = func -> string => "Formatter";
+        export override let to_string = func -> string => "Formatter";
     );
 
     /// @brief Writes the text and one LF. A failed write traps with "console write failed".

@@ -32,7 +32,7 @@ PROGRAM = """let console = import:Std.Io.Console;
 let program = import:Std.Program;
 
 let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line("hello");
         return program.ExitCode.Ok;
     };

@@ -12,7 +12,7 @@ let sorting = import:Std.Collections.Sorting;
 export let Sort = module:program.Entry (
     const Mask: int64 = 1073741823;
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let n = result.value_or<int32>(int32s.parse(args[0]), 0);
         let items: int32[list] = new;
         let seed: uint64 = 12345;

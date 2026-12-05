@@ -8,7 +8,7 @@ let Remainder = module:program.Entry (
         return a % b;
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line("before");
         if (rest(5, 0) == 0) {
             console.print_line("unreachable");

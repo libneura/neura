@@ -10,7 +10,7 @@ let stopwatch = import:Std.Time.Stopwatch;
 let unit = import:Std.Core.Unit;
 
 export let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let watch = stopwatch.create(fixed_clock.of(instant.Epoch));
         console.print_line("before");
         result.expect<unit.Unit>(watch.stop(), "stop");

@@ -53,7 +53,7 @@ export let Session = module (
         };
 
         /// @brief Equal when the name and value are.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: Field) {
                 return false;
             }
@@ -61,10 +61,10 @@ export let Session = module (
         };
 
         /// @brief Combines the name and value.
-        export let.override hash_code = func -> uint32 => hashing.combine(strings.hash(name), strings.hash(value));
+        export override let hash_code = func -> uint32 => hashing.combine(strings.hash(name), strings.hash(value));
 
         /// @brief `name: value`.
-        export let.override to_string = func -> string => name .. ": " .. value;
+        export override let to_string = func -> string => name .. ": " .. value;
     );
 
     /// @brief What a server learned from a valid session request.
@@ -85,7 +85,7 @@ export let Session = module (
         };
 
         /// @brief Equal when the authority, path and origin are.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: SessionRequest) {
                 return false;
             }
@@ -93,11 +93,11 @@ export let Session = module (
         };
 
         /// @brief Combines the authority, path and origin, consistent with equals.
-        export let.override hash_code = func -> uint32 => hashing.combine(hashing.combine(
+        export override let hash_code = func -> uint32 => hashing.combine(hashing.combine(
             strings.hash(authority), strings.hash(path)), strings.hash(origin));
 
         /// @brief The authority, path and origin.
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             "SessionRequest(" .. authority .. path .. (origin.byte_length > 0 ? ", origin " .. origin : "") .. ")";
     );
 
@@ -263,7 +263,7 @@ export let Session = module (
         export let close = func -> Result<Unit> => close_with(new wire.SessionClose(0, ""));
 
         /// @brief The session ID and role.
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             "WebTransportSession(" .. session_id.to_string() .. ", " .. (is_client ? "client" : "server") .. ")";
     );
 

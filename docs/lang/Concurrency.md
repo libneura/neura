@@ -534,7 +534,7 @@ let Tally = class (
 let contribute = func(tally: Tally) -> int64 => tally.add_twice(25);
 
 let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let tally = new Tally();
         scope {
             for (let i = 0; i < 8; i++) {

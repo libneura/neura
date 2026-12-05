@@ -7,7 +7,7 @@ let Session = class (
 );
 
 let Admin = class:Session (
-    | set.override: {
+    | override set: {
         return value;
     };
 );

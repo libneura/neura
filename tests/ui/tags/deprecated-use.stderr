@@ -18,7 +18,7 @@ warning[W0001]: method 'name' overrides a deprecated method: describe() replaces
 33 |     .Deprecated(reason: "describe() replaces it")
    |     --------------------------------------------- 'name' is marked deprecated here
 ...
-40 |     export let.override name = func() -> string {
+40 |     export override let name = func() -> string {
    |                         ^^^^
 
 warning[W0001]: function 'rough_area' is deprecated since 0.2.0: it rounds the result

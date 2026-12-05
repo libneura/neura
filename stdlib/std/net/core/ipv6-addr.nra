@@ -120,7 +120,7 @@ export let Ipv6Addr = module (
         };
 
         /// @brief Tests whether another object is an `Ipv6Addr` with the same value and zone.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not address: Ipv6Addr) {
                 return false;
             }
@@ -129,13 +129,13 @@ export let Ipv6Addr = module (
 
         /// @brief Combines 17 with both halves and the zone's hash.
         .Pure
-        export let.override hash_code = func -> uint32 =>
+        export override let hash_code = func -> uint32 =>
             hashing.combine(hashing.combine(hashing.combine(17, hashing.of_uint64(high)), hashing.of_uint64(low)),
                 zone.hash_code());
 
         /// @brief The RFC 5952 text, followed by `%` and the zone when there is one.
         .Pure
-        export let.override to_string = func -> string {
+        export override let to_string = func -> string {
             let text = "";
             if (is_ipv4_mapped()) {
                 text = "::ffff:" .. (new v4.Ipv4Addr((low & 4294967295) as uint32)).to_string();

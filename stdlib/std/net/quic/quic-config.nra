@@ -81,7 +81,7 @@ export let QuicConfig = module (
         };
 
         /// @brief Text such as "QuicConfig(Cubic, alpn h3, 100/100 streams, datagrams 65535)".
-        export let.override to_string = func -> string {
+        export override let to_string = func -> string {
             last protocols = tls_config.alpn();
             let alpn = "";
             for (let name in protocols) {

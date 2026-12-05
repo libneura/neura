@@ -99,7 +99,7 @@ let print = func(value: int) {
 };
 
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         print(shared.Counter.Scale);
         console.print_line(second.take(first.make(4)));
         console.print_line(second.take(same_first.make("hello")));
@@ -152,7 +152,7 @@ let shared = import:"shared.nir";
 let console = import:Std.Io.Console;
 let program = import:Std.Program;
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line(bridge.wrapped().to_string());
         console.print_line(shared.single.value.to_string());
         return program.ExitCode.Ok;
@@ -198,7 +198,7 @@ let defaults = import:"defaults.nir";
 let console = import:Std.Io.Console;
 let program = import:Std.Program;
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line(defaults.schedule("a"));
         console.print_line(defaults.schedule(mode: defaults.Mode.Fast, job: "b"));
         return program.ExitCode.Ok;
@@ -227,7 +227,7 @@ reject("defaults-label.nra:2:[0-9]+: error\\[E0482\\]: no parameter named 'retry
 # records function.extension, and an importer enables it.
 file(WRITE "${source}/texts.nra" [=[
 let Texts = module (
-    export let.extension shout = func(text: string, marks: int = 1) -> string => text + "!";
+    export extension let shout = func(text: string, marks: int = 1) -> string => text + "!";
 );
 ]=])
 neura(emit-ir "${source}/texts.nra" -o "${artifacts}/texts.nir")
@@ -236,7 +236,7 @@ let.extensions texts = import:"texts.nir";
 let console = import:Std.Io.Console;
 let program = import:Std.Program;
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line("ready".shout() + " " + texts.shout("set", marks: 2));
         return program.ExitCode.Ok;
     };
@@ -322,7 +322,7 @@ let console = import:Std.Io.Console;
 let program = import:Std.Program;
 
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let meter = new gadget.Meter();
         meter.reading = 4;
         meter.reading += 3;
@@ -384,7 +384,7 @@ let console = import:Std.Io.Console;
 let program = import:Std.Program;
 
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         knobs.settings.level = 3;
         knobs.settings.level += 1;
         console.print_line(knobs.settings.name + " " + knobs.settings.level.to_string());
@@ -435,7 +435,7 @@ let points = import:"points.nir".Points;
 let console = import:Std.Io.Console;
 let program = import:Std.Program;
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let mine: class (export let x: int = 5; export let label: string = "mine";) = new;
         console.print_line(points.show(mine));
         let back: class (export let x: int; export let label: string;) = points.make(6);
@@ -468,7 +468,7 @@ let other = import:"other-points.nir".OtherPoints;
 let console = import:Std.Io.Console;
 let program = import:Std.Program;
 let Mixed = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line(points.show(other.make()));
         let mine: class (export let x: int = 2; export let label: string = "mine";) = new;
         console.print_line(points.show(mine));
@@ -512,7 +512,7 @@ let other = import:"shape-other.nir".ShapeOther;
 let console = import:Std.Io.Console;
 let program = import:Std.Program;
 let ShapeApp = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line(user.go() + " " + other.go());
         return program.ExitCode.Ok;
     };

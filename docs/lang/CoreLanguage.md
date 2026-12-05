@@ -227,7 +227,7 @@ let schedule = func(job: string, retries: int = 3, urgent: bool = false) -> stri
 };
 
 let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line(schedule("backup"));
         console.print_line(schedule("backup", urgent: true));
         console.print_line(schedule(urgent: true, job: "restore", retries: 0));
@@ -617,7 +617,7 @@ let drain = func(inbox: channels.Receiver<int>, spare: channels.Receiver<int>) {
 };
 
 let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let [inbox_sender, inbox, inbox_closer] = channels.open<int>(1);
         let [spare_sender, spare, spare_closer] = channels.open<int>(1);
         inbox_sender.send(1);
@@ -741,7 +741,7 @@ let greet = func(name: string, count: int) -> string =>
     "Hello, " .. name .. "! You have " .. count.to_string() .. " messages.";
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line(greet("Ada", 3));
         console.print_line(("[" .. "x") .. "]");
         return program.ExitCode.Ok;
@@ -788,7 +788,7 @@ let count = func(text: string, wanted: byte) -> int {
 };
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let letter = 'A';
         let code: int32 = '\n';
         console.print_line((letter + 1).to_string() + " " + code.to_string() + " " +
@@ -822,7 +822,7 @@ let console = import:Std.Io.Console;
 let program = import:Std.Program;
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let same = "caf\u{E9}" == "café" && "\xC3\xA9" == "\u{e9}" && "\u{1F600}" == "😀";
         console.print_line(same.to_string() + " " + "it\'s".byte_length.to_string() + " " + "a\0b".byte_length.to_string());
         let latin: byte = '\u{E9}';
@@ -865,7 +865,7 @@ let report = func(name: string, paid: float64, items: int) -> string {
 };
 
 let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let width = 8;
         console.print_line(report("order", 12.5, 3));
         console.print_line($"[{"right":>{width}}] {$"nested {width}"}");
@@ -925,7 +925,7 @@ let Shape = class ( );
 let Circle = class : Shape ( );
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let shape: Shape = new Circle();
         let none: Shape = nil;
         let held: any = 7 as int64;
@@ -973,7 +973,7 @@ let label = func(name: string) -> string {
 };
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line(sign(4) + " " + sign(0) + " " + sign(-1) + " " + label("") + " " + label("Ada"));
         return program.ExitCode.Ok;
     };

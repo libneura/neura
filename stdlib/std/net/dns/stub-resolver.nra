@@ -70,7 +70,7 @@ export let StubResolver = module (
         };
 
         /// @brief Text such as "Upstream(MemoryTransport(a, 2 records))".
-        export let.override to_string = func -> string => "Upstream(" .. primary.to_string() .. ")";
+        export override let to_string = func -> string => "Upstream(" .. primary.to_string() .. ")";
     );
 
     /// @brief Where an answer came from.
@@ -131,7 +131,7 @@ export let StubResolver = module (
         };
 
         /// @brief Text such as "Answer(www.example.com. IN A, 2 records, Network)".
-        export let.override to_string = func -> string => "Answer(" .. question.to_string() .. ", "
+        export override let to_string = func -> string => "Answer(" .. question.to_string() .. ", "
             .. records.length.to_string() .. " records, rcode " .. rcode.to_string() .. ", " .. source.to_string() .. ")";
     );
 
@@ -150,7 +150,7 @@ export let StubResolver = module (
         };
 
         /// @brief Text such as "Route(corp.example.)".
-        export let.override to_string = func -> string => "Route(" .. suffix.to_string() .. ")";
+        export override let to_string = func -> string => "Route(" .. suffix.to_string() .. ")";
     );
 
     /// @brief The resolver.
@@ -340,7 +340,7 @@ export let StubResolver = module (
         };
 
         /// @brief Text such as "StubResolver(2 servers, 1 routes)".
-        export let.override to_string = func -> string => "StubResolver(" .. servers.length.to_string() .. " servers, "
+        export override let to_string = func -> string => "StubResolver(" .. servers.length.to_string() .. " servers, "
             .. routes.length.to_string() .. " routes)";
 
         /// @brief The hosts-table answer to an A or AAAA question.

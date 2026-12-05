@@ -7,7 +7,7 @@ let durations = import:Std.Time.Duration;
 let pending = import:Std.Concurrent.Pending;
 let work = func(x: int) -> int => x * 2;
 export let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         last p = pending.start_sleep(durations.of_millis(50));
         scope {
             last t = spawn work(21);

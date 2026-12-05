@@ -740,7 +740,7 @@ export let BiscuitAuthorizer = module (
             return expect(";");
         };
 
-        export let.override to_string = func -> string => "Biscuit Authorizer Parser";
+        export override let to_string = func -> string => "Biscuit Authorizer Parser";
     );
 
     export let parse = func(code: string) -> Result<datalog.Authorizer> {

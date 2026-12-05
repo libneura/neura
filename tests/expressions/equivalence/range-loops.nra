@@ -43,7 +43,7 @@ let up_to = func(fallback: int, limit: Limit = nil) -> string {
 };
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         {
             let counted = "";
             for (let value in 0 .. 5) {

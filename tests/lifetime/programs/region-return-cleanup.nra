@@ -10,7 +10,7 @@ let make = func() -> int[] {
     return values;
 };
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let values = make();
         console.println("returned {} {} {}", values[0], values[1], values[2]);
         return program.ExitCode.Ok;

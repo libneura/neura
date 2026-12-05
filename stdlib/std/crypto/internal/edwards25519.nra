@@ -27,7 +27,7 @@ export let Edwards25519 = module (
             t = pt;
         };
 
-        export let.override to_string = func -> string => "Edwards25519.Point";
+        export override let to_string = func -> string => "Edwards25519.Point";
     );
 
     /// @brief The group: the field modulo p = 2^255 - 19, the scalars modulo L, and the constants. Build one
@@ -235,6 +235,6 @@ export let Edwards25519 = module (
         /// @brief The 32 little-endian bytes of a scalar.
         export let scalar_bytes = func(s: uint32[list]) -> uint8[list] => mp.to_bytes_le(s, 32);
 
-        export let.override to_string = func -> string => "Edwards25519.Group";
+        export override let to_string = func -> string => "Edwards25519.Group";
     );
 );

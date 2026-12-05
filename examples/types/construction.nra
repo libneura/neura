@@ -30,7 +30,7 @@ let open_account = func(name: string) -> Account {
 };
 
 let Construction = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         // The annotation names the class, so `new` does not repeat it.
         let empty: Account = new;
         let savings: Account = new("Ada", 250);

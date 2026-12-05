@@ -40,7 +40,7 @@ let loop_ = func(shapes: Shape[]) -> int {
 };
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line(radius(new Circle()).to_string() + " " + radius(new Shape()).to_string());
         console.print_line(both(new Circle()) + " " + both(new Shape()));
         console.print_line(loop_([new Circle(), new Shape(), new Circle()]).to_string());

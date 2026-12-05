@@ -18,7 +18,7 @@ export let TextSplit = module:program.Entry (
 
     let Words: string[] = ["alpha", "beta", "gamma", "delta"];
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         last n = result.value_or<int32>(int32s.parse(args[0]), 0);
         let seed: int64 = 12345;
         let matches = 0;

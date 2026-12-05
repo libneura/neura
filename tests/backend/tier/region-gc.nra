@@ -23,7 +23,7 @@ let RegionGc = module:program.Entry (
         }
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let rounds = 40;
         if (args.length > 0) {
             rounds = result.value_or<int32>(int32s.parse(args[0]), 40);

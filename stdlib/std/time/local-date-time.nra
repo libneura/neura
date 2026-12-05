@@ -59,7 +59,7 @@ export let LocalDateTime = module (
 
         /// @brief Tests whether both date and time components are equal.
         /// Reading the argument can run its class hook.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not moment: LocalDateTime) {
                 return false;
             }
@@ -68,13 +68,13 @@ export let LocalDateTime = module (
 
         /// @brief Combines the hashes of the date and time components.
         .Pure
-        export let.override hash_code = func -> uint32 {
+        export override let hash_code = func -> uint32 {
             return hashing.combine(hashing.combine(17, date.hash_code()), time.hash_code());
         };
 
         /// @brief The date, T, and the time.
         .Pure
-        export let.override to_string = func -> string => date.to_string() .. "T" .. time.to_string();
+        export override let to_string = func -> string => date.to_string() .. "T" .. time.to_string();
     );
 
     /// @brief Combines a date and time of day without applying an offset.

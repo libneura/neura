@@ -10,7 +10,7 @@ let Shape = class (
     export let sides: int = 0;
 );
 let Circle = class : Shape implements Named (
-    export let.override name = func -> string => "circle";
+    export override let name = func -> string => "circle";
 );
 let Square = class : Shape (
     export let init = func() {
@@ -26,7 +26,7 @@ let Hexagon = class : Shape (
 );
 
 let Label = class implements Named (
-    export let.override name = func -> string => "label";
+    export override let name = func -> string => "label";
 );
 let Other = class (
     export let value: int = 0;
@@ -63,7 +63,7 @@ let text = func(value: string) -> string => match.is (value) {
 };
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let none: Shape = nil;
         console.print_line(describe(new Circle()));
         console.print_line(describe(new Square()));

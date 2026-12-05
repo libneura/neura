@@ -42,7 +42,7 @@ let wait_for_permit = func(permits: semaphores.Semaphore) -> bool => match (perm
 };
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let counter = atomics.create(0);
         let permits = semaphores.create(2);
         let active = atomics.create(0);

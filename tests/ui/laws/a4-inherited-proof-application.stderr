@@ -7,7 +7,7 @@ error[E1406]: override of 'value' invalidated the proof of 'Base.PreservesTrue'
 14 |         | proof: {==};
    |                  ---- reflexivity failed: false differs from true
 ...
-22 |     export let.override value = func -> bool => false;
+22 |     export override let value = func -> bool => false;
    |                         ^^^^^
    |
    = help: prove the unchanged statement with 'proof let'

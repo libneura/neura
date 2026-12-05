@@ -217,7 +217,7 @@ let run_server = func(listener: listeners.TcpListener) {
 };
 
 export let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         match (listeners.bind("127.0.0.1", 0)) {
             result.Result.Ok(listener) => {
                 run_server(listener);

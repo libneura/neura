@@ -11,7 +11,7 @@ let result = import:Std.Core.Result;
 export let StringBuilding = module:program.Entry (
     const Mask: int64 = 1073741823;
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let n = result.value_or<int32>(int32s.parse(args[0]), 0);
         let builder = builders.create();
         for (let i = 0; i < n; i = i + 1) {

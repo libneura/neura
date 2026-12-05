@@ -9,7 +9,7 @@ let options = import:Std.Net.Socket.SocketOptions;
 let tcp_connector = import:Std.Net.Socket.TcpConnector;
 
 export let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         last target = result.expect<socket_addr.SocketAddr>(socket_addr.parse("127.0.0.1:9"), "address");
         let _ = new tcp_connector.TcpConnector(target, duration.of_seconds(1), options.none(options.SocketKind.Udp));
         return program.ExitCode.Ok;

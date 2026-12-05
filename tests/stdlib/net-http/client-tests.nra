@@ -43,7 +43,7 @@ let ClientTests = module (
 
         export let count = func -> int => seen.length;
 
-        export let.override to_string = func -> string => "Scripted";
+        export override let to_string = func -> string => "Scripted";
     );
 
     let none = errors.IoErrorKind.Other;

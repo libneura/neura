@@ -16,7 +16,7 @@ let describe = func(state: State<int32>) -> string => state.to_string();
 let generic = func<T>(state: State<T>) -> string => state.to_string();
 
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         last idle = State<int32>.Idle;
         console.print_line(describe(idle));
         last show = new func(state: State<string>) -> string => state.to_string();

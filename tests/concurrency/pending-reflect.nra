@@ -10,7 +10,7 @@ let variant = import:Std.Reflect.Dynamic.Variant;
 let.promote _ = import:Std.Core.Unit;
 
 export let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         last real = pending.start_sleep(durations.of_millis(5));
         let seals = 0;
         for (let i: int = 0; i < registry.count(); i++) {

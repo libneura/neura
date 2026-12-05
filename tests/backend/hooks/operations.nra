@@ -9,7 +9,7 @@ let touch = func(s: Session) -> int32 {
     return s.id;
 };
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let s = new Session();
         console.print_line(touch(s).to_string());
         return program.ExitCode.Ok;

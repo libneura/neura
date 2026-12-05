@@ -170,7 +170,7 @@ export let Wire = module (
         };
 
         /// @brief The text "WireReader(offset N of M)".
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             "WireReader(offset " .. position.to_string() .. " of " .. data.length.to_string() .. ")";
     );
 
@@ -275,7 +275,7 @@ export let Wire = module (
         };
 
         /// @brief The text "WireWriter(N bytes)".
-        export let.override to_string = func -> string => "WireWriter(" .. out.length.to_string() .. " bytes)";
+        export override let to_string = func -> string => "WireWriter(" .. out.length.to_string() .. " bytes)";
     );
 
     /// @brief A truncation error at `at`.

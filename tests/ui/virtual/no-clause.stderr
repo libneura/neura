@@ -1,7 +1,7 @@
 error[E0575]: invalid accessor override
  --> $DIR/no-clause.nra:7:25
   |
-7 |     export let.override label: string;
+7 |     export override let label: string;
   |                         ^^^^^ an accessor override needs an 'override' clause
   |
   = help: follow the declaration with '| override get: ...;' or '| override set: ...;'

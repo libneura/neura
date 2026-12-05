@@ -5,7 +5,7 @@ let program = import:Std.Program;
 let tree_map = import:Std.Collections.TreeMap;
 
 export let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let map = tree_map.create<int, int>(int32.compare);
         map.remove_first();
         return program.ExitCode.Ok;

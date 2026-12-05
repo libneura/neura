@@ -233,7 +233,7 @@ let Tier3Inline = module:program.Entry (
         return total;
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let kind = "calls";
         let size = 20;
         if (args.length > 0) {

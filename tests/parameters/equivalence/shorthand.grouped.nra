@@ -20,7 +20,7 @@ let Tagged = class : Base (
     export let init = func(tag: string, size: int) => set;
 );
 let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let p = new Point(3, 4);
         let t = new Tagged("t", 9);
         console.print_line(p.norm1().to_string());

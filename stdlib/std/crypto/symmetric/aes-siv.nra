@@ -141,6 +141,6 @@ export let AesSiv = module (
             return out;
         };
 
-        export let.override to_string = func -> string => "AesSiv(<redacted>)";
+        export override let to_string = func -> string => "AesSiv(<redacted>)";
     );
 );

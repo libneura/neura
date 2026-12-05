@@ -5,7 +5,7 @@ let slh_dsa = import:Std.Crypto.Pqc.SlhDsa;
 let program = import:Std.Program;
 
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let seed: uint8[list] = new;
         for (let i = 0; i < 16; i++) {
             seed.append(i as uint8);

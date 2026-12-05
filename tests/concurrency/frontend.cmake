@@ -289,11 +289,11 @@ let Shape = interface (
 );
 let Square = class implements Shape (
     export let init = func { };
-    export let.override area = func -> int { hits = hits + 1; return 4; };
+    export override let area = func -> int { hits = hits + 1; return 4; };
 );
 let Dot = class implements Shape (
     export let init = func { };
-    export let.override area = func -> int => 0;
+    export override let area = func -> int => 0;
 );
 let measure = func(kind: int) -> int {
     let shape: Shape = new Dot();
@@ -430,7 +430,7 @@ let Base = class (
     export let id = func() -> int => 7;
 );
 let Token = class:Base (
-    | get.override: {
+    | override get: {
         count = 1;
         return instance;
     };

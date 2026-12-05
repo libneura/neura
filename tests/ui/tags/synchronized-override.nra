@@ -11,7 +11,7 @@ let Account = class (
 );
 
 let Savings = class:Account (
-    export let.override deposit = func(amount: int64) -> int64 {
+    export override let deposit = func(amount: int64) -> int64 {
         return amount;
     };
 );

@@ -53,7 +53,7 @@ let open = func(args: string[]) -> result.Result<h2.H2Client> {
 };
 
 export let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         match (open(args)) {
             result.Result.Ok(client) => {
                 match (run(client)) {

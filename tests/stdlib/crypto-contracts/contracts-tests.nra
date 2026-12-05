@@ -44,7 +44,7 @@ let ToySum = class implements ExtendableOutput<ToySum> (
         return out;
     };
 
-    export let.override to_string = func -> string => "ToySum";
+    export override let to_string = func -> string => "ToySum";
 );
 
 // A key: bytes that can be wiped.
@@ -75,7 +75,7 @@ let ToyKey = class implements SymmetricKey<ToyCipher>, PrivateKey<ToySigner> (
     };
     export let key_length = func -> int => bytes.length;
     export let public_key_bytes = func -> uint8[list] => new([bytes[0]]);
-    export let.override to_string = func -> string => "ToyKey(<redacted>)";
+    export override let to_string = func -> string => "ToyKey(<redacted>)";
 );
 
 // An exclusive or with the key's first byte, tagged with the toy sum.
@@ -123,7 +123,7 @@ let ToyCipher = class implements AeadCipher<ToyKey, uint8[list], uint8[list]> (
         return Result<uint8[list]>.Ok(out);
     };
 
-    export let.override to_string = func -> string => "ToyCipher";
+    export override let to_string = func -> string => "ToyCipher";
 );
 
 let ToySigner = class implements Signer<ToyKey, uint8>, Verifier<uint8, uint8> (
@@ -148,7 +148,7 @@ let ToySigner = class implements Signer<ToyKey, uint8>, Verifier<uint8, uint8> (
         return (sum.finish()[0] ^ public_key()) == signature;
     };
 
-    export let.override to_string = func -> string => "ToySigner";
+    export override let to_string = func -> string => "ToySigner";
 );
 
 let ToyKem = class implements KeyEncapsulation<uint8, ToyKey, uint8, uint8> (
@@ -159,7 +159,7 @@ let ToyKem = class implements KeyEncapsulation<uint8, ToyKey, uint8, uint8> (
     export let decapsulate = func(private_key: ToyKey, ciphertext: uint8) -> Result<uint8> =>
         Result<uint8>.Ok(ciphertext ^ private_key.public_key_bytes()[0]);
 
-    export let.override to_string = func -> string => "ToyKem";
+    export override let to_string = func -> string => "ToyKem";
 );
 
 let ToyStore = class implements KeyStoreProvider<int> (
@@ -186,7 +186,7 @@ let ToyStore = class implements KeyStoreProvider<int> (
         return Result<Unit>.Ok(Unit.Value);
     };
 
-    export let.override to_string = func -> string => "ToyStore";
+    export override let to_string = func -> string => "ToyStore";
 );
 
 let digest_of = func<D: StreamingDigest<D>>(bytes: uint8[list]) -> uint8[list] {

@@ -82,7 +82,7 @@ export let Logger = module (
         };
 
         /// @brief Names the logger.
-        export let.override to_string = func -> string => "Logger(" .. logger_name .. ")";
+        export override let to_string = func -> string => "Logger(" .. logger_name .. ")";
     );
 
     /// @brief A logger without timestamps.

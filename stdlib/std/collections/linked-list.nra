@@ -30,7 +30,7 @@ export let LinkedList = module (
         };
 
         /// @brief Names the node and its value.
-        export let.override to_string = func -> string => "Node(" .. value.to_string() .. ")";
+        export override let to_string = func -> string => "Node(" .. value.to_string() .. ")";
     );
 
     /// @brief A doubly linked list that also supports queue and deque operations.
@@ -551,7 +551,7 @@ export let LinkedList = module (
 
         /// @brief Another LinkedList with the same element type, size, and equal
         /// elements at each index.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: LinkedList<T>) {
                 return false;
             }
@@ -568,7 +568,7 @@ export let LinkedList = module (
         };
 
         /// @brief Folds the element hashes in list order from 1, multiplying by 31 before each addition with 32-bit wraparound.
-        export let.override hash_code = func -> uint32 {
+        export override let hash_code = func -> uint32 {
             let result: uint32 = 1;
             let node = head;
             while (node != nil) {
@@ -580,7 +580,7 @@ export let LinkedList = module (
 
         /// @brief Formats the list as `[a, b, c]`. The list prints "(this collection)" where its own text
         /// reaches it again.
-        export let.override to_string = func -> string {
+        export override let to_string = func -> string {
             if (printing) {
                 return "(this collection)";
             }
@@ -630,7 +630,7 @@ export let LinkedList = module (
         };
 
         /// @brief Names the iterator and whether elements remain.
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             "LinkedListIterator(" .. (current == nil ? "exhausted" : "pending") .. ")";
     );
 

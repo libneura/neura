@@ -4,7 +4,7 @@ let oid = import:Std.Crypto.Pki.Oid;
 let program = import:Std.Program;
 
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let _ = oid.of("3.1");
         return program.ExitCode.Ok;
     };

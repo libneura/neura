@@ -102,7 +102,7 @@ export let Fetch = module (
 
         /// @brief The status and the body's size.
         .Pure
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             "Response(" .. status.to_string() .. ", " .. body.length.to_string() .. " bytes)";
     );
 
@@ -182,7 +182,7 @@ export let Fetch = module (
 
         /// @brief The method and URL.
         .Pure
-        export let.override to_string = func -> string => method .. " " .. url;
+        export override let to_string = func -> string => method .. " " .. url;
     );
 
     /// @brief A request with no headers or body, the default timeout, and same-origin credentials.

@@ -12,7 +12,7 @@ let Holder = class (
 );
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let anon: Base = new class : Base ( export let extra: int = 1; )();
         let named: Named = nil;
         console.print_line(typeof(anon).kind.to_string() + " " + typeof(anon).name);

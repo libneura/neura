@@ -43,7 +43,7 @@ export let Reconcile = module (
         export let init = func(kind: OpKind, id: uint32) => set;
 
         /// @brief The operation as the JSON object of the operation corpus (tests/apps/ui-ops/batches.json).
-        export let.override to_string = func -> string {
+        export override let to_string = func -> string {
             last fields: [string, json.JsonValue][list] = new();
             last integer = func(v: uint64) -> json.JsonValue => json.JsonValue.Number(v.to_string());
             last anchor = func(v: uint32) -> json.JsonValue =>
@@ -125,7 +125,7 @@ export let Reconcile = module (
         export let children: TNode[list] = new();
 
         /// @brief Names the template node.
-        export let.override to_string = func -> string => "TNode(" .. name .. ")";
+        export override let to_string = func -> string => "TNode(" .. name .. ")";
     );
 
     .NotThreadSafe
@@ -137,7 +137,7 @@ export let Reconcile = module (
         export let list: bool = false;
 
         /// @brief Names the template slot.
-        export let.override to_string = func -> string => "TSlot(" .. kind .. " " .. name .. ")";
+        export override let to_string = func -> string => "TSlot(" .. kind .. " " .. name .. ")";
     );
 
     .NotThreadSafe
@@ -146,7 +146,7 @@ export let Reconcile = module (
         export let slots: TSlot[list] = new();
 
         /// @brief Names the fragment and its node count.
-        export let.override to_string = func -> string => "TFragment(" .. nodes.length.to_string() .. " nodes)";
+        export override let to_string = func -> string => "TFragment(" .. nodes.length.to_string() .. " nodes)";
     );
 
     .NotThreadSafe
@@ -157,7 +157,7 @@ export let Reconcile = module (
         export let init = func(id: int) => set;
 
         /// @brief Names the template and its identifier.
-        export let.override to_string = func -> string => "Template(" .. id.to_string() .. ")";
+        export override let to_string = func -> string => "Template(" .. id.to_string() .. ")";
     );
 
     let malformed = func(what: string) {
@@ -324,7 +324,7 @@ export let Reconcile = module (
             => set;
 
         /// @brief Names the listener and its event.
-        export let.override to_string = func -> string => "Listener(" .. event .. ")";
+        export override let to_string = func -> string => "Listener(" .. event .. ")";
     );
 
     .NotThreadSafe
@@ -337,7 +337,7 @@ export let Reconcile = module (
         export let init = func(name: string, boolean: bool, flag: bool, text: string) => set;
 
         /// @brief Names the property.
-        export let.override to_string = func -> string => "Property(" .. name .. ")";
+        export override let to_string = func -> string => "Property(" .. name .. ")";
     );
 
     // One host node of an expanded view.
@@ -369,7 +369,7 @@ export let Reconcile = module (
         export let init = func(element: bool, name: string, svg: bool, origin: string, key: string) => set;
 
         /// @brief Names the node.
-        export let.override to_string = func -> string => "VNode(" .. name .. ")";
+        export override let to_string = func -> string => "VNode(" .. name .. ")";
     );
 
     // A component's part of the mounted tree: its top-level nodes, under the key path they were expanded at, the
@@ -399,7 +399,7 @@ export let Reconcile = module (
         };
 
         /// @brief Names the memo and its key.
-        export let.override to_string = func -> string => "Memo(" .. key .. ")";
+        export override let to_string = func -> string => "Memo(" .. key .. ")";
     );
 
     /// @brief The result of `prepare`: a refusal, or the operations of a valid commit.
@@ -419,7 +419,7 @@ export let Reconcile = module (
         /// @brief The operations in the commit encoding, version 1 (docs/runtime/Providers.md).
         export let encode = func -> uint8[list] => encode_commit(operations);
 
-        export let.override to_string = func -> string {
+        export override let to_string = func -> string {
             if (let problem = diagnostic; problem) {
                 return "Plan(invalid: " .. problem.message .. ")";
             }
@@ -435,7 +435,7 @@ export let Reconcile = module (
         export let init = func(diagnostic: ui.Diagnostic) => set;
 
         /// @brief Names the refusal with its diagnostic message.
-        export let.override to_string = func -> string => "Refusal(" .. diagnostic.message .. ")";
+        export override let to_string = func -> string => "Refusal(" .. diagnostic.message .. ")";
     );
 
     let MaxItems: int = 10000;
@@ -466,7 +466,7 @@ export let Reconcile = module (
         export let claimed_pass: uint64 = 0;
 
         /// @brief Names the expansion and its node count.
-        export let.override to_string = func -> string => "Expansion(" .. nodes.to_string() .. " nodes)";
+        export override let to_string = func -> string => "Expansion(" .. nodes.to_string() .. " nodes)";
     );
 
     // The descriptor of the view that `ui.slot` makes: one payload, the embedded component.
@@ -510,7 +510,7 @@ export let Reconcile = module (
         let passes: uint64 = 1;
         let mounted_pass: uint64 = 0;
 
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             "Reconciler(" .. mounted.length.to_string() .. " top-level nodes)";
 
         let template = func(descriptor: string) -> Template {

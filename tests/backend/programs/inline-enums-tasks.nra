@@ -36,7 +36,7 @@ let wrap = func(reading: Reading) -> Reading => match (reading) {
 };
 
 let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         // A task that returns an enum, and a task that captures one.
         let captured = Reading.Labelled("captured", 7);
         scope {

@@ -30,7 +30,7 @@ export let Formatting = module (
         export let presentation: uint8 = 0;
 
         /// @brief Names the specification with its width and precision.
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             "Spec(width " .. width.to_string() .. ", precision " .. precision.to_string() .. ")";
     );
 
@@ -431,7 +431,7 @@ export let Formatting = module (
         };
 
         /// @brief Names the cursor and its position in the pattern.
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             "Cursor(" .. position.to_string() .. "/" .. pattern.byte_length.to_string() .. ")";
     );
 

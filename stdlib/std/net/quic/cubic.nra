@@ -183,7 +183,7 @@ export let Cubic = module (
         export let name = func -> string => "Cubic";
 
         /// @brief Text such as "Cubic(window 12000, in flight 0)".
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             "Cubic(window " .. cwnd.to_string() .. ", in flight " .. in_flight.to_string() .. ")";
     );
 

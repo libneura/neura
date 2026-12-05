@@ -206,7 +206,7 @@ export let OrderLedger = module:program.Entry (
         return value;
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         if (args.length != 1) {
             return program.ExitCode.Failure;
         }

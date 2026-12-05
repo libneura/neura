@@ -4,7 +4,7 @@ error[E0922]: method 'deposit' overrides a synchronized method and is not 'synch
  6 |     .Synchronized
    |     ------------- 'deposit' is synchronized here
 ...
-14 |     export let.override deposit = func(amount: int64) -> int64 {
+14 |     export override let deposit = func(amount: int64) -> int64 {
    |                         ^^^^^^^ not synchronized
    |
    = help: mark the override 'synchronized', so that every implementation runs under the guard

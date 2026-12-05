@@ -121,7 +121,7 @@ export let RsaPss = module (
         export let verify = func(message: uint8[list], signature: uint8[list]) -> bool =>
             new RsaPssVerifier(key.public_key, hash, salt_length).verify(message, signature);
 
-        export let.override to_string = func -> string => "RsaPssSigner(<redacted>)";
+        export override let to_string = func -> string => "RsaPssSigner(<redacted>)";
     );
 
     /// @brief Verifies RSASSA-PSS signatures under a public key.
@@ -198,7 +198,7 @@ export let RsaPss = module (
             return rsa_core.pss_verify(hash, mask_hash, digest, em, em_bits, salt_length);
         };
 
-        export let.override to_string = func -> string => "RsaPssVerifier(" .. key.bits().to_string() .. " bits)";
+        export override let to_string = func -> string => "RsaPssVerifier(" .. key.bits().to_string() .. " bits)";
     );
 
     /// @brief I2OSP(value, length) of RFC 8017, section 4.1, for a value of k bytes, or an empty list when the

@@ -14,13 +14,13 @@ let Polymorphism = module (
     export let Text = class:Renderable (
         export let value: string = "";
 
-        export let.override render = func() -> string {
+        export override let render = func() -> string {
             return value;
         };
     );
 
     export let Alert = class:Text (
-        export let.override render = func() -> string {
+        export override let render = func() -> string {
             return "Alert: " + value;
         };
     );
@@ -59,7 +59,7 @@ let Polymorphism = module (
             value = content;
         };
 
-        export let.override render = func() -> string {
+        export override let render = func() -> string {
             return label + ": " + value;
         };
 

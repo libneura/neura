@@ -68,7 +68,7 @@ export let SymbolLookup = module (
         };
 
         /// @brief Names the lookup and its library identifier.
-        export let.override to_string = func -> string => "SymbolLookup(library " .. library.to_string() .. ")";
+        export override let to_string = func -> string => "SymbolLookup(library " .. library.to_string() .. ")";
     );
 
     /// @brief Loads the library at `path`, or by name through the platform's search when `path` has no slash

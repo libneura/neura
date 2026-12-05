@@ -282,7 +282,7 @@ let Point = class (
         y = py;
     };
 
-    export let.override equals = func(other: class) -> bool {
+    export override let equals = func(other: class) -> bool {
         if (other is Point) {
             let point = other as Point;
             return x == point.x && y == point.y;
@@ -290,7 +290,7 @@ let Point = class (
         return false;
     };
 
-    export let.override hash_code = func -> uint32 => (x * 31 + y) as uint32;
+    export override let hash_code = func -> uint32 => (x * 31 + y) as uint32;
 );
 
 let a = new Point(1, 2);
@@ -590,7 +590,7 @@ let Renderable = class (
 let Text = class:Renderable (                         // `class:Base`
     export let value: string = "";
 
-    export let.override render = func -> string {
+    export override let render = func -> string {
         return value;
     };
 );
@@ -601,7 +601,7 @@ let Alert = class:Text (
         value = text;
     };
 
-    export let.override render = func -> string {
+    export override let render = func -> string {
         return "Alert: " + value;
     };
 );

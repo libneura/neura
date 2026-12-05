@@ -52,7 +52,7 @@ export let Codec = module (
         export let subtype = func -> string => name;
 
         /// @brief `RawCodec(subtype)`.
-        export let.override to_string = func -> string => "RawCodec(" .. name .. ")";
+        export override let to_string = func -> string => "RawCodec(" .. name .. ")";
     );
 
     /// @brief JSON values as UTF-8 JSON text (RFC 8259), subtype `json`.
@@ -78,7 +78,7 @@ export let Codec = module (
         export let subtype = func -> string => "json";
 
         /// @brief `JsonCodec`.
-        export let.override to_string = func -> string => "JsonCodec";
+        export override let to_string = func -> string => "JsonCodec";
     );
 
     /// @brief A type mapped to JSON through two functions, subtype `json`.
@@ -111,7 +111,7 @@ export let Codec = module (
         export let subtype = func -> string => "json";
 
         /// @brief `MappedJsonCodec`.
-        export let.override to_string = func -> string => "MappedJsonCodec";
+        export override let to_string = func -> string => "MappedJsonCodec";
     );
 
     /// @brief A type mapped to protobuf through a writer function and a reader function, subtype `proto`.
@@ -142,7 +142,7 @@ export let Codec = module (
         export let subtype = func -> string => "proto";
 
         /// @brief `ProtoCodec`.
-        export let.override to_string = func -> string => "ProtoCodec";
+        export override let to_string = func -> string => "ProtoCodec";
     );
 
     /// @brief A type mapped to a FlatBuffers table through a builder function and a reader function, subtype
@@ -178,7 +178,7 @@ export let Codec = module (
         export let subtype = func -> string => "flatbuffers";
 
         /// @brief `FlatBuffersCodec(table)`.
-        export let.override to_string = func -> string => "FlatBuffersCodec(" .. table .. ")";
+        export override let to_string = func -> string => "FlatBuffersCodec(" .. table .. ")";
     );
 
     /// @brief A type mapped to a Cap'n Proto message through a builder function and a reader function, subtype
@@ -216,6 +216,6 @@ export let Codec = module (
         export let subtype = func -> string => "capnp";
 
         /// @brief `CapnProtoCodec(struct)`.
-        export let.override to_string = func -> string => "CapnProtoCodec(" .. struct_name .. ")";
+        export override let to_string = func -> string => "CapnProtoCodec(" .. struct_name .. ")";
     );
 );

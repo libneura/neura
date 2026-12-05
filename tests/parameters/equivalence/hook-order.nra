@@ -32,7 +32,7 @@ let defaults = func(first: FirstDefault = nil, written: Session, last_: LastDefa
 };
 
 export let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         call(third: new Session("third"), first: new Session("first"), second: new Session("second"));
         defaults(written: new Session("written"));
         console.print_line(log);

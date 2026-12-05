@@ -21,7 +21,7 @@ export let Main = module:program.Entry (
         return values;
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let map = tree_map.create<int, int[list]>(int32.compare);
         let i = 0;
         while (i < 7) {

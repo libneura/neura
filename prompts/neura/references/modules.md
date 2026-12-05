@@ -154,19 +154,19 @@ let Logger = module (
 let ConsoleLogger = module:Logger (                           // implements Logger
     export let prefix: string = "stdout";
 
-    export let.override log = func(message: string) -> void {
+    export override let log = func(message: string) -> void {
         console.print_line(prefix + " -> " + message);
     };
 );
 
 let QuietLogger = module:Logger (
-    export const.override default_level: string = "WARN";     // override data, constant
-    export let.override log = func(message: string) -> void {
+    export override const default_level: string = "WARN";     // override data, constant
+    export override let log = func(message: string) -> void {
     };
 );
 
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         ConsoleLogger.log("started");
         let entry = new Logger.LogEntry();
         entry.message = "inherited " + QuietLogger.default_level;
@@ -233,7 +233,7 @@ let program = import:Std.Program;
 let greeter = import:Acme.Text.Greeter;
 
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line(greeter.greet("Neura"));
         return program.ExitCode.Ok;
     };

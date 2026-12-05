@@ -16,12 +16,12 @@ let Row = class (
 
     export let init = func(key: string, count: int32) => set;
 
-    export let.override to_string = func -> string => key + " " + count.to_string();
+    export override let to_string = func -> string => key + " " + count.to_string();
 
-    export let.override equals = func(other: class) -> bool =>
+    export override let equals = func(other: class) -> bool =>
         other is Row && (other as Row).key == key && (other as Row).count == count;
 
-    export let.override hash_code = func -> uint32 => (key + " " + count.to_string()).hash_code();
+    export override let hash_code = func -> uint32 => (key + " " + count.to_string()).hash_code();
 );
 
 let row_view = html(key: string, count: int32, on_add: func(ui.ClickEvent) -> void) {
@@ -29,7 +29,7 @@ let row_view = html(key: string, count: int32, on_add: func(ui.ClickEvent) -> vo
 };
 
 let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         last initial: Row[list] = new;
         for (let i = 0; i < 1000; i++) {
             initial.append(new Row("r" + i.to_string(), 0));

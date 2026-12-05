@@ -75,7 +75,7 @@ export let TcpStream = module (
 
         /// @brief `TcpStream(<address>, open)` or `TcpStream(<address>, closed)`; the address is the text the
         /// socket was opened with, empty for an accepted connection.
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             "TcpStream(" .. handle.address .. (open_now ? ", open)" : ", closed)");
 
         /// @brief Up to `max` bytes; an empty list once the peer has closed its side. Waits at most the read

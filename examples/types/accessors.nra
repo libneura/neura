@@ -32,7 +32,7 @@ let MyData = class (
 );
 
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let my_data = new MyData();
         my_data.data = "payload";
         let my_var = my_data.data;

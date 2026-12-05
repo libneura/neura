@@ -31,7 +31,7 @@ export let Main = module : program.Entry (
         return sum;
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let acc = 0;
         let small = 0;
         let u = 0;

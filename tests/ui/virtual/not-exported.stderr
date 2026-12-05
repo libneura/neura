@@ -1,7 +1,7 @@
 error[E0575]: invalid accessor override
  --> $DIR/not-exported.nra:7:18
   |
-7 |     let.override label: string;
+7 |     override let label: string;
   |                  ^^^^^ an accessor override is exported
   |
   = help: write 'export override let label: T;'

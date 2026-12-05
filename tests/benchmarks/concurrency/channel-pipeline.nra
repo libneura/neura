@@ -38,7 +38,7 @@ let serve = func(jobs: channels.Receiver<int>, results: channels.Sender<int>) {
 };
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let total: int64 = 0;
         if (args.length > 0 && args[0] == "sequential") {
             for (let i: int = 0; i < messages; i++) {

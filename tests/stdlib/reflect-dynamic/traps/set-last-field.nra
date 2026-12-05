@@ -8,7 +8,7 @@ let variants = import:Std.Reflect.Dynamic.Variant;
 let Point = record (x: int32, y: int32);
 
 export let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line("before");
         variants.of(new Point(1, 2)).set_field_named("x", variants.of(5 as int32));
         console.print_line("after");

@@ -22,7 +22,7 @@ let Shapes = module (
 
     .Final
     export let Square = class implements Shape (
-        export let.override sides = func() -> int32 {
+        export override let sides = func() -> int32 {
             return 4;
         };
     );
@@ -179,11 +179,11 @@ Inside an override clause of property `p`, the bare name `p` and `instance.p` ca
 ```neura
 let Shape = class (
     export let label: string = "shape";
-        | get.virtual: label;
+        | virtual get: label;
 );
 let Circle = class : Shape (
-    export let.override label: string;
-        | get.override: "circle of " + label;
+    export override let label: string;
+        | override get: "circle of " + label;
 );
 let describe = func(shape: Shape) -> string => shape.label;
 ```

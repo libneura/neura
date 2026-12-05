@@ -13,7 +13,7 @@ let GuardedStringAppend = module:program.Entry (
         append_many(builder, piece);
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         last mode = args[0];
         last piece = args[1];
         console.print_line("before");

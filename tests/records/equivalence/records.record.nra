@@ -7,7 +7,7 @@ let Node = record (value: int, next: Node);
 let User = record (id: int64, name: string, score: float64, pair: [int, bool], owner: Node);
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let node = new Node(1, new Node(2, nil));
         let user = new User(7, "Ada", 1.5, [3, true], node);
         let same = new User(7, "Ada", 1.5, [3, true], new Node(1, new Node(2, nil)));

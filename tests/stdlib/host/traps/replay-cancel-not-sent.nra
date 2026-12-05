@@ -11,7 +11,7 @@ let result = import:Std.Core.Result;
 let tcp_stream = import:Std.Net.TcpStream;
 
 export let ReplayCancelNotSent = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         match (tcp_stream.connect("127.0.0.1", 9, duration.of_seconds(1))) {
             result.Result.Ok(_) => {
                 console.print_line("connected");

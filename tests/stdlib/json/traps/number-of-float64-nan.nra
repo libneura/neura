@@ -5,7 +5,7 @@ let json = import:Std.Encoding.Json;
 let program = import:Std.Program;
 
 export let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let zero = 0.0;
         console.print_line(json.write(json.number_of_float64(zero)));
         let value = json.number_of_float64(zero / zero);

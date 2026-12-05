@@ -74,18 +74,18 @@ export let SevSnp = module (
         /// @brief Equality by complete report bytes.
         /// @see [Std.Crypto.Enclave.SevSnp](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-SevSnp)
         .Since("0.3.0")
-        export let.override equals = func(other: class) -> bool =>
+        export override let equals = func(other: class) -> bool =>
             other is Report && constant_time.ct_eq(encoded, (other as Report).encoded);
 
         /// @brief Hash of the complete report bytes.
         /// @see [Std.Crypto.Enclave.SevSnp](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-SevSnp)
         .Since("0.3.0")
-        export let.override hash_code = func -> uint32 => der.hash_range(encoded, 0, ReportLength);
+        export override let hash_code = func -> uint32 => der.hash_range(encoded, 0, ReportLength);
 
         /// @brief Displays the report type without displaying chip identification or challenge bytes.
         /// @see [Std.Crypto.Enclave.SevSnp](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-SevSnp)
         .Since("0.3.0")
-        export let.override to_string = func -> string => "SevSnp.Report(v2)";
+        export override let to_string = func -> string => "SevSnp.Report(v2)";
     );
 
     let fail = func<T>(reason: string) -> Result<T> =>

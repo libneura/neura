@@ -4,7 +4,7 @@ let test = import:Std.Test;
 let StringBuilderTests = module (
     let Point = class (
         export let x: int = 3;
-        export let.override to_string = func() -> string {
+        export override let to_string = func() -> string {
             return "Point(" + x.to_string() + ")";
         };
     );

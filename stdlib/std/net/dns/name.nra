@@ -133,7 +133,7 @@ export let Name = module (
         export let key = func -> string => strings.to_ascii_lower(to_string());
 
         /// @brief Equal when the labels match ignoring ASCII case.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: DnsName) {
                 return false;
             }
@@ -147,7 +147,7 @@ export let Name = module (
         };
 
         /// @brief The hash of the lowered labels.
-        export let.override hash_code = func -> uint32 {
+        export override let hash_code = func -> uint32 {
             let hash: uint32 = 31;
             for (let part in parts) {
                 hash = hashing.combine(hash, part.length as uint32);
@@ -159,7 +159,7 @@ export let Name = module (
         };
 
         /// @brief The master-file text with a trailing dot ("www.example.com."); "." for the root.
-        export let.override to_string = func -> string {
+        export override let to_string = func -> string {
             if (parts.length == 0) {
                 return ".";
             }

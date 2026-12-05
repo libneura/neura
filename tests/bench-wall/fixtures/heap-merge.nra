@@ -63,7 +63,7 @@ let loop_alias = func(values: uint64[list], alias: uint64[list], count: int) -> 
 };
 
 let HeapMerge = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let choice = "";
         if (args.length > 0) {
             choice = args[0];

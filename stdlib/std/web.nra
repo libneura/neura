@@ -82,7 +82,7 @@ export let Web = module (
         export let done = func -> bool => at == bytes.length;
 
         /// @brief `Reader(` the position and the length `)`.
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             "Reader(" .. at.to_string() .. " of " .. bytes.length.to_string() .. ")";
     );
 
@@ -102,7 +102,7 @@ export let Web = module (
         export let init = func(selector: string, provider: int64) => set;
 
         /// @brief `Mounted(` the selector and the browser's handle `)`.
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             "Mounted(" .. selector .. ", " .. provider.to_string() .. (open ? ")" : ", closed)");
     );
 
@@ -151,7 +151,7 @@ export let Web = module (
         export let failed: bool = false;
 
         /// @brief `RaceResult(` what the race saw `)`.
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             "RaceResult(" .. (posted ? "posted" : "") .. (completed ? " completed " .. ticket.to_string() : "")
             .. (failed ? " failed" : "") .. ")";
     );
@@ -535,7 +535,7 @@ export let Web = module (
         };
 
         /// @brief `WebHost(` the number of roots opened `)`.
-        export let.override to_string = func -> string => "WebHost(" .. roots.length.to_string() .. " roots)";
+        export override let to_string = func -> string => "WebHost(" .. roots.length.to_string() .. " roots)";
     );
 
     /// @brief Mounts `component` on the first element that `selector` matches and commits its first render.

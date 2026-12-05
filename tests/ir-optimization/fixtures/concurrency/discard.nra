@@ -15,7 +15,7 @@ let value = func(label: string, result: int) -> int {
 };
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         scope {
             spawn tick("detached one", 3);
             let joined = spawn value("joined", 7);

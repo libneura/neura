@@ -7,7 +7,7 @@ let.extensions plain = import:App.Plain;
 let path = import:Std.Fs.Path;
 
 let Local = module (
-    let.extension twice = func(value: int) -> int => value * 2;
+    extension let twice = func(value: int) -> int => value * 2;
     export let use = func -> int => 4.twice();
 );
 

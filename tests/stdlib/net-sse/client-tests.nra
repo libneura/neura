@@ -31,7 +31,7 @@ let ClientTests = module (
             return result.Result<optional.Optional<uint8[list]>>.Ok(optional.Optional<uint8[list]>.Some(chunk));
         };
 
-        export let.override to_string = func -> string => "Body";
+        export override let to_string = func -> string => "Body";
     );
 
     // One scripted answer: a network error (status 0) or a status, media type and body chunks.
@@ -46,7 +46,7 @@ let ClientTests = module (
             chunks = parts;
         };
 
-        export let.override to_string = func -> string => "Step";
+        export override let to_string = func -> string => "Step";
     );
 
     // Answers the attempts from its script and records the requests.
@@ -71,7 +71,7 @@ let ClientTests = module (
             return result.Result<client.SseResponse>.Ok(new client.SseResponse(step.status, step.media, new bound(body.read)));
         };
 
-        export let.override to_string = func -> string => "FakeServer";
+        export override let to_string = func -> string => "FakeServer";
     );
 
     let ok = func(parts: string[list]) -> Step => new Step(200, "text/event-stream", parts);

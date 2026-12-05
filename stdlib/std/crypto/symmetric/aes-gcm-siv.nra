@@ -135,6 +135,6 @@ export let AesGcmSiv = module (
             return out;
         };
 
-        export let.override to_string = func -> string => "AesGcmSiv(<redacted>)";
+        export override let to_string = func -> string => "AesGcmSiv(<redacted>)";
     );
 );

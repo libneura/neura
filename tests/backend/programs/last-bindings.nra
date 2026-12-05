@@ -98,7 +98,7 @@ let tail_value = func(values: int[]) -> int {
 };
 
 let LastBindings = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         last greeting = "last bindings";
         console.print_line(greeting);
         console.print_line(classify(true, 3));

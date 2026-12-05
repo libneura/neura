@@ -20,7 +20,7 @@ let three = func(a: int, b: int, c: int) -> int {
 };
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         three(c: note("c", 3), b: fail([1, 2]), a: note("a", 1));
         return program.ExitCode.Ok;
     };

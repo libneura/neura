@@ -7,7 +7,7 @@ let events = import:Std.Events.Event;
 let program = import:Std.Program;
 
 let HandlerTrap = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         last event = new events.Event<int>();
         let first = event.subscribe(func(value: int) { console.print_line("first " + value.to_string()); });
         let second = event.subscribe(func(value: int) { console.print_line((10 / value).to_string()); });

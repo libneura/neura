@@ -20,7 +20,7 @@ let peek = func -> int => match (ge) {
 let run = func(f: func() -> int) -> int => f();
 
 let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let n = peek();
         let items: int[list] = new([1, 2]);
         let e = E.Y(items);

@@ -70,7 +70,7 @@ export let PowerOfTwoChoices = module (
         export let pending = func(index: int) -> int => waiting[index];
 
         /// @brief Text such as "PowerOfTwoChoices(3 endpoints)".
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             "PowerOfTwoChoices(" .. endpoints.length.to_string() .. " endpoints)";
     );
 

@@ -90,7 +90,7 @@ let ServiceMonitor = module (
 );
 
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let monitor_config: ServiceMonitor.ServiceConfig = new(ServiceMonitor.default_service_name);
         last health = ServiceMonitor.run_health_check(monitor_config);
         if (health == ServiceMonitor.Health.Healthy) {

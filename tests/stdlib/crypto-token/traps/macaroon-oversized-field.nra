@@ -6,7 +6,7 @@ let macaroon = import:Std.Crypto.Token.Macaroon;
 let program = import:Std.Program;
 
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let location: uint8[list] = new;
         for (let i = 0; i < 32768; i++) {
             location.append(0);

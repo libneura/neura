@@ -19,7 +19,7 @@ export let Socket = module (
         };
 
         /// @brief Equal when the identifier and the address text are equal.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: Handle) {
                 return false;
             }
@@ -28,12 +28,12 @@ export let Socket = module (
 
         /// @brief Combines the identifier and the address text, consistent with equals.
         .Pure
-        export let.override hash_code = func -> uint32 =>
+        export override let hash_code = func -> uint32 =>
             hashing.combine(hashing.of_int64(id), strings.hash(address));
 
         /// @brief `Handle(address)`; the provider identifier is not shown, as it never leaves the library.
         .Pure
-        export let.override to_string = func -> string => "Handle(" .. address .. ")";
+        export override let to_string = func -> string => "Handle(" .. address .. ")";
     );
 
     /// @brief A port outside 0 through 65,535 traps.

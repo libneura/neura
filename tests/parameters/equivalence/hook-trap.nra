@@ -24,7 +24,7 @@ let call = func(first: Session, second: Session, third: Session) {
     record_("call");
 };
 export let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         call(third: new Session("third", false), second: new Session("second", true),
              first: new Session("first", false));
         return program.ExitCode.Ok;

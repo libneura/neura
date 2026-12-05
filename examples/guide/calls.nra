@@ -18,7 +18,7 @@ export let transform = func<T, U>(items: T[list], convert: func(T) -> U) -> U[li
 };
 
 /// @brief Repeats an exclamation mark after a text; enabled in this file.
-let.extension shout = func(text: string, marks: int = 1) -> string {
+extension let shout = func(text: string, marks: int = 1) -> string {
     let result = text;
     for (let i: int = 0; i < marks; i++) {
         result += "!";

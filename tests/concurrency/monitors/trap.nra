@@ -18,7 +18,7 @@ let Budget = class (
 let spend = func(budget: Budget, amount: int8) -> int8 => budget.spend(amount);
 
 let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let budget = new Budget();
         scope {
             let first = spawn spend(budget, 100);

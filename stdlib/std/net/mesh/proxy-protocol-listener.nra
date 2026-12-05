@@ -60,7 +60,7 @@ export let ProxyProtocolListener = module (
         };
 
         /// @brief Text such as "ProxiedConnection(ProxyHeader(...), 0 prefix bytes)".
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             "ProxiedConnection(" .. header.to_string() .. ", " .. prefix.length.to_string() .. " prefix bytes)";
     );
 
@@ -126,7 +126,7 @@ export let ProxyProtocolListener = module (
         export let close = func -> Result<Unit> => inner.close();
 
         /// @brief The fixed text "ProxyProtocolListener".
-        export let.override to_string = func -> string => "ProxyProtocolListener";
+        export override let to_string = func -> string => "ProxyProtocolListener";
 
         /// @brief Closes `conn` and fails with `InvalidCode`.
         let reject = func(conn: C, text: string) -> Result<ProxiedConnection<C>> {
@@ -183,7 +183,7 @@ export let ProxyProtocolListener = module (
         };
 
         /// @brief The fixed text "ProxyProtocolConnector".
-        export let.override to_string = func -> string => "ProxyProtocolConnector";
+        export override let to_string = func -> string => "ProxyProtocolConnector";
     );
 
     /// @brief The header bytes of a fixed `header` (in its own version, version 2 with a CRC32C when

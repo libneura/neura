@@ -52,7 +52,7 @@ let errors = import:Std.Core.Error;
 let result = import:Std.Core.Result;
 
 let Label = class (
-    export let.override to_string = func -> string => "label";
+    export override let to_string = func -> string => "label";
 );
 let Light = enum (Red, Green);
 

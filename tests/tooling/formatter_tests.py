@@ -536,7 +536,7 @@ let name:string;
 '''
         self.assertEqual(self.formatted(source), '''let Shape = class (
     export let label: string = "s";
-        | get.virtual: label;
+        | virtual get: label;
 );
 let Named = interface (
     let name: string;

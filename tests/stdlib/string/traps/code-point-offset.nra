@@ -4,7 +4,7 @@ let program = import:Std.Program;
 let text = import:Std.Core.String;
 
 export let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let _ = text.offset_by_code_points("é", 0, -2147483648);
         return program.ExitCode.Ok;
     };

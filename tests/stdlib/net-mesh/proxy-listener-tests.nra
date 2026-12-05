@@ -56,7 +56,7 @@ let ProxyListenerTests = module (
             return strings.from_bytes_lossy(out);
         };
 
-        export let.override to_string = func -> string => "MemConn(" + name + ")";
+        export override let to_string = func -> string => "MemConn(" + name + ")";
     );
 
     let FakeListener = class implements listeners.Listener<string, MemConn> (
@@ -76,7 +76,7 @@ let ProxyListenerTests = module (
             return result.Result<MemConn>.Ok(pending[next_index - 1]);
         };
         export let close = func -> result.Result<units.Unit> => result.Result<units.Unit>.Ok(units.Unit.Value);
-        export let.override to_string = func -> string => "FakeListener";
+        export override let to_string = func -> string => "FakeListener";
     );
 
     let FakeConnector = class implements connectors.Connector<string, MemConn> (
@@ -88,7 +88,7 @@ let ProxyListenerTests = module (
             made.append(conn);
             return result.Result<MemConn>.Ok(conn);
         };
-        export let.override to_string = func -> string => "FakeConnector";
+        export override let to_string = func -> string => "FakeConnector";
     );
 
     let read_mem = func(conn: MemConn, n: int) -> result.Result<uint8[list]> {

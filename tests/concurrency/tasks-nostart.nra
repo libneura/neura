@@ -7,7 +7,7 @@ let program = import:Std.Program;
 let work = func(x: int) -> int => x * 2;
 
 export let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         scope {
             last task = spawn work(21);
             console.print_line(task.join().to_string());

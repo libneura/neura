@@ -10,5 +10,5 @@ let Base = module (
 
 let Derived = module:Base (
     .Pure
-    export let.override value = func() -> bool => true;
+    export override let value = func() -> bool => true;
 );

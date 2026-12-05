@@ -98,7 +98,7 @@ export let RawSocket = module (
         };
 
         /// @brief Text such as "RawSocket(Ipv4, protocol 1)".
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             "RawSocket(" .. family.to_string() .. ", protocol " .. protocol.to_string() .. ")";
     );
 

@@ -69,7 +69,7 @@ let client = func(port: int, certificate: string) -> bool {
 };
 
 export let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         if (args.length != 3 || (args[2] != "take" && args[2] != "leave")) {
             console.print_line("usage: held <certificate> <key> take|leave");
             return program.ExitCode.Failure;

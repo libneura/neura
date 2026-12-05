@@ -87,7 +87,7 @@ export let Message = module (
         };
 
         /// @brief Equal when code and bytes are.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: EdnsOption) {
                 return false;
             }
@@ -95,10 +95,10 @@ export let Message = module (
         };
 
         /// @brief Combines the code and the bytes.
-        export let.override hash_code = func -> uint32 => hash_bytes(hashing.combine(41, code as uint32), data);
+        export override let hash_code = func -> uint32 => hash_bytes(hashing.combine(41, code as uint32), data);
 
         /// @brief Text such as "EdnsOption(10, 8 bytes)".
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             "EdnsOption(" .. code.to_string() .. ", " .. data.length.to_string() .. " bytes)";
     );
 
@@ -136,7 +136,7 @@ export let Message = module (
             (extended_rcode as int64) * 16777216 + (version as int64) * 65536 + (dnssec_ok ? 32768 : 0);
 
         /// @brief Equal when every field and option is.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: Edns) {
                 return false;
             }
@@ -151,7 +151,7 @@ export let Message = module (
         };
 
         /// @brief Combines the fields.
-        export let.override hash_code = func -> uint32 {
+        export override let hash_code = func -> uint32 {
             let hash = hashing.combine(43, udp_payload_size as uint32);
             hash = hashing.combine(hash, (ttl_field() % 4294967296) as uint32);
             for (let option in options) {
@@ -161,7 +161,7 @@ export let Message = module (
         };
 
         /// @brief Text such as "Edns(udp 1232, version 0, do false, 0 options)".
-        export let.override to_string = func -> string => "Edns(udp " .. udp_payload_size.to_string() .. ", version "
+        export override let to_string = func -> string => "Edns(udp " .. udp_payload_size.to_string() .. ", version "
             .. version.to_string() .. ", do " .. dnssec_ok.to_string() .. ", " .. options.length.to_string() .. " options)";
     );
 
@@ -210,7 +210,7 @@ export let Message = module (
         };
 
         /// @brief Equal when the name (ignoring case), type and class are.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: Question) {
                 return false;
             }
@@ -218,11 +218,11 @@ export let Message = module (
         };
 
         /// @brief Combines the name, type and class.
-        export let.override hash_code = func -> uint32 =>
+        export override let hash_code = func -> uint32 =>
             hashing.combine(hashing.combine(name.hash_code(), qtype as uint32), qclass as uint32);
 
         /// @brief Text such as "www.example.com. IN A".
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             name.to_string() .. " " .. class_name(qclass) .. " " .. type_name(qtype);
     );
 
@@ -261,7 +261,7 @@ export let Message = module (
             new ResourceRecord(name, rtype, rclass, time_to_live, data);
 
         /// @brief Equal when owner (ignoring case), type, class, TTL and data are.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: ResourceRecord) {
                 return false;
             }
@@ -270,7 +270,7 @@ export let Message = module (
         };
 
         /// @brief Combines the owner, type, class, TTL and the data's text.
-        export let.override hash_code = func -> uint32 {
+        export override let hash_code = func -> uint32 {
             let hash = hashing.combine(name.hash_code(), rtype as uint32);
             hash = hashing.combine(hash, rclass as uint32);
             hash = hashing.combine(hash, hashing.of_int64(ttl));
@@ -278,7 +278,7 @@ export let Message = module (
         };
 
         /// @brief Master-file-like text: "www.example.com. 300 IN A 192.0.2.1".
-        export let.override to_string = func -> string => name.to_string() .. " " .. ttl.to_string() .. " "
+        export override let to_string = func -> string => name.to_string() .. " " .. ttl.to_string() .. " "
             .. class_name(rclass) .. " " .. type_name(rtype) .. " " .. data_text(data);
     );
 
@@ -348,7 +348,7 @@ export let Message = module (
         };
 
         /// @brief Text such as "Header(id 4660, flags 0x0100)".
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             "Header(id " .. id.to_string() .. ", flags " .. flags().to_string() .. ")";
     );
 
@@ -389,7 +389,7 @@ export let Message = module (
         };
 
         /// @brief Text listing the header and section sizes.
-        export let.override to_string = func -> string => "Message(id " .. header.id.to_string() .. ", rcode "
+        export override let to_string = func -> string => "Message(id " .. header.id.to_string() .. ", rcode "
             .. rcode().to_string() .. ", " .. questions.length.to_string() .. "/" .. answers.length.to_string() .. "/"
             .. authorities.length.to_string() .. "/" .. additionals.length.to_string() .. ")";
     );

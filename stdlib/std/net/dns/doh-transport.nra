@@ -50,7 +50,7 @@ export let DohTransport = module (
         };
 
         /// @brief Text such as "DohTransport(POST https://dns.example/dns-query)".
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             "DohTransport(" .. (use_get ? "GET " : "POST ") .. url .. ")";
     );
 

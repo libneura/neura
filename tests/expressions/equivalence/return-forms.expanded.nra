@@ -47,7 +47,7 @@ let flagged = func(flag: bool) -> int {
 };
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line(sign(3) + " " + sign(0) + " " + sign(-2));
         console.print_line(compact(true).to_string() + " " + compact(false).to_string());
         console.print_line(guarded("go") + " " + guarded("stop"));

@@ -104,7 +104,7 @@ let DeferOrder = module:program.Entry (
         show("after lambda", 6);
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         two();
         saved();
         show("held", held());

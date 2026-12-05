@@ -8,7 +8,7 @@ let Truncate = module:program.Entry (
         return value as int8;
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         if (whole(-128.9) == -128) {
             console.print_line("-128.9 truncates to -128");
         }

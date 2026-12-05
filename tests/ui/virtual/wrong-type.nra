@@ -1,9 +1,9 @@
 // An override repeats the property's type (edge case 82).
 let Shape = class (
     export let label: string = "shape";
-        | get.virtual: label;
+        | virtual get: label;
 );
 let Circle = class : Shape (
-    export let.override label: int;
-        | get.override: 3;
+    export override let label: int;
+        | override get: 3;
 );

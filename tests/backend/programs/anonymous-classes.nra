@@ -50,10 +50,10 @@ let Main = module:program.Entry (
     // A body with a base class and an override.
     let square: class:Shape (
         export let side: int = 3;
-        export let.override area = func() -> int => side * side;
+        export override let area = func() -> int => side * side;
     ) = new;
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         // The headline form: the annotation is the class, and 'new' runs its
         // field initializers in order.
         let my_instance: class (

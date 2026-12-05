@@ -98,7 +98,7 @@ let left_depth = func(tree: Tree) -> int {
 };
 
 let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let list = build(100000);
         console.print_line("total " + total(list).to_string());
         // A copy shares the boxes; the reversed list is a new chain of 100,000 boxes.

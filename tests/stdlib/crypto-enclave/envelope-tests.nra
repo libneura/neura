@@ -48,7 +48,7 @@ let EnvelopeTests = module (
             return inner.unwrap_key(key, wrapped, associated_data);
         };
 
-        export let.override to_string = func -> string => "CountingStore(<redacted>)";
+        export override let to_string = func -> string => "CountingStore(<redacted>)";
     );
 
     let bytes = func(text: string) -> uint8[list] => test.assert_ok(hex.decode(text));

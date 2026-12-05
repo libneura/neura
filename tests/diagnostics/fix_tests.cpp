@@ -127,7 +127,7 @@ let current_value = 1;
 let varying_value = 1;
 
 let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let a = twice(1) + twice("s") + retired_value;
         let b = VARY;
         return program.ExitCode.Ok;

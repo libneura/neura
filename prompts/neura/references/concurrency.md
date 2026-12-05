@@ -46,7 +46,7 @@ let report = func -> int {
 };
 
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line(report().to_string());
         return program.ExitCode.Ok;
     };
@@ -82,7 +82,7 @@ let produce = func(out: channels.Sender<int>, closer: channels.Closer<int>, coun
 };
 
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let [sender, receiver, closer] = channels.open<int>(2);   // capacity 2; 0 = rendezvous
         let total = 0;
         scope {
@@ -271,7 +271,7 @@ let Tally = class (
 let contribute = func(tally: Tally) -> int64 => tally.add_twice(25);
 
 let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let tally: Tally = new;
         scope {
             for (let i = 0; i < 8; i++) {
@@ -343,7 +343,7 @@ let one = func -> int => 1;
 let two = func -> int => 2;
 
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let squares = parallel.map<int, int>([1, 2, 3, 4], square, parallel.limits(100000, 100000));
         console.println("{} {}", squares[3], squares.length);
         let calls: (func() -> int)[list] = new([one, two]);

@@ -698,7 +698,7 @@ NEURA_TEST(vm, list_versions_count_structural_changes) {
     std::ofstream(path) << R"(let console = import:Std.Io.Console;
 let program = import:Std.Program;
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let values: int32[list] = new([1, 2]);
         let seen: int32 = 0;
         for (let value in values) {
@@ -796,7 +796,7 @@ let note = func(text: string, label: string) -> string {
 };
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let block = "0123456789012345678901234567890123456789012345678901234567890123";
         let result = note(block, "first") .. note(block, "second") .. note(block, "third") .. block .. block .. block
             .. block .. block .. block .. block .. block .. block .. block .. block .. block .. block;

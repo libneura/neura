@@ -43,7 +43,7 @@ let ResolverTests = module (
             return result.Result<bool>.Ok(answer);
         };
 
-        export let.override to_string = func -> string => "Source";
+        export override let to_string = func -> string => "Source";
     );
 
     let code_of = func(failure: error.Error) -> string => match (error.root_cause(failure)) {

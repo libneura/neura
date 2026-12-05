@@ -33,8 +33,8 @@ let Session = class (
 );
 
 let Admin = class:Session (
-    | get.override : instance ;
-    | set . override :
+    | override get : instance ;
+    | override set   :
         value;
 
     export let init = func(user: string) {

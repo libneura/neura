@@ -4,7 +4,7 @@ error[E1406]: override of 'value' invalidated the proof of 'Base.ConstantTrue'
 10 |     export let ConstantTrue = law (
    |     -------------------------------... inherited law declared here
 ...
-19 |     export let.override value = func(flag: Flag) -> bool => flag.enabled;
+19 |     export override let value = func(flag: Flag) -> bool => flag.enabled;
    |                         ^^^^^
    |                                                             ------------ a total law cannot use a projection without a constructor or non-nil receiver because it may trap
    |

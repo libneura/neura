@@ -1,10 +1,10 @@
 error[E0575]: invalid accessor override
- --> $DIR/override-ordinary-field.nra:8:15
+ --> $DIR/override-ordinary-field.nra:8:11
   |
 7 |     export let size: int = 0;
   |                ---- 'size' declares a field
-8 |         | get.override: size;
-  |               ^^^^^^^^ an 'override' clause needs 'override let'
+8 |         | override get: size;
+  |           ^^^^^^^^ an 'override' clause needs 'override let'
   |
   = help: override an inherited property with 'export override let size: T;' followed by its 'override' clauses
 

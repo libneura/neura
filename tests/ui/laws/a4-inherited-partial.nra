@@ -16,7 +16,7 @@ let Base = module (
 
 let Derived = module:Base (
     .Pure
-    export let.override value = func(flag: Flag) -> bool => flag.enabled;
+    export override let value = func(flag: Flag) -> bool => flag.enabled;
 );
 
 let Use = module (

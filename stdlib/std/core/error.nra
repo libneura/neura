@@ -30,7 +30,7 @@ export let Error = module (
         export let message = func() -> string;
 
         /// @brief Formats the detail as its code and message.
-        export let.override to_string = func -> string => code() .. ": " .. message();
+        export override let to_string = func -> string => code() .. ": " .. message();
     );
 
     /// @brief Stores a custom error's code and message as strings.
@@ -50,15 +50,15 @@ export let Error = module (
 
         /// @brief Returns the stored error code.
         .Pure
-        export let.override code = func -> string => code_text;
+        export override let code = func -> string => code_text;
 
         /// @brief Returns the stored detail message.
         .Pure
-        export let.override message = func -> string => message_text;
+        export override let message = func -> string => message_text;
 
         /// @brief Two simple details are equal when their code and message are.
         /// Reading the argument can run its class hook.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not detail: SimpleDetail) {
                 return false;
             }
@@ -67,12 +67,12 @@ export let Error = module (
 
         /// @brief Combines the hashes of the code and message.
         .Pure
-        export let.override hash_code = func -> uint32 =>
+        export override let hash_code = func -> uint32 =>
             hashing.combine(hashing.combine(17, code_text.hash_code()), message_text.hash_code());
 
         /// @brief Returns the formatted custom error detail.
         .Pure
-        export let.override to_string = func -> string => code_text .. ": " .. message_text;
+        export override let to_string = func -> string => code_text .. ": " .. message_text;
     );
 
     /// @brief The link from a Context error to the error that caused it. An enum value is stored inline, so
@@ -88,7 +88,7 @@ export let Error = module (
         };
 
         /// @brief Names the link and shows its cause's message.
-        export let.override to_string = func -> string => "ErrorLink(" .. message(cause) .. ")";
+        export override let to_string = func -> string => "ErrorLink(" .. message(cause) .. ")";
     );
 
     /// @brief The link from a PortableError context to its cause. It is #Immutable, like PortableError, so
@@ -104,7 +104,7 @@ export let Error = module (
         };
 
         /// @brief Names the link and shows its cause's message.
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             "PortableErrorLink(" .. message(from_portable(cause)) .. ")";
     );
 

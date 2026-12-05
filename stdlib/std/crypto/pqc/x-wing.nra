@@ -72,7 +72,7 @@ export let XWing = module (
         /// @brief Whether the other key has the same type and bytes.
         /// @see [Std.Crypto.Pqc.XWing](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Pqc-XWing)
         .Since("0.3.0")
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: XWingPublicKey) {
                 return false;
             }
@@ -82,7 +82,7 @@ export let XWing = module (
         /// @brief A hash of the encoded key bytes.
         /// @see [Std.Crypto.Pqc.XWing](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Pqc-XWing)
         .Since("0.3.0")
-        export let.override hash_code = func -> uint32 {
+        export override let hash_code = func -> uint32 {
             let h: uint32 = 768;
             for (let b in encoded) {
                 h = hashing.combine(h, b as uint32);
@@ -93,7 +93,7 @@ export let XWing = module (
         /// @brief The type and size, without the key contents.
         /// @see [Std.Crypto.Pqc.XWing](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Pqc-XWing)
         .Since("0.3.0")
-        export let.override to_string = func -> string => "XWingPublicKey(1216 bytes)";
+        export override let to_string = func -> string => "XWingPublicKey(1216 bytes)";
     );
 
     /// @brief A private key stored as X-Wing's 32-byte private-key encoding.
@@ -147,7 +147,7 @@ export let XWing = module (
         /// @brief A fixed placeholder for the private key.
         /// @see [Std.Crypto.Pqc.XWing](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Pqc-XWing)
         .Since("0.3.0")
-        export let.override to_string = func -> string => "XWingPrivateKey(<redacted>)";
+        export override let to_string = func -> string => "XWingPrivateKey(<redacted>)";
     );
 
     /// @brief X-Wing key generation, encapsulation and decapsulation.
@@ -254,6 +254,6 @@ export let XWing = module (
         /// @brief A fixed placeholder for the encapsulation state.
         /// @see [Std.Crypto.Pqc.XWing](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Pqc-XWing)
         .Since("0.3.0")
-        export let.override to_string = func -> string => "XWing(<redacted>)";
+        export override let to_string = func -> string => "XWing(<redacted>)";
     );
 );

@@ -67,7 +67,7 @@ let measure = func(statistics: Statistics, sensor: string, base: int64) -> int64
     statistics.record_all(new Reading(sensor, base), new Reading(sensor, base + 2));
 
 let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let statistics = new Statistics();
         statistics.title = "greenhouse";
         scope {

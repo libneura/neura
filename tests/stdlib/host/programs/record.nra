@@ -10,7 +10,7 @@ let unit = import:Std.Core.Unit;
 // Recording uses the real services: the program sees and prints the same as
 // a plain run.
 export let Record = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let dir = path.of("record-data");
         let _ = fs.remove_tree(dir);
         result.expect<unit.Unit>(fs.create_directory(dir), "create");

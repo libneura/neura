@@ -63,7 +63,7 @@ let ConnectionTests = module (
             return result.Result<unit.Unit>.Ok(unit.Unit.Value);
         };
 
-        export let.override to_string = func -> string => "Scripted";
+        export override let to_string = func -> string => "Scripted";
     );
 
     let bytes_of = func(text: string) -> uint8[list] => test.assert_ok<uint8[list]>(hex.decode(text));

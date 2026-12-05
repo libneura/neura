@@ -182,7 +182,7 @@ export let Grpc = module (
         };
 
         /// @brief The method and the counts.
-        export let.override to_string = func -> string => "ServerStream(" .. request.path.to_string() .. ", "
+        export override let to_string = func -> string => "ServerStream(" .. request.path.to_string() .. ", "
             .. (sent.length + sent_count).to_string() .. " sent)";
 
         /// @brief The next message from the wire.
@@ -302,7 +302,7 @@ export let Grpc = module (
         export let handle = func(stream: ServerStream) -> Result<Unit> => body(stream);
 
         /// @brief `FunctionStreamHandler`.
-        export let.override to_string = func -> string => "FunctionStreamHandler";
+        export override let to_string = func -> string => "FunctionStreamHandler";
     );
 
     /// @brief Routes calls to handlers by method path.
@@ -412,7 +412,7 @@ export let Grpc = module (
             -> Result<Unit> => h2.serve_streams(transport, new bound(serve_stream), settings);
 
         /// @brief The number of methods.
-        export let.override to_string = func -> string => "GrpcServer(" .. paths.length.to_string() .. " methods)";
+        export override let to_string = func -> string => "GrpcServer(" .. paths.length.to_string() .. " methods)";
 
         /// @brief Serves one call of `serve_connection`.
         let serve_stream = func(stream: h2.H2ServerStream) -> Result<Unit> {
@@ -588,7 +588,7 @@ export let Grpc = module (
             Result<calls.WireResponse>.Ok(handler(request));
 
         /// @brief `ServerTransport`.
-        export let.override to_string = func -> string => "ServerTransport";
+        export override let to_string = func -> string => "ServerTransport";
     );
 
     /// @brief A client channel to one authority over a transport.
@@ -705,7 +705,7 @@ export let Grpc = module (
             new ClientStream(new bound(call), path, call_metadata);
 
         /// @brief The authority and subtype.
-        export let.override to_string = func -> string => "GrpcChannel(" .. authority .. ", " .. subtype .. ")";
+        export override let to_string = func -> string => "GrpcChannel(" .. authority .. ", " .. subtype .. ")";
     );
 
     /// @brief The client's side of a streaming call over a whole-body exchange: `send` queues requests,
@@ -774,7 +774,7 @@ export let Grpc = module (
         };
 
         /// @brief The method and queued count.
-        export let.override to_string = func -> string => "ClientStream(" .. path.to_string() .. ", "
+        export override let to_string = func -> string => "ClientStream(" .. path.to_string() .. ", "
             .. outgoing.length.to_string() .. " queued)";
     );
 
@@ -986,7 +986,7 @@ export let Grpc = module (
         export let trailers = func -> meta.Metadata => trailer_metadata;
 
         /// @brief The method and whether the call ended.
-        export let.override to_string = func -> string => "ClientCall(" .. path.to_string() .. ", "
+        export override let to_string = func -> string => "ClientCall(" .. path.to_string() .. ", "
             .. (optional.is_some<statuses.RpcStatus>(outcome) ? "ended" : "open") .. ")";
 
         /// @brief The next message of a live call.
@@ -1223,13 +1223,13 @@ export let Grpc = module (
         };
 
         /// @brief The engine's code, unchanged.
-        export let.override code = func -> string => engine_code;
+        export override let code = func -> string => engine_code;
 
         /// @brief The engine's message.
-        export let.override message = func -> string => text;
+        export override let message = func -> string => text;
 
         /// @brief Equal when the codes and messages are.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: PeerReset) {
                 return false;
             }
@@ -1237,10 +1237,10 @@ export let Grpc = module (
         };
 
         /// @brief The message's hash.
-        export let.override hash_code = func -> uint32 => strings.hash(text);
+        export override let hash_code = func -> uint32 => strings.hash(text);
 
         /// @brief `http.h2_reset CODE: message`.
-        export let.override to_string = func -> string => engine_code .. " " .. error_code.to_string() .. ": " .. text;
+        export override let to_string = func -> string => engine_code .. " " .. error_code.to_string() .. ": " .. text;
     );
 
     /// @brief `problem` with the RST_STREAM error code of `stream`, when the peer reset it.
@@ -1289,7 +1289,7 @@ export let Grpc = module (
             Result<calls.RpcResponse>.Ok(calls.unary_response(body(request.messages[0])?));
 
         /// @brief `BytesHandler`.
-        export let.override to_string = func -> string => "BytesHandler";
+        export override let to_string = func -> string => "BytesHandler";
     );
 
     /// @brief A gRPC transport over one `H2Client`: each call is one stream.
@@ -1379,7 +1379,7 @@ export let Grpc = module (
         };
 
         /// @brief "H2Transport(CLIENT)".
-        export let.override to_string = func -> string => "H2Transport(" .. client.to_string() .. ")";
+        export override let to_string = func -> string => "H2Transport(" .. client.to_string() .. ")";
     );
 
     /// @brief A channel over `client`, for the content subtype `subtype` (such as "proto").

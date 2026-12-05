@@ -54,7 +54,7 @@ export let Paseto = module (
         /// @brief Whether both payloads and both footers are equal byte for byte.
         /// @see [Std.Crypto.Token.Paseto](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Paseto)
         .Since("0.3.0")
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: OpenedToken) {
                 return false;
             }
@@ -65,7 +65,7 @@ export let Paseto = module (
         /// @brief A hash of the payload and footer.
         /// @see [Std.Crypto.Token.Paseto](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Paseto)
         .Since("0.3.0")
-        export let.override hash_code = func -> uint32 {
+        export override let hash_code = func -> uint32 {
             let hash = hashing.combine(17, payload_bytes.length as uint32);
             for (let byte in payload_bytes) {
                 hash = hashing.combine(hash, byte as uint32);
@@ -79,7 +79,7 @@ export let Paseto = module (
         /// @brief A fixed placeholder for the token contents.
         /// @see [Std.Crypto.Token.Paseto](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Paseto)
         .Since("0.3.0")
-        export let.override to_string = func -> string => "Paseto.OpenedToken(<redacted>)";
+        export override let to_string = func -> string => "Paseto.OpenedToken(<redacted>)";
     );
 
     /// @brief PASETO v4.local under a purpose-bound 32-byte key.
@@ -159,7 +159,7 @@ export let Paseto = module (
         /// @brief A fixed placeholder for the local key.
         /// @see [Std.Crypto.Token.Paseto](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Paseto)
         .Since("0.3.0")
-        export let.override to_string = func -> string => "Paseto.Local(<redacted>)";
+        export override let to_string = func -> string => "Paseto.Local(<redacted>)";
     );
 
     /// @brief A signer producing PASETO v4.public tokens. Use a key dedicated to this purpose.
@@ -198,7 +198,7 @@ export let Paseto = module (
         /// @brief A fixed placeholder for the signing key.
         /// @see [Std.Crypto.Token.Paseto](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Paseto)
         .Since("0.3.0")
-        export let.override to_string = func -> string => "Paseto.PublicSigner(<redacted>)";
+        export override let to_string = func -> string => "Paseto.PublicSigner(<redacted>)";
     );
 
     /// @brief A verifier accepting only PASETO v4.public tokens.
@@ -254,7 +254,7 @@ export let Paseto = module (
         /// @brief The public verifier's type.
         /// @see [Std.Crypto.Token.Paseto](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Paseto)
         .Since("0.3.0")
-        export let.override to_string = func -> string => "Paseto.PublicVerifier";
+        export override let to_string = func -> string => "Paseto.PublicVerifier";
     );
 
     let keyed_hash = func(key: uint8[list], input: uint8[list], length: int) -> uint8[list] {

@@ -105,6 +105,6 @@ export let AesGcm = module (
             return words.xor(cipher.encrypt(j0, 0), ghash.digest());
         };
 
-        export let.override to_string = func -> string => "AesGcm(<redacted>)";
+        export override let to_string = func -> string => "AesGcm(<redacted>)";
     );
 );

@@ -1,5 +1,5 @@
 let Example = module (
-    export let.override Reflexive = law (
+    export override let Reflexive = law (
         claim: { true == true : bool };
     );
         | proof: {==};

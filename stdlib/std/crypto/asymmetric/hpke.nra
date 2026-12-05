@@ -214,14 +214,14 @@ export let Hpke = module (
         .NoDiscard
         export let to_bytes = func -> uint8[list] => words.copy(encoded);
 
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not key: HpkePublicKey) {
                 return false;
             }
             return key.kem == kem && constant_time.ct_eq(encoded, key.to_bytes());
         };
 
-        export let.override hash_code = func -> uint32 {
+        export override let hash_code = func -> uint32 {
             let h: uint32 = hashing.combine(9180, kem_id(kem) as uint32);
             for (let b in encoded) {
                 h = hashing.combine(h, b as uint32);
@@ -229,7 +229,7 @@ export let Hpke = module (
             return h;
         };
 
-        export let.override to_string = func -> string => "HpkePublicKey(" .. name(kem) .. ")";
+        export override let to_string = func -> string => "HpkePublicKey(" .. name(kem) .. ")";
     );
 
     let public_key_ok = func(kem: Kem, bytes: uint8[list]) -> bool {
@@ -282,7 +282,7 @@ export let Hpke = module (
         export let public_key = func -> HpkePublicKey => new(kem, public_encoded);
 
         /// @brief A fixed placeholder, never the key.
-        export let.override to_string = func -> string => "HpkePrivateKey(<redacted>)";
+        export override let to_string = func -> string => "HpkePrivateKey(<redacted>)";
     );
 
     /// @brief The public key of private key bytes, or an empty list when they are not a private key.
@@ -559,7 +559,7 @@ export let Hpke = module (
             return new(labeled_expand(kdf, suite_id, eae_prk, "shared_secret", kem_context, n_secret(kem)));
         };
 
-        export let.override to_string = func -> string => "DhKem(<redacted>)";
+        export override let to_string = func -> string => "DhKem(<redacted>)";
     );
 
     /// @brief The keys of a context: the AEAD key, the base nonce and the exporter secret (RFC 9180, section
@@ -616,7 +616,7 @@ export let Hpke = module (
         export let export_secret = func(exporter_context: uint8[list], length: int) -> uint8[list] =>
             labeled_expand(kdf, suite_id, exporter_secret, "sec", exporter_context, length);
 
-        export let.override to_string = func -> string => "Hpke.Schedule(<redacted>)";
+        export override let to_string = func -> string => "Hpke.Schedule(<redacted>)";
     );
 
     /// @brief The sender's context: `enc` for the recipient, `seal` in order, and `export_secret`.
@@ -647,7 +647,7 @@ export let Hpke = module (
         export let export_secret = func(exporter_context: uint8[list], length: int) -> uint8[list] =>
             schedule.export_secret(exporter_context, length);
 
-        export let.override to_string = func -> string => "Hpke.SenderContext(<redacted>)";
+        export override let to_string = func -> string => "Hpke.SenderContext(<redacted>)";
     );
 
     /// @brief The recipient's context: `open` in order, and `export_secret`.
@@ -682,7 +682,7 @@ export let Hpke = module (
         export let export_secret = func(exporter_context: uint8[list], length: int) -> uint8[list] =>
             schedule.export_secret(exporter_context, length);
 
-        export let.override to_string = func -> string => "Hpke.ReceiverContext(<redacted>)";
+        export override let to_string = func -> string => "Hpke.ReceiverContext(<redacted>)";
     );
 
     /// @brief The output of the single-shot `seal`: `enc` and the ciphertext.
@@ -699,7 +699,7 @@ export let Hpke = module (
         /// @brief Whether both the encapsulation and ciphertext bytes match.
         /// @see [Std.Crypto.Asymmetric.Hpke](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Asymmetric-Hpke)
         .[NoDiscard, Since("0.3.0")]
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: SealedMessage) {
                 return false;
             }
@@ -709,7 +709,7 @@ export let Hpke = module (
         /// @brief A hash of both byte sequences, including their lengths.
         /// @see [Std.Crypto.Asymmetric.Hpke](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Asymmetric-Hpke)
         .[NoDiscard, Since("0.3.0")]
-        export let.override hash_code = func -> uint32 {
+        export override let hash_code = func -> uint32 {
             let hash = hashing.combine(enc.length as uint32, ciphertext.length as uint32);
             for (let byte in enc) {
                 hash = hashing.combine(hash, byte as uint32);
@@ -720,7 +720,7 @@ export let Hpke = module (
             return hash;
         };
 
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             "Hpke.SealedMessage(" .. enc.length.to_string() .. " + " .. ciphertext.length.to_string() .. " bytes)";
     );
 
@@ -928,6 +928,6 @@ export let Hpke = module (
             }
         };
 
-        export let.override to_string = func -> string => "Hpke.Suite(<redacted>)";
+        export override let to_string = func -> string => "Hpke.Suite(<redacted>)";
     );
 );

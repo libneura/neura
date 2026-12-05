@@ -137,7 +137,7 @@ let RequestTests = module (
             name = label;
         };
 
-        export let.override to_string = func -> string => "Part";
+        export override let to_string = func -> string => "Part";
     );
 
     let encode_part = func(part: Part) -> result.Result<string> {

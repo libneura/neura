@@ -29,7 +29,7 @@ let wrap = func<T>(item: T) -> T[list] {
 };
 
 let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         describe("literal", new([4, 5, 6]));
         describe("empty", new);
         describe("typed", new int[list]([7, 8]));

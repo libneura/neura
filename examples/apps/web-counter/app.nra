@@ -35,7 +35,7 @@ let make_counter = func -> ui.Component {
 };
 
 let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         last counter = make_counter();
         last title = new ui.State<string>("My first Neura app");
         last page = ui.component<string>(title, new func(value: string) -> ui.View =>

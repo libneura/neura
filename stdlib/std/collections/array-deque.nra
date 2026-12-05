@@ -248,7 +248,7 @@ export let ArrayDeque = module (
 
         /// @brief Formats elements as `[a, b, c]` from first to last. The deque prints "(this collection)"
         /// where its own text reaches it again.
-        export let.override to_string = func -> string {
+        export override let to_string = func -> string {
             if (printing) {
                 return "(this collection)";
             }
@@ -304,7 +304,7 @@ export let ArrayDeque = module (
         };
 
         /// @brief Names the iterator and its position.
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             "ArrayDequeIterator(position " .. position.to_string() .. ")";
     );
 

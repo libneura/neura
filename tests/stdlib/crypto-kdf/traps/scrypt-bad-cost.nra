@@ -4,7 +4,7 @@ let program = import:Std.Program;
 let scrypt = import:Std.Crypto.Kdf.Scrypt;
 
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let _ = scrypt.derive(new([1]), new([2]), 12, 1, 1, 16);
         return program.ExitCode.Ok;
     };

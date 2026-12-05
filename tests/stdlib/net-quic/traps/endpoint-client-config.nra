@@ -11,7 +11,7 @@ let socket_addr = import:Std.Net.Core.SocketAddr;
 let tls = import:Std.Net.Tls.TlsConfig;
 
 export let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         last builder = tls.builder();
         builder.set_versions(tls.TlsVersion.Tls13, tls.TlsVersion.Tls13);
         builder.set_alpn(new(["h3"]));

@@ -74,7 +74,7 @@ export let Main = module:program.Entry (
         return false;
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let text = "";
         match (fs.read_text(path.of(args[0]))) {
             result.Result.Ok(content) => {

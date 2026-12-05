@@ -1,8 +1,8 @@
 error[E0574]: invalid virtual accessor
- --> $DIR/virtual-in-interface.nra:4:15
+ --> $DIR/virtual-in-interface.nra:4:11
   |
-4 |         | get.virtual;
-  |               ^^^^^^^ 'virtual' has no meaning in an interface
+4 |         | virtual get;
+  |           ^^^^^^^ 'virtual' has no meaning in an interface
   |
   = note: every property of an interface is reached through the receiver's class
   = help: write the clause as '| get;'

@@ -233,7 +233,7 @@ export let Main = module:program.Entry (
 
     let read_file = func(name: string) -> uint8[list] => ok_of<uint8[list]>(fs.read_bytes(path.of(name)));
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         last binary = read_file(args[0]);
         last flat = read_file(args[1]);
         last segmented = read_file(args[2]);

@@ -48,7 +48,7 @@ export let FunctionDescriptor = module (
 
         /// @brief Descriptors with the same layouts are equal.
         /// Reading the argument can run its class hook.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: FunctionDescriptor) {
                 return false;
             }
@@ -57,11 +57,11 @@ export let FunctionDescriptor = module (
 
         /// @brief Hashes the text form.
         .Pure
-        export let.override hash_code = func -> uint32 => to_string().hash_code();
+        export override let hash_code = func -> uint32 => to_string().hash_code();
 
         /// @brief A form such as `(i32i32)i32` or `(a)v`.
         .Pure
-        export let.override to_string = func -> string {
+        export override let to_string = func -> string {
             let text = "(";
             for (let layout in arguments) {
                 text = text + layout.to_string();

@@ -44,7 +44,7 @@ let Aggregates = module:program.Entry (
 
     let identity = func<T>(value: T) -> T { return value; };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let [code, weight, _] = identity<[int, float, string]>(sample());
         test.assert_equal_int32(1, calls);
         test.assert_equal_int32(4, code);

@@ -9,7 +9,7 @@ let strings = import:Std.Text.Strings;
 let unit = import:Std.Core.Unit;
 
 export let H2Client = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         match (exercise(args)) {
             result.Result.Ok(_) => {
                 console.print_line("ok");

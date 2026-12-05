@@ -1,12 +1,12 @@
 error[E0540]: no base of 'Session' has a 'get' hook
- --> $DIR/nothing-to-override.nra:3:11
+ --> $DIR/nothing-to-override.nra:3:7
   |
-3 |     | get.override: instance;
-  |           ^^^^^^^^ there is no 'get' hook to override
+3 |     | override get: instance;
+  |       ^^^^^^^^ there is no 'get' hook to override
   |
 help: remove 'override'
   |
-3 |     | get.override: instance;
-  |          ---------
+3 |     | override get: instance;
+  |       ---------
 
 For more information about this error, try `neura explain E0540`.

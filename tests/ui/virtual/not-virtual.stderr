@@ -1,11 +1,11 @@
 error[E0575]: invalid accessor override
- --> $DIR/not-virtual.nra:8:15
+ --> $DIR/not-virtual.nra:8:11
   |
 4 |         | get: label;
   |         ------------- this clause is not 'virtual'
 ...
-8 |         | get.override: "circle";
-  |               ^^^^^^^^ 'Shape.label' has no virtual getter to override
+8 |         | override get: "circle";
+  |           ^^^^^^^^ 'Shape.label' has no virtual getter to override
   |
   = help: mark it '| virtual get:'
 

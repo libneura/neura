@@ -28,7 +28,7 @@ export let FrostGroup = module (
             inner = value;
         };
 
-        export let.override to_string = func -> string => "FrostGroup.Point";
+        export override let to_string = func -> string => "FrostGroup.Point";
     );
 
     .Final
@@ -267,6 +267,6 @@ export let FrostGroup = module (
             return sha2.sha512(bytes);
         };
 
-        export let.override to_string = func -> string => "FrostGroup.Group(" .. suite.to_string() .. ")";
+        export override let to_string = func -> string => "FrostGroup.Group(" .. suite.to_string() .. ")";
     );
 );

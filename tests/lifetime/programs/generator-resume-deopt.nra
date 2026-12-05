@@ -17,7 +17,7 @@ let GeneratorResumeDeopt = module:program.Entry (
         }
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let sum = 0;
         let seen = 0;
         let items = ratios(40000).iterator();

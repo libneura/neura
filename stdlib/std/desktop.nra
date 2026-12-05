@@ -105,16 +105,16 @@ export let Desktop = module (
         /// @brief The 32-byte SHA-256 of the canonical text.
         export let digest = func -> uint8[list] => sha256.of(strings.to_bytes(json()));
 
-        export let.override to_string = func -> string => "Registry(" .. json() .. ")";
+        export override let to_string = func -> string => "Registry(" .. json() .. ")";
 
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is Registry) {
                 return (other as Registry).json() == json();
             }
             return false;
         };
 
-        export let.override hash_code = func -> uint32 => strings.hash(json());
+        export override let hash_code = func -> uint32 => strings.hash(json());
     );
 
     /// @brief Writes frames to standard output, one whole frame at a time, from any task.
@@ -135,7 +135,7 @@ export let Desktop = module (
             };
         };
 
-        export let.override to_string = func -> string => "Writer";
+        export override let to_string = func -> string => "Writer";
     );
 
     /// @brief The answer to one host request: the error code (0 for success) and the packed result bytes.
@@ -427,7 +427,7 @@ export let Desktop = module (
             return status < 0 ? 0 : status as int;
         };
 
-        export let.override to_string = func -> string => "Host";
+        export override let to_string = func -> string => "Host";
     );
 
     /// @brief A window of this application, identified by the host's handle. Usable from any task.
@@ -459,16 +459,16 @@ export let Desktop = module (
         /// @brief The services this window uses.
         export let host = func -> Host => services;
 
-        export let.override to_string = func -> string => "Window(" .. handle.to_string() .. ")";
+        export override let to_string = func -> string => "Window(" .. handle.to_string() .. ")";
 
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is Window) {
                 return (other as Window).hash_code() == handle;
             }
             return false;
         };
 
-        export let.override hash_code = func -> uint32 => handle;
+        export override let hash_code = func -> uint32 => handle;
     );
 
     /// @brief A window event in the order the host observed it.
@@ -506,7 +506,7 @@ export let Desktop = module (
         };
 
         /// @brief Filters are equal when the label and the extensions, in order, are.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: FileFilter) {
                 return false;
             }
@@ -520,7 +520,7 @@ export let Desktop = module (
         };
 
         /// @brief Combines the label and the extensions into a hash that agrees with equals.
-        export let.override hash_code = func -> uint32 {
+        export override let hash_code = func -> uint32 {
             let code = hashing.combine(17, label.hash_code());
             for (let file_extension in extensions) {
                 code = hashing.combine(code, file_extension.hash_code());
@@ -528,7 +528,7 @@ export let Desktop = module (
             return code;
         };
 
-        export let.override to_string = func -> string => "FileFilter(" .. label .. ")";
+        export override let to_string = func -> string => "FileFilter(" .. label .. ")";
     );
 
     /// @brief One entry of an application menu: an item, a separator, or a submenu. Immutable; the `with_`
@@ -575,7 +575,7 @@ export let Desktop = module (
             new MenuItem(kind, id, label, accelerator, role, active, target, items);
 
         /// @brief Entries are equal when every component, and every submenu entry in order, is.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: MenuItem) {
                 return false;
             }
@@ -591,7 +591,7 @@ export let Desktop = module (
         };
 
         /// @brief Combines every component and submenu entry into a hash that agrees with equals.
-        export let.override hash_code = func -> uint32 {
+        export override let hash_code = func -> uint32 {
             let code = hashing.combine(17, kind.hash_code());
             code = hashing.combine(code, id.hash_code());
             code = hashing.combine(code, label.hash_code());
@@ -605,7 +605,7 @@ export let Desktop = module (
             return code;
         };
 
-        export let.override to_string = func -> string => "MenuItem(" .. kind .. ", " .. id .. ", " .. label .. ")";
+        export override let to_string = func -> string => "MenuItem(" .. kind .. ", " .. id .. ", " .. label .. ")";
     );
 
     /// @brief An item whose activation goes to `target`.
@@ -721,7 +721,7 @@ export let Desktop = module (
             };
         };
 
-        export let.override to_string = func -> string => "GrantedFile(" .. name .. ")";
+        export override let to_string = func -> string => "GrantedFile(" .. name .. ")";
     );
 
     /// @brief One bridge call from a window. It carries nothing of the page: no URL, no script, no path. A call
@@ -775,7 +775,7 @@ export let Desktop = module (
         /// is cancelled.
         export let host = func -> Host => services;
 
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             "Call(" .. id.to_string() .. ", " .. operation .. ", Window(" .. window_handle.to_string() .. "))";
     );
 
@@ -793,7 +793,7 @@ export let Desktop = module (
             handler = implementation;
         };
 
-        export let.override to_string = func -> string => "Route(" .. operation .. ")";
+        export override let to_string = func -> string => "Route(" .. operation .. ")";
     );
 
     /// @brief Maps each operation of a registry to its implementation. An operation without one answers the
@@ -867,7 +867,7 @@ export let Desktop = module (
             return -1;
         };
 
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             "Dispatcher(" .. routes.length.to_string() .. " of " .. registry.operations.length.to_string() .. ")";
     );
 
@@ -885,7 +885,7 @@ export let Desktop = module (
             cancel = stop;
         };
 
-        export let.override to_string = func -> string => "Running(" .. id.to_string() .. ")";
+        export override let to_string = func -> string => "Running(" .. id.to_string() .. ")";
     );
 
     /// @brief The connection of the native child to its window host, used by the task that runs `start`.
@@ -1216,7 +1216,7 @@ export let Desktop = module (
             }
         };
 
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             "Context(" .. windows.length.to_string() .. " windows)";
     );
 

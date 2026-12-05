@@ -515,7 +515,7 @@ let Session = class (
 );
 
 let Admin = class:Session (
-    | set.override: value;
+    | override set: value;
 
     export let init = func(user: string) {
         super.init(user);
@@ -706,7 +706,7 @@ let sum = func(tree: Tree) -> int => match (tree) {
 };
 
 let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let tree = Tree.Branch { right: Tree.Leaf(2), left: Tree.Branch { left: Tree.Leaf(1), right: Tree.Empty } };
         console.print_line(sum(tree).to_string());
         console.print_line(tree.to_string());

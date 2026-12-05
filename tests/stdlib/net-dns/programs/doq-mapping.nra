@@ -37,7 +37,7 @@ let result = import:Std.Core.Result;
 let socket_addr = import:Std.Net.Core.SocketAddr;
 
 export let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let transport = new doq.DoqTransport(socket_addr.of_v4(ipv4.localhost(), 853), "localhost");
         let name = result.expect<names.DnsName>(names.parse("www.example.com"), "name");
         let labels = ["handshake", "alpn", "busy", "write-reset", "write-short", "read-reset", "read-closed",

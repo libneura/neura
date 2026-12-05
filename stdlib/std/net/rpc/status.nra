@@ -206,7 +206,7 @@ export let Status = module (
         export let is_ok = func -> bool => number(code) == 0;
 
         /// @brief Equal when the code, message and details are.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: RpcStatus) {
                 return false;
             }
@@ -222,7 +222,7 @@ export let Status = module (
         };
 
         /// @brief Combines the code, message and details.
-        export let.override hash_code = func -> uint32 {
+        export override let hash_code = func -> uint32 {
             let hash = hashing.combine(hashing.combine(17, number(code) as uint32), strings.hash(message));
             for (let b in details) {
                 hash = hashing.combine(hash, b as uint32);
@@ -231,7 +231,7 @@ export let Status = module (
         };
 
         /// @brief `NAME: message`.
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             message.byte_length == 0 ? name(code) : name(code) .. ": " .. message;
     );
 
@@ -319,13 +319,13 @@ export let Status = module (
         };
 
         /// @brief Always `grpc.status`.
-        export let.override code = func -> string => ErrorCode;
+        export override let code = func -> string => ErrorCode;
 
         /// @brief `NAME: message`.
-        export let.override message = func -> string => status.to_string();
+        export override let message = func -> string => status.to_string();
 
         /// @brief Equal when the statuses are.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: RpcFailure) {
                 return false;
             }
@@ -333,10 +333,10 @@ export let Status = module (
         };
 
         /// @brief The status's hash.
-        export let.override hash_code = func -> uint32 => status.hash_code();
+        export override let hash_code = func -> uint32 => status.hash_code();
 
         /// @brief `grpc.status NAME: message`.
-        export let.override to_string = func -> string => ErrorCode .. " " .. status.to_string();
+        export override let to_string = func -> string => ErrorCode .. " " .. status.to_string();
     );
 
     /// @brief A Custom error carrying `status`.

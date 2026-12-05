@@ -21,7 +21,7 @@ export let KeyEncapsulation = module (
         };
 
         /// @brief A fixed text: the shared secret is never printed.
-        export let.override to_string = func -> string => "Encapsulation(<redacted>)";
+        export override let to_string = func -> string => "Encapsulation(<redacted>)";
     );
 
     /// @brief Establishes a shared secret for the holder of a key pair, classically or post-quantum. The

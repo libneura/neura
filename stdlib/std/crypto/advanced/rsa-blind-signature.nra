@@ -83,7 +83,7 @@ export let RsaBlindSignature = module (
         /// @brief A fixed placeholder for the request and inverse.
         /// @see [Std.Crypto.Advanced.RsaBlindSignature](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Advanced-RsaBlindSignature)
         .Since("0.3.0")
-        export let.override to_string = func -> string => "BlindRequest(<redacted>)";
+        export override let to_string = func -> string => "BlindRequest(<redacted>)";
     );
 
     /// @brief The client and public verifier for one key and variant.
@@ -278,7 +278,7 @@ export let RsaBlindSignature = module (
         /// @brief The verifier's type.
         /// @see [Std.Crypto.Advanced.RsaBlindSignature](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Advanced-RsaBlindSignature)
         .Since("0.3.0")
-        export let.override to_string = func -> string => "RsaBlindSignature.Client";
+        export override let to_string = func -> string => "RsaBlindSignature.Client";
     );
 
     /// @brief The server's signer under a dedicated RSA private key.
@@ -350,7 +350,7 @@ export let RsaBlindSignature = module (
         /// @brief A fixed placeholder for the signing key.
         /// @see [Std.Crypto.Advanced.RsaBlindSignature](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Advanced-RsaBlindSignature)
         .Since("0.3.0")
-        export let.override to_string = func -> string => "RsaBlindSignature.BlindSigner(<redacted>)";
+        export override let to_string = func -> string => "RsaBlindSignature.BlindSigner(<redacted>)";
     );
 
     let failure = func<T>(code: string, message: string) -> Result<T> => Result<T>.Err(error.custom(code, message));

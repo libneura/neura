@@ -345,7 +345,7 @@ export let ArrayList = module (
 
         /// @brief Another ArrayList with the same element type, size, and equal
         /// elements at each index.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: ArrayList<T>) {
                 return false;
             }
@@ -353,11 +353,11 @@ export let ArrayList = module (
         };
 
         /// @brief Folds the element hashes in list order from 1, multiplying by 31 before each addition with 32-bit wraparound.
-        export let.override hash_code = func -> uint32 => storage.hash_code();
+        export override let hash_code = func -> uint32 => storage.hash_code();
 
         /// @brief Formats the list as `[a, b, c]`. The list prints "(this collection)" where its own text
         /// reaches it again.
-        export let.override to_string = func -> string {
+        export override let to_string = func -> string {
             if (printing) {
                 return "(this collection)";
             }
@@ -405,7 +405,7 @@ export let ArrayList = module (
         };
 
         /// @brief Names the iterator and its position.
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             "ArrayListIterator(position " .. position.to_string() .. ")";
     );
 

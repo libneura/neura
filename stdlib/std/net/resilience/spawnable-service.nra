@@ -33,7 +33,7 @@ export let SpawnableService = module (
         export let function = func -> func(Req) -> Result<Resp> => body;
 
         /// @brief The fixed text "SpawnableService".
-        export let.override to_string = func -> string => "SpawnableService";
+        export override let to_string = func -> string => "SpawnableService";
     );
 
     /// @brief A spawnable service running `handler`.

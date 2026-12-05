@@ -163,7 +163,7 @@ let ConcurrencyLimitTests = module (
             drops.append(dropped);
         };
 
-        export let.override to_string = func -> string => "Recording";
+        export override let to_string = func -> string => "Recording";
     );
 
     // A backend that takes `latency` on the fixed clock, fails requests starting with "!", and calls `outer` again
@@ -189,7 +189,7 @@ let ConcurrencyLimitTests = module (
             return result.Result<string>.Ok("ok " + request);
         };
 
-        export let.override to_string = func -> string => "Backend";
+        export override let to_string = func -> string => "Backend";
     );
 
     let code_of = func(e: errors.Error) -> string => match (e) {

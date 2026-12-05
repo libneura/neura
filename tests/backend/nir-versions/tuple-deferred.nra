@@ -21,7 +21,7 @@ let Deferred = module:program.Entry (
         return copy[0];
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line("start");
         if (args.length == 0) {
             console.print_line(first().to_string());

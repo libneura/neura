@@ -4,7 +4,7 @@
 let calls: int64 = 0;
 
 let Tag = class (
-    export let.override to_string = func -> string {
+    export override let to_string = func -> string {
         calls = calls + 1;
         return "tag";
     };

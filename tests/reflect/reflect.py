@@ -157,7 +157,7 @@ def public_names():
 
 WALK = '''
 export let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         for (let i: int = 0; i < registry.count(); i++) {
             console.print_line(registry.at(i).identity);
         }
@@ -190,7 +190,7 @@ let quic_stream = import:Std.Net.Quic.QuicStream;
 let held: pending.Pending<int>[list] = new;
 
 export let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line("held " .. held.length.to_string());
         for (let i: int = 0; i < registry.count(); i++) {
             last d = registry.at(i);
@@ -252,7 +252,7 @@ let Button = class (
     export let init = func(press: func() -> int32) => set;
 );
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line("before");
         let read = variants.of(new Button(func -> int32 => 1)).field_named("press");
         console.print_line("after");
@@ -286,7 +286,7 @@ let Button = class (
     export let handler = func -> func() -> int32 => press;
 );
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line("before");
         let result = variants.of(new Button(func -> int32 => 1)).invoke_named("handler", new);
         console.print_line("after");
@@ -305,7 +305,7 @@ let Recorder = class implements proxies.InvocationHandler (
     export let invoke = func(context: proxies.MethodCallContext) -> variants.Variant => variants.of(1 as int32);
 );
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let clicks: Clicks = proxies.create<Clicks>(new Recorder());
         console.print_line("before");
         let result = clicks.on_click(func -> int32 => 1);

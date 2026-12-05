@@ -8,7 +8,7 @@ let GeneratorExhausted = module:program.Entry (
         yield 7;
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let items = one().iterator();
         console.print_line(items.next().to_string());
         console.print_line(items.has_next().to_string());

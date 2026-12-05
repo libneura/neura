@@ -93,7 +93,7 @@ let Logging = module (
 );
 
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         return program.ExitCode.Ok;
     };
 );
@@ -379,7 +379,7 @@ let timeout_ms = func(retrying: bool, attempts: int) -> int {
 
   let HelloWorld = module:program.Entry ( // Inherits from Std.Program.Entry
       // Implementation of entrypoint
-      export let.override main = func(args: string[]) -> program.ExitCode {
+      export override let main = func(args: string[]) -> program.ExitCode {
           return program.ExitCode.Ok;
       };
   );
@@ -446,7 +446,7 @@ let ServiceMonitor = module (
 // Module inheritance: PascalCase
 let App = module:program.Entry (
     // Main entrypoint: snake_case
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let monitor_config: ServiceMonitor.ServiceConfig = new(ServiceMonitor.default_service_name);
         last health = ServiceMonitor.run_health_check(monitor_config);
         if (health == ServiceMonitor.Health.Healthy) {

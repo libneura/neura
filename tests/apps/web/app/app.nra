@@ -108,7 +108,7 @@ let make_form = func -> ui.Component {
 };
 
 let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         last opened: ui.Root[list] = new;
         last close = new func(event: ui.ClickEvent) {
             console.print_line("before close: " + opened[0].host_stats().to_string());

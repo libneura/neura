@@ -84,7 +84,7 @@ export let Parser = module (
         };
 
         /// @brief `EventStreamParser(max line N bytes, max event M bytes)`; the buffered text is not shown.
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             "EventStreamParser(max line " .. max_line_bytes.to_string() .. " bytes, max event "
             .. max_event_bytes.to_string() .. " bytes)";
 

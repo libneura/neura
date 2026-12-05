@@ -8,7 +8,7 @@ let result = import:Std.Core.Result;
 let sorting = import:Std.Collections.Sorting;
 
 export let SortBenchmark = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let n = result.value_or<int32>(int32s.parse(args[0]), 0);
         let items: int32[list] = new;
         let seed: uint64 = 12345;

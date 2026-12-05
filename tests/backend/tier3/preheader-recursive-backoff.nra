@@ -28,7 +28,7 @@ let visit = func(values: int[list], bound: int, leaf_bound: int, depth: int, lat
 };
 
 let RecursiveBackoff = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         last values: int[list] = new;
         for (let i = 0; i < 40; i += 1) {
             values.append(i);

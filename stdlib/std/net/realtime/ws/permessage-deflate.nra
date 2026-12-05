@@ -88,7 +88,7 @@ export let PermessageDeflate = module (
         };
 
         /// @brief Equal when the four parameters are.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: DeflateParams) {
                 return false;
             }
@@ -99,7 +99,7 @@ export let PermessageDeflate = module (
         };
 
         /// @brief Combines the four parameters.
-        export let.override hash_code = func -> uint32 {
+        export override let hash_code = func -> uint32 {
             let hash = hashing.combine(17, hashing.of_bool(server_no_context_takeover));
             hash = hashing.combine(hash, hashing.of_bool(client_no_context_takeover));
             hash = hashing.combine(hash, hashing.of_int64(server_max_window_bits as int64));
@@ -107,7 +107,7 @@ export let PermessageDeflate = module (
         };
 
         /// @brief The header form.
-        export let.override to_string = func -> string => to_extension().to_string();
+        export override let to_string = func -> string => to_extension().to_string();
     );
 
     /// @brief What a server is willing to agree to.
@@ -135,7 +135,7 @@ export let PermessageDeflate = module (
         };
 
         /// @brief Equal when the four settings are.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: ServerConfig) {
                 return false;
             }
@@ -146,12 +146,12 @@ export let PermessageDeflate = module (
         };
 
         /// @brief Combines the four settings, consistent with equals.
-        export let.override hash_code = func -> uint32 => hashing.combine(hashing.combine(hashing.combine(
+        export override let hash_code = func -> uint32 => hashing.combine(hashing.combine(hashing.combine(
             hashing.of_bool(accept_server_window_limit), hashing.of_bool(server_no_context_takeover)),
             hashing.of_bool(client_no_context_takeover)), client_max_window_bits as uint32);
 
         /// @brief The four settings.
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             "ServerConfig(accept_server_window_limit " .. accept_server_window_limit.to_string()
             .. ", server_no_context_takeover " .. server_no_context_takeover.to_string()
             .. ", client_no_context_takeover " .. client_no_context_takeover.to_string()
@@ -336,7 +336,7 @@ export let PermessageDeflate = module (
         };
 
         /// @brief The agreement and role.
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             "DeflateCodec(" .. params.to_string() .. ", " .. role.to_string() .. ")";
     );
 

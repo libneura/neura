@@ -31,7 +31,7 @@ export let BiscuitWire = module (
             bytes = data;
         };
 
-        export let.override to_string = func -> string => "Biscuit Wire Field(<redacted>)";
+        export override let to_string = func -> string => "Biscuit Wire Field(<redacted>)";
     );
 
     let Reader = class (
@@ -77,7 +77,7 @@ export let BiscuitWire = module (
             return Result<uint8[list]>.Ok(bytes);
         };
 
-        export let.override to_string = func -> string => "Biscuit Wire Reader(<redacted>)";
+        export override let to_string = func -> string => "Biscuit Wire Reader(<redacted>)";
     );
 
     let Message = class (
@@ -101,7 +101,7 @@ export let BiscuitWire = module (
             return invalid<Field>("missing required protobuf field");
         };
 
-        export let.override to_string = func -> string => "Biscuit Wire Message(<redacted>)";
+        export override let to_string = func -> string => "Biscuit Wire Message(<redacted>)";
     );
 
     let contains_tag = func(tags: int[], tag: int) -> bool {
@@ -167,7 +167,7 @@ export let BiscuitWire = module (
             signature = signed;
         };
 
-        export let.override to_string = func -> string => "Biscuit External Signature";
+        export override let to_string = func -> string => "Biscuit External Signature";
     );
 
     let SignatureBlock = class (
@@ -186,7 +186,7 @@ export let BiscuitWire = module (
             external = third_party;
         };
 
-        export let.override to_string = func -> string => "Biscuit Signature Block";
+        export override let to_string = func -> string => "Biscuit Signature Block";
     );
 
     let read_external = func(bytes: uint8[list]) -> Result<External> {
@@ -706,7 +706,7 @@ export let BiscuitWire = module (
             proof = end_proof;
         };
 
-        export let.override to_string = func -> string => "Verified Biscuit(<redacted>)";
+        export override let to_string = func -> string => "Verified Biscuit(<redacted>)";
     );
 
     let contains_key = func(past: keys.PublicKey[list], wanted: keys.PublicKey) -> bool {

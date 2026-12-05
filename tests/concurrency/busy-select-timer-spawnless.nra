@@ -27,7 +27,7 @@ let spin_until_fired = func(timer: timers.Timer) -> bool {
 };
 
 export let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         match (timers.after(durations.of_millis(1))) {
             result.Result.Ok(timer) => {
                 console.print_line("timer arm fired: " + spin_until_fired(timer).to_string());

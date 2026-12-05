@@ -55,7 +55,7 @@ let captured = func(tree: Tree) -> int {
 let show = func(r: Result<int>) -> string => match (r) { Result.Ok(v) => "Ok(" + v.to_string() + ")", Result.Err(_) => "Err", };
 let showb = func(r: Result<bool>) -> string => match (r) { Result.Ok(v) => v ? "Ok(true)" : "Ok(false)", Result.Err(_) => "Err", };
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line(show(bare(Result<int>.Ok(1))) + " " + show(bare(Result<int>.Err(failure))));
         console.println("{} {}", caller("one"), caller("bad"));
         console.print_line(show(loop_condition()));

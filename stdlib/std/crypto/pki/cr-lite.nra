@@ -49,7 +49,7 @@ export let CrLite = module (
         /// @brief Whether the bit count, hash count and bytes match.
         /// @see [Std.Crypto.Pki.CrLite](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Pki-CrLite)
         .[NoDiscard, Since("0.3.0")]
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: BloomLayer) {
                 return false;
             }
@@ -59,10 +59,10 @@ export let CrLite = module (
         /// @brief A hash of the layer dimensions and bytes.
         /// @see [Std.Crypto.Pki.CrLite](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Pki-CrLite)
         .[NoDiscard, Since("0.3.0")]
-        export let.override hash_code = func -> uint32 =>
+        export override let hash_code = func -> uint32 =>
             hashing.combine(hashing.combine(size, hash_count), der.hash_range(bits, 0, bits.length));
 
-        export let.override to_string = func -> string => $"BloomLayer({size} bits, {hash_count} hashes)";
+        export override let to_string = func -> string => $"BloomLayer({size} bits, {hash_count} hashes)";
     );
 
     /// @brief A parsed filter cascade. Compared by its encoding.
@@ -107,7 +107,7 @@ export let CrLite = module (
             return inverted ? not result : result;
         };
 
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: FilterCascade) {
                 return false;
             }
@@ -122,9 +122,9 @@ export let CrLite = module (
             return true;
         };
 
-        export let.override hash_code = func -> uint32 => der.hash_range(encoded, 0, encoded.length);
+        export override let hash_code = func -> uint32 => der.hash_range(encoded, 0, encoded.length);
 
-        export let.override to_string = func -> string => $"FilterCascade({layers.length} layers, {encoded.length} bytes)";
+        export override let to_string = func -> string => $"FilterCascade({layers.length} layers, {encoded.length} bytes)";
     );
 
     /// @brief The index generator of rust-cascade's CascadeIndexGenerator, one per lookup.
@@ -196,7 +196,7 @@ export let CrLite = module (
             return value % range;
         };
 
-        export let.override to_string = func -> string => "IndexState";
+        export override let to_string = func -> string => "IndexState";
     );
 
     /// @brief MurmurHash3 x86 32-bit of the key with the seed.

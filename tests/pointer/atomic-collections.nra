@@ -44,7 +44,7 @@ let churn = func(slot: AtomicPointer<Version>, start: int64, rounds: int64) -> i
 };
 
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let first: SharedPointer<Version> = new(new Version(0));
         let slot: AtomicPointer<Version> = new(first);
         first.release();

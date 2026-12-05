@@ -1185,7 +1185,7 @@ let sum = func(data: ConstPointer<int64>) -> int64 {
 // ---------- Program ----------
 
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
 
         // ========================================
         // Pointer and ConstPointer

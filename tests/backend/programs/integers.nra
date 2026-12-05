@@ -51,7 +51,7 @@ let Integers = module:program.Entry (
         return pick(x + 1, y * z);
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         report(quotient(7, 2) == 3, "7 / 2 = 3");
         report(quotient(-7, 2) == -3, "-7 / 2 = -3");
         report(quotient(7, -2) == -3, "7 / -2 = -3");

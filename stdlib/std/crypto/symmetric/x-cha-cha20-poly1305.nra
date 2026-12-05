@@ -60,6 +60,6 @@ export let XChaCha20Poly1305 = module (
             return out;
         };
 
-        export let.override to_string = func -> string => "XChaCha20Poly1305(<redacted>)";
+        export override let to_string = func -> string => "XChaCha20Poly1305(<redacted>)";
     );
 );

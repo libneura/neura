@@ -654,7 +654,7 @@ export let Json = module (
         };
 
         /// @brief Names the parser and whether it has failed.
-        export let.override to_string = func -> string => "Parser(" .. (failed ? "failed" : "ok") .. ")";
+        export override let to_string = func -> string => "Parser(" .. (failed ? "failed" : "ok") .. ")";
     );
 
     /// @brief The first offset at or after `start` that is not JSON whitespace (space, tab, LF, CR), or
@@ -1385,6 +1385,6 @@ export let Json = module (
         };
 
         /// @brief Names the parser.
-        export let.override to_string = func -> string => "OrderedParser";
+        export override let to_string = func -> string => "OrderedParser";
     );
 );

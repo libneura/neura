@@ -339,7 +339,7 @@ export let StringMap = module (
 
         /// @brief Another StringMap with the same size in which, for each of its
         /// entries, this map holds an equal value for the key.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: StringMap<V>) {
                 return false;
             }
@@ -362,7 +362,7 @@ export let StringMap = module (
 
         /// @brief The wrapping sum over entries of the key hash exclusive-or the
         /// value hash.
-        export let.override hash_code = func -> uint32 {
+        export override let hash_code = func -> uint32 {
             let total: uint64 = 0;
             last live = core.live;
             last length = live.length;
@@ -379,7 +379,7 @@ export let StringMap = module (
 
         /// @brief Formats entries as `{k: v, k2: v2}` in iteration order. The map prints "(this collection)"
         /// where its own text reaches it again.
-        export let.override to_string = func -> string {
+        export override let to_string = func -> string {
             if (printing) {
                 return "(this collection)";
             }
@@ -509,7 +509,7 @@ export let StringMap = module (
         };
 
         /// @brief Names the iterator and its position.
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             "StringMapIterator(position " .. position.to_string() .. ")";
     );
 

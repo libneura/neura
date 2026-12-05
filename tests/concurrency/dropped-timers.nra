@@ -59,7 +59,7 @@ let arm_and_drop = func(millis: int64) -> bool {
 };
 
 export let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         last passes = result.expect<int>(int.parse(args[0]), "passes");
         last millis = result.expect<int>(int.parse(args[1]), "deadline") as int64;
         scope {

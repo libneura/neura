@@ -11,7 +11,7 @@ let Shared = module:program.Entry (
         return base * depth;
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         if (volume(area(2, 3), 4) == 24) {
             console.print_line("24");
         }

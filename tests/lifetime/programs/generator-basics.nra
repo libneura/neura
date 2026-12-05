@@ -36,7 +36,7 @@ let GeneratorBasics = module:program.Entry (
         }
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         // Called and never advanced: none of the body runs.
         let unused = squares(3);
         say("created");

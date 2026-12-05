@@ -17,7 +17,7 @@ let accumulate = func(item: Node, fail_at: int) -> int {
 };
 
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         return accumulate(new Node(), 63) == 1088 ? program.ExitCode.Ok : program.ExitCode.Failure;
     };
 );

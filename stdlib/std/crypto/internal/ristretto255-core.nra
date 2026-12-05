@@ -177,6 +177,6 @@ export let Ristretto255Core = module (
             return order.from_mont(order.inv(order.to_mont(scalar)));
         };
 
-        export let.override to_string = func -> string => "Ristretto255.Group";
+        export override let to_string = func -> string => "Ristretto255.Group";
     );
 );

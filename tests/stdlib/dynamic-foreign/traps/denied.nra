@@ -7,7 +7,7 @@ let arenas = import:Std.DynamicForeign.Arena;
 
 // With --deny-native, the first native operation traps.
 export let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let arena = arenas.of_confined();
         console.print_line("created");
         arena.allocate(8, 8);

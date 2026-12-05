@@ -67,7 +67,7 @@ export let Hmac = module (
 
         export let verify = func(tag: uint8[list]) -> bool => constant_time.ct_eq(finish(), tag);
 
-        export let.override to_string = func -> string => "Hmac(<redacted>)";
+        export override let to_string = func -> string => "Hmac(<redacted>)";
     );
 
     /// @brief The HMAC tag of the message under the key.

@@ -90,15 +90,15 @@ export let BiscuitKeys = module (
             return new ecdsa.EcdsaVerifier(ec_key).verify(message, signature);
         };
 
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not key: PublicKey) {
                 return false;
             }
             return algorithm == key.algorithm && constant_time.ct_eq(to_bytes(), key.to_bytes());
         };
 
-        export let.override hash_code = func -> uint32 => signer_id().hash_code();
-        export let.override to_string = func -> string => "Biscuit PublicKey(" .. name(algorithm) .. ")";
+        export override let hash_code = func -> uint32 => signer_id().hash_code();
+        export override let to_string = func -> string => "Biscuit PublicKey(" .. name(algorithm) .. ")";
     );
 
     export let PrivateKey = class (
@@ -148,7 +148,7 @@ export let BiscuitKeys = module (
             }
         };
 
-        export let.override to_string = func -> string => "Biscuit PrivateKey(<redacted>)";
+        export override let to_string = func -> string => "Biscuit PrivateKey(<redacted>)";
     );
 
     export let parse_public = func(kind: SignatureAlgorithm, bytes: uint8[list]) -> Result<PublicKey> {

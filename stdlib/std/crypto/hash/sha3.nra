@@ -50,7 +50,7 @@ export let Sha3 = module (
             return sponge.squeeze(28);
         };
 
-        export let.override to_string = func -> string => "SHA3-224";
+        export override let to_string = func -> string => "SHA3-224";
     );
 
     /// @brief The SHA3-224 hash of the bytes.
@@ -94,7 +94,7 @@ export let Sha3 = module (
             return sponge.squeeze(32);
         };
 
-        export let.override to_string = func -> string => "SHA3-256";
+        export override let to_string = func -> string => "SHA3-256";
     );
 
     /// @brief The SHA3-256 hash of the bytes.
@@ -138,7 +138,7 @@ export let Sha3 = module (
             return sponge.squeeze(48);
         };
 
-        export let.override to_string = func -> string => "SHA3-384";
+        export override let to_string = func -> string => "SHA3-384";
     );
 
     /// @brief The SHA3-384 hash of the bytes.
@@ -182,7 +182,7 @@ export let Sha3 = module (
             return sponge.squeeze(64);
         };
 
-        export let.override to_string = func -> string => "SHA3-512";
+        export override let to_string = func -> string => "SHA3-512";
     );
 
     /// @brief The SHA3-512 hash of the bytes.
@@ -225,7 +225,7 @@ export let Sha3 = module (
         /// @brief The next `count` bytes of output.
         export let squeeze = func(count: int) -> uint8[list] => sponge.squeeze(count);
 
-        export let.override to_string = func -> string => "SHAKE128";
+        export override let to_string = func -> string => "SHAKE128";
     );
 
     /// @brief The first `length` bytes of SHAKE128 of the bytes.
@@ -268,7 +268,7 @@ export let Sha3 = module (
         /// @brief The next `count` bytes of output.
         export let squeeze = func(count: int) -> uint8[list] => sponge.squeeze(count);
 
-        export let.override to_string = func -> string => "SHAKE256";
+        export override let to_string = func -> string => "SHAKE256";
     );
 
     /// @brief The first `length` bytes of SHAKE256 of the bytes.
@@ -314,7 +314,7 @@ export let Sha3 = module (
         /// @brief The next `count` bytes of output.
         export let squeeze = func(count: int) -> uint8[list] => sponge.squeeze(count);
 
-        export let.override to_string = func -> string => "cSHAKE128 (SP 800-185, section 3)";
+        export override let to_string = func -> string => "cSHAKE128 (SP 800-185, section 3)";
     );
 
     /// @brief The first `length` bytes of cSHAKE128(bytes, length, function_name, customization).
@@ -361,7 +361,7 @@ export let Sha3 = module (
         /// @brief The next `count` bytes of output.
         export let squeeze = func(count: int) -> uint8[list] => sponge.squeeze(count);
 
-        export let.override to_string = func -> string => "cSHAKE256 (SP 800-185, section 3)";
+        export override let to_string = func -> string => "cSHAKE256 (SP 800-185, section 3)";
     );
 
     /// @brief The first `length` bytes of cSHAKE256(bytes, length, function_name, customization).
@@ -424,7 +424,7 @@ export let Sha3 = module (
         /// @brief The next `count` bytes of output.
         export let squeeze = func(count: int) -> uint8[list] => sponge.squeeze(count);
 
-        export let.override to_string = func -> string => "TurboSHAKE128 (RFC 9861)";
+        export override let to_string = func -> string => "TurboSHAKE128 (RFC 9861)";
     );
 
     /// @brief TurboSHAKE256 (RFC 9861). The Keccak-p[1600, 12] sponge with a domain byte D from 0x01 to 0x7F (0x1F by default).
@@ -465,6 +465,6 @@ export let Sha3 = module (
         /// @brief The next `count` bytes of output.
         export let squeeze = func(count: int) -> uint8[list] => sponge.squeeze(count);
 
-        export let.override to_string = func -> string => "TurboSHAKE256 (RFC 9861)";
+        export override let to_string = func -> string => "TurboSHAKE256 (RFC 9861)";
     );
 );

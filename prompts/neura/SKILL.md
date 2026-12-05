@@ -102,7 +102,7 @@ let Board = class (
 );
 
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let board: Board = new;
         board.limit = 2;
 

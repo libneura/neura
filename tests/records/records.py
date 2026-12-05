@@ -118,7 +118,7 @@ let Badge = class implements Named (
 let UserJson = derive json.Codec<User>;
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let named: Named[] = [new User(1 as int64, "ada"), new Badge()];
         for (let item in named) {
             console.print_line(item.name);
@@ -235,7 +235,7 @@ export let Envelope = module (
 let console = import:Std.Io.Console;
 let program = import:Std.Program;
 let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line(wrap.sample().to_string());
         return program.ExitCode.Ok;
     };
@@ -328,11 +328,11 @@ VIRTUAL = '''
 export let Shapes = module (
     export let Shape = class (
         export let label: string = "shape";
-            | get.virtual: label;
+            | virtual get: label;
     );
     export let Circle = class : Shape (
-        export let.override label: string;
-            | get.override: "circle of " + label;
+        export override let label: string;
+            | override get: "circle of " + label;
     );
 );
 '''

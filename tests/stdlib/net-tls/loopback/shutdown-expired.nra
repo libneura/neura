@@ -54,7 +54,7 @@ let run = func(certificate: string, key: string, mode: string) -> result.Result<
 };
 
 export let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         match (run(args[0], args[1], args[2])) {
             result.Result.Ok(text) => {
                 console.print_line(text);

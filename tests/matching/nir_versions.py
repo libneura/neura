@@ -44,7 +44,7 @@ let scoped = func() -> Result<int> {
 };
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let result = scoped();
         return program.ExitCode.Ok;
     };

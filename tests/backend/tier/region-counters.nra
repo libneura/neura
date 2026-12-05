@@ -44,7 +44,7 @@ let RegionCounters = module:program.Entry (
         return count;
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let distance = result.value_or<int32>(int32s.parse(args[0]), 10);
         let trap = result.value_or<int32>(int32s.parse(args[1]), 0);
         let top: int32 = 2147483647;

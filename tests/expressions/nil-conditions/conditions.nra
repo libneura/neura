@@ -7,7 +7,7 @@ let Readable = interface (
 
 let Item = class implements Readable (
     export last value: int = 7;
-    export let.override read = func() -> int => value;
+    export override let read = func() -> int => value;
 );
 
 let guard_return = func(item: Item = nil) -> int {
@@ -32,7 +32,7 @@ let Entry = module:program.Entry (
         return value;
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         last live: Item = new Item();
         let missing: Item = nil;
         let iface: Readable = live;

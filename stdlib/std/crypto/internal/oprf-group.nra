@@ -118,7 +118,7 @@ export let OprfGroup = module (
             Optional.None => Optional<class>.None,
         };
 
-        export let.override to_string = func -> string => "OprfGroup.RistrettoGroup";
+        export override let to_string = func -> string => "OprfGroup.RistrettoGroup";
     );
 
     // RFC 9380 §5.3.2 with SHAKE256. OPRF builds the short DSTs and fixed output lengths.
@@ -203,7 +203,7 @@ export let OprfGroup = module (
             Optional.None => Optional<class>.None,
         };
 
-        export let.override to_string = func -> string => "OprfGroup.DecafGroup";
+        export override let to_string = func -> string => "OprfGroup.DecafGroup";
     );
 
     .Final
@@ -301,7 +301,7 @@ export let OprfGroup = module (
             };
         };
 
-        export let.override to_string = func -> string => "OprfGroup.WeierstrassGroup";
+        export override let to_string = func -> string => "OprfGroup.WeierstrassGroup";
     );
 
     /// @brief Creates scratch arithmetic for one suite.

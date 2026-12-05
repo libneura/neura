@@ -41,7 +41,7 @@ let UsingScope = module:program.Entry (
         }
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         match (work()) {
             Result.Ok(count) => {
                 console.print_line("ok " + count.to_string());

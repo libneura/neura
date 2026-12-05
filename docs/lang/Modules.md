@@ -117,7 +117,7 @@ A callback is a non-generic module function whose parameters are host data and w
 ```neura
 // In app/words.nra:
 let Words = module (
-    export let.extension shout = func(text: string, marks: int = 1) -> string {
+    export extension let shout = func(text: string, marks: int = 1) -> string {
         return text + "!";
     };
 );
@@ -152,7 +152,7 @@ let Logger = module (
 );
 
 let ConsoleLogger = module:Logger (
-    export let.override log = func(message: string) -> void {
+    export override let log = func(message: string) -> void {
         // Write the message to the console.
     };
 );
@@ -165,7 +165,7 @@ Use `let.override` or `const.override` when defining an inherited member, includ
 let program = import:Std.Program;
 
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         return program.ExitCode.Ok;
     };
 );
@@ -180,7 +180,7 @@ let Defaults = module (
 );
 
 let FixedDefaults = module:Defaults (
-    export const.override timeout_ms: int32 = 5000;
+    export override const timeout_ms: int32 = 5000;
 );
 ```
 
@@ -198,14 +198,14 @@ let program = import:Std.Program;
 let Server = module:program.Entry (
     export let serve = func(path: string) -> string;
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line(serve("/"));
         return program.ExitCode.Ok;
     };
 );
 
 let Site = module:Server (
-    export let.override serve = func(path: string) -> string => "served " + path;
+    export override let serve = func(path: string) -> string => "served " + path;
 );
 ```
 
@@ -311,7 +311,7 @@ let Registry = module (
 );
 
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line("main");
         return program.ExitCode.Ok;
     };

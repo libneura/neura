@@ -83,7 +83,7 @@ export let Ocsp = module (
             return false;
         };
 
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: CertId) {
                 return false;
             }
@@ -91,10 +91,10 @@ export let Ocsp = module (
                 && same(that.issuer_key_hash, issuer_key_hash) && same(that.serial, serial);
         };
 
-        export let.override hash_code = func -> uint32 => der.hash_range(issuer_key_hash, 0, issuer_key_hash.length)
+        export override let hash_code = func -> uint32 => der.hash_range(issuer_key_hash, 0, issuer_key_hash.length)
             ^ der.hash_range(serial, 0, serial.length);
 
-        export let.override to_string = func -> string => "CertId(" .. oids.name_of(hash_algorithm.dotted) .. ", serial "
+        export override let to_string = func -> string => "CertId(" .. oids.name_of(hash_algorithm.dotted) .. ", serial "
             .. hex_of(serial) .. ")";
     );
 
@@ -121,7 +121,7 @@ export let Ocsp = module (
         };
 
         /// @brief Equal when the CertID, status, reason and times are.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: SingleResponse) {
                 return false;
             }
@@ -130,9 +130,9 @@ export let Ocsp = module (
                 && same_time(that.revocation_time, revocation_time);
         };
 
-        export let.override hash_code = func -> uint32 => cert_id.hash_code() ^ this_update.hash_code();
+        export override let hash_code = func -> uint32 => cert_id.hash_code() ^ this_update.hash_code();
 
-        export let.override to_string = func -> string {
+        export override let to_string = func -> string {
             last word = status == CertStatus.Good ? "good" : (status == CertStatus.Revoked ? "revoked" : "unknown");
             return "SingleResponse(" .. word .. ", " .. this_update.to_string() .. ")";
         };
@@ -189,12 +189,12 @@ export let Ocsp = module (
         };
 
         /// @brief Equal when the signed data and the signature are.
-        export let.override equals = func(other: class) -> bool => other is BasicResponse
+        export override let equals = func(other: class) -> bool => other is BasicResponse
             && same((other as BasicResponse).tbs_bytes, tbs_bytes) && same((other as BasicResponse).signature, signature);
 
-        export let.override hash_code = func -> uint32 => der.hash_range(tbs_bytes, 0, tbs_bytes.length);
+        export override let hash_code = func -> uint32 => der.hash_range(tbs_bytes, 0, tbs_bytes.length);
 
-        export let.override to_string = func -> string => $"BasicResponse({responses.length} responses)";
+        export override let to_string = func -> string => $"BasicResponse({responses.length} responses)";
     );
 
     /// @brief An OCSPResponse: the status and, when successful, the basic response.
@@ -210,12 +210,12 @@ export let Ocsp = module (
             der_bytes = encoded;
         };
 
-        export let.override equals = func(other: class) -> bool => other is OcspResponse
+        export override let equals = func(other: class) -> bool => other is OcspResponse
             && same((other as OcspResponse).der_bytes, der_bytes);
 
-        export let.override hash_code = func -> uint32 => der.hash_range(der_bytes, 0, der_bytes.length);
+        export override let hash_code = func -> uint32 => der.hash_range(der_bytes, 0, der_bytes.length);
 
-        export let.override to_string = func -> string => $"OcspResponse({der_bytes.length} bytes)";
+        export override let to_string = func -> string => $"OcspResponse({der_bytes.length} bytes)";
     );
 
     /// @brief A parsed OCSPRequest (unsigned requests; a signature is kept but not checked).
@@ -232,12 +232,12 @@ export let Ocsp = module (
             der_bytes = encoded;
         };
 
-        export let.override equals = func(other: class) -> bool => other is OcspRequest
+        export override let equals = func(other: class) -> bool => other is OcspRequest
             && same((other as OcspRequest).der_bytes, der_bytes);
 
-        export let.override hash_code = func -> uint32 => der.hash_range(der_bytes, 0, der_bytes.length);
+        export override let hash_code = func -> uint32 => der.hash_range(der_bytes, 0, der_bytes.length);
 
-        export let.override to_string = func -> string => $"OcspRequest({cert_ids.length} certificates)";
+        export override let to_string = func -> string => $"OcspRequest({cert_ids.length} certificates)";
     );
 
     let same = func(a: uint8[list], b: uint8[list]) -> bool {

@@ -25,7 +25,7 @@ let my_data: class (
 ) = new;
 
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         my_data.data = "payload";
         let my_var = my_data.data;
         console.print_line(my_var);

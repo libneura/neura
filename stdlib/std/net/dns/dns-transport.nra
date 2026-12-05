@@ -116,7 +116,7 @@ export let DnsTransport = module (
         };
 
         /// @brief Text such as "MemoryTransport(primary, 3 records)".
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             "MemoryTransport(" .. label .. ", " .. zone.length.to_string() .. " records)";
 
         /// @brief Fills the sections of `response` for `question`.

@@ -95,7 +95,7 @@ let Regions = module:program.Entry (
         return steps;
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let size = 6;
         if (args.length > 0) {
             size = result.value_or<int32>(int32s.parse(args[0]), 6);

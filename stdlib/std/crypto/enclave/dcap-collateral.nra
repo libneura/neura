@@ -758,8 +758,10 @@ export let DcapCollateral = module (
             allowed = copy;
         };
 
-        export let verify = func(quote: dcap.Quote, pck_der: uint8[list], trusted_root_der: uint8[list],
+        export let verify = func(given_quote: dcap.Quote, pck_der: uint8[list], trusted_root_der: uint8[list],
             at: instant.Instant, expected: dcap.Platform) -> Result<Unit> {
+            // The quote as its original bytes give it.
+            last quote = dcap.parse(given_quote.to_bytes())?;
             if (quote.platform != expected) {
                 return Result<Unit>.Err(error.custom("crypto.unsupported_dcap", "DCAP collateral profile differs from the quote"));
             }
@@ -826,7 +828,8 @@ export let DcapCollateral = module (
             collateral = new Collateral(tcb_info, qe_identity, issuer_der, root_list, pck_list, statuses);
         };
 
-        /// @brief Validates collateral for the quote and PCK previously authenticated by Dcap.verify.
+        /// @brief Validates collateral for the quote and PCK previously authenticated by Dcap.verify. The quote is
+        /// read again from its original bytes.
         /// @see [Std.Crypto.Enclave.DcapCollateral](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-DcapCollateral)
         .[NoDiscard, Since("0.3.0")]
         export let verify = func(quote: dcap.Quote, pck_der: uint8[list], trusted_root_der: uint8[list],
@@ -857,7 +860,8 @@ export let DcapCollateral = module (
             collateral = new Collateral(tcb_info, qe_identity, issuer_der, root_list, pck_list, statuses);
         };
 
-        /// @brief Validates collateral for the quote and PCK previously authenticated by Dcap.verify.
+        /// @brief Validates collateral for the quote and PCK previously authenticated by Dcap.verify. The quote is
+        /// read again from its original bytes.
         /// @see [Std.Crypto.Enclave.DcapCollateral](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-DcapCollateral)
         .[NoDiscard, Since("0.3.0")]
         export let verify = func(quote: dcap.Quote, pck_der: uint8[list], trusted_root_der: uint8[list],

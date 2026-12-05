@@ -134,6 +134,14 @@ HostValue text(std::string value) { return HostValue{0, std::move(value), {}}; }
 HostValue bytes(std::string value) { return text(std::move(value)); }
 HostValue i32(std::int32_t value) { return HostValue{static_cast<std::uint32_t>(value), {}, {}}; }
 HostValue i64(std::int64_t value) { return HostValue{static_cast<std::uint64_t>(value), {}, {}}; }
+
+// The whole number CMake gives each test for a slower machine
+// (NEURA_TEST_TIMEOUT_SCALE; docs/ContinuousIntegration.md, "Time limits").
+std::int64_t timeout_scale() {
+    const char* text = std::getenv("NEURA_TEST_TIMEOUT_SCALE");
+    const auto value = text ? std::atoll(text) : 1;
+    return value >= 1 ? static_cast<std::int64_t>(value) : 1;
+}
 HostValue boolean(bool value) { return HostValue{value ? 1u : 0u, {}, {}}; }
 
 std::int32_t as_i32(const HostValue& value) { return static_cast<std::int32_t>(static_cast<std::uint32_t>(value.bits)); }
@@ -2936,13 +2944,18 @@ NEURA_TEST(host, tls_public_endpoints_verify_live_svid) {
     auto listener = native_server.call("neura.net.listen", {text("127.0.0.1"), i32(0)});
     expect_ok(listener, "public client listener");
     auto port = native_server.call("neura.net.local_port", {listener.value});
+    // The peer of each native endpoint is a VM that checks a certificate chain
+    // before it answers, which takes seconds on a loaded runner: the native
+    // side's waits grow with the suite's time-limit scale. The program's own
+    // limits, and the write timeout checked below, stay as written.
+    const auto scale = timeout_scale();
     HostCompletion accepted;
     std::jthread serving([&] {
         accepted = native_server.call("neura.net.tls.accept", {listener.value, text(material.certificate),
-            text(material.key), tls_names({}), i64(3'000'000'000), i32(13), i32(13), text(material.certificate), boolean(false)}, 2);
+            text(material.key), tls_names({}), i64(3'000'000'000 * scale), i32(13), i32(13), text(material.certificate), boolean(false)}, 2);
         if (accepted.success) {
             const auto peer = accepted.value.elements.at(0);
-            const auto got = native_server.call("neura.net.tls.read", {peer, i32(4), i64(2'000'000'000)});
+            const auto got = native_server.call("neura.net.tls.read", {peer, i32(4), i64(2'000'000'000 * scale)});
             if (got.success && got.value.bytes == "ping") native_server.call("neura.net.tls.write", {peer, bytes("pong")});
         }
     });
@@ -2976,9 +2989,9 @@ NEURA_TEST(host, tls_public_endpoints_verify_live_svid) {
             std::vector<std::string>{"server", bound, material.certificate, material.key, material.certificate});
     });
     HostCompletion connected;
-    const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+    const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(3 * scale);
     do {
-        connected = native_client.call("neura.net.tls.connect", {text("127.0.0.1"), port.value, i64(2'000'000'000),
+        connected = native_client.call("neura.net.tls.connect", {text("127.0.0.1"), port.value, i64(2'000'000'000 * scale),
             text("localhost"), tls_names({}), text(material.certificate), i32(13), i32(13),
             text(certificate), text(client_key), boolean(false)}, 2);
         if (connected.success || connected.value.bits != host_error::connection_refused) break;
@@ -2988,7 +3001,7 @@ NEURA_TEST(host, tls_public_endpoints_verify_live_svid) {
     if (connected.success) {
         const auto peer = connected.value.elements.at(0);
         expect_ok(native_client.call("neura.net.tls.write", {peer, bytes("ping")}), "public acceptor write");
-        got = native_client.call("neura.net.tls.read", {peer, i32(4), i64(2'000'000'000)});
+        got = native_client.call("neura.net.tls.read", {peer, i32(4), i64(2'000'000'000 * scale)});
     }
     accepting.join();
     expect_ok(connected, "connect to public acceptor");

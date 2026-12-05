@@ -22,7 +22,7 @@ its trace with --deny-all; the replay prints the same lines.
 tcp-send is the documented limit: over plain TCP the same peer leaves the client's write blocked, since the TCP
 write has no timeout. The case checks that the client is still running GRACE seconds after the deadline (and on
 Linux that its threads are asleep, so blocked rather than computing), then stops it. If the deadline passes before the
-client has filled the socket buffers, the case runs once more with a longer deadline (TCP_SEND_DEADLINES_MS).
+client has filled the socket buffers, the case runs again with a longer deadline (TCP_SEND_DEADLINES_MS).
 """
 
 import argparse
@@ -239,9 +239,10 @@ def thread_states(pid):
 # client must fill the socket buffers first. Where tier 2 has no JIT a loaded machine can take longer than the first
 # deadline for that (a macOS x86-64 runner sent 7 messages in its 6 s); the deadline then passes while the client
 # computes, the next wait notices it (STARTED_LATE) and the client ends without any write having waited. That run
-# shows nothing about the limit, so the case runs once more with a longer deadline. A client that ends in any other
-# way, or that ends at the last deadline, fails the case.
-TCP_SEND_DEADLINES_MS = (FLOOD_DEADLINE_MS["tier 2"], 4 * FLOOD_DEADLINE_MS["tier 2"])
+# shows nothing about the limit, so the case runs again with a longer deadline, four times the last one each time: the
+# third is enough for a machine sixteen times slower than one that fills the buffers inside the first. A client that
+# ends in any other way, or that ends at the last deadline, fails the case.
+TCP_SEND_DEADLINES_MS = (FLOOD_DEADLINE_MS["tier 2"], 4 * FLOOD_DEADLINE_MS["tier 2"], 16 * FLOOD_DEADLINE_MS["tier 2"])
 
 
 def tcp_write_limit(args, image):

@@ -6849,27 +6849,38 @@ SymbolId Lowering::unnameable(SymbolId id, SymbolId scope) const {
 }
 
 // Whether code in `scope` can write a name for `cls` through an alias, as in
-// `export let Headers = header_maps.Headers;`. A binding that is not resolved
-// yet counts when it names a declaration called as the class is: this asks
-// without resolving anything.
+// `export let Headers = header_maps.Headers;`. The alias counts when it is
+// declared where the class itself can be named, in the class's library when
+// the class is `.Internal`: a binding of the program's own names nothing for
+// it. A binding that is not resolved yet counts when it names a declaration
+// called as the class is: this asks without resolving anything, so a member
+// `other.Name` of that spelling is taken for the class until it is resolved.
 bool Lowering::aliased(SymbolId cls, SymbolId scope) const {
+    const bool tagged = has_tag(symbol(cls), TagId::Internal);
     for (SymbolId id = 0; id < program_.symbols.size() && id < entries_.size(); ++id) {
         if (id == cls) continue;
         const auto& item = symbol(id);
+        const auto* declaration = entries_[id].declaration;
         if (entries_[id].resolution == Resolution::Resolved) {
-            if (item.kind == SymbolKind::Alias && item.type.kind == TypeKind::Object && item.type.symbol == cls &&
-                unnameable(id, scope) == no_symbol)
-                return true;
+            if (item.kind != SymbolKind::Alias || item.type.kind != TypeKind::Object || item.type.symbol != cls)
+                continue;
+        } else if (entries_[id].resolution != Resolution::Pending || !declaration || declaration->type ||
+                   !declaration->initializer ||
+                   (declaration->initializer->kind != ExprKind::Member &&
+                    declaration->initializer->kind != ExprKind::Name) ||
+                   declaration->initializer->text != symbol(cls).name) {
             continue;
         }
-        const auto* declaration = entries_[id].declaration;
-        if (entries_[id].resolution != Resolution::Pending || !declaration || declaration->type ||
-            !declaration->initializer)
-            continue;
-        const auto& initializer = *declaration->initializer;
-        if ((initializer.kind == ExprKind::Member || initializer.kind == ExprKind::Name) &&
-            initializer.text == symbol(cls).name && unnameable(id, scope) == no_symbol)
-            return true;
+        if (unnameable(cls, item.owner) != no_symbol) continue;
+        if (tagged && !inside_library_of(program_, cls, item.owner)) continue;
+        if (entries_[id].resolution == Resolution::Pending && declaration->initializer->kind == ExprKind::Name) {
+            // The nearest declaration of that name around the binding is the one it names.
+            auto named = no_symbol;
+            for (auto at = item.owner; at != no_symbol && named == no_symbol; at = symbol(at).owner)
+                named = member(at, symbol(cls).name, false);
+            if (named != no_symbol && named != cls) continue;
+        }
+        if (unnameable(id, scope) == no_symbol) return true;
     }
     return false;
 }

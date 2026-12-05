@@ -475,12 +475,16 @@ void experimental_use(const IrProgram& program, SymbolId target, const Span& use
     report_scoped_warning(program, scope, std::move(warning));
 }
 
-void internal_use(const IrProgram& program, SymbolId target, const Span& use, SymbolId scope) {
+bool within_library(const IrProgram& program, SymbolId target, SymbolId scope) {
     const auto declared = library_of(program, target);
     const auto used = library_of(program, scope);
-    if (!declared || !used) return;
-    if (declared->standard ? used->standard : !used->standard && contains(declared->directory, used->directory))
-        return;
+    if (!declared || !used) return true;
+    return declared->standard ? used->standard : !used->standard && contains(declared->directory, used->directory);
+}
+
+void internal_use(const IrProgram& program, SymbolId target, const Span& use, SymbolId scope) {
+    if (within_library(program, target, scope)) return;
+    const auto declared = library_of(program, target);
     const auto& item = program.symbols[target];
     auto error = Diagnostic(use, subject(program, target) + " is internal to its library")
         .with_code("E0911").label("used outside the library that declares it");
@@ -496,6 +500,10 @@ void internal_use(const IrProgram& program, SymbolId target, const Span& use, Sy
 }
 
 } // namespace
+
+bool inside_library_of(const IrProgram& program, SymbolId target, SymbolId scope) {
+    return within_library(program, target, scope);
+}
 
 std::span<const TagInfo> tag_registry() { return registry; }
 

@@ -1,0 +1,7 @@
+let Kit = module (
+    let Hidden = class (
+        export let v: int32 = 10;
+    );
+
+    export let take_hidden = func(h: Hidden) -> int32 => h.v;
+);

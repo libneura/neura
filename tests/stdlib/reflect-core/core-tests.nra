@@ -29,7 +29,7 @@ let Circle = class : Base implements Shape (
     export let width: int32 = 3;
         | get: width;
         | set: width = value;
-    export override let area = func -> float64 => radius * radius * 3.0;
+    export let area = func -> float64 => radius * radius * 3.0;
     export let scaled = func(by: float64) -> Circle {
         last result = new Circle();
         result.radius = radius * by;

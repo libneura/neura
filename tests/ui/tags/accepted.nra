@@ -20,7 +20,7 @@ let Geometry = module (
         export let side: int32 = 2;
 
         .[Hot, Inline(always: true)]
-        export override let area = func() -> int32 {
+        export let area = func() -> int32 {
             return side * side;
         };
     );

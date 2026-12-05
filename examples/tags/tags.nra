@@ -20,7 +20,7 @@ let Geometry = module (
             side = length;
         };
 
-        export override let area = func() -> int64 {
+        export let area = func() -> int64 {
             return side * side;
         };
     );

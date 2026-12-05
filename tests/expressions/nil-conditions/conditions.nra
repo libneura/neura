@@ -7,7 +7,7 @@ let Readable = interface (
 
 let Item = class implements Readable (
     export last value: int = 7;
-    export override let read = func() -> int => value;
+    export let read = func() -> int => value;
 );
 
 let guard_return = func(item: Item = nil) -> int {

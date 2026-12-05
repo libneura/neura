@@ -21,7 +21,7 @@ let Shapes = module (
 
     .Final
     export let Square = class implements Shape (
-        export override let sides = func() -> int32 {
+        export let sides = func() -> int32 {
             return 4;
         };
     );

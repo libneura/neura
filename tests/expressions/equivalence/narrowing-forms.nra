@@ -19,7 +19,7 @@ let Holder = interface (
     let size = func -> int;
 );
 let Bag = class<T> implements Holder (
-    export override let size = func -> int => 2;
+    export let size = func -> int => 2;
 );
 
 let check = func(flag: bool, scale: int) -> bool => flag;

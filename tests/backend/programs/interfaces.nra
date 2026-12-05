@@ -14,7 +14,7 @@ let Interfaces = module:program.Entry (
     );
 
     let Titled = interface:Named (
-        override let title = func() -> string {
+        let title = func() -> string {
             return "[" + name() + "]";
         };
     );

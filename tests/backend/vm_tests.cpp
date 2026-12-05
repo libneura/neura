@@ -754,7 +754,7 @@ NEURA_TEST(vm, string_chains_allocate_once) {
             << "let sixteen = func(a: string, b: string) -> string => "
             << chain({"a", "b", "a", "b", "a", "b", "a", "b", "a", "b", "a", "b", "a", "b", "a", "b"}) << ";\n\n"
             << "export let Main = module : program.Entry (\n"
-            << "    export let.override main = func(args: string[]) -> program.ExitCode {\n"
+            << "    export override let main = func(args: string[]) -> program.ExitCode {\n"
             << "        if (two(\"ab\", \"\u00e9\") != \"ab\u00e9\") { return program.ExitCode.Failure; }\n"
             << "        if (four(\"a\", \"\", \"bc\", \"d\") != \"abcd\") { return program.ExitCode.Failure; }\n"
             << "        if (sixteen(\"x\", \"yz\") != \"xyzxyzxyzxyzxyzxyzxyzxyz\") { return program.ExitCode.Failure; }\n"
@@ -1376,7 +1376,7 @@ struct ParallelProgram {
         fs::create_directories(path.parent_path());
         std::ofstream(path) << "let program = import:Std.Program;\nlet parallel = import:Std.Concurrent.Parallel;\n\n"
                             << worker << "\nlet Main = module : program.Entry (\n"
-                            << "    export let.override main = func(args: string[]) -> program.ExitCode {\n"
+                            << "    export override let main = func(args: string[]) -> program.ExitCode {\n"
                             << main_body << "        return program.ExitCode.Ok;\n    };\n);\n";
         return path;
     }

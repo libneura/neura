@@ -36,7 +36,7 @@ STDLIB = Path(__file__).resolve().parents[2] / "stdlib"
 HEAD = "let console = import:Std.Io.Console;\nlet program = import:Std.Program;\n"
 ENTRY = (
     "let Main = module:program.Entry (\n"
-    "    export let.override main = func(args: string[]) -> program.ExitCode {\n"
+    "    export override let main = func(args: string[]) -> program.ExitCode {\n"
     "        {body}\n"
     "        return program.ExitCode.Ok;\n"
     "    };\n"

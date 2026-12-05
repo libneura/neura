@@ -4374,7 +4374,7 @@ let types = import:Std.Reflect.Type.TypeDescriptor;
 let variants = import:Std.Reflect.Dynamic.Variant;
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
 )" << body << R"(        return program.ExitCode.Ok;
     };
 );

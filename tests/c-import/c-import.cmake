@@ -192,7 +192,7 @@ endif()
 
 # Diagnostics.
 set(prefix "let program = import:Std.Program;\nlet m = import:c(\"mathops.h\", \"libmathops.a\");\n")
-set(body "export let Main = module:program.Entry (\n    export let.override main = func(args: string[]) -> program.ExitCode {\n")
+set(body "export let Main = module:program.Entry (\n    export override let main = func(args: string[]) -> program.ExitCode {\n")
 set(tail "        return program.ExitCode.Ok;\n    };\n);\n")
 expect_error("${prefix}${body}        m.MATHOPS_TWICE(2);\n${tail}"
              "the C declaration 'MATHOPS_TWICE' was not imported: it is a function-like macro")

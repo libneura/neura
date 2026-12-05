@@ -105,8 +105,8 @@ class EditorRegressionTests(unittest.TestCase):
                   'export let Mode = enum (One); export let Nested = module (); export let Alias = Shared; '
                   'export last last_value: int = 1; export const Limit = 2; '
                   'let private = 2;);\n'
-                  'let App = module:Base (\n export let.override inherited = func -> int => 2;\n'
-                  ' export let.override <cursor>\n);')
+                  'let App = module:Base (\n export override let inherited = func -> int => 2;\n'
+                  ' export override let <cursor>\n);')
         self.assertEqual(self.labels(source), {'needed', 'setting', 'Alias', 'last_value', 'Limit'})
         # Check the actual language boundary as well as the suggestion list:
         # fresh nominal definitions fail, while an alias preserves identity.
@@ -114,15 +114,15 @@ class EditorRegressionTests(unittest.TestCase):
         for definition in ['class ()', 'interface ()', 'enum (One)', 'module ()']:
             with self.subTest(definition=definition):
                 path.write_text(f'let Base = module (export let Thing = {definition};); '
-                                f'let Child = module:Base (export let.override Thing = {definition};);')
+                                f'let Child = module:Base (export override let Thing = {definition};);')
                 result = subprocess.run([str(BINARY), 'check', str(path), '--error-format=short'],
                                         capture_output=True, text=True)
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn('E0502', result.stderr)
         path.write_text('let Shared = class (); let Base = module (export let Alias = Shared; '
                         'export last last_value: int = 1; export const Limit = 2;); '
-                        'let Child = module:Base (export let.override Alias = Shared; '
-                        'export let.override last_value = 2; export const.override Limit = 3;);')
+                        'let Child = module:Base (export override let Alias = Shared; '
+                        'export override let last_value = 2; export override const Limit = 3;);')
         result = subprocess.run([str(BINARY), 'check', str(path)], capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
 
@@ -134,12 +134,12 @@ class EditorRegressionTests(unittest.TestCase):
                   ' export static let utility = func -> int => 1;\n'
                   ' export let generic = func<T>(value: T) -> T => value;\n'
                   ' export let overloaded = func(value: int) -> int => value or func(value: string) -> int => 1;\n'
-                  ');\nlet Child = class:Base implements View (\n export let.override <cursor>\n);')
+                  ');\nlet Child = class:Base implements View (\n export override let <cursor>\n);')
         self.assertEqual(self.labels(source), {'open', 'required', 'equals', 'hash_code', 'to_string'})
 
     def test_imported_entry_override_and_nested_member_completion(self):
         self.assertEqual(self.labels('let program = import:Std.Program;\n'
-                                     'let App = module:program.Entry (export let.override <cursor>);'), {'main'})
+                                     'let App = module:program.Entry (export override let <cursor>);'), {'main'})
         self.assertEqual(self.labels('let program = import:Std.Program;\n'
                                      'let App = module:program.Entry (export override let <cursor>);'), {'main'})
         self.assertIn('Ok', self.labels('let program = import:Std.Program;\nlet code = program.ExitCode.<cursor>;'))
@@ -271,7 +271,7 @@ class EditorRegressionTests(unittest.TestCase):
 
     def test_interface_statics_are_only_available_on_declaring_interface(self):
         declaration = ('let I = interface (static let utility = func -> int => 1; let required = func -> int;);\n'
-                       'let C = class implements I (export let.override required = func -> int => 1;);\n')
+                       'let C = class implements I (export override let required = func -> int => 1;);\n')
         self.assertEqual(self.labels(declaration + 'I.<cursor>'), {'utility'})
         self.assertEqual(self.labels(declaration + 'C.<cursor>'), set())
         self.assertEqual(self.labels(declaration + 'let work = func(item: I) { item.<cursor> };'), {'required'})
@@ -312,7 +312,7 @@ class EditorRegressionTests(unittest.TestCase):
         self.assertEqual(triggered('let <cursor>'), [])
         self.assertEqual(triggered('let value = 1; <cursor>'), [])
         self.assertEqual({item['label'] for item in triggered('let Base = module (export let needed = func -> int;);\n'
-                         'let App = module:Base (export let.override <cursor>);')}, {'needed'})
+                         'let App = module:Base (export override let <cursor>);')}, {'needed'})
         self.assertEqual({item['label'] for item in triggered('let Base = module (export let needed = func -> int;);\n'
                          'let App = module:Base (export override let <cursor>);')}, {'needed'})
         self.assertEqual(triggered('let Base = module (export let needed = func -> int;);\n'

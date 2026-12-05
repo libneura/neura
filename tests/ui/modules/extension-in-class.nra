@@ -1,4 +1,4 @@
-// let.extension belongs to a file or a module (edge case 66).
+// extension let belongs to a file or a module (edge case 66).
 let Box = class (
     export extension let twice = func(value: int) -> int => value * 2;
 );

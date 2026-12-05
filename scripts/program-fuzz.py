@@ -405,7 +405,7 @@ def section_classes(p, k):
 let Derived$k = class:Base$k (
     export let extra: int64 = $c;
 
-    export let.override weigh = func() -> int64 {
+    export override let weigh = func() -> int64 {
         return total * 2 + (count as int64) + extra;
     };
 );
@@ -1131,7 +1131,7 @@ def section_class_hooks(p, k):
 );
 
 let S${k}Alternate = class:S${k}Item (
-    | set.override: {
+    | override set: {
         if (value != nil) {
             value.alternate_sets = mix(value.alternate_sets, $e);
         } else if (instance != nil) {
@@ -1373,7 +1373,7 @@ let on = func(faults: int32, bit: int32) -> bool => ((faults >> bit) & 1) == 1;
 
 """ + "\n".join(p.declarations) + f"""
 export let Fuzz = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {{
+    export override let main = func(args: string[]) -> program.ExitCode {{
         last size = result.value_or<int32>(int32s.parse(args[0]), 3);
         last faults = result.value_or<int32>(int32s.parse(args[1]), 0);
         let check: int64 = size as int64;
@@ -1803,7 +1803,7 @@ def write_failure(report, failure, neura, script, any_values=True):
 PROBE = """let program = import:Std.Program;
 
 let Probe = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         return program.ExitCode.Ok;
     };
 );

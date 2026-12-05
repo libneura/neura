@@ -1113,7 +1113,7 @@ let program = import:Std.Program;
     }
     write_text_file(source, imports + R"(
 export let All = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {)" +
+    export override let main = func(args: string[]) -> program.ExitCode {)" +
                                 uses + R"(        return program.ExitCode.Ok;
     };
 );

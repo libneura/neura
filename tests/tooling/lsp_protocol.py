@@ -471,7 +471,7 @@ class LanguageServerTests(unittest.TestCase):
                   'let program = import:Std.Program;\n'
                   'let.promote _ = import:Std.Core.Result;\n'
                   'let App = module:program.Entry (\n'
-                  '    export let.override main = func(args: string[]) -> program.ExitCode {\n'
+                  '    export override let main = func(args: string[]) -> program.ExitCode {\n'
                   '        last user = new User("Ada");\n'
                   '        match (A.encode(user)) { Result.Ok(text) => { console.print_line(text); }, '
                   'Result.Err(_) => { return program.ExitCode.Failure; }, }\n'
@@ -540,7 +540,7 @@ class LanguageServerTests(unittest.TestCase):
                   '    };\n'
                   '};\n'
                   'let App = module:program.Entry (\n'
-                  '    export let.override main = func(args: string[]) -> program.ExitCode {\n'
+                  '    export override let main = func(args: string[]) -> program.ExitCode {\n'
                   '        let slow = Mode.Slow { speed: 3, limit: 4 };\n'
                   '        console.print_line((describe(slow) + describe(Mode.Odd { speed: 9 })).to_string());\n'
                   '        match (ModeJson.encode(slow)) { Result.Ok(text) => { console.print_line(text); }, '
@@ -694,7 +694,7 @@ class LanguageServerTests(unittest.TestCase):
     def test_property_rename_reaches_requirement_fields_and_overrides(self):
         # docs/design/Records030.md, Tooling: a property is one name across
         # its interface requirement, the field that satisfies it, the
-        # `let.override` of that field and every use, from any of them.
+        # `override let` of that field and every use, from any of them.
         path = self.root / 'property.nra'
         source = ('let Named = interface (\n'
                   '    let name: string;\n'
@@ -702,11 +702,11 @@ class LanguageServerTests(unittest.TestCase):
                   ');\n'
                   'let Shape = class implements Named (\n'
                   '    export let name: string = "shape";\n'
-                  '        | get.virtual: name;\n'
+                  '        | virtual get: name;\n'
                   ');\n'
                   'let Circle = class: Shape (\n'
-                  '    export let.override name: string;\n'
-                  '        | get.override: "circle of " + name;\n'
+                  '    export override let name: string;\n'
+                  '        | override get: "circle of " + name;\n'
                   ');\n'
                   'let read = func(n: Named) -> string => n.name;\n')
         self.client.open(path, source)
@@ -729,14 +729,14 @@ class LanguageServerTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_record_completion_paths(self):
-        # docs/design/Records030.md, Language server: `let.override` offers
+        # docs/design/Records030.md, Language server: `override let` offers
         # the base's virtual properties, `T.` the static requirements of T's
         # bounds, and a derivation's mapping paths the fields, variants and
         # named payload fields of the shapes.
         path = self.root / 'paths.nra'
         cases = [
-            ('let Shape = class (\n    export let label: string = "s";\n        | get.virtual: label;\n'
-             '    export let plain: int = 1;\n);\nlet Circle = class: Shape (\n    export let.override ',
+            ('let Shape = class (\n    export let label: string = "s";\n        | virtual get: label;\n'
+             '    export let plain: int = 1;\n);\nlet Circle = class: Shape (\n    export override let ',
              '\n);\n', {'label'}, {'plain'}),
             ('let Shape = class (\n    export let label: string = "s";\n        | virtual get: label;\n'
              '    export let plain: int = 1;\n);\nlet Circle = class: Shape (\n    export override let ',
@@ -887,16 +887,16 @@ class LanguageServerTests(unittest.TestCase):
         self.assertEqual({item: item.read_text() for item in project.rglob('*.nra')}, before)
 
     def test_accessor_dispatch_word_completion(self):
-        # Edge case 144: after `| get.`, `override:` under `let.override`
+        # Edge case 144: after `| get.`, `override:` under `override let`
         # and `virtual:` under an ordinary field.
-        base = ('let Shape = class (\n    export let label: string = "s";\n        | get.virtual: label;\n);\n'
-                'let Circle = class: Shape (\n    export let.override label: string;\n')
+        base = ('let Shape = class (\n    export let label: string = "s";\n        | virtual get: label;\n);\n'
+                'let Circle = class: Shape (\n    export override let label: string;\n')
         for name, source, line, expected in (
                 ('override.nra', base + '        | get.', 6, 'override:'),
-                ('second.nra', base + '        | get.override: "c";\n        | set.', 7, 'override:'),
+                ('second.nra', base + '        | override get: "c";\n        | set.', 7, 'override:'),
                 ('virtual.nra', 'let Shape = class (\n    export let label: string = "s";\n        | get.', 2,
                  'virtual:'),
-                ('word.nra', base.replace('export let.override', 'export override let') + '        | get.', 6,
+                ('word.nra', base.replace('export override let', 'export override let') + '        | get.', 6,
                  'override:')):
             with self.subTest(name=name):
                 path = self.root / name
@@ -1064,7 +1064,7 @@ class LanguageServerTests(unittest.TestCase):
         path = self.root / 'app.nra'
         source = ('let program = import:Std.Program;\n'
                   'let App = module:program.Entry (\n'
-                  ' export let.override main = func(args: string[]) -> program.ExitCode {\n'
+                  ' export override let main = func(args: string[]) -> program.ExitCode {\n'
                   '  return program.ExitCode.Ok;\n'
                   ' };\n'
                   ');\n'
@@ -1086,7 +1086,7 @@ class LanguageServerTests(unittest.TestCase):
         path = alias / 'app.nra'
         source = ('let program = import:Std.Program;\n'
                   'let App = module:program.Entry (\n'
-                  ' export let.override main = func(args: string[]) -> program.ExitCode {\n'
+                  ' export override let main = func(args: string[]) -> program.ExitCode {\n'
                   '  return program.ExitCode.Ok;\n'
                   ' };\n'
                   ');\n')

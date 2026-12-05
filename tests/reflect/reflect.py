@@ -58,7 +58,7 @@ let types = import:Std.Reflect.Type.TypeDescriptor;
 let variants = import:Std.Reflect.Dynamic.Variant;
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {{
+    export override let main = func(args: string[]) -> program.ExitCode {{
         let account = new accounts.Account();
         account.owner = new accounts.Owner("Ada", 36);
         account.balance = 12;
@@ -170,7 +170,7 @@ export let Main = module:program.Entry (
 SEAL_IMPORT = '''let program = import:Std.Program;
 let sealed = import:{module};
 export let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {{
+    export override let main = func(args: string[]) -> program.ExitCode {{
         let seal = sealed.Seal.Library;
         return program.ExitCode.Ok;
     }};
@@ -346,7 +346,7 @@ let Shape = class (
     export let init = func {{}};
 );
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {{
+    export override let main = func(args: string[]) -> program.ExitCode {{
         last shape = variants.of(new Shape());
         console.print_line("number " + shape.field_named("number").to_string());
         console.print_line("twice " + shape.invoke_named("twice", new([variants.of(3 as int32)])).to_string());

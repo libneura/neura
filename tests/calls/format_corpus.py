@@ -93,7 +93,7 @@ def main():
                         '            }\n        }\n')
         library = root / 'library.nra'
         library.write_text(PRELUDE + 'let Main = module:program.Entry (\n'
-                           '    export let.override main = func(args: string[]) -> program.ExitCode {\n' +
+                           '    export override let main = func(args: string[]) -> program.ExitCode {\n' +
                            ''.join(body) + '        return program.ExitCode.Ok;\n    };\n);\n')
         built = neura('build', str(library), '-o', str(root / 'library.nvr'), cwd=root)
         if built.returncode != 0:
@@ -148,7 +148,7 @@ def main():
                         ' ok " + $"{' + name + ':' + spec + '}" + "|");\n        }\n')
         program = root / 'interpolated.nra'
         program.write_text(PRELUDE + 'let Main = module:program.Entry (\n'
-                           '    export let.override main = func(args: string[]) -> program.ExitCode {\n' +
+                           '    export override let main = func(args: string[]) -> program.ExitCode {\n' +
                            ''.join(body) + '        return program.ExitCode.Ok;\n    };\n);\n')
         built = neura('build', str(program), '-o', str(root / 'interpolated.nvr'), cwd=root)
         if built.returncode != 0:

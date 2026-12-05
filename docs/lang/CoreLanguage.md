@@ -92,8 +92,8 @@ The parser accepts the modifiers in any order. `neura fmt` writes them in the ca
 | --- | --- |
 | `static` | `override`, `extension`, `synchronized` |
 | `override` | `static`, `extension`, `sealed`, `last` |
-| `extension` | `static`, `override`, `const` |
-| `proof` | every modifier but `export`, and `const` |
+| `extension` | `static`, `override`, `const` or `last` |
+| `proof` | every modifier but `export`, and `const` or `last` |
 
 `sealed` and `synchronized` stand for the tags `Sealed` and `Synchronized`: the compiler records them as those tags, after the tags written above the declaration, and the tag rules that name them apply, such as `.Final` with `sealed` ([E0907](../diagnostics/E0907.md)). The tags `.Sealed` and `.Synchronized` are retired ([E0294](../diagnostics/E0294.md)).
 

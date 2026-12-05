@@ -12,3 +12,7 @@ let Derived = class : Base (
 
 override extension let loud = func(text: string) -> string => text;
 extension const quiet = func(text: string) -> string => text;
+// `last` is a constant introducer: it combines with neither `extension`
+// nor `proof`, as `const` does not.
+extension last plain = func(text: string) -> string => text;
+proof last other: int = 2;

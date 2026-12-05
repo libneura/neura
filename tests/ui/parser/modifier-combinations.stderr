@@ -24,4 +24,16 @@ error[E0274]: 'extension' does not combine with 'const'
 14 | extension const quiet = func(text: string) -> string => text;
    | ^^^^^^^^^ an extension function is declared with 'let'
 
+error[E0274]: 'extension' does not combine with 'last'
+  --> $DIR/modifier-combinations.nra:17:1
+   |
+17 | extension last plain = func(text: string) -> string => text;
+   | ^^^^^^^^^ an extension function is declared with 'let'
+
+error[E0274]: 'proof' does not combine with 'last'
+  --> $DIR/modifier-combinations.nra:18:1
+   |
+18 | proof last other: int = 2;
+   | ^^^^^ a proof is declared with 'let'
+
 For more information about this error, try `neura explain E0274`.

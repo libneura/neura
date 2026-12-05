@@ -1,7 +1,7 @@
 #include "c_import.hpp"
 
 #include "libclang_loader.h"
-#include "lexer/lexer.hpp"
+#include "lexer/reserved_words.hpp"
 
 #include <algorithm>
 #include <array>

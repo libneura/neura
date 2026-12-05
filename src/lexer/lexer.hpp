@@ -1,5 +1,6 @@
 #pragma once
 
+#include "lexer/reserved_words.hpp"
 #include "util/diagnostic.hpp"
 
 #include <cstdint>
@@ -64,10 +65,6 @@ std::vector<Token> lex_recovering(std::string_view source, const std::string& fi
                                   std::vector<Diagnostic>& diagnostics);
 // Whether the whole spelling is one non-keyword source identifier.
 bool is_identifier(std::string_view spelling);
-// Whether the spelling is a word that the language reserves although the
-// lexer gives it as an identifier: a name spelled so is E0284 except as a
-// member name (docs/diagnostics/E0284.md).
-bool reserved_name(std::string_view spelling);
 // Decode a string token that has already passed lexical validation.
 std::string decode_string_literal(std::string_view literal);
 // A character literal, `'a'` or `'\n'` (docs/design/Expressions030.md), is an

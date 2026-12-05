@@ -1,0 +1,10 @@
+// The constructor of a standard library class that is tagged #Internal is
+// limited to the standard library (E0911). A program gets a certification
+// request from `parse`, and builds the DER of a new one with `build`.
+let csr = import:Std.Crypto.Pki.Csr;
+let.promote _ = import:Std.Core.Result;
+
+let read = func(bytes: uint8[list]) -> Result<csr.CertificationRequest> => csr.parse(bytes);
+let made = func(request: csr.CertificationRequest) -> csr.CertificationRequest => new csr.CertificationRequest(
+    request.der_bytes, request.info_bytes, request.subject, request.public_key, request.attributes, request.extensions,
+    request.challenge_password, request.signature_algorithm, request.signature);

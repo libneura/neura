@@ -1,4 +1,5 @@
 // test-options: --gpu=off --max-steps 30000000000
+let algorithm_verifier = import:Std.Crypto.Pki.AlgorithmVerifier;
 let certificate = import:Std.Crypto.Pki.Certificate;
 let csr = import:Std.Crypto.Pki.Csr;
 let der = import:Std.Crypto.Pki.Der;
@@ -79,6 +80,41 @@ let SignatureEntrypointTests = module (
         bytes[bytes.length - 1] = bytes[bytes.length - 1] ^ 1;
         last bad = test.assert_ok(csr.parse(bytes));
         test.assert(bad.verify_signature() == signature.SignatureCheck.Invalid);
+    };
+
+    // The request's verdict follows its encoding: a signature field restored after parsing a request whose encoded
+    // signature does not verify is not read, and neither is a changed byte of the parsed key.
+    export let test_csr_verdict_follows_the_encoding = func {
+        let bytes = csr_der("csr-ed25519");
+        bytes[bytes.length - 1] = bytes[bytes.length - 1] ^ 1;
+        last bad = test.assert_ok(csr.parse(bytes));
+        last restored = bad.signature;
+        restored[restored.length - 1] = restored[restored.length - 1] ^ 1;
+        test.assert(bad.verify_signature() == signature.SignatureCheck.Invalid);
+        test.assert(csr.verify_signature(bad) == signature.SignatureCheck.Invalid);
+        last good = test.assert_ok(csr.parse(csr_der("csr-ed25519")));
+        last key = good.public_key.key;
+        key[0] = key[0] ^ 1;
+        test.assert(good.verify_signature() == signature.SignatureCheck.Valid);
+        test.assert(csr.verify_signature(good) == signature.SignatureCheck.Valid);
+    };
+
+    // The library verifier reads the key and the signature algorithm from their encodings: changed bytes of the
+    // parsed RSA modulus and of the parsed RSA-PSS parameters are not read.
+    export let test_algorithm_verifier_follows_the_encodings = func {
+        last trust = certificate_named(path_vectors.certificates, "rsa-root");
+        last leaf = certificate_named(path_vectors.certificates, "rsa-pss-leaf");
+        last verifier = new algorithm_verifier.AlgorithmVerifier();
+        test.assert(verifier.verify_signature(leaf.signature_algorithm, trust.public_key, leaf.tbs_bytes, leaf.signature)
+            == signature.SignatureCheck.Valid);
+        last modulus = trust.public_key.rsa_modulus;
+        modulus[modulus.length - 1] = modulus[modulus.length - 1] ^ 2;
+        last key = trust.public_key.key;
+        key[key.length - 1] = key[key.length - 1] ^ 2;
+        last parameters = leaf.signature_algorithm.parameters;
+        parameters[parameters.length - 1] = parameters[parameters.length - 1] ^ 1;
+        test.assert(verifier.verify_signature(leaf.signature_algorithm, trust.public_key, leaf.tbs_bytes, leaf.signature)
+            == signature.SignatureCheck.Valid);
     };
 
     export let test_default_ocsp_verifier = func {

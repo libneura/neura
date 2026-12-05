@@ -6,13 +6,16 @@ let.promote _ = import:Std.Crypto.Pki.PublicKeyInfo;
 let.promote _ = import:Std.Crypto.Pki.SignatureVerifier;
 let composite = import:Std.Crypto.Internal.CompositeMlDsa65;
 let crypto_policy = import:Std.Crypto.Core.CryptoPolicy;
+let der = import:Std.Crypto.Pki.Der;
 let ecdsa = import:Std.Crypto.Asymmetric.Ecdsa;
 let ed25519 = import:Std.Crypto.Asymmetric.Ed25519;
 let ed448 = import:Std.Crypto.Asymmetric.Ed448;
+let identifiers = import:Std.Crypto.Pki.AlgorithmIdentifier;
 let ml_dsa = import:Std.Crypto.Pqc.MlDsa;
 let oids = import:Std.Crypto.Pki.Oids;
 let pkcs1 = import:Std.Crypto.Asymmetric.RsaPkcs1v15;
 let pss = import:Std.Crypto.Asymmetric.RsaPss;
+let public_keys = import:Std.Crypto.Pki.PublicKeyInfo;
 let rsa = import:Std.Crypto.Asymmetric.Rsa;
 let slh_dsa = import:Std.Crypto.Pqc.SlhDsa;
 
@@ -30,11 +33,28 @@ export let AlgorithmVerifier = module (
         .Since("0.3.0")
         export let init = func {};
 
-        /// @brief Checks the signature under the supplied key and signature AlgorithmIdentifier.
+        /// @brief Checks the signature under the supplied key and signature AlgorithmIdentifier, each read again
+        /// from its `der_bytes`; an encoding that does not parse is Invalid.
         /// @see [Std.Crypto.Pki.AlgorithmVerifier](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Pki-AlgorithmVerifier)
         .[NoDiscard, Since("0.3.0")]
         export let verify_signature = func(algorithm: AlgorithmIdentifier, key: SubjectPublicKeyInfo,
             signed: uint8[list], signature: uint8[list]) -> SignatureCheck {
+            last read_algorithm = match (der.parse(algorithm.der_bytes)) {
+                Result.Ok(element) => identifiers.parse(element),
+                Result.Err(e) => Result<AlgorithmIdentifier>.Err(e),
+            };
+            last read_key = public_keys.parse_der(key.der_bytes);
+            return match (read_algorithm) {
+                Result.Ok(a) => match (read_key) {
+                    Result.Ok(k) => check(a, k, signed, signature),
+                    Result.Err(_) => SignatureCheck.Invalid,
+                },
+                Result.Err(_) => SignatureCheck.Invalid,
+            };
+        };
+
+        let check = func(algorithm: AlgorithmIdentifier, key: SubjectPublicKeyInfo, signed: uint8[list],
+            signature: uint8[list]) -> SignatureCheck {
             last dotted = algorithm.oid.dotted;
             if (dotted == oids.RsaSsaPss) {
                 return verify_pss(algorithm, key, signed, signature);

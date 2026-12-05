@@ -75,6 +75,8 @@ export let Csr = module (
         export last signature_algorithm: AlgorithmIdentifier;
         export last signature: uint8[list];
 
+        /// @brief Takes the parts a successful `parse` read.
+        .Internal
         export let init = func(encoded: uint8[list], info: uint8[list], name: Name, key: SubjectPublicKeyInfo,
             attrs: Attribute[list], requested: Extension[list], password: Optional<string>,
             algorithm: AlgorithmIdentifier, signature_bytes: uint8[list]) {
@@ -89,14 +91,19 @@ export let Csr = module (
             signature = signature_bytes;
         };
 
-        /// @brief Checks the request's signature under its public key. A supplied verifier overrides
-        /// the library's AlgorithmVerifier.
+        /// @brief Checks the request's signature under its public key, with the signed part, the key, the
+        /// algorithm and the signature read again from `der_bytes`; an encoding that does not parse is Invalid. A
+        /// supplied verifier overrides the library's AlgorithmVerifier.
         /// @see [Std.Crypto.Pki.Csr](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Pki-Csr)
         .[NoDiscard, Since("0.3.0")]
         export let verify_signature = func -> SignatureCheck {
             return verify_signature(new algorithm_verifier.AlgorithmVerifier());
         } or func(verifier: SignatureVerifier) -> SignatureCheck {
-            return verifier.verify_signature(signature_algorithm, public_key, info_bytes, signature);
+            return match (parse(der_bytes)) {
+                Result.Ok(signed) => verifier.verify_signature(signed.signature_algorithm, signed.public_key,
+                    signed.info_bytes, signed.signature),
+                Result.Err(_) => SignatureCheck.Invalid,
+            };
         };
 
         /// @brief The requested subjectAltName entries, if the extensionRequest has them.

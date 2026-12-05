@@ -4,6 +4,6 @@ let Shape = class (
         | get: label;
 );
 let Circle = class : Shape (
-    export let.override label: string;
-        | get.override: "circle";
+    export override let label: string;
+        | override get: "circle";
 );

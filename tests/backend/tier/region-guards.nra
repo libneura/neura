@@ -72,7 +72,7 @@ let RegionGuards = module:program.Entry (
         return total;
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let mode = result.value_or<int32>(int32s.parse(args[0]), 8);
         let k = result.value_or<int32>(int32s.parse(args[1]), 0);
         console.println("total {}", accumulate(mode, k));

@@ -80,7 +80,7 @@ let H2OverlapClient = module:program.Entry (
         }
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         scope (test) {
             let _ = spawn heartbeat();
             last outcome = (args[0] == "cancel-connect" || args[0] == "cancel-close")

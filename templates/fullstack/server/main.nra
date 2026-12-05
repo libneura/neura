@@ -8,7 +8,7 @@ let.promote _ = import:Std.Core.Result;
 let.promote _ = import:Std.Core.Unit;
 
 let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode => app.run(serve);
+    export override let main = func(args: string[]) -> program.ExitCode => app.run(serve);
 
     /// @brief Hands the routing function to the host for this execution's one request.
     let serve = func(context: app.Context) -> Result<Unit> =>

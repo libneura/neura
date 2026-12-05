@@ -14,7 +14,7 @@ let peek = func(s: S) -> int => match (s) {
 let total: int = 5;
 
 let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let map = hm.create<int, int[]>();
         console.print_line(map.size().to_string());
         return program.ExitCode.Ok;

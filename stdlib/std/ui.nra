@@ -30,7 +30,7 @@ export let Ui = module (
         .Internal
         export let init = func(descriptor: string, fragment: uint32, last_slot: storage.Slot = nil) => set;
 
-        export let.override to_string = func -> string => "View(fragment " .. fragment.to_string() .. ")";
+        export override let to_string = func -> string => "View(fragment " .. fragment.to_string() .. ")";
     );
 
     /// @brief A URL checked for use in a template attribute.
@@ -43,7 +43,7 @@ export let Ui = module (
         export let init = func(text: string) => set;
 
         /// @brief Equal when every component is equal.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: Url) {
                 return false;
             }
@@ -51,13 +51,13 @@ export let Ui = module (
         };
 
         /// @brief Combines every component into a hash that agrees with equals.
-        export let.override hash_code = func -> uint32 {
+        export override let hash_code = func -> uint32 {
             let code = hashing.combine(17, text.hash_code());
             return code;
         };
 
         /// @brief Formats the component values.
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             "Url(text=" ..
             text ..
             ")";
@@ -75,7 +75,7 @@ export let Ui = module (
         export let init = func(value: float64, unit: string) => set;
 
         /// @brief Equal when every component is equal.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: CssValue) {
                 return false;
             }
@@ -84,14 +84,14 @@ export let Ui = module (
         };
 
         /// @brief Combines every component into a hash that agrees with equals.
-        export let.override hash_code = func -> uint32 {
+        export override let hash_code = func -> uint32 {
             let code = hashing.combine(17, value.hash_code());
             code = hashing.combine(code, unit.hash_code());
             return code;
         };
 
         /// @brief Formats the component values.
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             "CssValue(value=" ..
             value.to_string() ..
             ", unit=" ..
@@ -114,16 +114,16 @@ export let Ui = module (
         /// @brief The bundle path of the file, `styles/<digest>.css`.
         export let path = func -> string => "styles/" .. digest .. ".css";
 
-        export let.override to_string = func -> string => "Stylesheet(" .. digest .. ")";
+        export override let to_string = func -> string => "Stylesheet(" .. digest .. ")";
 
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: Stylesheet) {
                 return false;
             }
             return that.digest == digest;
         };
 
-        export let.override hash_code = func -> uint32 => digest.hash_code();
+        export override let hash_code = func -> uint32 => digest.hash_code();
     );
 
     /// @brief A CSS module the build wrote beside the image, with its class and keyframes names scoped.
@@ -141,16 +141,16 @@ export let Ui = module (
         /// @brief The bundle path of the file, `styles/<digest>.css`.
         export let path = func -> string => "styles/" .. digest .. ".css";
 
-        export let.override to_string = func -> string => "StyleModule(" .. digest .. ")";
+        export override let to_string = func -> string => "StyleModule(" .. digest .. ")";
 
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: StyleModule) {
                 return false;
             }
             return that.digest == digest;
         };
 
-        export let.override hash_code = func -> uint32 => digest.hash_code();
+        export override let hash_code = func -> uint32 => digest.hash_code();
     );
 
     /// @brief Why a commit was refused before anything changed.
@@ -181,10 +181,10 @@ export let Ui = module (
         export let init = func(kind: DiagnosticKind, message: string, slot: uint32, index: int64, key: string) => set;
 
         /// @brief The message, which names the refused rule.
-        export let.override to_string = func -> string => message;
+        export override let to_string = func -> string => message;
 
         /// @brief Another diagnostic with equal fields.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: Diagnostic) {
                 return false;
             }
@@ -193,7 +193,7 @@ export let Ui = module (
         };
 
         /// @brief Combines the hashes of the fields.
-        export let.override hash_code = func -> uint32 =>
+        export override let hash_code = func -> uint32 =>
             kind.hash_code() ^ message.hash_code() ^ slot.hash_code() ^ index.hash_code() ^ key.hash_code();
     );
 
@@ -274,7 +274,7 @@ export let Ui = module (
         export let init = func(alt: bool, ctrl: bool, meta: bool, shift: bool) => set;
 
         /// @brief Equal when every component is equal.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: Modifiers) {
                 return false;
             }
@@ -285,7 +285,7 @@ export let Ui = module (
         };
 
         /// @brief Combines every component into a hash that agrees with equals.
-        export let.override hash_code = func -> uint32 {
+        export override let hash_code = func -> uint32 {
             let code = hashing.combine(17, alt.hash_code());
             code = hashing.combine(code, ctrl.hash_code());
             code = hashing.combine(code, meta.hash_code());
@@ -294,7 +294,7 @@ export let Ui = module (
         };
 
         /// @brief Formats the component values.
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             "Modifiers(alt=" ..
             alt.to_string() ..
             ", ctrl=" ..
@@ -318,7 +318,7 @@ export let Ui = module (
         export let init = func(button: uint8, x: float64, y: float64, modifiers: Modifiers, detail: int32) => set;
 
         /// @brief Equal when every component is equal.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: ClickEvent) {
                 return false;
             }
@@ -330,7 +330,7 @@ export let Ui = module (
         };
 
         /// @brief Combines every component into a hash that agrees with equals.
-        export let.override hash_code = func -> uint32 {
+        export override let hash_code = func -> uint32 {
             let code = hashing.combine(17, button.hash_code());
             code = hashing.combine(code, x.hash_code());
             code = hashing.combine(code, y.hash_code());
@@ -340,7 +340,7 @@ export let Ui = module (
         };
 
         /// @brief Formats the component values.
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             "ClickEvent(button=" ..
             button.to_string() ..
             ", x=" ..
@@ -364,7 +364,7 @@ export let Ui = module (
         export let init = func(value: string, checked: bool, composing: bool) => set;
 
         /// @brief Equal when every component is equal.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: InputEvent) {
                 return false;
             }
@@ -374,7 +374,7 @@ export let Ui = module (
         };
 
         /// @brief Combines every component into a hash that agrees with equals.
-        export let.override hash_code = func -> uint32 {
+        export override let hash_code = func -> uint32 {
             let code = hashing.combine(17, value.hash_code());
             code = hashing.combine(code, checked.hash_code());
             code = hashing.combine(code, composing.hash_code());
@@ -382,7 +382,7 @@ export let Ui = module (
         };
 
         /// @brief Formats the component values.
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             "InputEvent(value=" ..
             value ..
             ", checked=" ..
@@ -401,7 +401,7 @@ export let Ui = module (
         export let init = func(value: string, checked: bool) => set;
 
         /// @brief Equal when every component is equal.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: ChangeEvent) {
                 return false;
             }
@@ -410,14 +410,14 @@ export let Ui = module (
         };
 
         /// @brief Combines every component into a hash that agrees with equals.
-        export let.override hash_code = func -> uint32 {
+        export override let hash_code = func -> uint32 {
             let code = hashing.combine(17, value.hash_code());
             code = hashing.combine(code, checked.hash_code());
             return code;
         };
 
         /// @brief Formats the component values.
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             "ChangeEvent(value=" ..
             value ..
             ", checked=" ..
@@ -433,7 +433,7 @@ export let Ui = module (
         export let init = func(submitter: string) => set;
 
         /// @brief Equal when every component is equal.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: SubmitEvent) {
                 return false;
             }
@@ -441,13 +441,13 @@ export let Ui = module (
         };
 
         /// @brief Combines every component into a hash that agrees with equals.
-        export let.override hash_code = func -> uint32 {
+        export override let hash_code = func -> uint32 {
             let code = hashing.combine(17, submitter.hash_code());
             return code;
         };
 
         /// @brief Formats the component values.
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             "SubmitEvent(submitter=" ..
             submitter ..
             ")";
@@ -464,7 +464,7 @@ export let Ui = module (
         export let init = func(key: string, code: string, modifiers: Modifiers, repeat: bool) => set;
 
         /// @brief Equal when every component is equal.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: KeyEvent) {
                 return false;
             }
@@ -475,7 +475,7 @@ export let Ui = module (
         };
 
         /// @brief Combines every component into a hash that agrees with equals.
-        export let.override hash_code = func -> uint32 {
+        export override let hash_code = func -> uint32 {
             // Not named `code`, which would hide the field of that name.
             let hash = hashing.combine(17, key.hash_code());
             hash = hashing.combine(hash, code.hash_code());
@@ -485,7 +485,7 @@ export let Ui = module (
         };
 
         /// @brief Formats the component values.
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             "KeyEvent(key=" ..
             key ..
             ", code=" ..
@@ -500,13 +500,13 @@ export let Ui = module (
     .[Final, Immutable]
     export let FocusEvent = class (
         /// @brief Every focus event is equal: it carries no data.
-        export let.override equals = func(other: class) -> bool => other is FocusEvent;
+        export override let equals = func(other: class) -> bool => other is FocusEvent;
 
         /// @brief A constant, as every focus event is equal.
-        export let.override hash_code = func -> uint32 => 41;
+        export override let hash_code = func -> uint32 => 41;
 
         /// @brief Names the event.
-        export let.override to_string = func -> string => "FocusEvent";
+        export override let to_string = func -> string => "FocusEvent";
     );
 
     .[Final, Immutable]
@@ -521,7 +521,7 @@ export let Ui = module (
         export let init = func(x: float64, y: float64, button: uint8, kind: PointerKind, modifiers: Modifiers) => set;
 
         /// @brief Equal when every component is equal.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: PointerEvent) {
                 return false;
             }
@@ -533,7 +533,7 @@ export let Ui = module (
         };
 
         /// @brief Combines every component into a hash that agrees with equals.
-        export let.override hash_code = func -> uint32 {
+        export override let hash_code = func -> uint32 {
             let code = hashing.combine(17, x.hash_code());
             code = hashing.combine(code, y.hash_code());
             code = hashing.combine(code, button.hash_code());
@@ -543,7 +543,7 @@ export let Ui = module (
         };
 
         /// @brief Formats the component values.
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             "PointerEvent(x=" ..
             x.to_string() ..
             ", y=" ..
@@ -566,7 +566,7 @@ export let Ui = module (
         export let init = func(top: float64, left: float64) => set;
 
         /// @brief Equal when every component is equal.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: ScrollEvent) {
                 return false;
             }
@@ -575,14 +575,14 @@ export let Ui = module (
         };
 
         /// @brief Combines every component into a hash that agrees with equals.
-        export let.override hash_code = func -> uint32 {
+        export override let hash_code = func -> uint32 {
             let code = hashing.combine(17, top.hash_code());
             code = hashing.combine(code, left.hash_code());
             return code;
         };
 
         /// @brief Formats the component values.
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             "ScrollEvent(top=" ..
             top.to_string() ..
             ", left=" ..
@@ -598,7 +598,7 @@ export let Ui = module (
         export let init = func(open: bool) => set;
 
         /// @brief Equal when every component is equal.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: ToggleEvent) {
                 return false;
             }
@@ -606,13 +606,13 @@ export let Ui = module (
         };
 
         /// @brief Combines every component into a hash that agrees with equals.
-        export let.override hash_code = func -> uint32 {
+        export override let hash_code = func -> uint32 {
             let code = hashing.combine(17, open.hash_code());
             return code;
         };
 
         /// @brief Formats the component values.
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             "ToggleEvent(open=" ..
             open.to_string() ..
             ")";
@@ -626,7 +626,7 @@ export let Ui = module (
         export let init = func(return_value: string) => set;
 
         /// @brief Equal when every component is equal.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: CloseEvent) {
                 return false;
             }
@@ -634,13 +634,13 @@ export let Ui = module (
         };
 
         /// @brief Combines every component into a hash that agrees with equals.
-        export let.override hash_code = func -> uint32 {
+        export override let hash_code = func -> uint32 {
             let code = hashing.combine(17, return_value.hash_code());
             return code;
         };
 
         /// @brief Formats the component values.
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             "CloseEvent(return_value=" ..
             return_value ..
             ")";
@@ -662,7 +662,7 @@ export let Ui = module (
         export let is_open = func -> bool => open;
 
         /// @brief `Subscription(open)` or `Subscription(closed)`.
-        export let.override to_string = func -> string {
+        export override let to_string = func -> string {
             if (open) {
                 return "Subscription(open)";
             }
@@ -679,7 +679,7 @@ export let Ui = module (
         export let init = func(handle: Subscription, listener: func(T) -> void) => set;
 
         /// @brief `Subscriber(` and its subscription `)`.
-        export let.override to_string = func -> string => "Subscriber(" .. handle.to_string() .. ")";
+        export override let to_string = func -> string => "Subscriber(" .. handle.to_string() .. ")";
     );
 
     /// @brief One value of a deeply immutable type, observed by subscribers in one task.
@@ -785,7 +785,7 @@ export let Ui = module (
         };
 
         /// @brief `State(` and the value's text `)`.
-        export let.override to_string = func -> string => "State(" .. value.to_string() .. ")";
+        export override let to_string = func -> string => "State(" .. value.to_string() .. ")";
     );
 
     /// @brief A state holding `initial` whose updates notify only when `same(old, new)` is false. `same` is retained.
@@ -899,7 +899,7 @@ export let Ui = module (
         };
 
         /// @brief `Component(generation N, mounted)` or `Component(generation N)`.
-        export let.override to_string = func -> string {
+        export override let to_string = func -> string {
             if (owner != nil) {
                 return "Component(generation " .. generation_count.to_string() .. ", mounted)";
             }
@@ -938,7 +938,7 @@ export let Ui = module (
         export let init = func(component: Component, view: View) => set;
 
         /// @brief `Rendered(` the component `)`.
-        export let.override to_string = func -> string => "Rendered(" .. component.to_string() .. ")";
+        export override let to_string = func -> string => "Rendered(" .. component.to_string() .. ")";
     );
 
     /// @brief The renders of one turn, parents before children, sent to the host as one request. A host that
@@ -954,7 +954,7 @@ export let Ui = module (
         export let init = func(sequence: uint64, rendered: Rendered[list], top: Component) => set;
 
         /// @brief `Commit(` the sequence number and the number of renders `)`.
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             "Commit(" .. sequence.to_string() .. ", " .. rendered.length.to_string() .. " renders)";
     );
 
@@ -989,12 +989,12 @@ export let Ui = module (
         export let init = func(nodes: int64, listeners: int64, templates: int64, queued: int64) => set;
 
         /// @brief Every count, by name.
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             "nodes " .. nodes.to_string() .. ", listeners " .. listeners.to_string() .. ", templates "
             .. templates.to_string() .. ", queued " .. queued.to_string();
 
         /// @brief Other stats with equal counts.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: HostStats) {
                 return false;
             }
@@ -1003,7 +1003,7 @@ export let Ui = module (
         };
 
         /// @brief Combines the hashes of the counts.
-        export let.override hash_code = func -> uint32 =>
+        export override let hash_code = func -> uint32 =>
             nodes.hash_code() ^ listeners.hash_code() ^ templates.hash_code() ^ queued.hash_code();
     );
 
@@ -1021,7 +1021,7 @@ export let Ui = module (
             overflow: uint32, target: Component = nil) => set;
 
         /// @brief `QueuedEvent(` the listener, or the overflow count `)`.
-        export let.override to_string = func -> string {
+        export override let to_string = func -> string {
             if (overflow > 0) {
                 return "QueuedEvent(overflow " .. overflow.to_string() .. ")";
             }
@@ -1041,7 +1041,7 @@ export let Ui = module (
         export let init = func(ticket: uint64) => set;
 
         /// @brief `Launch(` the ticket `)`.
-        export let.override to_string = func -> string => "Launch(" .. ticket.to_string() .. ")";
+        export override let to_string = func -> string => "Launch(" .. ticket.to_string() .. ")";
     );
 
     /// One command run registered with a root.
@@ -1067,7 +1067,7 @@ export let Ui = module (
         };
 
         /// @brief `Ticket(` the id `)`.
-        export let.override to_string = func -> string => "Ticket(" .. id.to_string() .. ")";
+        export override let to_string = func -> string => "Ticket(" .. id.to_string() .. ")";
     );
 
     /// What one turn's renders changed in the component tree, so that a refused commit can undo it.
@@ -1111,7 +1111,7 @@ export let Ui = module (
         };
 
         /// @brief `Journal(` the numbers of renders, mounts and unmounts `)`.
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             "Journal(" .. nodes.length.to_string() .. " renders, " .. attached.length.to_string() .. " mounted, "
             .. removed.length.to_string() .. " unmounted)";
     );
@@ -1133,13 +1133,13 @@ export let Ui = module (
             commits: uint64, dropped: uint64, discarded: uint64) => set;
 
         /// @brief Every count, by name.
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             "components " .. components.to_string() .. ", subscriptions " .. subscriptions.to_string() .. ", queued "
             .. queued.to_string() .. ", turns " .. turns.to_string() .. ", renders " .. renders.to_string() .. ", commits "
             .. commits.to_string() .. ", dropped " .. dropped.to_string() .. ", discarded " .. discarded.to_string();
 
         /// @brief Other stats with equal counts.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: RootStats) {
                 return false;
             }
@@ -1147,7 +1147,7 @@ export let Ui = module (
         };
 
         /// @brief The hash of the counts' text.
-        export let.override hash_code = func -> uint32 => to_string().hash_code();
+        export override let hash_code = func -> uint32 => to_string().hash_code();
     );
 
     /// @brief A mounted component tree and its event loop. One turn takes the next event, calls its
@@ -1756,7 +1756,7 @@ export let Ui = module (
         };
 
         /// @brief `Root(handle N)` with its state.
-        export let.override to_string = func -> string {
+        export override let to_string = func -> string {
             let text = "Root(handle " .. handle.to_string();
             if (closed) {
                 text ..= ", closed";

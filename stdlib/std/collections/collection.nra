@@ -27,7 +27,7 @@ export let Collection = module (
         /// @brief Calls `action` with each element in iteration order.
         /// @pre The action leaves the collection structure unchanged.
         let for_each = func(action: func(T) -> void) {
-            last items = iterator();
+            last items = instance.iterator();
             while (items.has_next()) {
                 action(items.next());
             }

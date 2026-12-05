@@ -25,7 +25,7 @@ export let JoinCoverage = module:program.Entry (
         return next;
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         if (args.length != 1) {
             trap_with_message("join coverage: expected a rotation count");
         }

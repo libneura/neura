@@ -61,7 +61,7 @@ export let Scope = module (
         };
 
         /// @brief Names the scope and whether it is open.
-        export let.override to_string = func -> string => "Scope(" .. (open_now ? "open" : "closed") .. ")";
+        export override let to_string = func -> string => "Scope(" .. (open_now ? "open" : "closed") .. ")";
     );
 
     /// @brief The single global scope of the run.
@@ -72,10 +72,10 @@ export let Scope = module (
         if (shared == nil) {
             shared = new(true);
         }
-        last scope = shared;
-        if (not scope) {
+        last global_scope = shared;
+        if (not global_scope) {
             trap_with_message("invalid state: the global scope was not initialized");
         }
-        return scope;
+        return global_scope;
     };
 );

@@ -1,0 +1,19 @@
+// A comment between a retired tag and its declaration (E0294): the fix
+// writes the word in the tag's place, so that the comment does not come
+// between the documentation and the declaration.
+/// The shape of every figure.
+.Sealed // only this file extends it
+let Shape = class (
+    export let f = func -> int => 1;
+);
+
+/// A counter.
+.[Synchronized]
+// guarded
+let Counter = class (
+    export let f = func -> int => 1;
+);
+
+/// A plain line after the tag keeps the edit that moves the word.
+.Sealed
+export let Kept = class ();

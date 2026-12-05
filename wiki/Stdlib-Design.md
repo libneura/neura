@@ -54,7 +54,7 @@ These contracts support default key operations in hash collections. A type may s
 
 ### G4. Interfaces
 
-Interfaces can be generic, inherit other interfaces, and declare required and default methods. A class can implement several interfaces. Multiple bounds are expressible on a type parameter. Inherited default conflicts require an explicit override. Interface values use the existing class dispatch machinery and can hold `nil`.
+Interfaces can be generic, inherit other interfaces, and declare required and default methods. A class can implement several interfaces. Multiple bounds are expressible on a type parameter. Independent inherited defaults for the same method require the class to declare that method itself, without `override`. Interface values use the existing class dispatch machinery and can hold `nil`.
 
 The standard collection and stream interface declarations are source work. Existing callback-based adapters can remain where a function type accurately describes a single operation.
 
@@ -1632,7 +1632,7 @@ The modules of `Std.Concurrent` are implemented. [Concurrency](Concurrency) spec
 - `emit` compares nothing and suppresses nothing. An owner commits its state first and then emits the old and new values it accepted, as a tuple payload; it does not read them again through a getter.
 - The registrations are an immutable list that `subscribe` and `unsubscribe` replace, so `emit` copies nothing. `subscribe` and `unsubscribe` allocate; `emit` does not, beyond what handlers do.
 - The three classes are not transferable, so giving one to a task is [E0602](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0602.md).
-- `emit` is not called under a monitor guard ([E0550](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0550.md)): in a `#Synchronized` method, in a lambda passed directly to `Guarded.with`, or in a function either of them reaches through calls the compiler resolves. A call through a function value is not followed, so the check is a check of the known call graph and not a proof.
+- `emit` is not called under a monitor guard ([E0550](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0550.md)): in a `synchronized` method, in a lambda passed directly to `Guarded.with`, or in a function either of them reaches through calls the compiler resolves. A call through a function value is not followed, so the check is a check of the known call graph and not a proof.
 - Tests include `stdlib-events` and the `lifetime-programs-events-*` entries for delivery in every execution mode.
 
 ## 21. `Std.Crypto`

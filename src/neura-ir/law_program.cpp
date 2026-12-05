@@ -236,7 +236,7 @@ void check_program_laws(IrProgram& program, std::size_t fuel, LawCheckOrigin ori
                          "override of '" + replacement.name + "' invalidated the proof of '" + name + "'")
             .with_code("E1406").arg("law", name)
             .label(failure.span, failure.what()).label(symbols[law.law_symbol].span, "inherited law declared here")
-            .help("prove the unchanged statement with 'let.proof'");
+            .help("prove the unchanged statement with 'proof let'");
     };
     LawCheckSession checker(program, fuel, inherited_failure);
     const auto verify = [&](IrLawRecord& law, SymbolId module) {
@@ -280,7 +280,7 @@ void check_program_laws(IrProgram& program, std::size_t fuel, LawCheckOrigin ori
                     throw Diagnostic(location(sites.declarations, child, symbols[child]),
                                      "inherited law '" + qualified_law_name(program, law_id) +
                                      "' cannot be overridden or shadowed").with_code("E1405")
-                        .label(law.span, "inherited law declaration").help("supply a proof with 'let.proof'");
+                        .label(law.span, "inherited law declaration").help("supply a proof with 'proof let'");
                 }
                 if (explicit_proof != records.end()) continue;
                 auto& record = *inherited->second;
@@ -294,7 +294,7 @@ void check_program_laws(IrProgram& program, std::size_t fuel, LawCheckOrigin ori
                     if (declaration.length >= 2) {
                         const auto insertion = source_span(declaration.file, declaration.offset + declaration.length - 2, 0);
                         if (insertion) {
-                            const auto proof = "let.proof " + law.name + ": { /* proof */ };";
+                            const auto proof = "proof let " + law.name + ": { /* proof */ };";
                             error.suggest("insert a proof skeleton", *insertion,
                                           insertion->column == 1 ? "    " + proof + "\n" : proof + " ",
                                           Applicability::HasPlaceholders);

@@ -256,7 +256,7 @@ let serve = func(endpoint: endpoints.QuicEndpoint, go: channels.Sender<int>, don
 };
 
 export let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         if (args.length != 2) {
             console.print_line("usage: p1-spike <certificate> <key>");
             return program.ExitCode.Failure;

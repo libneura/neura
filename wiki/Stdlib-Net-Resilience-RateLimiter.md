@@ -21,7 +21,7 @@ The following public declarations are taken from the module source; each links t
 - **RateLimiter** · [`export let RateLimiter = interface`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/rate-limiter.nra#L13)
   Decides whether work for a key may proceed now.
 - **RateLimiter** · [`export let RateDecision = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/rate-limiter.nra#L24)
-  The answer of a limiter: whether the work may proceed, how many more single permits would be granted at once, how long to wait before the same request could succeed, and how long until the limiter is back to its full allowance. Tagged `#Final`, `#Immutable`, `#NoDiscard`.
+  The answer of a limiter: whether the work may proceed, how many more single permits would be granted at once, how long to wait before the same request could succeed, and how long until the limiter is back to its full allowance. Tagged `.Final`, `.Immutable`, `.NoDiscard`.
 - **RateLimiter.RateDecision** · [`export last allowed: bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/rate-limiter.nra#L26)
   Whether the permits were granted.
 - **RateLimiter.RateDecision** · [`export last remaining: int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/rate-limiter.nra#L28)
@@ -32,11 +32,11 @@ The following public declarations are taken from the module source; each links t
   The wait until the full allowance is available again.
 - **RateLimiter.RateDecision** · [`export let init = func(granted: bool, left: int, retry: durations.Duration, reset: durations.Duration)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/rate-limiter.nra#L35)
   A decision with each part.
-- **RateLimiter.RateDecision** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/rate-limiter.nra#L43)
+- **RateLimiter.RateDecision** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/rate-limiter.nra#L43)
   Equal when every part is equal.
-- **RateLimiter.RateDecision** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/rate-limiter.nra#L52)
+- **RateLimiter.RateDecision** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/rate-limiter.nra#L52)
   Combines the hashes of the parts in order.
-- **RateLimiter.RateDecision** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/rate-limiter.nra#L60)
+- **RateLimiter.RateDecision** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/rate-limiter.nra#L60)
   Text such as "RateDecision(allowed, remaining 2, retry after PT0S, reset after PT0.1S)".
 <!-- END SOURCE API -->
 

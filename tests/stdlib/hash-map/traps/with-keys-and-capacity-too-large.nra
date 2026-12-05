@@ -4,7 +4,7 @@ let hash_map = import:Std.Collections.HashMap;
 let program = import:Std.Program;
 
 export let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let map = hash_map.with_keys_and_capacity<int, int>(func(v: int) -> uint32 {
             return v as uint32;
         }, func(a: int, b: int) -> bool {

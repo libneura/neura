@@ -19,9 +19,9 @@ export let Uuid = module (
         last low: uint64;
 
         /// @brief Constructs an identifier from its big-endian halves.
-        export let init = func(first: uint64, last: uint64) {
-            high = first;
-            low = last;
+        export let init = func(high_bits: uint64, low_bits: uint64) {
+            high = high_bits;
+            low = low_bits;
         };
 
         /// @brief The 16 bytes in order, as a new list.
@@ -44,7 +44,7 @@ export let Uuid = module (
 
         /// @brief Tests whether another UUID has the same two halves.
         /// Reading the argument can run its class hook.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not id: Uuid) {
                 return false;
             }
@@ -53,7 +53,7 @@ export let Uuid = module (
 
         /// @brief Starts from 17 and combines each byte in order.
         .Pure
-        export let.override hash_code = func -> uint32 {
+        export override let hash_code = func -> uint32 {
             let hash: uint32 = 17;
             for (let b in to_bytes()) {
                 hash = hashing.combine(hash, b as uint32);
@@ -63,7 +63,7 @@ export let Uuid = module (
 
         /// @brief The 36-character hyphenated form in lowercase.
         .Pure
-        export let.override to_string = func -> string {
+        export override let to_string = func -> string {
             let text = "";
             last bytes = to_bytes();
             for (let i = 0; i < 16; i++) {

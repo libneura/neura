@@ -32,7 +32,7 @@ let make_row = func(key: string) -> ui.Component {
 };
 
 let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         last rows: ui.Component[list] = new;
         for (let i = 0; i < 1000; i++) {
             rows.append(make_row("r" + i.to_string()));

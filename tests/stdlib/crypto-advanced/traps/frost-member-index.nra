@@ -9,7 +9,7 @@ let test = import:Std.Test;
 let vectors = import:FrostVectors;
 
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let _ = cases.trusted_group().member_at(3);
         return program.ExitCode.Ok;
     };

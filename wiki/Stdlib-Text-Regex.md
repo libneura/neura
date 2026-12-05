@@ -18,21 +18,21 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **Regex** · [`export let RegexFlags = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/text/regex.nra#L33)
-  Stores three matching options whose values participate in equality and hashing. Tagged `#Final`. Since 0.1.0.
+  Stores three matching options whose values participate in equality and hashing. Tagged `.Final`. Since 0.1.0.
 - **Regex.RegexFlags** · [`export let ignore_ascii_case: bool = false`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/text/regex.nra#L35)
   Enables ASCII-only case-insensitive matching.
 - **Regex.RegexFlags** · [`export let multi_line: bool = false`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/text/regex.nra#L37)
   Makes caret and dollar match LF-delimited line boundaries.
 - **Regex.RegexFlags** · [`export let dot_all: bool = false`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/text/regex.nra#L39)
   Allows dot to match LF.
-- **Regex.RegexFlags** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/text/regex.nra#L43)
+- **Regex.RegexFlags** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/text/regex.nra#L43)
   Compares flags by their three Boolean values. Reading the argument can run its class hook.
-- **Regex.RegexFlags** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/text/regex.nra#L53)
-  Encodes the enabled flags as a bit mask. Tagged `#Pure`.
-- **Regex.RegexFlags** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/text/regex.nra#L58)
-  Formats the flags as a RegexFlags description. Tagged `#Pure`.
+- **Regex.RegexFlags** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/text/regex.nra#L53)
+  Encodes the enabled flags as a bit mask. Tagged `.Pure`.
+- **Regex.RegexFlags** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/text/regex.nra#L58)
+  Formats the flags as a RegexFlags description. Tagged `.Pure`.
 - **Regex** · [`export let RegexMatch = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/text/regex.nra#L65)
-  One match: group 0 is the whole match. Immutable. Tagged `#Final`. Since 0.1.0.
+  One match: group 0 is the whole match. Immutable. Tagged `.Final`. Since 0.1.0.
 - **Regex.RegexMatch** · [`export last start: int { get }`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/text/regex.nra#L75)
   The inclusive byte offset of the whole match. Since 0.2.0.
 - **Regex.RegexMatch** · [`export last end: int { get }`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/text/regex.nra#L80)
@@ -40,21 +40,21 @@ The following public declarations are taken from the module source; each links t
 - **Regex.RegexMatch** · [`export let init = func(text: string, captured: int[list], group_names: string[list])`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/text/regex.nra#L84)
   Stores the original input, capture offsets, and capture names.
 - **Regex.RegexMatch** · [`export let text = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/text/regex.nra#L94)
-  Returns the whole matched substring. Tagged `#NoDiscard`, `#Pure`.
-- **Regex.RegexMatch** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/text/regex.nra#L98)
+  Returns the whole matched substring. Tagged `.NoDiscard`, `.Pure`.
+- **Regex.RegexMatch** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/text/regex.nra#L98)
   Tests equality of input, capture offsets, and group names. Reading the argument can run its class hook.
-- **Regex.RegexMatch** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/text/regex.nra#L107)
-  Combines the hashes of the input, capture offsets, and group names. Tagged `#Pure`.
-- **Regex.RegexMatch** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/text/regex.nra#L112)
-  Returns the whole matched substring. Tagged `#Pure`.
+- **Regex.RegexMatch** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/text/regex.nra#L107)
+  Combines the hashes of the input, capture offsets, and group names. Tagged `.Pure`.
+- **Regex.RegexMatch** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/text/regex.nra#L112)
+  Returns the whole matched substring. Tagged `.Pure`.
 - **Regex.RegexMatch** · [`export let group = func(index: int) -> optional.Optional<string>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/text/regex.nra#L117)
-  The group's text, or None when the group did not participate. An index outside 0 through the Regex's group_count traps with "invalid argument: no such group". Tagged `#NoDiscard`, `#Pure`.
+  The group's text, or None when the group did not participate. An index outside 0 through the Regex's group_count traps with "invalid argument: no such group". Tagged `.NoDiscard`, `.Pure`.
 - **Regex.RegexMatch** · [`export let group_start = func(index: int) -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/text/regex.nra#L128)
-  The group's start offset, or -1 when it did not participate. Tagged `#Pure`.
+  The group's start offset, or -1 when it did not participate. Tagged `.Pure`.
 - **Regex.RegexMatch** · [`export let named_group = func(name: string) -> optional.Optional<string>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/text/regex.nra#L136)
-  The named group's text, or None when it did not participate. A name the pattern does not define traps with "invalid argument: no such group". Tagged `#NoDiscard`, `#Pure`.
+  The named group's text, or None when it did not participate. A name the pattern does not define traps with "invalid argument: no such group". Tagged `.NoDiscard`, `.Pure`.
 - **Regex** · [`export let Regex = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/text/regex.nra#L149)
-  Stores a compiled pattern and provides matching, replacement, and splitting. Tagged `#Final`, `#NotThreadSafe`. Since 0.1.0.
+  Stores a compiled pattern and provides matching, replacement, and splitting. Tagged `.Final`, `.NotThreadSafe`. Since 0.1.0.
 - **Regex.Regex** · [`export last pattern: string { get }`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/text/regex.nra#L157)
   The original pattern text. Since 0.2.0.
 - **Regex.Regex** · [`export last group_count: int { get }`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/text/regex.nra#L162)
@@ -77,16 +77,16 @@ The following public declarations are taken from the module source; each links t
   Replaces the first match, with the rules of replace_all.
 - **Regex.Regex** · [`export let split = func(input: string) -> string[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/text/regex.nra#L238)
   The pieces between the matches of find_all, with the rules of Strings.split: empty pieces are kept, and an input without a match gives one piece.
-- **Regex.Regex** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/text/regex.nra#L251)
+- **Regex.Regex** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/text/regex.nra#L251)
   Tests equality of the original pattern and recorded compilation options. Reading the argument can run its class hook.
-- **Regex.Regex** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/text/regex.nra#L260)
-  Hashes the original pattern and recorded compilation options. Tagged `#Pure`.
-- **Regex.Regex** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/text/regex.nra#L265)
-  Returns the original pattern text. Tagged `#Pure`.
+- **Regex.Regex** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/text/regex.nra#L260)
+  Hashes the original pattern and recorded compilation options. Tagged `.Pure`.
+- **Regex.Regex** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/text/regex.nra#L265)
+  Returns the original pattern text. Tagged `.Pure`.
 - **Regex** · [`export let compile = func(pattern: string) -> result.Result<Regex>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/text/regex.nra#L308)
-  Compiles the pattern with every flag off. Tagged `#NoDiscard`, `#Pure`, `#ThreadSafe`. Since 0.1.0.
+  Compiles the pattern with every flag off. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`. Since 0.1.0.
 - **Regex** · [`export let compile_with = func(pattern: string, flags: RegexFlags) -> result.Result<Regex>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/text/regex.nra#L313)
-  Compiles the pattern; a syntax error or an exceeded limit is a Parse error at the offending pattern offset. The flags are read once. Tagged `#NoDiscard`, `#Pure`, `#ThreadSafe`. Since 0.1.0.
+  Compiles the pattern; a syntax error or an exceeded limit is a Parse error at the offending pattern offset. The flags are read once. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`. Since 0.1.0.
 <!-- END SOURCE API -->
 
 ## Detailed contracts

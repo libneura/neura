@@ -20,7 +20,7 @@ The following public declarations are taken from the module source; each links t
 - **Fs** · [`export let FileKind = enum (File, Directory, Other)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/fs/fs.nra#L19)
   Distinguishes regular files, directories, and other entries.
 - **Fs** · [`export let FileMetadata = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/fs/fs.nra#L24)
-  What metadata reports about an entry. A link is followed; an entry that is neither a file nor a directory is of kind Other. The fields are read-only. Tagged `#Final`, `#Immutable`, `#ThreadSafe`.
+  What metadata reports about an entry. A link is followed; an entry that is neither a file nor a directory is of kind Other. The fields are read-only. Tagged `.Final`, `.Immutable`, `.ThreadSafe`.
 - **Fs.FileMetadata** · [`export last kind: FileKind`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/fs/fs.nra#L26)
   The classification reported by the filesystem provider.
 - **Fs.FileMetadata** · [`export last size: int64`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/fs/fs.nra#L28)
@@ -29,44 +29,44 @@ The following public declarations are taken from the module source; each links t
   The last modification instant, or nil when unavailable.
 - **Fs.FileMetadata** · [`export let init = func(entry_kind: FileKind, byte_size: int64, modified_at: instant.Instant = nil)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/fs/fs.nra#L33)
   Stores the entry's kind, size, and modification time.
-- **Fs.FileMetadata** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/fs/fs.nra#L41)
+- **Fs.FileMetadata** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/fs/fs.nra#L41)
   Tests equality of the kind, size, and modification time. Reading the argument can run its class hook.
-- **Fs.FileMetadata** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/fs/fs.nra#L51)
-  Combines the hashes of the kind, size, and modification time. Tagged `#Pure`.
-- **Fs.FileMetadata** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/fs/fs.nra#L57)
-  Formats the metadata as Kind(size, modified), with nil for an absent timestamp. Tagged `#Pure`.
+- **Fs.FileMetadata** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/fs/fs.nra#L51)
+  Combines the hashes of the kind, size, and modification time. Tagged `.Pure`.
+- **Fs.FileMetadata** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/fs/fs.nra#L57)
+  Formats the metadata as Kind(size, modified), with nil for an absent timestamp. Tagged `.Pure`.
 - **Fs** · [`export const CopyBufferSize: int = 65536`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/fs/fs.nra#L80)
   Bytes per read and write of copy_file and read_bytes.
 - **Fs** · [`export let read_bytes = func(path: Path) -> result.Result<uint8[list]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/fs/fs.nra#L84)
-  Reads all bytes from the path and closes the file before returning. Tagged `#NoDiscard`.
+  Reads all bytes from the path and closes the file before returning. Tagged `.NoDiscard`.
 - **Fs** · [`export let read_text = func(path: Path) -> result.Result<string>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/fs/fs.nra#L97)
-  The file's text; invalid UTF-8 fails with InvalidData. Tagged `#NoDiscard`.
+  The file's text; invalid UTF-8 fails with InvalidData. Tagged `.NoDiscard`.
 - **Fs** · [`export let write_bytes = func(path: Path, data: uint8[list]) -> result.Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/fs/fs.nra#L112)
-  Creates or truncates the file and writes the bytes. Tagged `#NoDiscard`.
+  Creates or truncates the file and writes the bytes. Tagged `.NoDiscard`.
 - **Fs** · [`export let write_text = func(path: Path, text: string) -> result.Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/fs/fs.nra#L118)
-  Creates or truncates the file and writes the UTF-8 bytes of the text. Tagged `#NoDiscard`.
+  Creates or truncates the file and writes the UTF-8 bytes of the text. Tagged `.NoDiscard`.
 - **Fs** · [`export let append_text = func(path: Path, text: string) -> result.Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/fs/fs.nra#L124)
-  Creates the file if needed and writes the text at its end. Tagged `#NoDiscard`.
+  Creates the file if needed and writes the text at its end. Tagged `.NoDiscard`.
 - **Fs** · [`export let exists = func(path: Path) -> result.Result<bool>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/fs/fs.nra#L130)
-  Ok(false) for NotFound; other failures are errors. Follows links. Tagged `#NoDiscard`.
+  Ok(false) for NotFound; other failures are errors. Follows links. Tagged `.NoDiscard`.
 - **Fs** · [`export let metadata = func(path: Path) -> result.Result<FileMetadata>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/fs/fs.nra#L139)
-  The kind, size in bytes, and last modification time of an entry, following links. Tagged `#NoDiscard`.
+  The kind, size in bytes, and last modification time of an entry, following links. Tagged `.NoDiscard`.
 - **Fs** · [`export let list = func(path: Path) -> result.Result<Path[list]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/fs/fs.nra#L148)
-  The directory's entries joined to `path`, sorted by name bytes. Tagged `#NoDiscard`.
+  The directory's entries joined to `path`, sorted by name bytes. Tagged `.NoDiscard`.
 - **Fs** · [`export let create_directory = func(path: Path) -> result.Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/fs/fs.nra#L165)
-  Creates a single directory. Missing parents and an existing entry are reported as errors. Tagged `#NoDiscard`.
+  Creates a single directory. Missing parents and an existing entry are reported as errors. Tagged `.NoDiscard`.
 - **Fs** · [`export let create_directories = func(path: Path) -> result.Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/fs/fs.nra#L171)
-  Creates the directory and any missing parents; succeeds when the directory already exists. Tagged `#NoDiscard`.
+  Creates the directory and any missing parents; succeeds when the directory already exists. Tagged `.NoDiscard`.
 - **Fs** · [`export let remove_file = func(path: Path) -> result.Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/fs/fs.nra#L202)
-  Removes a file or another entry that is not a directory, such as a link (the link, not its target). Tagged `#NoDiscard`.
+  Removes a file or another entry that is not a directory, such as a link (the link, not its target). Tagged `.NoDiscard`.
 - **Fs** · [`export let remove_directory = func(path: Path) -> result.Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/fs/fs.nra#L208)
-  Removes an empty directory. Tagged `#NoDiscard`.
+  Removes an empty directory. Tagged `.NoDiscard`.
 - **Fs** · [`export let remove_tree = func(path: Path) -> result.Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/fs/fs.nra#L217)
-  Removes `path` and, for a directory, everything below it: depth first, in sorted order. Links and other entries of kind Other are removed without descending into them. Stops at the first error. Tagged `#NoDiscard`.
+  Removes `path` and, for a directory, everything below it: depth first, in sorted order. Links and other entries of kind Other are removed without descending into them. Stops at the first error. Tagged `.NoDiscard`.
 - **Fs** · [`export let rename = func(from: Path, to: Path) -> result.Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/fs/fs.nra#L249)
-  Renames or moves an entry, replacing an existing file at `to`. Tagged `#NoDiscard`.
+  Renames or moves an entry, replacing an existing file at `to`. Tagged `.NoDiscard`.
 - **Fs** · [`export let copy_file = func(from: Path, to: Path) -> result.Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/fs/fs.nra#L256)
-  Copies a file's bytes through a 65,536-byte buffer, replacing an existing target. Both files are closed on every path. Tagged `#NoDiscard`.
+  Copies a file's bytes through a 65,536-byte buffer, replacing an existing target. Both files are closed on every path. Tagged `.NoDiscard`.
 <!-- END SOURCE API -->
 
 ## Detailed contracts

@@ -23,14 +23,14 @@ The following public declarations are taken from the module source; each links t
 - **LoadBalancer** · [`export let LoadBalancer = interface<Endpoint>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/load-balancer.nra#L18)
   Chooses endpoints of type `Endpoint` for requests.
 - **LoadBalancer** · [`export let Selection = class<Endpoint>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/load-balancer.nra#L34)
-  One pick: the endpoint and its position in the balancer's list. Tagged `#Final`, `#NoDiscard`.
+  One pick: the endpoint and its position in the balancer's list. Tagged `.Final`, `.NoDiscard`.
 - **LoadBalancer.Selection** · [`export last index: int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/load-balancer.nra#L36)
   The position of the endpoint in the balancer's list.
 - **LoadBalancer.Selection** · [`export last endpoint: Endpoint`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/load-balancer.nra#L38)
   The chosen endpoint.
 - **LoadBalancer.Selection** · [`export let init = func(position: int, chosen: Endpoint)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/load-balancer.nra#L41)
   The pick of `chosen` at `position`.
-- **LoadBalancer.Selection** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/load-balancer.nra#L47)
+- **LoadBalancer.Selection** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/load-balancer.nra#L47)
   Text such as "Selection(index 2)".
 <!-- END SOURCE API -->
 

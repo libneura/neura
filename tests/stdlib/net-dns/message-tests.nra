@@ -58,7 +58,7 @@ let MessageTests = module (
 
     let bytes_of = func(text: string) -> uint8[list] => test.assert_ok<uint8[list]>(hex.decode(text));
 
-    let record = func(owner: string, rtype: int, ttl: int64, data: messages.RecordData) -> messages.ResourceRecord =>
+    let resource_record_of = func(owner: string, rtype: int, ttl: int64, data: messages.RecordData) -> messages.ResourceRecord =>
         new messages.ResourceRecord(name_of(owner), rtype, messages.ClassIn, ttl, data);
 
     let expected_response = func -> messages.Message {
@@ -66,32 +66,32 @@ let MessageTests = module (
         message.header.id = 4660;
         message.header.set_flags(34176);
         message.questions.append(new messages.Question(name_of("www.example.com"), messages.TypeA, messages.ClassIn));
-        message.answers.append(record("www.example.com", messages.TypeCname, 300,
+        message.answers.append(resource_record_of("www.example.com", messages.TypeCname, 300,
             messages.RecordData.Cname(name_of("host.example.com"))));
-        message.answers.append(record("host.example.com", messages.TypeA, 300,
+        message.answers.append(resource_record_of("host.example.com", messages.TypeA, 300,
             messages.RecordData.A(ipv4.of(192, 0, 2, 1))));
-        message.answers.append(record("host.example.com", messages.TypeAaaa, 300,
+        message.answers.append(resource_record_of("host.example.com", messages.TypeAaaa, 300,
             messages.RecordData.Aaaa(test.assert_ok<ipv6.Ipv6Addr>(ipv6.parse("2001:db8::1")))));
-        message.answers.append(record("1.2.0.192.in-addr.arpa", messages.TypePtr, 60,
+        message.answers.append(resource_record_of("1.2.0.192.in-addr.arpa", messages.TypePtr, 60,
             messages.RecordData.Ptr(name_of("host.example.com"))));
-        message.answers.append(record("example.com", messages.TypeMx, 3600,
+        message.answers.append(resource_record_of("example.com", messages.TypeMx, 3600,
             messages.RecordData.Mx { preference: 10, exchange: name_of("mail.example.com") }));
         last texts: string[list] = new;
         texts.append("v=spf1 -all");
         texts.append("second");
-        message.answers.append(record("example.com", messages.TypeTxt, 3600, messages.txt_of(texts)));
-        message.answers.append(record("_sip._tcp.example.com", messages.TypeSrv, 86400,
+        message.answers.append(resource_record_of("example.com", messages.TypeTxt, 3600, messages.txt_of(texts)));
+        message.answers.append(resource_record_of("_sip._tcp.example.com", messages.TypeSrv, 86400,
             messages.RecordData.Srv { priority: 10, weight: 60, port: 5060, target: name_of("sip.example.com") }));
-        message.answers.append(record("example.com", messages.TypeNaptr, 86400,
+        message.answers.append(resource_record_of("example.com", messages.TypeNaptr, 86400,
             messages.RecordData.Naptr { order: 100, preference: 10, flags: "S", services: "SIP+D2U", regexp: "",
                 replacement: name_of("_sip._udp.example.com") }));
-        message.answers.append(record("example.com", 65280, 10, messages.RecordData.Unknown(bytes_of("deadbeef"))));
-        message.answers.append(record("example.com", messages.TypeNs, 7200,
+        message.answers.append(resource_record_of("example.com", 65280, 10, messages.RecordData.Unknown(bytes_of("deadbeef"))));
+        message.answers.append(resource_record_of("example.com", messages.TypeNs, 7200,
             messages.RecordData.Ns(name_of("ns1.example.com"))));
-        message.authorities.append(record("example.com", messages.TypeSoa, 3600, messages.RecordData.Soa {
+        message.authorities.append(resource_record_of("example.com", messages.TypeSoa, 3600, messages.RecordData.Soa {
             mname: name_of("ns1.example.com"), rname: name_of("hostmaster.example.com"), serial: 2024010101,
             refresh: 7200, retry: 900, expire: 1209600, minimum: 300 }));
-        message.additionals.append(record("ns1.example.com", messages.TypeA, 7200,
+        message.additionals.append(resource_record_of("ns1.example.com", messages.TypeA, 7200,
             messages.RecordData.A(ipv4.of(192, 0, 2, 53))));
         last options: messages.EdnsOption[list] = new;
         options.append(new messages.EdnsOption(10, bytes_of("01020304")));

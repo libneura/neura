@@ -456,7 +456,7 @@ export let Hpack = module (
         };
 
         /// @brief "Hpack.Decoder(ENTRIES entries, USED/LIMIT octets)".
-        export let.override to_string = func -> string => "Hpack.Decoder(" .. entries().to_string() .. " entries, "
+        export override let to_string = func -> string => "Hpack.Decoder(" .. entries().to_string() .. " entries, "
             .. used.to_string() .. "/" .. limit.to_string() .. " octets)";
     );
 
@@ -534,6 +534,6 @@ export let Hpack = module (
         };
 
         /// @brief "Hpack.Encoder".
-        export let.override to_string = func -> string => "Hpack.Encoder";
+        export override let to_string = func -> string => "Hpack.Encoder";
     );
 );

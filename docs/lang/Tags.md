@@ -60,9 +60,9 @@ let Ticket = class (
 
 A tag on a member of an anonymous class makes that body a class of its own where it is written, as a method or an accessor does, so two bodies whose fields differ only in their tags are never the same type ([Types](Types.md#anonymous-classes)).
 
-### Dot and hash sigils
+### The tag sigil
 
-`.Pure` is the same tag as `#Pure`, and `.[Final, Since("0.3.1")]` is the same group as `#[Final, Since("0.3.1")]`. The compiler records no difference between them: a program builds to the same image whichever sigil it uses, and one file may use both.
+A tag is written with `.`, as `.Pure`, and a group of tags as `.[Final, Since("0.3.1")]`.
 
 <!-- example: check -->
 ```neura
@@ -70,19 +70,16 @@ let Limits = module (
     .Internal
     export let cache_size: int32 = 64;
 
-    #Internal
-    export let page_size: int32 = 4096;
-
     .[Inline(always: true), Since("0.3.1")]
     export let pages = func(bytes: int32) -> int32 {
-        return bytes / page_size;
+        return bytes / cache_size;
     };
 );
 ```
 
 A `.` starts a tag only where a declaration, an enum variant, or a parameter may begin. After an expression it is still member access, so a call chain continued on the next line with `.method()` is unchanged. A `.` in tag position that is not followed by a tag name or `[` is [E0271](../diagnostics/E0271.md).
 
-The standard library and the examples use dot tags. Diagnostics, `neura tags`, and generated documentation print a tag as `#Name` in this release, whichever sigil the source used. [`neura fmt --tag-style`](Tooling.md#editor-tooling) converts a file between the two.
+Tags could also be written with `#`, which meant the same. That sigil is retired: `#` before a tag or a group is [E0272](../diagnostics/E0272.md), and `neura check --fix` replaces it with `.`, which changes nothing else in the program. `#` is not a token of the language anywhere else.
 
 Tags cannot precede a statement such as a loop, a destructuring declaration, or the discard binding `_`; each is error `E0909`. A documentation comment may stand before the tags, among them, or between them and the declaration; the comment closest to the declaration documents it.
 
@@ -107,7 +104,7 @@ The compiler validates the tags of every declaration while it lowers the program
 | Each argument exists and is in its place; each required argument is given; none is given twice. | `E0902`, `E0903`, `E0904` |
 | Each argument has the type of its parameter. | `E0905` |
 | A tag that does not repeat is given once. | `E0906` |
-| No two tags contradict each other: `Inline` and `NoInline`, `Final` and `Sealed`, `Hot` and `Cold`, `Likely` and `Unlikely`, `Stable` and `Experimental`, `ThreadSafe` and `NotThreadSafe`, `Immutable` and `NotThreadSafe`, `Synchronized` and `NotThreadSafe`, `Blocking` and `NonBlocking`, `Unroll` and `NoUnroll`, or an `Allow` and a `Deny` of the same warning. | `E0907` |
+| No two tags contradict each other: `Inline` and `NoInline`, `Final` and `sealed`, `Hot` and `Cold`, `Likely` and `Unlikely`, `Stable` and `Experimental`, `ThreadSafe` and `NotThreadSafe`, `Immutable` and `NotThreadSafe`, `synchronized` and `NotThreadSafe`, `Blocking` and `NonBlocking`, `Unroll` and `NoUnroll`, or an `Allow` and a `Deny` of the same warning. | `E0907` |
 | The tag is not reserved. | `E0908` |
 | An `Allow` or `Deny` names a warning that exists. | `E0915` |
 
@@ -167,7 +164,7 @@ let save = func() -> void {
 
 ### Final and Sealed
 
-`#Final` on a class forbids every subclass (`E0912`); on a method it forbids every override (`E0913`). `#Sealed` on a class or interface allows subclasses and implementations only inside the module that declares it, or inside its file when it is declared at the top of a file (`E0914`), so that every subtype is known where the type is declared. A class cannot be both `#Final` and `#Sealed`. [Polymorphism](Polymorphism.md) describes inheritance and overriding.
+`#Final` on a class forbids every subclass (`E0912`); on a method it forbids every override (`E0913`). The [modifier](CoreLanguage.md#modifiers) `sealed`, written before `let`, on a class or interface allows subclasses and implementations only inside the module that declares it, or inside its file when it is declared at the top of a file (`E0914`), so that every subtype is known where the type is declared. A class cannot be both `#Final` and `sealed`. [Polymorphism](Polymorphism.md) describes inheritance and overriding.
 
 ### Pure
 
@@ -177,7 +174,7 @@ let save = func() -> void {
 - reads no reassignable binding, and no `const` binding whose type is mutable (an array, a list, or a class that is not `#Immutable`); a `const` of an [immutable type](Types.md#immutable-classes) is fine;
 - makes no host request, uses no scheduler operation, and uses no object's identity (`hash_code` and `to_string` of the root class);
 - calls no function value, and calls only functions that are pure for the arguments it passes. A function that writes only the objects of its parameters, and nothing else, is pure for a call that passes objects the caller allocated: a pure function may fill a `StringBuilder` or a list of its own through a helper. A [kernel](../runtime/Kernels.md) writes the list it receives for a writable view or a state, such as the list `Sorting.sort_ascending` sorts or a `Sha256`'s running state, and only reads its other arguments, so a pure function may pass it only lists of its own for those;
-- counts every function a call can run: for a method, the implementation in every class that can be the receiver, including an implementation of an interface requirement, which needs no `.override`; for `==` through `equals`, `hash_code`, and `to_string` of a value, those members of every class inside it, as the elements of a list or the parts of a tuple.
+- counts every function a call can run: for a method, the implementation in every class that can be the receiver, including an implementation of an interface requirement, which needs no `override`; for `==` through `equals`, `hash_code`, and `to_string` of a value, those members of every class inside it, as the elements of a list or the parts of a tuple.
 
 A pure function may allocate, may trap (overflow, a bounds check, a failed cast), and may loop. A function that breaks a rule is error `E0917` at the tag, with a label at each call on the way to the first operation that breaks it, as a task-safety error labels its chain.
 
@@ -212,18 +209,17 @@ The optimizer uses the property the compiler infers, so an untagged pure functio
 `#NotThreadSafe` declines that promise, with a meaning that depends on what it marks:
 
 - On a function or method, the author declines to promise task safety: a spawned call or a parallel worker that can reach it is error `E0601` with a label at the tag, even when the analysis would allow it. *Can reach* is the task-safety analysis's union ([Concurrency](Concurrency.md#52-task-safe-calls)): the call a `spawn` starts or a parallel map's worker, and everything it can call transitively, through every implementation a virtual call can run and every function value of a called type that the program creates. The task that runs `main` is not checked, so it may call the function even in a program that spawns other tasks, and so may anything that only `main` reaches. A `#ThreadSafe` function or method that can reach it is `E0608`.
-- On a class, its instances stay in the task that holds them: an instance of the class, or of a class that extends it, is never transferable, so it cannot be given to another task (`E0602`, with a label at the tag), sent on a channel, or shared as a monitor. A task may allocate an instance of its own and call its methods, which are task-safe or not by the usual rule. The class cannot also promise sharing: `#Immutable` or `#Synchronized` on the same declaration is `E0907`, and a `#Synchronized` method of the class, of a base, or of a subclass, or `#ThreadSafe` or `#Immutable` on a subclass, is `E0610`.
+- On a class, its instances stay in the task that holds them: an instance of the class, or of a class that extends it, is never transferable, so it cannot be given to another task (`E0602`, with a label at the tag), sent on a channel, or shared as a monitor. A task may allocate an instance of its own and call its methods, which are task-safe or not by the usual rule. The class cannot also promise sharing: `#Immutable` or `synchronized` on the same declaration is `E0907`, and a `synchronized` method of the class, of a base, or of a subclass, or `#ThreadSafe` or `#Immutable` on a subclass, is `E0610`.
 
 Both tags are persisted in `.nir` files, so they hold for the programs that import a module.
 
 ### Synchronized
 
-`#Synchronized` on an instance method makes it run with exclusive access to its receiver: a task that calls it while another task is inside a synchronized method of the same instance waits, first come, first served. On a class it is shorthand for every exported method with a body. The accessors of a class with synchronized methods take the guard too. A synchronized method may call the synchronized methods of its own receiver: the guard is re-entrant for calls on the receiver, which differs from `Guarded.with`. A constructor, a destructor, a static function, an interface method or bodyless requirement, and a function bound to a host service or a kernel cannot be `#Synchronized` (`E0921`), and an override of a synchronized method must be `#Synchronized` too (`E0922`). [Concurrency](Concurrency.md#81-monitors) gives the rules: when tasks may share an instance, how the guard is released, and the cost.
+The [modifier](CoreLanguage.md#modifiers) `synchronized`, written before `let`, on an instance method makes it run with exclusive access to its receiver: a task that calls it while another task is inside a synchronized method of the same instance waits, first come, first served. On a class it is shorthand for every exported method with a body. The accessors of a class with synchronized methods take the guard too. A synchronized method may call the synchronized methods of its own receiver: the guard is re-entrant for calls on the receiver, which differs from `Guarded.with`. A constructor, a destructor, a static function, an interface method or bodyless requirement, and a function bound to a host service or a kernel cannot be `synchronized` (`E0921`), and an override of a synchronized method must be `synchronized` too (`E0922`). [Concurrency](Concurrency.md#81-monitors) gives the rules: when tasks may share an instance, how the guard is released, and the cost.
 
 <!-- example: check -->
 ```neura
-.Synchronized
-let Tally = class (
+synchronized let Tally = class (
     let count: int64 = 0;
 
     export let add = func(amount: int64) -> int64 {
@@ -275,148 +271,148 @@ Each table gives a tag's signature, the declarations it applies to, its status, 
 
 | Tag | Applies to | Status | Meaning |
 | --- | --- | --- | --- |
-| `#Deprecated(as_of: string = "", use_instead: name = "", reason: string = "")` | declarations | implemented | Every use outside deprecated code warns (W0001), naming the replacement. |
-| `#Experimental(feature: string = "")` | declarations | implemented | Every use outside experimental code warns (W0002). |
-| `#Internal` | declarations except variants | implemented | Usable only inside the declaring library: its directory tree, or the whole standard library. |
-| `#Hidden` | declarations | implemented | Left out of `neura docs` and the generated API listings; no other effect. |
-| `#Since(version: string)` | declarations | informational | The release that introduced the declaration. |
-| `#Stable` | declarations | informational | The declaration's interface will not change incompatibly. |
-| `#Removed(version: string, reason: string = "")` | declarations | informational | The release in which the declaration will be or was removed. |
-| `#PreviewFeature(name: string)` | declarations | informational | The preview feature the declaration belongs to. |
+| `.Deprecated(as_of: string = "", use_instead: name = "", reason: string = "")` | declarations | implemented | Every use outside deprecated code warns (W0001), naming the replacement. |
+| `.Experimental(feature: string = "")` | declarations | implemented | Every use outside experimental code warns (W0002). |
+| `.Internal` | declarations except variants | implemented | Usable only inside the declaring library: its directory tree, or the whole standard library. |
+| `.Hidden` | declarations | implemented | Left out of `neura docs` and the generated API listings; no other effect. |
+| `.Since(version: string)` | declarations | informational | The release that introduced the declaration. |
+| `.Stable` | declarations | informational | The declaration's interface will not change incompatibly. |
+| `.Removed(version: string, reason: string = "")` | declarations | informational | The release in which the declaration will be or was removed. |
+| `.PreviewFeature(name: string)` | declarations | informational | The preview feature the declaration belongs to. |
 
 ### Correctness
 
 | Tag | Applies to | Status | Meaning |
 | --- | --- | --- | --- |
-| `#NoDiscard(reason: string = "")` | classes, interfaces, enums, functions, methods | implemented | Discarding the result of a call warns (W0003); on a type, any call that returns it. |
-| `#Final` | classes, methods | implemented | A class that no class may extend, or a method that no method may override. |
-| `#Sealed` | classes, interfaces | implemented | Extended or implemented only inside the module or file that declares it. |
-| `#Immutable` | classes | implemented | Every instance field is `last` or `const` of an immutable type, and every base and subclass is `#Immutable` (E0918-E0920); tasks may share the instances. |
-| `#Pure` | functions, methods | implemented | Checked: no observable effect, and the same result or trap for the same arguments and state; may allocate and trap (E0917). |
-| `#Total` | functions, methods | reserved | Returns normally for every argument: never traps or loops forever. Instead: document the guarantee and test it; no analysis proves it yet. |
-| `#NoTrap` | functions, methods | reserved | Never traps. Instead: document the guarantee and test the boundary values; no analysis proves it yet. |
-| `#Idempotent` | functions, methods | reserved | Calling it twice has the effect of calling it once. Instead: document the property in the doc comment. |
-| `#Commutative` | functions, methods | reserved | The two arguments may be swapped. Instead: document the property in the doc comment. |
-| `#Associative` | functions, methods | reserved | Grouping of repeated calls does not matter. Instead: document the property in the doc comment. |
-| `#Unsafe(reason: string = "")` | modules, classes, functions, methods | reserved | Callers must uphold a rule the compiler cannot check. Instead: Neura has no unchecked operations; state the rule in the doc comment. |
-| `#Requires(condition: string)` | functions, methods | reserved, repeatable | A precondition checked on entry. Instead: check the condition at the start of the body and call trap_with_message. |
-| `#Ensures(condition: string)` | functions, methods | reserved, repeatable | A postcondition checked on return. Instead: check the condition before each return. |
-| `#Invariant(condition: string)` | classes | reserved, repeatable | A condition that holds between method calls. Instead: write a validate() method and call it in tests. |
-| `#Frozen` | classes, fields | implemented | Standard library only: on a class, its type arguments are deeply immutable (E0580); on a `last` list field, storage assigned once from a list the constructor created and never exposed (E0581). |
+| `.NoDiscard(reason: string = "")` | classes, interfaces, enums, functions, methods | implemented | Discarding the result of a call warns (W0003); on a type, any call that returns it. |
+| `.Final` | classes, methods | implemented | A class that no class may extend, or a method that no method may override. |
+| `.Sealed` | classes, interfaces | implemented | Written as the [modifier](CoreLanguage.md#modifiers) `sealed`; the tag itself is retired ([E0294](../diagnostics/E0294.md)). Extended or implemented only inside the module or file that declares it. |
+| `.Immutable` | classes | implemented | Every instance field is `last` or `const` of an immutable type, and every base and subclass is `.Immutable` (E0918-E0920); tasks may share the instances. |
+| `.Pure` | functions, methods | implemented | Checked: no observable effect, and the same result or trap for the same arguments and state; may allocate and trap (E0917). |
+| `.Total` | functions, methods | reserved | Returns normally for every argument: never traps or loops forever. Instead: document the guarantee and test it; no analysis proves it yet. |
+| `.NoTrap` | functions, methods | reserved | Never traps. Instead: document the guarantee and test the boundary values; no analysis proves it yet. |
+| `.Idempotent` | functions, methods | reserved | Calling it twice has the effect of calling it once. Instead: document the property in the doc comment. |
+| `.Commutative` | functions, methods | reserved | The two arguments may be swapped. Instead: document the property in the doc comment. |
+| `.Associative` | functions, methods | reserved | Grouping of repeated calls does not matter. Instead: document the property in the doc comment. |
+| `.Unsafe(reason: string = "")` | modules, classes, functions, methods | reserved | Callers must uphold a rule the compiler cannot check. Instead: Neura has no unchecked operations; state the rule in the doc comment. |
+| `.Requires(condition: string)` | functions, methods | reserved, repeatable | A precondition checked on entry. Instead: check the condition at the start of the body and call trap_with_message. |
+| `.Ensures(condition: string)` | functions, methods | reserved, repeatable | A postcondition checked on return. Instead: check the condition before each return. |
+| `.Invariant(condition: string)` | classes | reserved, repeatable | A condition that holds between method calls. Instead: write a validate() method and call it in tests. |
+| `.Frozen` | classes, fields | implemented | Standard library only: on a class, its type arguments are deeply immutable (E0580); on a `last` list field, storage assigned once from a list the constructor created and never exposed (E0581). |
 
 ### Optimization
 
 | Tag | Applies to | Status | Meaning |
 | --- | --- | --- | --- |
-| `#Inline(always: bool = false)` | functions, methods | implemented | Asks inline-calls to inline the function; always: true lifts the size budget (W0004 when refused). |
-| `#NoInline` | functions, methods | implemented | Inline-calls never inlines the function. |
-| `#Hot` | functions, methods | informational | A hint that the function runs often; no effect today. |
-| `#Cold` | functions, methods | informational | A hint that the function runs rarely; no effect today. |
-| `#Likely` | variants, functions, methods | informational | A hint that calls or this variant are common; no effect today. |
-| `#Unlikely` | variants, functions, methods | informational | A hint that calls or this variant are rare; no effect today. |
-| `#Unroll(count: integer?)` | functions, methods | reserved | Unroll the loops of the function. Instead: unroll the loop by hand where it matters. |
-| `#NoUnroll` | functions, methods | reserved | Never unroll the loops of the function. Instead: no pass unrolls loops today; omit the tag. |
-| `#Vectorize` | functions, methods | reserved | Evaluate the loops of the function several items at a time. Instead: use Parallel.map or the GPU graph device for data-parallel work. |
-| `#Memoize(capacity: integer?)` | functions, methods | reserved | Cache results by argument. Instead: keep a Std.Collections.HashMap of results. |
-| `#Specialize(types: name...?)` | classes, functions, methods | reserved, repeatable | Compile separate copies for the named type arguments. Instead: every generic is already specialized for each instantiation; omit the tag. |
-| `#TailCall` | functions, methods | reserved | Require that the self-calls in tail position reuse the frame. Instead: rewrite the recursion as a loop. |
-| `#Flatten` | functions, methods | reserved | Inline every call made by the function. Instead: mark the callees #Inline(always: true). |
-| `#CompileTime` | functions, methods, fields, file and module bindings | reserved | Evaluate during compilation. Instead: a const binding with a literal initializer is already folded; use const. |
+| `.Inline(always: bool = false)` | functions, methods | implemented | Asks inline-calls to inline the function; always: true lifts the size budget (W0004 when refused). |
+| `.NoInline` | functions, methods | implemented | Inline-calls never inlines the function. |
+| `.Hot` | functions, methods | informational | A hint that the function runs often; no effect today. |
+| `.Cold` | functions, methods | informational | A hint that the function runs rarely; no effect today. |
+| `.Likely` | variants, functions, methods | informational | A hint that calls or this variant are common; no effect today. |
+| `.Unlikely` | variants, functions, methods | informational | A hint that calls or this variant are rare; no effect today. |
+| `.Unroll(count: integer?)` | functions, methods | reserved | Unroll the loops of the function. Instead: unroll the loop by hand where it matters. |
+| `.NoUnroll` | functions, methods | reserved | Never unroll the loops of the function. Instead: no pass unrolls loops today; omit the tag. |
+| `.Vectorize` | functions, methods | reserved | Evaluate the loops of the function several items at a time. Instead: use Parallel.map or the GPU graph device for data-parallel work. |
+| `.Memoize(capacity: integer?)` | functions, methods | reserved | Cache results by argument. Instead: keep a Std.Collections.HashMap of results. |
+| `.Specialize(types: name...?)` | classes, functions, methods | reserved, repeatable | Compile separate copies for the named type arguments. Instead: every generic is already specialized for each instantiation; omit the tag. |
+| `.TailCall` | functions, methods | reserved | Require that the self-calls in tail position reuse the frame. Instead: rewrite the recursion as a loop. |
+| `.Flatten` | functions, methods | reserved | Inline every call made by the function. Instead: mark the callees .Inline(always: true). |
+| `.CompileTime` | functions, methods, fields, file and module bindings | reserved | Evaluate during compilation. Instead: a const binding with a literal initializer is already folded; use const. |
 
 ### Concurrency
 
 | Tag | Applies to | Status | Meaning |
 | --- | --- | --- | --- |
-| `#ThreadSafe` | classes, functions, methods | implemented | Checked: the function is task-safe (E0608), or tasks may share the class's instances and call its exported methods (E0609). |
-| `#NotThreadSafe` | classes, functions, methods | implemented | No spawned task or parallel worker may call the function (E0601); no task may give the class's instances to another (E0602), and the class cannot be shared (E0610). |
-| `#Synchronized` | classes, methods | implemented | The method, or every exported method of the class, runs under its instance's re-entrant guard (E0921, E0922). |
-| `#Isolated` | functions, methods | reserved | Touches no state shared with other tasks. Instead: `neura check --task-safety` reports which functions can be a parallel worker. |
-| `#Atomic` | fields, file and module bindings | reserved | Reads and writes are indivisible across tasks. Instead: use Std.Concurrent.AtomicInt64 or a Guarded. |
-| `#Blocking` | functions, methods | reserved | May wait for another task. Instead: document it; the scheduler already suspends a task that waits. |
-| `#NonBlocking` | functions, methods | reserved | Never waits for another task. Instead: document it; no analysis proves it yet. |
-| `#Cancellable` | functions, methods | reserved | Returns early when its task is cancelled. Instead: poll the cancellation of the task scope explicitly. |
-| `#GuardedBy(guard: name)` | fields, file and module bindings | reserved | Accessed only while the named guard is held. Instead: keep the value inside the Guarded itself. |
+| `.ThreadSafe` | classes, functions, methods | implemented | Checked: the function is task-safe (E0608), or tasks may share the class's instances and call its exported methods (E0609). |
+| `.NotThreadSafe` | classes, functions, methods | implemented | No spawned task or parallel worker may call the function (E0601); no task may give the class's instances to another (E0602), and the class cannot be shared (E0610). |
+| `.Synchronized` | classes, methods | implemented | Written as the [modifier](CoreLanguage.md#modifiers) `synchronized`; the tag itself is retired ([E0294](../diagnostics/E0294.md)). The method, or every exported method of the class, runs under its instance's re-entrant guard (E0921, E0922). |
+| `.Isolated` | functions, methods | reserved | Touches no state shared with other tasks. Instead: `neura check --task-safety` reports which functions can be a parallel worker. |
+| `.Atomic` | fields, file and module bindings | reserved | Reads and writes are indivisible across tasks. Instead: use Std.Concurrent.AtomicInt64 or a Guarded. |
+| `.Blocking` | functions, methods | reserved | May wait for another task. Instead: document it; the scheduler already suspends a task that waits. |
+| `.NonBlocking` | functions, methods | reserved | Never waits for another task. Instead: document it; no analysis proves it yet. |
+| `.Cancellable` | functions, methods | reserved | Returns early when its task is cancelled. Instead: poll the cancellation of the task scope explicitly. |
+| `.GuardedBy(guard: name)` | fields, file and module bindings | reserved | Accessed only while the named guard is held. Instead: keep the value inside the Guarded itself. |
 
 ### Testing
 
 | Tag | Applies to | Status | Meaning |
 | --- | --- | --- | --- |
-| `#Test(name: string = "")` | functions, methods | reserved | A test case. Instead: declare tests with Std.Test as docs/lang/Testing.md describes. |
-| `#Ignore(reason: string = "")` | functions, methods | reserved | A test that is skipped. Instead: leave the test out of the suite and say why in a comment. |
-| `#Benchmark` | functions, methods | reserved | A benchmark. Instead: measure with `neura run --stats` or the tests/bench-wall harness. |
-| `#Fixture` | classes, functions, methods | reserved | Shared test setup. Instead: call a setup function at the start of each test. |
-| `#Timeout(milliseconds: integer)` | functions, methods | reserved | Fail the test after the given time. Instead: run the test with `neura test --max-steps`. |
-| `#ExpectTrap(message: string = "")` | functions, methods | reserved | A test that passes when it traps. Instead: write a trap program with its expected diagnostic. |
-| `#Property(cases: integer?)` | functions, methods | reserved | A property-based test over generated inputs. Instead: write a seeded loop over random inputs. |
-| `#BeforeEach` | functions, methods | reserved | Runs before each test. Instead: call the function at the start of each test. |
-| `#AfterEach` | functions, methods | reserved | Runs after each test. Instead: call the function at the end of each test. |
-| `#Repeat(count: integer)` | functions, methods | reserved | Runs a test several times. Instead: loop inside the test. |
+| `.Test(name: string = "")` | functions, methods | reserved | A test case. Instead: declare tests with Std.Test as docs/lang/Testing.md describes. |
+| `.Ignore(reason: string = "")` | functions, methods | reserved | A test that is skipped. Instead: leave the test out of the suite and say why in a comment. |
+| `.Benchmark` | functions, methods | reserved | A benchmark. Instead: measure with `neura run --stats` or the tests/bench-wall harness. |
+| `.Fixture` | classes, functions, methods | reserved | Shared test setup. Instead: call a setup function at the start of each test. |
+| `.Timeout(milliseconds: integer)` | functions, methods | reserved | Fail the test after the given time. Instead: run the test with `neura test --max-steps`. |
+| `.ExpectTrap(message: string = "")` | functions, methods | reserved | A test that passes when it traps. Instead: write a trap program with its expected diagnostic. |
+| `.Property(cases: integer?)` | functions, methods | reserved | A property-based test over generated inputs. Instead: write a seeded loop over random inputs. |
+| `.BeforeEach` | functions, methods | reserved | Runs before each test. Instead: call the function at the start of each test. |
+| `.AfterEach` | functions, methods | reserved | Runs after each test. Instead: call the function at the end of each test. |
+| `.Repeat(count: integer)` | functions, methods | reserved | Runs a test several times. Instead: loop inside the test. |
 
 ### Documentation
 
 | Tag | Applies to | Status | Meaning |
 | --- | --- | --- | --- |
-| `#Example(text: string)` | declarations | informational, repeatable | A short usage example. |
-| `#SeeAlso(target: name)` | declarations | informational, repeatable | A related declaration or document. |
-| `#Author(name: string)` | declarations | informational, repeatable | An author of the declaration. |
-| `#Todo(text: string)` | declarations, locals, parameters | informational, repeatable | Work still to do. |
-| `#Fixme(text: string)` | declarations, locals, parameters | informational, repeatable | A known defect to fix. |
-| `#Note(text: string)` | declarations, locals, parameters | informational, repeatable | A remark for readers. |
-| `#License(spdx: string)` | declarations | informational | The SPDX license expression of the declaration. |
-| `#Owner(team: string)` | declarations | informational, repeatable | The team that maintains the declaration. |
+| `.Example(text: string)` | declarations | informational, repeatable | A short usage example. |
+| `.SeeAlso(target: name)` | declarations | informational, repeatable | A related declaration or document. |
+| `.Author(name: string)` | declarations | informational, repeatable | An author of the declaration. |
+| `.Todo(text: string)` | declarations, locals, parameters | informational, repeatable | Work still to do. |
+| `.Fixme(text: string)` | declarations, locals, parameters | informational, repeatable | A known defect to fix. |
+| `.Note(text: string)` | declarations, locals, parameters | informational, repeatable | A remark for readers. |
+| `.License(spdx: string)` | declarations | informational | The SPDX license expression of the declaration. |
+| `.Owner(team: string)` | declarations | informational, repeatable | The team that maintains the declaration. |
 
 ### Interop and layout
 
 | Tag | Applies to | Status | Meaning |
 | --- | --- | --- | --- |
-| `#Export(symbol: string?)` | functions, methods | reserved | Make the function callable from C. Instead: Neura calls C through import:c; C cannot call into an image yet. |
-| `#Callback` | functions, methods | reserved | A function C code may call back. Instead: pass a Neura function value to Std.DynamicForeign, which supports upcalls. |
-| `#NativeName(name: string)` | functions, methods, fields, file and module bindings | reserved | The C symbol name of a declaration. Instead: import:c names declarations as the header does. |
-| `#Repr(layout: name)` | classes, enums | reserved | A fixed memory layout. Instead: object layout is the runtime's; marshal through Std.DynamicForeign. |
-| `#Align(bytes: integer)` | classes, fields | reserved | A minimum alignment. Instead: object layout is the runtime's; marshal through Std.DynamicForeign. |
-| `#Packed` | classes | reserved | No padding between fields. Instead: object layout is the runtime's; marshal through Std.DynamicForeign. |
+| `.Export(symbol: string?)` | functions, methods | reserved | Make the function callable from C. Instead: Neura calls C through import:c; C cannot call into an image yet. |
+| `.Callback` | functions, methods | reserved | A function C code may call back. Instead: pass a Neura function value to Std.DynamicForeign, which supports upcalls. |
+| `.NativeName(name: string)` | functions, methods, fields, file and module bindings | reserved | The C symbol name of a declaration. Instead: import:c names declarations as the header does. |
+| `.Repr(layout: name)` | classes, enums | reserved | A fixed memory layout. Instead: object layout is the runtime's; marshal through Std.DynamicForeign. |
+| `.Align(bytes: integer)` | classes, fields | reserved | A minimum alignment. Instead: object layout is the runtime's; marshal through Std.DynamicForeign. |
+| `.Packed` | classes | reserved | No padding between fields. Instead: object layout is the runtime's; marshal through Std.DynamicForeign. |
 
 ### Diagnostics control
 
 | Tag | Applies to | Status | Meaning |
 | --- | --- | --- | --- |
-| `#Allow(warnings: warning...)` | declarations except variants | implemented, repeatable | Silences the named warnings inside the declaration. |
-| `#Deny(warnings: warning...)` | declarations except variants | implemented, repeatable | Turns the named warnings into errors inside the declaration. |
-| `#Expect(warnings: warning...)` | declarations except variants | reserved, repeatable | Silences the named warnings and reports when none occurs. Instead: use #Allow. |
+| `.Allow(warnings: warning...)` | declarations except variants | implemented, repeatable | Silences the named warnings inside the declaration. |
+| `.Deny(warnings: warning...)` | declarations except variants | implemented, repeatable | Turns the named warnings into errors inside the declaration. |
+| `.Expect(warnings: warning...)` | declarations except variants | reserved, repeatable | Silences the named warnings and reports when none occurs. Instead: use .Allow. |
 
 ### Security
 
 | Tag | Applies to | Status | Meaning |
 | --- | --- | --- | --- |
-| `#RequiresCapability(capability: name...)` | modules, functions, methods | reserved, repeatable | Callers need the named runtime capability. Instead: capabilities are granted per run (`neura run --deny-*`); document the requirement. |
-| `#Sensitive` | classes, fields, file and module bindings, locals, parameters | informational | A secret: on a field or class, [`Std.Reflect.Codec`](Stdlib.md#22-stdreflect) writes a placeholder instead of the value. On other declarations it is only recorded; `to_string`, traces, `--record` and `--task-dump` do not read the tag. |
-| `#Untrusted` | functions, methods, fields, file and module bindings, parameters | reserved | Data from outside the program that must be validated before use. Instead: validate the value where it enters the program. |
-| `#ConstantTime` | functions, methods | reserved | Runs in time independent of secret inputs. Instead: write the comparison without early exits; no analysis proves it yet. |
+| `.RequiresCapability(capability: name...)` | modules, functions, methods | reserved, repeatable | Callers need the named runtime capability. Instead: capabilities are granted per run (`neura run --deny-*`); document the requirement. |
+| `.Sensitive` | classes, fields, file and module bindings, locals, parameters | informational | A secret: on a field or class, [`Std.Reflect.Codec`](Stdlib.md#22-stdreflect) writes a placeholder instead of the value. On other declarations it is only recorded; `to_string`, traces, `--record` and `--task-dump` do not read the tag. |
+| `.Untrusted` | functions, methods, fields, file and module bindings, parameters | reserved | Data from outside the program that must be validated before use. Instead: validate the value where it enters the program. |
+| `.ConstantTime` | functions, methods | reserved | Runs in time independent of secret inputs. Instead: write the comparison without early exits; no analysis proves it yet. |
 
 ### Serialization
 
 | Tag | Applies to | Status | Meaning |
 | --- | --- | --- | --- |
-| `#Serializable` | classes, enums | reserved | Can be written and read by Std serializers. Instead: write to_json and from_json with Std.Encoding.Json explicitly. |
-| `#SerialName(name: string)` | classes, variants, fields | informational | The name [`Std.Reflect.Codec`](Stdlib.md#22-stdreflect) uses for a field or variant, and for a class in schemas. `derive json.Codec` does not read it. |
-| `#Skip` | fields | informational | Left out when [`Std.Reflect.Codec`](Stdlib.md#22-stdreflect) serializes. `derive json.Codec` does not read it. |
-| `#SerialDefault(value: literal)` | fields | reserved | The value used when the input has no entry. Instead: supply the default in the explicit from_json. |
+| `.Serializable` | classes, enums | reserved | Can be written and read by Std serializers. Instead: write to_json and from_json with Std.Encoding.Json explicitly. |
+| `.SerialName(name: string)` | classes, variants, fields | informational | The name [`Std.Reflect.Codec`](Stdlib.md#22-stdreflect) uses for a field or variant, and for a class in schemas. `derive json.Codec` does not read it. |
+| `.Skip` | fields | informational | Left out when [`Std.Reflect.Codec`](Stdlib.md#22-stdreflect) serializes. `derive json.Codec` does not read it. |
+| `.SerialDefault(value: literal)` | fields | reserved | The value used when the input has no entry. Instead: supply the default in the explicit from_json. |
 
 ### Resource management
 
 | Tag | Applies to | Status | Meaning |
 | --- | --- | --- | --- |
-| `#Resource` | classes | reserved | Instances must be destroyed before they become unreachable. Instead: destroy the instance explicitly or bind it in a scope block. |
-| `#NoAlloc` | functions, methods | reserved | Never allocates heap cells. Instead: measure peak_heap_cells with `neura run --stats`. |
-| `#MaxSteps(steps: integer)` | functions, methods | reserved | A step budget for each call. Instead: bound the whole run with --max-steps. |
-| `#HostEffects(allocates: bool = true, traps: bool = true, scheduler: bool = true, retains: bool = true)` | functions | implemented | What a call of this host binding may do; an omitted argument says it may (E0923). |
+| `.Resource` | classes | reserved | Instances must be destroyed before they become unreachable. Instead: destroy the instance explicitly or bind it in a scope block. |
+| `.NoAlloc` | functions, methods | reserved | Never allocates heap cells. Instead: measure peak_heap_cells with `neura run --stats`. |
+| `.MaxSteps(steps: integer)` | functions, methods | reserved | A step budget for each call. Instead: bound the whole run with --max-steps. |
+| `.HostEffects(allocates: bool = true, traps: bool = true, scheduler: bool = true, retains: bool = true)` | functions | implemented | What a call of this host binding may do; an omitted argument says it may (E0923). |
 
 ### Numerics
 
 | Tag | Applies to | Status | Meaning |
 | --- | --- | --- | --- |
-| `#Unit(name: string)` | functions, methods, fields, file and module bindings, locals, parameters | informational | The unit of measure of the value or result, such as "ms". |
-| `#Range(min: number, max: number)` | functions, methods, fields, file and module bindings, locals, parameters | reserved | The value always lies within [min, max]. Instead: check the bounds where the value is produced and trap_with_message. |
+| `.Unit(name: string)` | functions, methods, fields, file and module bindings, locals, parameters | informational | The unit of measure of the value or result, such as "ms". |
+| `.Range(min: number, max: number)` | functions, methods, fields, file and module bindings, locals, parameters | reserved | The value always lies within [min, max]. Instead: check the bounds where the value is produced and trap_with_message. |
 
 ## Adding or enabling a tag
 

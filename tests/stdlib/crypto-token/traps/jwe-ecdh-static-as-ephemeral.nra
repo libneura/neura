@@ -6,7 +6,7 @@ let jwe = import:Std.Crypto.Token.Jwe;
 let program = import:Std.Program;
 
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         last private_key = new ec.EcPrivateKey(ec.Curve.P256, new([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]));
         last sender = new jwe.EcdhEncryptionKey(private_key.public_key(), jwe.EcdhAlgorithm.Es, jwe.ContentEncryption.A128Gcm);
         let _ = jwe.seal_with(sender, new, private_key, new([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]), new, new);

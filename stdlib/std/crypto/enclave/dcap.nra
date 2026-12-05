@@ -124,14 +124,14 @@ export let Dcap = module (
         /// @brief Whether the original encodings are equal.
         /// @see [Std.Crypto.Enclave.Dcap](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-Dcap)
         .Since("0.3.0")
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             return other is Quote && constant_time.ct_eq(encoded, (other as Quote).to_bytes());
         };
 
         /// @brief A hash of the quote bytes.
         /// @see [Std.Crypto.Enclave.Dcap](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-Dcap)
         .Since("0.3.0")
-        export let.override hash_code = func -> uint32 {
+        export override let hash_code = func -> uint32 {
             let hash: uint32 = 484;
             for (let b in encoded) {
                 hash = hashing.combine(hash, b as uint32);
@@ -142,7 +142,7 @@ export let Dcap = module (
         /// @brief The platform name.
         /// @see [Std.Crypto.Enclave.Dcap](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-Dcap)
         .Since("0.3.0")
-        export let.override to_string = func -> string => "Dcap.Quote(" .. platform.to_string() .. ")";
+        export override let to_string = func -> string => "Dcap.Quote(" .. platform.to_string() .. ")";
     );
 
     let Evidence = class (
@@ -162,7 +162,7 @@ export let Dcap = module (
             qe_authentication = qe_auth;
         };
 
-        export let.override to_string = func -> string => "Dcap.Evidence";
+        export override let to_string = func -> string => "Dcap.Evidence";
     );
 
     let platform_of = func(version: int, tee_type: uint32) -> Result<Platform> {

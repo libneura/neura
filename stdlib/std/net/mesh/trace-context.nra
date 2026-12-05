@@ -63,7 +63,7 @@ export let TraceContext = module (
         };
 
         /// @brief Equal when the parent, state and baggage are.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: TraceContext) {
                 return false;
             }
@@ -71,10 +71,10 @@ export let TraceContext = module (
         };
 
         /// @brief Combines the parts' hashes.
-        export let.override hash_code = func -> uint32 => to_string().hash_code() ^ baggage.hash_code();
+        export override let hash_code = func -> uint32 => to_string().hash_code() ^ baggage.hash_code();
 
         /// @brief Text such as "TraceContext(00-...-01, rojo=1, Baggage(2 members))".
-        export let.override to_string = func -> string => "TraceContext(" .. match (parent) {
+        export override let to_string = func -> string => "TraceContext(" .. match (parent) {
             Optional.Some(p) => p.to_header(),
             Optional.None => "no parent",
         }

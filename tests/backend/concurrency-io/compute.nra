@@ -18,7 +18,7 @@ let mix = func(rounds: int) -> int {
 };
 
 export let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         for (let round: int = 0; round < 4; round++) {
             console.print_line("round " + round.to_string() + " " + mix(40000 + round).to_string());
         }

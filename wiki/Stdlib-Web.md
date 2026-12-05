@@ -17,7 +17,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **Web** · [`export let Host = class implements ui.Host, ui.HistoryHost, ui.FocusHost, ui.TaskHost`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/web.nra#L166)
-  The `ui.Host` of a browser page. Each instance serves the roots it opened; `mount` makes one per root. It is also the page's `ui.HistoryHost` over `neura.history.*`, in the routing mode the page chose (hash routing, `#/parts/7`, or history routing, `/parts/7`), its `ui.FocusHost` over `neura.ui.focus`, and a `ui.TaskHost`: a root waits for the browser's events, the page's navigations (back, forward, an edited address) and command completions together, so neither a running command nor a pending navigation holds the others. Tagged `#Final`, `#NotThreadSafe`.
+  The `ui.Host` of a browser page. Each instance serves the roots it opened; `mount` makes one per root. It is also the page's `ui.HistoryHost` over `neura.history.*`, in the routing mode the page chose (hash routing, `#/parts/7`, or history routing, `/parts/7`), its `ui.FocusHost` over `neura.ui.focus`, and a `ui.TaskHost`: a root waits for the browser's events, the page's navigations (back, forward, an edited address) and command completions together, so neither a running command nor a pending navigation holds the others. Tagged `.Final`, `.NotThreadSafe`.
 - **Web.Host** · [`export let location = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/web.nra#L184)
   The page's current path, or `/` when the page keeps no history.
 - **Web.Host** · [`export let push_location = func(path: string) -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/web.nra#L187)
@@ -44,9 +44,9 @@ The following public declarations are taken from the module source; each links t
   Closes the root: the browser empties its element and detaches its listeners.
 - **Web.Host** · [`export let stats = func(root: uint64) -> ui.HostStats`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/web.nra#L439)
   The browser's counts for the root (`neura.ui.stats`); zeros once it is closed.
-- **Web.Host** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/web.nra#L538)
+- **Web.Host** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/web.nra#L538)
   `WebHost(` the number of roots opened `)`.
-- **Web** · [`export let mount = func(selector: string, component: ui.Component, tasks: scope.Scope) -> result.Result<ui.Root>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/web.nra#L547)
+- **Web** · [`export let mount = func(selector: string, component: ui.Component, tasks: scopes.Scope) -> result.Result<ui.Root>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/web.nra#L547)
   Mounts `component` on the first element that `selector` matches and commits its first render. `Err` when no element matches, the element is inside or contains another root, U-9 roots are open, the component is mounted, or the page did not grant the `ui` services (a native `neura run`). Call `run` on the root for its event loop, or `Std.Ui.Commands.run(root)` when its components run commands; either returns when the root is closed. `tasks` is the enclosing scope's handle. The root starts no long-lived task in 0.3.0: each wait for events, navigations and completions runs in a scope of its own.
 <!-- END SOURCE API -->
 

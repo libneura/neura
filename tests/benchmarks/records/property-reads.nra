@@ -31,7 +31,7 @@ let Doubled = class implements Sized (
 );
 
 let PropertyReads = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let n = result.value_or<int>(int32s.parse(args[0]), 0);
         let items: Sized[list] = new;
         items.append(new Box(1));

@@ -36,7 +36,7 @@ let UsingDeopt = module:program.Entry (
         return Result<int>.Ok(1);
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let sum = 0;
         let failures = 0;
         for (let index = 0; index < 40000; index++) {

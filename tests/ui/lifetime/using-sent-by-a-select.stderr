@@ -1,9 +1,9 @@
 error[E0475]: 'log' is closed at the end of its 'using' block and cannot be sent on a channel
-  --> $DIR/using-sent-by-a-select.nra:16:9
+  --> $DIR/using-sent-by-a-select.nra:15:9
    |
-15 |     using (log = new Log()) {
+14 |     using (log = new Log()) {
    |     ----- 'log' is bound here, and closed when this block is left
-16 |         select {
+15 |         select {
    |         ^^^^^^^^...
    |
    = help: use the resource inside the block, or keep what it produced instead of the resource

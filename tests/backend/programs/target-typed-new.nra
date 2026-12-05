@@ -52,7 +52,7 @@ let next = func() -> int {
 };
 
 let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         // The two forms without arguments are the same.
         let a: Pair = new;
         let b: Pair = new Pair();

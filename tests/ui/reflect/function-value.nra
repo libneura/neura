@@ -4,7 +4,7 @@ let program = import:Std.Program;
 let variant = import:Std.Reflect.Dynamic.Variant;
 let f = func -> int => 3;
 export let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let _ = variant.of(f);
         return program.ExitCode.Ok;
     };

@@ -138,7 +138,7 @@ export let StringBuilder = module (
 
         /// @brief The current UTF-8 bytes determine equality and hashing.
         /// Reading the argument can run its class hook.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not builder: StringBuilder) {
                 return false;
             }
@@ -147,11 +147,11 @@ export let StringBuilder = module (
 
         /// @brief Hashes the current text contents.
         .Pure
-        export let.override hash_code = func -> uint32 => hash_kernels.list_u8(bytes);
+        export override let hash_code = func -> uint32 => hash_kernels.list_u8(bytes);
 
         /// @brief The accumulated text. The builder stays usable.
         .Pure
-        export let.override to_string = func -> string {
+        export override let to_string = func -> string {
             let [valid, text] = string.from_utf8(bytes);
             if (not valid) {
                 trap_with_message("invalid state: string builder holds invalid UTF-8");

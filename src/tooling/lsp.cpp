@@ -419,7 +419,7 @@ class Server {
         Json capabilities{
             {"positionEncoding", "utf-16"},
             {"textDocumentSync", Json{{"openClose", true}, {"change", 2}, {"save", Json{{"includeText", false}}}}},
-            {"completionProvider", Json{{"triggerCharacters", Json::Array{".", "#", ":", " "}}, {"resolveProvider", false}}},
+            {"completionProvider", Json{{"triggerCharacters", Json::Array{".", ":", " "}}, {"resolveProvider", false}}},
             {"hoverProvider", true},
             {"definitionProvider", true},
             {"declarationProvider", true},
@@ -1063,9 +1063,7 @@ class Server {
             options.tab_size =
                 static_cast<unsigned>(std::clamp<std::int64_t>(params["options"]["tabSize"].integer(4), 1, 16));
             options.insert_spaces = params["options"]["insertSpaces"].boolean(true);
-            options.tag_style = parse_tag_style(params["options"]["tagStyle"].string()).value_or(TagStyle::Keep);
-            const bool convert_tags = options.tag_style != TagStyle::Keep;
-            const auto &source = convert_tags && !doc->editor_source.empty() ? doc->editor_source : doc->source;
+            const auto &source = doc->source;
             std::string formatted;
             try {
                 formatted = format_source(source, doc->path, options);
@@ -1080,7 +1078,7 @@ class Server {
             // Full-document edits preserve formatter context even when the
             // requested selection cuts through a declaration or comment.
             return Json::Array{Json{{"range", source_range(doc->source, Span{doc->path, 1, 1, 0, doc->source.size()})},
-                                    {"newText", convert_tags ? formatted : doc->editor_text(formatted)}}};
+                                    {"newText", doc->editor_text(formatted)}}};
         }
         if (method == "textDocument/rename")
             return rename(*doc, params);
@@ -1100,12 +1098,19 @@ class Server {
             if (!symbol) {
                 for (const auto &token : doc->tokens)
                     if (offset >= token.span.offset && offset <= token.span.offset + token.span.length) {
-                        if (const auto *tag = find_tag(token.text))
+                        if (const auto *tag = find_tag(token.text)) {
+                            // A tag written with the retired '#' sigil gets no hover: its
+                            // diagnostic (E0272) and fix are what the editor shows there.
+                            const auto sigil = std::upper_bound(doc->tag_sigils.begin(), doc->tag_sigils.end(),
+                                                                token.span.offset);
+                            if (sigil != doc->tag_sigils.begin() && doc->source[*std::prev(sigil)] == '#')
+                                return Json{};
                             return Json{{"contents", Json{{"kind", "markdown"},
-                                                          {"value", "```neura\n#" + tag_signature(*tag) + "\n```\n\n" +
+                                                          {"value", "```neura\n." + tag_signature(*tag) + "\n```\n\n" +
                                                                         std::string(tag->meaning) + "\n\nStatus: " +
                                                                         std::string(tag_status_name(tag->status))}}},
                                         {"range", source_range(doc->source, token.span)}};
+                        }
                     }
                 return Json{};
             }

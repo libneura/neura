@@ -1,0 +1,25 @@
+error[E0273]: the dot modifier 'let.override' is retired; write 'override let'
+ --> $DIR/retired-let-override.nra:8:12
+  |
+8 |     export let.override name = func -> string => "square";
+  |            ^^^^^^^^^^^^ retired modifier form
+  |
+  = note: a modifier is a word before 'let', 'const' or 'last', in any order
+help: write 'override' before 'let'
+  |
+8 |     export override let name = func -> string => "square";
+  |            +++++++++
+
+error[E0273]: the dot modifier 'let.override' is retired; write 'override let'
+ --> $DIR/retired-let-override.nra:9:25
+  |
+9 |     export synchronized let.override size = func -> int => 2;
+  |                         ^^^^^^^^^^^^ retired modifier form
+  |
+  = note: a modifier is a word before 'let', 'const' or 'last', in any order
+help: write 'override' before 'let'
+  |
+9 |     export override synchronized let size = func -> int => 2;
+  |            +++++++++
+
+For more information about this error, try `neura explain E0273`.

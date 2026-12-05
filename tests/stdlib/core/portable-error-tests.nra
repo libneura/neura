@@ -11,10 +11,10 @@ let PortableErrorTests = module (
             super.init();
             amount = value;
         };
-        export let.override code = func() -> string {
+        export override let code = func() -> string {
             return "billing.card_declined";
         };
-        export let.override message = func() -> string {
+        export override let message = func() -> string {
             return "card declined for " + amount.to_string();
         };
     );

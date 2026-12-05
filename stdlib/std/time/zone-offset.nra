@@ -31,7 +31,7 @@ export let ZoneOffset = module (
 
         /// @brief Tests equality of offsets in seconds.
         /// Reading the argument can run its class hook.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: ZoneOffset) {
                 return false;
             }
@@ -40,11 +40,11 @@ export let ZoneOffset = module (
 
         /// @brief Hashes the offset in seconds.
         .Pure
-        export let.override hash_code = func -> uint32 => hashing.combine(17, total_seconds.hash_code());
+        export override let hash_code = func -> uint32 => hashing.combine(17, total_seconds.hash_code());
 
         /// @brief Z for zero; otherwise +HH:MM or -HH:MM.
         .Pure
-        export let.override to_string = func -> string => calendar.offset_text(total_seconds);
+        export override let to_string = func -> string => calendar.offset_text(total_seconds);
     );
 
     /// @brief The zero offset from UTC.

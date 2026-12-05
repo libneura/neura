@@ -14,7 +14,7 @@ let now = func -> int64 {
 };
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let started = now();
         match (system_clock.create().sleep(durations.of_millis(50))) {
             result.Result.Ok(_) => {

@@ -1,0 +1,20 @@
+// A member named with a reserved word, used by its bare name in a
+// declaration that `typeof` first resolves on its value reading (E0284).
+// The value reading of `[Tools.Holder, int32]` fails and is abandoned for
+// the type reading; the error, made while `next` was resolved, is kept with
+// it and reported once.
+let program = import:Std.Program;
+
+let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let pair = typeof([Tools.Holder, int32]);
+        return program.ExitCode.Ok;
+    };
+);
+
+let Tools = module (
+    export let Holder = class (
+        export static const record: int = 1;
+        export static const next: int = record + 1;
+    );
+);

@@ -42,7 +42,7 @@ export let Handshake = module (
         };
 
         /// @brief Equal when the names match without ASCII case and the values match exactly.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not header: Header) {
                 return false;
             }
@@ -50,11 +50,11 @@ export let Handshake = module (
         };
 
         /// @brief Combines the lowercase name and the value.
-        export let.override hash_code = func -> uint32 =>
+        export override let hash_code = func -> uint32 =>
             hashing.combine(strings.hash(strings.to_ascii_lower(name)), strings.hash(value));
 
         /// @brief `name: value`.
-        export let.override to_string = func -> string => $"{name}: {value}";
+        export override let to_string = func -> string => $"{name}: {value}";
     );
 
     /// @brief The opening request a client sends (RFC 6455 section 4.1).
@@ -104,7 +104,7 @@ export let Handshake = module (
         export let to_text = func -> string => request_text("GET", path, headers());
 
         /// @brief The host, path and offered protocols; the key is shown because it is a public nonce.
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             $"ClientRequest(GET {path}, host {host}, protocols [{strings.join(protocols, ", ")}])";
     );
 
@@ -156,7 +156,7 @@ export let Handshake = module (
         };
 
         /// @brief The path, host and offered protocols.
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             $"ClientOffer({path}, host {host}, protocols [{strings.join(protocols, ", ")}])";
     );
 
@@ -175,7 +175,7 @@ export let Handshake = module (
         };
 
         /// @brief Equal when the chosen protocol and the extension response are.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: ServerAcceptance) {
                 return false;
             }
@@ -183,11 +183,11 @@ export let Handshake = module (
         };
 
         /// @brief Combines the protocol and the extension response, consistent with equals.
-        export let.override hash_code = func -> uint32 =>
+        export override let hash_code = func -> uint32 =>
             hashing.combine(optionals.hash<string>(protocol), strings.hash(extensions));
 
         /// @brief The chosen protocol and extensions.
-        export let.override to_string = func -> string {
+        export override let to_string = func -> string {
             last name = match (protocol) {
                 Optional.Some(p) => p,
                 Optional.None => "none",
@@ -217,7 +217,7 @@ export let Handshake = module (
         };
 
         /// @brief The request line.
-        export let.override to_string = func -> string => $"{method} {target} {version}";
+        export override let to_string = func -> string => $"{method} {target} {version}";
     );
 
     /// @brief An HTTP/1.1 response head: status, reason and headers.
@@ -238,7 +238,7 @@ export let Handshake = module (
         };
 
         /// @brief The status line.
-        export let.override to_string = func -> string => $"HTTP/1.1 {status} {reason}";
+        export override let to_string = func -> string => $"HTTP/1.1 {status} {reason}";
     );
 
     /// @brief The 20-byte SHA-1 hash (FIPS 180-4) of the bytes.

@@ -18,7 +18,7 @@ export let Main = module:program.Entry (
     let canonical = func(name: string) -> layouts.MemoryLayout =>
         optional.expect<layouts.MemoryLayout>(linkers.native_linker().canonical_layout(name), name);
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let linker = linkers.native_linker();
         for (let name in ["int", "long", "void*", "size_t", "double"]) {
             let layout = canonical(name);

@@ -1,2 +1,2 @@
 // The receiver cannot have a function type (E0488).
-let.extension call = func(f: func(int) -> int) -> int => f(1);
+extension let call = func(f: func(int) -> int) -> int => f(1);

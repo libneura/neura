@@ -72,12 +72,12 @@ export let Transparency = module (
         /// @brief The AlgorithmIdentifier of the signature, when RFC 6962 allows the pair.
         export let algorithm = func -> Optional<AlgorithmIdentifier> => algorithm_of(hash_algorithm, signature_algorithm);
 
-        export let.override equals = func(other: class) -> bool => other is SignedCertificateTimestamp
+        export override let equals = func(other: class) -> bool => other is SignedCertificateTimestamp
             && same((other as SignedCertificateTimestamp).encoded, encoded);
 
-        export let.override hash_code = func -> uint32 => der.hash_range(encoded, 0, encoded.length);
+        export override let hash_code = func -> uint32 => der.hash_range(encoded, 0, encoded.length);
 
-        export let.override to_string = func -> string => "SignedCertificateTimestamp(log " .. hex_prefix(log_id) .. ", "
+        export override let to_string = func -> string => "SignedCertificateTimestamp(log " .. hex_prefix(log_id) .. ", "
             .. timestamp.to_string() .. ")";
     );
 
@@ -109,7 +109,7 @@ export let Transparency = module (
             return out;
         };
 
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: SignedTreeHead) {
                 return false;
             }
@@ -117,9 +117,9 @@ export let Transparency = module (
                 && same(that.signature, signature);
         };
 
-        export let.override hash_code = func -> uint32 => der.hash_range(root_hash, 0, root_hash.length);
+        export override let hash_code = func -> uint32 => der.hash_range(root_hash, 0, root_hash.length);
 
-        export let.override to_string = func -> string => $"SignedTreeHead(size {tree_size}, {timestamp})";
+        export override let to_string = func -> string => $"SignedTreeHead(size {tree_size}, {timestamp})";
     );
 
     let same = func(a: uint8[list], b: uint8[list]) -> bool {

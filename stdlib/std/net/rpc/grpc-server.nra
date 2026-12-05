@@ -79,7 +79,7 @@ export let GrpcServer = module (
         };
 
         /// @brief The fields by name.
-        export let.override to_string = func -> string => "ServeSettings{connection=" .. connection.to_string()
+        export override let to_string = func -> string => "ServeSettings{connection=" .. connection.to_string()
             .. ", max_concurrent=" .. max_concurrent.to_string() .. "}";
     );
 
@@ -221,7 +221,7 @@ export let GrpcServer = module (
         };
 
         /// @brief The current pause.
-        export let.override to_string = func -> string => "AcceptBackoff(" .. pause.to_string() .. " ms)";
+        export override let to_string = func -> string => "AcceptBackoff(" .. pause.to_string() .. " ms)";
     );
 
     /// @brief Waits `pause` milliseconds; false when serving ends: a pause of -1, a cancelled wait, or no clock.

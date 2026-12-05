@@ -320,7 +320,7 @@ export let String = module:strings (
 
     /// @brief Removes leading and trailing code points through U+0020.
     .[NoDiscard, Pure, ThreadSafe]
-    export let.override trim = func(s: string) -> string {
+    export override let trim = func(s: string) -> string {
         last start = text_kernels.blank_prefix_length(s) as int;
         let end = text_kernels.blank_suffix_start(s) as int;
         if (end < start) {
@@ -358,7 +358,7 @@ export let String = module:strings (
 
     /// @brief CR, LF, and CRLF each end a line. An empty string has no lines.
     .[Pure, ThreadSafe]
-    export let.override lines = func(s: string) -> string[list] {
+    export override let lines = func(s: string) -> string[list] {
         last pieces: string[list] = new;
         let start = 0;
         let i = 0;

@@ -4,7 +4,7 @@ let program = import:Std.Program;
 let sha3 = import:Std.Crypto.Hash.Sha3;
 
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let digest = new sha3.Sha3_256();
         let _ = digest.finish();
         let _ = digest.finish();

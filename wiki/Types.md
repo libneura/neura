@@ -222,7 +222,7 @@ let NamedEntry = class:LogEntry (
 );
 ```
 
-The derived class extends the base class's interface. A derived instance can be passed where its base type is expected, and an overridden method dispatches to the implementation for the actual instance. Declare an override with `let.override` or `const.override`. See [Polymorphism](Polymorphism) for interfaces and generics and [Object lifecycle](ObjectLifecycle) for construction and cleanup.
+The derived class extends the base class's interface. A derived instance can be passed where its base type is expected, and an overridden method dispatches to the implementation for the actual instance. Declare an override with `override let` or `override const`. See [Polymorphism](Polymorphism) for interfaces and generics and [Object lifecycle](ObjectLifecycle) for construction and cleanup.
 
 ### Static members
 
@@ -518,7 +518,7 @@ let Session = class (
 );
 
 let Admin = class:Session (
-    | set.override: value;
+    | override set: value;
 
     export let init = func(user: string) {
         super.init(user);
@@ -528,8 +528,8 @@ let Admin = class:Session (
 
 - A class has at most one `get` and one `set` clause, in either order, each ending with `;` (`E0538`, `E0215`). A clause takes no tags and no `export`.
 - Both clauses yield a reference of the class: an expression of the class's type, or a block that returns one on every path or traps (`E0542`). In a getter `instance` is the reference being read; in a setter `value` is the incoming reference and `instance` what the destination held. Both are immutable.
-- A class without a clause of a kind inherits the nearest base class's. Replacing an inherited clause is written `| get.override:` or `| set.override:` (`E0539`); `.override` with nothing to replace is `E0540`.
-- Interfaces, modules, enums and anonymous classes cannot declare clauses (`E0216`), nor can a class with `#Synchronized` methods or whose base has one (`E0541`). A clause of a class that is not `#Final` cannot return a `new` object (`E0543`), and a hook cannot use the scheduler (`E0544`).
+- A class without a clause of a kind inherits the nearest base class's. Replacing an inherited clause is written `| override get:` or `| override set:` (`E0539`); `override` with nothing to replace is `E0540`.
+- Interfaces, modules, enums and anonymous classes cannot declare clauses (`E0216`), nor can a class with `synchronized` methods or whose base has one (`E0541`). A clause of a class that is not `#Final` cannot return a `new` object (`E0543`), and a hook cannot use the scheduler (`E0544`).
 - A field or static field of a class type that has a `set` clause needs an initializer (`E0545`); `= nil` is one, which the setter then admits.
 
 A live object's dynamic class selects its hook. A nil keeps the class policy of the admission or getter that produced it. If an incoming nil has no policy, a setter uses the previous stored value's policy, then the declared class. A getter of a plain nil also falls back to the declared class. An empty interface or umbrella `class` binding supplies no fallback class of its own. All nils compare equal and fail a type test. A checked cast of a typed nil uses its policy to decide whether that cast is valid.
@@ -614,7 +614,7 @@ record    := "record" ["implements" type ("," type)*] "(" component ("," compone
 component := tag* name ":" type
 ```
 
-`record` is a contextual word. It begins a record only as the first token of the initializer of a `let` or `const` declaration without a type annotation, and only when `implements`, or `(` followed by any tags and then a name and `:`, follows it; everywhere else `record` is an ordinary name, so `record()`, `record("B")` and `record < limit` keep their meaning. A call of a function named `record` whose first argument is named, written as the whole initializer of an unannotated declaration, is written `(record)(count: limit)`.
+`record` is a contextual word. It begins a record only as the first token of the initializer of a `let` or `const` declaration without a type annotation, and only when `implements`, or `(` followed by any tags and then a name and `:`, follows it; everywhere else `record` is a [reserved word](CoreLanguage#reserved-words) that names only a member, so `names.record()`, `names.record("B")` and `names.record < limit` keep their meaning, and a member named `record` called with a named argument is a call: `let x = names.record(count: limit);`.
 
 Each component becomes an `export last` field, in order, and the record has exactly one constructor, `export let init = func(id: int64, name: string) => set;`, so a record is constructed like any class: `new User(7, "Ada")`, target-typed `new(7, "Ada")`, or with [named arguments](CoreLanguage#named-arguments) whose labels are the field names. A component takes no default, no modifier and no grouping ([E0570](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0570.md)); a record needs at least one component, and its body holds components only: no methods, constructors, accessors, nested types or static members. A record is not generic and has no base class.
 
@@ -709,7 +709,7 @@ let sum = func(tree: Tree) -> int => match (tree) {
 };
 
 let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let tree = Tree.Branch { right: Tree.Leaf(2), left: Tree.Branch { left: Tree.Leaf(1), right: Tree.Empty } };
         console.print_line(sum(tree).to_string());
         console.print_line(tree.to_string());
@@ -896,7 +896,7 @@ A value given to another task through `spawn` (the callee value, a method's rece
 | A function value | When every closure of its type that the program creates has transferable captures. A named function has no captures. A closure that captures an object, array, or list is not transferable, because a copy of a closure shares what it captured. |
 | A `Std.Concurrent` handle: `Sender<T>`, `Receiver<T>`, `Closer<T>`, `Timer`, `AtomicInt64`, `Semaphore`, `Guarded<T>` | Yes, and its fields are transferable |
 | An instance of a class marked `#Immutable` ([below](#immutable-classes)) | When its fields are, which a specialization with mutable type arguments may not be; tasks share the instance |
-| An instance of a monitor, a class whose exported methods are all `#Synchronized` ([below](#monitors)) | Yes, for a task: tasks share the instance. Not for a parallel map item, which receives copies |
+| An instance of a monitor, a class whose exported methods are all `synchronized` ([below](#monitors)) | Yes, for a task: tasks share the instance. Not for a parallel map item, which receives copies |
 | Any other class instance, including library collections, `StringBuilder`, classes whose fields are all constant but that are not marked `#Immutable`, and classes marked `#NotThreadSafe` | No |
 | An array or a list | No. Its elements can be assigned, so a variadic call whose arguments are packed into an array cannot be spawned. |
 | A primitive reference, `MemorySegment`, and every native handle | No |
@@ -923,7 +923,7 @@ A class marked `#Immutable` promises that no field of an instance changes after 
 
 <!-- example: check -->
 ```neura
-#Immutable
+.Immutable
 let Money = class (
     export last currency: string;
     export last cents: int64;
@@ -941,7 +941,7 @@ Tasks share the instances of an `#Immutable` class: passing one to `spawn` or se
 
 ### Monitors
 
-A *monitor* is a class whose exported methods are all `#Synchronized`: each runs with exclusive access to its receiver, under a guard per instance, and a method may call the methods of its own receiver. Tasks share a monitor's instances when its fields have transferable types and its state is reached only through the receiver of its own methods. [Concurrency, section 8.1](Concurrency#81-monitors) gives the rules, the guard, and the choice between a monitor and `Guarded<T>`.
+A *monitor* is a class whose exported methods are all `synchronized`: each runs with exclusive access to its receiver, under a guard per instance, and a method may call the methods of its own receiver. Tasks share a monitor's instances when its fields have transferable types and its state is reached only through the receiver of its own methods. [Concurrency, section 8.1](Concurrency#81-monitors) gives the rules, the guard, and the choice between a monitor and `Guarded<T>`.
 
 ### Task-safe calls
 

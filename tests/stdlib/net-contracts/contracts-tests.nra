@@ -27,7 +27,7 @@ let ContractsTests = module (
             };
         };
 
-        export let.override to_string = func -> string => "Tagging";
+        export override let to_string = func -> string => "Tagging";
     );
 
     // Changes types: parses the text request to a number for the next service and prints its answer.
@@ -43,7 +43,7 @@ let ContractsTests = module (
             };
         };
 
-        export let.override to_string = func -> string => "Parsing";
+        export override let to_string = func -> string => "Parsing";
     );
 
     let echo = func(request: string) -> result.Result<string> => result.Result<string>.Ok("<" + request + ">");
@@ -99,7 +99,7 @@ let ContractsTests = module (
             return result.Result<unit.Unit>.Ok(unit.Unit.Value);
         };
 
-        export let.override to_string = func -> string => "Loopback";
+        export override let to_string = func -> string => "Loopback";
     );
 
     export let test_framed_transport = func {
@@ -125,7 +125,7 @@ let ContractsTests = module (
 
         export let close = func -> result.Result<unit.Unit> => result.Result<unit.Unit>.Ok(unit.Unit.Value);
 
-        export let.override to_string = func -> string => "Counting";
+        export override let to_string = func -> string => "Counting";
     );
 
     export let test_listener_is_an_endpoint = func {

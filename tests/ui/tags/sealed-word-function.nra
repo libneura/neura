@@ -1,0 +1,2 @@
+// The word 'sealed' on a function: the message names the word.
+sealed let helper = func -> int => 1;

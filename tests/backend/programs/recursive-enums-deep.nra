@@ -57,8 +57,8 @@ let reverse = func(list: Ints) -> Ints {
 };
 
 // build(count) with `last` instead of 0 as its innermost element.
-let build_ending = func(count: int, last: int) -> Ints {
-    let list = Ints.Cons(last, Ints.Nil);
+let build_ending = func(count: int, last_: int) -> Ints {
+    let list = Ints.Cons(last_, Ints.Nil);
     for (let i in 1 .. count) {
         list = Ints.Cons(i, list);
     }
@@ -98,7 +98,7 @@ let left_depth = func(tree: Tree) -> int {
 };
 
 let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let list = build(100000);
         console.print_line("total " + total(list).to_string());
         // A copy shares the boxes; the reversed list is a new chain of 100,000 boxes.

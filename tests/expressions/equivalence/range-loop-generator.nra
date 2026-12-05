@@ -20,7 +20,7 @@ let values = iterator(count: int) -> int {
 };
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let text = "";
         for (let value: int in values(4)) {
             text = text + " " + value.to_string();

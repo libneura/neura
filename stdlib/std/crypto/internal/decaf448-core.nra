@@ -140,6 +140,6 @@ export let Decaf448Core = module (
             return ed.add(map(left), map(right));
         };
 
-        export let.override to_string = func -> string => "Decaf448Core.Group";
+        export override let to_string = func -> string => "Decaf448Core.Group";
     );
 );

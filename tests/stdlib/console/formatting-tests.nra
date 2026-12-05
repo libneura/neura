@@ -5,7 +5,7 @@ let variadic = import:Std.Core.Variadic;
 
 let FormattingTests = module (
     let Label = class (
-        export let.override to_string = func -> string => "example";
+        export override let to_string = func -> string => "example";
     );
 
     export let test_format_values = func {

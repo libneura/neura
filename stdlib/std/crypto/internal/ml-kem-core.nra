@@ -466,6 +466,6 @@ export let MlKemCore = module (
             return true;
         };
 
-        export let.override to_string = func -> string => "MlKemCore.Engine(k = " .. k.to_string() .. ")";
+        export override let to_string = func -> string => "MlKemCore.Engine(k = " .. k.to_string() .. ")";
     );
 );

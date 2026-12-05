@@ -18,9 +18,9 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **Hex** · [`export let encode = func(bytes: uint8[list]) -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/encoding/hex.nra#L16)
-  Two lowercase hex digits per byte, most significant first. Tagged `#NoDiscard`, `#Pure`, `#ThreadSafe`.
+  Two lowercase hex digits per byte, most significant first. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
 - **Hex** · [`export let decode = func(text: string) -> Result<uint8[list]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/encoding/hex.nra#L23)
-  The bytes the digits encode. A byte that is not a hex digit fails with an Encoding error at its offset ("invalid hex digit"); an odd number of digits fails at the text's length ("odd number of hex digits"). Tagged `#NoDiscard`, `#Pure`, `#ThreadSafe`.
+  The bytes the digits encode. A byte that is not a hex digit fails with an Encoding error at its offset ("invalid hex digit"); an odd number of digits fails at the text's length ("odd number of hex digits"). Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
 <!-- END SOURCE API -->
 
 ## Detailed contracts

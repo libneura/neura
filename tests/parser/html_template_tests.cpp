@@ -35,7 +35,7 @@ std::string_view spelling(std::string_view source, const Span& span) {
 
 void fragments() {
     const std::string source =
-        "let view = new html(name, label: string, #Unused handler: func(string) -> void,) {\r\n"
+        "let view = new html(name, label: string, .Unused handler: func(string) -> void,) {\r\n"
         "    <p title='{not a hole}' data-note={label} on:click.stop_propagation={handler}>"
         "caf\xc3\xa9 {name /* } */}</p>\r\n"
         "    <!-- ignored { content -->\r\n"

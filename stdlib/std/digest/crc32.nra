@@ -38,7 +38,7 @@ export let Crc32 = module (
         };
 
         /// @brief Names the hasher.
-        export let.override to_string = func -> string => "Crc32";
+        export override let to_string = func -> string => "Crc32";
     );
 
     /// @brief A new checksum with no bytes added.

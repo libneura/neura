@@ -18,7 +18,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **Instant** · [`export let Instant = class implements Comparable<Instant>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/instant.nra#L22)
-  An immutable point on the UTC timeline, normalized to whole seconds and a nonnegative fraction. Tagged `#Final`, `#NoDiscard`, `#Immutable`, `#ThreadSafe`.
+  An immutable point on the UTC timeline, normalized to whole seconds and a nonnegative fraction. Tagged `.Final`, `.NoDiscard`, `.Immutable`, `.ThreadSafe`.
 - **Instant.Instant** · [`export last epoch_seconds: int64`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/instant.nra#L24)
   The whole-second offset from the Unix epoch.
 - **Instant.Instant** · [`export last nanos: int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/instant.nra#L26)
@@ -26,31 +26,31 @@ The following public declarations are taken from the module source; each links t
 - **Instant.Instant** · [`export let init = func(epoch_seconds: int64, nanos: int)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/instant.nra#L29)
   Stores whole seconds and an already-normalized nanosecond adjustment.
 - **Instant.Instant** · [`export let to_epoch_millis = func -> int64`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/instant.nra#L36)
-  Milliseconds since the epoch, rounded toward negative infinity. Tagged `#Pure`.
+  Milliseconds since the epoch, rounded toward negative infinity. Tagged `.Pure`.
 - **Instant.Instant** · [`export let plus = func(span: duration.Duration) -> Instant`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/instant.nra#L47)
-  Adds a duration and normalizes the nanosecond fraction, borrowing or carrying as needed. Tagged `#Pure`.
+  Adds a duration and normalizes the nanosecond fraction, borrowing or carrying as needed. Tagged `.Pure`.
 - **Instant.Instant** · [`export let minus = func(span: duration.Duration) -> Instant`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/instant.nra#L59)
-  Subtracts a duration without negating it first, then normalizes the fraction. Tagged `#Pure`.
+  Subtracts a duration without negating it first, then normalizes the fraction. Tagged `.Pure`.
 - **Instant.Instant** · [`export let duration_since = func(other: Instant) -> duration.Duration`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/instant.nra#L71)
-  This instant minus `other`. Traps (reason 1) when the difference does not fit a Duration. Tagged `#Pure`.
+  This instant minus `other`. Traps (reason 1) when the difference does not fit a Duration. Tagged `.Pure`.
 - **Instant.Instant** · [`export let to_local = func(offset: zone_offset.ZoneOffset) -> local_date_time.LocalDateTime`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/instant.nra#L89)
-  Traps with "invalid argument: date out of range" when the local date is outside years -999,999 through 999,999. Tagged `#Pure`.
+  Traps with "invalid argument: date out of range" when the local date is outside years -999,999 through 999,999. Tagged `.Pure`.
 - **Instant.Instant** · [`export let compare_to = func(other: Instant) -> Ordering`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/instant.nra#L99)
-  Orders instants by epoch second and then by nanosecond adjustment. Tagged `#Pure`.
-- **Instant.Instant** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/instant.nra#L111)
+  Orders instants by epoch second and then by nanosecond adjustment. Tagged `.Pure`.
+- **Instant.Instant** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/instant.nra#L111)
   Tests equality of epoch seconds and nanosecond adjustments. Reading the argument can run its class hook.
-- **Instant.Instant** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/instant.nra#L120)
-  Combines the hashes of the seconds and nanosecond adjustment. Tagged `#Pure`.
-- **Instant.Instant** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/instant.nra#L128)
-  YYYY-MM-DDTHH:MM:SS, a fraction of 3, 6, or 9 digits (the shortest that is exact) when the nanoseconds are not zero, then Z. Years outside 0000 through 9999 have a sign and at least four digits; every int64 second count has a text. Tagged `#Pure`.
+- **Instant.Instant** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/instant.nra#L120)
+  Combines the hashes of the seconds and nanosecond adjustment. Tagged `.Pure`.
+- **Instant.Instant** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/instant.nra#L128)
+  YYYY-MM-DDTHH:MM:SS, a fraction of 3, 6, or 9 digits (the shortest that is exact) when the nanoseconds are not zero, then Z. Years outside 0000 through 9999 have a sign and at least four digits; every int64 second count has a text. Tagged `.Pure`.
 - **Instant** · [`export const Epoch: Instant = new Instant(0, 0)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/instant.nra#L137)
   The Unix epoch, 1970-01-01T00:00:00Z.
 - **Instant** · [`export let of_epoch_seconds = func(seconds: int64, nanos: int) -> Instant`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/instant.nra#L142)
-  `nanos` may be any int: whole seconds in it move into the seconds, and a negative remainder borrows one. Tagged `#Pure`, `#ThreadSafe`.
+  `nanos` may be any int: whole seconds in it move into the seconds, and a negative remainder borrows one. Tagged `.Pure`, `.ThreadSafe`.
 - **Instant** · [`export let of_epoch_millis = func(millis: int64) -> Instant`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/instant.nra#L150)
-  Converts a signed millisecond count into normalized epoch seconds and nanoseconds. Tagged `#Pure`, `#ThreadSafe`.
+  Converts a signed millisecond count into normalized epoch seconds and nanoseconds. Tagged `.Pure`, `.ThreadSafe`.
 - **Instant** · [`export let parse = func(text: string) -> result.Result<Instant>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/instant.nra#L161)
-  The to_string form with a fraction of one through nine digits, and Z or a numeric offset (+HH:MM or -HH:MM, at most 18:00) after the time. Years are -999,999 through 999,999. Errors are those of LocalDate.parse and LocalTime.parse for the date and time, then those of ZoneOffset.parse for the offset. Tagged `#NoDiscard`, `#Pure`, `#ThreadSafe`.
+  The to_string form with a fraction of one through nine digits, and Z or a numeric offset (+HH:MM or -HH:MM, at most 18:00) after the time. Years are -999,999 through 999,999. Errors are those of LocalDate.parse and LocalTime.parse for the date and time, then those of ZoneOffset.parse for the offset. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
 <!-- END SOURCE API -->
 
 ## Detailed contracts

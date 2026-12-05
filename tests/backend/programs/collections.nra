@@ -4,7 +4,7 @@ let console = import:Std.Io.Console;
 let program = import:Std.Program;
 
 let Collections = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let names: string[] = ["Ada", "Lin"];
         names[0] = "Grace";
         console.print_line(names[0] + " and " + names[1]);

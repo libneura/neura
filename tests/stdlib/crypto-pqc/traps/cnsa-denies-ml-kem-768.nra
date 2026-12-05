@@ -5,7 +5,7 @@ let ml_kem = import:Std.Crypto.Pqc.MlKem;
 let program = import:Std.Program;
 
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         crypto_policy.set_policy(crypto_policy.Policy.Cnsa2_0);
         let _ = new ml_kem.MlKem(ml_kem.ParameterSet.MlKem1024);
         let _ = new ml_kem.MlKem(ml_kem.ParameterSet.MlKem768);

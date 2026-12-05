@@ -18,7 +18,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **IntRange** · [`export let IntRange = class implements iterables.Iterable<int>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/int-range.nra#L15)
-  An immutable half-open arithmetic progression with a nonzero stride. Tagged `#Final`, `#Immutable`, `#ThreadSafe`. Since 0.1.0.
+  An immutable half-open arithmetic progression with a nonzero stride. Tagged `.Final`, `.Immutable`, `.ThreadSafe`. Since 0.1.0.
 - **IntRange.IntRange** · [`export last start: int { get }`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/int-range.nra#L18)
   The inclusive start bound. Since 0.2.0.
 - **IntRange.IntRange** · [`export last end: int { get }`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/int-range.nra#L23)
@@ -27,28 +27,28 @@ The following public declarations are taken from the module source; each links t
   The signed stride between successive values; never zero. Since 0.2.0.
 - **IntRange.IntRange** · [`export let init = func(start_value: int, end_value: int, step_value: int)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/int-range.nra#L32)
   Stores the bounds and step. A zero step traps.
-- **IntRange.IntRange** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/int-range.nra#L43)
+- **IntRange.IntRange** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/int-range.nra#L43)
   Progressions compare by their defining bounds and step. Reading the argument can run its class hook.
-- **IntRange.IntRange** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/int-range.nra#L52)
-  Combines the start, end, and step into a hash. Tagged `#Pure`.
-- **IntRange.IntRange** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/int-range.nra#L60)
-  Formats the progression as `start..end:step`. Tagged `#Pure`.
+- **IntRange.IntRange** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/int-range.nra#L52)
+  Combines the start, end, and step into a hash. Tagged `.Pure`.
+- **IntRange.IntRange** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/int-range.nra#L60)
+  Formats the progression as `start..end:step`. Tagged `.Pure`.
 - **IntRange.IntRange** · [`export let size = func -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/int-range.nra#L66)
-  The number of values. Computed in int64; a range with more than Int32.Max values traps (reason 1) in the conversion to int. Tagged `#Pure`.
+  The number of values. Computed in int64; a range with more than Int32.Max values traps (reason 1) in the conversion to int. Tagged `.Pure`.
 - **IntRange.IntRange** · [`export let is_empty = func -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/int-range.nra#L70)
-  Reports whether the bounds leave no values in the stride's direction. Tagged `#Pure`.
+  Reports whether the bounds leave no values in the stride's direction. Tagged `.Pure`.
 - **IntRange.IntRange** · [`export let contains = func(value: int) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/int-range.nra#L74)
-  Tests whether the value lies within the bounds and on a stride boundary. Tagged `#Pure`.
+  Tests whether the value lies within the bounds and on a stride boundary. Tagged `.Pure`.
 - **IntRange.IntRange** · [`export let get = func(index: int) -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/int-range.nra#L86)
-  The value at `index`. An index outside 0 through size() - 1 traps with "invalid argument: index out of range". Tagged `#Pure`.
+  The value at `index`. An index outside 0 through size() - 1 traps with "invalid argument: index out of range". Tagged `.Pure`.
 - **IntRange.IntRange** · [`export let to_list = func -> int[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/int-range.nra#L95)
-  A new built-in list of the values in order. Tagged `#Pure`.
+  A new built-in list of the values in order. Tagged `.Pure`.
 - **IntRange.IntRange** · [`export let iterator = func -> iterators.Iterator<int>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/int-range.nra#L116)
-  An iterator over the values in order, for for-each and other Iterable consumers. Tagged `#Pure`.
+  An iterator over the values in order, for for-each and other Iterable consumers. Tagged `.Pure`.
 - **IntRange** · [`export let of = func(start: int, end: int) -> IntRange`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/int-range.nra#L170)
-  The values from `start` up to, but not including, `end`. Tagged `#NoDiscard`, `#Pure`, `#ThreadSafe`. Since 0.1.0.
+  The values from `start` up to, but not including, `end`. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`. Since 0.1.0.
 - **IntRange** · [`export let stepped = func(start: int, end: int, step: int) -> IntRange`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/int-range.nra#L174)
-  A zero step traps with "invalid argument: zero step". Tagged `#NoDiscard`, `#Pure`, `#ThreadSafe`. Since 0.1.0.
+  A zero step traps with "invalid argument: zero step". Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`. Since 0.1.0.
 <!-- END SOURCE API -->
 
 ## Detailed contracts

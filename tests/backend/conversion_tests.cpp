@@ -879,7 +879,7 @@ NEURA_TEST(conversion, starting_host_bindings_are_checked_in_lowering) {
     std::ofstream(main, std::ios::binary) << R"(let probe = import:Std.Probe.Starting;
 let program = import:Std.Program;
 export let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         last value = probe.number(4);
         return program.ExitCode.Ok;
     };
@@ -950,7 +950,7 @@ export let Main = module:program.Entry (
         std::ofstream(main, std::ios::binary) << R"(let probe = import:Std.Probe.Starting;
 let program = import:Std.Program;
 export let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         last value = probe.give_away();
         return program.ExitCode.Ok;
     };

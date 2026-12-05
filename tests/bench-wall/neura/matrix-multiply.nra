@@ -11,7 +11,7 @@ let result = import:Std.Core.Result;
 export let MatrixMultiply = module:program.Entry (
     const Mask: int64 = 1073741823;
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let n = result.value_or<int32>(int32s.parse(args[0]), 0);
         let a = lists.filled<int64>(n * n, 0);
         let b = lists.filled<int64>(n * n, 0);

@@ -48,7 +48,7 @@ let native = func -> methods.MethodHandle {
 def program(body, declarations=""):
     return POINTER + ENTRY + declarations + """
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
 """ + body + """
         return program.ExitCode.Ok;
     };
@@ -436,7 +436,7 @@ let use = func(a: UniquePointer<Mutable>, b: SharedPointer<int[]>, c: WeakPointe
             ("shared value", "E0418", "SharedPointer needs a managed object type", "SharedPointer<int>"),
             ("weak value", "E0418", "WeakPointer needs a managed object type", "WeakPointer<bool>"),
             ("soft tuple", "E0418", "SoftPointer needs a managed object type", "SoftPointer<[int, int]>"),
-            ("atomic interface", "E0418", "AtomicPointer needs an #Immutable class type", "AtomicPointer<Shape>"),
+            ("atomic interface", "E0418", "AtomicPointer needs an .Immutable class type", "AtomicPointer<Shape>"),
             ("atomic mutable", "E0580", "an AtomicPointer can hold only a deeply immutable value",
              "AtomicPointer<Mutable>"),
         ):
@@ -775,7 +775,7 @@ let keep = func(item: Registered) {
             }
         }
 """, """
-#Immutable
+.Immutable
 let Config = class (
     export last debug: bool;
     export let init = func(enabled: bool) {
@@ -806,7 +806,7 @@ let Box = class (
         last final = slot.load();
         console.println("{} {}", counter.read(), final.read().number == 104 || final.read().number == 204);
 """, """
-#Immutable
+.Immutable
 let Version = class (
     export last number: int;
     export let init = func(value: int) {
@@ -1420,7 +1420,7 @@ let reject = func(views: ConstPointer<int64>[]) {
         for name, message, body, use in cases:
             with self.subTest(path=name):
                 diagnostic = self.reject(declarations + body, "E0602", message, use, (view_note,))
-                self.assertTrue(any(span.get("label") == "'ConstPointer<int64>' is marked #NotThreadSafe here"
+                self.assertTrue(any(span.get("label") == "'ConstPointer<int64>' is marked .NotThreadSafe here"
                                     for span in diagnostic["spans"]), diagnostic)
         # A read view in a const global is not task-safe for a spawned call.
         self.reject(declarations + '''

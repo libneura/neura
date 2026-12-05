@@ -19,7 +19,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **ByteRing** · [`export let ByteRing = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/byte-ring.nra#L18)
-  A mutable ring buffer of bytes with a fixed capacity. Tagged `#Final`, `#NoDiscard`. Since 0.3.0.
+  A mutable ring buffer of bytes with a fixed capacity. Tagged `.Final`, `.NoDiscard`. Since 0.3.0.
 - **ByteRing.ByteRing** · [`export let init = func(capacity_bytes: int)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/byte-ring.nra#L27)
   Creates an empty ring of `capacity_bytes` bytes; traps below 1.
 - **ByteRing.ByteRing** · [`export let capacity = func -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/byte-ring.nra#L38)
@@ -46,7 +46,7 @@ The following public declarations are taken from the module source; each links t
   Views of the readable bytes in order: none when empty, one, or two when they wrap. Valid until the ring next changes.
 - **ByteRing.ByteRing** · [`export let clear = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/byte-ring.nra#L126)
   Discards every readable byte.
-- **ByteRing.ByteRing** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/byte-ring.nra#L132)
+- **ByteRing.ByteRing** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/byte-ring.nra#L132)
   `ByteRing(length N, capacity M)`; the bytes are not shown.
 <!-- END SOURCE API -->
 

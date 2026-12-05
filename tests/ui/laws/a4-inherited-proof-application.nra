@@ -16,10 +16,10 @@ let Base = module (
 
 let Derived = module:Base (
     .Pure
-    export let.override spare = func -> bool => false;
+    export override let spare = func -> bool => false;
 
     .Pure
-    export let.override value = func -> bool => false;
+    export override let value = func -> bool => false;
 );
 
 let Leaf = module:Derived ();

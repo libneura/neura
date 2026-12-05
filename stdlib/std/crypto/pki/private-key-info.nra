@@ -74,7 +74,7 @@ export let PrivateKeyInfo = module (
         export let wipe = func => private_key.wipe();
 
         /// @brief A fixed placeholder for the private key.
-        export let.override to_string = func -> string => "PrivateKeyInfo(<redacted>)";
+        export override let to_string = func -> string => "PrivateKeyInfo(<redacted>)";
     );
 
     /// @brief An EncryptedPrivateKeyInfo with PBES2 parameters read out. Not secret: compared by DER.
@@ -147,7 +147,7 @@ export let PrivateKeyInfo = module (
             return authentication<PrivateKeyInfo>();
         };
 
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: EncryptedPrivateKeyInfo) {
                 return false;
             }
@@ -162,10 +162,10 @@ export let PrivateKeyInfo = module (
             return true;
         };
 
-        export let.override hash_code = func -> uint32 => der.hash_range(der_bytes, 0, der_bytes.length);
+        export override let hash_code = func -> uint32 => der.hash_range(der_bytes, 0, der_bytes.length);
 
         /// @brief "EncryptedPrivateKeyInfo(<cipher>, <iterations> iterations)".
-        export let.override to_string = func -> string => $"EncryptedPrivateKeyInfo({cipher.dotted}, {iterations} iterations)";
+        export override let to_string = func -> string => $"EncryptedPrivateKeyInfo({cipher.dotted}, {iterations} iterations)";
     );
 
     let fail = func<T>(offset: int, message: string) -> Result<T> =>

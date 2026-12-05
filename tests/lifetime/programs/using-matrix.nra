@@ -152,7 +152,7 @@ let UsingMatrix = module:program.Entry (
         }
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         show("ok, close ok", returns(true, false));
         show("ok, close fails", returns(true, true));
         show("err, close ok", returns(false, false));

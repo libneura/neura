@@ -19,7 +19,7 @@ let Box = class<T> (
 );
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let big: int64 = 5;
         console.print_line(identity(7).to_string());
         console.print_line(pair(1, "a"));

@@ -170,7 +170,7 @@ let with_connection_cases = func {
 };
 
 export let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let which = args[0];
         if (which == "order") {
             scope {

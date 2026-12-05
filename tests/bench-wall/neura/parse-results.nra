@@ -93,7 +93,7 @@ export let ParseResults = module:program.Entry (
         }
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         last n = result.value_or<int32>(int32s.parse(args[0]), 0);
         last lines: string[list] = new;
         let seed: int64 = 12345;

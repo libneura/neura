@@ -96,7 +96,7 @@ export let Linker = module (
         let wide_signed = func -> bool => not strings.contains(native.triple(), "-windows-");
 
         /// @brief Names the linker.
-        export let.override to_string = func -> string => "Linker";
+        export override let to_string = func -> string => "Linker";
     );
 
     /// @brief The signed carrier of a size in bytes.

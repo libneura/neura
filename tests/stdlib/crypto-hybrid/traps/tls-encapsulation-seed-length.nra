@@ -9,7 +9,7 @@ let tls = import:Std.Crypto.Pqc.X25519MlKem768;
 let vectors = import:HybridKemVectors;
 
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let kem = new tls.X25519MlKem768();
         last key = test.assert_ok(kem.parse_public_key(test.assert_ok(hex.decode(vectors.cases[1]))));
         let _ = kem.encapsulate_with(key, new);

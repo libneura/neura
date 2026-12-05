@@ -44,7 +44,7 @@ let Point = class (
 );
 
 let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let point = new Point(3, 4);
         console.print_line((point.x + point.y).to_string());
         return program.ExitCode.Ok;

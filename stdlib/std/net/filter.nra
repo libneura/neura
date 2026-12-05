@@ -38,7 +38,7 @@ export let Filter = module (
         export let call = func(request: Req) -> Result<Resp> => filter.apply(request, next);
 
         /// @brief The fixed text "FilteredService".
-        export let.override to_string = func -> string => "FilteredService";
+        export override let to_string = func -> string => "FilteredService";
     );
 
     /// @brief Two filters run one inside the other: `outer` sees the request first and `inner` calls the service.
@@ -60,7 +60,7 @@ export let Filter = module (
             outer.apply(request, new FilteredService<C, D, E, F>(inner, next));
 
         /// @brief The fixed text "ComposedFilter".
-        export let.override to_string = func -> string => "ComposedFilter";
+        export override let to_string = func -> string => "ComposedFilter";
     );
 
     /// @brief Simple filters run in list order around a service: the first filter added sees each request first
@@ -94,7 +94,7 @@ export let Filter = module (
         };
 
         /// @brief The text "FilterChain(N filters)".
-        export let.override to_string = func -> string => "FilterChain(" .. filters.length.to_string() .. " filters)";
+        export override let to_string = func -> string => "FilterChain(" .. filters.length.to_string() .. " filters)";
     );
 
     /// @brief `filter` bound to `service`.

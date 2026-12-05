@@ -9,7 +9,7 @@ error[E1404]: missing proof for inherited law 'Base.AlwaysTrue'
    |
 help: insert a proof skeleton
    |
-13 |     let.proof AlwaysTrue: { /* proof */ };
+13 |     proof let AlwaysTrue: { /* proof */ };
    |     ++++++++++++++++++++++++++++++++++++++
 
 For more information about this error, try `neura explain E1404`.

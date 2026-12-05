@@ -240,7 +240,7 @@ export let Date = module (
         };
 
         /// @brief "Reader".
-        export let.override to_string = func -> string => "Reader";
+        export override let to_string = func -> string => "Reader";
     );
 
     /// @brief Dispatches on the shape of the text: a comma after three bytes is IMF-fixdate, a comma later is

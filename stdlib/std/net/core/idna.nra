@@ -139,7 +139,7 @@ export let Idna = module (
             offset = label_offset;
         };
 
-        export let.override to_string = func -> string => text;
+        export override let to_string = func -> string => text;
     );
 
     /// @brief Splits on dots; a final empty label (the root) is dropped and reported by its absence.

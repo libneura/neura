@@ -32,7 +32,7 @@ export let BinaryTrees = module:program.Entry (
         return 1 + check(node.left) + check(node.right);
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let n = result.value_or<int32>(int32s.parse(args[0]), 0);
         let max_depth = n;
         if (max_depth < MinDepth + 2) {

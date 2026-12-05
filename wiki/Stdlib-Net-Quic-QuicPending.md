@@ -20,13 +20,13 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **QuicPending** · [`export let start_read = func(stream: QuicStream, maximum: int) -> pending.Pending<Result<Optional<uint8[list]>>>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/quic-pending.nra#L28)
-  Starts `stream.read(maximum)`, or `stream.read(maximum, timeout)`. Tagged `#NoDiscard`.
+  Starts `stream.read(maximum)`, or `stream.read(maximum, timeout)`. Tagged `.NoDiscard`.
 - **QuicPending** · [`export let start_write = func(stream: QuicStream, data: uint8[list]) -> pending.Pending<Result<Unit>>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/quic-pending.nra#L35)
-  Starts `stream.write(data)`, or `stream.write(data, timeout)`. Tagged `#NoDiscard`.
+  Starts `stream.write(data)`, or `stream.write(data, timeout)`. Tagged `.NoDiscard`.
 - **QuicPending** · [`export let start_accept_stream = func(connection: QuicConnection) -> pending.Pending<Result<QuicStream>>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/quic-pending.nra#L42)
-  Starts `connection.accept()`, or its form with a timeout: the next stream the peer opens. Tagged `#NoDiscard`.
+  Starts `connection.accept()`, or its form with a timeout: the next stream the peer opens. Tagged `.NoDiscard`.
 - **QuicPending** · [`export let start_accept = func(endpoint: QuicEndpoint) -> pending.Pending<Result<QuicConnection>>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/quic-pending.nra#L49)
-  Starts `endpoint.accept()`, or `endpoint.accept_within(timeout)`: the next connection. Tagged `#NoDiscard`.
+  Starts `endpoint.accept()`, or `endpoint.accept_within(timeout)`: the next connection. Tagged `.NoDiscard`.
 <!-- END SOURCE API -->
 
 ## Detailed contracts

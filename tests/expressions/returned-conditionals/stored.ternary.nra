@@ -27,7 +27,7 @@ let clamp = func(n: int) -> int {
 };
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line(sign(-2));
         console.print_line(sign(0));
         console.print_line(sign(7));

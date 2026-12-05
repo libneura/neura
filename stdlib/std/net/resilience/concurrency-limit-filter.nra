@@ -71,7 +71,7 @@ export let ConcurrencyLimitFilter = module (
         export let rejected = func -> int64 => shed;
 
         /// @brief Text such as "ConcurrencyLimitFilter(VegasLimit(limit 20), 0 in flight)".
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             "ConcurrencyLimitFilter(" .. limit.to_string() .. ", " .. active.to_string() .. " in flight)";
     );
 

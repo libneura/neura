@@ -63,7 +63,7 @@ let ConnectionTests = module (
             return result.Result<unit.Unit>.Ok(unit.Unit.Value);
         };
 
-        export let.override to_string = func -> string => "Scripted";
+        export override let to_string = func -> string => "Scripted";
     );
 
     let bytes_of = func(text: string) -> uint8[list] => test.assert_ok<uint8[list]>(hex.decode(text));
@@ -487,12 +487,12 @@ let ConnectionTests = module (
         test.assert_equal_string("plain", receive_text(deflate_server(plain_peer, 4096)));
     };
 
-    let deflate_response = func(request_value: handshake.ClientRequest, extension: string) -> uint8[list] {
+    let deflate_response = func(request_value: handshake.ClientRequest, extension_: string) -> uint8[list] {
         last headers: handshake.Header[list] = new;
         headers.append(new handshake.Header("Upgrade", "websocket"));
         headers.append(new handshake.Header("Connection", "Upgrade"));
         headers.append(new handshake.Header("Sec-WebSocket-Accept", handshake.accept_key(request_value.key)));
-        headers.append(new handshake.Header("Sec-WebSocket-Extensions", extension));
+        headers.append(new handshake.Header("Sec-WebSocket-Extensions", extension_));
         return strings.to_bytes(handshake.response_text(101, "Switching Protocols", headers));
     };
 

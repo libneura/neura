@@ -18,7 +18,7 @@ let read = func<T>(make: func() -> T) -> Result<T> {
 };
 
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let names = read<string[list]>(func() -> string[list] => new);
         let numbers = read<int[]>(func() -> int[] => [1, 2, 3]);
         return program.ExitCode.Ok;

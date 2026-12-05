@@ -203,7 +203,7 @@ export let LogAnalytics = module:program.Entry (
 
     let scaled = func(value: float64) -> int64 => (value * 1000.0) as int64;
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         if (args.length != 1) {
             return program.ExitCode.Failure;
         }

@@ -136,7 +136,7 @@ let Unary = class implements Service<calls.RpcRequest, calls.RpcResponse> (
     };
 
     export let call = func(request: calls.RpcRequest) -> result.Result<calls.RpcResponse> => body(request);
-    export let.override to_string = func -> string => "Unary";
+    export override let to_string = func -> string => "Unary";
 );
 
 let empty_call = func(request: calls.RpcRequest) -> result.Result<calls.RpcResponse> =>
@@ -451,7 +451,7 @@ let run_case = func(channel: grpc.GrpcChannel, name: string) -> result.Result<un
 };
 
 export let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         if (args.length >= 1 && args[0] == "server") {
             match (listeners.bind("127.0.0.1", 0)) {
                 result.Result.Ok(listener) => {

@@ -29,7 +29,7 @@ let spin_until_fired = func(timer: timers.Timer) -> bool {
 };
 
 export let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         scope {
             spawn nothing();
         }

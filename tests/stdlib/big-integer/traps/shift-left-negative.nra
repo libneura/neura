@@ -17,7 +17,7 @@ export let Main = module:program.Entry (
         return limbs;
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line("before");
         console.print_line(big.Ten.shift_left(-1).to_string());
         console.print_line("unreachable");

@@ -71,7 +71,7 @@ export let QuicStream = module (
             or func(timeout: Duration) -> Result<bool> => finish_within(support.timeout_nanos(timeout));
 
         /// @brief Text such as "QuicStream(4, 127.0.0.1:4433)".
-        export let.override to_string = func -> string => "QuicStream(" .. id.to_string() .. ", " .. label .. ")";
+        export override let to_string = func -> string => "QuicStream(" .. id.to_string() .. ", " .. label .. ")";
 
         let read_within = func(maximum: int, nanos: int64) -> Result<Optional<uint8[list]>> {
             if (maximum < 1) {

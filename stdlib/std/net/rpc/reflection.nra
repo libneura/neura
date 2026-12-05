@@ -58,7 +58,7 @@ export let Reflection = module (
         };
 
         /// @brief Equal when every part is.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: MethodDescriptor) {
                 return false;
             }
@@ -67,12 +67,12 @@ export let Reflection = module (
         };
 
         /// @brief Combines the parts.
-        export let.override hash_code = func -> uint32 => hashing.combine(hashing.combine(hashing.combine(
+        export override let hash_code = func -> uint32 => hashing.combine(hashing.combine(hashing.combine(
             strings.hash(name), strings.hash(input_type)), strings.hash(output_type)),
             (client_streaming ? 2 : 0) + (server_streaming ? 1 : 0));
 
         /// @brief `name(input) returns (output)` with `stream` markers, as in a `.proto` file.
-        export let.override to_string = func -> string => name .. "(" .. (client_streaming ? "stream " : "")
+        export override let to_string = func -> string => name .. "(" .. (client_streaming ? "stream " : "")
             .. input_type .. ") returns (" .. (server_streaming ? "stream " : "") .. output_type .. ")";
     );
 
@@ -147,7 +147,7 @@ export let Reflection = module (
             Result<uint8[list][list]>.Err(statuses.error(statuses.Code.Unimplemented, NoDescriptors));
 
         /// @brief The number of services.
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             "ReflectionRegistry(" .. services.length.to_string() .. " services)";
     );
 

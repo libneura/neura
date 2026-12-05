@@ -1,7 +1,7 @@
 error[E0488]: invalid extension function
  --> $DIR/extension-receiver-type-parameter.nra:2:30
   |
-2 | let.extension show = func<T>(value: T) -> T => value;
+2 | extension let show = func<T>(value: T) -> T => value;
   |                              ^^^^^ the receiver cannot be a bare type parameter without a bound
   |
   = help: an extension function extends one type, named by its first parameter

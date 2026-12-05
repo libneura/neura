@@ -1,5 +1,6 @@
 #pragma once
 
+#include "lexer/reserved_words.hpp"
 #include "util/diagnostic.hpp"
 
 #include <cstdint>

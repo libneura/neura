@@ -10,7 +10,7 @@ let test = import:Std.Test;
 
 // A primitive class used only as a key's algorithm type.
 let Marker = class (
-    export let.override to_string = func -> string => "Marker";
+    export override let to_string = func -> string => "Marker";
 );
 
 let CoreTests = module (

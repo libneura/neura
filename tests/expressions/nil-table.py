@@ -145,7 +145,7 @@ let f = func() { let first: Box[list] = new(); let second = first; second.append
 # Override: the base's result and parameter are marked through the override set.
 listing = check("edge-override-set", """
 let Base = class ( export let make = func(b: Box) -> Box => new Box(); );
-let Derived = class : Base ( export let.override make = func(b: Box) -> Box => nil; );
+let Derived = class : Base ( export override let make = func(b: Box) -> Box => nil; );
 let f = func(x: Base) -> Box => x.make(nil);
 """, {})
 results = [line for line in listing.splitlines() if re.match(r'^  result %\d+ "make"', line)]
@@ -207,10 +207,9 @@ let f = func(a: Pair, b: Pair) -> bool => a === b;
 check("record-generated-locked", """
 let Inner = record (v: int);
 let Pair = record (left: Inner, right: Inner);
-.Synchronized
-let Account = class (
+synchronized let Account = class (
     let count: int = 0;
-    export let.override equals = func(other: class) -> bool => other is Account;
+    export override let equals = func(other: class) -> bool => other is Account;
 );
 let touch = func(a: Account) -> bool => a.equals(a);
 let f = func(a: Pair, b: Pair) -> bool => a === b;

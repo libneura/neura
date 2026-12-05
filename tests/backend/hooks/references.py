@@ -11,7 +11,7 @@ NEURA = Path(sys.argv[1]).resolve()
 FIXTURES = Path(__file__).resolve().parent
 ENTRY = '''
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         BODY
         return program.ExitCode.Ok;
     };

@@ -10,7 +10,7 @@ export let Storage = module (
         export let init = func(index: uint32) => set;
 
         /// @brief Names the slot and its index.
-        export let.override to_string = func -> string => "Slot(" .. index.to_string() .. ")";
+        export override let to_string = func -> string => "Slot(" .. index.to_string() .. ")";
     );
 
     /// @brief Preserves a slot's ordinary Neura type, including a callable's signature.
@@ -24,6 +24,6 @@ export let Storage = module (
         };
 
         /// @brief Names the payload and its slot index.
-        export let.override to_string = func -> string => "Payload(" .. index.to_string() .. ")";
+        export override let to_string = func -> string => "Payload(" .. index.to_string() .. ")";
     );
 );

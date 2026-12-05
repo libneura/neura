@@ -5,7 +5,7 @@ let program = import:Std.Program;
 let writer = import:Std.Crypto.Pki.DerWriter;
 
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         // 2050-01-01T00:00:00Z needs GeneralizedTime.
         let _ = writer.utc_time(instant.of_epoch_seconds(2524608000, 0));
         return program.ExitCode.Ok;

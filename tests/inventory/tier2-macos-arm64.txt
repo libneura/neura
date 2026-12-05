@@ -240,7 +240,6 @@ server-worker-wire
 service-unit-environment
 service-unit-protocol
 source-docs
-source-tag-style
 specialization-growing-arguments
 specialization-growing-wrapper-tuple
 specialization-growing-wrapper-wide

@@ -246,7 +246,7 @@ export let TcpSocket = module (
 
         /// @brief Text such as "TcpSocket(to 127.0.0.1:8080)", naming the peer, dialed or accepted, or
         /// "TcpSocket(accepted on 127.0.0.1:9000)" for an accepted socket whose peer the host did not report.
-        export let.override to_string = func -> string => match (peer) {
+        export override let to_string = func -> string => match (peer) {
             Optional.Some(address) => "TcpSocket(to " .. address.to_string() .. ")",
             Optional.None => "TcpSocket(accepted on " .. label .. ")",
         };

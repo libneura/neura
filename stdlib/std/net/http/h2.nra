@@ -169,7 +169,7 @@ export let H2 = module (
         export let has_flag = func(flag: int) -> bool => (flags & flag) == flag;
 
         /// @brief Equal fields.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: FrameHeader) {
                 return false;
             }
@@ -178,10 +178,10 @@ export let H2 = module (
         };
 
         /// @brief Combines the fields.
-        export let.override hash_code = func -> uint32 => hashing.combine(17, strings.hash(to_string()));
+        export override let hash_code = func -> uint32 => hashing.combine(17, strings.hash(to_string()));
 
         /// @brief The fields by name.
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             "FrameHeader{length=" .. length.to_string() .. ", type=" .. frame_type.to_string() .. ", flags="
             .. flags.to_string() .. ", stream=" .. stream_id.to_string() .. "}";
     );
@@ -220,7 +220,7 @@ export let H2 = module (
         };
 
         /// @brief Equal settings in the same order.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: Settings) {
                 return false;
             }
@@ -228,10 +228,10 @@ export let H2 = module (
         };
 
         /// @brief The hash of the text form.
-        export let.override hash_code = func -> uint32 => hashing.combine(17, strings.hash(to_string()));
+        export override let hash_code = func -> uint32 => hashing.combine(17, strings.hash(to_string()));
 
         /// @brief "Settings{id=value, ...}".
-        export let.override to_string = func -> string {
+        export override let to_string = func -> string {
             let text = "Settings{";
             for (let i = 0; i < ids.length; i++) {
                 if (i > 0) {
@@ -430,7 +430,7 @@ export let H2 = module (
         };
 
         /// @brief The authority.
-        export let.override to_string = func -> string => "H2Connection{" .. authority .. "}";
+        export override let to_string = func -> string => "H2Connection{" .. authority .. "}";
     );
 
     let frame_bytes = func(header: FrameHeader, payload: uint8[list]) -> uint8[list] {
@@ -789,7 +789,7 @@ export let H2 = module (
             new H2Settings(header_list_limit, max_streams, stream_window, max_body, connection_buffer, preface, idle);
 
         /// @brief The fields by name.
-        export let.override to_string = func -> string => "H2Settings{header_list_limit=" .. header_list_limit.to_string()
+        export override let to_string = func -> string => "H2Settings{header_list_limit=" .. header_list_limit.to_string()
             .. ", max_streams=" .. max_streams.to_string() .. ", stream_window=" .. stream_window.to_string()
             .. ", max_body=" .. max_body.to_string() .. ", connection_buffer=" .. connection_buffer.to_string()
             .. ", preface_timeout=" .. preface_timeout.to_string() .. ", idle_timeout=" .. idle_timeout.to_string() .. "}";
@@ -849,7 +849,7 @@ export let H2 = module (
         export let close = func -> Result<Unit> => stream.close();
 
         /// @brief "TcpTransport(STREAM)".
-        export let.override to_string = func -> string => "TcpTransport(" .. stream.to_string() .. ")";
+        export override let to_string = func -> string => "TcpTransport(" .. stream.to_string() .. ")";
     );
 
     /// @brief What `H2Stream.next` returns: the response's header fields, a piece of its body, its trailers, or its
@@ -983,7 +983,7 @@ export let H2 = module (
         };
 
         /// @brief "H2Stream(ID)".
-        export let.override to_string = func -> string => "H2Stream(" .. state.id.to_string() .. ")";
+        export override let to_string = func -> string => "H2Stream(" .. state.id.to_string() .. ")";
     );
 
     /// @brief A byte `Transport` over one `H2Stream` whose response has started: received DATA, then `None` at the
@@ -1047,7 +1047,7 @@ export let H2 = module (
         };
 
         /// @brief "H2StreamTransport(STREAM)".
-        export let.override to_string = func -> string => "H2StreamTransport(" .. stream.to_string() .. ")";
+        export override let to_string = func -> string => "H2StreamTransport(" .. stream.to_string() .. ")";
     );
 
     /// @brief An HTTP/2 client connection, task-local. Its requests may run one after another, or as several
@@ -1227,7 +1227,7 @@ export let H2 = module (
         };
 
         /// @brief "H2Client(SCHEME://AUTHORITY)".
-        export let.override to_string = func -> string => "H2Client(" .. scheme .. "://" .. authority .. ")";
+        export override let to_string = func -> string => "H2Client(" .. scheme .. "://" .. authority .. ")";
     );
 
     /// @brief An `Http.Transport` over one `H2Client`, so that `Http.Client` runs over HTTP/2. It sends each
@@ -1270,7 +1270,7 @@ export let H2 = module (
         };
 
         /// @brief "H2Transport(CLIENT)".
-        export let.override to_string = func -> string => "H2Transport(" .. client.to_string() .. ")";
+        export override let to_string = func -> string => "H2Transport(" .. client.to_string() .. ")";
     );
 
     /// @brief A client connection over `transport`, already connected to `authority` with prior knowledge of
@@ -1620,7 +1620,7 @@ export let H2 = module (
         };
 
         /// @brief "WaitGuard".
-        export let.override to_string = func -> string => "WaitGuard";
+        export override let to_string = func -> string => "WaitGuard";
     );
 
     /// @brief The monotonic clock's reading, or `None` without the clock.
@@ -1948,7 +1948,7 @@ export let H2 = module (
         };
 
         /// @brief "H2ServerStream(ID)".
-        export let.override to_string = func -> string => "H2ServerStream(" .. state.id.to_string() .. ")";
+        export override let to_string = func -> string => "H2ServerStream(" .. state.id.to_string() .. ")";
     );
 
     /// @brief Serves one HTTP/2 connection over `transport` stream by stream, for calls that stream: reads the client's

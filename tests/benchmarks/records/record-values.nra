@@ -11,7 +11,7 @@ let result = import:Std.Core.Result;
 let Point = record (x: int, y: int, label: string);
 
 let RecordValues = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let n = result.value_or<int>(int32s.parse(args[0]), 0);
         let equal = 0;
         let mixed: uint32 = 0;

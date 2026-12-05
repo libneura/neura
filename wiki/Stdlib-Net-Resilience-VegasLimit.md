@@ -19,7 +19,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **VegasLimit** · [`export let VegasLimit = class implements limits.AdaptiveLimit`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/vegas-limit.nra#L30)
-  A TCP Vegas style adaptive limit. Tagged `#Final`, `#NotThreadSafe`.
+  A TCP Vegas style adaptive limit. Tagged `.Final`, `.NotThreadSafe`.
 - **VegasLimit.VegasLimit** · [`export let init = func(initial: int, minimum: int, maximum: int, weight: float64, alpha: int, beta: int)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/vegas-limit.nra#L48)
   A limit starting at `initial`. Traps with "invalid argument: <name>" unless 1 <= min <= initial <= max, 0 < smoothing <= 1, and alpha and beta are both 0 (the defaults) or 0 < alpha <= beta.
 - **VegasLimit.VegasLimit** · [`export let limit = func -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/vegas-limit.nra#L70)
@@ -32,14 +32,14 @@ The following public declarations are taken from the module source; each links t
   Updates the estimate as described for the module. A non-positive RTT traps with "invalid argument: rtt".
 - **VegasLimit.VegasLimit** · [`export let reset_rtt_noload = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/vegas-limit.nra#L116)
   Forgets the no-load RTT; the next sample sets it again.
-- **VegasLimit.VegasLimit** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/vegas-limit.nra#L121)
+- **VegasLimit.VegasLimit** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/vegas-limit.nra#L121)
   Text such as "VegasLimit(limit 20)".
 - **VegasLimit** · [`export let create = func -> VegasLimit`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/vegas-limit.nra#L135)
-  Netflix's defaults: initial 20, min 1, max 1000, smoothing 1, alpha `3 * log(L)`, beta `6 * log(L)`. Tagged `#NoDiscard`.
+  Netflix's defaults: initial 20, min 1, max 1000, smoothing 1, alpha `3 * log(L)`, beta `6 * log(L)`. Tagged `.NoDiscard`.
 - **VegasLimit** · [`export let of = func(initial: int, min_limit: int, max_limit: int, smoothing: float64) -> VegasLimit`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/vegas-limit.nra#L139)
-  A limit with the default alpha and beta. Tagged `#NoDiscard`.
+  A limit with the default alpha and beta. Tagged `.NoDiscard`.
 - **VegasLimit** · [`export let with_thresholds = func(initial: int, min_limit: int, max_limit: int, smoothing: float64, alpha: int, beta: int) -> VegasLimit`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/vegas-limit.nra#L144)
-  A limit with fixed queue thresholds, as in classic TCP Vegas. Tagged `#NoDiscard`.
+  A limit with fixed queue thresholds, as in classic TCP Vegas. Tagged `.NoDiscard`.
 <!-- END SOURCE API -->
 
 ## Detailed contracts

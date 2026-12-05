@@ -5,7 +5,7 @@ let json = import:Std.Encoding.Json;
 let program = import:Std.Program;
 
 export let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line(json.number_to_big_decimal("-2.50").to_string());
         let value = json.number_to_big_decimal("2.");
         console.print_line("after");

@@ -25,7 +25,7 @@ let wrapped = func() -> Slot {
 };
 
 let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let local: int = 41;
         let slot = Slot.Borrow(local);
         let holder = new Holder();

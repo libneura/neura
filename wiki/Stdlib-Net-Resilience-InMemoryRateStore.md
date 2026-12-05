@@ -19,7 +19,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **InMemoryRateStore** · [`export let InMemoryRateStore = class implements stores.RateStore`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/in-memory-rate-store.nra#L14)
-  A rate store over a hash map. Tagged `#Final`, `#NotThreadSafe`.
+  A rate store over a hash map. Tagged `.Final`, `.NotThreadSafe`.
 - **InMemoryRateStore.InMemoryRateStore** · [`export let init = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/in-memory-rate-store.nra#L19)
   An empty store.
 - **InMemoryRateStore.InMemoryRateStore** · [`export let get = func(key: string) -> Result<optional.Optional<int64>>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/in-memory-rate-store.nra#L23)
@@ -32,10 +32,10 @@ The following public declarations are taken from the module source; each links t
   The number of keys.
 - **InMemoryRateStore.InMemoryRateStore** · [`export let clear = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/in-memory-rate-store.nra#L55)
   Removes every key.
-- **InMemoryRateStore.InMemoryRateStore** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/in-memory-rate-store.nra#L60)
+- **InMemoryRateStore.InMemoryRateStore** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/in-memory-rate-store.nra#L60)
   Text such as "InMemoryRateStore(3 keys)".
 - **InMemoryRateStore** · [`export let create = func -> InMemoryRateStore`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/in-memory-rate-store.nra#L65)
-  An empty store. Tagged `#NoDiscard`.
+  An empty store. Tagged `.NoDiscard`.
 <!-- END SOURCE API -->
 
 ## Detailed contracts

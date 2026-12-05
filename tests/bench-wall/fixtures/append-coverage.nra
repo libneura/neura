@@ -53,7 +53,7 @@ export let AppendCoverage = module:program.Entry (
         return checksum;
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let rounds = DefaultRounds;
         if (args.length > 0) {
             rounds = result.value_or<int32>(int32s.parse(args[0]), DefaultRounds);

@@ -19,7 +19,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **TcpServer** · [`export let TcpServer = class implements Listener<SocketAddr, TcpSocket>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/tcp-server.nra#L30)
-  A listening TCP socket that yields `TcpSocket`s. Tagged `#Final`, `#NoDiscard(reason: "a server must be closed")`, `#NotThreadSafe`.
+  A listening TCP socket that yields `TcpSocket`s. Tagged `.Final`, `.NoDiscard(reason: "a server must be closed")`, `.NotThreadSafe`.
 - **TcpServer.TcpServer** · [`export last multipath: bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/tcp-server.nra#L38)
   True when the listener uses Multipath TCP.
 - **TcpServer.TcpServer** · [`export let init = func(opened: socket.Handle, address: SocketAddr, uses_multipath: bool)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/tcp-server.nra#L43)
@@ -29,15 +29,15 @@ The following public declarations are taken from the module source; each links t
 - **TcpServer.TcpServer** · [`export let local_port = func -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/tcp-server.nra#L55)
   The bound port.
 - **TcpServer.TcpServer** · [`export let accept = func -> Result<TcpSocket>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/tcp-server.nra#L60)
-  Waits for the next connection. Fails with Closed after close, and with Cancelled when the task's scope is cancelled first. Tagged `#NoDiscard`.
+  Waits for the next connection. Fails with Closed after close, and with Cancelled when the task's scope is cancelled first. Tagged `.NoDiscard`.
 - **TcpServer.TcpServer** · [`export let close = func -> Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/tcp-server.nra#L80)
   Releases the listener, as `TcpListener.close`. Closing again returns Ok.
-- **TcpServer.TcpServer** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/tcp-server.nra#L86)
+- **TcpServer.TcpServer** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/tcp-server.nra#L86)
   Text such as "TcpServer(127.0.0.1:8080)".
 - **TcpServer** · [`export let bind = func(address: SocketAddr) -> Result<TcpServer>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/tcp-server.nra#L101)
-  Listens on `address` with no options. Port 0 asks the host for a free port. Tagged `#NoDiscard`.
+  Listens on `address` with no options. Port 0 asks the host for a free port. Tagged `.NoDiscard`.
 - **TcpServer** · [`export let bind_with = func(address: SocketAddr, options: SocketOptions) -> Result<TcpServer>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/tcp-server.nra#L107)
-  Listens on `address` with an option set built for `SocketKind.TcpListener` (another kind traps with "invalid argument"). Bind-time options are applied before the host creates the listener. Tagged `#NoDiscard`.
+  Listens on `address` with an option set built for `SocketKind.TcpListener` (another kind traps with "invalid argument"). Bind-time options are applied before the host creates the listener. Tagged `.NoDiscard`.
 <!-- END SOURCE API -->
 
 ## Detailed contracts

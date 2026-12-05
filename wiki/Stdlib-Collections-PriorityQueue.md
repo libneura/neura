@@ -18,7 +18,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **PriorityQueue** · [`export let PriorityQueue = class<T> implements Queue<T>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/priority-queue.nra#L15)
-  A min-heap that exposes the least element according to its comparator. Tagged `#NotThreadSafe`.
+  A min-heap that exposes the least element according to its comparator. Tagged `.NotThreadSafe`.
 - **PriorityQueue.PriorityQueue** · [`export let init = func(items: T[list], c: func(T, T) -> ordering.Ordering)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/priority-queue.nra#L27)
   Copies `items` and heapifies the copy in linear time. The comparator defines a total order and leaves the queue structure unchanged.
 - **PriorityQueue.PriorityQueue** · [`export let size = func -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/priority-queue.nra#L96)
@@ -30,7 +30,7 @@ The following public declarations are taken from the module source; each links t
 - **PriorityQueue.PriorityQueue** · [`export let dequeue = func -> T`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/priority-queue.nra#L111)
   Removes and returns a least element. Traps with "no such element" when empty.
 - **PriorityQueue.PriorityQueue** · [`export let peek = func -> optional.Optional<T>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/priority-queue.nra#L129)
-  A least element, or None when empty. Tagged `#NoDiscard`.
+  A least element, or None when empty. Tagged `.NoDiscard`.
 - **PriorityQueue.PriorityQueue** · [`export let try_dequeue = func -> optional.Optional<T>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/priority-queue.nra#L137)
   Removes a least element and returns it as `Some`, or returns `None` when empty.
 - **PriorityQueue.PriorityQueue** · [`export let clear = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/priority-queue.nra#L145)
@@ -47,7 +47,7 @@ The following public declarations are taken from the module source; each links t
   Calls `action` in heap order. The action leaves the queue structure unchanged.
 - **PriorityQueue.PriorityQueue** · [`export let validate = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/priority-queue.nra#L199)
   Traps with "invalid state: heap order" when an element is Less than its parent.
-- **PriorityQueue.PriorityQueue** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/priority-queue.nra#L212)
+- **PriorityQueue.PriorityQueue** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/priority-queue.nra#L212)
   Formats elements as `[a, b, c]` in heap order. The queue prints "(this collection)" where its own text reaches it again.
 - **PriorityQueue** · [`export let create = func<T>(c: func(T, T) -> ordering.Ordering) -> PriorityQueue<T>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/priority-queue.nra#L269)
   Creates an empty queue using the total order defined by `c`.

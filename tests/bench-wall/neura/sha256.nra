@@ -76,7 +76,7 @@ export let Sha256 = module:program.Entry (
         state[7] = add(state[7], h);
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let n = result.value_or<int32>(int32s.parse(args[0]), 0);
         let message: uint8[list] = new;
         for (let i = 0; i < n; i = i + 1) {

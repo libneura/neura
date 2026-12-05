@@ -1,0 +1,11 @@
+// A member reached by its bare name through a promoted import is reported
+// without a note or a fix: the module was promoted, and the import alias that
+// would reach it is not what lowering resolved the name through.
+let.promote limits = import:App.Limits;
+
+let Box = class (
+    let size = 1;
+    export let total = func -> int => size + last;
+);
+
+let first = func -> int => last;

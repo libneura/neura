@@ -25,9 +25,9 @@ let JweRsaTests = module (
         last wrapper = new jwe.RsaWrappingKey(jwe.ContentEncryption.A256Gcm, private_key.public_key);
 
         test.assert_equal_string(row[11], hex.encode(test.assert_ok(jwe.open(opener, row[13]))));
-        last sealed = jwe.seal_with(wrapper, bytes(row[11]), bytes(row[8]), bytes(row[9]), bytes(row[10]),
+        last sealed_ = jwe.seal_with(wrapper, bytes(row[11]), bytes(row[8]), bytes(row[9]), bytes(row[10]),
             test.assert_ok(utf8.decode(bytes(row[12]))));
-        test.assert_equal_string(row[13], test.assert_ok(sealed));
+        test.assert_equal_string(row[13], test.assert_ok(sealed_));
         test.assert_equal_string("crypto.authentication_failed", code(test.assert_err(jwe.open(opener, row[14]))));
 
         let segments = strings.split(row[13], ".");

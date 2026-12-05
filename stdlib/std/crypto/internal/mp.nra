@@ -563,6 +563,6 @@ export let Mp = module (
         export let inv = func(a: uint32[list]) -> uint32[list] => pow(a, plain_sub(m, small(2, n)));
 
         /// @brief A fixed display for the modulus.
-        export let.override to_string = func -> string => "Modulus(<redacted>)";
+        export override let to_string = func -> string => "Modulus(<redacted>)";
     );
 );

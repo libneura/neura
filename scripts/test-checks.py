@@ -778,6 +778,44 @@ For more information about this error, try `neura explain E0304`.
 """
 
 
+def tag_substitution() -> None:
+    """A message commit may only write the tag sigil '#' as '.' in a line."""
+    module = load_script("check-tag-substitution")
+    old = ("error[E0917]: #Pure function 'f' is not pure\n"
+           "  = help: the signature is #Since(version: string)\n"
+           "error: #[Final, Sealed] conflicts with #Final at column #1, colour #fff\n"
+           "2 | #Note let x = 1;\n")
+    new = "".join(line if line.startswith("2 |") else module.substitute(line)
+                  for line in old.splitlines(keepends=True))
+
+    def case(label: str, after: str, wanted: str) -> None:
+        problems, notes, unchanged = module.check_file("t.stderr", old, after)
+        got = (f"problems={len(problems)} notes={len(notes)} unchanged={len(unchanged)}"
+               + (f" {problems[0].splitlines()[0].split(': ', 1)[1]}" if problems else ""))
+        same(f"tag substitution: {label}", got, wanted)
+
+    case("each tag written '.', other '#' left and noted, a quoted '#' source left", new,
+         "problems=0 notes=2 unchanged=1")
+    case("a line that changed otherwise", new.replace("is not pure", "is impure"),
+         "problems=1 notes=2 unchanged=1 not a substitution of the tag sigil:")
+    case("a '#' that is not at a tag position written '.'", new.replace("column #1", "column .1"),
+         "problems=1 notes=0 unchanged=1 not a substitution of the tag sigil:")
+    case("a colour written '.'", new.replace("#fff", ".fff"),
+         "problems=1 notes=0 unchanged=1 not a substitution of the tag sigil:")
+    case("only some tags of a line written '.'", new.replace(".[Final, Sealed]", "#[Final, Sealed]"),
+         "problems=1 notes=0 unchanged=1 not a substitution of the tag sigil:")
+    case("a line added", new + "note: more\n", "problems=1 notes=0 unchanged=0 lines added or removed (4 lines before, 5 after)")
+    case("a line removed", "".join(new.splitlines(keepends=True)[1:]),
+         "problems=1 notes=0 unchanged=0 lines added or removed (4 lines before, 3 after)")
+    same("tag substitution: a literal dot in a regular expression",
+         str(module.is_substitution('MATCHES "^#Final\\n" "\\n#[A-Za-z]+"', 'MATCHES "^[.]Final\\n" "\\n[.][A-Za-z]+"')),
+         "True")
+    same("tag substitution: a dot that is not a tag position",
+         str(module.is_substitution("colour #fff, #Final", "colour .fff, .Final")), "False")
+    same("tag substitution: the spelling is the tags category's", module.substitute("#Final #include #[[x]] &#38;"),
+         ".Final #include #[[x]] &#38;")
+
+
 def expectation_shift() -> None:
     """A re-blessed `.stderr` may change only with the source it quotes."""
     module = load_script("check-expectation-shift")
@@ -888,6 +926,15 @@ def migration_images() -> None:
          module.without_positions('  %4 class "class(x)@a.nra:3:9" : class(x)@a.nra:3:9#4 @class.anonymous([false, '
                                   '"class(x)@a.nra:3:9", span("/s/tree/a.nra":3:9+1)]) at "/s/tree/a.nra":3:9', tree),
          '  %4 class "class(x)@a.nra" : class(x)@a.nra#4 @class.anonymous([false, "class(x)@a.nra", span()])')
+    # The tree's path leaves a listing in either separator, as relative()
+    # reads it: a listing writes '/' and a Windows tree has '\\'.
+    windows = "C:\\s\\tree\\"
+    same("migration listings: the tree's path with either separator", str([
+        module.without_positions('  %0 file "C:/s/tree/tests/a.nra" : void at "C:/s/tree/tests/a.nra":1:1', windows),
+        module.strip_tree("C:/s/tree/tests/a.nra", windows),
+        module.relative("C:/s/tree/tests/a.nra", windows),
+        module.without_positions('      string "a\\\\b" : string at "/s/tree/a.nra":4:24', tree)]),
+        str(['  %0 file "tests/a.nra" : void', "tests/a.nra", "tests/a.nra", '      string "a\\\\b" : string']))
     # A string literal is program text, even where it reads like a position.
     literal = lambda text: f'      string "made at @a.nra:{text} and at \\"a.nra\\":{text}" : string at "/s/tree/a.nra":4:24'
     same("migration listings: a position in a string literal",
@@ -955,10 +1002,16 @@ def migrate_reading() -> None:
     cmake = 'file(WRITE x.nra [=[\nlet a = 1;\n]=])\nset(X [[not neura]])\n'
     blocks = list(module.embedded_blocks("tests/a.cmake", cmake))
     same("migrate: a CMake bracket argument", str([(b[2], b[3]) for b in blocks]), "[('let a = 1;\\n', True)]")
+    regex = 'if(NOT x MATCHES "a(\\\\[[EW][0-9]+\\\\])?:")\nfile(WRITE y.nra [=[\nlet b = 2;\n]=])\n'
+    same("migrate: a '[[' inside a quoted regular expression opens no bracket argument",
+         str([b[2] for b in module.embedded_blocks("tests/a.cmake", regex)]), "['let b = 2;\\n']")
     python = 'A = """let a = 1;\n"""\nB = """let b = "\\\\n";\n"""\nC = r"""let c = 2;"""\nD = """plain text"""\n'
     blocks = list(module.embedded_blocks("tests/a.py", python))
     same("migrate: Python strings, with and without escapes",
          str([b[3] for b in blocks]), "[True, False, True]")
+    nested = "A = \'\'\'let a = 1; \"\"\" x\'\'\'\nB = \"\"\"let b = 2;\"\"\"\n"
+    same("migrate: Python literals read left to right, never overlapping",
+         str([b[2] for b in module.embedded_blocks("tests/a.py", nested)]), str(['let a = 1; """ x', 'let b = 2;']))
     cpp = 'auto s = R"neura(let a = 1;)neura"; auto t = R"(func)";\n'
     blocks = list(module.embedded_blocks("tests/a.cpp", cpp))
     same("migrate: C++ raw strings", str([b[2] for b in blocks]), "['let a = 1;', 'func']")
@@ -1020,6 +1073,37 @@ def migrate_reading() -> None:
                              capture_output=True, text=True)
     same("migrate: a demonstration runs only with --dry-run",
          str(refusal.returncode == 2 and "runs only with --dry-run" in refusal.stderr), "True")
+
+    # A test of a standard library area is checked with the area's support
+    # modules, as its CTest entry passes them (tests/stdlib/area.cmake).
+    same("migrate: the support directory of a test", str([
+        module.support_directory(path) and module.support_directory(path).relative_to(module.ROOT).as_posix()
+        for path in ("tests/stdlib/crypto-pki/certificate-tests.nra", "tests/stdlib/crypto-pki/traps/x.nra",
+                     "tests/stdlib/json/json-tests.nra", "tests/ui/names/x.nra", "stdlib/std/json.nra")]),
+         str(["tests/stdlib/crypto-pki/support", "tests/stdlib/crypto-pki/support", None, None, None]))
+
+    # The tags category's spelling: '#' before a capitalised name or a tag
+    # group, and not a C preprocessor line, a CMake bracket comment, a
+    # colour, an HTML entity, or a Python comment.
+    tags = re.compile(module.CATEGORIES["tags"].spelling)
+    same("migrate: the tag spelling", str([bool(tags.search(text)) for text in (
+        "#Deprecated", "    #[Final, Since(\"0.3.1\")]", "func(#Note(\"x\") v: int)", "#include <x>", "#endif",
+        "#[[ a bracket comment ]]", "#[=[ another ]=]", "color: #fff;", "&#38;", "# Note: a comment",
+        r'"let x = 1;\n#Pure\nlet f = 2;"', r'"\n#[Final]"', "sin#Pure", r"\n#endif")]),
+         str([True, True, True] + [False] * 7 + [True, True, False, False]))
+
+    # A re-blessed expectation that no source edit reached is kept only where
+    # each changed line is the old one with the printed tag form replaced.
+    printed = module.CATEGORIES["tags"].printed
+    pattern = re.compile(printed[0])
+    before = "  = note: an #Internal declaration is usable only from 'acme'\n5 |  .Internal\n"
+    same("migrate: an expectation changed by the printed form alone", str([
+        module.printed_only(before, before.replace("#Internal", ".Internal"), pattern, printed[1]),
+        module.printed_only(before, before.replace("#Internal", ".Internal").replace("acme", "other"), pattern,
+                            printed[1]),
+        module.printed_only(before, before + "extra\n", pattern, printed[1]),
+        module.printed_only("color #fff and C#\n", "color .fff and C.\n", pattern, printed[1])]),
+        "[True, False, False, False]")
 
     # --verify compares blobs of the produced tree and of the commit.
     produced = module.tree_blobs("100644 aaa 0\ta.nra\n100644 bbb 0\tb.nra\n160000 ccc 0\tthird_party/x\n")
@@ -1336,6 +1420,7 @@ def main() -> int:
     numeric_source_syntax()
     site_build()
     expectation_shift()
+    tag_substitution()
     migration_images()
     migrate_reading()
 

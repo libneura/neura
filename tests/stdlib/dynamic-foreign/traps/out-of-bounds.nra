@@ -7,7 +7,7 @@ let arenas = import:Std.DynamicForeign.Arena;
 
 // A read that would cross the end of a segment traps before touching memory.
 export let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let arena = arenas.of_confined();
         let segment = arena.allocate(8, 8);
         segment.set_int32(4, 7);

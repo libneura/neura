@@ -28,7 +28,7 @@ export let Main = module:program.Entry (
         return ordering.Ordering.Equal;
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let items = priority_queue.create<int[list]>(by_first);
         let total: int64 = 0;
         let round = 0;

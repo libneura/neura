@@ -5,7 +5,7 @@ let uint64s = import:Std.Core.UInt64;
 let program = import:Std.Program;
 
 export let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line(uint64s.format(5, 2, 0, " "));
         console.print_line(uint64s.format(5, 2, 0, ""));
         console.print_line("unreachable");

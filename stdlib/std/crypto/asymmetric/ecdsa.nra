@@ -112,14 +112,14 @@ export let Ecdsa = module (
             return out;
         };
 
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not key: EcPublicKey) {
                 return false;
             }
             return key.curve == curve && constant_time.ct_eq(encoded, key.to_sec1(false));
         };
 
-        export let.override hash_code = func -> uint32 {
+        export override let hash_code = func -> uint32 {
             let h: uint32 = hashing.combine(256, (curve as int) as uint32);
             for (let b in encoded) {
                 h = hashing.combine(h, b as uint32);
@@ -127,7 +127,7 @@ export let Ecdsa = module (
             return h;
         };
 
-        export let.override to_string = func -> string => "EcPublicKey(" .. name(curve) .. ")";
+        export override let to_string = func -> string => "EcPublicKey(" .. name(curve) .. ")";
     );
 
     /// @brief An elliptic-curve private key: the scalar d (1 <= d < n) as big-endian bytes of the curve's
@@ -171,7 +171,7 @@ export let Ecdsa = module (
         export let public_key = func -> EcPublicKey => new(curve, public_encoded);
 
         /// @brief A fixed placeholder, never the key.
-        export let.override to_string = func -> string => "EcPrivateKey(<redacted>)";
+        export override let to_string = func -> string => "EcPrivateKey(<redacted>)";
     );
 
     /// @brief Signs with RFC 6979 deterministic ECDSA; it also verifies against the matching public key.
@@ -233,7 +233,7 @@ export let Ecdsa = module (
         export let verify = func(message: uint8[list], signature: uint8[list]) -> bool =>
             new EcdsaVerifier(key.public_key(), hash, low_s).verify(message, signature);
 
-        export let.override to_string = func -> string => "EcdsaSigner(<redacted>)";
+        export override let to_string = func -> string => "EcdsaSigner(<redacted>)";
     );
 
     /// @brief Verifies ECDSA signatures under a public key.
@@ -295,7 +295,7 @@ export let Ecdsa = module (
             return parts.length == 2 && verify_core(g, key, digest, parts[0], parts[1], require_low_s);
         };
 
-        export let.override to_string = func -> string => "EcdsaVerifier(" .. name(key.curve) .. ")";
+        export override let to_string = func -> string => "EcdsaVerifier(" .. name(key.curve) .. ")";
     );
 
     /// @brief bits2int of RFC 6979, section 2.3.2: the leftmost qlen bits of the bytes as an integer of the

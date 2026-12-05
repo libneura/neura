@@ -20,7 +20,7 @@ let attempt = func(label: string, host: string) {
 };
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         attempt("name", "no-such-host.invalid");
         attempt("localhost", "localhost");
         attempt("numeric", "127.0.0.1");

@@ -21,7 +21,7 @@ The following public declarations are taken from the module source; each links t
 - **ConcurrencyLimitFilter** · [`export const ExceededCode = "resilience.limit_exceeded"`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/concurrency-limit-filter.nra#L23)
   The error code of a request shed by the limit.
 - **ConcurrencyLimitFilter** · [`export let ConcurrencyLimitFilter = class<Req, Resp> implements SimpleFilter<Req, Resp>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/concurrency-limit-filter.nra#L27)
-  Sheds load above an adaptive limit. Tagged `#Final`, `#NotThreadSafe`.
+  Sheds load above an adaptive limit. Tagged `.Final`, `.NotThreadSafe`.
 - **ConcurrencyLimitFilter.ConcurrencyLimitFilter** · [`export let init = func(adaptive: limits.AdaptiveLimit, drop_if: func(Result<Resp>) -> bool, source: Clock)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/concurrency-limit-filter.nra#L40)
   A filter over `adaptive` measuring on `source`.
 - **ConcurrencyLimitFilter.ConcurrencyLimitFilter** · [`export let apply = func(request: Req, next: Service<Req, Resp>) -> Result<Resp>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/concurrency-limit-filter.nra#L47)
@@ -30,12 +30,12 @@ The following public declarations are taken from the module source; each links t
   The requests in flight now.
 - **ConcurrencyLimitFilter.ConcurrencyLimitFilter** · [`export let rejected = func -> int64`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/concurrency-limit-filter.nra#L71)
   The requests shed so far.
-- **ConcurrencyLimitFilter.ConcurrencyLimitFilter** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/concurrency-limit-filter.nra#L74)
+- **ConcurrencyLimitFilter.ConcurrencyLimitFilter** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/concurrency-limit-filter.nra#L74)
   Text such as "ConcurrencyLimitFilter(VegasLimit(limit 20), 0 in flight)".
 - **ConcurrencyLimitFilter** · [`export let of = func<Req, Resp>(limit: limits.AdaptiveLimit, clock: Clock) -> ConcurrencyLimitFilter<Req, Resp>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/concurrency-limit-filter.nra#L80)
-  A filter that counts every `Err` as a drop. Tagged `#NoDiscard`.
+  A filter that counts every `Err` as a drop. Tagged `.NoDiscard`.
 - **ConcurrencyLimitFilter** · [`export let classified = func<Req, Resp>(limit: limits.AdaptiveLimit, is_drop: func(Result<Resp>) -> bool, clock: Clock) -> ConcurrencyLimitFilter<Req, Resp>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/concurrency-limit-filter.nra#L88)
-  A filter with a drop classifier. Tagged `#NoDiscard`.
+  A filter with a drop classifier. Tagged `.NoDiscard`.
 <!-- END SOURCE API -->
 
 ## Detailed contracts

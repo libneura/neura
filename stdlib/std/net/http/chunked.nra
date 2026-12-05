@@ -168,7 +168,7 @@ export let Chunked = module (
         };
 
         /// @brief The decoder's progress as text.
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             $"ChunkedDecoder{{state={state}, data={total - remaining}, done={state == Done}, failed={failed_status}}}";
 
         /// @brief Records a failure and returns it.

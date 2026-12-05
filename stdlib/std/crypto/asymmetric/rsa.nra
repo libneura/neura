@@ -98,14 +98,14 @@ export let Rsa = module (
         .NoDiscard
         export let exponent = func -> uint8[list] => rsa_core.strip(mp.to_bytes_be(core.e, core.e.length * 4));
 
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not key: RsaPublicKey) {
                 return false;
             }
             return constant_time.ct_eq(modulus(), key.modulus()) && constant_time.ct_eq(exponent(), key.exponent());
         };
 
-        export let.override hash_code = func -> uint32 {
+        export override let hash_code = func -> uint32 {
             let h: uint32 = 65537;
             for (let b in core.n_bytes) {
                 h = hashing.combine(h, b as uint32);
@@ -113,7 +113,7 @@ export let Rsa = module (
             return h;
         };
 
-        export let.override to_string = func -> string => "RsaPublicKey(" .. core.bits.to_string() .. " bits)";
+        export override let to_string = func -> string => "RsaPublicKey(" .. core.bits.to_string() .. " bits)";
     );
 
     /// @brief An RSA private key in CRT form. `expose` gives the concatenated big-endian numbers d, p, q, dP, dQ
@@ -179,7 +179,7 @@ export let Rsa = module (
         export let bits = func -> int => public_key.bits();
 
         /// @brief A fixed placeholder for the private key.
-        export let.override to_string = func -> string => "RsaPrivateKey(<redacted>)";
+        export override let to_string = func -> string => "RsaPrivateKey(<redacted>)";
     );
 
     /// @brief d || p || q || dP || dQ || qInv, d at k bytes and the others at ceil(k / 2) bytes.
@@ -357,7 +357,7 @@ export let Rsa = module (
             return entropy.os_bytes(count);
         };
 
-        export let.override to_string = func -> string => "ByteSource(<redacted>)";
+        export override let to_string = func -> string => "ByteSource(<redacted>)";
     );
 
     /// @brief Miller-Rabin (FIPS 186-5, appendix B.3.1) on odd w with `iterations` random bases.

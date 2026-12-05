@@ -9,7 +9,7 @@ let result = import:Std.Core.Result;
 let unit = import:Std.Core.Unit;
 
 export let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let p = path.of("data.txt");
         result.expect<unit.Unit>(fs.write_text(p, "data"), "write");
         let f = result.expect<file.File>(file.open(p, file.OpenMode.Read), "open");

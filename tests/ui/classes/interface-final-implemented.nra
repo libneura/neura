@@ -1,0 +1,8 @@
+// A '.Final' interface method implemented without 'override' (E0913).
+let Shape = interface (
+    .Final
+    let area = func() -> int;
+);
+let Square = class implements Shape (
+    export let area = func() -> int => 4;
+);

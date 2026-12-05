@@ -1,0 +1,11 @@
+error[E0575]: invalid accessor override
+ --> $DIR/override-ordinary-field-word.nra:8:11
+  |
+7 |     export let size: int = 0;
+  |                ---- 'size' declares a field
+8 |         | override get: size;
+  |           ^^^^^^^^ an 'override' clause needs 'override let'
+  |
+  = help: override an inherited property with 'export override let size: T;' followed by its 'override' clauses
+
+For more information about this error, try `neura explain E0575`.

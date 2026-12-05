@@ -30,7 +30,7 @@ export let Event = module (
         export let active = func -> bool => attached;
 
         /// @brief Names the subscription and whether it is attached.
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             "Subscription(" .. (attached ? "attached" : "detached") .. ")";
     );
 
@@ -50,7 +50,7 @@ export let Event = module (
         };
 
         /// @brief Names the registration.
-        export let.override to_string = func -> string => "Registration";
+        export override let to_string = func -> string => "Registration";
     );
 
     /// @brief The owner's side of an event with payloads of type T. The registrations are an immutable list
@@ -103,7 +103,7 @@ export let Event = module (
         };
 
         /// @brief Names the event and its registration count.
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             "Event(" .. registrations.length.to_string() .. " registrations)";
     );
 
@@ -121,6 +121,6 @@ export let Event = module (
         export let subscribe = func(handler: func(T) -> void) -> Subscription => source.subscribe(handler);
 
         /// @brief Names the view.
-        export let.override to_string = func -> string => "EventView";
+        export override let to_string = func -> string => "EventView";
     );
 );

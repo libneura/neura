@@ -51,10 +51,10 @@ let Expressions = module (
         return count;
     };
 
-    /// @brief The squares of 0 through `last`, with an inclusive range.
-    export let squares = func(last: int32) -> int32[list] {
+    /// @brief The squares of 0 through `upper`, with an inclusive range.
+    export let squares = func(upper: int32) -> int32[list] {
         let result: int32[list] = new();
-        for (let value in 0 ..= last) {
+        for (let value in 0 ..= upper) {
             result.append(value * value);
         }
         return result;

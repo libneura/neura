@@ -91,7 +91,7 @@ export let AlgorithmVerifier = module (
         /// @brief The verifier's class name.
         /// @see [Std.Crypto.Pki.AlgorithmVerifier](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Pki-AlgorithmVerifier)
         .Since("0.3.0")
-        export let.override to_string = func -> string => "AlgorithmVerifier";
+        export override let to_string = func -> string => "AlgorithmVerifier";
     );
 
     let checked = func(valid: bool) -> SignatureCheck => valid ? SignatureCheck.Valid : SignatureCheck.Invalid;

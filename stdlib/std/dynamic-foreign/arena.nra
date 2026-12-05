@@ -19,8 +19,8 @@ export let Arena = module (
         last lifetime: scopes.Scope;
 
         /// @brief Use of_confined or global.
-        export let init = func(scope: scopes.Scope) {
-            lifetime = scope;
+        export let init = func(memory_scope: scopes.Scope) {
+            lifetime = memory_scope;
         };
 
         /// @brief `size` zeroed bytes aligned to `alignment`, a power of two up to 4096.
@@ -75,7 +75,7 @@ export let Arena = module (
         };
 
         /// @brief Names the arena.
-        export let.override to_string = func -> string => "Arena";
+        export override let to_string = func -> string => "Arena";
     );
 
     /// @brief A new arena that frees its memory when closed (Java's Arena.ofConfined).

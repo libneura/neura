@@ -14,7 +14,7 @@ let values = import:Std.DynamicForeign.ForeignValue;
 
 // An argument that does not fit its layout traps before the native call.
 export let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let arena = arenas.of_confined();
         let lib = result.expect<lookups.SymbolLookup>(lookups.library_lookup(args[0], arena), "load libmathops");
         let add = linkers.native_linker().downcall_handle(lib.find_or_trap("add"),

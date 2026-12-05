@@ -70,7 +70,7 @@ let EmitterTests = module (
             text = value;
         };
 
-        export let.override to_string = func -> string => "Token";
+        export override let to_string = func -> string => "Token";
     );
 
     let encode_token = func(token: Token) -> result.Result<sse_event.SseEvent> {

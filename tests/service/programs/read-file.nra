@@ -8,7 +8,7 @@ let program = import:Std.Program;
 let result = import:Std.Core.Result;
 
 export let ReadFile = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         match (fs.read_text(path.of(args[0]))) {
             result.Result.Ok(text) => {
                 console.print(text);

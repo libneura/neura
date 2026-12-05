@@ -33,7 +33,7 @@ export let Timer = module (
         };
 
         /// @brief Names the timer.
-        export let.override to_string = func -> string => "Timer";
+        export override let to_string = func -> string => "Timer";
     );
 
     /// @brief A timer that fires once the duration has passed. Needs the clock capability.

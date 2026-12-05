@@ -51,15 +51,15 @@ export let XChaCha20Poly1305 = module (
             return out;
         };
 
-        export let open = func(nonce: uint8[list], sealed: uint8[list], associated_data: uint8[list])
+        export let open = func(nonce: uint8[list], sealed_bytes: uint8[list], associated_data: uint8[list])
             -> Result<uint8[list]> {
             aead.check_nonce(nonce, 24, "XChaCha20-Poly1305");
             let subkey = chacha.hchacha20(key_bytes, words.slice(nonce, 0, 16));
-            last out = chacha20_poly1305.open_with(subkey, chacha20.short_nonce(nonce), sealed, associated_data);
+            last out = chacha20_poly1305.open_with(subkey, chacha20.short_nonce(nonce), sealed_bytes, associated_data);
             words.wipe(subkey);
             return out;
         };
 
-        export let.override to_string = func -> string => "XChaCha20Poly1305(<redacted>)";
+        export override let to_string = func -> string => "XChaCha20Poly1305(<redacted>)";
     );
 );

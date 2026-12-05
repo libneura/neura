@@ -7,7 +7,7 @@ let result = import:Std.Core.Result;
 let test = import:Std.Test;
 
 export let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         test.assert_equal_uint64(18446744073709551615, 0);
 
         return program.ExitCode.Ok;

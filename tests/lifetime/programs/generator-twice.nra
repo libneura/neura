@@ -9,7 +9,7 @@ let GeneratorTwice = module:program.Entry (
         yield 2;
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         last values = numbers();
         for (let value: int in values) {
             console.print_line(value.to_string());

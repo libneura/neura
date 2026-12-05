@@ -3,7 +3,7 @@ let program = import:Std.Program;
 let console = import:Std.Io.Console;
 
 export let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line(program.status_of(program.ExitCode.ArithmeticError).to_string());
         return program.ExitCode.ArithmeticError;
     };

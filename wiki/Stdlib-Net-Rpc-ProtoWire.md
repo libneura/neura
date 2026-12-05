@@ -37,33 +37,33 @@ The following public declarations are taken from the module source; each links t
 - **ProtoWire** · [`export let append_varint = func(out: uint8[list], value: uint64)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/proto-wire.nra#L43)
   Appends the varint encoding of `value` to `out`.
 - **ProtoWire** · [`export let varint = func(value: uint64) -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/proto-wire.nra#L54)
-  The varint encoding of `value`. Tagged `#NoDiscard`.
+  The varint encoding of `value`. Tagged `.NoDiscard`.
 - **ProtoWire** · [`export let varint_size = func(value: uint64) -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/proto-wire.nra#L62)
-  The number of bytes the varint encoding of `value` takes. Tagged `#NoDiscard`.
+  The number of bytes the varint encoding of `value` takes. Tagged `.NoDiscard`.
 - **ProtoWire** · [`export let int64_bits = func(value: int64) -> uint64`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/proto-wire.nra#L74)
-  The two's-complement bit pattern of `value`. Tagged `#NoDiscard`.
+  The two's-complement bit pattern of `value`. Tagged `.NoDiscard`.
 - **ProtoWire** · [`export let bits_int64 = func(bits: uint64) -> int64`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/proto-wire.nra#L81)
-  The `int64` whose two's-complement bit pattern is `bits`. Tagged `#NoDiscard`.
+  The `int64` whose two's-complement bit pattern is `bits`. Tagged `.NoDiscard`.
 - **ProtoWire** · [`export let low_int32 = func(bits: uint64) -> int32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/proto-wire.nra#L88)
-  The `int32` held in the low 32 bits of `bits`, as protobuf reads an `int32` field. Tagged `#NoDiscard`.
+  The `int32` held in the low 32 bits of `bits`, as protobuf reads an `int32` field. Tagged `.NoDiscard`.
 - **ProtoWire** · [`export let zigzag64 = func(value: int64) -> uint64`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/proto-wire.nra#L96)
-  The zigzag encoding of a 64-bit signed value: 0, -1, 1, -2 become 0, 1, 2, 3. Tagged `#NoDiscard`.
+  The zigzag encoding of a 64-bit signed value: 0, -1, 1, -2 become 0, 1, 2, 3. Tagged `.NoDiscard`.
 - **ProtoWire** · [`export let unzigzag64 = func(encoded: uint64) -> int64`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/proto-wire.nra#L103)
-  The 64-bit signed value of a zigzag encoding. Tagged `#NoDiscard`.
+  The 64-bit signed value of a zigzag encoding. Tagged `.NoDiscard`.
 - **ProtoWire** · [`export let zigzag32 = func(value: int32) -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/proto-wire.nra#L110)
-  The zigzag encoding of a 32-bit signed value. Tagged `#NoDiscard`.
+  The zigzag encoding of a 32-bit signed value. Tagged `.NoDiscard`.
 - **ProtoWire** · [`export let unzigzag32 = func(encoded: uint32) -> int32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/proto-wire.nra#L114)
-  The 32-bit signed value of a zigzag encoding. Tagged `#NoDiscard`.
+  The 32-bit signed value of a zigzag encoding. Tagged `.NoDiscard`.
 - **ProtoWire** · [`export let tag = func(field: int, wire_type: int) -> uint64`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/proto-wire.nra#L119)
-  The tag of field `field` with wire type `wire_type`. A field outside 1 to 536870911 traps with "invalid argument: field number"; a wire type outside 0 to 5 traps with "invalid argument: wire type". Tagged `#NoDiscard`.
+  The tag of field `field` with wire type `wire_type`. A field outside 1 to 536870911 traps with "invalid argument: field number"; a wire type outside 0 to 5 traps with "invalid argument: wire type". Tagged `.NoDiscard`.
 - **ProtoWire** · [`export let ProtoWriter = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/proto-wire.nra#L131)
-  Builds one protobuf message by appending fields. Tagged `#Final`, `#NotThreadSafe`.
+  Builds one protobuf message by appending fields. Tagged `.Final`, `.NotThreadSafe`.
 - **ProtoWire.ProtoWriter** · [`export let init = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/proto-wire.nra#L136)
   An empty writer.
 - **ProtoWire.ProtoWriter** · [`export let to_bytes = func -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/proto-wire.nra#L141)
-  The bytes written so far (the writer's own list). Tagged `#NoDiscard`.
+  The bytes written so far (the writer's own list). Tagged `.NoDiscard`.
 - **ProtoWire.ProtoWriter** · [`export let size = func -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/proto-wire.nra#L145)
-  The number of bytes written. Tagged `#NoDiscard`.
+  The number of bytes written. Tagged `.NoDiscard`.
 - **ProtoWire.ProtoWriter** · [`export let write_tag = func(field: int, wire_type: int)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/proto-wire.nra#L148)
   Writes a tag.
 - **ProtoWire.ProtoWriter** · [`export let write_uint64 = func(field: int, value: uint64)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/proto-wire.nra#L153)
@@ -102,76 +102,76 @@ The following public declarations are taken from the module source; each links t
   Writes an embedded message field from another writer's bytes.
 - **ProtoWire.ProtoWriter** · [`export let write_packed_uint64 = func(field: int, values: uint64[list])`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/proto-wire.nra#L226)
   Writes a packed repeated varint field (`repeated uint64 [packed = true]`).
-- **ProtoWire.ProtoWriter** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/proto-wire.nra#L235)
+- **ProtoWire.ProtoWriter** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/proto-wire.nra#L235)
   The number of bytes written.
 - **ProtoWire** · [`export let FieldKey = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/proto-wire.nra#L247)
-  A field's number and wire type, as read from its tag. Tagged `#Final`.
+  A field's number and wire type, as read from its tag. Tagged `.Final`.
 - **ProtoWire.FieldKey** · [`export last field: int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/proto-wire.nra#L249)
   The field number, 1 to 536870911.
 - **ProtoWire.FieldKey** · [`export last wire_type: int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/proto-wire.nra#L251)
   The wire type, 0, 1, 2 or 5.
 - **ProtoWire.FieldKey** · [`export let init = func(number: int, kind: int)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/proto-wire.nra#L254)
   A key with both parts.
-- **ProtoWire.FieldKey** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/proto-wire.nra#L260)
+- **ProtoWire.FieldKey** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/proto-wire.nra#L260)
   Equal when the number and wire type are.
-- **ProtoWire.FieldKey** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/proto-wire.nra#L268)
+- **ProtoWire.FieldKey** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/proto-wire.nra#L268)
   Combines the number and wire type.
-- **ProtoWire.FieldKey** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/proto-wire.nra#L272)
+- **ProtoWire.FieldKey** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/proto-wire.nra#L272)
   `field N, wire type W`.
 - **ProtoWire** · [`export let ProtoReader = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/proto-wire.nra#L281)
-  Reads the fields of one protobuf message in order. Call `has_next`, then `read_key`, then the reader that fits the key's wire type, or `skip` for a field the program does not know. Offsets in errors are relative to the start of the bytes given to `of`. Tagged `#Final`, `#NotThreadSafe`.
+  Reads the fields of one protobuf message in order. Call `has_next`, then `read_key`, then the reader that fits the key's wire type, or `skip` for a field the program does not know. Offsets in errors are relative to the start of the bytes given to `of`. Tagged `.Final`, `.NotThreadSafe`.
 - **ProtoWire.ProtoReader** · [`export let init = func(bytes: uint8[list], start: int, stop: int)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/proto-wire.nra#L290)
   A reader over `data[start, stop)`; a range outside the list traps with "invalid argument: range".
 - **ProtoWire.ProtoReader** · [`export let has_next = func -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/proto-wire.nra#L301)
-  Whether bytes remain. Tagged `#NoDiscard`.
+  Whether bytes remain. Tagged `.NoDiscard`.
 - **ProtoWire.ProtoReader** · [`export let position = func -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/proto-wire.nra#L305)
-  The offset of the next unread byte. Tagged `#NoDiscard`.
+  The offset of the next unread byte. Tagged `.NoDiscard`.
 - **ProtoWire.ProtoReader** · [`export let read_key = func -> Result<FieldKey>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/proto-wire.nra#L309)
-  Reads a tag and checks its field number and wire type. Tagged `#NoDiscard`.
+  Reads a tag and checks its field number and wire type. Tagged `.NoDiscard`.
 - **ProtoWire.ProtoReader** · [`export let read_varint = func -> Result<uint64>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/proto-wire.nra#L326)
-  Reads a varint of at most 10 bytes whose value fits 64 bits. Tagged `#NoDiscard`.
+  Reads a varint of at most 10 bytes whose value fits 64 bits. Tagged `.NoDiscard`.
 - **ProtoWire.ProtoReader** · [`export let read_uint64 = func -> Result<uint64>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/proto-wire.nra#L349)
-  Reads a `uint64` varint. Tagged `#NoDiscard`.
+  Reads a `uint64` varint. Tagged `.NoDiscard`.
 - **ProtoWire.ProtoReader** · [`export let read_uint32 = func -> Result<uint32>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/proto-wire.nra#L353)
-  Reads a `uint32` varint (the low 32 bits, as protobuf parsers do). Tagged `#NoDiscard`.
+  Reads a `uint32` varint (the low 32 bits, as protobuf parsers do). Tagged `.NoDiscard`.
 - **ProtoWire.ProtoReader** · [`export let read_int64 = func -> Result<int64>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/proto-wire.nra#L357)
-  Reads an `int64` varint. Tagged `#NoDiscard`.
+  Reads an `int64` varint. Tagged `.NoDiscard`.
 - **ProtoWire.ProtoReader** · [`export let read_int32 = func -> Result<int32>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/proto-wire.nra#L361)
-  Reads an `int32` varint (the low 32 bits as a signed value). Tagged `#NoDiscard`.
+  Reads an `int32` varint (the low 32 bits as a signed value). Tagged `.NoDiscard`.
 - **ProtoWire.ProtoReader** · [`export let read_sint64 = func -> Result<int64>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/proto-wire.nra#L365)
-  Reads a `sint64` (zigzag) varint. Tagged `#NoDiscard`.
+  Reads a `sint64` (zigzag) varint. Tagged `.NoDiscard`.
 - **ProtoWire.ProtoReader** · [`export let read_sint32 = func -> Result<int32>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/proto-wire.nra#L369)
-  Reads a `sint32` (zigzag) varint. Tagged `#NoDiscard`.
+  Reads a `sint32` (zigzag) varint. Tagged `.NoDiscard`.
 - **ProtoWire.ProtoReader** · [`export let read_bool = func -> Result<bool>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/proto-wire.nra#L374)
-  Reads a `bool`: any nonzero varint is true. Tagged `#NoDiscard`.
+  Reads a `bool`: any nonzero varint is true. Tagged `.NoDiscard`.
 - **ProtoWire.ProtoReader** · [`export let read_fixed32 = func -> Result<uint32>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/proto-wire.nra#L378)
-  Reads a `fixed32`. Tagged `#NoDiscard`.
+  Reads a `fixed32`. Tagged `.NoDiscard`.
 - **ProtoWire.ProtoReader** · [`export let read_fixed64 = func -> Result<uint64>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/proto-wire.nra#L382)
-  Reads a `fixed64`. Tagged `#NoDiscard`.
+  Reads a `fixed64`. Tagged `.NoDiscard`.
 - **ProtoWire.ProtoReader** · [`export let read_sfixed32 = func -> Result<int32>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/proto-wire.nra#L386)
-  Reads an `sfixed32`. Tagged `#NoDiscard`.
+  Reads an `sfixed32`. Tagged `.NoDiscard`.
 - **ProtoWire.ProtoReader** · [`export let read_sfixed64 = func -> Result<int64>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/proto-wire.nra#L390)
-  Reads an `sfixed64`. Tagged `#NoDiscard`.
+  Reads an `sfixed64`. Tagged `.NoDiscard`.
 - **ProtoWire.ProtoReader** · [`export let read_float = func -> Result<float32>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/proto-wire.nra#L394)
-  Reads a `float`. Tagged `#NoDiscard`.
+  Reads a `float`. Tagged `.NoDiscard`.
 - **ProtoWire.ProtoReader** · [`export let read_double = func -> Result<float64>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/proto-wire.nra#L398)
-  Reads a `double`. Tagged `#NoDiscard`.
+  Reads a `double`. Tagged `.NoDiscard`.
 - **ProtoWire.ProtoReader** · [`export let read_bytes = func -> Result<uint8[list]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/proto-wire.nra#L402)
-  Reads a length-delimited field's bytes. Tagged `#NoDiscard`.
+  Reads a length-delimited field's bytes. Tagged `.NoDiscard`.
 - **ProtoWire.ProtoReader** · [`export let read_string = func -> Result<string>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/proto-wire.nra#L413)
-  Reads a length-delimited field as UTF-8 text; invalid UTF-8 is an Encoding error. Tagged `#NoDiscard`.
+  Reads a length-delimited field as UTF-8 text; invalid UTF-8 is an Encoding error. Tagged `.NoDiscard`.
 - **ProtoWire.ProtoReader** · [`export let read_message = func -> Result<ProtoReader>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/proto-wire.nra#L425)
-  A reader over an embedded message field, without copying its bytes. Tagged `#NoDiscard`.
+  A reader over an embedded message field, without copying its bytes. Tagged `.NoDiscard`.
 - **ProtoWire.ProtoReader** · [`export let read_packed_uint64 = func -> Result<uint64[list]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/proto-wire.nra#L432)
-  Reads a packed repeated varint field. Tagged `#NoDiscard`.
+  Reads a packed repeated varint field. Tagged `.NoDiscard`.
 - **ProtoWire.ProtoReader** · [`export let skip = func(wire_type: int) -> Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/proto-wire.nra#L443)
-  Skips the value of a field with wire type `wire_type`. Tagged `#NoDiscard`.
-- **ProtoWire.ProtoReader** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/proto-wire.nra#L459)
+  Skips the value of a field with wire type `wire_type`. Tagged `.NoDiscard`.
+- **ProtoWire.ProtoReader** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/proto-wire.nra#L459)
   The position and the end.
 - **ProtoWire** · [`export let reader = func(bytes: uint8[list]) -> ProtoReader`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/proto-wire.nra#L493)
-  A reader over all of `bytes`. Tagged `#NoDiscard`.
+  A reader over all of `bytes`. Tagged `.NoDiscard`.
 - **ProtoWire** · [`export let writer = func -> ProtoWriter`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/proto-wire.nra#L497)
-  A new empty writer. Tagged `#NoDiscard`.
+  A new empty writer. Tagged `.NoDiscard`.
 <!-- END SOURCE API -->
 
 ## Detailed contracts

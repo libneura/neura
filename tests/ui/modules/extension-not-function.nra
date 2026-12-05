@@ -1,2 +1,2 @@
-// let.extension declares a function (edge case 66).
-let.extension twice = 2;
+// extension let declares a function (edge case 66).
+extension let twice = 2;

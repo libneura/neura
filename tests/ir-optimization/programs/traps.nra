@@ -31,7 +31,7 @@ let Traps = module:program.Entry (
         return scale * 3000;
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let count: int16 = args.length as int16;
         // One argument per case, then more arguments make the operands
         // large enough to overflow.

@@ -31,7 +31,7 @@ let program = import:Std.Program;
 let shapes = import:{source};
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {{
+    export override let main = func(args: string[]) -> program.ExitCode {{
         let a = new shapes.Point(1, 2);
         let segment = new shapes.Segment(a, new shapes.Point(3, 4), "s");
         let same = new shapes.Segment(new shapes.Point(1, 2), new shapes.Point(3, 4), "s");
@@ -118,7 +118,7 @@ let Badge = class implements Named (
 let UserJson = derive json.Codec<User>;
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let named: Named[] = [new User(1 as int64, "ada"), new Badge()];
         for (let item in named) {
             console.print_line(item.name);
@@ -176,7 +176,7 @@ export let Main = module : program.Entry (
 let console = import:Std.Io.Console;
 let program = import:Std.Program;
 let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {{
+    export override let main = func(args: string[]) -> program.ExitCode {{
         let color = palette.Color.Rgb {{ blue: 4, red: 3 }};
         let red = match (color) {{ palette.Color.None => 0, palette.Color.Rgb {{ blue: _, red: value }} => value, }};
         console.print_line(color.to_string());
@@ -235,7 +235,7 @@ export let Envelope = module (
 let console = import:Std.Io.Console;
 let program = import:Std.Program;
 let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line(wrap.sample().to_string());
         return program.ExitCode.Ok;
     };
@@ -279,7 +279,7 @@ let Local = class implements library.Named (
 );
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {{
+    export override let main = func(args: string[]) -> program.ExitCode {{
         let items: library.Named[] = [new library.Plain(), new Local()];
         for (let item in items) {{
             console.print_line(item.name);
@@ -328,11 +328,11 @@ VIRTUAL = '''
 export let Shapes = module (
     export let Shape = class (
         export let label: string = "shape";
-            | get.virtual: label;
+            | virtual get: label;
     );
     export let Circle = class : Shape (
-        export let.override label: string;
-            | get.override: "circle of " + label;
+        export override let label: string;
+            | override get: "circle of " + label;
     );
 );
 '''
@@ -343,12 +343,12 @@ let program = import:Std.Program;
 let shapes = import:{source};
 
 let Ring = class : shapes.Circle (
-    export let.override label: string;
-        | get.override: "ring, " + label;
+    export override let label: string;
+        | override get: "ring, " + label;
 );
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {{
+    export override let main = func(args: string[]) -> program.ExitCode {{
         let all: shapes.Shape[] = [new shapes.Shape(), new shapes.Circle(), new Ring()];
         for (let shape in all) {{
             console.print_line(shape.label);
@@ -420,7 +420,7 @@ let Money = class implements numbers.Additive<Money> (
 );
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {{
+    export override let main = func(args: string[]) -> program.ExitCode {{
         let items: Money[] = [new Money(1), new Money(2), new Money(39)];
         console.print_line(numbers.sum<Money>(items).cents.to_string());
         return program.ExitCode.Ok;
@@ -482,7 +482,7 @@ let program = import:Std.Program;
 let totals = import:{source};
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {{
+    export override let main = func(args: string[]) -> program.ExitCode {{
         let items: int32[] = [1, 2, 39];
         console.print_line(totals.sum<int32>(items).to_string());
         return program.ExitCode.Ok;

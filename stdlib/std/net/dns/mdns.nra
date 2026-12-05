@@ -76,20 +76,20 @@ export let Mdns = module (
 
     /// @brief The record with the cache-flush bit set or cleared.
     .NoDiscard
-    export let with_cache_flush = func(record: messages.ResourceRecord, flush: bool) -> messages.ResourceRecord =>
-        new messages.ResourceRecord(record.name, record.rtype, record.rclass % CacheFlushBit + (flush ? CacheFlushBit : 0),
-            record.ttl, record.data);
+    export let with_cache_flush = func(resource_record: messages.ResourceRecord, flush: bool) -> messages.ResourceRecord =>
+        new messages.ResourceRecord(resource_record.name, resource_record.rtype, resource_record.rclass % CacheFlushBit + (flush ? CacheFlushBit : 0),
+            resource_record.ttl, resource_record.data);
 
     /// @brief Whether a record has the cache-flush bit set. An OPT record's class is its payload size, so it is
     /// never a cache-flush record.
     .NoDiscard
-    export let is_cache_flush = func(record: messages.ResourceRecord) -> bool =>
-        record.rtype != messages.TypeOpt && record.rclass >= CacheFlushBit;
+    export let is_cache_flush = func(resource_record: messages.ResourceRecord) -> bool =>
+        resource_record.rtype != messages.TypeOpt && resource_record.rclass >= CacheFlushBit;
 
     /// @brief A record's class without the cache-flush bit.
     .NoDiscard
-    export let record_class = func(record: messages.ResourceRecord) -> int =>
-        record.rtype == messages.TypeOpt ? record.rclass : record.rclass % CacheFlushBit;
+    export let record_class = func(resource_record: messages.ResourceRecord) -> int =>
+        resource_record.rtype == messages.TypeOpt ? resource_record.rclass : resource_record.rclass % CacheFlushBit;
 
     /// @brief A one-shot multicast query: ID 0, opcode 0, RD clear (section 18), one question.
     .NoDiscard
@@ -105,8 +105,8 @@ export let Mdns = module (
         last message = new messages.Message();
         message.header.is_response = true;
         message.header.authoritative = true;
-        for (let record in answers) {
-            message.answers.append(record);
+        for (let resource_record in answers) {
+            message.answers.append(resource_record);
         }
         return message;
     };
@@ -147,7 +147,7 @@ export let Mdns = module (
         };
 
         /// @brief Text such as "MdnsQuerier(1s)".
-        export let.override to_string = func -> string => "MdnsQuerier(" .. window.to_string() .. ")";
+        export override let to_string = func -> string => "MdnsQuerier(" .. window.to_string() .. ")";
     );
 
     /// @brief The decodable responses among datagrams; others are dropped.

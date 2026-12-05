@@ -21,7 +21,7 @@ The following public declarations are taken from the module source; each links t
 - **Uri** · [`export let HostKind = enum (RegName, Ipv4, Ipv6, IpFuture)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/uri.nra#L40)
   The form of a URI's host (RFC 3986 section 3.2.2). Since 0.3.0.
 - **Uri** · [`export let Uri = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/uri.nra#L44)
-  A URI or relative reference, its components as written. Tagged `#Final`, `#Immutable`, `#ThreadSafe`. Since 0.3.0.
+  A URI or relative reference, its components as written. Tagged `.Final`, `.Immutable`, `.ThreadSafe`. Since 0.3.0.
 - **Uri.Uri** · [`export last scheme: optional.Optional<string>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/uri.nra#L46)
   The scheme as written, without `:`; None for a relative reference.
 - **Uri.Uri** · [`export last userinfo: optional.Optional<string>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/uri.nra#L48)
@@ -39,51 +39,51 @@ The following public declarations are taken from the module source; each links t
 - **Uri.Uri** · [`export let init = func(seal: Seal, scheme_part: optional.Optional<string>, userinfo_part: optional.Optional<string>, host_part: optional.Optional<string>, port_part: optional.Optional<int>, path_part: string, query_part: optional.Optional<string>, fragment_part: optional.Optional<string>)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/uri.nra#L62)
   Builds a URI from checked components; only this module can name the seal.
 - **Uri.Uri** · [`export let has_authority = func -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/uri.nra#L77)
-  Tests whether the URI has an authority (`//` after the scheme). Tagged `#Pure`.
+  Tests whether the URI has an authority (`//` after the scheme). Tagged `.Pure`.
 - **Uri.Uri** · [`export let is_relative = func -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/uri.nra#L81)
-  Tests whether this is a relative reference (no scheme). Tagged `#Pure`.
+  Tests whether this is a relative reference (no scheme). Tagged `.Pure`.
 - **Uri.Uri** · [`export let authority = func -> optional.Optional<string>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/uri.nra#L85)
-  The authority as written (`userinfo@host:port`), if any. Tagged `#Pure`.
+  The authority as written (`userinfo@host:port`), if any. Tagged `.Pure`.
 - **Uri.Uri** · [`export let host_kind = func -> optional.Optional<HostKind>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/uri.nra#L92)
-  The kind of host, if any. Tagged `#Pure`.
+  The kind of host, if any. Tagged `.Pure`.
 - **Uri.Uri** · [`export let host_name = func -> optional.Optional<string>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/uri.nra#L99)
-  The host without the brackets of an IP literal, as written; None without an authority. Tagged `#Pure`.
+  The host without the brackets of an IP literal, as written; None without an authority. Tagged `.Pure`.
 - **Uri.Uri** · [`export let decoded_userinfo = func -> Result<string>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/uri.nra#L106)
-  The userinfo percent-decoded, or empty when absent. Errors as in PercentEncoding.decode. Tagged `#NoDiscard`.
+  The userinfo percent-decoded, or empty when absent. Errors as in PercentEncoding.decode. Tagged `.NoDiscard`.
 - **Uri.Uri** · [`export let decoded_host = func -> Result<string>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/uri.nra#L111)
-  The host percent-decoded without IP-literal brackets, or empty when absent. Errors as in PercentEncoding.decode. Tagged `#NoDiscard`.
+  The host percent-decoded without IP-literal brackets, or empty when absent. Errors as in PercentEncoding.decode. Tagged `.NoDiscard`.
 - **Uri.Uri** · [`export let decoded_path = func -> Result<string>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/uri.nra#L115)
-  The path percent-decoded. Errors as in PercentEncoding.decode. Tagged `#NoDiscard`.
+  The path percent-decoded. Errors as in PercentEncoding.decode. Tagged `.NoDiscard`.
 - **Uri.Uri** · [`export let decoded_query = func -> Result<string>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/uri.nra#L120)
-  The query percent-decoded (`+` stays `+`), or empty when absent. Errors as in PercentEncoding.decode. Tagged `#NoDiscard`.
+  The query percent-decoded (`+` stays `+`), or empty when absent. Errors as in PercentEncoding.decode. Tagged `.NoDiscard`.
 - **Uri.Uri** · [`export let decoded_fragment = func -> Result<string>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/uri.nra#L124)
-  The fragment percent-decoded, or empty when absent. Errors as in PercentEncoding.decode. Tagged `#NoDiscard`.
+  The fragment percent-decoded, or empty when absent. Errors as in PercentEncoding.decode. Tagged `.NoDiscard`.
 - **Uri.Uri** · [`export let path_segments = func -> Result<string[list]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/uri.nra#L129)
-  The path's segments, each percent-decoded; the empty segment before a leading `/` is left out, so `/a/b/` gives `a`, `b`, and the empty text. Errors as in PercentEncoding.decode. Tagged `#NoDiscard`.
+  The path's segments, each percent-decoded; the empty segment before a leading `/` is left out, so `/a/b/` gives `a`, `b`, and the empty text. Errors as in PercentEncoding.decode. Tagged `.NoDiscard`.
 - **Uri.Uri** · [`export let query_parameters = func(mode: queries.QueryMode) -> Result<queries.QueryString>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/uri.nra#L145)
-  The query parsed into key/value pairs (an empty list when absent). Errors as in Query.parse. Tagged `#NoDiscard`.
+  The query parsed into key/value pairs (an empty list when absent). Errors as in Query.parse. Tagged `.NoDiscard`.
 - **Uri.Uri** · [`export let resolve = func(reference: Uri) -> Result<Uri>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/uri.nra#L151)
-  The target of a reference resolved against this URI (RFC 3986 section 5.2.2, strict). Errors: Parse Syntax when this URI has no scheme. Tagged `#NoDiscard`.
+  The target of a reference resolved against this URI (RFC 3986 section 5.2.2, strict). Errors: Parse Syntax when this URI has no scheme. Tagged `.NoDiscard`.
 - **Uri.Uri** · [`export let normalize = func -> Result<Uri>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/uri.nra#L161)
-  The normalized URI: syntax-based normalization (RFC 3986 section 6.2.2: lowercase scheme and host, percent-encoding normalized, dot segments removed when there is a scheme) and, for http and https, scheme-based normalization (section 6.2.3: the default port dropped and an empty path with an authority made `/`). A registered name with non-ASCII, written as UTF-8 or as percent-encoded UTF-8, is decoded and converted with Idna.to_ascii. Errors: those of PercentEncoding.decode and Idna.to_ascii for such a name. Tagged `#NoDiscard`.
+  The normalized URI: syntax-based normalization (RFC 3986 section 6.2.2: lowercase scheme and host, percent-encoding normalized, dot segments removed when there is a scheme) and, for http and https, scheme-based normalization (section 6.2.3: the default port dropped and an empty path with an authority made `/`). A registered name with non-ASCII, written as UTF-8 or as percent-encoded UTF-8, is decoded and converted with Idna.to_ascii. Errors: those of PercentEncoding.decode and Idna.to_ascii for such a name. Tagged `.NoDiscard`.
 - **Uri.Uri** · [`export let equivalent = func(other: Uri) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/uri.nra#L165)
   Tests whether both URIs normalize to the same components; when either does not normalize, compares them as written.
-- **Uri.Uri** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/uri.nra#L178)
+- **Uri.Uri** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/uri.nra#L178)
   Equal when every component is equal as written (not normalized).
-- **Uri.Uri** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/uri.nra#L187)
-  The hash of the recomposed text, consistent with equals. Tagged `#Pure`.
-- **Uri.Uri** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/uri.nra#L191)
-  The recomposed reference (RFC 3986 section 5.3). Tagged `#Pure`.
+- **Uri.Uri** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/uri.nra#L187)
+  The hash of the recomposed text, consistent with equals. Tagged `.Pure`.
+- **Uri.Uri** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/uri.nra#L191)
+  The recomposed reference (RFC 3986 section 5.3). Tagged `.Pure`.
 - **Uri** · [`export let parse = func(text: string) -> Result<Uri>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/uri.nra#L204)
-  Parses a URI or relative reference (RFC 3986 appendix A, `URI-reference`). Errors (Parse, offset in bytes): Syntax for an empty scheme, an unclosed `[`, text after `]` that is not `:port`, or an invalid IP literal; InvalidCharacter at a byte a component does not allow (including a `:` in the first segment of a relative path, non-ASCII outside a registered name, and a `%` without two hex digits); OutOfRange for a port above 65535. Tagged `#NoDiscard`, `#Pure`, `#ThreadSafe`. Since 0.3.0.
+  Parses a URI or relative reference (RFC 3986 appendix A, `URI-reference`). Errors (Parse, offset in bytes): Syntax for an empty scheme, an unclosed `[`, text after `]` that is not `:port`, or an invalid IP literal; InvalidCharacter at a byte a component does not allow (including a `:` in the first segment of a relative path, non-ASCII outside a registered name, and a `%` without two hex digits); OutOfRange for a port above 65535. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`. Since 0.3.0.
 - **Uri** · [`export let resolve = func(base: Uri, reference: Uri) -> Result<Uri>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/uri.nra#L308)
-  The target of a reference resolved against a base URI (RFC 3986 section 5.2.2, strict: a reference with a scheme is used as it is, apart from its dot segments). The base's fragment is ignored. Errors: Parse Syntax when the base has no scheme (section 5.2.1 requires an absolute base). Tagged `#NoDiscard`, `#Pure`, `#ThreadSafe`. Since 0.3.0.
+  The target of a reference resolved against a base URI (RFC 3986 section 5.2.2, strict: a reference with a scheme is used as it is, apart from its dot segments). The base's fragment is ignored. Errors: Parse Syntax when the base has no scheme (section 5.2.1 requires an absolute base). Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`. Since 0.3.0.
 - **Uri** · [`export let remove_dot_segments = func(path: string) -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/uri.nra#L313)
-  The path with `.` and `..` segments removed (RFC 3986 section 5.2.4). Tagged `#NoDiscard`, `#Pure`, `#ThreadSafe`. Since 0.3.0.
+  The path with `.` and `..` segments removed (RFC 3986 section 5.2.4). Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`. Since 0.3.0.
 - **Uri** · [`export let default_port = func(scheme: string) -> optional.Optional<int>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/uri.nra#L344)
-  The default port of http (80) and https (443), compared without case; None for other schemes. Tagged `#Pure`, `#ThreadSafe`. Since 0.3.0.
+  The default port of http (80) and https (443), compared without case; None for other schemes. Tagged `.Pure`, `.ThreadSafe`. Since 0.3.0.
 - **Uri** · [`export let UriBuilder = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/uri.nra#L357)
-  Collects URI components and builds a checked Uri. Setters without `raw` percent-encode their argument for the component; `raw` setters take text that is already encoded. The builder does not return itself from setters (the language has no receiver expression); call them as statements. Tagged `#Final`, `#NotThreadSafe`. Since 0.3.0.
+  Collects URI components and builds a checked Uri. Setters without `raw` percent-encode their argument for the component; `raw` setters take text that is already encoded. The builder does not return itself from setters (the language has no receiver expression); call them as statements. Tagged `.Final`, `.NotThreadSafe`. Since 0.3.0.
 - **Uri.UriBuilder** · [`export let init = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/uri.nra#L367)
   An empty builder: no components, empty path.
 - **Uri.UriBuilder** · [`export let set_scheme = func(scheme: string)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/uri.nra#L371)
@@ -131,8 +131,8 @@ The following public declarations are taken from the module source; each links t
 - **Uri.UriBuilder** · [`export let set_all = func(uri: Uri)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/uri.nra#L488)
   Copies every component of a URI into the builder.
 - **Uri.UriBuilder** · [`export let build = func -> Result<Uri>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/uri.nra#L507)
-  The URI of the components. The recomposed text is parsed again and must give back the same components, so a builder cannot make a URI that reads differently. Errors: Parse Syntax for a userinfo or port without a host, a non-empty path that does not start with `/` after a host, a path starting with `//` without a host, a relative path whose first segment contains `:`, or components that otherwise do not read back unchanged; the errors of parse for invalid raw components; those of PercentEncoding.decode and Idna.to_ascii for a non-ASCII host (which build decodes, converts, and encodes with the RegName set again). Tagged `#NoDiscard`.
-- **Uri.UriBuilder** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/uri.nra#L545)
+  The URI of the components. The recomposed text is parsed again and must give back the same components, so a builder cannot make a URI that reads differently. Errors: Parse Syntax for a userinfo or port without a host, a non-empty path that does not start with `/` after a host, a path starting with `//` without a host, a relative path whose first segment contains `:`, or components that otherwise do not read back unchanged; the errors of parse for invalid raw components; those of PercentEncoding.decode and Idna.to_ascii for a non-ASCII host (which build decodes, converts, and encodes with the RegName set again). Tagged `.NoDiscard`.
+- **Uri.UriBuilder** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/uri.nra#L545)
   The text the components recompose to, unchecked.
 <!-- END SOURCE API -->
 

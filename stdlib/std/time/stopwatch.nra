@@ -82,7 +82,7 @@ export let Stopwatch = module (
         };
 
         /// @brief Names the stopwatch and whether it runs.
-        export let.override to_string = func -> string => "Stopwatch(" .. (is_running ? "running" : "stopped") .. ")";
+        export override let to_string = func -> string => "Stopwatch(" .. (is_running ? "running" : "stopped") .. ")";
     );
 
     /// @brief A stopped stopwatch over `time_source`.

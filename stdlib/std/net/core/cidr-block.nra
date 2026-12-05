@@ -58,7 +58,7 @@ export let CidrBlock = module (
         export let family = func -> AddressFamily => ips.family(network);
 
         /// @brief Tests whether another object is a `CidrBlock` with an equal network and prefix length.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not block: CidrBlock) {
                 return false;
             }
@@ -67,12 +67,12 @@ export let CidrBlock = module (
 
         /// @brief Combines the network hash with the prefix length.
         .Pure
-        export let.override hash_code = func -> uint32 =>
+        export override let hash_code = func -> uint32 =>
             hashing.combine(ips.hash(network), prefix_length as uint32);
 
         /// @brief `network/prefix`, for example `10.0.0.0/8` or `2001:db8::/32`.
         .Pure
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             ips.to_string(network) .. "/" .. prefix_length.to_string();
     );
 

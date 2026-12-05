@@ -50,7 +50,7 @@ let console = import:Std.Io.Console;
 let program = import:Std.Program;
 
 let HelloWorld = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line("Hello, World!");
         return program.ExitCode.Ok;
     };
@@ -89,7 +89,7 @@ let console = import:Std.Io.Console;
 let program = import:Std.Program;
 
 /// An account whose balance only its own methods change.
-#Final
+.Final
 let Account = class (
     export last owner: string;
 
@@ -105,7 +105,7 @@ let Account = class (
         balance += amount;
     };
 
-    #NoDiscard
+    .NoDiscard
     export let withdraw = func(amount: int64) -> bool {
         if (amount > balance) {
             return false;
@@ -116,7 +116,7 @@ let Account = class (
 );
 
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let account: Account = new("Ada");
         account.deposit(250);
         last paid = account.withdraw(100);

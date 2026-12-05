@@ -37,7 +37,7 @@ let Base = class (
 );
 
 let Derived = class:Base (
-    export let.override name = func() -> string {
+    export override let name = func() -> string {
         return "derived";
     };
 );

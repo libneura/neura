@@ -31,7 +31,7 @@ let pair_of_arrays = func() -> [int[], int[]] {
 };
 
 let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let make: func(int) -> int[][] = grid;
         last rows = make(6);
         rows[2][0] = 23;

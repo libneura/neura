@@ -135,8 +135,8 @@ export let HealthServer = module (
     );
 
     /// @brief Serving statuses by service name, with subscribers, shared by tasks.
-    .[Final, Synchronized]
-    export let HealthRegistry = class (
+    .[Final]
+    export synchronized let HealthRegistry = class (
         last table: guarded.Guarded<Table>;
 
         /// @brief A registry with only the server entry `""` set to SERVING.
@@ -180,7 +180,7 @@ export let HealthServer = module (
             table.with<bool>(new func(state: Table) -> bool => state.unsubscribe(id));
 
         /// @brief The number of registered names.
-        export let.override to_string = func -> string => "HealthRegistry("
+        export override let to_string = func -> string => "HealthRegistry("
             .. table.with<int>(new func(state: Table) -> int => state.size()).to_string() .. " services)";
     );
 

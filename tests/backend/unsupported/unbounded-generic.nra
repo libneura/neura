@@ -12,7 +12,7 @@ let Grow = module:program.Entry (
         return grow<T[]>([value], depth - 1) + 1;
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         if (grow<int32>(1, 3) == 3) {
             console.print_line("three");
         }

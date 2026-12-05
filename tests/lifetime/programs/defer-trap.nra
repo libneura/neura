@@ -12,7 +12,7 @@ let fail = func(divisor: int) -> void {
 };
 
 let DeferTrap = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         defer say("never runs");
         defer fail(0);
         defer say("runs first");

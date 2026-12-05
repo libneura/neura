@@ -23,7 +23,7 @@ let.promote _ = import:Std.Core.Result;
 let.promote _ = import:Std.Core.Unit;
 
 let PartsSql = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode => app.run(serve);
+    export override let main = func(args: string[]) -> program.ExitCode => app.run(serve);
 
     /// @brief The composition root: the pool, the repository, and the handler.
     let serve = func(context: app.Context) -> Result<Unit> {
@@ -74,7 +74,7 @@ let PartsSql = module:program.Entry (
         };
 
         /// @brief The code and identifier.
-        export let.override to_string = func -> string => "Part(" + id.to_string() + ", " + code + ")";
+        export override let to_string = func -> string => "Part(" + id.to_string() + ", " + code + ")";
     );
 
     /// @brief The SQL of the parts; the only place that knows the table.
@@ -161,7 +161,7 @@ let PartsSql = module:program.Entry (
         };
 
         /// @brief A fixed description; never the pool's URL.
-        export let.override to_string = func -> string => "PartRepository(" + pool.name + ")";
+        export override let to_string = func -> string => "PartRepository(" + pool.name + ")";
     );
 
     /// @brief The SQL value of an optional note.

@@ -217,7 +217,7 @@ export let Huffman = module (
         };
 
         /// @brief "Huffman.Code".
-        export let.override to_string = func -> string => "Huffman.Code";
+        export override let to_string = func -> string => "Huffman.Code";
     );
 
     /// @brief The length of `data` once Huffman-coded, in octets.

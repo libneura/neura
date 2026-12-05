@@ -18,6 +18,6 @@ export let AeadCipher = module (
         let seal = func(nonce: Nonce, plaintext: uint8[list], associated_data: uint8[list]) -> uint8[list];
         /// @brief Verifies and decrypts `seal`'s output. A wrong key, nonce, data or tag fails with a Custom
         /// error of code "crypto.authentication" and releases no plaintext.
-        let open = func(nonce: Nonce, sealed: uint8[list], associated_data: uint8[list]) -> Result<uint8[list]>;
+        let open = func(nonce: Nonce, sealed_bytes: uint8[list], associated_data: uint8[list]) -> Result<uint8[list]>;
     );
 );

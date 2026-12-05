@@ -27,7 +27,7 @@ let limited = func(permits: semaphores.Semaphore, active: atomics.AtomicInt64, p
     permits.release();
 };
 
-let record = func(table: guards.Guarded<maps.HashMap<string, int>>, key: string, rounds: int) {
+let record_ = func(table: guards.Guarded<maps.HashMap<string, int>>, key: string, rounds: int) {
     for (let i: int = 0; i < rounds; i++) {
         table.with<bool>(func(entries: maps.HashMap<string, int>) -> bool {
             entries.set(key, entries.get_or(key, 0) + 1);
@@ -42,7 +42,7 @@ let wait_for_permit = func(permits: semaphores.Semaphore) -> bool => match (perm
 };
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let counter = atomics.create(0);
         let permits = semaphores.create(2);
         let active = atomics.create(0);
@@ -52,7 +52,7 @@ export let Main = module : program.Entry (
             for (let i: int = 0; i < 4; i++) {
                 spawn bump(counter, 2500);
                 spawn limited(permits, active, peak);
-                spawn record(table, "k" + (i % 2).to_string(), 300);
+                spawn record_(table, "k" + (i % 2).to_string(), 300);
             }
         }
         console.print_line("counter " + counter.load().to_string());

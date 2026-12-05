@@ -50,7 +50,7 @@ let run_cases = func(item: Item, mode: int, seed: int) -> int64 {
 };
 
 export let NilResult = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         last mode = result.value_or<int32>(int32s.parse(args[0]), 0);
         last item: Item = new(7);
         // Settle the callee before the separate loop function is compiled.

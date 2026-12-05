@@ -27,7 +27,7 @@ let Point = class (
 );
 
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         // Section 2.5
         {
             let root: SharedPointer<Node> = new(new Node(1));

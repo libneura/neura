@@ -40,7 +40,7 @@ export let X25519 = module (
         export let diffie_hellman = func(private_key: X25519PrivateKey, peer: X25519PublicKey) -> Result<SecretBytes> =>
             private_key.diffie_hellman(peer);
 
-        export let.override to_string = func -> string => "X25519";
+        export override let to_string = func -> string => "X25519";
     );
 
     /// @brief An X25519 public key: 32 bytes, the u-coordinate little-endian. Equal keys have equal bytes.
@@ -61,14 +61,14 @@ export let X25519 = module (
         .NoDiscard
         export let to_bytes = func -> uint8[list] => words.copy(encoded);
 
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: X25519PublicKey) {
                 return false;
             }
             return constant_time.ct_eq(encoded, that.to_bytes());
         };
 
-        export let.override hash_code = func -> uint32 {
+        export override let hash_code = func -> uint32 {
             let h: uint32 = 25519;
             for (let b in encoded) {
                 h = hashing.combine(h, b as uint32);
@@ -76,7 +76,7 @@ export let X25519 = module (
             return h;
         };
 
-        export let.override to_string = func -> string => "X25519PublicKey(32 bytes)";
+        export override let to_string = func -> string => "X25519PublicKey(32 bytes)";
     );
 
     /// @brief An X25519 private key: 32 bytes in secret memory, with its public key. `to_string` never prints
@@ -121,7 +121,7 @@ export let X25519 = module (
         };
 
         /// @brief A fixed placeholder, never the key.
-        export let.override to_string = func -> string => "X25519PrivateKey(<redacted>)";
+        export override let to_string = func -> string => "X25519PrivateKey(<redacted>)";
     );
 
     /// @brief The u-coordinate 9 of the base point.

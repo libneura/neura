@@ -121,7 +121,7 @@ class DebugProtocol(unittest.TestCase):
         source = '''let program = import:Std.Program;
 let console = import:Std.Io.Console;
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let counter: int32 = 1;
         let values: int32[] = [3, 5];
         counter += 1;
@@ -185,7 +185,7 @@ let App = module:program.Entry (
         source = '''let program = import:Std.Program;
 let console = import:Std.Io.Console;
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let counter: int32 = 1;
         counter += 1;
         console.print_line("crlf output");
@@ -237,17 +237,17 @@ let Badge = class (
 );
 let Shape = class (
     export let kind: string = "shape";
-        | get.virtual: kind;
+        | virtual get: kind;
 );
 let Circle = class: Shape (
-    export let.override kind: string;
-        | get.override: {
+    export override let kind: string;
+        | override get: {
             console.print_line("override ran");
             return "circle of " + kind;
         };
 );
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let user = new User(7 as int64, "ada");
         let badge = new Badge();
         let circle: Shape = new Circle();
@@ -296,7 +296,7 @@ let Box = class (
 );
 let global: Session = nil;
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let item: Session = nil;
         let box: Box = new;
         let items: Session[list] = new([item]);
@@ -370,7 +370,7 @@ let Group = module (
 );
 let global: any = nil;
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let truth: any = true;
         let small: any = -128 as int8;
         let minimum: int64 = -9223372036854775808;
@@ -482,7 +482,7 @@ let App = module:program.Entry (
 let console = import:Std.Io.Console;
 let erased: any = 42;
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line("entry");
         return program.ExitCode.Ok;
     };
@@ -550,7 +550,7 @@ let Session = class (
 );
 let Accepted = class:Session ();
 let Rejected = class:Session (
-    | set.override: {
+    | override set: {
         failure.trap("rejected");
         return value;
     };
@@ -559,7 +559,7 @@ let Box = class (
     export let item: Session = nil;
 );
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let box: Box = new;
         let first: Accepted = nil;
         box.item = first;
@@ -606,7 +606,7 @@ static scope {
     console.print_line("startup " + doubled.to_string());
 }
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line("main");
         return program.ExitCode.Ok;
     };
@@ -667,7 +667,7 @@ let App = module:program.Entry (
         }
         return Result<int>.Ok(1);
     };
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let items = squares(3).iterator();
         console.print_line(items.next().to_string());
         console.print_line(items.next().to_string());
@@ -724,7 +724,7 @@ let App = module:program.Entry (
             yield square;
         }
     };
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         for (let value in squares(5)) {
             console.print_line(value.to_string());
         }
@@ -754,7 +754,7 @@ let App = module:program.Entry (
     def test_pending_breakpoint_keeps_id_and_condition_short_circuits(self):
         path = self.source('pending.nra', """let program = import:Std.Program;
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let counter: int32 = 1;
         counter += 1;
         return program.ExitCode.Ok;
@@ -783,7 +783,7 @@ let App = module:program.Entry (
         source = """let program = import:Std.Program;
 let console = import:Std.Io.Console;
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line("😀"); let marker: int32 = 1;
         return program.ExitCode.Ok;
     };
@@ -822,7 +822,7 @@ let sum = func(tree: Tree) -> int => match (tree) {
     Tree.Node(left, right) => sum(left) + sum(right),
 };
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let tree = Tree.Node(Tree.Leaf(1), Tree.Node(Tree.Leaf(2), Tree.Leaf(3)));
         let total = sum(tree);
         let doubled = total * 2;
@@ -856,7 +856,7 @@ let sum = func(tree: Tree) -> int => match (tree) {
 };
 let show = func(flat: Flat) -> string => flat.to_string();
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let tree = Tree.Node(Tree.Leaf(1), Tree.Node(Tree.Leaf(2), Tree.Leaf(3)));
         let flat = Flat.Pair(2, 3);
         let pair: [int, string] = [4, "x"];
@@ -967,7 +967,7 @@ let App = module:program.Entry (
 let console = import:Std.Io.Console;
 let Tree = enum (Leaf(int), Node(Tree, Tree));
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let tree = Tree.Leaf(0);
         for (let i in 0 .. 20000) {
             tree = Tree.Node(tree, Tree.Leaf(i));
@@ -1004,11 +1004,11 @@ let App = module:program.Entry (
 let console = import:Std.Io.Console;
 let Label = class (
     export let text: string = "";
-    export let.override to_string = func -> string => "<" + text + ">";
+    export override let to_string = func -> string => "<" + text + ">";
 );
 let Tag = enum (Plain(int), Named(Label));
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let label: Label = new;
         label.text = "a";
         let tag = Tag.Named(label);
@@ -1041,7 +1041,7 @@ let App = module:program.Entry (
     def test_trap_inspection_and_no_reverse_debug_claim(self):
         path = self.source('trap.nra', '''let program = import:Std.Program;
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let value: int32 = 0;
         value = 1 / value;
         return program.ExitCode.Ok;
@@ -1067,7 +1067,7 @@ let do_work = func(input: int32) -> int32 {
     return result;
 };
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         scope {
             last task = spawn do_work(4);
             last outcome = task.join();
@@ -1130,7 +1130,7 @@ let sleep_once = func(millis: int64) -> string {
     };
 };
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         scope {
             last task = spawn sleep_once(MILLIS);
             console.print_line(task.join());
@@ -1164,7 +1164,7 @@ let App = module:program.Entry (
         path = self.source('input.nra', """let program = import:Std.Program;
 let console = import:Std.Io.Console;
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         last line = console.read_line();
         console.print_line("input received");
         return program.ExitCode.Ok;
@@ -1196,7 +1196,7 @@ let App = module:program.Entry (
         path = self.source('environment.nra', """let console = import:Std.Io.Console;
 let program = import:Std.Program;
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         for (let name in args) {
             match (program.Environment.get(name)) {
                 program.Environment.Lookup.Found(value) => {
@@ -1235,7 +1235,7 @@ let App = module:program.Entry (
     def test_http_client_scope(self):
         path = self.source('http-scope.nra', """let program = import:Std.Program;
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         return program.ExitCode.Ok;
     };
 );
@@ -1253,7 +1253,7 @@ let App = module:program.Entry (
     def test_pause_and_disconnect_in_running_loop(self):
         path = self.source('loop.nra', '''let program = import:Std.Program;
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let counter: int32 = 0;
         while (true) { counter += 1; }
         return program.ExitCode.Ok;

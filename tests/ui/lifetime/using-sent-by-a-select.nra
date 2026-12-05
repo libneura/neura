@@ -5,8 +5,7 @@ let channels = import:Std.Concurrent.Channel;
 let.promote _ = import:Std.Core.Result;
 let.promote _ = import:Std.Core.Unit;
 
-.Synchronized
-let Log = class implements closeable.Closeable (
+synchronized let Log = class implements closeable.Closeable (
     export let write = func() -> void {};
     export let close = func -> Result<Unit> => Result<Unit>.Ok(Unit.Value);
 );

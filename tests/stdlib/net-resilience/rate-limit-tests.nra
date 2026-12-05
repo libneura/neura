@@ -150,7 +150,7 @@ let RateLimitTests = module (
             return inner.compare_and_set(key, expected, value, ttl);
         };
 
-        export let.override to_string = func -> string => "Contended";
+        export override let to_string = func -> string => "Contended";
     );
 
     export let test_gcra_retries_lost_races = func {

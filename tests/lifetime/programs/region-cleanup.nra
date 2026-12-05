@@ -5,7 +5,7 @@ let show = func(values: int[]) {
     console.println("deferred {}", values[0]);
 };
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         for (let index = 0; index < 3; index++) {
             let values = [index, index + 1];
             defer show(values);

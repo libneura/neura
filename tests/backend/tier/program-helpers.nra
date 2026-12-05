@@ -154,7 +154,7 @@ let ProgramHelpers = module:program.Entry (
         return total;
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let kind = "alloc";
         let size = 12;
         if (args.length > 0) {

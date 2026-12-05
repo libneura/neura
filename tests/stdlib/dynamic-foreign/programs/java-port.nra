@@ -15,7 +15,7 @@ let values = import:Std.DynamicForeign.ForeignValue;
 // The Java FFM example: load a C library, find `add`, describe int(int, int),
 // link it, and call it.
 export let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let arena = arenas.of_confined();
         let lib = result.expect<lookups.SymbolLookup>(lookups.library_lookup(args[0], arena), "load libmathops");
         let function = optional.expect<segments.MemorySegment>(lib.find("add"), "find add");

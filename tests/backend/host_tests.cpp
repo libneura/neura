@@ -861,7 +861,7 @@ let result = import:Std.Core.Result;
 let unit = import:Std.Core.Unit;
 
 export let Files = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let dir = path.of(args[0]);
         result.expect<unit.Unit>(fs.write_text(dir.join("data.txt"), "recorded text"), "write");
         console.print_line(result.expect<string>(fs.read_text(dir.join("data.txt")), "read"));
@@ -936,7 +936,7 @@ let program = import:Std.Program;
 let result = import:Std.Core.Result;
 
 export let Forged = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let opened = result.expect<file.File>(file.open(path.of(args[0]), file.OpenMode.Read), "open");
         let chunk = result.expect<uint8[list]>(opened.read(10), "read");
         if (chunk.length > 10) { return program.ExitCode.Status(7); }
@@ -1015,7 +1015,7 @@ let program = import:Std.Program;
 let result = import:Std.Core.Result;
 
 export let Short = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let opened = result.expect<file.File>(file.open(path.of(args[0]), file.OpenMode.Read), "open");
         let chunk = result.expect<uint8[list]>(opened.read(10), "read");
         if (chunk[0] == 1) { return program.ExitCode.Status(7); }
@@ -1113,7 +1113,7 @@ let program = import:Std.Program;
     }
     write_text_file(source, imports + R"(
 export let All = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {)" +
+    export override let main = func(args: string[]) -> program.ExitCode {)" +
                                 uses + R"(        return program.ExitCode.Ok;
     };
 );
@@ -2100,7 +2100,7 @@ export let BindingCheck = module (
 let program = import:Std.Program;
 
 export let Check = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         check.run();
         return program.ExitCode.Ok;
     };
@@ -3174,7 +3174,7 @@ let spin = func(start: int) -> int {
 };
 
 let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let results = parallel.map([1], spin, parallel.limits(5000000, 1000000));
         return program.ExitCode.Ok;
     };
@@ -3220,7 +3220,7 @@ let build = func(count: int) -> int {
 };
 
 let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let results = parallel.map([100000], build, parallel.limits(100000000, 100000000000));
         return program.ExitCode.Ok;
     };

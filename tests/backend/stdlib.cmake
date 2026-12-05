@@ -46,7 +46,7 @@ let program = import:Std.Program;
 let services = import:Std.Services;
 
 export let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         if (args.length == 1) {
             return program.ExitCode.Failure;
         }
@@ -104,7 +104,7 @@ expect(1 "" "host bindings are only allowed in standard library modules" check "
 file(WRITE "${TEST_DIR}/legacy.nra" [=[
 let io = import:SysIo;
 export let Legacy = module:io.Entry (
-    export let.override main = func(args: string[]) -> Entry.ExitCode {
+    export override let main = func(args: string[]) -> Entry.ExitCode {
         return Entry.ExitCode.Ok;
     };
 );
@@ -124,7 +124,7 @@ expect(1 "" "cannot resolve import 'Test': the built-in Test module was removed;
 file(WRITE "${TEST_DIR}/second.nra" [=[
 let program = import:Std.Program;
 export let Second = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         return program.ExitCode.Ok;
     };
 );
@@ -141,7 +141,7 @@ file(WRITE "${TEST_DIR}/bad-binding.nra" [=[
 let program = import:Std.Program;
 let wrong = import:Std.WrongSignature;
 export let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         wrong.write(1);
         return program.ExitCode.Ok;
     };
@@ -170,7 +170,7 @@ let services = import:Std.Services;
 let kernels = import:Std.KernelBindings;
 
 export let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         services.write(kernels.hex(new([0, 15, 255])));
         services.write(kernels.crc32(new([49, 50, 51, 52, 53, 54, 55, 56, 57])).to_string());
         let items: int64[list] = new([5, -3, 9, 0]);
@@ -224,14 +224,14 @@ endif()
 # program outside the library cannot import it (E0911).
 file(WRITE "${library}/tagged-kernels.nra" [=[
 /// Kernel bindings for the library's own use.
-#Internal
+.Internal
 export let TaggedKernels = module (
     /// The CRC-32 of the bytes.
-    #[Hidden, Since("0.2.0")]
+    .[Hidden, Since("0.2.0")]
     export let crc32 = func(bytes: uint8[list]) -> uint32 kernel("neura.digest.crc32", 1);
 
-    #Hidden
-    #NoDiscard
+    .Hidden
+    .NoDiscard
     export let hex = func(bytes: uint8[list]) -> string kernel("neura.encoding.hex_encode", 1);
 );
 ]=])
@@ -250,7 +250,7 @@ let services = import:Std.Services;
 let facade = import:Std.KernelFacade;
 
 export let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         services.write(facade.checksum(new([49, 50, 51, 52, 53, 54, 55, 56, 57])));
         return program.ExitCode.Ok;
     };

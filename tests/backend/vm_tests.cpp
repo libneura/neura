@@ -698,7 +698,7 @@ NEURA_TEST(vm, list_versions_count_structural_changes) {
     std::ofstream(path) << R"(let console = import:Std.Io.Console;
 let program = import:Std.Program;
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let values: int32[list] = new([1, 2]);
         let seen: int32 = 0;
         for (let value in values) {
@@ -754,7 +754,7 @@ NEURA_TEST(vm, string_chains_allocate_once) {
             << "let sixteen = func(a: string, b: string) -> string => "
             << chain({"a", "b", "a", "b", "a", "b", "a", "b", "a", "b", "a", "b", "a", "b", "a", "b"}) << ";\n\n"
             << "export let Main = module : program.Entry (\n"
-            << "    export let.override main = func(args: string[]) -> program.ExitCode {\n"
+            << "    export override let main = func(args: string[]) -> program.ExitCode {\n"
             << "        if (two(\"ab\", \"\u00e9\") != \"ab\u00e9\") { return program.ExitCode.Failure; }\n"
             << "        if (four(\"a\", \"\", \"bc\", \"d\") != \"abcd\") { return program.ExitCode.Failure; }\n"
             << "        if (sixteen(\"x\", \"yz\") != \"xyzxyzxyzxyzxyzxyzxyzxyz\") { return program.ExitCode.Failure; }\n"
@@ -796,7 +796,7 @@ let note = func(text: string, label: string) -> string {
 };
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let block = "0123456789012345678901234567890123456789012345678901234567890123";
         let result = note(block, "first") .. note(block, "second") .. note(block, "third") .. block .. block .. block
             .. block .. block .. block .. block .. block .. block .. block .. block .. block .. block;
@@ -1376,7 +1376,7 @@ struct ParallelProgram {
         fs::create_directories(path.parent_path());
         std::ofstream(path) << "let program = import:Std.Program;\nlet parallel = import:Std.Concurrent.Parallel;\n\n"
                             << worker << "\nlet Main = module : program.Entry (\n"
-                            << "    export let.override main = func(args: string[]) -> program.ExitCode {\n"
+                            << "    export override let main = func(args: string[]) -> program.ExitCode {\n"
                             << main_body << "        return program.ExitCode.Ok;\n    };\n);\n";
         return path;
     }

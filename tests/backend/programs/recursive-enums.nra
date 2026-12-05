@@ -106,7 +106,7 @@ let chain_sum = func(chain: Chain<int>) -> int => match (chain) {
 };
 
 let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         // Construction and matching.
         let tree = Tree.Node(Tree.Node(Tree.Leaf(1), Tree.Leaf(2)), Tree.Node(Tree.Empty, Tree.Leaf(4)));
         console.print_line("sum " + sum(tree).to_string());

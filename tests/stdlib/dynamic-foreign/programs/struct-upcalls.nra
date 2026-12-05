@@ -29,7 +29,7 @@ export let Main = module:program.Entry (
         return values.ForeignValue.Struct(output);
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let arena = arenas.of_confined();
         let library = result.expect<lookups.SymbolLookup>(lookups.library_lookup(args[0], arena), "load libmathops");
         let linker = linkers.native_linker();

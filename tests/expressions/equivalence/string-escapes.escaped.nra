@@ -5,7 +5,7 @@ let console = import:Std.Io.Console;
 let program = import:Std.Program;
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line("caf\u{E9} \xC3\xA9 \u{1F600} it\'s \u{41}\x42");
         let latin: byte = '\u{E9}';
         console.print_line(latin.to_string());

@@ -25,7 +25,7 @@ let decoded = func(bytes: uint8[list]) -> string => match (strings.from_bytes(by
 };
 
 let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         // A task that returns a tuple, and a task that captures one.
         let seed: [int, [string, bool]] = [4, ["seed", true]];
         scope {

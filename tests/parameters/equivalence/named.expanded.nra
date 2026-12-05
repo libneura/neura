@@ -16,7 +16,7 @@ let Box = class (
 );
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let box = new Box(2, 3);
         console.print_line(area(box.width, box.height).to_string());
         console.print_line(area(4, 5).to_string());

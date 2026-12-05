@@ -478,7 +478,7 @@ let twice = func(x: int) -> int => x + x;
 let echo = func(text: string) -> string => text + "!";
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let bytes: uint8[list] = new([1, 2, 3]);
         let flags: bool[] = [true, false];
         let reals: float64[list] = new([1.5]);

@@ -6,7 +6,7 @@ let program = import:Std.Program;
 
 // A failed print traps; the trace answers the second write with an error.
 export let PrintFailure = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line("before");
         console.print("lost");
         console.print_line("not reached");

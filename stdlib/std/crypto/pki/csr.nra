@@ -42,7 +42,7 @@ export let Csr = module (
         /// @brief The DER of SEQUENCE { type, SET OF values }.
         export let encode = func -> uint8[list] => writer.sequence(new([writer.oid(type), writer.set(values)]));
 
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not Attribute) {
                 return false;
             }
@@ -52,12 +52,12 @@ export let Csr = module (
                 && same(a, b);
         };
 
-        export let.override hash_code = func -> uint32 {
+        export override let hash_code = func -> uint32 {
             last a = encode();
             return der.hash_range(a, 0, a.length);
         };
 
-        export let.override to_string = func -> string => "Attribute(<redacted>)";
+        export override let to_string = func -> string => "Attribute(<redacted>)";
     );
 
     /// @brief A parsed certification request. Equal requests have equal DER.
@@ -118,13 +118,13 @@ export let Csr = module (
             return Result<Optional<GeneralName[list]>>.Ok(Optional<GeneralName[list]>.None);
         };
 
-        export let.override equals = func(other: class) -> bool => other is CertificationRequest
+        export override let equals = func(other: class) -> bool => other is CertificationRequest
             && same(der_bytes, (other as CertificationRequest).der_bytes);
 
-        export let.override hash_code = func -> uint32 => der.hash_range(der_bytes, 0, der_bytes.length);
+        export override let hash_code = func -> uint32 => der.hash_range(der_bytes, 0, der_bytes.length);
 
         /// @brief A fixed placeholder for a request that may contain a challenge password.
-        export let.override to_string = func -> string => "CertificationRequest(<redacted>)";
+        export override let to_string = func -> string => "CertificationRequest(<redacted>)";
     );
 
     let extensions_module_names = func(value: uint8[list]) -> Result<GeneralName[list]> =>

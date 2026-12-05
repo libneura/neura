@@ -146,7 +146,7 @@ export let Frozen = module (
 
         /// @brief Another FrozenList of the same element type with equal elements (`===`) at each index.
         /// `==` stays reference identity.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: FrozenList<T>) {
                 return false;
             }
@@ -165,10 +165,10 @@ export let Frozen = module (
         };
 
         /// @brief Folds the element hashes in index order, as a built-in list's `hash_code` does.
-        export let.override hash_code = func -> uint32 => to_list().hash_code();
+        export override let hash_code = func -> uint32 => to_list().hash_code();
 
         /// @brief `[a, b, c]`.
-        export let.override to_string = func -> string => to_list().to_string();
+        export override let to_string = func -> string => to_list().to_string();
     );
 
     /// @brief A traversal over a FrozenList in index order.
@@ -198,7 +198,7 @@ export let Frozen = module (
         };
 
         /// @brief Names the traversal and its position.
-        export let.override to_string = func -> string => "FrozenListIterator(" .. position.to_string() .. ")";
+        export override let to_string = func -> string => "FrozenListIterator(" .. position.to_string() .. ")";
     );
 
     /// @brief Copies the elements of `source` into a new FrozenList.

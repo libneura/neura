@@ -58,9 +58,9 @@ let BiscuitV3Tests = module (
 
     let ambient = func -> string => "operation(\"read\");";
 
-    let scope = func -> string => "secp256r1/" + vectors.credentials[1];
+    let third_party_scope = func -> string => "secp256r1/" + vectors.credentials[1];
 
-    let scoped_policy = func -> string => ambient() + " allow if group(\"admin\") trusting " + scope() + ";";
+    let scoped_policy = func -> string => ambient() + " allow if group(\"admin\") trusting " + third_party_scope() + ";";
 
     let key_bytes = func(byte: uint8) -> uint8[list] {
         let seed: uint8[list] = new;
@@ -124,18 +124,18 @@ let BiscuitV3Tests = module (
         external.wipe();
         test.assert_equal_string(vectors.credentials[5], hex.encode(response));
 
-        last appended = test.assert_ok(biscuit.append_third_party_with(encoded, root, scope(), response, key_bytes(4),
+        last appended = test.assert_ok(biscuit.append_third_party_with(encoded, root, third_party_scope(), response, key_bytes(4),
             biscuit.KeyAlgorithm.Ed25519));
         test.assert_equal_string(vectors.credentials[6], hex.encode(appended));
-        last sealed = test.assert_ok(biscuit.seal(appended, root));
-        test.assert_equal_string(vectors.credentials[7], hex.encode(sealed));
-        let _ = test.assert_err(biscuit.append_third_party_with(appended, root, scope(), response, key_bytes(6)));
+        last sealed_ = test.assert_ok(biscuit.seal(appended, root));
+        test.assert_equal_string(vectors.credentials[7], hex.encode(sealed_));
+        let _ = test.assert_err(biscuit.append_third_party_with(appended, root, third_party_scope(), response, key_bytes(6)));
         let _ = test.assert_err(biscuit.append_third_party_with(encoded, root,
             "secp256r1/" + vectors.credentials[0], response, key_bytes(6)));
-        let _ = test.assert_err(biscuit.append_third_party_with(encoded, root, scope(), response, key_bytes(2),
+        let _ = test.assert_err(biscuit.append_third_party_with(encoded, root, third_party_scope(), response, key_bytes(2),
             biscuit.KeyAlgorithm.Ed25519));
         response[response.length - 1] = response[response.length - 1] ^ 1;
-        let _ = test.assert_err(biscuit.append_third_party_with(encoded, root, scope(), response, key_bytes(6)));
+        let _ = test.assert_err(biscuit.append_third_party_with(encoded, root, third_party_scope(), response, key_bytes(6)));
     };
 
     export let test_reference_p256_root_and_mixed_attenuation_known_answers = func {

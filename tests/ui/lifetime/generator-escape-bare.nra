@@ -9,7 +9,7 @@ let make = func(base: int) -> func() -> sequence.Sequence<int> {
     };
 };
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let generate = make(7);
         for (let value in generate()) {
             console.println("{}", value);

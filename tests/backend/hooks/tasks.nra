@@ -17,7 +17,7 @@ let nil_session = func -> Session {
 };
 
 let Main = module:program.Entry(
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let [out, inbox, closer] = channels.open<Session>(1);
         out.send(nil_session());
         match (inbox.receive()) {

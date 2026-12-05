@@ -8,7 +8,7 @@ let strings = import:Std.Text.Strings;
 
 /// @brief NAPTR lookups (RFC 3403, the DNS database of the DDDS algorithm, RFC 3402) over a `StubResolver`.
 ///
-/// `sort_rules` orders by ORDER, then PREFERENCE, both ascending (RFC 3403 section 4.1). `select` keeps the rules
+/// `sort_rules` orders by ORDER, then PREFERENCE, both ascending (RFC 3403 section 4.1). `matching_rules` keeps the rules
 /// offering a service and, as section 4.1 requires, only those of the lowest ORDER that has any such rule ("once a
 /// match is found the client MUST NOT consider records with a different Order"). A rule with flag "S", "A" or "U"
 /// is terminal; one with empty flags continues the lookup at its replacement. `follow` walks non-terminal
@@ -70,7 +70,7 @@ export let NaptrLookup = module (
         };
 
         /// @brief Equal when every field is.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: NaptrRule) {
                 return false;
             }
@@ -79,11 +79,11 @@ export let NaptrLookup = module (
         };
 
         /// @brief Combines the fields.
-        export let.override hash_code = func -> uint32 => hashing.combine(hashing.combine(hashing.combine(
+        export override let hash_code = func -> uint32 => hashing.combine(hashing.combine(hashing.combine(
             replacement.hash_code(), order as uint32), preference as uint32), strings.hash(flags .. services .. regexp));
 
         /// @brief Text such as "100 10 \"S\" \"SIP+D2U\" \"\" _sip._udp.example.com.".
-        export let.override to_string = func -> string => order.to_string() .. " " .. preference.to_string() .. " \""
+        export override let to_string = func -> string => order.to_string() .. " " .. preference.to_string() .. " \""
             .. flags .. "\" \"" .. services .. "\" \"" .. regexp .. "\" " .. replacement.to_string();
     );
 
@@ -111,7 +111,7 @@ export let NaptrLookup = module (
         export let follow = func(domain: string, service: string) -> Result<NaptrRule> {
             let current = domain;
             for (let step = 0; step <= MaxRewrites; step++) {
-                last chosen = select(lookup(current)?, service);
+                last chosen = matching_rules(lookup(current)?, service);
                 let used_regexp = false;
                 let next: Result<NaptrRule> = Result<NaptrRule>.Err(errors.custom("dns.naptr",
                     "no NAPTR rule offers " .. service .. " at " .. current));
@@ -144,15 +144,15 @@ export let NaptrLookup = module (
         };
 
         /// @brief Text "NaptrLookup".
-        export let.override to_string = func -> string => "NaptrLookup";
+        export override let to_string = func -> string => "NaptrLookup";
     );
 
     /// @brief The NAPTR rules among records, in record order.
     .NoDiscard
     export let rules_from = func(records: messages.ResourceRecord[list]) -> NaptrRule[list] {
         last out: NaptrRule[list] = new;
-        for (let record in records) {
-            match (record.data) {
+        for (let resource_record in records) {
+            match (resource_record.data) {
                 messages.RecordData.Naptr { order, preference, flags, services, regexp, replacement } => {
                     out.append(new NaptrRule(order, preference, flags, services, regexp, replacement));
                 },
@@ -184,7 +184,7 @@ export let NaptrLookup = module (
 
     /// @brief The sorted rules offering `service` within the lowest order that has one.
     .NoDiscard
-    export let select = func(rules: NaptrRule[list], service: string) -> NaptrRule[list] {
+    export let matching_rules = func(rules: NaptrRule[list], service: string) -> NaptrRule[list] {
         last sorted = sort_rules(rules);
         last out: NaptrRule[list] = new;
         let order = -1;

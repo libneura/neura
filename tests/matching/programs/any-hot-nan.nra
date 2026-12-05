@@ -20,7 +20,7 @@ let App = module:program.Entry (
         return checked;
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let zero = float64.from_bits(args.length as uint64);
         let checked = calculate(zero, 1000);
         if (checked != 1000) {

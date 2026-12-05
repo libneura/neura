@@ -171,7 +171,7 @@ export let Utf8Reader = module (
             result.Result<Optional<uint32>>.Err(bytes.invalid_utf8(""));
 
         /// @brief Names the reader.
-        export let.override to_string = func -> string => "Utf8Reader";
+        export override let to_string = func -> string => "Utf8Reader";
     );
 
     /// @brief Creates a UTF-8 reader over the supplied byte source.

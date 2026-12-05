@@ -54,7 +54,7 @@ let testing = import:Std.Ui.Testing;
 let.promote optional = import:Std.Core.Optional;
 
 let clicks: int[list] = new();
-let record = new func(event: ui.ClickEvent) { clicks.append(event.detail); };
+let record_ = new func(event: ui.ClickEvent) { clicks.append(event.detail); };
 let other = new func(event: ui.ClickEvent) { clicks.append(1000 + event.detail); };
 
 let badge = html(label: string) { <em>{label}</em> };
@@ -173,9 +173,9 @@ let controls = html(checked: bool, text: string, open: bool, choice: string, acc
         </div>
         <a href={ ui.url(link) }>Link</a>
         @if (stop) {
-            <button type="button" on:click.stop_propagation={record}>Stop</button>
+            <button type="button" on:click.stop_propagation={record_}>Stop</button>
         } @else {
-            <button type="button" on:click={record}>Go</button>
+            <button type="button" on:click={record_}>Go</button>
         }
     </form>
 };
@@ -243,12 +243,12 @@ let show = func(r: testing.Reconciler, label: string, view: ui.View) {
 };
 
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         scenario("reconciler: mount, keyed update, equal commit and replacement");
         take_events();
         last r = new testing.Reconciler();
         show(r, "mount", page(["a", "b", "c"], Optional<string>.Some("Stock"), false, badge("new"), true, "x",
-                              record, false));
+                              record_, false));
         console.print_line("deliver " + r.deliver<ui.ClickEvent>(1, clicked[0]).to_string());
         show(r, "update", page(["c", "d", "a"], Optional<string>.None, true, badge("old"), false, "y",
                                other, true));
@@ -262,9 +262,9 @@ let App = module:program.Entry (
         last shared = badge("twice");
         show(r, "reused", pair(shared, shared));
         show(r, "duplicate", page(["a", "b", "a", "b"], Optional<string>.None, false, badge("d"), true, "",
-                                  record, false));
+                                  record_, false));
         show(r, "same", page(["c", "d", "a"], Optional<string>.None, true, badge("old"), false, "y", other, true));
-        last mounted = page(["z"], Optional<string>.None, false, badge("m"), true, "", record, false);
+        last mounted = page(["z"], Optional<string>.None, false, badge("m"), true, "", record_, false);
         show(r, "replace", mounted);
         show(r, "remount", mounted);
         scenario("reconciler: keyed items before a static sibling");

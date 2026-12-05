@@ -1,10 +1,10 @@
 error[E0462]: 'counter' is lent to this with_mut callback and cannot be captured by a task
-  --> $DIR/borrow-captured-by-a-task.nra:20:13
+  --> $DIR/borrow-captured-by-a-task.nra:19:13
    |
-18 |     owner.with_mut(func(counter: Counter) {
+17 |     owner.with_mut(func(counter: Counter) {
    |     ----- this owner lends its target to the callback until it returns
-19 |         scope {
-20 |             spawn bump(counter);
+18 |         scope {
+19 |             spawn bump(counter);
    |             ^^^^^^^^^^^^^^^^^^^
    |
    = note: the owner holds the only reference to its target; a reference kept after the callback could reach the target while the owner moves it or lends it again

@@ -1,0 +1,31 @@
+// A declaration's modifiers stand before 'let', 'const' or 'last' in any
+// order; `neura fmt` writes them in the canonical order.
+let program = import:Std.Program;
+
+export extension let shout = func(text: string) -> string => text + "!";
+
+sealed let Shape = class (
+    export let sides = func -> int => 0;
+);
+
+let Square = class : Shape (
+    static export let made: int = 0;
+    export override let sides = func -> int => 4;
+);
+
+synchronized let Counter = class (
+    let count: int = 0;
+    export let bump = func -> int {
+        count = count + 1;
+        return count;
+    };
+);
+
+let Main = module:program.Entry (
+    override export let main = func(args: string[]) -> program.ExitCode {
+        let square = new Square();
+        let counter = new Counter();
+        return square.sides() + counter.bump() + "a".shout().byte_length == 7
+            ? program.ExitCode.Ok : program.ExitCode.Failure;
+    };
+);

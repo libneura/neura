@@ -4,7 +4,7 @@ let ocsp = import:Std.Crypto.Pki.Ocsp;
 let program = import:Std.Program;
 
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let _ = ocsp.build_request(new, new);
         return program.ExitCode.Ok;
     };

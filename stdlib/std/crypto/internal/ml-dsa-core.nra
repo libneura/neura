@@ -38,7 +38,7 @@ export let MlDsaCore = module (
             return b;
         };
 
-        export let.override to_string = func -> string => "MlDsaCore.Stream";
+        export override let to_string = func -> string => "MlDsaCore.Stream";
     );
 
     /// @brief The coefficient in (-q/2, q/2] congruent to x in [0, q).
@@ -780,6 +780,6 @@ export let MlDsaCore = module (
             return diff == 0;
         };
 
-        export let.override to_string = func -> string => "MlDsaCore.Engine(k = " .. k.to_string() .. ")";
+        export override let to_string = func -> string => "MlDsaCore.Engine(k = " .. k.to_string() .. ")";
     );
 );

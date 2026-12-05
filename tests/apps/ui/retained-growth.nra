@@ -14,7 +14,7 @@ let counter_view = html(count: int32, on_add: func(ui.ClickEvent) -> void) {
 };
 
 let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         last cycles = 100;
         let host = new model.Host();
         // The host's commit lines are not read here; building them was about half of each turn's steps.

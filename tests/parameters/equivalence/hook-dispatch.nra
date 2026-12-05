@@ -24,10 +24,10 @@ let Base = class (
     export let accept = func(left, right: Session) { log += "b"; };
 );
 let Derived = class:Base (
-    export let.override accept = func(left, right: Session) { log += "d"; };
+    export override let accept = func(left, right: Session) { log += "d"; };
 );
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let pair = new Pair(right: new Session(), left: new Session());
         let target: Base = new Derived();
         target.accept(right: new Session(), left: new Session());

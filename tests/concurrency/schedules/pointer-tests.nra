@@ -7,7 +7,7 @@ let optional = import:Std.Core.Optional;
 let.promote _ = import:Std.Core.Pointer;
 
 let PointerTests = module (
-    #Immutable
+    .Immutable
     let Version = class (
         export last number: int;
 

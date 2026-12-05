@@ -300,7 +300,7 @@ let AppChild = module:program.Entry (
         return context.run(dispatcher);
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         return desktop.run_application(registry, start);
     };
 );

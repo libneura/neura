@@ -63,16 +63,16 @@ export let OrdinalMap = module (
         /// @brief Removes the entry at dense place `slot`, moving the last entry into
         /// it.
         let release = func(slot: int) {
-            last last = dense_keys.length - 1;
+            last last_index = dense_keys.length - 1;
             position[dense_keys[slot]] = -1;
-            if (slot != last) {
-                last moved = dense_keys[last];
+            if (slot != last_index) {
+                last moved = dense_keys[last_index];
                 dense_keys[slot] = moved;
-                dense_values[slot] = dense_values[last];
+                dense_values[slot] = dense_values[last_index];
                 position[moved] = slot;
             }
-            dense_keys.remove_at(last);
-            dense_values.remove_at(last);
+            dense_keys.remove_at(last_index);
+            dense_values.remove_at(last_index);
             changed();
         };
 
@@ -318,7 +318,7 @@ export let OrdinalMap = module (
         };
 
         /// @brief Reports whether `other` is an OrdinalMap with the same value type and equal associations. The permitted key limits may differ.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: OrdinalMap<V>) {
                 return false;
             }
@@ -340,7 +340,7 @@ export let OrdinalMap = module (
 
         /// @brief The wrapping sum over entries of the key's hash exclusive-or the
         /// value's hash.
-        export let.override hash_code = func -> uint32 {
+        export override let hash_code = func -> uint32 {
             let sum: uint64 = 0;
             last count = dense_keys.length;
             let i = 0;
@@ -354,7 +354,7 @@ export let OrdinalMap = module (
 
         /// @brief Formats entries as `{k: v, k2: v2}` in key order. The map prints "(this collection)" where
         /// its own text reaches it again.
-        export let.override to_string = func -> string {
+        export override let to_string = func -> string {
             if (printing) {
                 return "(this collection)";
             }
@@ -431,7 +431,7 @@ export let OrdinalMap = module (
         };
 
         /// @brief Names the iterator and the next key it examines.
-        export let.override to_string = func -> string => "OrdinalMapIterator(key " .. key.to_string() .. ")";
+        export override let to_string = func -> string => "OrdinalMapIterator(key " .. key.to_string() .. ")";
     );
 
     /// @brief An empty map for the keys 0 through `size` - 1. Traps with "invalid

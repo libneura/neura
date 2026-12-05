@@ -33,7 +33,7 @@ let Floats = module:program.Entry (
         return 1.0 / x;
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         report(add(0.1, 0.2) == 0.30000000000000004, "0.1 + 0.2 rounds like IEEE binary64");
         report(add(0.1, 0.2) != 0.3, "0.1 + 0.2 is not 0.3");
         report(divide(1.0, 3.0) == 0.33333334, "1 / 3 in float32");

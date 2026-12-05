@@ -63,7 +63,7 @@ let loop_alias = func(values: uint64[list], alias: uint64[list], count: int) -> 
 };
 
 let HeapMerge = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let choice = "";
         if (args.length > 0) {
             choice = args[0];
@@ -91,11 +91,11 @@ let HeapMerge = module:program.Entry (
         let widen: uint64[list] = new([7]);
         let append: uint64[list] = new([7]);
         let tail: uint64[list] = new([7]);
-        let loop: uint64[list] = new([1]);
+        let loop_: uint64[list] = new([1]);
         console.print_line(collection_fork(stable, stable, 0).to_string());
         console.print_line(collection_fork(widen, widen, 1).to_string());
         console.print_line(collection_fork(append, append, 2).to_string());
-        console.print_line(loop_alias(loop, loop, 4).to_string());
+        console.print_line(loop_alias(loop_, loop_, 4).to_string());
         console.print_line(read_tail(tail, tail, choice != "bounds").to_string());
         return program.ExitCode.Ok;
     };

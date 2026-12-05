@@ -1,0 +1,9 @@
+// No E0502 suggestion where 'override' would not combine with a written
+// modifier (E0274).
+let Base = module (
+    export let f = func(x: int) -> int => x;
+);
+
+let M = module:Base (
+    export extension let f = func(x: int) -> int => x;
+);

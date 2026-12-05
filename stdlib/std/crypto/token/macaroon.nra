@@ -180,7 +180,7 @@ export let Macaroon = module (
         /// @brief Whether the tokens have the same wire fields and signature.
         /// @see [Std.Crypto.Token.Macaroon](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Macaroon)
         .Since("0.3.0")
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not Macaroon) {
                 return false;
             }
@@ -191,12 +191,12 @@ export let Macaroon = module (
         /// @brief The hash of the canonical v2 encoding.
         /// @see [Std.Crypto.Token.Macaroon](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Macaroon)
         .Since("0.3.0")
-        export let.override hash_code = func -> uint32 => serialize().hash_code();
+        export override let hash_code = func -> uint32 => serialize().hash_code();
 
         /// @brief A fixed placeholder for the bearer credential.
         /// @see [Std.Crypto.Token.Macaroon](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Macaroon)
         .Since("0.3.0")
-        export let.override to_string = func -> string => "Macaroon(<redacted>)";
+        export override let to_string = func -> string => "Macaroon(<redacted>)";
 
         let caveat_at = func(index: int) -> CaveatRecord {
             if (index < 0 || index >= caveats.length) {
@@ -341,7 +341,7 @@ export let Macaroon = module (
             vid = verification_id;
         };
 
-        export let.override to_string = func -> string => "Macaroon.CaveatRecord(<redacted>)";
+        export override let to_string = func -> string => "Macaroon.CaveatRecord(<redacted>)";
     );
 
     .Final
@@ -357,7 +357,7 @@ export let Macaroon = module (
             discharges = supplied;
         };
 
-        export let.override to_string = func -> string => "Macaroon.Verification(<redacted>)";
+        export override let to_string = func -> string => "Macaroon.Verification(<redacted>)";
     );
 
     let mac = func(key: uint8[list], bytes: uint8[list]) -> uint8[list] => hmac.mac<sha2.Sha256>(key, bytes);
@@ -550,7 +550,7 @@ export let Macaroon = module (
             return Result<uint8[list]>.Ok(value);
         };
 
-        export let.override to_string = func -> string => "Macaroon.Reader(<redacted>)";
+        export override let to_string = func -> string => "Macaroon.Reader(<redacted>)";
     );
 
     let checked_caveat = func(location: uint8[list], id: uint8[list], vid: uint8[list]) -> Result<CaveatRecord> {

@@ -32,7 +32,7 @@ let compute = func {
 };
 
 export let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let port = result.expect<int>(int.parse(args[0]), "port");
         let size = result.expect<int>(int.parse(args[2]), "size");
         let builder = tls.builder();

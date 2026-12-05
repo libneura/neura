@@ -45,7 +45,7 @@ export let Query = module (
         export let value_or_empty = func -> string => optional.value_or<string>(value, "");
 
         /// @brief Pairs are equal when keys are equal and both values are absent or equal.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not pair: QueryPair) {
                 return false;
             }
@@ -54,12 +54,12 @@ export let Query = module (
 
         /// @brief Combines the key and value hashes.
         .Pure
-        export let.override hash_code = func -> uint32 =>
+        export override let hash_code = func -> uint32 =>
             hashing.combine(hashing.combine(17, key.hash_code()), optional.hash<string>(value));
 
         /// @brief The pair encoded in the Rfc3986 mode.
         .Pure
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             encode_pair(this_key: key, this_value: value, mode: QueryMode.Rfc3986);
     );
 
@@ -189,7 +189,7 @@ export let Query = module (
         };
 
         /// @brief Two queries are equal when their pairs are equal in order.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not query: QueryString) {
                 return false;
             }
@@ -203,7 +203,7 @@ export let Query = module (
         };
 
         /// @brief Combines the pair hashes in order.
-        export let.override hash_code = func -> uint32 {
+        export override let hash_code = func -> uint32 {
             let hash: uint32 = 17;
             for (let pair in entries) {
                 hash = hashing.combine(hash, pair.hash_code());
@@ -212,7 +212,7 @@ export let Query = module (
         };
 
         /// @brief The query encoded in the Rfc3986 mode.
-        export let.override to_string = func -> string => encode(QueryMode.Rfc3986);
+        export override let to_string = func -> string => encode(QueryMode.Rfc3986);
     );
 
     /// @brief One node of the nested-key tree: the values assigned at its path and its children in first-seen
@@ -275,7 +275,7 @@ export let Query = module (
         };
 
         /// @brief The node as `name{values}[children]`, for diagnostics.
-        export let.override to_string = func -> string {
+        export override let to_string = func -> string {
             let text = name .. "{";
             for (let i = 0; i < values.length; i++) {
                 if (i > 0) {

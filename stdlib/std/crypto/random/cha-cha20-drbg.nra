@@ -134,7 +134,7 @@ export let ChaCha20Drbg = module (
         };
 
         /// @brief A fixed placeholder, never the key.
-        export let.override to_string = func -> string => "ChaCha20Drbg(<redacted>)";
+        export override let to_string = func -> string => "ChaCha20Drbg(<redacted>)";
     );
 
     /// @brief A generator seeded with 32 bytes from the operating system. Fails as Entropy.os_bytes does.

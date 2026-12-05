@@ -23,7 +23,7 @@ let show = func(label: string, info: reflect.TypeInfo) {
 let describe = func<T>(value: T) -> string => typeof(value).name;
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let shape: Shape = new Circle();
         let none: Shape = nil;
         let held: any = 7 as int64;

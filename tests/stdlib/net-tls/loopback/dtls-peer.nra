@@ -51,7 +51,7 @@ export let DtlsPeer = module:program.Entry (
         };
     );
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         match (exercise(args)) {
             result.Result.Ok(text) => {
                 console.print_line($"RESULT {text}");

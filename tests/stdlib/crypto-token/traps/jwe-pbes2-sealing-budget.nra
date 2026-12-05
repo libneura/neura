@@ -5,7 +5,7 @@ let jwe = import:Std.Crypto.Token.Jwe;
 let program = import:Std.Program;
 
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         last key = new jwe.Pbes2Key(jwe.ContentEncryption.A128Gcm, jwe.Pbes2Algorithm.Hs256A128Kw, new([1]), 1000);
         let _ = jwe.seal(key, new, 1001);
         return program.ExitCode.Ok;

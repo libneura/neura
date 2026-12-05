@@ -66,7 +66,7 @@ let Tier3Shapes = module:program.Entry (
         return x;
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let kind = "sum";
         let size = 100;
         if (args.length > 0) {

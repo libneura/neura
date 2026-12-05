@@ -7,8 +7,7 @@ let program = import:Std.Program;
 .[Since("0.2.0"), Stable, Owner("examples")]
 let Geometry = module (
     /// A shape with an area. Every shape is declared in this module.
-    .Sealed
-    export let Shape = interface (
+    export sealed let Shape = interface (
         let area = func() -> int64;
     );
 
@@ -21,7 +20,7 @@ let Geometry = module (
             side = length;
         };
 
-        export let.override area = func() -> int64 {
+        export let area = func() -> int64 {
             return side * side;
         };
     );
@@ -58,7 +57,7 @@ let Geometry = module (
 );
 
 let Example = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let square: Geometry.Shape = new Geometry.Square(4);
         let even: int64 = 0;
         let odd: int64 = 0;

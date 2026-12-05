@@ -17,7 +17,7 @@ let mark = func(value: int) -> int {
 };
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line(note("ready").shout(marks: mark(2)));
         console.print_line(texts.shout("plain"));
         let box = new texts.Box();

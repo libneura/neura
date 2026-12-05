@@ -43,7 +43,7 @@ export let Main = module:program.Entry (
         return text;
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let arena = arenas.of_confined();
         let linker = linkers.native_linker();
         let comparator = descriptors.of(layouts.Int32, layouts.Address, layouts.Address);

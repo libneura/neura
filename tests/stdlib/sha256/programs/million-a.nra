@@ -6,7 +6,7 @@ let sha256s = import:Std.Digest.Sha256;
 // The FIPS 180-4 one-million-'a' message, added in 1,000 updates of 1,000
 // bytes. About 14 million NVM steps.
 export let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let chunk: uint8[list] = new;
         for (let i = 0; i < 1000; i = i + 1) {
             chunk.append(97);

@@ -8,7 +8,7 @@ let program = import:Std.Program;
 let result = import:Std.Core.Result;
 
 export let Collatz = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let n = result.value_or<int32>(int32s.parse(args[0]), 0);
         let best_start = 0;
         let best_length: int64 = 0;

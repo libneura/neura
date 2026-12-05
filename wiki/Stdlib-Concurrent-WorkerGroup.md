@@ -24,7 +24,7 @@ The following public declarations are taken from the module source; each links t
 - **WorkerGroup** · [`export let TrySubmitOutcome = enum (Submitted, Full, Closed)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/concurrent/worker-group.nra#L15)
   What try_submit reports.
 - **WorkerGroup** · [`export let WorkerGroup = class<T>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/concurrent/worker-group.nra#L20)
-  The handle through which a body gives a group its jobs. It holds channel ends, so it can be given to a task. A job is a value of the transferable type T. Tagged `#Final`, `#ThreadSafe`.
+  The handle through which a body gives a group its jobs. It holds channel ends, so it can be given to a task. A job is a value of the transferable type T. Tagged `.Final`, `.ThreadSafe`.
 - **WorkerGroup.WorkerGroup** · [`export let init = func(jobs: channels.Sender<T>, closing: channels.Closer<T>, stops: channels.Receiver<int>, worker_count: int)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/concurrent/worker-group.nra#L28)
   Wraps the ends of a group's channels. Use with_workers.
 - **WorkerGroup.WorkerGroup** · [`export let submit = func(job: T) -> SubmitOutcome`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/concurrent/worker-group.nra#L39)
@@ -33,7 +33,7 @@ The following public declarations are taken from the module source; each links t
   Queues the job if there is room. Never waits, so a service that must shed load counts Full.
 - **WorkerGroup.WorkerGroup** · [`export let close_and_drain = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/concurrent/worker-group.nra#L56)
   Closes the queue and returns once every queued job has been processed and every worker has stopped. Later submissions report Closed. Call it from one task; on this handle a second call returns at once. If the calling task is cancelled while it waits, it returns early and with_workers waits for the workers instead.
-- **WorkerGroup.WorkerGroup** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/concurrent/worker-group.nra#L76)
+- **WorkerGroup.WorkerGroup** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/concurrent/worker-group.nra#L76)
   Names the group and its worker count.
 - **WorkerGroup** · [`export let with_workers = func<T>(workers: int, capacity: int, work: func(T) -> void, body: func(WorkerGroup<T>) -> void)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/concurrent/worker-group.nra#L85)
   Starts `workers` tasks that take jobs from a queue of `capacity` jobs and run `work` on each; runs `body` with the group; then closes the queue, lets the workers finish every queued job, and returns once they have stopped. A worker also stops when its scope is cancelled, leaving queued jobs unprocessed; the jobs it was running finish first. T must be transferable and `work` task-safe, with transferable captures, as for any spawn. Fewer than one worker or a negative capacity traps with `invalid argument: workers` or `invalid argument: capacity`.
@@ -48,7 +48,7 @@ The following sections give this module's contract from the [standard-library de
 A `WorkerGroup` is a fixed number of workers over a bounded queue of jobs ([Concurrency, section 9](https://github.com/Kayyo321/neura/blob/main/docs/lang/Concurrency.md#9-stdconcurrent)). It is the answer to overload: a service bounds its in-flight work with a group and a queue long before it reaches the run-wide limits. Because tasks need a scope, a group exists only inside `with_workers`, which starts the workers, runs the body that submits the jobs, and drains the queue before it returns.
 
 ```neura
-groups.with_workers<string>(2, 8, record, func(group: groups.WorkerGroup<string>) -> void {
+groups.with_workers<string>(2, 8, log_line, func(group: groups.WorkerGroup<string>) -> void {
     group.submit("started");
     match (group.try_submit("optional detail")) {
         groups.TrySubmitOutcome.Full => { },  // Shed: the queue is full.

@@ -69,7 +69,7 @@ export let Bulletproofs = module (
             }
         };
 
-        export let.override to_string = func -> string => "Bulletproofs Generators";
+        export override let to_string = func -> string => "Bulletproofs Generators";
     );
 
     let read_scalar = func(group: ristretto.Group, bytes: uint8[list]) -> Result<uint32[list]> {

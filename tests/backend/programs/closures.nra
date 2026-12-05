@@ -49,7 +49,7 @@ let Closures = module:program.Entry (
         };
     );
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let seed: int = 10;
         let add_seed = func(value: int) -> int {
             return value + seed;

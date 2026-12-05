@@ -76,7 +76,7 @@ export let Nitro = module (
         /// @brief Whether the PCR numbers and measurements match.
         /// @see [Std.Crypto.Enclave.Nitro](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-Nitro)
         .Since("0.3.0")
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not right: Measurement) {
                 return false;
             }
@@ -86,12 +86,12 @@ export let Nitro = module (
         /// @brief A hash of the index and contents.
         /// @see [Std.Crypto.Enclave.Nitro](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-Nitro)
         .Since("0.3.0")
-        export let.override hash_code = func -> uint32 => hash_bytes(digest, index as uint32);
+        export override let hash_code = func -> uint32 => hash_bytes(digest, index as uint32);
 
         /// @brief The PCR index.
         /// @see [Std.Crypto.Enclave.Nitro](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-Nitro)
         .Since("0.3.0")
-        export let.override to_string = func -> string => "Nitro.Measurement(" .. index.to_string() .. ")";
+        export override let to_string = func -> string => "Nitro.Measurement(" .. index.to_string() .. ")";
     );
 
     /// @brief The decoded, signed claims. Use verify to authenticate and check the caller's policy.
@@ -183,7 +183,7 @@ export let Nitro = module (
         /// @brief Whether the encodings match.
         /// @see [Std.Crypto.Enclave.Nitro](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-Nitro)
         .Since("0.3.0")
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: Document) {
                 return false;
             }
@@ -193,12 +193,12 @@ export let Nitro = module (
         /// @brief A hash of the original encoding.
         /// @see [Std.Crypto.Enclave.Nitro](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-Nitro)
         .Since("0.3.0")
-        export let.override hash_code = func -> uint32 => hash_bytes(encoded, 384);
+        export override let hash_code = func -> uint32 => hash_bytes(encoded, 384);
 
         /// @brief A fixed name for the decoded evidence.
         /// @see [Std.Crypto.Enclave.Nitro](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-Nitro)
         .Since("0.3.0")
-        export let.override to_string = func -> string => "Nitro.Document";
+        export override let to_string = func -> string => "Nitro.Document";
     );
 
     // A bounded cursor for the definite-length CBOR types in the AWS document.
@@ -287,7 +287,7 @@ export let Nitro = module (
         export let finish = func -> Result<Unit> => position == data.length ? Result<Unit>.Ok(Unit.Value)
             : malformed<Unit>("trailing Nitro CBOR data");
 
-        export let.override to_string = func -> string => "Nitro.Reader";
+        export override let to_string = func -> string => "Nitro.Reader";
     );
 
     let SignedReport = class (
@@ -305,7 +305,7 @@ export let Nitro = module (
             signature = sig;
         };
 
-        export let.override to_string = func -> string => "Nitro.SignedReport";
+        export override let to_string = func -> string => "Nitro.SignedReport";
     );
 
     let Payload = class (
@@ -319,7 +319,7 @@ export let Nitro = module (
         export let user_data: Optional<uint8[list]> = Optional<uint8[list]>.None;
         export let key: Optional<uint8[list]> = Optional<uint8[list]>.None;
 
-        export let.override to_string = func -> string => "Nitro.Payload";
+        export override let to_string = func -> string => "Nitro.Payload";
     );
 
     let read_pcrs = func(reader: Reader) -> Result<Measurement[list]> {

@@ -107,7 +107,7 @@ let program = import:Std.Program;
 let header = import:c("inline.h");
 
 export let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line(header.coff_inline(35).to_string());
         console.print_line(header.abs(-9).to_string());
         return program.ExitCode.Ok;
@@ -138,7 +138,7 @@ run_program("run the external-only import" coff-external.nvr "9\n")
 # similarly named DLL import library may only describe another binary.
 set(entry [=[let program = import:Std.Program;
 export let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         widths.coff_signed_long(1);
         return program.ExitCode.Ok;
     };

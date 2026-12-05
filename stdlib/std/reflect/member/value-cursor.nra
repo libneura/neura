@@ -32,15 +32,15 @@ export let ValueCursor = module (
         /// @brief A cursor one step deeper.
         export let child = func(index: int) -> ValueCursor => new ValueCursor(root, extended(path, index));
 
-        export let.override to_string = func -> string => "cursor " .. path_text(path) .. " at " .. descriptor().name;
-        export let.override equals = func(other: class) -> bool {
+        export override let to_string = func -> string => "cursor " .. path_text(path) .. " at " .. descriptor().name;
+        export override let equals = func(other: class) -> bool {
             if (other is that: ValueCursor) {
                 return root.equals(that.root) && path_text(path) == path_text(that.path);
             }
             return false;
         };
 
-        export let.override hash_code = func -> uint32 => path_text(path).hash_code();
+        export override let hash_code = func -> uint32 => path_text(path).hash_code();
     );
 
     /// @brief A position whose field can be written: the last step names a field of the object the rest of the
@@ -70,15 +70,15 @@ export let ValueCursor = module (
             owner.set_field(path[path.length - 1], replacement);
         };
 
-        export let.override to_string = func -> string => "mutable cursor " .. path_text(path);
-        export let.override equals = func(other: class) -> bool {
+        export override let to_string = func -> string => "mutable cursor " .. path_text(path);
+        export override let equals = func(other: class) -> bool {
             if (other is that: ValueCursorMut) {
                 return root.equals(that.root) && path_text(path) == path_text(that.path);
             }
             return false;
         };
 
-        export let.override hash_code = func -> uint32 => path_text(path).hash_code();
+        export override let hash_code = func -> uint32 => path_text(path).hash_code();
     );
 
     /// @brief A cursor at the root of `value`.

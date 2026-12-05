@@ -71,7 +71,7 @@ export let RetryFilter = module (
         export let budget_refusals = func -> int64 => refused;
 
         /// @brief Text such as "RetryFilter(3 attempts)".
-        export let.override to_string = func -> string => "RetryFilter(" .. max_attempts.to_string() .. " attempts)";
+        export override let to_string = func -> string => "RetryFilter(" .. max_attempts.to_string() .. " attempts)";
     );
 
     /// @brief A filter that retries every `Err`.

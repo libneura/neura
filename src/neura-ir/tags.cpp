@@ -942,6 +942,21 @@ void finish_tags(const IrProgram& program, SymbolId first, std::size_t mark,
                                                      : "give the method another name, or remove .Final from the base method");
                     throw error;
                 }
+                // An override uses the member it replaces: one that is
+                // internal to another library is not a program's to replace.
+                if (has_tag(overridden, TagId::Internal)) {
+                    try {
+                        internal_use(program, item.overrides, declared->name, effective_scope(program, id));
+                    } catch (Diagnostic& error) {
+                        if (verb == "implements")
+                            error.note("an interface with an .Internal requirement is implemented only inside its "
+                                       "library");
+                        else
+                            error.help("give the method another name: only the declaring library overrides this "
+                                       "method");
+                        throw;
+                    }
+                }
                 if (has_tag(overridden, TagId::Deprecated) && !inside_tagged(program, id, TagId::Deprecated)) {
                     const auto as_of = tag_text(overridden, TagId::Deprecated, "as_of").value_or("");
                     const auto reason = tag_text(overridden, TagId::Deprecated, "reason").value_or("");

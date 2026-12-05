@@ -1314,8 +1314,21 @@ private:
                            .with_code("E0274").label("a proof is declared with 'let'"));
         }
         if (at(".") && (next_keyword(1, "override") || next_is_word(1, "extension") ||
-                        (!result.constant && !result.static_member && next_is_word(1, "proof"))))
-            record(retired_dot_modifier(modifiers, tokens_[introducer], current().span, tokens_[cursor_ + 1]));
+                        (!result.constant && !result.static_member && next_is_word(1, "proof")))) {
+            const auto& word = tokens_[cursor_ + 1];
+            const auto earlier = std::ranges::find(modifiers, word.text, &WrittenModifier::word);
+            if (earlier != modifiers.end()) {
+                // Written before the introducer and again after its dot: as
+                // for an accessor clause, E0274, and the declaration reads as
+                // if '.word' were not written.
+                record(Diagnostic(word.span, "the modifier '" + word.text + "' is written twice").with_code("E0274")
+                           .label("written again here").label(earlier->span, "first written here"));
+                advance();
+                advance();
+            } else {
+                record(retired_dot_modifier(modifiers, tokens_[introducer], current().span, word));
+            }
+        }
         if (proof_word && !result.constant) {
             law_fulfillment(result, *proof_word);
             result.span = span_from(start);

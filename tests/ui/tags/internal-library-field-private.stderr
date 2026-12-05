@@ -8,6 +8,6 @@ error[E0911]: field 'core' is internal to its library
 127 |         .Internal
     |         --------- 'core' is marked internal here
     |
-    = note: an #Internal declaration of the standard library is usable only inside the standard library
+    = note: an .Internal declaration of the standard library is usable only inside the standard library
 
 For more information about this error, try `neura explain E0911`.

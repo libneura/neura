@@ -1,6 +1,6 @@
 // status: 134
 // stderr: reflection: no such field
-// A field whose type is internal to the library, here one tagged #Internal as well, cannot be read dynamically
+// A field whose type is internal to the library, here one tagged .Internal as well, cannot be read dynamically
 // (docs/design/Reflect030.md, The descriptor model).
 let console = import:Std.Io.Console;
 let program = import:Std.Program;
@@ -8,7 +8,7 @@ let rsa = import:Std.Crypto.Asymmetric.Rsa;
 let variants = import:Std.Reflect.Dynamic.Variant;
 
 export let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let modulus: uint8[list] = new([197 as uint8]);
         for (let i = 1; i < 256; i++) {
             modulus.append(255 as uint8);

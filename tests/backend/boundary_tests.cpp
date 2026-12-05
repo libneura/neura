@@ -1,7 +1,7 @@
 // Values of library-internal types at the standard library's public boundary.
 //
 // A program can name only the library's program-visible declarations (LibraryVisibility) that are not tagged
-// #Internal (E0911). This suite lowers a program that imports every public module and lists each place where
+// .Internal (E0911). This suite lowers a program that imports every public module and lists each place where
 // such a member still gives the program a value whose type mentions a declaration it cannot name:
 //
 // - hand-outs: an exported field, static or module global; a function or method result; a variant payload of
@@ -13,7 +13,7 @@
 //   exported member of a type reached that way gives one.
 //
 // A type is hidden when LibraryVisibility::internal says so (an `internal` path component, an unexported owner)
-// or when it or an enclosing declaration is tagged #Internal. The rows must equal the allowlist below, so a new
+// or when it or an enclosing declaration is tagged .Internal. The rows must equal the allowlist below, so a new
 // hand-out fails and an entry that no longer applies fails too. A fixture module in a copy of the library holds
 // one member of each kind first, so that an empty or unchanged result cannot come from a kind the scan stopped
 // seeing.
@@ -284,7 +284,7 @@ fs::path write_walk(const fs::path& directory, const std::vector<std::string>& m
     out << "let program = import:Std.Program;\n";
     for (std::size_t i = 0; i < modules.size(); ++i) out << "let m" << i << " = import:" << modules[i] << ";\n";
     out << "\nexport let Main = module : program.Entry (\n"
-           "    export let.override main = func(args: string[]) -> program.ExitCode {\n"
+           "    export override let main = func(args: string[]) -> program.ExitCode {\n"
            "        return program.ExitCode.Ok;\n"
            "    };\n"
            ");\n";

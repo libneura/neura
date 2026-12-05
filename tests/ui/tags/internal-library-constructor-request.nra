@@ -1,4 +1,4 @@
-// The constructor of a standard library class that is tagged #Internal is
+// The constructor of a standard library class that is tagged .Internal is
 // limited to the standard library (E0911). A program gets a certification
 // request from `parse`, and builds the DER of a new one with `build`.
 let csr = import:Std.Crypto.Pki.Csr;

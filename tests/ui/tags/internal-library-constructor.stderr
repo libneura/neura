@@ -8,6 +8,6 @@ error[E0911]: the constructor of 'Certificate' is internal to its library
 113 |         .Internal
     |         --------- 'init' is marked internal here
     |
-    = note: an #Internal declaration of the standard library is usable only inside the standard library
+    = note: an .Internal declaration of the standard library is usable only inside the standard library
 
 For more information about this error, try `neura explain E0911`.

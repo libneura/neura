@@ -256,6 +256,10 @@ def area_name(directory):
     return "".join(word.capitalize() for word in directory.split("-"))
 
 
+# The modifier words a declaration may start with, each followed by a space.
+MODIFIERS = r"(?:(?:export|static|override|sealed|synchronized|extension|mut|proof)\s+)*"
+
+
 def exports(path, module):
     """Yield publicly reachable exported declarations and adjacent comments."""
     lines = path.read_text(encoding="utf-8").splitlines()
@@ -271,17 +275,21 @@ def exports(path, module):
         tags = [tag_name(tag) for tag in tags_above(lines, index)]
         while owners and owners[-1][0] >= indent:
             owners.pop()
+        # A declaration's modifiers stand before its `let`, `const` or `last`
+        # in any order (docs/lang/CoreLanguage.md, Modifiers).
         container = re.match(
-            r"^(\s*)(export\s+)?let(?:\.[A-Za-z_]+)*\s+(\w+)\s*=\s*(?:module|class|interface)\b", line
+            r"^(\s*)(" + MODIFIERS + r")let(?:\.[A-Za-z_]+)*\s+(\w+)\s*=\s*(?:module|class|interface)\b", line
         )
         # `last` is contextual: it declares only when a name follows it.
-        match = re.match(r"^\s*export\s+(?:static\s+)?(?:let(?:\.[A-Za-z_]+)*|const|last(?=\s+[A-Za-z_]))\s+(\w+)\b", line)
+        match = re.match(r"^\s*(" + MODIFIERS + r")(?:let(?:\.[A-Za-z_]+)*|const|last(?=\s+[A-Za-z_]))\s+(\w+)\b", line)
+        if match and "export" not in match.group(1).split():
+            match = None
         owner = ".".join(item[1] for item in owners)
         public = all(item[2] for item in owners)
         hidden = "Hidden" in tags
         if container:
-            owners.append((indent, container.group(3), bool(container.group(2)) and public and not hidden))
-        if not match or not public or hidden or (indent == 0 and match.group(1) == module):
+            owners.append((indent, container.group(3), "export" in container.group(2).split() and public and not hidden))
+        if not match or not public or hidden or (indent == 0 and match.group(2) == module):
             continue
         notes = comment_notes(lines, index) + tag_notes(tags_above(lines, index))
         yield index + 1, owner, declaration(lines, index) + accessors(lines, index), notes

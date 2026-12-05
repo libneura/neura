@@ -150,7 +150,8 @@ def public_names():
     names = set()
     for file in (STDLIB / 'std').rglob('*.nra'):
         if not internal_path(file.relative_to(STDLIB).as_posix()):
-            names.update(re.findall(r'export let(?:\.\w+)? (\w+)\b', file.read_text(encoding='utf-8')))
+            names.update(re.findall(r'export (?:(?:static|override|sealed|synchronized|extension) )*let(?:\.\w+)? (\w+)\b',
+                                    file.read_text(encoding='utf-8')))
     return names
 
 

@@ -197,7 +197,7 @@ private:
     }
 
     void report(const Span& span, SymbolId target, std::string_view what) {
-        issues_.push_back({span, std::string(what) + (carries_tag(target) ? " #Internal-tagged '" : " library-internal '") +
+        issues_.push_back({span, std::string(what) + (carries_tag(target) ? " .Internal-tagged '" : " library-internal '") +
                                      qualified(target) + "' of " + library_file(target) +
                                      " outside the standard library"});
     }
@@ -297,7 +297,7 @@ private:
             if (!symbol(target).exported)
                 report(node.span, target, "a member reached through a value is the unexported");
             else if (has_tag(symbol(target), TagId::Internal))
-                report_library(node.span, target, "a member reached through a value is the #Internal-tagged");
+                report_library(node.span, target, "a member reached through a value is the .Internal-tagged");
             return;
         }
         if (visibility_.internal(target)) report(node.span, target, "a program names the");
@@ -594,7 +594,7 @@ private:
     }
 
     // A program class may extend a library class only as source can: not a
-    // #Final or #Sealed one (E0912, E0913). Its constructors run the base's
+    // `.Final` or `sealed` one (E0912, E0913). Its constructors run the base's
     // as verify_ir requires of every derived class.
     void check_library_base(SymbolId cls, SymbolId base) {
         if (has_tag(symbol(base), TagId::Final) || has_tag(symbol(base), TagId::Sealed))
@@ -641,7 +641,7 @@ private:
             report(span, item.overrides, "a program declaration overrides the");
         else if (valid(item.overrides) && library_declaration(program_, item.overrides) && member(item.overrides) &&
                  has_tag(symbol(item.overrides), TagId::Internal))
-            report_library(span, item.overrides, "a program declaration overrides the #Internal-tagged");
+            report_library(span, item.overrides, "a program declaration overrides the .Internal-tagged");
         for (const auto& face : item.interfaces) stated(face, "a program declaration implements the");
         for_each_attribute_symbol(item.attributes, [&](SymbolId target) { named(target); });
         auto attributes = item.attributes;

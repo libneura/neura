@@ -125,7 +125,7 @@ let Main = module : program.Entry (
         }
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let items: any[list] = new([true as any, -8 as int8 as any, -16 as int16 as any, 32 as any, -64 as int64 as any,
                                     8 as uint8 as any, 16 as uint16 as any, 32 as uint32 as any, 64 as uint64 as any,
                                     1.5 as float32 as any, 2.25 as any, "word" as any, nil as any,

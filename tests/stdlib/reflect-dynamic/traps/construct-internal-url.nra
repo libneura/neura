@@ -10,7 +10,7 @@ let ui = import:Std.Ui;
 let variants = import:Std.Reflect.Dynamic.Variant;
 
 export let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         last described = types.of<ui.Url>();
         console.print_line("exported: " .. described.constructors[0].exported.to_string());
         last parts: variants.Variant[list] = new([variants.of("javascript:alert(1)")]);

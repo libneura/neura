@@ -4440,7 +4440,7 @@ let secret = import:Std.Crypto.Core.SecretBytes;
 let lib = import:LIB;
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         last box = new lib.Box();
         lib.write_url(ui.url("https://example.org/"), box);
         lib.write_random(random.seeded(1), box);
@@ -4700,7 +4700,7 @@ let program = import:Std.Program;
 let lib = import:LIB;
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         last d = lib.make(9);
         console.print_line("tag " .. d.tag.to_string());
         d.start();
@@ -4832,7 +4832,7 @@ let program = import:Std.Program;
 let lib = import:LIB;
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line(lib.run(5).to_string());
         return program.ExitCode.Ok;
     };
@@ -4908,7 +4908,7 @@ export let Main = module : program.Entry (
     fs::remove_all(directory);
 }
 
-// A standard library member tagged `#Internal` itself is not for programs,
+// A standard library member tagged `.Internal` itself is not for programs,
 // even when it is exported and reached through a value. Forged on the
 // installed `Std.Ui.View.descriptor`: a read added
 // over a local and over a parameter, and a call of `Component.current_view`
@@ -4941,7 +4941,7 @@ let labelled = html(label: string) {
 };
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let view: ui.View = labelled("n");
         let shown: string = "plain";
         console.print_line(shown);
@@ -5044,7 +5044,7 @@ export let Main = module : program.Entry (
         {"a repointed call", "'Ui.Component.render_now'", [&](IrProgram& p) { return render_now(p, "main"); },
          [&](IrProgram& p) { return render_now(p, "current"); }},
     };
-    const std::string rule = "a member reached through a value is the #Internal-tagged ";
+    const std::string rule = "a member reached through a value is the .Internal-tagged ";
     for (const auto& forge : forges) {
         const auto expected = rule + forge.target;
         {
@@ -5077,7 +5077,7 @@ export let Main = module : program.Entry (
     fs::remove_all(directory);
 }
 
-// A declaration tagged `#Internal`, or one inside a tagged declaration, is
+// A declaration tagged `.Internal`, or one inside a tagged declaration, is
 // library-internal unless a visible library alias names it, and a member
 // reached through a value is limited by its own export and its own tag. In a
 // copy of the library with tagged declarations, honest programs are forged by
@@ -5237,7 +5237,7 @@ NEURA_TEST(nir, a_program_names_no_type_or_constructor_tagged_internal) {
     const Pairs to_hid0{{"Based.Pub0", "Based.Hid0"}, {"Pub0.init", "Hid0.init"}, {"Pub0.value", "Hid0.value"}};
     const Pairs to_hooked{
         {"Based.Hooks", "Based.Hooked"}, {"Hooks.init", "Hooked.init"}, {"Hooks.hook", "Hooked.hook"}, {"Hooks.run", "Hooked.run"}};
-    const std::string tagged = " #Internal-tagged ";
+    const std::string tagged = " .Internal-tagged ";
     const std::vector<Case> cases{
         {"a type test", "",
          "let v = kinds.any_secret();\n        if (v is kinds.Plain) { return 1; }\n        return 0;", to_secret,
@@ -5277,7 +5277,7 @@ NEURA_TEST(nir, a_program_names_no_type_or_constructor_tagged_internal) {
          "return 0;", {{"Kinds.Shade", "Kinds.Tint"}, {"Shade.Light", "Tint.Light"}},
          "a program declaration names the" + tagged + "'Kinds.Tint.Light'", {}},
         {"an override",
-         "export let D = class:based.Hooks (\n        export let.override hook = func -> int => 2;\n    );\n",
+         "export let D = class:based.Hooks (\n        export override let hook = func -> int => 2;\n    );\n",
          "return new D().run();", to_hooked,
          "a program declaration overrides the" + tagged + "'Based.Hooked.hook'", {}},
         {"a held value", "export let hold = func<T>(item: T) -> T => item;\n",
@@ -5301,7 +5301,7 @@ NEURA_TEST(nir, a_program_names_no_type_or_constructor_tagged_internal) {
     const auto program_text = [](const std::string& import) {
         return "let console = import:Std.Io.Console;\nlet program = import:Std.Program;\nlet lib = import:" + import +
                ";\n\nexport let Main = module : program.Entry (\n"
-               "    export let.override main = func(args: string[]) -> program.ExitCode {\n"
+               "    export override let main = func(args: string[]) -> program.ExitCode {\n"
                "        console.print_line(lib.run().to_string());\n        return program.ExitCode.Ok;\n    };\n);\n";
     };
     std::ofstream(directory / "main.nra") << program_text("Lib");
@@ -5502,7 +5502,7 @@ let program = import:Std.Program;
 let lib = import:LIB;
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         last d = lib.make(8);
         console.print_line("total " .. d.total.to_string());
         d.start();
@@ -5743,7 +5743,7 @@ let program = import:Std.Program;
 let lib = import:"lib.nir".Lib;
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let count: int32 = 1;
         lib.bump(count);
         console.print_line(lib.same(new lib.Box()).to_string() + " " + count.to_string());
@@ -5899,7 +5899,7 @@ let program = import:Std.Program;
 let lib = import:LIB;
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line(lib.mark().show());
         console.print_line(lib.plain().show());
         console.print_line(lib.sub().show());
@@ -5993,7 +5993,7 @@ let G = class<T> (
 export let Main = module : program.Entry (
     let apply = func(f: func(int32) -> string, x: int32) -> string => f(x);
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let prefix = "n=";
         console.print_line(apply(func(x: int32) -> string { return prefix .. x.to_string(); }, 4));
         last g = new G<int32>(5);

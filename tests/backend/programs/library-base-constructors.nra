@@ -31,7 +31,7 @@ let Bare = class : Middle (
 );
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         last plain = new Plain();
         console.print_line("Plain " .. plain.extra.to_string() .. " " .. plain.to_string());
         last top = new Top();

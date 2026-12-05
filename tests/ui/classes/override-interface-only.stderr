@@ -1,0 +1,16 @@
+error[E0591]: 'sides' overrides nothing
+ --> $DIR/override-interface-only.nra:7:12
+  |
+4 |     let sides = func -> int;
+  |         ----- required here
+...
+7 |     export override let sides = func -> int => 4;
+  |            ^^^^^^^^ 'sides' implements 'Shape.sides' and replaces no inherited member
+  |
+  = note: 'override' marks a member that replaces a member of a base class or module
+help: remove 'override'
+  |
+7 |     export override let sides = func -> int => 4;
+  |            ---------
+
+For more information about this error, try `neura explain E0591`.

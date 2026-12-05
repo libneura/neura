@@ -1248,6 +1248,9 @@ private:
             } else if (word.text == "override") {
                 result.override_member = true;
                 override_word = word.span;
+                result.override_removal = Span{word.span.file, word.span.line, word.span.column, word.span.offset,
+                                               current().span.offset - word.span.offset};
+                result.override_word = word.span;
             } else if (word.text == "extension") {
                 result.extension = true;
                 result.extension_word = word.span;
@@ -1335,6 +1338,10 @@ private:
                 override_word = current().span;
                 expect("override");
                 result.override_member = true;
+                const auto& dot = tokens_[cursor_ - 2].span;
+                result.override_removal = Span{dot.file, dot.line, dot.column, dot.offset,
+                                               override_word->offset + override_word->length - dot.offset};
+                result.override_word = override_word;
             }
         }
         if (!result.cast_target) {
@@ -1365,6 +1372,8 @@ private:
                     branch.constant = result.constant;
                     branch.exported = result.exported;
                     branch.override_member = result.override_member;
+                    branch.override_word = result.override_word;
+                    branch.override_removal = result.override_removal;
                     branch.extension = result.extension;
                     branch.static_member = result.static_member;
                     if (result.cast_target) {

@@ -2459,7 +2459,7 @@ void Lowering::check_override(SymbolId id, const Declaration& decl) {
     }
     if (inherited != no_symbol && (decl.static_member || static_member(inherited))) {
         if (decl.override_member)
-            throw Diagnostic(decl.span, "a static member is hidden without .override").with_code("E0501");
+            throw Diagnostic(decl.span, "a static member is hidden without 'override'").with_code("E0501");
         if (symbol(id).kind == SymbolKind::Function || symbol(inherited).kind == SymbolKind::Function) {
             resolve(inherited);
             const auto same_parameter = [&](SymbolId a, SymbolId b) { return symbol(a).type == symbol(b).type; };
@@ -2480,6 +2480,22 @@ void Lowering::check_override(SymbolId id, const Declaration& decl) {
             if (view.symbol != owner && symbol(view.symbol).kind == SymbolKind::Interface) {
                 const auto requirement = own_member(view.symbol, decl.name);
                 if (requirement != no_symbol && !static_member(requirement)) {
+                    // An implementation of an interface's requirement
+                    // replaces no inherited member, so it takes no
+                    // `override` (docs/lang/Polymorphism.md, Interfaces).
+                    auto error = Diagnostic(decl.override_word.value_or(decl.span),
+                                            "'" + decl.name + "' overrides nothing").with_code("E0591")
+                        .label("'" + decl.name + "' implements '" + symbol(view.symbol).name + "." + decl.name +
+                               "' and replaces no inherited member");
+                    if (user_source(symbol(requirement).span.file))
+                        error.label(name_span(requirement), "required here");
+                    error.note("'override' marks a member that replaces a member of a base class or module");
+                    if (decl.override_removal)
+                        error.suggest("remove 'override'", *decl.override_removal, "",
+                                      Applicability::MachineApplicable);
+                    // Lowering goes on, so that one round of 'check --fix'
+                    // finds every such member.
+                    report_retired_form(std::move(error));
                     if (!symbol(id).exported) throw Diagnostic(decl.span, "an override must be exported")
                         .with_code("E0502");
                     resolve(requirement);
@@ -2493,18 +2509,18 @@ void Lowering::check_override(SymbolId id, const Declaration& decl) {
     }
     if (inherited == no_symbol) return;
     if (!decl.override_member) {
-        auto error = Diagnostic(decl.span, "inherited member '" + decl.name + "' requires .override").with_code("E0502")
+        auto error = Diagnostic(decl.span, "inherited member '" + decl.name + "' requires 'override'").with_code("E0502")
             .label("replaces the inherited '" + decl.name + "'")
             .label(name_span(inherited), "'" + decl.name + "' is inherited from here");
-        // The keyword of the declaration, `let` or `const`, takes `.override`.
+        // `override` goes directly before the declaration's `let` or `const`.
         if (const auto text = source_text(decl.span); text && user_source(decl.span.file)) {
             const auto keyword = decl.constant ? std::string("const") : std::string("let");
             for (std::size_t at = 0; (at = text->find(keyword, at)) != std::string::npos; at += keyword.size()) {
                 const bool word = (at == 0 || text->at(at - 1) == ' ') && at + keyword.size() < text->size() &&
                                   text->at(at + keyword.size()) == ' ';
                 if (!word) continue;
-                if (const auto after = source_span(decl.span.file, decl.span.offset + at + keyword.size(), 0))
-                    error.suggest("declare it as an override", *after, ".override", Applicability::MaybeIncorrect);
+                if (const auto before = source_span(decl.span.file, decl.span.offset + at, 0))
+                    error.suggest("declare it as an override", *before, "override ", Applicability::MaybeIncorrect);
                 break;
             }
         }

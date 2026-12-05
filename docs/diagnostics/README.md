@@ -267,6 +267,7 @@ Errors about inheritance, interfaces, construction, destruction, field accessors
 | [E0578](E0578.md) | conformance declared by a module |
 | [E0579](E0579.md) | unknown or misplaced derivation |
 | [E0590](E0590.md) | unsupported JSON codec shape |
+| [E0591](E0591.md) | override on a member that replaces nothing |
 | [E0580](E0580.md) | type is not deeply immutable |
 | [E0581](E0581.md) | frozen storage is exposed or changed |
 

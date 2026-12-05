@@ -489,6 +489,10 @@ struct Declaration {
     bool last{};
     bool exported{};
     bool override_member{};
+    // The word `override`, and the text that removing it deletes: the word
+    // and the space after it, or `.override` in the retiring form.
+    std::optional<Span> override_word{};
+    std::optional<Span> override_removal{};
     bool promote_import{};
     bool static_member{};
     bool singleton{};

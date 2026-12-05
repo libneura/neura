@@ -25,7 +25,7 @@ The following public declarations are taken from the module source; each links t
   The sealed next segment; `last_segment` marks the final one. A segment after the final one, or a 2^32nd segment, traps. Tagged `.NoDiscard`.
 - **OnlineCipher.StreamEncryptor** · [`export let is_ended = func -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/symmetric/online-cipher.nra#L78)
   Whether the final segment was sealed.
-- **OnlineCipher.StreamEncryptor** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/symmetric/online-cipher.nra#L80)
+- **OnlineCipher.StreamEncryptor** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/symmetric/online-cipher.nra#L80)
 - **OnlineCipher** · [`export let StreamDecryptor = class<K>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/symmetric/online-cipher.nra#L85)
   Opens a stream segment by segment, in order. Tagged `.Final`. Since 0.3.0.
 - **OnlineCipher.StreamDecryptor** · [`export let init = func(aead: AeadCipher<K, uint8[list], uint8[list]>, nonce_prefix: uint8[list], associated_data: uint8[list])`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/symmetric/online-cipher.nra#L94)
@@ -34,7 +34,7 @@ The following public declarations are taken from the module source; each links t
   The plaintext of the next segment; `last_segment` says whether the caller's framing shows it is the final one. A segment that fails, a segment after the final one, and every call after a failure give the "crypto.authentication" error. Tagged `.NoDiscard`.
 - **OnlineCipher.StreamDecryptor** · [`export let finish = func -> Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/symmetric/online-cipher.nra#L128)
   `Ok` once the final segment opened; the "crypto.authentication" error for a stream that was cut short or failed. Tagged `.NoDiscard`.
-- **OnlineCipher.StreamDecryptor** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/symmetric/online-cipher.nra#L135)
+- **OnlineCipher.StreamDecryptor** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/symmetric/online-cipher.nra#L135)
 - **OnlineCipher** · [`export let seal_segments = func<K>(aead: AeadCipher<K, uint8[list], uint8[list]>, nonce_prefix: uint8[list], associated_data: uint8[list], plaintext: uint8[list], segment_length: int) -> uint8[list][list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/symmetric/online-cipher.nra#L141)
   The plaintext cut into segments of `segment_length` bytes (the last may be shorter; an empty plaintext is one empty segment), each sealed. Tagged `.NoDiscard`. Since 0.3.0.
 - **OnlineCipher** · [`export let open_segments = func<K>(aead: AeadCipher<K, uint8[list], uint8[list]>, nonce_prefix: uint8[list], associated_data: uint8[list], segments: uint8[list][list]) -> Result<uint8[list]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/symmetric/online-cipher.nra#L163)

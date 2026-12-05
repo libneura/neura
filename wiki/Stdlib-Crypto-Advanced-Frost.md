@@ -21,11 +21,11 @@ The following public declarations are taken from the module source; each links t
   A copy of the canonical verification key encoding. Tagged `.NoDiscard`. Since 0.3.0.
 - **Frost.Member** · [`export let to_bytes = func -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/frost.nra#L75)
   The suite-encoded identifier followed by the public verification key. Tagged `.NoDiscard`. Since 0.3.0.
-- **Frost.Member** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/frost.nra#L83)
+- **Frost.Member** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/frost.nra#L83)
   Whether the identifier and public key both match. Since 0.3.0.
-- **Frost.Member** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/frost.nra#L89)
+- **Frost.Member** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/frost.nra#L89)
   A hash of the identifier and public key. Since 0.3.0.
-- **Frost.Member** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/frost.nra#L94)
+- **Frost.Member** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/frost.nra#L94)
   The public member type. Since 0.3.0.
 - **Frost** · [`export let Commitment = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/frost.nra#L100)
   One public round-one commitment, identified by its participant. Tagged `.Final`. Since 0.3.0.
@@ -35,11 +35,11 @@ The following public declarations are taken from the module source; each links t
   A copy of the participant's canonical scalar identifier. Tagged `.NoDiscard`. Since 0.3.0.
 - **Frost.Commitment** · [`export let to_bytes = func -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/frost.nra#L128)
   The RFC 9591 encoding of one commitment entry, identifier || hiding || binding. Tagged `.NoDiscard`. Since 0.3.0.
-- **Frost.Commitment** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/frost.nra#L137)
+- **Frost.Commitment** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/frost.nra#L137)
   Whether the three canonical encodings match. Since 0.3.0.
-- **Frost.Commitment** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/frost.nra#L143)
+- **Frost.Commitment** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/frost.nra#L143)
   A hash of the encoded commitment. Since 0.3.0.
-- **Frost.Commitment** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/frost.nra#L148)
+- **Frost.Commitment** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/frost.nra#L148)
   The public commitment type. Since 0.3.0.
 - **Frost** · [`export let SignatureShare = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/frost.nra#L154)
   The public scalar output of one signer in round two. Tagged `.Final`. Since 0.3.0.
@@ -49,11 +49,11 @@ The following public declarations are taken from the module source; each links t
   A copy of the signer's canonical scalar identifier. Tagged `.NoDiscard`. Since 0.3.0.
 - **Frost.SignatureShare** · [`export let scalar = func -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/frost.nra#L178)
   A copy of the suite-encoded signature scalar. Tagged `.NoDiscard`. Since 0.3.0.
-- **Frost.SignatureShare** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/frost.nra#L183)
+- **Frost.SignatureShare** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/frost.nra#L183)
   Whether the identifier and signature scalar both match. Since 0.3.0.
-- **Frost.SignatureShare** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/frost.nra#L193)
+- **Frost.SignatureShare** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/frost.nra#L193)
   A hash of the identifier and signature scalar. Since 0.3.0.
-- **Frost.SignatureShare** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/frost.nra#L199)
+- **Frost.SignatureShare** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/frost.nra#L199)
   The public share type. Since 0.3.0.
 - **Frost** · [`export let SigningGroup = class implements Verifier<uint8[list], uint8[list]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/frost.nra#L205)
   A group's authenticated public key, threshold and roster. Tagged `.Final`. Since 0.3.0.
@@ -71,11 +71,11 @@ The following public declarations are taken from the module source; each links t
   The member at a zero-based roster index. An invalid index traps with invalid argument. Tagged `.NoDiscard`. Since 0.3.0.
 - **Frost.SigningGroup** · [`export let verify = func(message: uint8[list], signature: uint8[list]) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/frost.nra#L274)
   Verifies the canonical Schnorr signature for this suite and the exact message. Tagged `.NoDiscard`. Since 0.3.0.
-- **Frost.SigningGroup** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/frost.nra#L280)
+- **Frost.SigningGroup** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/frost.nra#L280)
   Whether public key, threshold and ordered roster match. Since 0.3.0.
-- **Frost.SigningGroup** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/frost.nra#L299)
+- **Frost.SigningGroup** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/frost.nra#L299)
   A hash of the key, threshold and roster. Since 0.3.0.
-- **Frost.SigningGroup** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/frost.nra#L310)
+- **Frost.SigningGroup** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/frost.nra#L310)
   The threshold and number of members. Since 0.3.0.
 - **Frost** · [`export let NonceState = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/frost.nra#L316)
   One-use, private round-one nonce state. Tagged `.Final`, `.NotThreadSafe`. Since 0.3.0.
@@ -85,7 +85,7 @@ The following public declarations are taken from the module source; each links t
   Whether this state has already been consumed or wiped. Tagged `.NoDiscard`. Since 0.3.0.
 - **Frost.NonceState** · [`export let wipe = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/frost.nra#L341)
   Wipes nonce storage and makes the state unusable. Since 0.3.0.
-- **Frost.NonceState** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/frost.nra#L359)
+- **Frost.NonceState** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/frost.nra#L359)
   A fixed placeholder for the nonce pair. Since 0.3.0.
 - **Frost** · [`export let SigningShare = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/frost.nra#L365)
   An enrolled signing share and its nonce reuse guard. Keep each share in one task. Tagged `.Final`, `.NotThreadSafe`. Since 0.3.0.
@@ -105,7 +105,7 @@ The following public declarations are taken from the module source; each links t
   Deterministic round one for known answers. The two 32-byte halves are independent inputs to H3. Never reuse either half with the same share. A different length traps. Repeated or zero nonces return `crypto.frost_nonce`. Tagged `.NoDiscard`. Since 0.3.0.
 - **Frost.SigningShare** · [`export let sign_share = func(nonce: NonceState, round: SigningRound, approved_message: uint8[list]) -> Result<SignatureShare>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/frost.nra#L478)
   Consumes the nonce state before checking the signing transcript and the locally approved message. The transcript must contain this signer's exact round-one commitment. Tagged `.NoDiscard`. Since 0.3.0.
-- **Frost.SigningShare** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/frost.nra#L530)
+- **Frost.SigningShare** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/frost.nra#L530)
   A fixed placeholder for private signing material. Since 0.3.0.
 - **Frost** · [`export let SigningRound = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/frost.nra#L556)
   One coordinator transcript for a validated signing set and message. Tagged `.Final`. Since 0.3.0.
@@ -119,11 +119,11 @@ The following public declarations are taken from the module source; each links t
   Verifies every selected signer exactly once, sums their shares and verifies the final Schnorr signature. Missing, unknown, repeated or invalid shares return `crypto.frost_share`. Tagged `.NoDiscard`. Since 0.3.0.
 - **Frost.SigningRound** · [`export let message = func -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/frost.nra#L651)
   A copy of the agreed signing message. Tagged `.NoDiscard`. Since 0.3.0.
-- **Frost.SigningRound** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/frost.nra#L656)
+- **Frost.SigningRound** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/frost.nra#L656)
   Whether group, message and ordered commitments match. Since 0.3.0.
-- **Frost.SigningRound** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/frost.nra#L674)
+- **Frost.SigningRound** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/frost.nra#L674)
   A hash of the group, message and ordered commitments. Since 0.3.0.
-- **Frost.SigningRound** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/frost.nra#L685)
+- **Frost.SigningRound** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/frost.nra#L685)
   The transcript type and signing set size. Since 0.3.0.
 - **Frost** · [`export let DealerPackage = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/frost.nra#L691)
   Private shares and public configuration produced by a trusted dealer. Tagged `.Final`, `.NotThreadSafe`. Since 0.3.0.
@@ -133,7 +133,7 @@ The following public declarations are taken from the module source; each links t
   The private signing share at a zero-based roster index. An invalid index traps. Tagged `.NoDiscard`. Since 0.3.0.
 - **Frost.DealerPackage** · [`export let wipe = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/frost.nra#L719)
   Wipes the signing shares the package still holds, including outstanding local references. Since 0.3.0.
-- **Frost.DealerPackage** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/frost.nra#L728)
+- **Frost.DealerPackage** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/frost.nra#L728)
   A fixed placeholder for dealer secrets. Since 0.3.0.
 - **Frost** · [`export let identifier = func(index: uint32) -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/frost.nra#L734)
   The canonical identifier for a nonzero integer. With no suite argument, it uses ristretto255. Zero traps. Tagged `.NoDiscard`. Since 0.3.0.

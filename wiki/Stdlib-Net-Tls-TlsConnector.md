@@ -28,7 +28,7 @@ The following public declarations are taken from the module source; each links t
   The address this connector dials.
 - **TlsConnector.TlsConnector** · [`export let connect = func -> Result<TlsStream>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/tls-connector.nra#L48)
   Opens a TLS stream to `address()`; fails with Unsupported in a build without TLS. Tagged `.NoDiscard`.
-- **TlsConnector.TlsConnector** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/tls-connector.nra#L66)
+- **TlsConnector.TlsConnector** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/tls-connector.nra#L66)
   Text such as "TlsConnector(192.0.2.1:443)".
 - **TlsConnector** · [`export let version_code = func(version: TlsVersion) -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/tls-connector.nra#L71)
   The host's version number: 12 or 13. Tagged `.Pure`.

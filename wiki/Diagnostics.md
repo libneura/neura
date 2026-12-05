@@ -96,7 +96,10 @@ Errors about declarations, scopes, and name resolution.
 | [E0270](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0270.md) | string literal escapes that are not valid UTF-8 |
 | [E0271](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0271.md) | dot tag without a name or group |
 | [E0272](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0272.md) | retired '#' tag sigil |
+| [E0273](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0273.md) | retired dot modifier |
+| [E0274](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0274.md) | modifier written twice or in a combination that does not apply |
 | [E0284](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0284.md) | reserved word used as a name |
+| [E0294](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0294.md) | retired modifier tag |
 | [E0301](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0301.md) | duplicate local binding |
 | [E0302](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0302.md) | duplicate declaration |
 | [E0303](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0303.md) | duplicate parameter or field name |
@@ -245,8 +248,8 @@ Errors about inheritance, interfaces, construction, destruction, field accessors
 | [E0536](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0536.md) | destructuring declared with last |
 | [E0537](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0537.md) | constructor shorthand names no instance field |
 | [E0538](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0538.md) | duplicate class hook clause |
-| [E0539](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0539.md) | class hook replaces an inherited one without `.override` |
-| [E0540](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0540.md) | `.override` on a class hook that overrides nothing |
+| [E0539](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0539.md) | class hook replaces an inherited one without `override` |
+| [E0540](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0540.md) | `override` on a class hook that overrides nothing |
 | [E0541](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0541.md) | class hook on a class with synchronized methods |
 | [E0542](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0542.md) | class hook that does not yield its class |
 | [E0543](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0543.md) | class hook that returns a new object |
@@ -267,6 +270,7 @@ Errors about inheritance, interfaces, construction, destruction, field accessors
 | [E0578](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0578.md) | conformance declared by a module |
 | [E0579](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0579.md) | unknown or misplaced derivation |
 | [E0590](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0590.md) | unsupported JSON codec shape |
+| [E0591](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0591.md) | override on a member that replaces nothing |
 | [E0580](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0580.md) | type is not deeply immutable |
 | [E0581](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0581.md) | frozen storage is exposed or changed |
 
@@ -354,7 +358,7 @@ Errors about `#` tags before declarations ([Tags](Tags)).
 | [E0918](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0918.md) | assignable field in an .Immutable class |
 | [E0919](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0919.md) | field of a mutable type in an .Immutable class |
 | [E0920](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0920.md) | .Immutable class with a base or subclass that is not .Immutable |
-| [E0921](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0921.md) | .Synchronized on a method without a body to guard |
+| [E0921](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0921.md) | `synchronized` on a method without a body to guard |
 | [E0922](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0922.md) | override of a synchronized method that is not synchronized |
 | [E0923](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0923.md) | .HostEffects on a function that is not a host binding without a body |
 | [E1100](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E1100.md) | string chain operand that is not a string |

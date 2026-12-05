@@ -33,7 +33,7 @@ The following public declarations are taken from the module source; each links t
   The IV followed by the ciphertext, for up to 126 associated-data items (more trap). Tagged `.NoDiscard`.
 - **AesSiv.AesSiv** · [`export let open_items = func(items: uint8[list][list], sealed_bytes: uint8[list]) -> Result<uint8[list]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/symmetric/aes-siv.nra#L83)
   The plaintext of `seal_items`' output, or the "crypto.authentication" error. Tagged `.NoDiscard`.
-- **AesSiv.AesSiv** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/symmetric/aes-siv.nra#L144)
+- **AesSiv.AesSiv** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/symmetric/aes-siv.nra#L144)
 <!-- END SOURCE API -->
 
 ## Detailed contracts

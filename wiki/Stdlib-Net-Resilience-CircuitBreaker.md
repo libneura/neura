@@ -40,7 +40,7 @@ The following public declarations are taken from the module source; each links t
   The failures in the closed window, after dropping expired time buckets. Tagged `.NoDiscard`.
 - **CircuitBreaker.CircuitBreaker** · [`export let reset = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/circuit-breaker.nra#L167)
   Closes the breaker and empties the window.
-- **CircuitBreaker.CircuitBreaker** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/circuit-breaker.nra#L173)
+- **CircuitBreaker.CircuitBreaker** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/circuit-breaker.nra#L173)
   Text such as "CircuitBreaker(Closed)".
 - **CircuitBreaker** · [`export let count_based = func(size: int, failure_rate_threshold: int, minimum_calls: int, open_duration: durations.Duration, half_open_calls: int, clock: Clock) -> CircuitBreaker`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/circuit-breaker.nra#L317)
   A breaker over the last `size` calls. Tagged `.NoDiscard`.

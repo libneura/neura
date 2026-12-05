@@ -30,7 +30,7 @@ The following public declarations are taken from the module source; each links t
   The number of endpoints.
 - **PowerOfTwoChoices.PowerOfTwoChoices** · [`export let pending = func(index: int) -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/power-of-two-choices.nra#L70)
   The pending requests of endpoint `index`.
-- **PowerOfTwoChoices.PowerOfTwoChoices** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/power-of-two-choices.nra#L73)
+- **PowerOfTwoChoices.PowerOfTwoChoices** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/power-of-two-choices.nra#L73)
   Text such as "PowerOfTwoChoices(3 endpoints)".
 - **PowerOfTwoChoices** · [`export let of = func<Endpoint>(endpoints: Endpoint[list], random: randoms.Random) -> PowerOfTwoChoices<Endpoint>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/power-of-two-choices.nra#L79)
   A P2C balancer over a copy of `endpoints`. Tagged `.NoDiscard`.

@@ -25,9 +25,9 @@ The following public declarations are taken from the module source; each links t
   Records a checked pair; `parse` and `of` build pairs.
 - **Name.AttributeTypeAndValue** · [`export let matches = func(other: AttributeTypeAndValue) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/name.nra#L49)
   RFC 5280 section 7.1 comparison.
-- **Name.AttributeTypeAndValue** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/name.nra#L59)
-- **Name.AttributeTypeAndValue** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/name.nra#L62)
-- **Name.AttributeTypeAndValue** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/name.nra#L67)
+- **Name.AttributeTypeAndValue** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/name.nra#L59)
+- **Name.AttributeTypeAndValue** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/name.nra#L62)
+- **Name.AttributeTypeAndValue** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/name.nra#L67)
   `<type>=<value>` in RFC 4514 form.
 - **Name** · [`export let Name = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/name.nra#L76)
   A distinguished name: RDNs from the most general (such as C) to the most specific (such as CN). Tagged `.Final`. Since 0.3.0.
@@ -47,9 +47,9 @@ The following public declarations are taken from the module source; each links t
   The PKCS #9 emailAddress values (legacy e-mail in the subject).
 - **Name.Name** · [`export let starts_with = func(prefix: Name) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/name.nra#L112)
   Whether this name's RDNs begin with all of `prefix`'s RDNs (directoryName subtree match, RFC 5280 section 7.1).
-- **Name.Name** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/name.nra#L124)
-- **Name.Name** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/name.nra#L131)
-- **Name.Name** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/name.nra#L145)
+- **Name.Name** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/name.nra#L124)
+- **Name.Name** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/name.nra#L131)
+- **Name.Name** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/name.nra#L145)
   RFC 4514 text: the most specific RDN first, RDNs joined by ',' and the pairs of one RDN by '+'.
 - **Name** · [`export let parse = func(element: der.Element) -> Result<Name>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/name.nra#L249)
   Reads a Name (an RDNSequence) from its element. An empty RDN, a non-SET RDN or a pair that is not SEQUENCE { OBJECT IDENTIFIER, value } is a `Parse` error; a string value must be valid for its type. Tagged `.NoDiscard`. Since 0.3.0.

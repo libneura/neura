@@ -27,9 +27,9 @@ The following public declarations are taken from the module source; each links t
   The key of a SEC1 point, compressed or not. An encoding that is not a point of the curve traps (use `parse_public_key` for outside input).
 - **Ecdsa.EcPublicKey** · [`export let to_sec1 = func(compressed: bool) -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/ecdsa.nra#L107)
   The SEC1 encoding: 0x04 || x || y, or 0x02 / 0x03 || x when compressed. Tagged `.NoDiscard`.
-- **Ecdsa.EcPublicKey** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/ecdsa.nra#L115)
-- **Ecdsa.EcPublicKey** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/ecdsa.nra#L122)
-- **Ecdsa.EcPublicKey** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/ecdsa.nra#L130)
+- **Ecdsa.EcPublicKey** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/ecdsa.nra#L115)
+- **Ecdsa.EcPublicKey** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/ecdsa.nra#L122)
+- **Ecdsa.EcPublicKey** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/ecdsa.nra#L130)
 - **Ecdsa** · [`export let EcPrivateKey = class implements PrivateKey<EcdsaSigner>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/ecdsa.nra#L136)
   An elliptic-curve private key: the scalar d (1 <= d < n) as big-endian bytes of the curve's scalar length in secret memory, with its public key. `to_string` never prints it. Tagged `.Final`. Since 0.3.0.
 - **Ecdsa.EcPrivateKey** · [`export last curve: Curve`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/ecdsa.nra#L138)
@@ -43,7 +43,7 @@ The following public declarations are taken from the module source; each links t
 - **Ecdsa.EcPrivateKey** · [`export let public_key_bytes = func -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/ecdsa.nra#L167)
 - **Ecdsa.EcPrivateKey** · [`export let public_key = func -> EcPublicKey`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/ecdsa.nra#L171)
   The matching public key. Tagged `.NoDiscard`.
-- **Ecdsa.EcPrivateKey** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/ecdsa.nra#L174)
+- **Ecdsa.EcPrivateKey** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/ecdsa.nra#L174)
   A fixed placeholder, never the key.
 - **Ecdsa** · [`export let EcdsaSigner = class implements Signer<EcPrivateKey, uint8[list]>, Verifier<EcPublicKey, uint8[list]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/ecdsa.nra#L179)
   Signs with RFC 6979 deterministic ECDSA; it also verifies against the matching public key. Tagged `.Final`. Since 0.3.0.
@@ -65,7 +65,7 @@ The following public declarations are taken from the module source; each links t
   The DER signature of a digest computed elsewhere (of any length; RFC 6979's bits2int takes its leftmost bits). The nonce still uses this signer's hash. Tagged `.NoDiscard`.
 - **Ecdsa.EcdsaSigner** · [`export let verify = func(message: uint8[list], signature: uint8[list]) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/ecdsa.nra#L233)
   Whether the DER signature is valid for the message under the matching public key.
-- **Ecdsa.EcdsaSigner** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/ecdsa.nra#L236)
+- **Ecdsa.EcdsaSigner** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/ecdsa.nra#L236)
 - **Ecdsa** · [`export let EcdsaVerifier = class implements Verifier<EcPublicKey, uint8[list]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/ecdsa.nra#L241)
   Verifies ECDSA signatures under a public key. Tagged `.Final`. Since 0.3.0.
 - **Ecdsa.EcdsaVerifier** · [`export last hash: Algorithm`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/ecdsa.nra#L244)
@@ -84,7 +84,7 @@ The following public declarations are taken from the module source; each links t
   Whether the r || s signature is valid for the message. A wrong length is false. Tagged `.NoDiscard`.
 - **Ecdsa.EcdsaVerifier** · [`export let verify_digest = func(digest: uint8[list], signature: uint8[list]) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/ecdsa.nra#L292)
   Whether the DER signature is valid for a digest computed elsewhere. Tagged `.NoDiscard`.
-- **Ecdsa.EcdsaVerifier** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/ecdsa.nra#L298)
+- **Ecdsa.EcdsaVerifier** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/ecdsa.nra#L298)
 - **Ecdsa** · [`export let der_to_raw = func(curve: Curve, der: uint8[list]) -> Result<uint8[list]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/ecdsa.nra#L527)
   The r || s form of a DER signature. Malformed DER or values outside 1 to n - 1 are `Custom` code `crypto.invalid_signature`. Tagged `.NoDiscard`. Since 0.3.0.
 - **Ecdsa** · [`export let raw_to_der = func(curve: Curve, raw: uint8[list]) -> Result<uint8[list]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/ecdsa.nra#L538)

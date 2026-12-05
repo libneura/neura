@@ -42,7 +42,7 @@ The following public declarations are taken from the module source; each links t
   The listener's address for an accepted socket; otherwise the host's report of the bound address. Tagged `.NoDiscard`.
 - **UnixSeqPacketSocket.UnixSeqPacketSocket** · [`export let close = func -> Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/unix-seq-packet-socket.nra#L122)
   Releases the connection. Closing again returns Ok.
-- **UnixSeqPacketSocket.UnixSeqPacketSocket** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/unix-seq-packet-socket.nra#L132)
+- **UnixSeqPacketSocket.UnixSeqPacketSocket** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/unix-seq-packet-socket.nra#L132)
   Text such as "UnixSeqPacketSocket(to @bus)" or "UnixSeqPacketSocket(accepted on @bus)".
 - **UnixSeqPacketSocket** · [`export let connect = func(address: UnixAddr) -> Result<UnixSeqPacketSocket>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/unix-seq-packet-socket.nra#L149)
   Connects to the sequenced-packet listener at `address` (`neura.net.unix.seqpacket.connect`). Fails with Unsupported off Linux, and with Busy when the listener's queue is full. Tagged `.NoDiscard`.

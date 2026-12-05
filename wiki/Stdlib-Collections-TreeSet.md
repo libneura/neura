@@ -77,11 +77,11 @@ The following public declarations are taken from the module source; each links t
   This set's elements that are not in `other`.
 - **TreeSet.TreeSet** · [`export let validate = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/tree-set.nra#L196)
   Traps with "invalid state: tree ..." on a broken AVL invariant.
-- **TreeSet.TreeSet** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/tree-set.nra#L202)
+- **TreeSet.TreeSet** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/tree-set.nra#L202)
   Another TreeSet of the same size whose elements this set all contains.
-- **TreeSet.TreeSet** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/tree-set.nra#L220)
+- **TreeSet.TreeSet** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/tree-set.nra#L220)
   The wrapping sum of the element hashes.
-- **TreeSet.TreeSet** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/tree-set.nra#L234)
+- **TreeSet.TreeSet** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/tree-set.nra#L234)
   Formats elements as `{a, b, c}` in ascending order. The set prints "(this collection)" where its own text reaches it again.
 - **TreeSet** · [`export let create = func<T>(comparator: func(T, T) -> ordering.Ordering) -> TreeSet<T>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/tree-set.nra#L261)
   An empty set ordered by `comparator`, which must define a total order.

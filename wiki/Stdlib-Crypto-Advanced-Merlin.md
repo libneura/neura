@@ -21,7 +21,7 @@ The following public declarations are taken from the module source; each links t
   Derives a challenge at the current state and advances the transcript. A negative length traps. Tagged `.NoDiscard`. Since 0.3.0.
 - **Merlin.Transcript** · [`export let fork = func -> Transcript`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/merlin.nra#L128)
   Creates an independent copy at the same transcript position. Tagged `.NoDiscard`. Since 0.3.0.
-- **Merlin.Transcript** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/merlin.nra#L139)
+- **Merlin.Transcript** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/merlin.nra#L139)
   Omits the transcript state. Since 0.3.0.
 <!-- END SOURCE API -->
 

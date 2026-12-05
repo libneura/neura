@@ -93,7 +93,7 @@ The following public declarations are taken from the module source; each links t
   Decodes UTF-16 code units. Unpaired surrogates trap. Tagged `.Pure`, `.ThreadSafe`.
 - **String** · [`export let offset_by_code_points = func(s: string, offset: int, count: int) -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/string.nra#L300)
   Moves a byte offset by a signed number of Unicode scalars. Invalid offsets or positions trap. Tagged `.Pure`, `.ThreadSafe`.
-- **String** · [`export let.override trim = func(s: string) -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/string.nra#L323)
+- **String** · [`export override let trim = func(s: string) -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/string.nra#L323)
   Removes leading and trailing code points through U+0020. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
 - **String** · [`export let is_blank = func(s: string) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/string.nra#L334)
   Tests whether the entire string consists of whitespace, including the empty string. Tagged `.Pure`, `.ThreadSafe`.
@@ -103,7 +103,7 @@ The following public declarations are taken from the module source; each links t
   Removes leading whitespace using the companion's Unicode whitespace set. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
 - **String** · [`export let strip_trailing = func(s: string) -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/string.nra#L347)
   Removes trailing whitespace using the companion's Unicode whitespace set. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
-- **String** · [`export let.override lines = func(s: string) -> string[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/string.nra#L361)
+- **String** · [`export override let lines = func(s: string) -> string[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/string.nra#L361)
   CR, LF, and CRLF each end a line. An empty string has no lines. Tagged `.Pure`, `.ThreadSafe`.
 - **String** · [`export let indent = func(s: string, count: int) -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/string.nra#L386)
   Positive counts add spaces. Negative counts remove up to that many leading whitespace code points. Each resulting line ends with LF. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.

@@ -46,7 +46,7 @@ The following public declarations are taken from the module source; each links t
   Views of the readable bytes in order: none when empty, one, or two when they wrap. Valid until the ring next changes.
 - **ByteRing.ByteRing** · [`export let clear = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/byte-ring.nra#L126)
   Discards every readable byte.
-- **ByteRing.ByteRing** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/byte-ring.nra#L132)
+- **ByteRing.ByteRing** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/byte-ring.nra#L132)
   `ByteRing(length N, capacity M)`; the bytes are not shown.
 <!-- END SOURCE API -->
 

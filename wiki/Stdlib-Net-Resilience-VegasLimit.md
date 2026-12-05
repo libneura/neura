@@ -32,7 +32,7 @@ The following public declarations are taken from the module source; each links t
   Updates the estimate as described for the module. A non-positive RTT traps with "invalid argument: rtt".
 - **VegasLimit.VegasLimit** · [`export let reset_rtt_noload = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/vegas-limit.nra#L116)
   Forgets the no-load RTT; the next sample sets it again.
-- **VegasLimit.VegasLimit** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/vegas-limit.nra#L121)
+- **VegasLimit.VegasLimit** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/vegas-limit.nra#L121)
   Text such as "VegasLimit(limit 20)".
 - **VegasLimit** · [`export let create = func -> VegasLimit`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/vegas-limit.nra#L135)
   Netflix's defaults: initial 20, min 1, max 1000, smoothing 1, alpha `3 * log(L)`, beta `6 * log(L)`. Tagged `.NoDiscard`.

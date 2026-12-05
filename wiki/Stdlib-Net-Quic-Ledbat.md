@@ -54,7 +54,7 @@ The following public declarations are taken from the module source; each links t
   Whether the sender is application- or flow-control-limited.
 - **Ledbat.Ledbat** · [`export let name = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/ledbat.nra#L153)
   "Ledbat".
-- **Ledbat.Ledbat** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/ledbat.nra#L156)
+- **Ledbat.Ledbat** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/ledbat.nra#L156)
   Text such as "Ledbat(window 2400, in flight 0)".
 <!-- END SOURCE API -->
 

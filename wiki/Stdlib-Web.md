@@ -44,7 +44,7 @@ The following public declarations are taken from the module source; each links t
   Closes the root: the browser empties its element and detaches its listeners.
 - **Web.Host** · [`export let stats = func(root: uint64) -> ui.HostStats`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/web.nra#L439)
   The browser's counts for the root (`neura.ui.stats`); zeros once it is closed.
-- **Web.Host** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/web.nra#L538)
+- **Web.Host** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/web.nra#L538)
   `WebHost(` the number of roots opened `)`.
 - **Web** · [`export let mount = func(selector: string, component: ui.Component, tasks: scopes.Scope) -> result.Result<ui.Root>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/web.nra#L547)
   Mounts `component` on the first element that `selector` matches and commits its first render. `Err` when no element matches, the element is inside or contains another root, U-9 roots are open, the component is mounted, or the page did not grant the `ui` services (a native `neura run`). Call `run` on the root for its event loop, or `Std.Ui.Commands.run(root)` when its components run commands; either returns when the root is closed. `tasks` is the enclosing scope's handle. The root starts no long-lived task in 0.3.0: each wait for events, navigations and completions runs in a scope of its own.

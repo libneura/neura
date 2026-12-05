@@ -28,7 +28,7 @@ The following public declarations are taken from the module source; each links t
 - **Hmac.Hmac** · [`export let update = func(bytes: uint8[list])`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/mac/hmac.nra#L49)
 - **Hmac.Hmac** · [`export let finish = func -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/mac/hmac.nra#L56)
 - **Hmac.Hmac** · [`export let verify = func(tag: uint8[list]) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/mac/hmac.nra#L68)
-- **Hmac.Hmac** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/mac/hmac.nra#L70)
+- **Hmac.Hmac** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/mac/hmac.nra#L70)
 - **Hmac** · [`export let mac = func<H: StreamingDigest<H>>(key: uint8[list], message: uint8[list]) -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/mac/hmac.nra#L75)
   The HMAC tag of the message under the key. Tagged `.NoDiscard`. Since 0.3.0.
 - **Hmac** · [`export let verify = func<H: StreamingDigest<H>>(key: uint8[list], message: uint8[list], tag: uint8[list]) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/mac/hmac.nra#L83)

@@ -68,11 +68,11 @@ The following public declarations are taken from the module source; each links t
   The normalized URI: syntax-based normalization (RFC 3986 section 6.2.2: lowercase scheme and host, percent-encoding normalized, dot segments removed when there is a scheme) and, for http and https, scheme-based normalization (section 6.2.3: the default port dropped and an empty path with an authority made `/`). A registered name with non-ASCII, written as UTF-8 or as percent-encoded UTF-8, is decoded and converted with Idna.to_ascii. Errors: those of PercentEncoding.decode and Idna.to_ascii for such a name. Tagged `.NoDiscard`.
 - **Uri.Uri** · [`export let equivalent = func(other: Uri) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/uri.nra#L165)
   Tests whether both URIs normalize to the same components; when either does not normalize, compares them as written.
-- **Uri.Uri** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/uri.nra#L178)
+- **Uri.Uri** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/uri.nra#L178)
   Equal when every component is equal as written (not normalized).
-- **Uri.Uri** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/uri.nra#L187)
+- **Uri.Uri** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/uri.nra#L187)
   The hash of the recomposed text, consistent with equals. Tagged `.Pure`.
-- **Uri.Uri** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/uri.nra#L191)
+- **Uri.Uri** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/uri.nra#L191)
   The recomposed reference (RFC 3986 section 5.3). Tagged `.Pure`.
 - **Uri** · [`export let parse = func(text: string) -> Result<Uri>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/uri.nra#L204)
   Parses a URI or relative reference (RFC 3986 appendix A, `URI-reference`). Errors (Parse, offset in bytes): Syntax for an empty scheme, an unclosed `[`, text after `]` that is not `:port`, or an invalid IP literal; InvalidCharacter at a byte a component does not allow (including a `:` in the first segment of a relative path, non-ASCII outside a registered name, and a `%` without two hex digits); OutOfRange for a port above 65535. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`. Since 0.3.0.
@@ -132,7 +132,7 @@ The following public declarations are taken from the module source; each links t
   Copies every component of a URI into the builder.
 - **Uri.UriBuilder** · [`export let build = func -> Result<Uri>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/uri.nra#L507)
   The URI of the components. The recomposed text is parsed again and must give back the same components, so a builder cannot make a URI that reads differently. Errors: Parse Syntax for a userinfo or port without a host, a non-empty path that does not start with `/` after a host, a path starting with `//` without a host, a relative path whose first segment contains `:`, or components that otherwise do not read back unchanged; the errors of parse for invalid raw components; those of PercentEncoding.decode and Idna.to_ascii for a non-ASCII host (which build decodes, converts, and encodes with the RegName set again). Tagged `.NoDiscard`.
-- **Uri.UriBuilder** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/uri.nra#L545)
+- **Uri.UriBuilder** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/uri.nra#L545)
   The text the components recompose to, unchecked.
 <!-- END SOURCE API -->
 

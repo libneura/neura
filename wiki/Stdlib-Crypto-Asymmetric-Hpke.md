@@ -35,9 +35,9 @@ The following public declarations are taken from the module source; each links t
   Checks and copies the encoding; a wrong length or a P-curve encoding that is not an uncompressed point of the curve traps (use `parse_public_key` for outside input).
 - **Hpke.HpkePublicKey** · [`export let to_bytes = func -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/hpke.nra#L215)
   A copy of the encoding. Tagged `.NoDiscard`.
-- **Hpke.HpkePublicKey** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/hpke.nra#L217)
-- **Hpke.HpkePublicKey** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/hpke.nra#L224)
-- **Hpke.HpkePublicKey** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/hpke.nra#L232)
+- **Hpke.HpkePublicKey** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/hpke.nra#L217)
+- **Hpke.HpkePublicKey** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/hpke.nra#L224)
+- **Hpke.HpkePublicKey** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/hpke.nra#L232)
 - **Hpke** · [`export let HpkePrivateKey = class implements PrivateKey<DhKem>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/hpke.nra#L254)
   An HPKE private key (Nsk bytes in secret memory) with its public key. `to_string` never prints it. Tagged `.Final`. Since 0.3.0.
 - **Hpke.HpkePrivateKey** · [`export last kem: Kem`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/hpke.nra#L256)
@@ -51,7 +51,7 @@ The following public declarations are taken from the module source; each links t
 - **Hpke.HpkePrivateKey** · [`export let public_key_bytes = func -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/hpke.nra#L278)
 - **Hpke.HpkePrivateKey** · [`export let public_key = func -> HpkePublicKey`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/hpke.nra#L282)
   The matching public key. Tagged `.NoDiscard`.
-- **Hpke.HpkePrivateKey** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/hpke.nra#L285)
+- **Hpke.HpkePrivateKey** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/hpke.nra#L285)
   A fixed placeholder, never the key.
 - **Hpke** · [`export let derive_key_pair = func(kem: Kem, ikm: uint8[list]) -> HpkePrivateKey`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/hpke.nra#L341)
   DeriveKeyPair of RFC 9180, section 7.1.3, from input keying material (at least Nsk bytes are recommended). A P-curve derivation that finds no scalar in 256 candidates, which has negligible probability, traps. Tagged `.NoDiscard`. Since 0.3.0.
@@ -85,7 +85,7 @@ The following public declarations are taken from the module source; each links t
   Decap(enc, skR). A malformed `enc` or a failed Diffie-Hellman is `Custom` code `crypto.invalid_ciphertext`.
 - **Hpke.DhKem** · [`export let auth_decapsulate = func(private_key: HpkePrivateKey, ciphertext: uint8[list], sender: HpkePublicKey) -> Result<SecretBytes>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/hpke.nra#L532)
   AuthDecap(enc, skR, pkS). Tagged `.NoDiscard`.
-- **Hpke.DhKem** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/hpke.nra#L562)
+- **Hpke.DhKem** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/hpke.nra#L562)
 - **Hpke** · [`export let SenderContext = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/hpke.nra#L624)
   The sender's context: `enc` for the recipient, `seal` in order, and `export_secret`. Tagged `.Final`. Since 0.3.0.
 - **Hpke.SenderContext** · [`export last enc: uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/hpke.nra#L626)
@@ -97,7 +97,7 @@ The following public declarations are taken from the module source; each links t
   The ciphertext of the next message. An export-only context traps. Tagged `.NoDiscard`.
 - **Hpke.SenderContext** · [`export let export_secret = func(exporter_context: uint8[list], length: int) -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/hpke.nra#L647)
   `length` bytes of exported secret for the context string (at most 255 Nh bytes). Tagged `.NoDiscard`.
-- **Hpke.SenderContext** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/hpke.nra#L650)
+- **Hpke.SenderContext** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/hpke.nra#L650)
 - **Hpke** · [`export let ReceiverContext = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/hpke.nra#L655)
   The recipient's context: `open` in order, and `export_secret`. Tagged `.Final`. Since 0.3.0.
 - **Hpke.ReceiverContext** · [`export let sequence: int64 = 0 { get }`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/hpke.nra#L658)
@@ -107,17 +107,17 @@ The following public declarations are taken from the module source; each links t
   The plaintext of the next message, or `Custom` code `crypto.authentication`; a failure does not advance the sequence number. An export-only context traps. Tagged `.NoDiscard`.
 - **Hpke.ReceiverContext** · [`export let export_secret = func(exporter_context: uint8[list], length: int) -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/hpke.nra#L682)
   `length` bytes of exported secret for the context string (at most 255 Nh bytes). Tagged `.NoDiscard`.
-- **Hpke.ReceiverContext** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/hpke.nra#L685)
+- **Hpke.ReceiverContext** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/hpke.nra#L685)
 - **Hpke** · [`export let SealedMessage = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/hpke.nra#L690)
   The output of the single-shot `seal`: `enc` and the ciphertext. Tagged `.Final`. Since 0.3.0.
 - **Hpke.SealedMessage** · [`export last enc: uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/hpke.nra#L691)
 - **Hpke.SealedMessage** · [`export last ciphertext: uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/hpke.nra#L692)
 - **Hpke.SealedMessage** · [`export let init = func(encapsulated: uint8[list], sealed_bytes: uint8[list])`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/hpke.nra#L694)
-- **Hpke.SealedMessage** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/hpke.nra#L702)
+- **Hpke.SealedMessage** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/hpke.nra#L702)
   Whether both the encapsulation and ciphertext bytes match. Tagged `.NoDiscard`. Since 0.3.0.
-- **Hpke.SealedMessage** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/hpke.nra#L712)
+- **Hpke.SealedMessage** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/hpke.nra#L712)
   A hash of both byte sequences, including their lengths. Tagged `.NoDiscard`. Since 0.3.0.
-- **Hpke.SealedMessage** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/hpke.nra#L723)
+- **Hpke.SealedMessage** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/hpke.nra#L723)
 - **Hpke** · [`export let Suite = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/hpke.nra#L729)
   An HPKE ciphersuite (KEM, KDF, AEAD). Tagged `.Final`. Since 0.3.0.
 - **Hpke.Suite** · [`export last kem: Kem`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/hpke.nra#L730)
@@ -153,7 +153,7 @@ The following public declarations are taken from the module source; each links t
   Single-shot base-mode encryption (RFC 9180, section 6.1). Tagged `.NoDiscard`.
 - **Hpke.Suite** · [`export let open = func(enc: uint8[list], private_key: HpkePrivateKey, info: uint8[list], aad: uint8[list], ciphertext: uint8[list]) -> Result<uint8[list]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/hpke.nra#L919)
   Single-shot base-mode decryption (RFC 9180, section 6.1). Tagged `.NoDiscard`.
-- **Hpke.Suite** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/hpke.nra#L931)
+- **Hpke.Suite** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/hpke.nra#L931)
 <!-- END SOURCE API -->
 
 ## Shared contracts

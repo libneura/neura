@@ -32,7 +32,7 @@ The following public declarations are taken from the module source; each links t
   Records `token` and returns Ok(true) when it was not seen within the window (accept the early data), Ok(false) when it may have been (refuse it). Err only when the clock fails. Tagged `.NoDiscard`.
 - **ReplayFilter.ReplayFilter** · [`export let may_contain = func(token: uint8[list]) -> Result<bool>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/replay-filter.nra#L109)
   True when `token` may have been recorded within the window, without recording it. Err only when the clock fails. Tagged `.NoDiscard`.
-- **ReplayFilter.ReplayFilter** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/replay-filter.nra#L116)
+- **ReplayFilter.ReplayFilter** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/replay-filter.nra#L116)
   Text such as "ReplayFilter(4096 bits, 4 hashes)". The seed is not shown.
 - **ReplayFilter** · [`export let create = func(bits: int64, hashes: int, seed: uint8[list], clock: Clock, window: Duration) -> ReplayFilter`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/replay-filter.nra#L141)
   A filter of `bits` bits and `hashes` probes with the server's secret `seed` and a replay window. Tagged `.NoDiscard`.

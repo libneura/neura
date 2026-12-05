@@ -34,7 +34,7 @@ The following public declarations are taken from the module source; each links t
   Updates the estimate as described for the module. A non-positive RTT traps with "invalid argument: rtt".
 - **GradientLimit.GradientLimit** · [`export let reset_rtt_noload = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/gradient-limit.nra#L120)
   Forgets the no-load RTT and cuts the estimate to `max(min_limit, queue)`, as Netflix's probe does.
-- **GradientLimit.GradientLimit** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/gradient-limit.nra#L127)
+- **GradientLimit.GradientLimit** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/gradient-limit.nra#L127)
   Text such as "GradientLimit(limit 50)".
 - **GradientLimit** · [`export let create = func -> GradientLimit`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/gradient-limit.nra#L132)
   Netflix's defaults: initial 50, min 1, max 1000, smoothing 0.2, tolerance 2, backoff 0.9, queue floor 4. Tagged `.NoDiscard`.

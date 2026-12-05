@@ -32,11 +32,11 @@ The following public declarations are taken from the module source; each links t
   A platform. The name is lowercased; a negative version traps with "invalid argument: version".
 - **EventLoop.Platform** · [`export let at_least = func(major_version: int, minor_version: int) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/event-loop.nra#L47)
   True when the kernel is at least `major_version`.`minor_version`. Tagged `.Pure`.
-- **EventLoop.Platform** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/event-loop.nra#L51)
+- **EventLoop.Platform** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/event-loop.nra#L51)
   Equal when the system and version are.
-- **EventLoop.Platform** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/event-loop.nra#L59)
+- **EventLoop.Platform** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/event-loop.nra#L59)
   A hash consistent with equals.
-- **EventLoop.Platform** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/event-loop.nra#L63)
+- **EventLoop.Platform** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/event-loop.nra#L63)
   Text such as "linux 6.1".
 - **EventLoop** · [`export let default_order = func -> EventLoopBackend[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/event-loop.nra#L68)
   The default preference: `IoUring`, `Epoll`, `Kqueue`, `Poll`. Tagged `.NoDiscard`.

@@ -54,7 +54,7 @@ The following public declarations are taken from the module source; each links t
   Sends all bytes with the platform's copy-avoidance mechanism when available. The host copies the Neura value at the boundary. Partial sends share one 30-second deadline. On failure the typed I/O error includes the number of bytes already accepted. Tagged `.NoDiscard`.
 - **TcpSocket.TcpSocket** · [`export let close = func -> Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/tcp-socket.nra#L242)
   Releases the connection, as `TcpStream.close`. Closing again returns Ok.
-- **TcpSocket.TcpSocket** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/tcp-socket.nra#L249)
+- **TcpSocket.TcpSocket** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/tcp-socket.nra#L249)
   Text such as "TcpSocket(to 127.0.0.1:8080)", naming the peer, dialed or accepted, or "TcpSocket(accepted on 127.0.0.1:9000)" for an accepted socket whose peer the host did not report.
 - **TcpSocket** · [`export let connect = func(address: SocketAddr, timeout: Duration) -> Result<TcpSocket>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/tcp-socket.nra#L258)
   Connects to `address`, waiting at most `timeout` (zero waits without limit). A negative timeout traps with "invalid argument: negative timeout". Tagged `.NoDiscard`.

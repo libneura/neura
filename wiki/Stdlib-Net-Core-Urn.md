@@ -40,11 +40,11 @@ The following public declarations are taken from the module source; each links t
   The assigned name `urn:<NID>:<NSS>` as written, without the optional components. Tagged `.Pure`.
 - **Urn.Urn** · [`export let decoded_nss = func -> Result<string>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/urn.nra#L66)
   The NSS with percent-encoding decoded. Errors as in PercentEncoding.decode. Tagged `.NoDiscard`.
-- **Urn.Urn** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/urn.nra#L69)
+- **Urn.Urn** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/urn.nra#L69)
   URN-equivalence (RFC 8141 section 3).
-- **Urn.Urn** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/urn.nra#L78)
+- **Urn.Urn** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/urn.nra#L78)
   The hash of the equivalence key, consistent with equals. Tagged `.Pure`.
-- **Urn.Urn** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/urn.nra#L82)
+- **Urn.Urn** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/urn.nra#L82)
   The text as parsed. Tagged `.Pure`.
 - **Urn** · [`export let parse = func(text: string) -> Result<Urn>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/urn.nra#L92)
   Parses a URN. Errors (Parse, offset in bytes): Empty for empty text; Syntax when the text does not start with `urn:` in any case, the NID is malformed or not followed by `:`, the NSS is empty or starts with `/`, an r- or q-component is empty or starts with `/` or `?`, or a `?` is not followed by `+` or `=` in its place; InvalidCharacter at a byte that the component does not allow, including a `%` without two hex digits. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`. Since 0.3.0.

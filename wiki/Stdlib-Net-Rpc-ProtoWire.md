@@ -102,7 +102,7 @@ The following public declarations are taken from the module source; each links t
   Writes an embedded message field from another writer's bytes.
 - **ProtoWire.ProtoWriter** · [`export let write_packed_uint64 = func(field: int, values: uint64[list])`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/proto-wire.nra#L226)
   Writes a packed repeated varint field (`repeated uint64 [packed = true]`).
-- **ProtoWire.ProtoWriter** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/proto-wire.nra#L235)
+- **ProtoWire.ProtoWriter** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/proto-wire.nra#L235)
   The number of bytes written.
 - **ProtoWire** · [`export let FieldKey = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/proto-wire.nra#L247)
   A field's number and wire type, as read from its tag. Tagged `.Final`.
@@ -112,11 +112,11 @@ The following public declarations are taken from the module source; each links t
   The wire type, 0, 1, 2 or 5.
 - **ProtoWire.FieldKey** · [`export let init = func(number: int, kind: int)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/proto-wire.nra#L254)
   A key with both parts.
-- **ProtoWire.FieldKey** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/proto-wire.nra#L260)
+- **ProtoWire.FieldKey** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/proto-wire.nra#L260)
   Equal when the number and wire type are.
-- **ProtoWire.FieldKey** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/proto-wire.nra#L268)
+- **ProtoWire.FieldKey** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/proto-wire.nra#L268)
   Combines the number and wire type.
-- **ProtoWire.FieldKey** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/proto-wire.nra#L272)
+- **ProtoWire.FieldKey** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/proto-wire.nra#L272)
   `field N, wire type W`.
 - **ProtoWire** · [`export let ProtoReader = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/proto-wire.nra#L281)
   Reads the fields of one protobuf message in order. Call `has_next`, then `read_key`, then the reader that fits the key's wire type, or `skip` for a field the program does not know. Offsets in errors are relative to the start of the bytes given to `of`. Tagged `.Final`, `.NotThreadSafe`.
@@ -166,7 +166,7 @@ The following public declarations are taken from the module source; each links t
   Reads a packed repeated varint field. Tagged `.NoDiscard`.
 - **ProtoWire.ProtoReader** · [`export let skip = func(wire_type: int) -> Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/proto-wire.nra#L443)
   Skips the value of a field with wire type `wire_type`. Tagged `.NoDiscard`.
-- **ProtoWire.ProtoReader** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/proto-wire.nra#L459)
+- **ProtoWire.ProtoReader** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/proto-wire.nra#L459)
   The position and the end.
 - **ProtoWire** · [`export let reader = func(bytes: uint8[list]) -> ProtoReader`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/proto-wire.nra#L493)
   A reader over all of `bytes`. Tagged `.NoDiscard`.

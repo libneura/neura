@@ -40,7 +40,7 @@ The following public declarations are taken from the module source; each links t
   Whether the call already ended for a reason of its own: a reset, the deadline, or a bad message. Tagged `.NoDiscard`. Since 0.3.1.
 - **Grpc.ServerStream** · [`export let finish = func(seal: Seal, outcome: statuses.RpcStatus)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/grpc.nra#L150)
   Ends a live call with `outcome`, unless it already failed: Trailers-Only when nothing was sent, otherwise the trailers after the messages. Only the server's serving loop calls it.
-- **Grpc.ServerStream** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/grpc.nra#L185)
+- **Grpc.ServerStream** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/grpc.nra#L185)
   The method and the counts.
 - **Grpc** · [`export let StreamHandler = interface`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/grpc.nra#L285)
   A streaming handler: reads requests from and sends responses to a `ServerStream`, then ends with OK (`Ok`) or with the status of its error.
@@ -50,7 +50,7 @@ The following public declarations are taken from the module source; each links t
   Wraps `run`.
 - **Grpc.FunctionStreamHandler** · [`export let handle = func(stream: ServerStream) -> Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/grpc.nra#L302)
   Runs the function.
-- **Grpc.FunctionStreamHandler** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/grpc.nra#L305)
+- **Grpc.FunctionStreamHandler** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/grpc.nra#L305)
   `FunctionStreamHandler`.
 - **Grpc** · [`export let GrpcServer = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/grpc.nra#L315)
   Routes calls to handlers by method path. A unary handler is a `Service<RpcRequest, RpcResponse>` and gets exactly one request message (any other count is UNIMPLEMENTED, statuscodes.md "Request cardinality violation"); a stream handler gets every message. An unknown method is UNIMPLEMENTED; a non-gRPC content type is HTTP 415 (PROTOCOL-HTTP2.md); a handler error ends the call with `Status.of_error` of it. Tagged `.Final`, `.NotThreadSafe`.
@@ -70,7 +70,7 @@ The following public declarations are taken from the module source; each links t
   The server as an in-memory transport for a `GrpcChannel`. Tagged `.NoDiscard`.
 - **Grpc.GrpcServer** · [`export let serve_connection = func(transport: Transport<uint8[list], uint8[list]>, settings: h2.H2Settings) -> Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/grpc.nra#L411)
   Serves gRPC on one HTTP/2 connection over `transport`, one call at a time in stream order, until the client closes it (`H2.serve_streams`). Each call starts when its headers arrive. A stream handler gets a live `ServerStream`: it reads each request message as it arrives and sends each response as it goes, so client, server and bidirectional streaming run for real. A unary handler gets its one request message once it has arrived; a second one is UNIMPLEMENTED at once. A call's status travels in the trailers, or in the headers of a Trailers-Only answer. A received `grpc-timeout` is the call's deadline on the monotonic clock (`H2ServerStream.set_deadline`): every wait of the call, for the client's frames, for window to send, or for a TLS write, ends when it passes, and so does any send after it (`ServerStream.ended_early` turns true); the call ends with DEADLINE_EXCEEDED. The handler's own computation is not interrupted, nor is an h2c write to a client that stopped reading. Tagged `.NoDiscard`. Since 0.3.1.
-- **Grpc.GrpcServer** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/grpc.nra#L415)
+- **Grpc.GrpcServer** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/grpc.nra#L415)
   The number of methods.
 - **Grpc** · [`export let ServerTransport = class implements Service<calls.WireRequest, calls.WireResponse>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/grpc.nra#L577)
   A transport that calls a server's `handle`. Tagged `.Final`.
@@ -78,7 +78,7 @@ The following public declarations are taken from the module source; each links t
   Wraps `handle`.
 - **Grpc.ServerTransport** · [`export let call = func(request: calls.WireRequest) -> Result<calls.WireResponse>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/grpc.nra#L587)
   Runs the handler.
-- **Grpc.ServerTransport** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/grpc.nra#L591)
+- **Grpc.ServerTransport** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/grpc.nra#L591)
   `ServerTransport`.
 - **Grpc** · [`export let GrpcChannel = class implements Service<calls.RpcRequest, calls.RpcResponse>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/grpc.nra#L600)
   A client channel to one authority over a transport. `call` sends one request and returns the response whatever its status; `unary` and the streaming helpers turn a non-OK status into a `Status` error. A transport failure that is not a status error becomes UNAVAILABLE (statuscodes.md "Connection failure"). Tagged `.Final`, `.NotThreadSafe`.
@@ -102,7 +102,7 @@ The following public declarations are taken from the module source; each links t
   A streaming call of any kind: sends every message of `messages`, then returns every response message on OK, otherwise the status as an error. Tagged `.NoDiscard`.
 - **Grpc.GrpcChannel** · [`export let open = func(path: calls.MethodPath, call_metadata: meta.Metadata) -> ClientStream`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/grpc.nra#L704)
   Opens a client stream to `path`; messages are sent when it is closed. Tagged `.NoDiscard`.
-- **Grpc.GrpcChannel** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/grpc.nra#L708)
+- **Grpc.GrpcChannel** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/grpc.nra#L708)
   The authority and subtype.
 - **Grpc** · [`export let ClientStream = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/grpc.nra#L714)
   The client's side of a streaming call over a whole-body exchange: `send` queues requests, `close_send` performs the call, then `receive` yields the responses and `status` the final status. Tagged `.Final`, `.NotThreadSafe`.
@@ -118,7 +118,7 @@ The following public declarations are taken from the module source; each links t
   The next response message, or `None` at the end (or before `close_send`). Tagged `.NoDiscard`.
 - **Grpc.ClientStream** · [`export let status = func -> optional.Optional<statuses.RpcStatus>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/grpc.nra#L771)
   The final status, `None` before `close_send`. Tagged `.NoDiscard`.
-- **Grpc.ClientStream** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/grpc.nra#L777)
+- **Grpc.ClientStream** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/grpc.nra#L777)
   The method and queued count.
 - **Grpc** · [`export let ClientCall = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/grpc.nra#L788)
   The client's side of a call of any kind (`GrpcChannel.open_call`): `send` and `close_send` for the requests, `receive` for the responses, then `status`, `headers` and `trailers`. `receive` returns each response message, then `None` when the call ended with OK, or the status as an error when it ended otherwise. Response messages are checked one at a time against the channel's message size limit and decompressed by the response's `grpc-encoding`. Tagged `.Final`, `.NotThreadSafe`. Since 0.3.1.
@@ -144,7 +144,7 @@ The following public declarations are taken from the module source; each links t
   The response header metadata, once the call ended. Tagged `.NoDiscard`.
 - **Grpc.ClientCall** · [`export let trailers = func -> meta.Metadata`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/grpc.nra#L986)
   The custom trailing metadata, once the call ended. Tagged `.NoDiscard`.
-- **Grpc.ClientCall** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/grpc.nra#L989)
+- **Grpc.ClientCall** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/grpc.nra#L989)
   The method and whether the call ended.
 - **Grpc** · [`export let call_unary = func<Req, Resp>(channel: GrpcChannel, path: calls.MethodPath, request: Req, request_codec: codecs.RpcCodec<Req>, response_codec: codecs.RpcCodec<Resp>, call_metadata: meta.Metadata, budget: optional.Optional<Duration>) -> Result<Resp>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/grpc.nra#L1260)
   A typed unary call through `codec`s for the request and response. Tagged `.NoDiscard`.
@@ -156,7 +156,7 @@ The following public declarations are taken from the module source; each links t
   Wraps `run`.
 - **Grpc.BytesHandler** · [`export let call = func(request: calls.RpcRequest) -> Result<calls.RpcResponse>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/grpc.nra#L1288)
   Runs the function on the first message.
-- **Grpc.BytesHandler** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/grpc.nra#L1292)
+- **Grpc.BytesHandler** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/grpc.nra#L1292)
   `BytesHandler`.
 - **Grpc** · [`export let H2Transport = class implements Service<calls.WireRequest, calls.WireResponse>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/grpc.nra#L1297)
   A gRPC transport over one `H2Client`: each call is one stream. Tagged `.Final`, `.NotThreadSafe`.
@@ -168,7 +168,7 @@ The following public declarations are taken from the module source; each links t
   A transport over `connection`, accepting response bodies of at most `limit` octets.
 - **Grpc.H2Transport** · [`export let call = func(request: calls.WireRequest) -> Result<calls.WireResponse>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/grpc.nra#L1312)
   Sends the request's headers and body on a new stream and reads the whole response. A response that ends after its headers is Trailers-Only: its status is in the headers. Tagged `.NoDiscard`.
-- **Grpc.H2Transport** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/grpc.nra#L1382)
+- **Grpc.H2Transport** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/grpc.nra#L1382)
   "H2Transport(CLIENT)".
 - **Grpc** · [`export let channel_over = func(client: h2.H2Client, subtype: string, max_message_size: int) -> GrpcChannel`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/grpc.nra#L1387)
   A channel over `client`, for the content subtype `subtype` (such as "proto"). Tagged `.NoDiscard`. Since 0.3.1.

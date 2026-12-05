@@ -55,7 +55,7 @@ The following public declarations are taken from the module source; each links t
   A TCP connection. Only the library creates one: its argument comes from an internal module.
 - **AcceptedConnection.AcceptedConnection** · [`export let close = func -> Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/accepted-connection.nra#L106)
   Adopts the connection and closes it, for a connection no task will serve. Fails as `adopt` does, and then closes nothing: a connection another task adopted stays that task's. Tagged `.NoDiscard`.
-- **AcceptedConnection.AcceptedConnection** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/accepted-connection.nra#L115)
+- **AcceptedConnection.AcceptedConnection** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/accepted-connection.nra#L115)
   "AcceptedConnection(Tcp, ID)" or "AcceptedConnection(Tls, ID)".
 <!-- END SOURCE API -->
 

@@ -32,11 +32,11 @@ The following public declarations are taken from the module source; each links t
   The reconnection time in milliseconds set by this event's block, if any.
 - **SseEvent.SseEvent** · [`export let init = func(kind: string, payload: string, identifier: string, retry_millis: Optional<int64>)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/sse/sse-event.nra#L30)
   Stores the fields.
-- **SseEvent.SseEvent** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/sse/sse-event.nra#L38)
+- **SseEvent.SseEvent** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/sse/sse-event.nra#L38)
   Equal when the type, data, identifier and reconnection time are equal.
-- **SseEvent.SseEvent** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/sse/sse-event.nra#L47)
+- **SseEvent.SseEvent** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/sse/sse-event.nra#L47)
   Combines the hashes of the four fields in order.
-- **SseEvent.SseEvent** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/sse/sse-event.nra#L58)
+- **SseEvent.SseEvent** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/sse/sse-event.nra#L58)
   `SseEvent(type, id "...", data "...")`, with the reconnection time when set.
 - **SseEvent** · [`export let message = func(payload: string) -> SseEvent`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/sse/sse-event.nra#L72)
   An event of type `message` with the data and no identifier or reconnection time. Tagged `.NoDiscard`.

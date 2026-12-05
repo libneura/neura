@@ -33,11 +33,11 @@ The proof considers both Boolean values. In each case `{==}` reduces the two sid
 
 Phase 1 covers Booleans, enums with or without payloads, tuples, and immutable class values. Plain `for` and `exists` over a class range over live instances. Write `for?` to include `nil` in a universal quantifier. Propositional equality compares the contents of values according to their types. Laws can call pure functions whose admissible operations terminate without trapping.
 
-Use `match` to refine an enum or Boolean. Within a constructor arm, a recursive law call can serve as an induction hypothesis if it uses a strictly smaller structural subterm. `rewrite proof in { ... }` requires a motive with a hole written `_`. `rewrite.rev` reverses the direction. Use `have` to name an intermediate proof, `calc` for an equality chain, and `split` for a conjunction. `decide` checks closed or finite goals within the proof fuel budget.
+Use `match` to refine an enum or Boolean. Within a constructor arm, a recursive law call can serve as an induction hypothesis if it uses a strictly smaller structural subterm. `rewrite proof in { ... }` requires a motive with a hole written `_`. `reverse rewrite` reverses the direction. Use `have` to name an intermediate proof, `calc` for an equality chain, and `split` for a conjunction. `decide` checks closed or finite goals within the proof fuel budget.
 
 ## Module inheritance
 
-An inheritable module can declare an abstract law by omitting its `| proof:` clause. A concrete derived module supplies the proof with `let.proof LawName: { ... };`. The inherited statement stays fixed. An override that changes a function used in an inherited proof causes the compiler to check the proof against the new implementation.
+An inheritable module can declare an abstract law by omitting its `| proof:` clause. A concrete derived module supplies the proof with `proof let LawName: { ... };`. The inherited statement stays fixed. An override that changes a function used in an inherited proof causes the compiler to check the proof against the new implementation.
 
 Separately compiled modules retain law statements and certificates in [NeuraIR 1.16](../NirFormat.md#revision-116-laws). A compiler reading an artifact verifies the certificates again. Once verification finishes, the compiler removes laws and proofs before optimization and circuit conversion.
 

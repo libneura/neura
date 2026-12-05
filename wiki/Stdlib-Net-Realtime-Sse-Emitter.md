@@ -44,7 +44,7 @@ The following public declarations are taken from the module source; each links t
   Writes a comment. Tagged `.NoDiscard`.
 - **Emitter.EventWriter** · [`export let send_keep_alive = func -> Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/sse/emitter.nra#L121)
   Writes a keep-alive comment. Tagged `.NoDiscard`.
-- **Emitter.EventWriter** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/sse/emitter.nra#L124)
+- **Emitter.EventWriter** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/sse/emitter.nra#L124)
   `EventWriter`.
 - **Emitter** · [`export let TypedEventWriter = class<T>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/sse/emitter.nra#L129)
   Writes values of `T` as events through an encoder, for typed streams such as model tokens. Tagged `.Final`, `.NotThreadSafe`.
@@ -52,7 +52,7 @@ The following public declarations are taken from the module source; each links t
   Writes through `target`, encoding each value with `encoder`.
 - **Emitter.TypedEventWriter** · [`export let send = func(value: T) -> Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/sse/emitter.nra#L143)
   Encodes and writes one value; an encoder error is returned and nothing is written. Tagged `.NoDiscard`.
-- **Emitter.TypedEventWriter** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/sse/emitter.nra#L151)
+- **Emitter.TypedEventWriter** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/sse/emitter.nra#L151)
   `TypedEventWriter`.
 - **Emitter** · [`export let split_lines = func(text: string) -> string[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/sse/emitter.nra#L156)
   The lines of the text split at CRLF, LF and CR; the empty text is one empty line. Tagged `.NoDiscard`, `.Pure`.

@@ -147,9 +147,26 @@ Whatever is an error with `#` is the same error with `.`: a dot tag before a sta
 
 Later in 0.3.1 the `#` sigil was retired: `#` before a tag is [E0272](../diagnostics/E0272.md), which `neura check --fix` rewrites to `.`, and `neura fmt --tag-style` was removed ([Tags](Tags.md#the-tag-sigil)). Diagnostics, `neura tags` and generated documentation print a tag as `.Name`.
 
+## Modifiers
+
+A declaration's modifiers are words before its `let`, `const` or `last`, in any order: `export`, `static`, `override`, `sealed`, `synchronized`, `extension`, `mut` and `proof` ([Modifiers](CoreLanguage.md#modifiers)). `neura fmt` writes them in that order. `virtual` and `override` stand before an accessor clause's `get` or `set`, `invariant` before `law`, and `reverse` before `rewrite`.
+
+<!-- example: check -->
+```neura
+let Shape = interface (
+    let area = func -> int;
+);
+
+sealed let Square = class implements Shape (
+    export let area = func -> int => 4;
+);
+```
+
+A word written twice, or a pair that does not combine, is [E0274](../diagnostics/E0274.md). The earlier dot forms, such as `let.override` and `get.virtual`, are [E0273](../diagnostics/E0273.md), and the tags `.Sealed` and `.Synchronized` are [E0294](../diagnostics/E0294.md); `neura check --fix` rewrites both into the words, which changes nothing else in the program. A member that only implements an interface's requirement takes no `override` ([E0591](../diagnostics/E0591.md)).
+
 ## Laws
 
-0.3.1 ships Phase 1 of [laws and mathematical proofs](../design/Laws031.md): module-level `law (...)` declarations with `| proof:` and `let.proof`, checked at compile time and erased before optimization and circuit conversion. Phases 2 to 4 of that design stay on the roadmap. The design page records the grammar, the proof rules, the NeuraIR revision, the diagnostics, and what 0.3.1 must demonstrate.
+0.3.1 ships Phase 1 of [laws and mathematical proofs](../design/Laws031.md): module-level `law (...)` declarations with `| proof:` and `proof let`, checked at compile time and erased before optimization and circuit conversion. Phases 2 to 4 of that design stay on the roadmap. The design page records the grammar, the proof rules, the NeuraIR revision, the diagnostics, and what 0.3.1 must demonstrate.
 
 ## Recursive enums
 

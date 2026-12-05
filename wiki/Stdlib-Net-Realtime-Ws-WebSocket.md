@@ -34,11 +34,11 @@ The following public declarations are taken from the module source; each links t
   Whether to negotiate permessage-deflate (RFC 7692).
 - **WebSocket.WebSocketOptions** · [`export let init = func(frame_limit: int, message_limit: int, fragment: int, deflate: bool = false)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/ws/web-socket.nra#L69)
   Stores the limits and whether to negotiate permessage-deflate. A frame limit below 125 or a fragment size below 1 traps with "invalid argument: WebSocketOptions".
-- **WebSocket.WebSocketOptions** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/ws/web-socket.nra#L80)
+- **WebSocket.WebSocketOptions** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/ws/web-socket.nra#L80)
   Equal when the three limits and the compression setting are.
-- **WebSocket.WebSocketOptions** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/ws/web-socket.nra#L89)
+- **WebSocket.WebSocketOptions** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/ws/web-socket.nra#L89)
   Combines the three limits and the compression setting, consistent with equals.
-- **WebSocket.WebSocketOptions** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/ws/web-socket.nra#L94)
+- **WebSocket.WebSocketOptions** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/ws/web-socket.nra#L94)
   The three limits, and permessage-deflate when it is on.
 - **WebSocket** · [`export let default_options = func -> WebSocketOptions`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/ws/web-socket.nra#L102)
   1 MiB frames, 16 MiB messages, 64 KiB fragments, no compression. Tagged `.NoDiscard`.
@@ -52,7 +52,7 @@ The following public declarations are taken from the module source; each links t
   Writes the bytes.
 - **WebSocket.StreamTransport** · [`export let close = func -> Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/ws/web-socket.nra#L140)
   Releases the stream.
-- **WebSocket.StreamTransport** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/ws/web-socket.nra#L143)
+- **WebSocket.StreamTransport** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/ws/web-socket.nra#L143)
   The read size.
 - **WebSocket** · [`export let over_tcp = func(stream: tcp.TcpStream) -> StreamTransport`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/ws/web-socket.nra#L148)
   A byte transport over a TCP stream, reading 16 KiB at a time. Tagged `.NoDiscard`.
@@ -88,7 +88,7 @@ The following public declarations are taken from the module source; each links t
   Attaches a heartbeat supervisor that reads `source`'s monotonic time. Every received frame counts as activity.
 - **WebSocket.WebSocket** · [`export let check_heartbeat = func -> Result<heartbeat.HeartbeatAction>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/ws/web-socket.nra#L398)
   Runs the attached heartbeat once: sends the ping it asks for, or on `PeerDead` closes the transport without a closing handshake. Without a supervisor it answers `Wait`. Tagged `.NoDiscard`.
-- **WebSocket.WebSocket** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/ws/web-socket.nra#L424)
+- **WebSocket.WebSocket** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/ws/web-socket.nra#L424)
   The role, state and protocol.
 - **WebSocket** · [`export let over_upgraded = func(bytes: Transport<uint8[list], uint8[list]>, role: frames.Role, random: Random, options: WebSocketOptions, protocol: Optional<string>) -> WebSocket`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/ws/web-socket.nra#L540)
   Wraps a transport whose opening handshake already happened (for instance an HTTP/2 or HTTP/3 stream opened by extended CONNECT), with the permessage-deflate parameters that handshake agreed, if any. Tagged `.NoDiscard`.

@@ -44,7 +44,7 @@ The following public declarations are taken from the module source; each links t
   The backing list itself (not a copy), for a host call that takes a list and a range.
 - **IoSlice.IoSlice** · [`export let offset = func -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/io-slice.nra#L120)
   The index in the backing list of the view's first byte.
-- **IoSlice.IoSlice** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/io-slice.nra#L123)
+- **IoSlice.IoSlice** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/io-slice.nra#L123)
   `IoSlice(offset N, length M)`; the bytes are not shown.
 - **IoSlice** · [`export let IoSliceList = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/io-slice.nra#L129)
   An ordered list of views to be written as one gather (writev-style) vector. Tagged `.Final`, `.NoDiscard`. Since 0.3.0.
@@ -64,7 +64,7 @@ The following public declarations are taken from the module source; each links t
   A new list holding the views' bytes in order.
 - **IoSlice.IoSliceList** · [`export let write_to = func(writer: func(IoSlice) -> Result<int>) -> Result<int>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/io-slice.nra#L170)
   Writes the views in order through `writer`, as `write_gather` does.
-- **IoSlice.IoSliceList** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/io-slice.nra#L174)
+- **IoSlice.IoSliceList** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/io-slice.nra#L174)
   `IoSliceList(N slices, M bytes)`.
 - **IoSlice** · [`export let of = func(bytes: uint8[list]) -> IoSlice`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/io-slice.nra#L180)
   The view of the whole list. Tagged `.NoDiscard`, `.ThreadSafe`.

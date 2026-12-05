@@ -29,9 +29,9 @@ The following public declarations are taken from the module source; each links t
 - **Transparency.SignedCertificateTimestamp** · [`export let init = func(sct_version: int, id: uint8[list], time: uint64, ext: uint8[list], hash: int, sig_alg: int, sig: uint8[list], bytes: uint8[list])`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/transparency.nra#L58)
 - **Transparency.SignedCertificateTimestamp** · [`export let algorithm = func -> Optional<AlgorithmIdentifier>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/transparency.nra#L71)
   The AlgorithmIdentifier of the signature, when RFC 6962 allows the pair.
-- **Transparency.SignedCertificateTimestamp** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/transparency.nra#L73)
-- **Transparency.SignedCertificateTimestamp** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/transparency.nra#L76)
-- **Transparency.SignedCertificateTimestamp** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/transparency.nra#L78)
+- **Transparency.SignedCertificateTimestamp** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/transparency.nra#L73)
+- **Transparency.SignedCertificateTimestamp** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/transparency.nra#L76)
+- **Transparency.SignedCertificateTimestamp** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/transparency.nra#L78)
 - **Transparency** · [`export let SignedTreeHead = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/transparency.nra#L84)
   A signed tree head (the get-sth response of RFC 6962, section 4.3). Tagged `.Final`. Since 0.3.0.
 - **Transparency.SignedTreeHead** · [`export last tree_size: int64`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/transparency.nra#L85)
@@ -43,9 +43,9 @@ The following public declarations are taken from the module source; each links t
 - **Transparency.SignedTreeHead** · [`export let init = func(size: int64, time: uint64, root: uint8[list], hash: int, sig_alg: int, sig: uint8[list])`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/transparency.nra#L92)
 - **Transparency.SignedTreeHead** · [`export let signed_data = func -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/transparency.nra#L102)
   The TreeHeadSignature input: version v1, tree_hash, timestamp, tree_size and the root.
-- **Transparency.SignedTreeHead** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/transparency.nra#L110)
-- **Transparency.SignedTreeHead** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/transparency.nra#L118)
-- **Transparency.SignedTreeHead** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/transparency.nra#L120)
+- **Transparency.SignedTreeHead** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/transparency.nra#L110)
+- **Transparency.SignedTreeHead** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/transparency.nra#L118)
+- **Transparency.SignedTreeHead** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/transparency.nra#L120)
 - **Transparency** · [`export let parse_list = func(bytes: uint8[list]) -> Result<SignedCertificateTimestamp[list]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/transparency.nra#L165)
   Reads a TLS SignedCertificateTimestampList: a 2-byte length, then SCTs each with a 2-byte length. The list and each SCT must be non-empty, and every length must fit. Tagged `.NoDiscard`. Since 0.3.0.
 - **Transparency** · [`export let parse_sct = func(bytes: uint8[list], offset: int) -> Result<SignedCertificateTimestamp>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/transparency.nra#L191)

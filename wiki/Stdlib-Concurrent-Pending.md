@@ -29,7 +29,7 @@ The following public declarations are taken from the module source; each links t
   Gives the request up when no result is kept: it is cancelled if its service can be, and its answer is dropped. A later `wait` fails. Nothing happens once a result is kept. The request keeps its `--max-pending-requests` slot until the answer to the cancel is delivered at a later scheduling point.
 - **Pending.Pending** · [`export let close = func -> Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/concurrent/pending.nra#L71)
   `abandon`, for `using`. Always Ok.
-- **Pending.Pending** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/concurrent/pending.nra#L86)
+- **Pending.Pending** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/concurrent/pending.nra#L86)
   Names the pending request.
 - **Pending** · [`export let start_sleep = func(span: Duration) -> Pending<Result<Unit>>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/concurrent/pending.nra#L100)
   Starts a sleep of the duration and returns at once: the started form of `SystemClock.sleep`. Its `wait()` returns Ok once the span has passed on the run's monotonic clock, or an Io error of kind Cancelled when the request was cancelled first. Under `--virtual-time` it ends at the virtual deadline, so a select over it, a channel and a timer has an exact order. Needs the clock capability. Tagged `.NoDiscard`.

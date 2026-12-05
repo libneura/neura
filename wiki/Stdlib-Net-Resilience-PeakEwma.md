@@ -34,7 +34,7 @@ The following public declarations are taken from the module source; each links t
   The number of endpoints.
 - **PeakEwma.PeakEwma** · [`export let pending = func(index: int) -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/peak-ewma.nra#L119)
   The pending requests of endpoint `index`.
-- **PeakEwma.PeakEwma** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/peak-ewma.nra#L122)
+- **PeakEwma.PeakEwma** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/peak-ewma.nra#L122)
   Text such as "PeakEwma(3 endpoints)".
 - **PeakEwma** · [`export let of = func<Endpoint>(endpoints: Endpoint[list], tau: durations.Duration, default_rtt: durations.Duration, random: randoms.Random, clock: Clock) -> PeakEwma<Endpoint>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/peak-ewma.nra#L154)
   A Peak EWMA balancer over a copy of `endpoints` with decay time `tau` and initial estimate `default_rtt`. Tagged `.NoDiscard`.

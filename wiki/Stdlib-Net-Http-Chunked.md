@@ -32,7 +32,7 @@ The following public declarations are taken from the module source; each links t
   The data bytes decoded so far.
 - **Chunked.ChunkedDecoder** · [`export let remainder = func -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/chunked.nra#L162)
   The bytes received after the body, as a new list. Tagged `.NoDiscard`.
-- **Chunked.ChunkedDecoder** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/chunked.nra#L171)
+- **Chunked.ChunkedDecoder** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/chunked.nra#L171)
   The decoder's progress as text.
 - **Chunked** · [`export let encode_chunk = func(data: uint8[list]) -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/chunked.nra#L248)
   One chunk holding `data`: its size in lowercase hex, CRLF, the data, CRLF. Empty data gives an empty list, since a zero-size chunk would end the body. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.

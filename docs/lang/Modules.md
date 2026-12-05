@@ -111,7 +111,7 @@ A callback is a non-generic module function whose parameters are host data and w
 
 ### Extension sets
 
-`let.extension name = func(receiver: T, ...) ...;` declares an extension function in a file or a module. It is an ordinary function, callable as one, that may also be called as a member of its first parameter's type. `let.extensions alias = import:Module;` is an import that also enables the extension functions the module exports, in the file or module that contains the declaration; `alias` is an ordinary import alias.
+`extension let name = func(receiver: T, ...) ...;` declares an extension function in a file or a module. It is an ordinary function, callable as one, that may also be called as a member of its first parameter's type. `let.extensions alias = import:Module;` is an import that also enables the extension functions the module exports, in the file or module that contains the declaration; `alias` is an ordinary import alias.
 
 <!-- example: fragment: two files; the second imports the first as App.Words -->
 ```neura
@@ -136,9 +136,9 @@ let same = words.shout("ready", marks: 2);
 | Two enabled extension functions that accept the receiver are `E0315`. | Whatever the order of the imports and however the receiver types relate. The qualified call `alias.name(value, ...)` is the way out. The alternatives of one `or func` group are one function, chosen by the overload rules. Without a set that enables it, the member is unknown (`E0305`), with a help naming the set when an imported module exports one. |
 | The call is the ordinary call `name(value, arguments)`. | The receiver is evaluated first and once, and is the first argument; named arguments and defaults apply to the others. A nil receiver is passed, not trapped. To change a primitive receiver, the first parameter is `&T`, and the receiver obeys the borrow rules of a `&T` argument. |
 | An extension function has the access of any function of its module. | It reaches no private member of the receiver's class, adds no storage, overrides nothing, and satisfies no interface requirement. `value.name` without a call is `E0316`: an extension function is not a bound method. |
-| The forms are checked as they are written. | `let.extension` on something that is not a function, without a parameter, in a class or a block, or with `static`, and `let.extensions` on something that is not a module import, in a block, or with `promote`, a wildcard, `_`, `const` or a C header are `E0228`. A first parameter that is variadic, a bare type parameter without a bound, `void`, or a function type is `E0488`. |
+| The forms are checked as they are written. | `extension` on something that is not a function, without a parameter, in a class or a block, or with `static`, and `let.extensions` on something that is not a module import, in a block, or with `promote`, a wildcard, `_`, `const` or a C header are `E0228`. A first parameter that is variadic, a bare type parameter without a bound, `void`, or a function type is `E0488`. |
 
-`extension` and `extensions` are words only directly after `let.`: a binding named `extension` and a call such as `path.extension()` keep their meaning. A prebuilt `.nir` module marks each extension function with the `function.extension` attribute ([NeuraIR format](../NirFormat.md#revision-110-symbol-attributes-and-deferred-initialization)), so an importer enables its set as it enables a source module's.
+`extension` is a [modifier](CoreLanguage.md#modifiers) and a [reserved word](CoreLanguage.md#reserved-words), so a call such as `path.extension()` keeps its meaning; `extensions` is a word only directly after `let.`. A prebuilt `.nir` module marks each extension function with the `function.extension` attribute ([NeuraIR format](../NirFormat.md#revision-110-symbol-attributes-and-deferred-initialization)), so an importer enables its set as it enables a source module's.
 
 ## Interfaces and inheritance
 
@@ -158,7 +158,7 @@ let ConsoleLogger = module:Logger (
 );
 ```
 
-Use `let.override` or `const.override` when defining an inherited member, including when supplying a body for an interface signature. For example, an application entry point uses:
+Use `override let` or `override const` when defining an inherited member, including when supplying a body for a base module's bodyless signature. For example, an application entry point uses:
 
 <!-- example: check -->
 ```neura
@@ -171,7 +171,7 @@ let App = module:program.Entry (
 );
 ```
 
-Use `const.override` when the replacement binding should remain constant. For example, an implementation can fix an inherited configuration value so it cannot be reassigned accidentally:
+Use `override const` when the replacement binding should remain constant. For example, an implementation can fix an inherited configuration value so it cannot be reassigned accidentally:
 
 <!-- example: check -->
 ```neura

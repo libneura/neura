@@ -27,9 +27,9 @@ The following public declarations are taken from the module source; each links t
   Copies the encoded key; a wrong length traps with `invalid argument` (use `MlDsa.parse_public_key` for keys from outside the program).
 - **MlDsa.MlDsaPublicKey** · [`export let to_bytes = func -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pqc/ml-dsa.nra#L98)
   A copy of the encoded key. Tagged `.NoDiscard`.
-- **MlDsa.MlDsaPublicKey** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pqc/ml-dsa.nra#L100)
-- **MlDsa.MlDsaPublicKey** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pqc/ml-dsa.nra#L116)
-- **MlDsa.MlDsaPublicKey** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pqc/ml-dsa.nra#L124)
+- **MlDsa.MlDsaPublicKey** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pqc/ml-dsa.nra#L100)
+- **MlDsa.MlDsaPublicKey** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pqc/ml-dsa.nra#L116)
+- **MlDsa.MlDsaPublicKey** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pqc/ml-dsa.nra#L124)
 - **MlDsa** · [`export let MlDsaPrivateKey = class implements PrivateKey<MlDsaSigner>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pqc/ml-dsa.nra#L131)
   An ML-DSA private key (FIPS 204 skEncode) in secret memory, with its public key. `to_string` never prints it. Tagged `.Final`. Since 0.3.0.
 - **MlDsa.MlDsaPrivateKey** · [`export last parameter_set: ParameterSet`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pqc/ml-dsa.nra#L133)
@@ -43,7 +43,7 @@ The following public declarations are taken from the module source; each links t
 - **MlDsa.MlDsaPrivateKey** · [`export let public_key_bytes = func -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pqc/ml-dsa.nra#L169)
 - **MlDsa.MlDsaPrivateKey** · [`export let public_key = func -> MlDsaPublicKey`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pqc/ml-dsa.nra#L173)
   The matching public key. Tagged `.NoDiscard`.
-- **MlDsa.MlDsaPrivateKey** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pqc/ml-dsa.nra#L176)
+- **MlDsa.MlDsaPrivateKey** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pqc/ml-dsa.nra#L176)
   A fixed placeholder, never the key.
 - **MlDsa** · [`export let key_pair_from_seed = func(set: ParameterSet, xi: uint8[list]) -> MlDsaPrivateKey`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pqc/ml-dsa.nra#L181)
   ML-DSA.KeyGen_internal (FIPS 204, Algorithm 6) from the 32-byte seed xi; another length traps. Tagged `.NoDiscard`. Since 0.3.0.
@@ -75,7 +75,7 @@ The following public declarations are taken from the module source; each links t
   Hedged HashML-DSA.Sign. Fails when the entropy source fails. Tagged `.NoDiscard`.
 - **MlDsa.MlDsaSigner** · [`export let sign = func(message: uint8[list]) -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pqc/ml-dsa.nra#L347)
   Hedged pure ML-DSA with an empty context. Traps with `unavailable: ...` when the entropy source fails; `try_sign` returns that failure instead.
-- **MlDsa.MlDsaSigner** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pqc/ml-dsa.nra#L358)
+- **MlDsa.MlDsaSigner** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pqc/ml-dsa.nra#L358)
 - **MlDsa** · [`export let MlDsaVerifier = class implements Verifier<MlDsaPublicKey, uint8[list]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pqc/ml-dsa.nra#L365)
   Verifies ML-DSA signatures under a public key. `verify` is pure ML-DSA with an empty context. A signature of the wrong length, a malformed hint, a context longer than 255 bytes, or any failed check of FIPS 204, Algorithm 8, gives false. Tagged `.Final`. Since 0.3.0.
 - **MlDsa.MlDsaVerifier** · [`export let init = func(public_key: MlDsaPublicKey)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pqc/ml-dsa.nra#L371)
@@ -92,7 +92,7 @@ The following public declarations are taken from the module source; each links t
 - **MlDsa.MlDsaVerifier** · [`export let verify_prehash = func(message: uint8[list], signature: uint8[list], context: uint8[list], hash: Algorithm) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pqc/ml-dsa.nra#L411)
   HashML-DSA.Verify (FIPS 204, Algorithm 5) with the pre-hash function `hash`. Tagged `.NoDiscard`.
 - **MlDsa.MlDsaVerifier** · [`export let verify = func(message: uint8[list], signature: uint8[list]) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pqc/ml-dsa.nra#L419)
-- **MlDsa.MlDsaVerifier** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pqc/ml-dsa.nra#L422)
+- **MlDsa.MlDsaVerifier** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pqc/ml-dsa.nra#L422)
 <!-- END SOURCE API -->
 
 ## Shared contracts

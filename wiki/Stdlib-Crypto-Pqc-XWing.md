@@ -23,11 +23,11 @@ The following public declarations are taken from the module source; each links t
   Validates and copies the public key. Invalid bytes trap. Use `parse_public_key` for untrusted input. Since 0.3.0.
 - **XWing.XWingPublicKey** · [`export let to_bytes = func -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pqc/x-wing.nra#L70)
   A copy of the encoded key. Tagged `.NoDiscard`. Since 0.3.0.
-- **XWing.XWingPublicKey** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pqc/x-wing.nra#L75)
+- **XWing.XWingPublicKey** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pqc/x-wing.nra#L75)
   Whether the other key has the same type and bytes. Since 0.3.0.
-- **XWing.XWingPublicKey** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pqc/x-wing.nra#L85)
+- **XWing.XWingPublicKey** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pqc/x-wing.nra#L85)
   A hash of the encoded key bytes. Since 0.3.0.
-- **XWing.XWingPublicKey** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pqc/x-wing.nra#L96)
+- **XWing.XWingPublicKey** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pqc/x-wing.nra#L96)
   The type and size, without the key contents. Since 0.3.0.
 - **XWing** · [`export let XWingPrivateKey = class implements PrivateKey<XWing>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pqc/x-wing.nra#L102)
   A private key stored as X-Wing's 32-byte private-key encoding. Tagged `.Final`. Since 0.3.0.
@@ -45,7 +45,7 @@ The following public declarations are taken from the module source; each links t
   A copy of the encoded public key. Since 0.3.0.
 - **XWing.XWingPrivateKey** · [`export let public_key = func -> XWingPublicKey`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pqc/x-wing.nra#L145)
   The matching X-Wing public key. Tagged `.NoDiscard`. Since 0.3.0.
-- **XWing.XWingPrivateKey** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pqc/x-wing.nra#L150)
+- **XWing.XWingPrivateKey** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pqc/x-wing.nra#L150)
   A fixed placeholder for the private key. Since 0.3.0.
 - **XWing** · [`export let XWing = class implements KeyEncapsulation<XWingPublicKey, XWingPrivateKey, SecretBytes, uint8[list]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pqc/x-wing.nra#L156)
   X-Wing key generation, encapsulation and decapsulation. Tagged `.Final`. Since 0.3.0.
@@ -67,7 +67,7 @@ The following public declarations are taken from the module source; each links t
   Encapsulates with fresh randomness. An entropy failure traps. Use `try_encapsulate` to handle that failure. Since 0.3.0.
 - **XWing.XWing** · [`export let decapsulate = func(private_key: XWingPrivateKey, ciphertext: uint8[list]) -> Result<SecretBytes>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pqc/x-wing.nra#L242)
   Recovers the shared secret, or returns an error for a wrong-length ciphertext. Since 0.3.0.
-- **XWing.XWing** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pqc/x-wing.nra#L257)
+- **XWing.XWing** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pqc/x-wing.nra#L257)
   A fixed placeholder for the encapsulation state. Since 0.3.0.
 <!-- END SOURCE API -->
 

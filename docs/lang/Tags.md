@@ -104,7 +104,7 @@ The compiler validates the tags of every declaration while it lowers the program
 | Each argument exists and is in its place; each required argument is given; none is given twice. | `E0902`, `E0903`, `E0904` |
 | Each argument has the type of its parameter. | `E0905` |
 | A tag that does not repeat is given once. | `E0906` |
-| No two tags contradict each other: `Inline` and `NoInline`, `Final` and `Sealed`, `Hot` and `Cold`, `Likely` and `Unlikely`, `Stable` and `Experimental`, `ThreadSafe` and `NotThreadSafe`, `Immutable` and `NotThreadSafe`, `Synchronized` and `NotThreadSafe`, `Blocking` and `NonBlocking`, `Unroll` and `NoUnroll`, or an `Allow` and a `Deny` of the same warning. | `E0907` |
+| No two tags contradict each other: `Inline` and `NoInline`, `Final` and `sealed`, `Hot` and `Cold`, `Likely` and `Unlikely`, `Stable` and `Experimental`, `ThreadSafe` and `NotThreadSafe`, `Immutable` and `NotThreadSafe`, `synchronized` and `NotThreadSafe`, `Blocking` and `NonBlocking`, `Unroll` and `NoUnroll`, or an `Allow` and a `Deny` of the same warning. | `E0907` |
 | The tag is not reserved. | `E0908` |
 | An `Allow` or `Deny` names a warning that exists. | `E0915` |
 
@@ -164,7 +164,7 @@ let save = func() -> void {
 
 ### Final and Sealed
 
-`#Final` on a class forbids every subclass (`E0912`); on a method it forbids every override (`E0913`). `#Sealed` on a class or interface allows subclasses and implementations only inside the module that declares it, or inside its file when it is declared at the top of a file (`E0914`), so that every subtype is known where the type is declared. A class cannot be both `#Final` and `#Sealed`. [Polymorphism](Polymorphism.md) describes inheritance and overriding.
+`#Final` on a class forbids every subclass (`E0912`); on a method it forbids every override (`E0913`). The [modifier](CoreLanguage.md#modifiers) `sealed`, written before `let`, on a class or interface allows subclasses and implementations only inside the module that declares it, or inside its file when it is declared at the top of a file (`E0914`), so that every subtype is known where the type is declared. A class cannot be both `#Final` and `sealed`. [Polymorphism](Polymorphism.md) describes inheritance and overriding.
 
 ### Pure
 
@@ -174,7 +174,7 @@ let save = func() -> void {
 - reads no reassignable binding, and no `const` binding whose type is mutable (an array, a list, or a class that is not `#Immutable`); a `const` of an [immutable type](Types.md#immutable-classes) is fine;
 - makes no host request, uses no scheduler operation, and uses no object's identity (`hash_code` and `to_string` of the root class);
 - calls no function value, and calls only functions that are pure for the arguments it passes. A function that writes only the objects of its parameters, and nothing else, is pure for a call that passes objects the caller allocated: a pure function may fill a `StringBuilder` or a list of its own through a helper. A [kernel](../runtime/Kernels.md) writes the list it receives for a writable view or a state, such as the list `Sorting.sort_ascending` sorts or a `Sha256`'s running state, and only reads its other arguments, so a pure function may pass it only lists of its own for those;
-- counts every function a call can run: for a method, the implementation in every class that can be the receiver, including an implementation of an interface requirement, which needs no `.override`; for `==` through `equals`, `hash_code`, and `to_string` of a value, those members of every class inside it, as the elements of a list or the parts of a tuple.
+- counts every function a call can run: for a method, the implementation in every class that can be the receiver, including an implementation of an interface requirement, which needs no `override`; for `==` through `equals`, `hash_code`, and `to_string` of a value, those members of every class inside it, as the elements of a list or the parts of a tuple.
 
 A pure function may allocate, may trap (overflow, a bounds check, a failed cast), and may loop. A function that breaks a rule is error `E0917` at the tag, with a label at each call on the way to the first operation that breaks it, as a task-safety error labels its chain.
 
@@ -209,13 +209,13 @@ The optimizer uses the property the compiler infers, so an untagged pure functio
 `#NotThreadSafe` declines that promise, with a meaning that depends on what it marks:
 
 - On a function or method, the author declines to promise task safety: a spawned call or a parallel worker that can reach it is error `E0601` with a label at the tag, even when the analysis would allow it. *Can reach* is the task-safety analysis's union ([Concurrency](Concurrency.md#52-task-safe-calls)): the call a `spawn` starts or a parallel map's worker, and everything it can call transitively, through every implementation a virtual call can run and every function value of a called type that the program creates. The task that runs `main` is not checked, so it may call the function even in a program that spawns other tasks, and so may anything that only `main` reaches. A `#ThreadSafe` function or method that can reach it is `E0608`.
-- On a class, its instances stay in the task that holds them: an instance of the class, or of a class that extends it, is never transferable, so it cannot be given to another task (`E0602`, with a label at the tag), sent on a channel, or shared as a monitor. A task may allocate an instance of its own and call its methods, which are task-safe or not by the usual rule. The class cannot also promise sharing: `#Immutable` or `#Synchronized` on the same declaration is `E0907`, and a `#Synchronized` method of the class, of a base, or of a subclass, or `#ThreadSafe` or `#Immutable` on a subclass, is `E0610`.
+- On a class, its instances stay in the task that holds them: an instance of the class, or of a class that extends it, is never transferable, so it cannot be given to another task (`E0602`, with a label at the tag), sent on a channel, or shared as a monitor. A task may allocate an instance of its own and call its methods, which are task-safe or not by the usual rule. The class cannot also promise sharing: `#Immutable` or `synchronized` on the same declaration is `E0907`, and a `synchronized` method of the class, of a base, or of a subclass, or `#ThreadSafe` or `#Immutable` on a subclass, is `E0610`.
 
 Both tags are persisted in `.nir` files, so they hold for the programs that import a module.
 
 ### Synchronized
 
-`#Synchronized` on an instance method makes it run with exclusive access to its receiver: a task that calls it while another task is inside a synchronized method of the same instance waits, first come, first served. On a class it is shorthand for every exported method with a body. The accessors of a class with synchronized methods take the guard too. A synchronized method may call the synchronized methods of its own receiver: the guard is re-entrant for calls on the receiver, which differs from `Guarded.with`. A constructor, a destructor, a static function, an interface method or bodyless requirement, and a function bound to a host service or a kernel cannot be `#Synchronized` (`E0921`), and an override of a synchronized method must be `#Synchronized` too (`E0922`). [Concurrency](Concurrency.md#81-monitors) gives the rules: when tasks may share an instance, how the guard is released, and the cost.
+The [modifier](CoreLanguage.md#modifiers) `synchronized`, written before `let`, on an instance method makes it run with exclusive access to its receiver: a task that calls it while another task is inside a synchronized method of the same instance waits, first come, first served. On a class it is shorthand for every exported method with a body. The accessors of a class with synchronized methods take the guard too. A synchronized method may call the synchronized methods of its own receiver: the guard is re-entrant for calls on the receiver, which differs from `Guarded.with`. A constructor, a destructor, a static function, an interface method or bodyless requirement, and a function bound to a host service or a kernel cannot be `synchronized` (`E0921`), and an override of a synchronized method must be `synchronized` too (`E0922`). [Concurrency](Concurrency.md#81-monitors) gives the rules: when tasks may share an instance, how the guard is released, and the cost.
 
 <!-- example: check -->
 ```neura
@@ -286,7 +286,7 @@ Each table gives a tag's signature, the declarations it applies to, its status, 
 | --- | --- | --- | --- |
 | `.NoDiscard(reason: string = "")` | classes, interfaces, enums, functions, methods | implemented | Discarding the result of a call warns (W0003); on a type, any call that returns it. |
 | `.Final` | classes, methods | implemented | A class that no class may extend, or a method that no method may override. |
-| `.Sealed` | classes, interfaces | implemented | Extended or implemented only inside the module or file that declares it. |
+| `.Sealed` | classes, interfaces | implemented | Written as the [modifier](CoreLanguage.md#modifiers) `sealed`; the tag itself is retired ([E0294](../diagnostics/E0294.md)). Extended or implemented only inside the module or file that declares it. |
 | `.Immutable` | classes | implemented | Every instance field is `last` or `const` of an immutable type, and every base and subclass is `.Immutable` (E0918-E0920); tasks may share the instances. |
 | `.Pure` | functions, methods | implemented | Checked: no observable effect, and the same result or trap for the same arguments and state; may allocate and trap (E0917). |
 | `.Total` | functions, methods | reserved | Returns normally for every argument: never traps or loops forever. Instead: document the guarantee and test it; no analysis proves it yet. |
@@ -325,7 +325,7 @@ Each table gives a tag's signature, the declarations it applies to, its status, 
 | --- | --- | --- | --- |
 | `.ThreadSafe` | classes, functions, methods | implemented | Checked: the function is task-safe (E0608), or tasks may share the class's instances and call its exported methods (E0609). |
 | `.NotThreadSafe` | classes, functions, methods | implemented | No spawned task or parallel worker may call the function (E0601); no task may give the class's instances to another (E0602), and the class cannot be shared (E0610). |
-| `.Synchronized` | classes, methods | implemented | The method, or every exported method of the class, runs under its instance's re-entrant guard (E0921, E0922). |
+| `.Synchronized` | classes, methods | implemented | Written as the [modifier](CoreLanguage.md#modifiers) `synchronized`; the tag itself is retired ([E0294](../diagnostics/E0294.md)). The method, or every exported method of the class, runs under its instance's re-entrant guard (E0921, E0922). |
 | `.Isolated` | functions, methods | reserved | Touches no state shared with other tasks. Instead: `neura check --task-safety` reports which functions can be a parallel worker. |
 | `.Atomic` | fields, file and module bindings | reserved | Reads and writes are indivisible across tasks. Instead: use Std.Concurrent.AtomicInt64 or a Guarded. |
 | `.Blocking` | functions, methods | reserved | May wait for another task. Instead: document it; the scheduler already suspends a task that waits. |

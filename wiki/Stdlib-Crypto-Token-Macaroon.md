@@ -40,11 +40,11 @@ The following public declarations are taken from the module source; each links t
   The compact v2 binary wire format as unpadded base64url. Pass a format explicitly to serialize as libmacaroons v1. Tagged `.NoDiscard`. Since 0.3.0.
 - **Macaroon.Macaroon** · [`export let serialize_binary = func(format: WireFormat) -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/token/macaroon.nra#L173)
   The binary v1 or v2 wire bytes before base64url encoding. Tagged `.NoDiscard`. Since 0.3.0.
-- **Macaroon.Macaroon** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/token/macaroon.nra#L183)
+- **Macaroon.Macaroon** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/token/macaroon.nra#L183)
   Whether the tokens have the same wire fields and signature. Since 0.3.0.
-- **Macaroon.Macaroon** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/token/macaroon.nra#L194)
+- **Macaroon.Macaroon** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/token/macaroon.nra#L194)
   The hash of the canonical v2 encoding. Since 0.3.0.
-- **Macaroon.Macaroon** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/token/macaroon.nra#L199)
+- **Macaroon.Macaroon** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/token/macaroon.nra#L199)
   A fixed placeholder for the bearer credential. Since 0.3.0.
 - **Macaroon** · [`export let create = func(location: uint8[list], root_key: uint8[list], identifier: uint8[list]) -> Macaroon`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/token/macaroon.nra#L300)
   Issues a root macaroon or a discharge with the given identifier and root key. The root key and identifier must be nonempty and each wire field must be at most 32767 bytes. Tagged `.NoDiscard`. Since 0.3.0.

@@ -27,7 +27,7 @@ The following public declarations are taken from the module source; each links t
   Deterministic DEK generation for tests. The 40 bytes are DEK || nonce prefix and are used only on a cache miss. Other lengths trap. Each epoch under a repeated DEK needs a unique prefix. Tagged `.NoDiscard`. Since 0.3.0.
 - **Envelope.Envelope** · [`export let open = func(envelope: uint8[list], associated_data: uint8[list]) -> Result<uint8[list]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/enclave/envelope.nra#L174)
   Opens under the KEK version stated in the header. Wrong AAD, a missing key or failed authentication returns crypto.authentication. A malformed header returns crypto.envelope. Tagged `.NoDiscard`. Since 0.3.0.
-- **Envelope.Envelope** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/enclave/envelope.nra#L276)
+- **Envelope.Envelope** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/enclave/envelope.nra#L276)
   A fixed placeholder that hides key and cache details. Since 0.3.0.
 <!-- END SOURCE API -->
 

@@ -36,11 +36,11 @@ The following public declarations are taken from the module source; each links t
   The clock reading when the response was received ("response_time").
 - **Cache.StoredResponse** · [`export let init = func(code: int, response_fields: header_map.Headers, content: uint8[list], requested: instant.Instant, received: instant.Instant)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/cache.nra#L52)
   Copies the header fields and the content.
-- **Cache.StoredResponse** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/cache.nra#L65)
+- **Cache.StoredResponse** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/cache.nra#L65)
   Equal status, fields, content and times.
-- **Cache.StoredResponse** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/cache.nra#L82)
+- **Cache.StoredResponse** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/cache.nra#L82)
   Combines the status, fields, content and times.
-- **Cache.StoredResponse** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/cache.nra#L93)
+- **Cache.StoredResponse** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/cache.nra#L93)
   The status, the number of fields and content bytes, and the two times.
 - **Cache** · [`export let AgeTerms = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/cache.nra#L101)
   Every term of the age calculation of RFC 9111 section 4.2.3, in seconds. Tagged `.Final`, `.Immutable`, `.ThreadSafe`.
@@ -62,11 +62,11 @@ The following public declarations are taken from the module source; each links t
   corrected_initial_age + resident_time.
 - **Cache.AgeTerms** · [`export let init = func(age: int64, date: int64, apparent: int64, delay: int64, corrected: int64, initial: int64, resident: int64, current: int64)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/cache.nra#L120)
   Stores the eight terms.
-- **Cache.AgeTerms** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/cache.nra#L133)
+- **Cache.AgeTerms** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/cache.nra#L133)
   Equal terms.
-- **Cache.AgeTerms** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/cache.nra#L141)
+- **Cache.AgeTerms** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/cache.nra#L141)
   The hash of the text form.
-- **Cache.AgeTerms** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/cache.nra#L144)
+- **Cache.AgeTerms** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/cache.nra#L144)
   The terms by name.
 - **Cache** · [`export let Lifetime = enum (SharedMaxAge(int64), MaxAge(int64), Expires(int64), Heuristic(int64), Unknown)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/cache.nra#L153)
   Which rule of RFC 9111 section 4.2.1 gave the freshness lifetime, with the lifetime in seconds.
@@ -116,7 +116,7 @@ The following public declarations are taken from the module source; each links t
   Removes the response stored for `method` and `uri`; returns whether one was stored.
 - **Cache.ResponseCache** · [`export let clear = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/cache.nra#L502)
   Removes every stored response.
-- **Cache.ResponseCache** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/cache.nra#L509)
+- **Cache.ResponseCache** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/cache.nra#L509)
   The kind of cache, the number of entries and the capacity.
 <!-- END SOURCE API -->
 

@@ -30,7 +30,7 @@ The following public declarations are taken from the module source; each links t
   Requests that continued a received trace so far. Tagged `.NoDiscard`.
 - **TracePropagationFilter.TracePropagationFilter** · [`export let started = func -> int64`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/trace-propagation-filter.nra#L73)
   Requests that started a new trace so far. Tagged `.NoDiscard`.
-- **TracePropagationFilter.TracePropagationFilter** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/trace-propagation-filter.nra#L76)
+- **TracePropagationFilter.TracePropagationFilter** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/trace-propagation-filter.nra#L76)
   Text such as "TracePropagationFilter(3 continued, 1 started)".
 - **TracePropagationFilter** · [`export let of = func<Req, Resp>(get_header: func(Req, string) -> Optional<string>, with_header: func(Req, string, string) -> Req, random: Random, sample_new: bool) -> TracePropagationFilter<Req, Resp>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/trace-propagation-filter.nra#L83)
   A filter reading headers with `get_header`, writing them with `with_header`, drawing ids from `random`, and sampling new traces when `sample_new`. Tagged `.NoDiscard`.

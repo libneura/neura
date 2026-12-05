@@ -26,7 +26,7 @@ The following public declarations are taken from the module source; each links t
   Wraps `body`.
 - **Service.FunctionService** · [`export let call = func(request: Req) -> Result<Resp>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/service.nra#L28)
   Runs the function with the request.
-- **Service.FunctionService** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/service.nra#L31)
+- **Service.FunctionService** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/service.nra#L31)
   The fixed text "FunctionService".
 - **Service** · [`export let of = func<Req, Resp>(body: func(Req) -> Result<Resp>) -> Service<Req, Resp>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/service.nra#L36)
   A service whose calls run `body`. Tagged `.NoDiscard`.

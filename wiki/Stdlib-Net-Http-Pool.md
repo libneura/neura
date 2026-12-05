@@ -38,7 +38,7 @@ The following public declarations are taken from the module source; each links t
   Takes a slot for the origin of `url`; false at the limit.
 - **Pool.HostLimits** · [`export let release = func(url: string)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/pool.nra#L143)
   Returns a slot; releasing an origin without a slot traps with "invalid state: release without acquire".
-- **Pool.HostLimits** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/pool.nra#L152)
+- **Pool.HostLimits** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/pool.nra#L152)
   The text "HostLimits(default N)".
 - **Pool** · [`export let RetryPolicy = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/pool.nra#L167)
   When and how long to retry. Tagged `.Final`, `.NotThreadSafe`.
@@ -58,7 +58,7 @@ The following public declarations are taken from the module source; each links t
   The computed wait after attempt `attempt` (1-based): base times 2^(attempt-1), at most the cap.
 - **Pool.RetryPolicy** · [`export let decide = func(request: http.ClientRequest, attempt: int, outcome: Result<http.Response>, now: clocks.Clock) -> RetryDecision`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/pool.nra#L215)
   The decision after attempt `attempt` ended with `outcome`; `now` resolves an HTTP-date `Retry-After`. Tagged `.NoDiscard`.
-- **Pool.RetryPolicy** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/pool.nra#L256)
+- **Pool.RetryPolicy** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/pool.nra#L256)
   The text "RetryPolicy(N attempts)".
 - **Pool** · [`export let retry_after = func(response: http.Response, now: clocks.Clock) -> Optional<durations.Duration>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/pool.nra#L262)
   The wait a `Retry-After` field asks for: delay-seconds, or an HTTP-date minus the clock's now (zero when past); None when absent or invalid (RFC 9110 section 10.2.3). Tagged `.NoDiscard`.
@@ -78,7 +78,7 @@ The following public declarations are taken from the module source; each links t
   `send`, as a service.
 - **Pool.PooledClient** · [`export let attempts = func -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/pool.nra#L372)
   The number of attempts the last `send` made.
-- **Pool.PooledClient** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/pool.nra#L375)
+- **Pool.PooledClient** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/pool.nra#L375)
   The text "PooledClient".
 <!-- END SOURCE API -->
 

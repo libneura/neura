@@ -29,7 +29,7 @@ The following public declarations are taken from the module source; each links t
   The signature with a fresh salt. Traps with `unavailable: ...` when `try_sign` fails.
 - **RsaPss.RsaPssSigner** · [`export let verify = func(message: uint8[list], signature: uint8[list]) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/rsa-pss.nra#L121)
   Whether the signature is valid for the message under the matching public key.
-- **RsaPss.RsaPssSigner** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/rsa-pss.nra#L124)
+- **RsaPss.RsaPssSigner** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/rsa-pss.nra#L124)
 - **RsaPss** · [`export let RsaPssVerifier = class implements Verifier<rsa.RsaPublicKey, uint8[list]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/rsa-pss.nra#L129)
   Verifies RSASSA-PSS signatures under a public key. Tagged `.Final`. Since 0.3.0.
 - **RsaPss.RsaPssVerifier** · [`export last hash: Algorithm`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/rsa-pss.nra#L132)
@@ -48,7 +48,7 @@ The following public declarations are taken from the module source; each links t
   Whether the signature is valid for the message.
 - **RsaPss.RsaPssVerifier** · [`export let verify_digest = func(digest: uint8[list], signature: uint8[list]) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/rsa-pss.nra#L187)
   Whether the signature is valid for a digest computed elsewhere. Tagged `.NoDiscard`.
-- **RsaPss.RsaPssVerifier** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/rsa-pss.nra#L201)
+- **RsaPss.RsaPssVerifier** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/rsa-pss.nra#L201)
 <!-- END SOURCE API -->
 
 ## Shared contracts

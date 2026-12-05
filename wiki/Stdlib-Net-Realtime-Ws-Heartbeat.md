@@ -38,7 +38,7 @@ The following public declarations are taken from the module source; each links t
   The action due at `now`. `SendPing` marks the ping as sent at `now`. Tagged `.NoDiscard`.
 - **Heartbeat.Heartbeat** · [`export let next_deadline = func -> Duration`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/ws/heartbeat.nra#L84)
   The monotonic time of the next action: the ping deadline, or the timeout of the outstanding ping. Tagged `.NoDiscard`.
-- **Heartbeat.Heartbeat** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/ws/heartbeat.nra#L87)
+- **Heartbeat.Heartbeat** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/ws/heartbeat.nra#L87)
   The interval, timeout and state.
 <!-- END SOURCE API -->
 

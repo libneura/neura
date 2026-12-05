@@ -20,11 +20,11 @@ The following public declarations are taken from the module source; each links t
 - **CrLite.BloomLayer** · [`export last hash_count: uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/cr-lite.nra#L40)
 - **CrLite.BloomLayer** · [`export last bits: uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/cr-lite.nra#L41)
 - **CrLite.BloomLayer** · [`export let init = func(bit_count: uint32, hashes: uint32, data: uint8[list])`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/cr-lite.nra#L43)
-- **CrLite.BloomLayer** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/cr-lite.nra#L52)
+- **CrLite.BloomLayer** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/cr-lite.nra#L52)
   Whether the bit count, hash count and bytes match. Tagged `.NoDiscard`. Since 0.3.0.
-- **CrLite.BloomLayer** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/cr-lite.nra#L62)
+- **CrLite.BloomLayer** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/cr-lite.nra#L62)
   A hash of the layer dimensions and bytes. Tagged `.NoDiscard`. Since 0.3.0.
-- **CrLite.BloomLayer** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/cr-lite.nra#L65)
+- **CrLite.BloomLayer** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/cr-lite.nra#L65)
 - **CrLite** · [`export let FilterCascade = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/cr-lite.nra#L70)
   A parsed filter cascade. Compared by its encoding. Tagged `.Final`. Since 0.3.0.
 - **CrLite.FilterCascade** · [`export last version: int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/cr-lite.nra#L71)
@@ -36,9 +36,9 @@ The following public declarations are taken from the module source; each links t
 - **CrLite.FilterCascade** · [`export let init = func(format_version: int, is_inverted: bool, salt_bytes: uint8[list], algorithm: CascadeHash, filters: BloomLayer[list], bytes: uint8[list])`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/cr-lite.nra#L78)
 - **CrLite.FilterCascade** · [`export let has = func(key: uint8[list]) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/cr-lite.nra#L89)
   Whether the key is in the cascade.
-- **CrLite.FilterCascade** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/cr-lite.nra#L110)
-- **CrLite.FilterCascade** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/cr-lite.nra#L125)
-- **CrLite.FilterCascade** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/cr-lite.nra#L127)
+- **CrLite.FilterCascade** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/cr-lite.nra#L110)
+- **CrLite.FilterCascade** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/cr-lite.nra#L125)
+- **CrLite.FilterCascade** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/cr-lite.nra#L127)
 - **CrLite** · [`export let parse = func(bytes: uint8[list]) -> Result<FilterCascade>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/cr-lite.nra#L252)
   Parses a cascade. A version other than 1 or 2, an inverted flag other than 0 or 1, a layer whose bits run past the input, a layer of 0 bits, irregular layer numbers, mixed hash algorithms, an unknown algorithm, or no layer at all is a `Parse` error. Tagged `.NoDiscard`. Since 0.3.0.
 - **CrLite** · [`export let key_of = func(certificate: Certificate, issuer: Certificate) -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/cr-lite.nra#L319)

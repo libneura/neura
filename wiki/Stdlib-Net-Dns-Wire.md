@@ -44,7 +44,7 @@ The following public declarations are taken from the module source; each links t
   A character-string: a length byte and that many bytes (RFC 1035 section 3.3). Tagged `.NoDiscard`.
 - **Wire.WireReader** · [`export let read_name = func -> Result<names.DnsName>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/wire.nra#L118)
   A domain name, following compression pointers; the reader moves past the name as written here (past the first pointer when there is one). Tagged `.NoDiscard`.
-- **Wire.WireReader** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/wire.nra#L173)
+- **Wire.WireReader** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/wire.nra#L173)
   The text "WireReader(offset N of M)".
 - **Wire** · [`export let WireWriter = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/wire.nra#L179)
   A writer that builds one DNS message and remembers name offsets for compression. Tagged `.Final`, `.NotThreadSafe`.
@@ -68,7 +68,7 @@ The following public declarations are taken from the module source; each links t
   Overwrites a 16-bit value at `at` (for a length written after its data).
 - **Wire.WireWriter** · [`export let write_name = func(name: names.DnsName, compress: bool)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/wire.nra#L253)
   Appends a name, ending in a pointer to an earlier copy of its longest known suffix when `compress` is true. Every suffix written at an offset below 16384 becomes a target for later names, whether or not this name was compressed.
-- **Wire.WireWriter** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/wire.nra#L278)
+- **Wire.WireWriter** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/wire.nra#L278)
   The text "WireWriter(N bytes)".
 <!-- END SOURCE API -->
 

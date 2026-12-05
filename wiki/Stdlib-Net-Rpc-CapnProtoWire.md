@@ -34,7 +34,7 @@ The following public declarations are taken from the module source; each links t
   The message framed for a stream: the segment table and the segment. Tagged `.NoDiscard`.
 - **CapnProtoWire.CapnpBuilder** · [`export let to_segment = func -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L73)
   The segment alone, without the table (the form of Cap'n Proto's `flat` test data). Tagged `.NoDiscard`.
-- **CapnProtoWire.CapnpBuilder** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L82)
+- **CapnProtoWire.CapnpBuilder** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L82)
   `CapnpBuilder(N words)`.
 - **CapnProtoWire** · [`export let CapnpStructBuilder = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L88)
   One struct of a message being built. Tagged `.Final`, `.NotThreadSafe`.
@@ -102,7 +102,7 @@ The following public declarations are taken from the module source; each links t
   A `List(Text)` in pointer `index`: the pointer list, then each text in order.
 - **CapnProtoWire.CapnpStructBuilder** · [`export let set_data_list = func(index: int, values: uint8[list][list])`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L304)
   A `List(Data)` in pointer `index`: the pointer list, then each blob in order.
-- **CapnProtoWire.CapnpStructBuilder** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L315)
+- **CapnProtoWire.CapnpStructBuilder** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L315)
   `CapnpStructBuilder(W data words, P pointers)`.
 - **CapnProtoWire** · [`export let CapnpListBuilder = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L348)
   A list of structs being built. Tagged `.Final`, `.NotThreadSafe`.
@@ -112,7 +112,7 @@ The following public declarations are taken from the module source; each links t
   Use `init_struct_list`.
 - **CapnProtoWire.CapnpListBuilder** · [`export let get = func(index: int) -> CapnpStructBuilder`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L370)
   Element `index`; one outside the list traps with "invalid argument: index".
-- **CapnProtoWire.CapnpListBuilder** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L378)
+- **CapnProtoWire.CapnpListBuilder** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L378)
   `CapnpListBuilder(N structs)`.
 - **CapnProtoWire** · [`export let read = func(bytes: uint8[list]) -> Result<CapnpStruct>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L383)
   The root struct of a framed message, with the default traversal limit. Tagged `.NoDiscard`.
@@ -128,7 +128,7 @@ The following public declarations are taken from the module source; each links t
   The byte at `at`, which the caller has checked.
 - **CapnProtoWire.CapnpMessage** · [`export let byte_of = func(segment: int, word: int) -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L449)
   The byte offset of word `word` of segment `segment`.
-- **CapnProtoWire.CapnpMessage** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L452)
+- **CapnProtoWire.CapnpMessage** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L452)
   `CapnpMessage(N segments)`.
 - **CapnProtoWire.CapnpMessage** · [`export let resolve = func(segment: int, word: int) -> Result<int64[list]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L456)
   The segment, first word and tag of what the pointer at `word` points at, after far pointers; an empty list for a null pointer.
@@ -174,7 +174,7 @@ The following public declarations are taken from the module source; each links t
   The struct in pointer `index`, or `None` when null or outside the pointer section. Tagged `.NoDiscard`.
 - **CapnProtoWire.CapnpStruct** · [`export let list_at = func(index: int) -> Result<Optional<CapnpList>>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L637)
   The list in pointer `index`, or `None` when null or outside the pointer section. Tagged `.NoDiscard`.
-- **CapnProtoWire.CapnpStruct** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L643)
+- **CapnProtoWire.CapnpStruct** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L643)
   `CapnpStruct(B data bytes, P pointers)`.
 - **CapnProtoWire** · [`export let CapnpList = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L657)
   One list of a message being read. Tagged `.Final`, `.NotThreadSafe`.
@@ -216,7 +216,7 @@ The following public declarations are taken from the module source; each links t
   The elements of a byte list as bytes. Tagged `.NoDiscard`.
 - **CapnProtoWire.CapnpList** · [`export let to_text = func -> Result<string>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L784)
   The text of a byte list that ends with a NUL and is UTF-8 before it. Tagged `.NoDiscard`.
-- **CapnProtoWire.CapnpList** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L799)
+- **CapnProtoWire.CapnpList** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L799)
   `CapnpList(N elements)`.
 <!-- END SOURCE API -->
 

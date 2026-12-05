@@ -35,7 +35,7 @@ The following public declarations are taken from the module source; each links t
   The file's size in bytes. The position is unchanged. Tagged `.NoDiscard`.
 - **File.File** · [`export let close = func -> result.Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/fs/file.nra#L129)
   Releases the file. Closing again does nothing and returns Ok; the file is closed even when the host reports an error.
-- **File.File** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/fs/file.nra#L139)
+- **File.File** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/fs/file.nra#L139)
   Names the file with its path and whether it is open.
 - **File** · [`export let open = func(path: Path, mode: OpenMode) -> result.Result<File>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/fs/file.nra#L144)
   Opens the normalized path using the selected mode and returns an owned file. Tagged `.NoDiscard`.

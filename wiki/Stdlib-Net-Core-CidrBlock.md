@@ -30,11 +30,11 @@ The following public declarations are taken from the module source; each links t
   Tests whether the address lies in the block; false for the other family. Tagged `.Pure`.
 - **CidrBlock.CidrBlock** · [`export let family = func -> AddressFamily`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/cidr-block.nra#L58)
   The family of the network address. Tagged `.Pure`.
-- **CidrBlock.CidrBlock** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/cidr-block.nra#L61)
+- **CidrBlock.CidrBlock** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/cidr-block.nra#L61)
   Tests whether another object is a `CidrBlock` with an equal network and prefix length.
-- **CidrBlock.CidrBlock** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/cidr-block.nra#L70)
+- **CidrBlock.CidrBlock** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/cidr-block.nra#L70)
   Combines the network hash with the prefix length. Tagged `.Pure`.
-- **CidrBlock.CidrBlock** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/cidr-block.nra#L75)
+- **CidrBlock.CidrBlock** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/cidr-block.nra#L75)
   `network/prefix`, for example `10.0.0.0/8` or `2001:db8::/32`. Tagged `.Pure`.
 - **CidrBlock** · [`export let of = func(ip: ips.IpAddr, prefix: int) -> CidrBlock`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/cidr-block.nra#L82)
   The block of `ip` with the host bits cleared and any zone dropped; traps when the prefix is out of range for the family. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.

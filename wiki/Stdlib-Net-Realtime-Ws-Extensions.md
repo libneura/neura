@@ -26,11 +26,11 @@ The following public declarations are taken from the module source; each links t
   The value, unquoted, or `None` for a parameter without one.
 - **Extensions.ExtensionParam** · [`export let init = func(param_name: string, param_value: Optional<string>)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/ws/extensions.nra#L27)
   Stores the name and value.
-- **Extensions.ExtensionParam** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/ws/extensions.nra#L33)
+- **Extensions.ExtensionParam** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/ws/extensions.nra#L33)
   Equal when the name and value are.
-- **Extensions.ExtensionParam** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/ws/extensions.nra#L41)
+- **Extensions.ExtensionParam** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/ws/extensions.nra#L41)
   Combines the name and value.
-- **Extensions.ExtensionParam** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/ws/extensions.nra#L45)
+- **Extensions.ExtensionParam** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/ws/extensions.nra#L45)
   `name` or `name=value`.
 - **Extensions** · [`export let Extension = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/ws/extensions.nra#L53)
   One element of the list: an extension name and its parameters. Tagged `.Final`.
@@ -42,11 +42,11 @@ The following public declarations are taken from the module source; each links t
   Stores the name and parameters.
 - **Extensions.Extension** · [`export let count = func(param_name: string) -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/ws/extensions.nra#L67)
   How many parameters are named `param_name`. Tagged `.NoDiscard`.
-- **Extensions.Extension** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/ws/extensions.nra#L78)
+- **Extensions.Extension** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/ws/extensions.nra#L78)
   Equal when the names and parameter lists are.
-- **Extensions.Extension** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/ws/extensions.nra#L92)
+- **Extensions.Extension** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/ws/extensions.nra#L92)
   Combines the name and parameters.
-- **Extensions.Extension** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/ws/extensions.nra#L101)
+- **Extensions.Extension** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/ws/extensions.nra#L101)
   The element as it is written in the header.
 - **Extensions** · [`export let is_token_byte = func(c: uint8) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/ws/extensions.nra#L112)
   Whether `c` is a tchar of RFC 9110 section 5.6.2. Tagged `.NoDiscard`, `.Pure`.

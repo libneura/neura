@@ -15,7 +15,7 @@ The following public declarations are taken from the module source; each links t
   Creates a stateless verifier with the library's algorithm dispatch. Since 0.3.0.
 - **AlgorithmVerifier.AlgorithmVerifier** · [`export let verify_signature = func(algorithm: AlgorithmIdentifier, key: SubjectPublicKeyInfo, signed: uint8[list], signature: uint8[list]) -> SignatureCheck`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/algorithm-verifier.nra#L36)
   Checks the signature under the supplied key and signature AlgorithmIdentifier. Tagged `.NoDiscard`. Since 0.3.0.
-- **AlgorithmVerifier.AlgorithmVerifier** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/algorithm-verifier.nra#L74)
+- **AlgorithmVerifier.AlgorithmVerifier** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/algorithm-verifier.nra#L74)
   The verifier's class name. Since 0.3.0.
 <!-- END SOURCE API -->
 

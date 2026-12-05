@@ -245,8 +245,8 @@ Errors about inheritance, interfaces, construction, destruction, field accessors
 | [E0536](E0536.md) | destructuring declared with last |
 | [E0537](E0537.md) | constructor shorthand names no instance field |
 | [E0538](E0538.md) | duplicate class hook clause |
-| [E0539](E0539.md) | class hook replaces an inherited one without `.override` |
-| [E0540](E0540.md) | `.override` on a class hook that overrides nothing |
+| [E0539](E0539.md) | class hook replaces an inherited one without `override` |
+| [E0540](E0540.md) | `override` on a class hook that overrides nothing |
 | [E0541](E0541.md) | class hook on a class with synchronized methods |
 | [E0542](E0542.md) | class hook that does not yield its class |
 | [E0543](E0543.md) | class hook that returns a new object |
@@ -355,7 +355,7 @@ Errors about `#` tags before declarations ([Tags](../lang/Tags.md)).
 | [E0918](E0918.md) | assignable field in an .Immutable class |
 | [E0919](E0919.md) | field of a mutable type in an .Immutable class |
 | [E0920](E0920.md) | .Immutable class with a base or subclass that is not .Immutable |
-| [E0921](E0921.md) | .Synchronized on a method without a body to guard |
+| [E0921](E0921.md) | `synchronized` on a method without a body to guard |
 | [E0922](E0922.md) | override of a synchronized method that is not synchronized |
 | [E0923](E0923.md) | .HostEffects on a function that is not a host binding without a body |
 | [E1100](E1100.md) | string chain operand that is not a string |

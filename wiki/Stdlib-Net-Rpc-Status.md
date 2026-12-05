@@ -58,11 +58,11 @@ The following public declarations are taken from the module source; each links t
   A status with every part given.
 - **Status.RpcStatus** · [`export let is_ok = func -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/status.nra#L206)
   Whether the code is OK. Tagged `.NoDiscard`.
-- **Status.RpcStatus** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/status.nra#L209)
+- **Status.RpcStatus** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/status.nra#L209)
   Equal when the code, message and details are.
-- **Status.RpcStatus** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/status.nra#L225)
+- **Status.RpcStatus** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/status.nra#L225)
   Combines the code, message and details.
-- **Status.RpcStatus** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/status.nra#L234)
+- **Status.RpcStatus** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/status.nra#L234)
   `NAME: message`.
 - **Status** · [`export let of = func(code: Code, message: string) -> RpcStatus`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/status.nra#L240)
   A status without details. Tagged `.NoDiscard`.
@@ -80,15 +80,15 @@ The following public declarations are taken from the module source; each links t
   The status.
 - **Status.RpcFailure** · [`export let init = func(value: RpcStatus)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/status.nra#L316)
   Wraps `value`.
-- **Status.RpcFailure** · [`export let.override code = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/status.nra#L322)
+- **Status.RpcFailure** · [`export override let code = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/status.nra#L322)
   Always `grpc.status`.
-- **Status.RpcFailure** · [`export let.override message = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/status.nra#L325)
+- **Status.RpcFailure** · [`export override let message = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/status.nra#L325)
   `NAME: message`.
-- **Status.RpcFailure** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/status.nra#L328)
+- **Status.RpcFailure** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/status.nra#L328)
   Equal when the statuses are.
-- **Status.RpcFailure** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/status.nra#L336)
+- **Status.RpcFailure** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/status.nra#L336)
   The status's hash.
-- **Status.RpcFailure** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/status.nra#L339)
+- **Status.RpcFailure** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/status.nra#L339)
   `grpc.status NAME: message`.
 - **Status** · [`export let to_error = func(status: RpcStatus) -> errors.Error`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/status.nra#L344)
   A Custom error carrying `status`. Tagged `.NoDiscard`.

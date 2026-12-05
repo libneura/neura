@@ -69,11 +69,11 @@ The following public declarations are taken from the module source; each links t
   Compacts to the smallest table that holds the live entries and invalidates iterators.
 - **HashMap.HashMap** · [`export let validate = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/hash-map.nra#L330)
   Traps with "invalid state: ..." on a broken table invariant or when a live key's hash differs from its cached hash.
-- **HashMap.HashMap** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/hash-map.nra#L347)
+- **HashMap.HashMap** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/hash-map.nra#L347)
   Another HashMap with the same size in which, for each of its entries, this map holds an equal value for the key.
-- **HashMap.HashMap** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/hash-map.nra#L370)
+- **HashMap.HashMap** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/hash-map.nra#L370)
   The wrapping sum over entries of the key hash exclusive-or the value hash.
-- **HashMap.HashMap** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/hash-map.nra#L387)
+- **HashMap.HashMap** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/hash-map.nra#L387)
   Formats entries as `{k: v, k2: v2}` in iteration order. The map prints "(this collection)" where its own text reaches it again.
 - **HashMap** · [`export let create = func<K, V> -> HashMap<K, V>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/hash-map.nra#L521)
   Creates an empty map using `equals` and `hash_code` for its keys.

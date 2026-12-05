@@ -41,7 +41,7 @@ The following public declarations are taken from the module source; each links t
   Fisher-Yates: for i from the last index down to 1, swaps i with next_int_below(i + 1).
 - **Random.Random** · [`export let choose = func<T>(items: T[list]) -> T`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/random/random.nra#L142)
   An element chosen with next_int_below. An empty list traps with "no such element".
-- **Random.Random** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/random/random.nra#L166)
+- **Random.Random** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/random/random.nra#L166)
   Names the generator; the state is never shown.
 - **Random** · [`export let seeded = func(seed: uint64) -> Random`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/random/random.nra#L171)
   The four words are successive outputs of SplitMix64 started at the seed. Tagged `.Pure`, `.ThreadSafe`.

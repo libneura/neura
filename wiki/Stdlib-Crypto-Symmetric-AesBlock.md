@@ -27,7 +27,7 @@ The following public declarations are taken from the module source; each links t
   The encryption of one 16-byte block; another length traps.
 - **AesBlock.AesBlock** · [`export let decrypt_block = func(block: uint8[list]) -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/symmetric/aes-block.nra#L43)
   The decryption of one 16-byte block; another length traps.
-- **AesBlock.AesBlock** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/symmetric/aes-block.nra#L54)
+- **AesBlock.AesBlock** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/symmetric/aes-block.nra#L54)
 <!-- END SOURCE API -->
 
 ## Detailed contracts

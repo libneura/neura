@@ -47,11 +47,11 @@ The following public declarations are taken from the module source; each links t
   Keeps the first `new_length` bytes. The length must be between 0 and the current byte length and fall on a character boundary.
 - **StringBuilder.StringBuilder** · [`export let clear = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/string-builder.nra#L135)
   Removes all accumulated bytes.
-- **StringBuilder.StringBuilder** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/string-builder.nra#L141)
+- **StringBuilder.StringBuilder** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/string-builder.nra#L141)
   The current UTF-8 bytes determine equality and hashing. Reading the argument can run its class hook.
-- **StringBuilder.StringBuilder** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/string-builder.nra#L150)
+- **StringBuilder.StringBuilder** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/string-builder.nra#L150)
   Hashes the current text contents. Tagged `.Pure`.
-- **StringBuilder.StringBuilder** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/string-builder.nra#L154)
+- **StringBuilder.StringBuilder** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/string-builder.nra#L154)
   The accumulated text. The builder stays usable. Tagged `.Pure`.
 - **StringBuilder** · [`export let create = func -> StringBuilder`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/string-builder.nra#L174)
   A new, empty builder. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`. Since 0.1.0.

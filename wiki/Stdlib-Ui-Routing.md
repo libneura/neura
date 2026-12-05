@@ -25,11 +25,11 @@ The following public declarations are taken from the module source; each links t
   Reports whether the route has a parameter `name`.
 - **Routing.Params** · [`export let count = func -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui/routing.nra#L38)
   The number of parameters.
-- **Routing.Params** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui/routing.nra#L41)
+- **Routing.Params** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui/routing.nra#L41)
   `{name=value, ...}` in the pattern's order.
-- **Routing.Params** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui/routing.nra#L53)
+- **Routing.Params** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui/routing.nra#L53)
   Other parameters with equal names and values in the same order.
-- **Routing.Params** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui/routing.nra#L61)
+- **Routing.Params** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui/routing.nra#L61)
   The hash of the text.
 - **Routing** · [`export let Location = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui/routing.nra#L67)
   Where the router is: the path, the query after `?`, the pattern it matched (empty when none did) and the route's parameters. Tagged `.Final`, `.Immutable`.
@@ -40,11 +40,11 @@ The following public declarations are taken from the module source; each links t
 - **Routing.Location** · [`export let init = func(path: string, query: string, route: string, params: Params)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui/routing.nra#L74)
 - **Routing.Location** · [`export let matched = func -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui/routing.nra#L77)
   Reports whether a route matched.
-- **Routing.Location** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui/routing.nra#L80)
+- **Routing.Location** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui/routing.nra#L80)
   The path, with `?` and the query when there is one.
-- **Routing.Location** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui/routing.nra#L85)
+- **Routing.Location** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui/routing.nra#L85)
   Another location with the same path, query and route.
-- **Routing.Location** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui/routing.nra#L93)
+- **Routing.Location** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui/routing.nra#L93)
   Combines the hashes of the path, query and route.
 - **Routing** · [`export let Router = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui/routing.nra#L120)
   Paths to components, and the location that chooses one. Build it, `add` the routes, and mount `component()` (or embed it with `ui.slot`). Tagged `.Final`, `.NotThreadSafe`.
@@ -77,7 +77,7 @@ The following public declarations are taken from the module source; each links t
 - **Routing.Router** · [`export let page_for = func(at: Location) -> ui.Component`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui/routing.nra#L279)
 - **Routing.Router** · [`export let attach = func(root: ui.Root)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui/routing.nra#L311)
 - **Routing.Router** · [`export let detach = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui/routing.nra#L330)
-- **Routing.Router** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui/routing.nra#L339)
+- **Routing.Router** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui/routing.nra#L339)
   `Router(` the number of routes `, at ` the location `)`.
 <!-- END SOURCE API -->
 

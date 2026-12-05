@@ -32,11 +32,11 @@ The following public declarations are taken from the module source; each links t
   The first name on the line. Tagged `.NoDiscard`.
 - **HostsFile.HostsEntry** · [`export let has_name = func(name: string) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/hosts-file.nra#L51)
   Whether `name` is one of the entry's names, ASCII case-insensitively, a trailing dot ignored. Tagged `.NoDiscard`.
-- **HostsFile.HostsEntry** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/hosts-file.nra#L62)
+- **HostsFile.HostsEntry** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/hosts-file.nra#L62)
   Equal when the addresses are equal and the names are equal in order (case-sensitively).
-- **HostsFile.HostsEntry** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/hosts-file.nra#L78)
+- **HostsFile.HostsEntry** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/hosts-file.nra#L78)
   Combines the address hash and the name hashes.
-- **HostsFile.HostsEntry** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/hosts-file.nra#L87)
+- **HostsFile.HostsEntry** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/hosts-file.nra#L87)
   The line form, such as "127.0.0.1 localhost loopback".
 - **HostsFile** · [`export let HostsProblem = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/hosts-file.nra#L93)
   A skipped line: its 1-based number, its text, and why it was skipped. Tagged `.Final`.
@@ -48,11 +48,11 @@ The following public declarations are taken from the module source; each links t
   Why the line was skipped.
 - **HostsFile.HostsProblem** · [`export let init = func(number: int, line_text: string, why: string)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/hosts-file.nra#L102)
   A problem on line `number`.
-- **HostsFile.HostsProblem** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/hosts-file.nra#L109)
+- **HostsFile.HostsProblem** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/hosts-file.nra#L109)
   Equal when the line number, text and reason are equal.
-- **HostsFile.HostsProblem** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/hosts-file.nra#L117)
+- **HostsFile.HostsProblem** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/hosts-file.nra#L117)
   Combines the line number, text and reason.
-- **HostsFile.HostsProblem** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/hosts-file.nra#L121)
+- **HostsFile.HostsProblem** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/hosts-file.nra#L121)
   Text such as "line 3: invalid address".
 - **HostsFile** · [`export let HostsFile = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/hosts-file.nra#L126)
   A parsed host table: its entries in file order and the lines it skipped. Tagged `.Final`.
@@ -74,11 +74,11 @@ The following public declarations are taken from the module source; each links t
   The IPv6 addresses of `name`. Tagged `.NoDiscard`.
 - **HostsFile.HostsFile** · [`export let reverse = func(ip: ips.IpAddr) -> string[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/hosts-file.nra#L185)
   Every name listed for `ip` (equal addresses, zone included), in file order, canonical names first within each line; empty when none. Tagged `.NoDiscard`.
-- **HostsFile.HostsFile** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/hosts-file.nra#L198)
+- **HostsFile.HostsFile** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/hosts-file.nra#L198)
   Equal when the entries and the problems are equal, in order.
-- **HostsFile.HostsFile** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/hosts-file.nra#L215)
+- **HostsFile.HostsFile** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/hosts-file.nra#L215)
   Combines the hashes of the entries and the problems, consistent with equals.
-- **HostsFile.HostsFile** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/hosts-file.nra#L227)
+- **HostsFile.HostsFile** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/hosts-file.nra#L227)
   Text such as "HostsFile(3 entries, 1 problems)".
 - **HostsFile** · [`export let empty = func -> HostsFile`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/hosts-file.nra#L233)
   A table with no entries. Tagged `.NoDiscard`.

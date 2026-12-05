@@ -27,9 +27,9 @@ The following public declarations are taken from the module source; each links t
   The DER of the CertID (hash parameters NULL, as openssl and RFC 6960 examples write them).
 - **Ocsp.CertId** · [`export let matches = func(certificate: Certificate, issuer: Certificate) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/ocsp.nra#L72)
   Whether this CertID names the certificate issued by the issuer (with this CertID's hash).
-- **Ocsp.CertId** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/ocsp.nra#L86)
-- **Ocsp.CertId** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/ocsp.nra#L94)
-- **Ocsp.CertId** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/ocsp.nra#L97)
+- **Ocsp.CertId** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/ocsp.nra#L86)
+- **Ocsp.CertId** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/ocsp.nra#L94)
+- **Ocsp.CertId** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/ocsp.nra#L97)
 - **Ocsp** · [`export let SingleResponse = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/ocsp.nra#L103)
   One SingleResponse. Tagged `.Final`. Since 0.3.0.
 - **Ocsp.SingleResponse** · [`export last cert_id: CertId`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/ocsp.nra#L104)
@@ -41,10 +41,10 @@ The following public declarations are taken from the module source; each links t
 - **Ocsp.SingleResponse** · [`export last this_update: instant.Instant`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/ocsp.nra#L110)
 - **Ocsp.SingleResponse** · [`export last next_update: Optional<instant.Instant>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/ocsp.nra#L111)
 - **Ocsp.SingleResponse** · [`export let init = func(id: CertId, cert_status: CertStatus, revoked_at: Optional<instant.Instant>, reason: int, this_time: instant.Instant, next_time: Optional<instant.Instant>)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/ocsp.nra#L113)
-- **Ocsp.SingleResponse** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/ocsp.nra#L124)
+- **Ocsp.SingleResponse** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/ocsp.nra#L124)
   Equal when the CertID, status, reason and times are.
-- **Ocsp.SingleResponse** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/ocsp.nra#L133)
-- **Ocsp.SingleResponse** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/ocsp.nra#L135)
+- **Ocsp.SingleResponse** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/ocsp.nra#L133)
+- **Ocsp.SingleResponse** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/ocsp.nra#L135)
 - **Ocsp** · [`export let BasicResponse = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/ocsp.nra#L143)
   A BasicOCSPResponse. Tagged `.Final`. Since 0.3.0.
 - **Ocsp.BasicResponse** · [`export last tbs_bytes: uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/ocsp.nra#L145)
@@ -64,19 +64,19 @@ The following public declarations are taken from the module source; each links t
 - **Ocsp.BasicResponse** · [`export let init = func(tbs: uint8[list], by_name: Optional<Name>, by_key: uint8[list], produced: instant.Instant, items: SingleResponse[list], exts: Extension[list], algorithm: AlgorithmIdentifier, signature_bytes: uint8[list], certs: Certificate[list])`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/ocsp.nra#L159)
 - **Ocsp.BasicResponse** · [`export let nonce = func -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/ocsp.nra#L174)
   The nonce extension's value (the OCTET STRING contents), or empty.
-- **Ocsp.BasicResponse** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/ocsp.nra#L192)
+- **Ocsp.BasicResponse** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/ocsp.nra#L192)
   Equal when the signed data and the signature are.
-- **Ocsp.BasicResponse** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/ocsp.nra#L195)
-- **Ocsp.BasicResponse** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/ocsp.nra#L197)
+- **Ocsp.BasicResponse** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/ocsp.nra#L195)
+- **Ocsp.BasicResponse** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/ocsp.nra#L197)
 - **Ocsp** · [`export let OcspResponse = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/ocsp.nra#L202)
   An OCSPResponse: the status and, when successful, the basic response. Tagged `.Final`. Since 0.3.0.
 - **Ocsp.OcspResponse** · [`export last status: ResponseStatus`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/ocsp.nra#L203)
 - **Ocsp.OcspResponse** · [`export last basic: Optional<BasicResponse>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/ocsp.nra#L204)
 - **Ocsp.OcspResponse** · [`export last der_bytes: uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/ocsp.nra#L205)
 - **Ocsp.OcspResponse** · [`export let init = func(response_status: ResponseStatus, body: Optional<BasicResponse>, encoded: uint8[list])`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/ocsp.nra#L207)
-- **Ocsp.OcspResponse** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/ocsp.nra#L213)
-- **Ocsp.OcspResponse** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/ocsp.nra#L216)
-- **Ocsp.OcspResponse** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/ocsp.nra#L218)
+- **Ocsp.OcspResponse** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/ocsp.nra#L213)
+- **Ocsp.OcspResponse** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/ocsp.nra#L216)
+- **Ocsp.OcspResponse** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/ocsp.nra#L218)
 - **Ocsp** · [`export let OcspRequest = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/ocsp.nra#L223)
   A parsed OCSPRequest (unsigned requests; a signature is kept but not checked). Tagged `.Final`. Since 0.3.0.
 - **Ocsp.OcspRequest** · [`export last cert_ids: CertId[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/ocsp.nra#L224)
@@ -84,9 +84,9 @@ The following public declarations are taken from the module source; each links t
   The nonce, or empty.
 - **Ocsp.OcspRequest** · [`export last der_bytes: uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/ocsp.nra#L227)
 - **Ocsp.OcspRequest** · [`export let init = func(ids: CertId[list], nonce_bytes: uint8[list], encoded: uint8[list])`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/ocsp.nra#L229)
-- **Ocsp.OcspRequest** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/ocsp.nra#L235)
-- **Ocsp.OcspRequest** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/ocsp.nra#L238)
-- **Ocsp.OcspRequest** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/ocsp.nra#L240)
+- **Ocsp.OcspRequest** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/ocsp.nra#L235)
+- **Ocsp.OcspRequest** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/ocsp.nra#L238)
+- **Ocsp.OcspRequest** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/ocsp.nra#L240)
 - **Ocsp** · [`export let for_certificate = func(certificate: Certificate, issuer: Certificate, hash: CertIdHash) -> CertId`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/ocsp.nra#L350)
   The CertID of the certificate issued by the issuer: hashes of the issuer's DER Name and of its public key's BIT STRING value (RFC 6960, section 4.1.1). Tagged `.NoDiscard`. Since 0.3.0.
 - **Ocsp** · [`export let build_request = func(ids: CertId[list], nonce: uint8[list]) -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/ocsp.nra#L357)

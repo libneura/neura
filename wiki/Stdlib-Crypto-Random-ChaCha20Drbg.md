@@ -37,7 +37,7 @@ The following public declarations are taken from the module source; each links t
   Uniform in 0 up to but excluding `bound`, by rejection of 32-bit draws above the largest multiple of `bound`. A bound below 1 traps.
 - **ChaCha20Drbg.ChaCha20Drbg** · [`export let wipe = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/random/cha-cha20-drbg.nra#L131)
   Overwrites the key. Later output traps.
-- **ChaCha20Drbg.ChaCha20Drbg** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/random/cha-cha20-drbg.nra#L137)
+- **ChaCha20Drbg.ChaCha20Drbg** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/random/cha-cha20-drbg.nra#L137)
   A fixed placeholder, never the key.
 - **ChaCha20Drbg** · [`export let from_entropy = func -> Result<ChaCha20Drbg>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/random/cha-cha20-drbg.nra#L142)
   A generator seeded with 32 bytes from the operating system. Fails as Entropy.os_bytes does. Tagged `.NoDiscard`. Since 0.3.0.

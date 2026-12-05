@@ -40,7 +40,7 @@ The following public declarations are taken from the module source; each links t
   The value of the first header with this name, compared without regard to ASCII case. Tagged `.Pure`.
 - **Fetch.Response** · [`export let text = func -> result.Result<string>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/fetch.nra#L101)
   The body as UTF-8 text, or an Encoding error. Tagged `.NoDiscard`.
-- **Fetch.Response** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/fetch.nra#L105)
+- **Fetch.Response** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/fetch.nra#L105)
   The status and the body's size. Tagged `.Pure`.
 - **Fetch** · [`export let Request = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/fetch.nra#L112)
   A request to send: a method, a URL (absolute, or relative to the page in a browser), headers, a body, a timeout and a credentials mode. Each `with_` member returns a new request. Tagged `.Final`. Since 0.3.0.
@@ -70,7 +70,7 @@ The following public declarations are taken from the module source; each links t
   The same request with this credentials mode. Tagged `.Pure`.
 - **Fetch.Request** · [`export let send = func -> result.Result<Response>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/fetch.nra#L172)
   Sends the request and waits for the response. Tagged `.NoDiscard`.
-- **Fetch.Request** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/fetch.nra#L185)
+- **Fetch.Request** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/fetch.nra#L185)
   The method and URL. Tagged `.Pure`.
 - **Fetch** · [`export let request = func(method: string, url: string) -> Request`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/fetch.nra#L190)
   A request with no headers or body, the default timeout, and same-origin credentials. Tagged `.Pure`.

@@ -70,11 +70,11 @@ The following public declarations are taken from the module source; each links t
   The value bytes, at most 65535.
 - **ProxyProtocol.Tlv** · [`export let init = func(code: int, bytes: uint8[list])`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/proxy-protocol.nra#L102)
   A TLV. Traps with "invalid argument: type_code" outside 0 to 255 and "invalid argument: value" above 65535 bytes.
-- **ProxyProtocol.Tlv** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/proxy-protocol.nra#L114)
+- **ProxyProtocol.Tlv** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/proxy-protocol.nra#L114)
   Equal when the type and every value byte are.
-- **ProxyProtocol.Tlv** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/proxy-protocol.nra#L122)
+- **ProxyProtocol.Tlv** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/proxy-protocol.nra#L122)
   Combines the type and the value bytes.
-- **ProxyProtocol.Tlv** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/proxy-protocol.nra#L125)
+- **ProxyProtocol.Tlv** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/proxy-protocol.nra#L125)
   Text such as "Tlv(1, 2 bytes)": the type in decimal and the value length.
 - **ProxyProtocol** · [`export let SslInfo = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/proxy-protocol.nra#L131)
   The decoded value of a `PP2_TYPE_SSL` TLV (section 2.2.6). Tagged `.Final`.
@@ -108,11 +108,11 @@ The following public declarations are taken from the module source; each links t
   The certificate key algorithm (`PP2_SUBTYPE_SSL_KEY_ALG`). Tagged `.NoDiscard`.
 - **ProxyProtocol.SslInfo** · [`export let to_tlv = func -> Tlv`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/proxy-protocol.nra#L198)
   The TLV this record encodes to. Tagged `.NoDiscard`.
-- **ProxyProtocol.SslInfo** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/proxy-protocol.nra#L209)
+- **ProxyProtocol.SslInfo** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/proxy-protocol.nra#L209)
   Equal when the bits, the verify result and the sub-TLVs are.
-- **ProxyProtocol.SslInfo** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/proxy-protocol.nra#L217)
+- **ProxyProtocol.SslInfo** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/proxy-protocol.nra#L217)
   Combines the fields.
-- **ProxyProtocol.SslInfo** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/proxy-protocol.nra#L221)
+- **ProxyProtocol.SslInfo** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/proxy-protocol.nra#L221)
   Text such as "SslInfo(client 7, verify 0, 5 sub-TLVs)".
 - **ProxyProtocol** · [`export let ProxyHeader = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/proxy-protocol.nra#L227)
   A PROXY protocol header, parsed or to be sent. Tagged `.Final`.
@@ -148,11 +148,11 @@ The following public declarations are taken from the module source; each links t
   The checksum carried in a `PP2_TYPE_CRC32C` TLV (already verified by the decoder). Tagged `.NoDiscard`.
 - **ProxyProtocol.ProxyHeader** · [`export let ssl = func -> Optional<SslInfo>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/proxy-protocol.nra#L312)
   The decoded `PP2_TYPE_SSL` TLV. Tagged `.NoDiscard`.
-- **ProxyProtocol.ProxyHeader** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/proxy-protocol.nra#L325)
+- **ProxyProtocol.ProxyHeader** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/proxy-protocol.nra#L325)
   Equal when every field and TLV are.
-- **ProxyProtocol.ProxyHeader** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/proxy-protocol.nra#L334)
+- **ProxyProtocol.ProxyHeader** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/proxy-protocol.nra#L334)
   Combines the fields.
-- **ProxyProtocol.ProxyHeader** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/proxy-protocol.nra#L342)
+- **ProxyProtocol.ProxyHeader** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/proxy-protocol.nra#L342)
   Text such as "ProxyHeader(v2 PROXY STREAM 192.168.0.1:56324 -> 192.168.0.11:443, 0 TLVs)".
 - **ProxyProtocol** · [`export let tcp = func(version: int, source: sockets.SocketAddr, destination: sockets.SocketAddr) -> ProxyHeader`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/proxy-protocol.nra#L355)
   A PROXY header for a TCP connection from `source` to `destination` in `version` 1 or 2. Tagged `.NoDiscard`.
@@ -188,7 +188,7 @@ The following public declarations are taken from the module source; each links t
   The fewest further bytes `next` needs to make progress: 8 to tell the version (both forms are at least 15 bytes long), then for version 1 one byte at a time up to the CRLF, and for version 2 the rest of the 16 fixed bytes and then the announced length. Reading exactly this many never reads past the header. Zero once a header or a failure is known. Tagged `.NoDiscard`.
 - **ProxyProtocol.ProxyDecoder** · [`export let remaining = func -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/proxy-protocol.nra#L568)
   The bytes received after the header (empty before the header is decoded). Tagged `.NoDiscard`.
-- **ProxyProtocol.ProxyDecoder** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/proxy-protocol.nra#L580)
+- **ProxyProtocol.ProxyDecoder** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/proxy-protocol.nra#L580)
   Text such as "ProxyDecoder(12 bytes buffered)".
 <!-- END SOURCE API -->
 

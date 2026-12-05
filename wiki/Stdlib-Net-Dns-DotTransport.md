@@ -32,7 +32,7 @@ The following public declarations are taken from the module source; each links t
   A stream transport.
 - **DotTransport.DotTransport** · [`export let exchange = func(query: messages.Message) -> Result<messages.Message>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/dot-transport.nra#L40)
   Connects with TLS, sends the framed query, reads the framed response and closes.
-- **DotTransport.DotTransport** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/dot-transport.nra#L48)
+- **DotTransport.DotTransport** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/dot-transport.nra#L48)
   Text such as "DotTransport(192.0.2.53:853)".
 <!-- END SOURCE API -->
 

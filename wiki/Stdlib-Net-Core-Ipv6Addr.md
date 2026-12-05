@@ -54,11 +54,11 @@ The following public declarations are taken from the module source; each links t
   Always `AddressFamily.Ipv6`. Tagged `.Pure`.
 - **Ipv6Addr.Ipv6Addr** · [`export let compare_to = func(other: Ipv6Addr) -> Ordering`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/ipv6-addr.nra#L114)
   Compares the unsigned 128-bit values, then the zones bytewise ("" first). Tagged `.Pure`.
-- **Ipv6Addr.Ipv6Addr** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/ipv6-addr.nra#L123)
+- **Ipv6Addr.Ipv6Addr** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/ipv6-addr.nra#L123)
   Tests whether another object is an `Ipv6Addr` with the same value and zone.
-- **Ipv6Addr.Ipv6Addr** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/ipv6-addr.nra#L132)
+- **Ipv6Addr.Ipv6Addr** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/ipv6-addr.nra#L132)
   Combines 17 with both halves and the zone's hash. Tagged `.Pure`.
-- **Ipv6Addr.Ipv6Addr** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/ipv6-addr.nra#L138)
+- **Ipv6Addr.Ipv6Addr** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/ipv6-addr.nra#L138)
   The RFC 5952 text, followed by `%` and the zone when there is one. Tagged `.Pure`.
 - **Ipv6Addr** · [`export let parse = func(text: string) -> Result<Ipv6Addr>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/ipv6-addr.nra#L204)
   Parses the text forms of RFC 4291 section 2.2, optionally followed by `%` and a zone. Accepted: eight groups of 1 to 4 hex digits in either case (`2001:DB8:0:0:8:800:200C:417A`); one `::` standing for one or more zero groups (`ff01::101`, `::1`, `::`); and a final dotted IPv4 address in place of the last two groups (`::ffff:129.144.52.38`, `0:0:0:0:0:0:13.1.68.3`), parsed as strictly as `Ipv4Addr.parse`. The zone is everything after the first `%`; it must be non-empty and contain no further `%`. Errors: Empty for ""; InvalidCharacter at the first unexpected byte (a group of five digits fails at its fifth digit); Syntax for a second `::`, a lone leading or trailing `:`, a wrong group count (at the end of the address), an IPv4 part not at the end, or an empty or invalid zone; UnexpectedEnd when the text stops after `:`; errors of the embedded IPv4 part are reported at their offset in the whole text. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.

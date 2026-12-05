@@ -65,11 +65,11 @@ The following public declarations are taken from the module source; each links t
   A new set of the members of both sets. Tagged `.Pure`.
 - **BitSet.BitSet** · [`export let difference = func(other: BitSet) -> BitSet`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/bit-set.nra#L355)
   A new set of this set's members that the other lacks. Tagged `.Pure`.
-- **BitSet.BitSet** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/bit-set.nra#L363)
+- **BitSet.BitSet** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/bit-set.nra#L363)
   Tests for another BitSet with the same members, ignoring trailing zero words. Reading the argument can run its class hook.
-- **BitSet.BitSet** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/bit-set.nra#L386)
+- **BitSet.BitSet** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/bit-set.nra#L386)
   The wrapping sum of the members' hashes (each member's own value). Tagged `.Pure`.
-- **BitSet.BitSet** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/bit-set.nra#L396)
+- **BitSet.BitSet** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/bit-set.nra#L396)
   `{a, b, c}` in ascending order. Tagged `.Pure`.
 - **BitSet** · [`export let create = func -> BitSet`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/bit-set.nra#L461)
   Creates an empty set. Tagged `.Pure`, `.ThreadSafe`.

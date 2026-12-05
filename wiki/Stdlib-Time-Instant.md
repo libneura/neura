@@ -37,11 +37,11 @@ The following public declarations are taken from the module source; each links t
   Traps with "invalid argument: date out of range" when the local date is outside years -999,999 through 999,999. Tagged `.Pure`.
 - **Instant.Instant** · [`export let compare_to = func(other: Instant) -> Ordering`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/instant.nra#L99)
   Orders instants by epoch second and then by nanosecond adjustment. Tagged `.Pure`.
-- **Instant.Instant** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/instant.nra#L111)
+- **Instant.Instant** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/instant.nra#L111)
   Tests equality of epoch seconds and nanosecond adjustments. Reading the argument can run its class hook.
-- **Instant.Instant** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/instant.nra#L120)
+- **Instant.Instant** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/instant.nra#L120)
   Combines the hashes of the seconds and nanosecond adjustment. Tagged `.Pure`.
-- **Instant.Instant** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/instant.nra#L128)
+- **Instant.Instant** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/instant.nra#L128)
   YYYY-MM-DDTHH:MM:SS, a fraction of 3, 6, or 9 digits (the shortest that is exact) when the nanoseconds are not zero, then Z. Years outside 0000 through 9999 have a sign and at least four digits; every int64 second count has a text. Tagged `.Pure`.
 - **Instant** · [`export const Epoch: Instant = new Instant(0, 0)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/instant.nra#L137)
   The Unix epoch, 1970-01-01T00:00:00Z.

@@ -42,7 +42,7 @@ The following public declarations are taken from the module source; each links t
   Ends reading, writing or both on the connected Unix stream. Tagged `.NoDiscard`.
 - **UnixStream.UnixStream** · [`export let close = func -> Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/unix-stream.nra#L110)
   Releases the connection. Closing again returns Ok.
-- **UnixStream.UnixStream** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/unix-stream.nra#L116)
+- **UnixStream.UnixStream** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/unix-stream.nra#L116)
   Text such as "UnixStream(to /run/app.sock)" or "UnixStream(accepted on @bus)".
 - **UnixStream** · [`export let connect = func(address: UnixAddr) -> Result<UnixStream>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/unix-stream.nra#L124)
   Connects to the Unix-domain stream socket at `address` (`neura.net.unix.connect`). Tagged `.NoDiscard`.

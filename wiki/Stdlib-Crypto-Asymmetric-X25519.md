@@ -17,16 +17,16 @@ The following public declarations are taken from the module source; each links t
   `Algorithm.X25519`.
 - **X25519.X25519** · [`export let diffie_hellman = func(private_key: X25519PrivateKey, peer: X25519PublicKey) -> Result<SecretBytes>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/x25519.nra#L40)
   The shared secret of the private key and the peer's public key; see `X25519PrivateKey.diffie_hellman`. Tagged `.NoDiscard`.
-- **X25519.X25519** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/x25519.nra#L43)
+- **X25519.X25519** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/x25519.nra#L43)
 - **X25519** · [`export let X25519PublicKey = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/x25519.nra#L48)
   An X25519 public key: 32 bytes, the u-coordinate little-endian. Equal keys have equal bytes. Tagged `.Final`. Since 0.3.0.
 - **X25519.X25519PublicKey** · [`export let init = func(bytes: uint8[list])`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/x25519.nra#L52)
   Copies the 32 bytes; another length traps (use `parse_public_key` for outside input).
 - **X25519.X25519PublicKey** · [`export let to_bytes = func -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/x25519.nra#L62)
   A copy of the 32 bytes. Tagged `.NoDiscard`.
-- **X25519.X25519PublicKey** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/x25519.nra#L64)
-- **X25519.X25519PublicKey** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/x25519.nra#L71)
-- **X25519.X25519PublicKey** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/x25519.nra#L79)
+- **X25519.X25519PublicKey** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/x25519.nra#L64)
+- **X25519.X25519PublicKey** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/x25519.nra#L71)
+- **X25519.X25519PublicKey** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/x25519.nra#L79)
 - **X25519** · [`export let X25519PrivateKey = class implements PrivateKey<X25519>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/x25519.nra#L85)
   An X25519 private key: 32 bytes in secret memory, with its public key. `to_string` never prints it. Tagged `.Final`. Since 0.3.0.
 - **X25519.X25519PrivateKey** · [`export let init = func(bytes: uint8[list])`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/x25519.nra#L90)
@@ -40,7 +40,7 @@ The following public declarations are taken from the module source; each links t
   The matching public key. Tagged `.NoDiscard`.
 - **X25519.X25519PrivateKey** · [`export let diffie_hellman = func(peer: X25519PublicKey) -> Result<SecretBytes>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/x25519.nra#L112)
   X25519(this key, the peer's key). An all-zero result is `Custom` code `crypto.key_agreement`: the peer sent a small-order point. Tagged `.NoDiscard`.
-- **X25519.X25519PrivateKey** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/x25519.nra#L124)
+- **X25519.X25519PrivateKey** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/x25519.nra#L124)
   A fixed placeholder, never the key.
 - **X25519** · [`export let generate_key_pair = func -> Result<X25519PrivateKey>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/x25519.nra#L137)
   A new private key from 32 bytes of `Entropy.os_bytes`, or from the given generator. Fails when the entropy source fails. Tagged `.NoDiscard`. Since 0.3.0.

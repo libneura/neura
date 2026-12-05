@@ -52,11 +52,11 @@ The following public declarations are taken from the module source; each links t
   An independent copy. Tagged `.NoDiscard`.
 - **Headers.Headers** · [`export let add_all = func(other: Headers)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/headers.nra#L160)
   Adds every field of `other` after this map's fields.
-- **Headers.Headers** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/headers.nra#L167)
+- **Headers.Headers** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/headers.nra#L167)
   Equal when both hold the same fields in the same order, names compared without case.
-- **Headers.Headers** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/headers.nra#L183)
+- **Headers.Headers** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/headers.nra#L183)
   Combines each lowercase name and value in order.
-- **Headers.Headers** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/headers.nra#L193)
+- **Headers.Headers** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/headers.nra#L193)
   The fields as "Name: value" lines joined by "; ", in braces.
 - **Headers** · [`export let of = func(field_names: string[list], field_values: string[list]) -> Headers`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/headers.nra#L227)
   A map holding the given names and values in order. The lists must have the same length. Tagged `.NoDiscard`.

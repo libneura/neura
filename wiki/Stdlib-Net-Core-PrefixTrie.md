@@ -34,7 +34,7 @@ The following public declarations are taken from the module source; each links t
   The value stored for exactly `block`, or None. Tagged `.NoDiscard`.
 - **PrefixTrie.PrefixTrie** · [`export let size = func -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/prefix-trie.nra#L106)
   The number of stored blocks.
-- **PrefixTrie.PrefixTrie** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/prefix-trie.nra#L109)
+- **PrefixTrie.PrefixTrie** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/prefix-trie.nra#L109)
   `PrefixTrie(size N)`; the entries are not listed.
 <!-- END SOURCE API -->
 

@@ -22,11 +22,11 @@ The following public declarations are taken from the module source; each links t
   The canonical evaluated elements in request order. Tagged `.NoDiscard`. Since 0.3.0.
 - **Oprf.Evaluation** · [`export let encoded_proof = func -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/oprf.nra#L258)
   Two canonical scalars in the selected ciphersuite, or an empty list in base mode. Tagged `.NoDiscard`. Since 0.3.0.
-- **Oprf.Evaluation** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/oprf.nra#L263)
+- **Oprf.Evaluation** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/oprf.nra#L263)
   Compares the ordered evaluated elements and proof by value. Since 0.3.0.
-- **Oprf.Evaluation** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/oprf.nra#L281)
+- **Oprf.Evaluation** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/oprf.nra#L281)
   Hashes the ordered evaluated elements and proof. Since 0.3.0.
-- **Oprf.Evaluation** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/oprf.nra#L297)
+- **Oprf.Evaluation** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/oprf.nra#L297)
   The response type without the wire data. Since 0.3.0.
 - **Oprf** · [`export let BlindState = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/oprf.nra#L303)
   One client exchange. The state owns each input and blind until finalization or discard. Tagged `.Final`, `.NotThreadSafe`. Since 0.3.0.
@@ -43,7 +43,7 @@ The following public declarations are taken from the module source; each links t
   Checks the single response and returns the PRF output. Each attempt consumes this state. A spent state traps. Output size is the ciphersuite hash size. Tagged `.NoDiscard`. Since 0.3.0.
 - **Oprf.BlindState** · [`export let finalize_batch = func(evaluated_elements: uint8[list][list], proof: uint8[list]) -> Result<uint8[list][list]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/oprf.nra#L378)
   Checks the entire response before returning the outputs in original input order. Each attempt consumes every blind, including attempts with malformed or unauthenticated responses. A spent state traps. Tagged `.NoDiscard`. Since 0.3.0.
-- **Oprf.BlindState** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/oprf.nra#L413)
+- **Oprf.BlindState** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/oprf.nra#L413)
   A fixed placeholder for the private exchange. Since 0.3.0.
 - **Oprf** · [`export let Client = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/oprf.nra#L429)
   Configures the mode and an authenticated server public key for verifiable modes. Tagged `.Final`. Since 0.3.0.
@@ -57,7 +57,7 @@ The following public declarations are taken from the module source; each links t
   Blinds a private input using OS entropy or a caller's DRBG. Tagged `.NoDiscard`. Since 0.3.0.
 - **Oprf.Client** · [`export let blind_batch = func(inputs: uint8[list][list], info: uint8[list]) -> Result<BlindState>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/oprf.nra#L521)
   Blinds the inputs with independent scalars from OS entropy or a caller's DRBG. Tagged `.NoDiscard`. Since 0.3.0.
-- **Oprf.Client** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/oprf.nra#L527)
+- **Oprf.Client** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/oprf.nra#L527)
   The client type without a printed key or transcript. Since 0.3.0.
 - **Oprf** · [`export let Server = class implements PrivateKey<Server>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/oprf.nra#L551)
   A private server key for one RFC 9497 mode. Tagged `.Final`. Since 0.3.0.
@@ -83,7 +83,7 @@ The following public declarations are taken from the module source; each links t
   Evaluates the ordered batch and produces one proof outside base mode. The proof nonce comes from OS entropy or a caller's DRBG. Tagged `.NoDiscard`. Since 0.3.0.
 - **Oprf.Server** · [`export let full_evaluate = func(input, info: uint8[list]) -> Result<uint8[list]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/oprf.nra#L696)
   Computes the PRF result for a known input without running the blinded protocol. Output size is the ciphersuite hash size. Tagged `.NoDiscard`. Since 0.3.0.
-- **Oprf.Server** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/oprf.nra#L718)
+- **Oprf.Server** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/oprf.nra#L718)
   A fixed placeholder for the private server key. Since 0.3.0.
 - **Oprf** · [`export let derive_key_pair = func(mode: Mode, seed, info: uint8[list]) -> Result<Server>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/oprf.nra#L725)
   RFC 9497 DeriveKeyPair with a 32-byte seed and separate key-derivation info. The info is bound to the derived key and is independent of POPRF evaluation info. Tagged `.NoDiscard`. Since 0.3.0.

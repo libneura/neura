@@ -21,9 +21,9 @@ The following public declarations are taken from the module source; each links t
   Stores already-validated content and its dotted text; use `of`, `parse` or `from_content`.
 - **Oid.Oid** · [`export let matches = func(text: string) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/oid.nra#L31)
   Whether the dotted form equals the text.
-- **Oid.Oid** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/oid.nra#L33)
-- **Oid.Oid** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/oid.nra#L40)
-- **Oid.Oid** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/oid.nra#L43)
+- **Oid.Oid** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/oid.nra#L33)
+- **Oid.Oid** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/oid.nra#L40)
+- **Oid.Oid** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/oid.nra#L43)
   The dotted-decimal form.
 - **Oid** · [`export let from_content = func(bytes: uint8[list], offset: int) -> Result<Oid>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/oid.nra#L53)
   Validates DER content octets and builds the OID. `offset` is the position of the content in the enclosing input, used in error offsets. Empty content, a subidentifier with a leading 0x80 byte (not minimal), a truncated last subidentifier, or content over `MaxContentLength` bytes is a `Parse` error. Tagged `.NoDiscard`. Since 0.3.0.

@@ -42,7 +42,7 @@ The conventions of [Coding style](https://github.com/Kayyo321/neura/blob/main/do
 | `#Final` on a class not designed for extension | an open class by default | Value classes and resource handles are `#Final` in the library. |
 | `#NoDiscard` on a function returning `Result`/`Optional` or a resource | a result callers may drop silently | Dropping it then warns `W0003`. |
 | `let _ = file.write(bytes);` | `file.write(bytes);` | Drop a `#NoDiscard` result on purpose. |
-| `#Synchronized` class shared by tasks | a mutable class passed between tasks | Only monitors and `#Immutable` objects can be shared. |
+| `synchronized` class shared by tasks | a mutable class passed between tasks | Only monitors and `#Immutable` objects can be shared. |
 
 ## Example
 

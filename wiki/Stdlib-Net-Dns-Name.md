@@ -48,11 +48,11 @@ The following public declarations are taken from the module source; each links t
   The name with ASCII letters lowered. Tagged `.NoDiscard`.
 - **Name.DnsName** · [`export let key = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/name.nra#L133)
   The lowered text form: a key for maps that ignores case. Tagged `.NoDiscard`.
-- **Name.DnsName** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/name.nra#L136)
+- **Name.DnsName** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/name.nra#L136)
   Equal when the labels match ignoring ASCII case.
-- **Name.DnsName** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/name.nra#L150)
+- **Name.DnsName** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/name.nra#L150)
   The hash of the lowered labels.
-- **Name.DnsName** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/name.nra#L162)
+- **Name.DnsName** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/name.nra#L162)
   The master-file text with a trailing dot ("www.example.com."); "." for the root.
 - **Name** · [`export let root = func -> DnsName`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/name.nra#L176)
   The root name. Tagged `.NoDiscard`.

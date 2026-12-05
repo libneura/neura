@@ -25,7 +25,7 @@ The following public declarations are taken from the module source; each links t
   The DER encoding, held as a secret.
 - **PrivateKeyInfo.PrivateKeyInfo** · [`export let wipe = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/private-key-info.nra#L74)
   Overwrites the private key bytes.
-- **PrivateKeyInfo.PrivateKeyInfo** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/private-key-info.nra#L77)
+- **PrivateKeyInfo.PrivateKeyInfo** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/private-key-info.nra#L77)
   A fixed placeholder for the private key.
 - **PrivateKeyInfo** · [`export let EncryptedPrivateKeyInfo = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/private-key-info.nra#L82)
   An EncryptedPrivateKeyInfo with PBES2 parameters read out. Not secret: compared by DER. Tagged `.Final`. Since 0.3.0.
@@ -46,9 +46,9 @@ The following public declarations are taken from the module source; each links t
 - **PrivateKeyInfo.EncryptedPrivateKeyInfo** · [`export let init = func(encoded: uint8[list], salt_bytes: uint8[list], count: int, length: int, prf_id: Oid, cipher_id: Oid, iv_bytes: uint8[list], icv: int, data: uint8[list])`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/private-key-info.nra#L98)
 - **PrivateKeyInfo.EncryptedPrivateKeyInfo** · [`export let decrypt = func(password: uint8[list]) -> Result<PrivateKeyInfo>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/private-key-info.nra#L113)
   Decrypts with the password (its UTF-8 bytes, as RFC 8018 recommends). Tagged `.NoDiscard`.
-- **PrivateKeyInfo.EncryptedPrivateKeyInfo** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/private-key-info.nra#L150)
-- **PrivateKeyInfo.EncryptedPrivateKeyInfo** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/private-key-info.nra#L165)
-- **PrivateKeyInfo.EncryptedPrivateKeyInfo** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/private-key-info.nra#L168)
+- **PrivateKeyInfo.EncryptedPrivateKeyInfo** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/private-key-info.nra#L150)
+- **PrivateKeyInfo.EncryptedPrivateKeyInfo** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/private-key-info.nra#L165)
+- **PrivateKeyInfo.EncryptedPrivateKeyInfo** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/private-key-info.nra#L168)
   "EncryptedPrivateKeyInfo(<cipher>, <iterations> iterations)".
 - **PrivateKeyInfo** · [`export let parse = func(bytes: uint8[list]) -> Result<PrivateKeyInfo>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/private-key-info.nra#L208)
   Parses a OneAsymmetricKey. A v1 key with a public key, or a version other than 0 or 1, fails. Tagged `.NoDiscard`. Since 0.3.0.

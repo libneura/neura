@@ -31,7 +31,7 @@ The following public declarations are taken from the module source; each links t
   Whether the stored key has been invalidated. Tagged `.NoDiscard`. Since 0.3.0.
 - **Jwe.DirectKey** · [`export let lock = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/token/jwe.nra#L176)
   Requests the underlying SecretBytes storage lock. Since 0.3.0.
-- **Jwe.DirectKey** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/token/jwe.nra#L181)
+- **Jwe.DirectKey** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/token/jwe.nra#L181)
   A fixed placeholder for the key. Since 0.3.0.
 - **Jwe** · [`export let WrappingKey = class implements SecretMemory<uint8[list]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/token/jwe.nra#L187)
   An AES JWE key-encryption key with both expected algorithms fixed by the caller. Tagged `.Final`. Since 0.3.0.
@@ -49,7 +49,7 @@ The following public declarations are taken from the module source; each links t
   Whether the stored key has been invalidated. Tagged `.NoDiscard`. Since 0.3.0.
 - **Jwe.WrappingKey** · [`export let lock = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/token/jwe.nra#L230)
   Requests the underlying SecretBytes storage lock. Since 0.3.0.
-- **Jwe.WrappingKey** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/token/jwe.nra#L235)
+- **Jwe.WrappingKey** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/token/jwe.nra#L235)
   A fixed placeholder for the key. Since 0.3.0.
 - **Jwe** · [`export let GcmWrapAlgorithm = enum (A128GcmKw, A192GcmKw, A256GcmKw)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/token/jwe.nra#L241)
   The AES-GCM key encryption algorithm bound to a JWE wrapping key. Since 0.3.0.
@@ -71,7 +71,7 @@ The following public declarations are taken from the module source; each links t
   Whether the stored key has been invalidated. Tagged `.NoDiscard`. Since 0.3.0.
 - **Jwe.GcmWrappingKey** · [`export let lock = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/token/jwe.nra#L325)
   Requests the underlying SecretBytes storage lock. Since 0.3.0.
-- **Jwe.GcmWrappingKey** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/token/jwe.nra#L330)
+- **Jwe.GcmWrappingKey** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/token/jwe.nra#L330)
   A fixed redacted display. Since 0.3.0.
 - **Jwe** · [`export let Pbes2Key = class implements SecretMemory<uint8[list]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/token/jwe.nra#L336)
   A password bound to a PBES2 algorithm, a content algorithm, and a PBKDF2 iteration budget. Tagged `.Final`. Since 0.3.0.
@@ -91,7 +91,7 @@ The following public declarations are taken from the module source; each links t
   Whether the stored password has been invalidated. Tagged `.NoDiscard`. Since 0.3.0.
 - **Jwe.Pbes2Key** · [`export let lock = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/token/jwe.nra#L394)
   Requests the underlying SecretBytes storage lock. Since 0.3.0.
-- **Jwe.Pbes2Key** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/token/jwe.nra#L399)
+- **Jwe.Pbes2Key** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/token/jwe.nra#L399)
   A fixed redacted display. Since 0.3.0.
 - **Jwe** · [`export let RsaWrappingKey = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/token/jwe.nra#L416)
   An RSA public key bound to RSA-OAEP-256 and one content encryption algorithm. Tagged `.Final`. Since 0.3.0.
@@ -101,11 +101,11 @@ The following public declarations are taken from the module source; each links t
   The RSA public key. Since 0.3.0.
 - **Jwe.RsaWrappingKey** · [`export let init = func(enc: ContentEncryption, rsa_key: rsa.RsaPublicKey)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/token/jwe.nra#L430)
   Binds the public key. A modulus shorter than 2048 bits traps. Since 0.3.0.
-- **Jwe.RsaWrappingKey** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/token/jwe.nra#L439)
+- **Jwe.RsaWrappingKey** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/token/jwe.nra#L439)
   Whether the key and the content encryption algorithm are equal. Since 0.3.0.
-- **Jwe.RsaWrappingKey** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/token/jwe.nra#L449)
+- **Jwe.RsaWrappingKey** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/token/jwe.nra#L449)
   A hash of the public key and the content algorithm. Since 0.3.0.
-- **Jwe.RsaWrappingKey** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/token/jwe.nra#L454)
+- **Jwe.RsaWrappingKey** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/token/jwe.nra#L454)
   The key management and content encryption names. Since 0.3.0.
 - **Jwe** · [`export let RsaUnwrappingKey = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/token/jwe.nra#L460)
   An RSA private key bound to RSA-OAEP-256 and one content encryption algorithm. Tagged `.Final`. Since 0.3.0.
@@ -115,7 +115,7 @@ The following public declarations are taken from the module source; each links t
   Retains the private key. A modulus shorter than 2048 bits traps. Since 0.3.0.
 - **Jwe.RsaUnwrappingKey** · [`export let open = func(compact: string) -> Result<uint8[list]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/token/jwe.nra#L482)
   Authenticates and decrypts an RSA-OAEP-256 compact JWE. Traps after the underlying key is wiped. On failure to recover the expected CEK, it still checks content authentication using a pseudorandom substitute derived under the private key, and returns the same authentication error. Tagged `.NoDiscard`. Since 0.3.0.
-- **Jwe.RsaUnwrappingKey** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/token/jwe.nra#L528)
+- **Jwe.RsaUnwrappingKey** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/token/jwe.nra#L528)
   A fixed placeholder for the key. Since 0.3.0.
 - **Jwe** · [`export let EcdhEncryptionKey = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/token/jwe.nra#L572)
   A P-256, P-384, or P-521 recipient public key bound to ECDH-ES and the expected content algorithm. Tagged `.Final`. Since 0.3.0.
@@ -127,11 +127,11 @@ The following public declarations are taken from the module source; each links t
   The expected content encryption algorithm. Since 0.3.0.
 - **Jwe.EcdhEncryptionKey** · [`export let init = func(key: ecdsa.EcPublicKey, alg: EcdhAlgorithm, enc: ContentEncryption)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/token/jwe.nra#L591)
   Binds the recipient public key to one key-management and one content encryption algorithm. Since 0.3.0.
-- **Jwe.EcdhEncryptionKey** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/token/jwe.nra#L601)
+- **Jwe.EcdhEncryptionKey** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/token/jwe.nra#L601)
   Whether the recipient and both algorithms are equal. Since 0.3.0.
-- **Jwe.EcdhEncryptionKey** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/token/jwe.nra#L611)
+- **Jwe.EcdhEncryptionKey** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/token/jwe.nra#L611)
   A hash of the recipient and both algorithms. Since 0.3.0.
-- **Jwe.EcdhEncryptionKey** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/token/jwe.nra#L617)
+- **Jwe.EcdhEncryptionKey** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/token/jwe.nra#L617)
   The configured algorithm names. Since 0.3.0.
 - **Jwe** · [`export let EcdhDecryptionKey = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/token/jwe.nra#L624)
   An ECDH-ES recipient private key with a bound key-management and content algorithm. Tagged `.Final`. Since 0.3.0.
@@ -143,7 +143,7 @@ The following public declarations are taken from the module source; each links t
   Retains the recipient's private key. Wiping that key also disables this decryption key. Since 0.3.0.
 - **Jwe.EcdhDecryptionKey** · [`export let open = func(compact: string) -> Result<uint8[list]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/token/jwe.nra#L650)
   Authenticates and decrypts a compact JWE. Traps after the underlying private key is wiped. Tagged `.NoDiscard`. Since 0.3.0.
-- **Jwe.EcdhDecryptionKey** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/token/jwe.nra#L688)
+- **Jwe.EcdhDecryptionKey** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/token/jwe.nra#L688)
   A fixed placeholder for the key. Since 0.3.0.
 - **Jwe** · [`export let seal_with = func(key: DirectKey, plaintext: uint8[list], iv: uint8[list]) -> Result<string>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/token/jwe.nra#L1218)
   Deterministic compact encryption with a caller-supplied IV, and a CEK when using a wrapping key. The RSA-OAEP-256 overload also takes a 32-byte seed. Never reuse an IV under the same CEK. With a caller-supplied protected JSON header, its exact UTF-8 bytes are authenticated, and a malformed or mismatching header returns an error. ECDH-ES takes a fresh private ephemeral key on the recipient curve for each message. The direct mode derives its CEK and the wrapping modes take one. Party information is supplied as bytes, with an empty value omitted. For exact protected JSON, the header's epk must match the supplied ephemeral key. AES-GCM key wrapping takes a separate 12-byte wrapping IV and binds it and its tag in the header. An AES-GCM wrapping key must differ from the content encryption key. PBES2 takes fresh salt input of at least eight bytes and an iteration count of at least 1000 within the recipient's limit. An incorrect length or out-of-policy sealing count traps. Tagged `.NoDiscard`. Since 0.3.0.

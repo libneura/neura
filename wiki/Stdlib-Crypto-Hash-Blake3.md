@@ -37,7 +37,7 @@ The following public declarations are taken from the module source; each links t
   The first 32 bytes of output (or the next 32, if output was already read).
 - **Blake3.Blake3** · [`export let squeeze = func(count: int) -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/hash/blake3.nra#L261)
   The next `count` bytes of output.
-- **Blake3.Blake3** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/hash/blake3.nra#L283)
+- **Blake3.Blake3** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/hash/blake3.nra#L283)
 - **Blake3** · [`export let hash = func(bytes: uint8[list], length: int) -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/hash/blake3.nra#L288)
   The first `length` bytes of the BLAKE3 hash of the bytes. Tagged `.NoDiscard`. Since 0.3.0.
 - **Blake3** · [`export let keyed_hash = func(key: uint8[list], bytes: uint8[list], length: int) -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/hash/blake3.nra#L296)

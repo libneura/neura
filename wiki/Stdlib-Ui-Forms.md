@@ -25,11 +25,11 @@ The following public declarations are taken from the module source; each links t
 - **Forms.FieldState** · [`export let init = func(draft: string, touched: bool, valid: bool, message: string)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui/forms.nra#L22)
 - **Forms.FieldState** · [`export let shows_error = func -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui/forms.nra#L25)
   Reports whether the field shows its error: it is touched and not valid.
-- **Forms.FieldState** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui/forms.nra#L28)
+- **Forms.FieldState** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui/forms.nra#L28)
   `FieldState(` the draft, and `touched` and the message when they apply `)`.
-- **Forms.FieldState** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui/forms.nra#L40)
+- **Forms.FieldState** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui/forms.nra#L40)
   Another state with equal fields.
-- **Forms.FieldState** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui/forms.nra#L48)
+- **Forms.FieldState** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui/forms.nra#L48)
   Combines the hashes of the fields.
 - **Forms** · [`export let Validated = interface`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui/forms.nra#L53)
   What a form needs from each of its fields, whatever its value type.
@@ -58,7 +58,7 @@ The following public declarations are taken from the module source; each links t
   A handler for the element's `change` event (a `select`): it sets the draft and touches the field.
 - **Forms.Field** · [`export let on_blur = func -> func(ui.FocusEvent) -> void`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui/forms.nra#L139)
   A handler for the element's `blur` event: it touches the field.
-- **Forms.Field** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui/forms.nra#L159)
+- **Forms.Field** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui/forms.nra#L159)
   `Field(` the id and the state `)`.
 - **Forms** · [`export let FormState = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui/forms.nra#L165)
   What a form has done: the submits attempted, those that were valid, and the `id` of the first invalid field of the last attempt (empty when it was valid or none was made). Tagged `.Final`, `.Immutable`.
@@ -66,11 +66,11 @@ The following public declarations are taken from the module source; each links t
 - **Forms.FormState** · [`export last submitted: int32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui/forms.nra#L167)
 - **Forms.FormState** · [`export last first_invalid: string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui/forms.nra#L168)
 - **Forms.FormState** · [`export let init = func(attempts: int32, submitted: int32, first_invalid: string)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui/forms.nra#L171)
-- **Forms.FormState** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui/forms.nra#L174)
+- **Forms.FormState** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui/forms.nra#L174)
   `FormState(` the counts and the first invalid field `)`.
-- **Forms.FormState** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui/forms.nra#L179)
+- **Forms.FormState** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui/forms.nra#L179)
   Another state with equal fields.
-- **Forms.FormState** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui/forms.nra#L187)
+- **Forms.FormState** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui/forms.nra#L187)
   Combines the hashes of the fields.
 - **Forms** · [`export let Form = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui/forms.nra#L195)
   Fields that are submitted together. `submit` validates every field, so each shows its error, and either calls the submit action or asks the root of the form's component to focus the first invalid field after the turn's commit. Tagged `.Final`, `.NotThreadSafe`.
@@ -88,7 +88,7 @@ The following public declarations are taken from the module source; each links t
   Resets every field and the counts.
 - **Forms.Form** · [`export let field_count = func -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui/forms.nra#L254)
   The number of fields.
-- **Forms.Form** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui/forms.nra#L257)
+- **Forms.Form** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui/forms.nra#L257)
   `Form(` the number of fields and the state `)`.
 - **Forms** · [`export let any_text = func -> func(string) -> result.Result<string>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui/forms.nra#L262)
   A parser that accepts any text as it is.

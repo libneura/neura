@@ -30,7 +30,7 @@ The following public declarations are taken from the module source; each links t
   The requests in flight now.
 - **ConcurrencyLimitFilter.ConcurrencyLimitFilter** · [`export let rejected = func -> int64`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/concurrency-limit-filter.nra#L71)
   The requests shed so far.
-- **ConcurrencyLimitFilter.ConcurrencyLimitFilter** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/concurrency-limit-filter.nra#L74)
+- **ConcurrencyLimitFilter.ConcurrencyLimitFilter** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/concurrency-limit-filter.nra#L74)
   Text such as "ConcurrencyLimitFilter(VegasLimit(limit 20), 0 in flight)".
 - **ConcurrencyLimitFilter** · [`export let of = func<Req, Resp>(limit: limits.AdaptiveLimit, clock: Clock) -> ConcurrencyLimitFilter<Req, Resp>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/concurrency-limit-filter.nra#L80)
   A filter that counts every `Err` as a drop. Tagged `.NoDiscard`.

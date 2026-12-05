@@ -66,7 +66,7 @@ The following public declarations are taken from the module source; each links t
   The next `count` bytes, as a new list. Tagged `.NoDiscard`.
 - **Wire.WireReader** · [`export let read_rest = func -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/web-transport/wire.nra#L191)
   The rest of the bytes, as a new list. Tagged `.NoDiscard`.
-- **Wire.WireReader** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/web-transport/wire.nra#L201)
+- **Wire.WireReader** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/web-transport/wire.nra#L201)
   The offset and length.
 - **Wire** · [`export let uni_stream_header = func(session: int64) -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/web-transport/wire.nra#L208)
   The header of a unidirectional WebTransport stream for the session: 0x54 and the session ID. An invalid session ID traps with "invalid argument: session id". Tagged `.NoDiscard`.
@@ -84,7 +84,7 @@ The following public declarations are taken from the module source; each links t
   The payload.
 - **Wire.Datagram** · [`export let init = func(session_id: int64, data: uint8[list])`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/web-transport/wire.nra#L260)
   Stores the fields.
-- **Wire.Datagram** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/web-transport/wire.nra#L266)
+- **Wire.Datagram** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/web-transport/wire.nra#L266)
   The session and payload length.
 - **Wire** · [`export let decode_datagram = func(bytes: uint8[list]) -> Result<Datagram>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/web-transport/wire.nra#L272)
   Reads an HTTP/3 datagram. A quarter stream ID above 2^60 - 1 fails (RFC 9297 section 2.1). Tagged `.NoDiscard`.
@@ -96,11 +96,11 @@ The following public declarations are taken from the module source; each links t
   The UTF-8 message, at most 1024 bytes.
 - **Wire.SessionClose** · [`export let init = func(error_code: uint32, text: string)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/web-transport/wire.nra#L288)
   Stores the code and message.
-- **Wire.SessionClose** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/web-transport/wire.nra#L294)
+- **Wire.SessionClose** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/web-transport/wire.nra#L294)
   Equal when the code and message are.
-- **Wire.SessionClose** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/web-transport/wire.nra#L302)
+- **Wire.SessionClose** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/web-transport/wire.nra#L302)
   Combines the code and message.
-- **Wire.SessionClose** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/web-transport/wire.nra#L305)
+- **Wire.SessionClose** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/web-transport/wire.nra#L305)
   `code: message`.
 - **Wire** · [`export let encode_close_capsule = func(close: SessionClose) -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/web-transport/wire.nra#L311)
   The WT_CLOSE_SESSION capsule (type 0x2843, length, code, message). A message over 1024 bytes traps with "invalid argument: close message". Tagged `.NoDiscard`.

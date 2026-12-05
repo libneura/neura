@@ -44,7 +44,7 @@ The following public declarations are taken from the module source; each links t
   Whether this behaves as a stream.
 - **DnsTransport.MemoryTransport** · [`export let exchange = func(query: messages.Message) -> Result<messages.Message>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/dns-transport.nra#L80)
   Answers from the zone.
-- **DnsTransport.MemoryTransport** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/dns-transport.nra#L119)
+- **DnsTransport.MemoryTransport** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/dns-transport.nra#L119)
   Text such as "MemoryTransport(primary, 3 records)".
 <!-- END SOURCE API -->
 

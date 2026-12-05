@@ -19,7 +19,7 @@ The following public declarations are taken from the module source; each links t
   Signs through the provider and returns any provider error. Tagged `.NoDiscard`. Since 0.3.0.
 - **CryptoSigner.CryptoSigner** · [`export let sign = func(message: uint8[list]) -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/enclave/crypto-signer.nra#L42)
   Signs through the provider. A provider failure traps. Call try_sign to handle it. Tagged `.NoDiscard`. Since 0.3.0.
-- **CryptoSigner.CryptoSigner** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/enclave/crypto-signer.nra#L57)
+- **CryptoSigner.CryptoSigner** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/enclave/crypto-signer.nra#L57)
   Redacts the key handle. Since 0.3.0.
 <!-- END SOURCE API -->
 

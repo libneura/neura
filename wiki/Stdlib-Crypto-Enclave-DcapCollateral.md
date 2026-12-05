@@ -21,11 +21,11 @@ The following public declarations are taken from the module source; each links t
   A copy of the fixed-width P-256 signature. Tagged `.NoDiscard`. Since 0.3.0.
 - **DcapCollateral.SignedJson** · [`export let certificate_der = func -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/enclave/dcap-collateral.nra#L100)
   A copy of the signing certificate. Tagged `.NoDiscard`. Since 0.3.0.
-- **DcapCollateral.SignedJson** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/enclave/dcap-collateral.nra#L105)
+- **DcapCollateral.SignedJson** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/enclave/dcap-collateral.nra#L105)
   Whether the signed content, signature and signing certificate are equal. Since 0.3.0.
-- **DcapCollateral.SignedJson** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/enclave/dcap-collateral.nra#L116)
+- **DcapCollateral.SignedJson** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/enclave/dcap-collateral.nra#L116)
   A hash of the signed body and supporting bytes. Since 0.3.0.
-- **DcapCollateral.SignedJson** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/enclave/dcap-collateral.nra#L130)
+- **DcapCollateral.SignedJson** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/enclave/dcap-collateral.nra#L130)
   The type without the signed body. Since 0.3.0.
 - **DcapCollateral** · [`export let SgxCollateralVerifier = class implements dcap.CollateralVerifier`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/enclave/dcap-collateral.nra#L812)
   Validates SGX v3 collateral for Dcap.verify. This profile supports standard SGX PCKs, TCB Info v3 of type zero, QE Identity v2 and full root and issuer CRLs. Tagged `.Final`. Since 0.3.0.
@@ -33,7 +33,7 @@ The following public declarations are taken from the module source; each links t
   Copies the exact collateral bytes. The default policy accepts only UpToDate. An explicit allowlist applies to each selected TCB status. Revocation always fails. Since 0.3.0.
 - **DcapCollateral.SgxCollateralVerifier** · [`export let verify = func(quote: dcap.Quote, pck_der: uint8[list], trusted_root_der: uint8[list], at: instant.Instant) -> Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/enclave/dcap-collateral.nra#L829)
   Validates collateral for the quote and PCK previously authenticated by Dcap.verify. Tagged `.NoDiscard`. Since 0.3.0.
-- **DcapCollateral.SgxCollateralVerifier** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/enclave/dcap-collateral.nra#L835)
+- **DcapCollateral.SgxCollateralVerifier** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/enclave/dcap-collateral.nra#L835)
   The verifier type without the collateral bytes. Since 0.3.0.
 - **DcapCollateral** · [`export let TdxCollateralVerifier = class implements dcap.CollateralVerifier`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/enclave/dcap-collateral.nra#L843)
   Validates TDX v4 collateral for Dcap.verify. This profile supports scalable PCKs, TDX TCB Info v3 of type zero, TD_QE Identity v2 and full root and issuer CRLs. It checks the selected SEAM module signer, attributes and security version. Tagged `.Final`. Since 0.3.0.
@@ -41,7 +41,7 @@ The following public declarations are taken from the module source; each links t
   Copies the exact collateral bytes. The default policy accepts only UpToDate. An explicit allowlist applies to each selected TCB status. Revocation always fails. Since 0.3.0.
 - **DcapCollateral.TdxCollateralVerifier** · [`export let verify = func(quote: dcap.Quote, pck_der: uint8[list], trusted_root_der: uint8[list], at: instant.Instant) -> Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/enclave/dcap-collateral.nra#L860)
   Validates collateral for the quote and PCK previously authenticated by Dcap.verify. Tagged `.NoDiscard`. Since 0.3.0.
-- **DcapCollateral.TdxCollateralVerifier** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/enclave/dcap-collateral.nra#L866)
+- **DcapCollateral.TdxCollateralVerifier** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/enclave/dcap-collateral.nra#L866)
   The verifier type without the collateral bytes. Since 0.3.0.
 <!-- END SOURCE API -->
 

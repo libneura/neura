@@ -19,7 +19,7 @@ The following public declarations are taken from the module source; each links t
   The curve's identifier.
 - **Ecdh.Ecdh** · [`export let diffie_hellman = func(private_key: ecdsa.EcPrivateKey, peer: ecdsa.EcPublicKey) -> Result<SecretBytes>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/ecdh.nra#L41)
   See the module function `diffie_hellman`; keys of another curve trap. Tagged `.NoDiscard`.
-- **Ecdh.Ecdh** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/ecdh.nra#L48)
+- **Ecdh.Ecdh** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/ecdh.nra#L48)
 - **Ecdh** · [`export let diffie_hellman = func(private_key: ecdsa.EcPrivateKey, peer: ecdsa.EcPublicKey) -> Result<SecretBytes>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/ecdh.nra#L55)
   The x-coordinate of d Q. Keys on different curves trap with `invalid argument`. A result at infinity, which a validated key on these prime-order curves cannot give, would be `Custom` code `crypto.key_agreement`. Tagged `.NoDiscard`. Since 0.3.0.
 <!-- END SOURCE API -->

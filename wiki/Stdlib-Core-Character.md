@@ -51,11 +51,11 @@ The following public declarations are taken from the module source; each links t
   The Unicode scalar value.
 - **Character.Character** · [`export let init = func(value: uint32)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/character.nra#L82)
   The character of a Unicode scalar value. Traps with "invalid argument: not a Unicode scalar value" for a surrogate or a value above 0x10FFFF.
-- **Character.Character** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/character.nra#L89)
+- **Character.Character** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/character.nra#L89)
   The one-character string. Tagged `.Pure`.
-- **Character.Character** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/character.nra#L92)
+- **Character.Character** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/character.nra#L92)
   Tests whether another Character holds the same code point.
-- **Character.Character** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/character.nra#L101)
+- **Character.Character** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/character.nra#L101)
   The code point, as for a uint32 (Stdlib.md section 5.2). Tagged `.Pure`.
 - **Character.Character** · [`export let compare_to = func(other: Character) -> Ordering`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/character.nra#L105)
   Orders by code point. Tagged `.Pure`.

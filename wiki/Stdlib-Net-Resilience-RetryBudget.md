@@ -28,7 +28,7 @@ The following public declarations are taken from the module source; each links t
   Takes one retry from the balance; false, with nothing taken, when fewer than one is available.
 - **RetryBudget.RetryBudget** · [`export let available = func -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/retry-budget.nra#L59)
   The whole retries available now.
-- **RetryBudget.RetryBudget** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/retry-budget.nra#L62)
+- **RetryBudget.RetryBudget** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/retry-budget.nra#L62)
   Text such as "RetryBudget(20 percent, balance 1.50)", or "RetryBudget(unlimited)".
 - **RetryBudget** · [`export let of = func(percent: int, initial: int, maximum: int) -> RetryBudget`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/retry-budget.nra#L74)
   A budget of `percent` retries per 100 requests, starting with `initial` and holding at most `maximum`. Tagged `.NoDiscard`.

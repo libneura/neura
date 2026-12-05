@@ -32,7 +32,7 @@ The following public declarations are taken from the module source; each links t
   Waits for the next connection. Fails with Closed after close, and with Cancelled when the task's scope is cancelled first. Tagged `.NoDiscard`.
 - **TcpServer.TcpServer** · [`export let close = func -> Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/tcp-server.nra#L80)
   Releases the listener, as `TcpListener.close`. Closing again returns Ok.
-- **TcpServer.TcpServer** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/tcp-server.nra#L86)
+- **TcpServer.TcpServer** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/tcp-server.nra#L86)
   Text such as "TcpServer(127.0.0.1:8080)".
 - **TcpServer** · [`export let bind = func(address: SocketAddr) -> Result<TcpServer>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/tcp-server.nra#L101)
   Listens on `address` with no options. Port 0 asks the host for a free port. Tagged `.NoDiscard`.

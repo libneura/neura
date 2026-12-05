@@ -29,7 +29,7 @@ The following public declarations are taken from the module source; each links t
   16.
 - **XChaCha20Poly1305.XChaCha20Poly1305** · [`export let seal = func(nonce: uint8[list], plaintext: uint8[list], associated_data: uint8[list]) -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/symmetric/x-cha-cha20-poly1305.nra#L46)
 - **XChaCha20Poly1305.XChaCha20Poly1305** · [`export let open = func(nonce: uint8[list], sealed_bytes: uint8[list], associated_data: uint8[list]) -> Result<uint8[list]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/symmetric/x-cha-cha20-poly1305.nra#L54)
-- **XChaCha20Poly1305.XChaCha20Poly1305** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/symmetric/x-cha-cha20-poly1305.nra#L63)
+- **XChaCha20Poly1305.XChaCha20Poly1305** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/symmetric/x-cha-cha20-poly1305.nra#L63)
 <!-- END SOURCE API -->
 
 ## Detailed contracts

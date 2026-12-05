@@ -32,7 +32,7 @@ The following public declarations are taken from the module source; each links t
   A stream transport.
 - **TcpDnsTransport.TcpDnsTransport** · [`export let exchange = func(query: messages.Message) -> Result<messages.Message>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/tcp-dns-transport.nra#L44)
   Connects, sends the framed query, reads the framed response and closes.
-- **TcpDnsTransport.TcpDnsTransport** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/tcp-dns-transport.nra#L59)
+- **TcpDnsTransport.TcpDnsTransport** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/tcp-dns-transport.nra#L59)
   Text such as "TcpDnsTransport(192.0.2.53:53)".
 - **TcpDnsTransport** · [`export let exchange_on = func(read: func(int) -> Result<uint8[list]>, write: func(uint8[list]) -> Result<Unit>, query: messages.Message) -> Result<messages.Message>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/tcp-dns-transport.nra#L64)
   Encodes `query`, writes it framed, and reads and decodes one framed response. Tagged `.NoDiscard`.

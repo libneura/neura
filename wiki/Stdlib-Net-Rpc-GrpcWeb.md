@@ -40,7 +40,7 @@ The following public declarations are taken from the module source; each links t
   Whether a trailer frame was present.
 - **GrpcWeb.WebBody** · [`export let init = func(frames: framing.Frame[list], trailer_metadata: metadata.Metadata, present: bool)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/grpc-web.nra#L86)
   A body with every part given.
-- **GrpcWeb.WebBody** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/grpc-web.nra#L93)
+- **GrpcWeb.WebBody** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/grpc-web.nra#L93)
   The message count and trailers.
 - **GrpcWeb** · [`export let decode_body = func(body: uint8[list], max_message_size: int) -> Result<WebBody>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/grpc-web.nra#L101)
   Splits a complete gRPC-Web response body into messages and trailers. Fails with INTERNAL when a frame follows the trailer frame, when the trailer frame is compressed (no DEFLATE in this library), or when the trailer block is malformed; framing failures as in `Framing.MessageDecoder`. Tagged `.NoDiscard`.
@@ -54,7 +54,7 @@ The following public declarations are taken from the module source; each links t
   Decodes the whole groups of `pending + chunk`; keeps the rest. A non-ASCII byte or a group with characters outside the alphabet fails with an Encoding error. Tagged `.NoDiscard`.
 - **GrpcWeb.TextDecoder** · [`export let is_complete = func -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/grpc-web.nra#L171)
   Whether the stream ended on a group boundary. Tagged `.NoDiscard`.
-- **GrpcWeb.TextDecoder** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/grpc-web.nra#L174)
+- **GrpcWeb.TextDecoder** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/grpc-web.nra#L174)
   The pending character count.
 - **GrpcWeb** · [`export let decode_text = func(text: string) -> Result<uint8[list]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/grpc-web.nra#L180)
   Decodes a complete text-variant body; fails on bad base64 or a body that ends inside a group. Tagged `.NoDiscard`.

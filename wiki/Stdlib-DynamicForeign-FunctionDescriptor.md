@@ -25,11 +25,11 @@ The following public declarations are taken from the module source; each links t
   A copy of the argument layouts. Tagged `.Pure`.
 - **FunctionDescriptor.FunctionDescriptor** · [`export let append_argument_layouts = func(more: ...MemoryLayout) -> FunctionDescriptor`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/dynamic-foreign/function-descriptor.nra#L41)
   A descriptor with `more` appended to the arguments.
-- **FunctionDescriptor.FunctionDescriptor** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/dynamic-foreign/function-descriptor.nra#L51)
+- **FunctionDescriptor.FunctionDescriptor** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/dynamic-foreign/function-descriptor.nra#L51)
   Descriptors with the same layouts are equal. Reading the argument can run its class hook.
-- **FunctionDescriptor.FunctionDescriptor** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/dynamic-foreign/function-descriptor.nra#L60)
+- **FunctionDescriptor.FunctionDescriptor** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/dynamic-foreign/function-descriptor.nra#L60)
   Hashes the text form. Tagged `.Pure`.
-- **FunctionDescriptor.FunctionDescriptor** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/dynamic-foreign/function-descriptor.nra#L64)
+- **FunctionDescriptor.FunctionDescriptor** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/dynamic-foreign/function-descriptor.nra#L64)
   A form such as `(i32i32)i32` or `(a)v`. Tagged `.Pure`.
 - **FunctionDescriptor** · [`export let of = func(result: MemoryLayout, arguments: ...MemoryLayout) -> FunctionDescriptor`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/dynamic-foreign/function-descriptor.nra#L84)
   A function returning `result` and taking `arguments` (Java's FunctionDescriptor.of).

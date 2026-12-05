@@ -30,7 +30,7 @@ The following public declarations are taken from the module source; each links t
   The chosen endpoint.
 - **LoadBalancer.Selection** · [`export let init = func(position: int, chosen: Endpoint)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/load-balancer.nra#L41)
   The pick of `chosen` at `position`.
-- **LoadBalancer.Selection** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/load-balancer.nra#L47)
+- **LoadBalancer.Selection** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/load-balancer.nra#L47)
   Text such as "Selection(index 2)".
 <!-- END SOURCE API -->
 

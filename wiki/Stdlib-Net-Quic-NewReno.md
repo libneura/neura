@@ -48,7 +48,7 @@ The following public declarations are taken from the module source; each links t
   Whether the sender is application- or flow-control-limited.
 - **NewReno.NewReno** · [`export let name = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/new-reno.nra#L108)
   "NewReno".
-- **NewReno.NewReno** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/new-reno.nra#L111)
+- **NewReno.NewReno** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/new-reno.nra#L111)
   Text such as "NewReno(window 12000, in flight 0)".
 <!-- END SOURCE API -->
 

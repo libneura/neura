@@ -28,17 +28,17 @@ export let LogLevel = enum (Trace, Debug, Info, Warn, Error)
   export let init = func(method_value: string, target_value: string, header_list: [string, string][list], body_bytes: uint8[list], client_value: string, scheme_value: string, id: string)
   .NoDiscard export let header = func(name: string) -> Optional<string>
   .NoDiscard export let body_text = func -> Result<string>
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[Final, NotThreadSafe] export let BodyReader = class (
   export let init = func()
   .NoDiscard export let read = func(max: int) -> Result<uint8[list]>
   .NoDiscard export let read_all = func -> Result<uint8[list]>
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[Final, NotThreadSafe] export let BodyWriter = class (
   export let init = func()
   .NoDiscard export let write = func(content: uint8[list]) -> Result<Unit>
   .NoDiscard export let write_text = func(content: string) -> Result<Unit>
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .Final export let Response = class (
   export last status: int
   export last headers: [string, string][list]
@@ -48,21 +48,21 @@ export let LogLevel = enum (Trace, Debug, Info, Warn, Error)
   .NoDiscard export let with_stream = func(function: func(BodyWriter) -> Result<Unit>) -> Response
   .NoDiscard export let is_streamed = func -> bool
   .NoDiscard export let write_stream = func(writer: BodyWriter) -> Result<Unit>
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .NoDiscard export let stream = func(status: int, fields: [string, string][list], producer: func(BodyWriter) -> Result<Unit>)
 export let StreamingHandler = interface (
   let handle = func(request: Request, body: BodyReader) -> Result<Response>
 .Final export let FunctionStreamingHandler = class implements StreamingHandler (
   export let init = func(function: func(Request, BodyReader) -> Result<Response>)
   export let handle = func(request: Request, body: BodyReader) -> Result<Response>
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .NoDiscard export let streaming_handler_of = func(function: func(Request, BodyReader) -> Result<Response>)
 export let Handler = interface (
   let handle = func(request: Request) -> Result<Response>
 .Final export let FunctionHandler = class implements Handler (
   export let init = func(function: func(Request) -> Result<Response>)
   export let handle = func(request: Request) -> Result<Response>
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .NoDiscard export let handler_of = func(function: func(Request) -> Result<Response>) -> Handler
 .NoDiscard export let text = func(status: int, content: string) -> Response
 .NoDiscard export let html = func(status: int, content: string) -> Response
@@ -77,7 +77,7 @@ export let Handler = interface (
   .NoDiscard export let gauge = func(name: string, value: int64) -> Result<Unit>
   .NoDiscard export let serve_streamed = func(handler: StreamingHandler) -> Result<Unit>
   .NoDiscard export let serve = func(handler: Handler) -> Result<Unit>
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .NoDiscard export let run = func(serve: func(Context) -> Result<Unit>) -> program.ExitCode
 ```
 
@@ -105,12 +105,12 @@ export let Handler = interface (
   export let iterator = func -> iterators.Iterator<T>
   export let for_each = func(action: func(T) -> void)
   export let validate = func
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 let ArrayDequeIterator = class<T> implements iterators.Iterator<T> (
   export let init = func(first_part: T[list], rest: T[list], count: cell.Cell<uint64>)
   export let has_next = func -> bool
   export let next = func -> T
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 export let create = func<T> -> ArrayDeque<T>
 export let of = func<T>(items: T[list]) -> ArrayDeque<T>
 ```
@@ -155,14 +155,14 @@ export let of = func<T>(items: T[list]) -> ArrayDeque<T>
   export let index_of = func(value: T) -> int
   export let last_index_of = func(value: T) -> int
   export let remove = func(value: T) -> bool
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 let ArrayListIterator = class<T> implements Iterator<T> (
   export let init = func(values: T[list])
   export let has_next = func -> bool
   export let next = func -> T
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 export let create = func<T> -> ArrayList<T>
 export let of = func<T>(items: T[list]) -> ArrayList<T>
 export let filled = func<T>(count: int, value: T) -> ArrayList<T>
@@ -197,14 +197,14 @@ export let wrap = func<T>(items: T[list]) -> ArrayList<T>
   .Pure export let union = func(other: BitSet) -> BitSet
   .Pure export let intersection = func(other: BitSet) -> BitSet
   .Pure export let difference = func(other: BitSet) -> BitSet
-  export let.override equals = func(other: class) -> bool
-  .Pure export let.override hash_code = func -> uint32
-  .Pure export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  .Pure export override let hash_code = func -> uint32
+  .Pure export override let to_string = func -> string
 let BitSetIterator = class implements iterators.Iterator<int> (
   export let init = func(source: uint32[list], counter: cell.Cell<uint64>)
   .Pure export let has_next = func -> bool
   export let next = func -> int
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[Pure, ThreadSafe] export let create = func -> BitSet
 .[Pure, ThreadSafe] export let of = func(items: int[list]) -> BitSet
 ```
@@ -256,14 +256,14 @@ export let Deque = interface<T>:Queue<T> (
   export let removed = func(index: int) -> FrozenList<T>
   export let concat = func(other: FrozenList<T>) -> FrozenList<T>
   export let iterator = func -> Iterator<T>
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 .[Final, NotThreadSafe] let FrozenListIterator = class<T> implements Iterator<T> (
   export let init = func(values: FrozenList<T>)
   export let has_next = func -> bool
   export let next = func -> T
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 export let copy_of = func<T>(source: T[]) -> FrozenList<T>
 export let copy_of_list = func<T>(source: T[list]) -> FrozenList<T>
 export let empty = func<T>() -> FrozenList<T>
@@ -300,14 +300,14 @@ export let of = func<T>(items: ...T) -> FrozenList<T>
   export let contains_value = func(value: V) -> bool
   export let trim = func
   export let validate = func
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 let HashMapIterator = class<K, V> implements Iterator<[K, V]> (
   export let init = func(table: hash_core.HashCore, keys: K[list], values: V[list])
   export let has_next = func -> bool
   export let next = func -> [K, V]
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 export let create = func<K, V> -> HashMap<K, V>
 export let with_capacity = func<K, V>(capacity: int) -> HashMap<K, V>
 export let with_keys = func<K, V>(hash: func(K) -> uint32, same: func(K, K) -> bool) -> HashMap<K, V>
@@ -339,14 +339,14 @@ export let with_keys_and_capacity = func<K, V>(hash: func(K) -> uint32, same: fu
   export let difference = func(other: HashSet<T>) -> HashSet<T>
   export let trim = func
   export let validate = func
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 let HashSetIterator = class<T> implements Iterator<T> (
   export let init = func(table: hash_core.HashCore, values: T[list])
   export let has_next = func -> bool
   export let next = func -> T
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 export let create = func<T> -> HashSet<T>
 export let with_capacity = func<T>(capacity: int) -> HashSet<T>
 export let with_keys = func<T>(hash: func(T) -> uint32, same: func(T, T) -> bool) -> HashSet<T>
@@ -375,14 +375,14 @@ export let with_keys_and_capacity = func<T>(hash: func(T) -> uint32, same: func(
   export let binary_search = func(value: T, c: func(T, T) -> ordering.Ordering) -> int
   export let to_list = func -> T[list]
   export let iterator = func -> Iterator<T>
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 let ImmutableListIterator = class<T> implements Iterator<T> (
   export let init = func(values: T[list])
   export let has_next = func -> bool
   export let next = func -> T
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 export let of = func<T>(items: T[list]) -> ImmutableList<T>
 ```
 
@@ -404,9 +404,9 @@ export let of = func<T>(items: T[list]) -> ImmutableList<T>
   export let contains_value = func(value: V) -> bool
   export let for_each = func(action: func(K, V) -> void)
   export let iterator = func -> Iterator<[K, V]>
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 export let of = func<K, V>(entries: [K, V][list]) -> ImmutableMap<K, V>
 ```
 
@@ -422,9 +422,9 @@ export let of = func<K, V>(entries: [K, V][list]) -> ImmutableMap<K, V>
   export let to_list = func -> T[list]
   export let iterator = func -> Iterator<T>
   export let for_each = func(action: func(T) -> void)
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 export let of = func<T>(items: T[list]) -> ImmutableSet<T>
 ```
 
@@ -458,14 +458,14 @@ export let of = func<T>(items: T[list]) -> ImmutableSet<T>
   export let contains_value = func(value: V) -> bool
   export let trim = func
   export let validate = func
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 let IntMapIterator = class<V> implements Iterator<[int, V]> (
   export let init = func(table: hash_core.HashCore, keys: int[list], values: V[list])
   export let has_next = func -> bool
   export let next = func -> [int, V]
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 export let create = func<V> -> IntMap<V>
 export let with_capacity = func<V>(capacity: int) -> IntMap<V>
 ```
@@ -496,7 +496,7 @@ let Node = class<T> (
   export let next: Node<T> = nil
   export let previous: Node<T> = nil
   export let init = func(item: T)
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .NotThreadSafe export let LinkedList = class<T> implements MutableList<T>, Deque<T> (
   export let size = func -> int
   export let is_empty = func -> bool
@@ -538,14 +538,14 @@ let Node = class<T> (
   export let last_index_of = func(value: T) -> int
   export let remove = func(value: T) -> bool
   export let validate = func
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 let LinkedListIterator = class<T> implements iterators.Iterator<T> (
   export let init = func(counter: cell.Cell<uint64>, start: Node<T> = nil)
   export let has_next = func -> bool
   export let next = func -> T
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 export let create = func<T> -> LinkedList<T>
 export let of = func<T>(items: T[list]) -> LinkedList<T>
 ```
@@ -688,14 +688,14 @@ export let MutableSet = interface<T>:Set<T>, MutableCollection<T> ()
   export let get_or_put = func(key: int, make: func() -> V) -> V
   export let merge = func(key: int, value: V, combine: func(V, V) -> V) -> V
   export let compute = func(key: int, f: func(int, optional.Optional<V>) -> optional.Optional<V>) -> optional.Optional<V>
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 let OrdinalMapIterator = class<V> implements iterators.Iterator<[int, V]> (
   export let init = func(slots: int[list], values: V[list], counter: cell.Cell<uint64>)
   export let has_next = func -> bool
   export let next = func -> [int, V]
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 export let create = func<V>(size: int) -> OrdinalMap<V>
 ```
 
@@ -718,12 +718,12 @@ export let create = func<V>(size: int) -> OrdinalMap<V>
   export let iterator = func -> iterators.Iterator<T>
   export let for_each = func(action: func(T) -> void)
   export let validate = func
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 let PriorityQueueIterator = class<T> implements iterators.Iterator<T> (
   export let init = func(values: T[list], counter: cell.Cell<uint64>)
   export let has_next = func -> bool
   export let next = func -> T
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 export let create = func<T>(c: func(T, T) -> ordering.Ordering) -> PriorityQueue<T>
 export let from_list = func<T>(items: T[list], c: func(T, T) -> ordering.Ordering) -> PriorityQueue<T>
 ```
@@ -781,12 +781,12 @@ export let Queue = interface<T>:Collection<T> (
   export let to_set = func -> hash_set.HashSet<T>
   export let to_map = func<K, V>(key: func(T) -> K, value: func(T) -> V) -> hash_map.HashMap<K, V>
   export let group_by = func<K>(key: func(T) -> K) -> hash_map.HashMap<K, array_list.ArrayList<T>>
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 let SequenceIterator = class<T> implements Iterator<T> (
   export let init = func(has_more: func(Pull) -> bool, take: func(Pull) -> T)
   export let has_next = func -> bool
   export let next = func -> T
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 export let from_list = func<T>(items: T[list]) -> Sequence<T>
 export let from_iterator = func<T>(items: Iterator<T>) -> Sequence<T>
 export let empty = func<T> -> Sequence<T>
@@ -887,14 +887,14 @@ export let binary_search = func<T>(items: T[list], value: T, c: func(T, T) -> or
   export let contains_value = func(value: V) -> bool
   export let trim = func
   export let validate = func
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 let StringMapIterator = class<V> implements Iterator<[string, V]> (
   export let init = func(table: hash_core.HashCore, keys: string[list], values: V[list])
   export let has_next = func -> bool
   export let next = func -> [string, V]
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 export let create = func<V> -> StringMap<V>
 export let with_capacity = func<V>(capacity: int) -> StringMap<V>
 ```
@@ -911,7 +911,7 @@ let Node = class<K, V> (
   export let parent: Node<K, V> = nil
   export let height: int = 1
   export let init = func(item_key: K, item_value: V, above: Node<K, V> = nil)
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .NotThreadSafe export let TreeMap = class<K, V> implements MutableMap<K, V>, SortedMap<K, V> (
   export let init = func(seal: Seal, comparator: func(K, K) -> ordering.Ordering)
   export let size = func -> int
@@ -954,19 +954,19 @@ let Node = class<K, V> (
   .NoDiscard export let lower_entry = func(key: K) -> optional.Optional<[K, V]>
   .NoDiscard export let higher_entry = func(key: K) -> optional.Optional<[K, V]>
   export let validate = func
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 let TreeMapIterator = class<K, V> implements iterators.Iterator<[K, V]> (
   export let init = func(counter: cell.Cell<uint64>, start: Node<K, V> = nil)
   export let has_next = func -> bool
   export let next = func -> [K, V]
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 let TreeKeyIterator = class<K, V> implements iterators.Iterator<K> (
   export let init = func(counter: cell.Cell<uint64>, start: Node<K, V> = nil)
   export let has_next = func -> bool
   export let next = func -> K
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 export let create = func<K, V>(comparator: func(K, K) -> ordering.Ordering) -> TreeMap<K, V>
 ```
 
@@ -1004,9 +1004,9 @@ export let create = func<K, V>(comparator: func(K, K) -> ordering.Ordering) -> T
   export let intersection = func(other: TreeSet<T>) -> TreeSet<T>
   export let difference = func(other: TreeSet<T>) -> TreeSet<T>
   export let validate = func
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 export let create = func<T>(comparator: func(T, T) -> ordering.Ordering) -> TreeSet<T>
 ```
 
@@ -1020,7 +1020,7 @@ export let create = func<T>(comparator: func(T, T) -> ordering.Ordering) -> Tree
   export let store = func(value: int64)
   export let add = func(delta: int64) -> int64
   .NoDiscard export let compare_exchange = func(expected: int64, desired: int64) -> bool
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[Pure, ThreadSafe] export let create = func(initial: int64) -> AtomicInt64
 ```
 
@@ -1042,21 +1042,21 @@ export let Received = enum<T> (Value(T), Closed, Cancelled)
 export let TryReceived = enum<T> (Value(T), Empty, Closed)
 .Final export let State = class (
   export let init = func {}
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[Final, ThreadSafe] export let Sender = class<T> (
   export let init = func(shared: State)
   export let send = func(value: T) -> SendOutcome
   export let try_send = func(value: T) -> TrySendOutcome
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[Final, ThreadSafe] export let Receiver = class<T> (
   export let init = func(shared: State)
   export let receive = func -> Received<T>
   export let try_receive = func -> TryReceived<T>
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[Final, ThreadSafe] export let Closer = class<T> (
   export let init = func(shared: State)
   export let close = func
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .NoDiscard export let open = func<T>(capacity: int) -> [Sender<T>, Receiver<T>, Closer<T>]
 ```
 
@@ -1067,7 +1067,7 @@ export let TryReceived = enum<T> (Value(T), Empty, Closed)
 .[Final, ThreadSafe] export let Guarded = class<T> (
   export let init = func(state: T)
   export let with = func<U>(body: func(T) -> U) -> U
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 export let create = func<T>(initializer: func() -> T) -> Guarded<T>
 ```
 
@@ -1079,7 +1079,7 @@ export let create = func<T>(initializer: func() -> T) -> Guarded<T>
   export last max_steps: int64
   export last max_heap_cells: int64
   export let init = func(steps: int64, heap_cells: int64)
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[Pure, ThreadSafe] export let limits = func(steps: int64, heap_cells: int64) -> ItemLimits
 .NoDiscard(reason: "the worker has no effects, so the results are all a map gives") export let map = func<T, U>(items: T[], worker: func(T) -> U, limits: ItemLimits) -> U[]
 ```
@@ -1093,7 +1093,7 @@ export let create = func<T>(initializer: func() -> T) -> Guarded<T>
   export let cancel = func
   export let abandon = func
   export let close = func -> Result<Unit>
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .NoDiscard export let start_sleep = func(span: Duration) -> Pending<Result<Unit>>
 ```
 
@@ -1107,7 +1107,7 @@ export let create = func<T>(initializer: func() -> T) -> Guarded<T>
   .NoDiscard(reason: "without the clock capability no deadline is set") export let cancel_after = func(span: duration.Duration) -> result.Result<Unit>
   .NoDiscard(reason: "without the clock capability no deadline is set") export let cancel_at = func(moment: instant.Instant) -> result.Result<Unit>
   export let deadline = func -> optional.Optional<duration.Duration>
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 ```
 
 ## `Std.Concurrent.Semaphore`
@@ -1120,7 +1120,7 @@ export let AcquireOutcome = enum (Acquired, Cancelled)
   .NoDiscard(reason: "a cancelled acquire holds no permit") export let acquire = func -> AcquireOutcome
   .NoDiscard(reason: "the result says whether a permit was taken") export let try_acquire = func -> bool
   export let release = func
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 export let create = func(permits: int) -> Semaphore
 ```
 
@@ -1131,7 +1131,7 @@ export let create = func(permits: int) -> Semaphore
 .Final export let Task = class<T> (
   export let join = func -> T
   export let is_finished = func -> bool
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 ```
 
 ## `Std.Concurrent.Tasks`
@@ -1151,7 +1151,7 @@ export let TimerOutcome = enum (Fired, Cancelled)
 .[Final, ThreadSafe] export let Timer = class (
   export let init = func(at: int64)
   export let wait = func -> TimerOutcome
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .NoDiscard export let after = func(span: duration.Duration) -> result.Result<Timer>
 .NoDiscard export let at = func(moment: instant.Instant) -> result.Result<Timer>
 ```
@@ -1167,7 +1167,7 @@ export let TrySubmitOutcome = enum (Submitted, Full, Closed)
   export let submit = func(job: T) -> SubmitOutcome
   export let try_submit = func(job: T) -> TrySubmitOutcome
   export let close_and_drain = func
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 export let with_workers = func<T>(workers: int, capacity: int, work: func(T) -> void, body: func(WorkerGroup<T>) -> void)
 ```
 
@@ -1246,7 +1246,7 @@ export const NaN: bfloat16 = bfloat16.from_bits(32704)
 .[Final, Since("0.1.0")] export let Cell = class<T> (
   export let value: T
   export let init = func(initial: T)
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 export let of = func<T>(value: T) -> Cell<T>
 ```
 
@@ -1271,9 +1271,9 @@ export let BidiClass = enum (LeftToRight, RightToLeft, ArabicLetter, EuropeanNum
 .[Final, NoDiscard, Immutable, ThreadSafe] export let Character = class implements Comparable<Character> (
   export last code_point: uint32
   export let init = func(value: uint32)
-  .Pure export let.override to_string = func -> string
-  export let.override equals = func(other: class) -> bool
-  .Pure export let.override hash_code = func -> uint32
+  .Pure export override let to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  .Pure export override let hash_code = func -> uint32
   .Pure export let compare_to = func(other: Character) -> Ordering
   .Pure export let get_type = func -> GeneralCategory
   .Pure export let get_directionality = func -> BidiClass
@@ -1408,22 +1408,22 @@ export let then = func<T>(first: func(T, T) -> Ordering, second: func(T, T) -> O
 .Since("0.1.0") export let ErrorDetail = class (
   export let code = func() -> string
   export let message = func() -> string
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[Final, Since("0.1.0")] export let SimpleDetail = class:ErrorDetail (
   export let init = func(code_value: string, message_value: string)
-  .Pure export let.override code = func -> string
-  .Pure export let.override message = func -> string
-  export let.override equals = func(other: class) -> bool
-  .Pure export let.override hash_code = func -> uint32
-  .Pure export let.override to_string = func -> string
+  .Pure export override let code = func -> string
+  .Pure export override let message = func -> string
+  export override let equals = func(other: class) -> bool
+  .Pure export override let hash_code = func -> uint32
+  .Pure export override let to_string = func -> string
 .[Final, Since("0.3.0")] export let ErrorLink = class (
   export last cause: Error
   export let init = func(value: Error)
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[Final, Immutable, ThreadSafe, Since("0.3.0")] export let PortableErrorLink = class (
   export last cause: PortableError
   export let init = func(value: PortableError)
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .Since("0.1.0") export let Error = enum (Io { kind: IoErrorKind, message: string, path: string }, Parse { kind: ParseErrorKind, offset: int, message: string }, Encoding { offset: int, message: string }, Custom(ErrorDetail), Context { message: string, cause: ErrorLink })
 .Since("0.1.0") export let PortableError = enum (Io { kind: IoErrorKind, message: string, path: string }, Parse { kind: ParseErrorKind, offset: int, message: string }, Encoding { offset: int, message: string }, Custom { code: string, message: string }, Context { message: string, cause: PortableErrorLink })
 .[Pure, ThreadSafe] export let custom = func(code: string, text: string) -> Error
@@ -1779,9 +1779,9 @@ export const Bits: int = 8
   .Since("0.2.0") export last end: int { get }
   .Since("0.2.0") export last step: int { get }
   export let init = func(start_value: int, end_value: int, step_value: int)
-  export let.override equals = func(other: class) -> bool
-  .Pure export let.override hash_code = func -> uint32
-  .Pure export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  .Pure export override let hash_code = func -> uint32
+  .Pure export override let to_string = func -> string
   .Pure export let size = func -> int
   .Pure export let is_empty = func -> bool
   .Pure export let contains = func(value: int) -> bool
@@ -1792,7 +1792,7 @@ export const Bits: int = 8
   export let init = func(start_value: int, end_value: int, step_value: int)
   .Pure export let has_next = func -> bool
   export let next = func -> int
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[NoDiscard, Since("0.1.0"), Pure, ThreadSafe] export let of = func(start: int, end: int) -> IntRange
 .[NoDiscard, Since("0.1.0"), Pure, ThreadSafe] export let stepped = func(start: int, end: int, step: int) -> IntRange
 ```
@@ -1856,7 +1856,7 @@ let ManagedPointer = class ()
   export let move = func -> UniquePointer<T>
   export let with_read = func<U>(body: func(T) -> U) -> U
   export let with_mut = func(body: func(T) -> void)
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 let SoftCell = class<T> (
   export let target: T
   export let armed: bool = false
@@ -1879,25 +1879,25 @@ let SharedGroup = class<T> (
   export let release = func
   export let close = func -> Result<Unit>
   export let group_of = func(claim: Claim) -> SharedGroup<T>
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[Final, Since("0.3.1")] export let WeakPointer = class<T>:ManagedPointer (
   export let init = func(shared: SharedGroup<T>, claim: Claim)
   export let upgrade = func -> optional.Optional<SharedPointer<T>>
   export let is_alive = func -> bool
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[Final, Since("0.3.1")] export let SoftPointer = class<T>:ManagedPointer (
   export let init = func(strong: SharedPointer<T>)
   export let fetch = func -> optional.Optional<SharedPointer<T>>
   export let is_available = func -> bool
   export let clear = func
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[Final, Since("0.3.1")] export let AtomicPointer = class<T>:ManagedPointer (
   export let init = func(initial: SharedPointer<T>)
   export let load = func -> SharedPointer<T>
   export let store = func(value: SharedPointer<T>)
   export let swap = func(value: SharedPointer<T>) -> SharedPointer<T>
   .NoDiscard export let compare_exchange = func(expected: SharedPointer<T>, desired: SharedPointer<T>) -> bool
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 let LockedState = class<T> (
   export let value: T
   export let init = func(initial: T)
@@ -1906,7 +1906,7 @@ let LockedState = class<T> (
   export let read = func -> T
   export let update = func(body: func(T) -> T)
   export let with = func<U>(body: func(T) -> U) -> U
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .Since("0.3.1") export let locked = func<T>(initializer: func() -> T) -> LockedPointer<T>
 ```
 
@@ -1981,12 +1981,12 @@ export let decode_bytes = func(bytes: uint8[list]) -> string
 export let get_chars = func(s: string, start: int, end: int, destination: uint16[], destination_start: int)
 .[Pure, ThreadSafe] export let from_char_array = func(units: uint16[list]) -> string
 .[Pure, ThreadSafe] export let offset_by_code_points = func(s: string, offset: int, count: int) -> int
-.[NoDiscard, Pure, ThreadSafe] export let.override trim = func(s: string) -> string
+.[NoDiscard, Pure, ThreadSafe] export override let trim = func(s: string) -> string
 .[Pure, ThreadSafe] export let is_blank = func(s: string) -> bool
 .[NoDiscard, Pure, ThreadSafe] export let strip = func(s: string) -> string
 .[NoDiscard, Pure, ThreadSafe] export let strip_leading = func(s: string) -> string
 .[NoDiscard, Pure, ThreadSafe] export let strip_trailing = func(s: string) -> string
-.[Pure, ThreadSafe] export let.override lines = func(s: string) -> string[list]
+.[Pure, ThreadSafe] export override let lines = func(s: string) -> string[list]
 .[NoDiscard, Pure, ThreadSafe] export let indent = func(s: string, count: int) -> string
 .[NoDiscard, Pure, ThreadSafe] export let strip_indent = func(s: string) -> string
 export let matches = func(s: string, pattern: string) -> bool
@@ -2022,9 +2022,9 @@ export let transform = func<T>(s: string, operation: func(string) -> T) -> T
   .Pure export let is_empty = func -> bool
   export let truncate = func(new_length: int)
   export let clear = func
-  export let.override equals = func(other: class) -> bool
-  .Pure export let.override hash_code = func -> uint32
-  .Pure export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  .Pure export override let hash_code = func -> uint32
+  .Pure export override let to_string = func -> string
 .[NoDiscard, Since("0.1.0"), Pure, ThreadSafe] export let create = func -> StringBuilder
 ```
 
@@ -2275,7 +2275,7 @@ let Generators = class (
   export last g: edwards.Point[list]
   export last h: edwards.Point[list]
   export let init = func(bits, blocks: int)
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[NoDiscard, Since("0.3.0")] export let prove_with = func(transcript: merlin.Transcript, bits: int, value: uint64, blinding: uint8[list], random: uint8[list]) -> Result<[uint8[list], uint8[list]]>
 .[NoDiscard, Since("0.3.0")] export let prove = func(transcript: merlin.Transcript, bits: int, value: uint64, blinding: uint8[list])
 .[NoDiscard, Since("0.3.0")] export let verify = func(transcript: merlin.Transcript, bits: int, commitment: uint8[list], proof: uint8[list]) -> bool
@@ -2290,29 +2290,29 @@ let Generators = class (
 .Since("0.3.0") export let Frost = module (
 .Since("0.3.0") export let Suite = core.Suite
 .Final let Owner = class (
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[Final, Since("0.3.0")] export let Member = class (
   .Since("0.3.0") export last suite: Suite
   .[NoDiscard, Since("0.3.0")] export let identifier = func -> uint8[list]
   .[NoDiscard, Since("0.3.0")] export let public_key = func -> uint8[list]
   .[NoDiscard, Since("0.3.0")] export let to_bytes = func -> uint8[list]
-  .Since("0.3.0") export let.override equals = func(other: class) -> bool
-  .Since("0.3.0") export let.override hash_code = func -> uint32
-  .Since("0.3.0") export let.override to_string = func -> string
+  .Since("0.3.0") export override let equals = func(other: class) -> bool
+  .Since("0.3.0") export override let hash_code = func -> uint32
+  .Since("0.3.0") export override let to_string = func -> string
 .[Final, Since("0.3.0")] export let Commitment = class (
   .Since("0.3.0") export last suite: Suite
   .[NoDiscard, Since("0.3.0")] export let identifier = func -> uint8[list]
   .[NoDiscard, Since("0.3.0")] export let to_bytes = func -> uint8[list]
-  .Since("0.3.0") export let.override equals = func(other: class) -> bool
-  .Since("0.3.0") export let.override hash_code = func -> uint32
-  .Since("0.3.0") export let.override to_string = func -> string
+  .Since("0.3.0") export override let equals = func(other: class) -> bool
+  .Since("0.3.0") export override let hash_code = func -> uint32
+  .Since("0.3.0") export override let to_string = func -> string
 .[Final, Since("0.3.0")] export let SignatureShare = class (
   .Since("0.3.0") export last suite: Suite
   .[NoDiscard, Since("0.3.0")] export let identifier = func -> uint8[list]
   .[NoDiscard, Since("0.3.0")] export let scalar = func -> uint8[list]
-  .Since("0.3.0") export let.override equals = func(other: class) -> bool
-  .Since("0.3.0") export let.override hash_code = func -> uint32
-  .Since("0.3.0") export let.override to_string = func -> string
+  .Since("0.3.0") export override let equals = func(other: class) -> bool
+  .Since("0.3.0") export override let hash_code = func -> uint32
+  .Since("0.3.0") export override let to_string = func -> string
 .[Final, Since("0.3.0")] export let SigningGroup = class implements Verifier<uint8[list], uint8[list]> (
   .Since("0.3.0") export last suite: Suite
   .Since("0.3.0") export last threshold: int
@@ -2321,14 +2321,14 @@ let Generators = class (
   .[NoDiscard, Since("0.3.0")] export let member_count = func -> int
   .[NoDiscard, Since("0.3.0")] export let member_at = func(index: int) -> Member
   .[NoDiscard, Since("0.3.0")] export let verify = func(message: uint8[list], signature: uint8[list]) -> bool
-  .Since("0.3.0") export let.override equals = func(other: class) -> bool
-  .Since("0.3.0") export let.override hash_code = func -> uint32
-  .Since("0.3.0") export let.override to_string = func -> string
+  .Since("0.3.0") export override let equals = func(other: class) -> bool
+  .Since("0.3.0") export override let hash_code = func -> uint32
+  .Since("0.3.0") export override let to_string = func -> string
 .[Final, NotThreadSafe, Since("0.3.0")] export let NonceState = class (
   .[NoDiscard, Since("0.3.0")] export let commitment = func -> Commitment
   .[NoDiscard, Since("0.3.0")] export let is_used = func -> bool
   .Since("0.3.0") export let wipe = func
-  .Since("0.3.0") export let.override to_string = func -> string
+  .Since("0.3.0") export override let to_string = func -> string
 .[Final, NotThreadSafe, Since("0.3.0")] export let SigningShare = class (
   .[NoDiscard, Since("0.3.0")] export let verification_share = func -> Member
   .[NoDiscard, Since("0.3.0")] export let export_share = func -> uint8[list]
@@ -2338,7 +2338,7 @@ let Generators = class (
   .[NoDiscard, Since("0.3.0")] export let commit_with_drbg = func(generator: drbg.ChaCha20Drbg) -> Result<NonceState>
   .[NoDiscard, Since("0.3.0")] export let commit_with_randomness = func(randomness: uint8[list]) -> Result<NonceState>
   .[NoDiscard, Since("0.3.0")] export let sign_share = func(nonce: NonceState, round: SigningRound, approved_message: uint8[list])
-  .Since("0.3.0") export let.override to_string = func -> string
+  .Since("0.3.0") export override let to_string = func -> string
 .Final let Party = class (
   export last commitment: Commitment
   export last verification_key: core.Point
@@ -2346,21 +2346,21 @@ let Generators = class (
   export last rho: uint32[list]
   export last challenge_weight: uint32[list]
   export let init = func(value: Commitment, key: core.Point, nonce_point: core.Point, binding: uint32[list], weight: uint32[list])
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[Final, Since("0.3.0")] export let SigningRound = class (
   .[NoDiscard, Since("0.3.0")] export let signer_count = func -> int
   .[NoDiscard, Since("0.3.0")] export let group_commitment = func -> uint8[list]
   .[NoDiscard, Since("0.3.0")] export let verify_share = func(share: SignatureShare) -> bool
   .[NoDiscard, Since("0.3.0")] export let aggregate = func(shares: SignatureShare[list]) -> Result<uint8[list]>
   .[NoDiscard, Since("0.3.0")] export let message = func -> uint8[list]
-  .Since("0.3.0") export let.override equals = func(other: class) -> bool
-  .Since("0.3.0") export let.override hash_code = func -> uint32
-  .Since("0.3.0") export let.override to_string = func -> string
+  .Since("0.3.0") export override let equals = func(other: class) -> bool
+  .Since("0.3.0") export override let hash_code = func -> uint32
+  .Since("0.3.0") export override let to_string = func -> string
 .[Final, NotThreadSafe, Since("0.3.0")] export let DealerPackage = class (
   .[NoDiscard, Since("0.3.0")] export let signing_group = func -> SigningGroup
   .[NoDiscard, Since("0.3.0")] export let share_at = func(index: int) -> SigningShare
   .Since("0.3.0") export let wipe = func
-  .Since("0.3.0") export let.override to_string = func -> string
+  .Since("0.3.0") export override let to_string = func -> string
 .[NoDiscard, Since("0.3.0")] export let identifier = func(index: uint32) -> uint8[list]
   or func(suite: Suite, index: uint32) -> uint8[list]
 .[NoDiscard, Since("0.3.0")] export let parse_member = func(bytes: uint8[list]) -> Result<Member>
@@ -2407,7 +2407,7 @@ let Generators = class (
   .Since("0.3.0") export let append_u64 = func(label: uint8[list], value: uint64)
   .[NoDiscard, Since("0.3.0")] export let challenge_bytes = func(label: uint8[list], length: int) -> uint8[list]
   .[NoDiscard, Since("0.3.0")] export let fork = func -> Transcript
-  .Since("0.3.0") export let.override to_string = func -> string
+  .Since("0.3.0") export override let to_string = func -> string
 ```
 
 ## `Std.Crypto.Advanced.Oprf`
@@ -2421,9 +2421,9 @@ let Generators = class (
   .[NoDiscard, Since("0.3.0")] export let evaluated_element = func -> uint8[list]
   .[NoDiscard, Since("0.3.0")] export let evaluated_elements = func -> uint8[list][list]
   .[NoDiscard, Since("0.3.0")] export let encoded_proof = func -> uint8[list]
-  .Since("0.3.0") export let.override equals = func(other: class) -> bool
-  .Since("0.3.0") export let.override hash_code = func -> uint32
-  .Since("0.3.0") export let.override to_string = func -> string
+  .Since("0.3.0") export override let equals = func(other: class) -> bool
+  .Since("0.3.0") export override let hash_code = func -> uint32
+  .Since("0.3.0") export override let to_string = func -> string
 .[Final, NotThreadSafe, Since("0.3.0")] export let BlindState = class (
   export let init = func(curve: groups.Group, selected: Mode, private_inputs, nonces: uint8[list][list], metadata: uint8[list], blinded: class [list], verifier_key: class)
   .[NoDiscard, Since("0.3.0")] export let blinded_element = func -> uint8[list]
@@ -2432,14 +2432,14 @@ let Generators = class (
   .[NoDiscard, Since("0.3.0")] export let is_spent = func -> bool
   .[NoDiscard, Since("0.3.0")] export let finalize = func(evaluated_element, proof: uint8[list]) -> Result<uint8[list]>
   .[NoDiscard, Since("0.3.0")] export let finalize_batch = func(evaluated_elements: uint8[list][list], proof: uint8[list]) -> Result<uint8[list][list]>
-  .Since("0.3.0") export let.override to_string = func -> string
+  .Since("0.3.0") export override let to_string = func -> string
 .[Final, Since("0.3.0")] export let Client = class (
   .Since("0.3.0") export let init = func(selected: Mode, server_key: uint8[list])
   .[NoDiscard, Since("0.3.0")] export let blind_with = func(input, info, nonce: uint8[list]) -> Result<BlindState>
   .[NoDiscard, Since("0.3.0")] export let blind_batch_with = func(inputs: uint8[list][list], info: uint8[list], nonces: uint8[list][list]) -> Result<BlindState>
   .[NoDiscard, Since("0.3.0")] export let blind = func(input, info: uint8[list]) -> Result<BlindState>
   .[NoDiscard, Since("0.3.0")] export let blind_batch = func(inputs: uint8[list][list], info: uint8[list]) -> Result<BlindState>
-  .Since("0.3.0") export let.override to_string = func -> string
+  .Since("0.3.0") export override let to_string = func -> string
 .[Final, Since("0.3.0")] export let Server = class implements PrivateKey<Server> (
   .Since("0.3.0") export let init = func(selected: Mode, scalar: uint8[list])
   .Since("0.3.0") export let expose = func -> uint8[list]
@@ -2452,7 +2452,7 @@ let Generators = class (
   .[NoDiscard, Since("0.3.0")] export let evaluate = func(encoded, info: uint8[list]) -> Result<Evaluation>
   .[NoDiscard, Since("0.3.0")] export let evaluate_batch = func(encoded: uint8[list][list], info: uint8[list]) -> Result<Evaluation>
   .[NoDiscard, Since("0.3.0")] export let full_evaluate = func(input, info: uint8[list]) -> Result<uint8[list]>
-  .Since("0.3.0") export let.override to_string = func -> string
+  .Since("0.3.0") export override let to_string = func -> string
 .[NoDiscard, Since("0.3.0")] export let derive_key_pair = func(mode: Mode, seed, info: uint8[list]) -> Result<Server>
 .[NoDiscard, Since("0.3.0")] export let generate_key_pair = func(mode: Mode) -> Result<Server>
 ```
@@ -2489,7 +2489,7 @@ let Generators = class (
   .Since("0.3.0") export let wipe = func
   export let matches = func(issuer: rsa.RsaPublicKey, variant: Variant) -> bool
   export let consume = func(limbs: int) -> uint32[list]
-  .Since("0.3.0") export let.override to_string = func -> string
+  .Since("0.3.0") export override let to_string = func -> string
 .[Final, NotThreadSafe, Since("0.3.0")] export let Client = class implements Verifier<rsa.RsaPublicKey, uint8[list]> (
   .Since("0.3.0") export let init = func(server_key: rsa.RsaPublicKey, variant: Variant)
   .Since("0.3.0") export let algorithm = func -> Algorithm
@@ -2502,7 +2502,7 @@ let Generators = class (
   .[NoDiscard, Since("0.3.0")] export let blind_with_factor = func(prepared: uint8[list], salt: uint8[list], factor: uint8[list])
   .[NoDiscard, Since("0.3.0")] export let finalize = func(prepared: uint8[list], response: uint8[list], request: BlindRequest)
   .[NoDiscard, Since("0.3.0")] export let verify = func(message: uint8[list], signature: uint8[list]) -> bool
-  .Since("0.3.0") export let.override to_string = func -> string
+  .Since("0.3.0") export override let to_string = func -> string
 .[Final, NotThreadSafe, Since("0.3.0")] export let BlindSigner = class implements Signer<rsa.RsaPrivateKey, Result<uint8[list]>> (
   .Since("0.3.0") export last variant: Variant
   .Since("0.3.0") export let init = func(private_key: rsa.RsaPrivateKey, suite: Variant)
@@ -2510,7 +2510,7 @@ let Generators = class (
   .[NoDiscard, Since("0.3.0")] export let sign = func(message: uint8[list]) -> Result<uint8[list]>
   .[NoDiscard, Since("0.3.0")] export let sign_with_drbg = func(message: uint8[list], generator: drbg.ChaCha20Drbg) -> Result<uint8[list]>
   .[NoDiscard, Since("0.3.0")] export let sign_with_factor = func(message: uint8[list], factor: uint8[list]) -> Result<uint8[list]>
-  .Since("0.3.0") export let.override to_string = func -> string
+  .Since("0.3.0") export override let to_string = func -> string
 ```
 
 ## `Std.Crypto.Advanced.Sss`
@@ -2527,14 +2527,14 @@ let Generators = class (
   .[NoDiscard, Since("0.3.0")] export let expose = func -> uint8[list]
   .[NoDiscard, Since("0.3.0")] export let to_bytes = func -> uint8[list]
   .Since("0.3.0") export let wipe = func
-  .Since("0.3.0") export let.override to_string = func -> string
+  .Since("0.3.0") export override let to_string = func -> string
 .[Final, Since("0.3.0")] export let PrimeShare = class (
   .Since("0.3.0") export last x: int
   .Since("0.3.0") export let init = func(share_x: int, y: uint8[list])
   .[NoDiscard, Since("0.3.0")] export let expose = func -> uint8[list]
   .[NoDiscard, Since("0.3.0")] export let to_bytes = func -> uint8[list]
   .Since("0.3.0") export let wipe = func
-  .Since("0.3.0") export let.override to_string = func -> string
+  .Since("0.3.0") export override let to_string = func -> string
 .[NoDiscard, Since("0.3.0")] export let split_with_coefficients = func(secret: uint8[list], parts: int, threshold: int, coefficients: uint8[list]) -> Gf256Share[list]
 .[NoDiscard, Since("0.3.0")] export let split = func(secret: uint8[list], parts: int, threshold: int) -> Result<Gf256Share[list]>
 .[NoDiscard, Since("0.3.0")] export let parse_share = func(bytes: uint8[list]) -> Result<Gf256Share>
@@ -2574,7 +2574,7 @@ let Generators = class (
   export let init = func(key_curve: ecdsa.Curve)
   export let algorithm = func -> Algorithm
   .NoDiscard export let diffie_hellman = func(private_key: ecdsa.EcPrivateKey, peer: ecdsa.EcPublicKey) -> Result<SecretBytes>
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[NoDiscard, Since("0.3.0")] export let diffie_hellman = func(private_key: ecdsa.EcPrivateKey, peer: ecdsa.EcPublicKey) -> Result<SecretBytes>
 ```
 
@@ -2591,9 +2591,9 @@ let Generators = class (
   export last curve: Curve
   export let init = func(key_curve: Curve, sec1: uint8[list])
   .NoDiscard export let to_sec1 = func(compressed: bool) -> uint8[list]
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 .[Final, Since("0.3.0")] export let EcPrivateKey = class implements PrivateKey<EcdsaSigner> (
   export last curve: Curve
   export let init = func(key_curve: Curve, bytes: uint8[list])
@@ -2603,7 +2603,7 @@ let Generators = class (
   export let lock = func
   export let public_key_bytes = func -> uint8[list]
   .NoDiscard export let public_key = func -> EcPublicKey
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[Final, Since("0.3.0")] export let EcdsaSigner = class implements Signer<EcPrivateKey, uint8[list]>, Verifier<EcPublicKey, uint8[list]> (
   export last hash: Algorithm
   export last low_s: bool
@@ -2614,7 +2614,7 @@ let Generators = class (
   .NoDiscard export let sign_raw = func(message: uint8[list]) -> uint8[list]
   .NoDiscard export let sign_digest = func(digest: uint8[list]) -> uint8[list]
   export let verify = func(message: uint8[list], signature: uint8[list]) -> bool
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[Final, Since("0.3.0")] export let EcdsaVerifier = class implements Verifier<EcPublicKey, uint8[list]> (
   export last hash: Algorithm
   export last require_low_s: bool
@@ -2624,7 +2624,7 @@ let Generators = class (
   export let verify = func(message: uint8[list], signature: uint8[list]) -> bool
   .NoDiscard export let verify_raw = func(message: uint8[list], signature: uint8[list]) -> bool
   .NoDiscard export let verify_digest = func(digest: uint8[list], signature: uint8[list]) -> bool
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[NoDiscard, Since("0.3.0")] export let der_to_raw = func(curve: Curve, der: uint8[list]) -> Result<uint8[list]>
 .[NoDiscard, Since("0.3.0")] export let raw_to_der = func(curve: Curve, raw: uint8[list]) -> Result<uint8[list]>
 .[NoDiscard, Since("0.3.0")] export let parse_public_key = func(curve: Curve, sec1: uint8[list]) -> Result<EcPublicKey>
@@ -2639,9 +2639,9 @@ let Generators = class (
 .[Final, Since("0.3.0")] export let Ed25519PublicKey = class (
   export let init = func(bytes: uint8[list])
   .NoDiscard export let to_bytes = func -> uint8[list]
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 .[Final, Since("0.3.0")] export let Ed25519PrivateKey = class implements PrivateKey<Ed25519Signer> (
   export let init = func(seed: uint8[list])
   export let expose = func -> uint8[list]
@@ -2650,7 +2650,7 @@ let Generators = class (
   export let lock = func
   export let public_key_bytes = func -> uint8[list]
   .NoDiscard export let public_key = func -> Ed25519PublicKey
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[Final, Since("0.3.0")] export let Ed25519Signer = class implements Signer<Ed25519PrivateKey, uint8[list]>, Verifier<Ed25519PublicKey, uint8[list]> (
   export let init = func(private_key: Ed25519PrivateKey)
   export let algorithm = func -> Algorithm
@@ -2659,7 +2659,7 @@ let Generators = class (
   .NoDiscard export let sign_with_context = func(message: uint8[list], context: uint8[list]) -> uint8[list]
   .NoDiscard export let sign_prehashed = func(message: uint8[list], context: uint8[list]) -> uint8[list]
   export let verify = func(message: uint8[list], signature: uint8[list]) -> bool
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[Final, Since("0.3.0")] export let Ed25519Verifier = class implements Verifier<Ed25519PublicKey, uint8[list]> (
   export let init = func(public_key: Ed25519PublicKey)
   export let algorithm = func -> Algorithm
@@ -2667,7 +2667,7 @@ let Generators = class (
   export let verify = func(message: uint8[list], signature: uint8[list]) -> bool
   .NoDiscard export let verify_with_context = func(message: uint8[list], signature: uint8[list], context: uint8[list])
   .NoDiscard export let verify_prehashed = func(message: uint8[list], signature: uint8[list], context: uint8[list])
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[NoDiscard, Since("0.3.0")] export let generate_key_pair = func -> Result<Ed25519PrivateKey>
 .[NoDiscard, Since("0.3.0")] export let parse_public_key = func(bytes: uint8[list]) -> Result<Ed25519PublicKey>
 ```
@@ -2679,9 +2679,9 @@ let Generators = class (
 .[Final, Since("0.3.0")] export let Ed448PublicKey = class (
   export let init = func(bytes: uint8[list])
   .NoDiscard export let to_bytes = func -> uint8[list]
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 .[Final, Since("0.3.0")] export let Ed448PrivateKey = class implements PrivateKey<Ed448Signer> (
   export let init = func(seed: uint8[list])
   export let expose = func -> uint8[list]
@@ -2690,7 +2690,7 @@ let Generators = class (
   export let lock = func
   export let public_key_bytes = func -> uint8[list]
   .NoDiscard export let public_key = func -> Ed448PublicKey
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[Final, Since("0.3.0")] export let Ed448Signer = class implements Signer<Ed448PrivateKey, uint8[list]>, Verifier<Ed448PublicKey, uint8[list]> (
   export let init = func(private_key: Ed448PrivateKey)
   export let algorithm = func -> Algorithm
@@ -2699,7 +2699,7 @@ let Generators = class (
   .NoDiscard export let sign_with_context = func(message: uint8[list], context: uint8[list]) -> uint8[list]
   .NoDiscard export let sign_prehashed = func(message: uint8[list], context: uint8[list]) -> uint8[list]
   export let verify = func(message: uint8[list], signature: uint8[list]) -> bool
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[Final, Since("0.3.0")] export let Ed448Verifier = class implements Verifier<Ed448PublicKey, uint8[list]> (
   export let init = func(public_key: Ed448PublicKey)
   export let algorithm = func -> Algorithm
@@ -2707,7 +2707,7 @@ let Generators = class (
   export let verify = func(message: uint8[list], signature: uint8[list]) -> bool
   .NoDiscard export let verify_with_context = func(message: uint8[list], signature: uint8[list], context: uint8[list])
   .NoDiscard export let verify_prehashed = func(message: uint8[list], signature: uint8[list], context: uint8[list])
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[NoDiscard, Since("0.3.0")] export let generate_key_pair = func -> Result<Ed448PrivateKey>
 .[NoDiscard, Since("0.3.0")] export let parse_public_key = func(bytes: uint8[list]) -> Result<Ed448PublicKey>
 ```
@@ -2729,9 +2729,9 @@ let Generators = class (
   export last kem: Kem
   export let init = func(key_kem: Kem, bytes: uint8[list])
   .NoDiscard export let to_bytes = func -> uint8[list]
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 .[Final, Since("0.3.0")] export let HpkePrivateKey = class implements PrivateKey<DhKem> (
   export last kem: Kem
   export let init = func(key_kem: Kem, bytes: uint8[list])
@@ -2741,7 +2741,7 @@ let Generators = class (
   export let lock = func
   export let public_key_bytes = func -> uint8[list]
   .NoDiscard export let public_key = func -> HpkePublicKey
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[NoDiscard, Since("0.3.0")] export let derive_key_pair = func(kem: Kem, ikm: uint8[list]) -> HpkePrivateKey
 .[NoDiscard, Since("0.3.0")] export let generate_key_pair = func(kem: Kem) -> Result<HpkePrivateKey>
 .[NoDiscard, Since("0.3.0")] export let parse_public_key = func(kem: Kem, bytes: uint8[list]) -> Result<HpkePublicKey>
@@ -2758,7 +2758,7 @@ let Generators = class (
   export let encapsulate = func(public_key: HpkePublicKey) -> Encapsulation<SecretBytes, uint8[list]>
   export let decapsulate = func(private_key: HpkePrivateKey, ciphertext: uint8[list]) -> Result<SecretBytes>
   .NoDiscard export let auth_decapsulate = func(private_key: HpkePrivateKey, ciphertext: uint8[list], sender: HpkePublicKey)
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .Final let Schedule = class (
   export last suite_id: uint8[list]
   export last kdf: Kdf
@@ -2771,27 +2771,27 @@ let Generators = class (
   export let seal = func(sequence: int64, aad: uint8[list], plaintext: uint8[list]) -> uint8[list]
   export let open = func(sequence: int64, aad: uint8[list], ciphertext: uint8[list]) -> Result<uint8[list]>
   export let export_secret = func(exporter_context: uint8[list], length: int) -> uint8[list]
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[Final, Since("0.3.0")] export let SenderContext = class (
   export last enc: uint8[list]
   export let sequence: int64 = 0 { get }
   export let init = func(encapsulated: uint8[list], keys: Schedule)
   .NoDiscard export let seal = func(aad: uint8[list], plaintext: uint8[list]) -> uint8[list]
   .NoDiscard export let export_secret = func(exporter_context: uint8[list], length: int) -> uint8[list]
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[Final, Since("0.3.0")] export let ReceiverContext = class (
   export let sequence: int64 = 0 { get }
   export let init = func(keys: Schedule)
   .NoDiscard export let open = func(aad: uint8[list], ciphertext: uint8[list]) -> Result<uint8[list]>
   .NoDiscard export let export_secret = func(exporter_context: uint8[list], length: int) -> uint8[list]
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[Final, Since("0.3.0")] export let SealedMessage = class (
   export last enc: uint8[list]
   export last ciphertext: uint8[list]
   export let init = func(encapsulated: uint8[list], sealed_bytes: uint8[list])
-  .[NoDiscard, Since("0.3.0")] export let.override equals = func(other: class) -> bool
-  .[NoDiscard, Since("0.3.0")] export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  .[NoDiscard, Since("0.3.0")] export override let equals = func(other: class) -> bool
+  .[NoDiscard, Since("0.3.0")] export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 .[Final, Since("0.3.0")] export let Suite = class (
   export last kem: Kem
   export last kdf: Kdf
@@ -2811,7 +2811,7 @@ let Generators = class (
   .NoDiscard export let setup_auth_psk_receiver = func(enc: uint8[list], private_key: HpkePrivateKey, info: uint8[list], psk: uint8[list], psk_id: uint8[list], sender: HpkePublicKey) -> Result<ReceiverContext>
   .NoDiscard export let seal = func(public_key: HpkePublicKey, info: uint8[list], aad: uint8[list], plaintext: uint8[list])
   .NoDiscard export let open = func(enc: uint8[list], private_key: HpkePrivateKey, info: uint8[list], aad: uint8[list], ciphertext: uint8[list]) -> Result<uint8[list]>
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 ```
 
 ## `Std.Crypto.Asymmetric.Rsa`
@@ -2824,9 +2824,9 @@ let Generators = class (
   export let bits = func -> int
   .NoDiscard export let modulus = func -> uint8[list]
   .NoDiscard export let exponent = func -> uint8[list]
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 .[Final, Since("0.3.0")] export let RsaPrivateKey = class implements PrivateKey<RsaPrivateKey> (
   export last public_key: RsaPublicKey
   export last core: rsa_core.PrivateCore
@@ -2837,13 +2837,13 @@ let Generators = class (
   export let lock = func
   export let public_key_bytes = func -> uint8[list]
   export let bits = func -> int
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[NoDiscard, Since("0.3.0")] export let parse_public_key = func(modulus: uint8[list], exponent: uint8[list]) -> Result<RsaPublicKey>
 .[NoDiscard, Since("0.3.0")] export let parse_private_key = func(modulus: uint8[list], exponent: uint8[list], private_exponent: uint8[list], prime_p: uint8[list], prime_q: uint8[list], exponent_p: uint8[list], exponent_q: uint8[list], coefficient: uint8[list]) -> Result<RsaPrivateKey>
 .Final let ByteSource = class (
   export let init = func
   export let take = func(count: int) -> Result<uint8[list]>
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[NoDiscard, Since("0.3.0")] export let generate_key_pair = func(bits: int) -> Result<RsaPrivateKey>
   or func(bits: int, random: drbg.ChaCha20Drbg) -> Result<RsaPrivateKey>
 ```
@@ -2860,7 +2860,7 @@ let Generators = class (
   .NoDiscard export let encrypt_with_seed = func(key: rsa.RsaPublicKey, message: uint8[list], label: uint8[list], seed: uint8[list]) -> uint8[list]
   .NoDiscard export let encrypt = func(key: rsa.RsaPublicKey, message: uint8[list], label: uint8[list]) -> Result<uint8[list]>
   .NoDiscard export let decrypt = func(key: rsa.RsaPrivateKey, ciphertext: uint8[list], label: uint8[list])
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 ```
 
 ## `Std.Crypto.Asymmetric.RsaPkcs1v15`
@@ -2874,7 +2874,7 @@ let Generators = class (
   export let public_key = func -> rsa.RsaPublicKey
   export let verify = func(message: uint8[list], signature: uint8[list]) -> bool
   .NoDiscard export let verify_digest = func(digest: uint8[list], signature: uint8[list]) -> bool
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 ```
 
 ## `Std.Crypto.Asymmetric.RsaPss`
@@ -2891,7 +2891,7 @@ let Generators = class (
   .NoDiscard export let try_sign = func(message: uint8[list]) -> Result<uint8[list]>
   export let sign = func(message: uint8[list]) -> uint8[list]
   export let verify = func(message: uint8[list], signature: uint8[list]) -> bool
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[Final, Since("0.3.0")] export let RsaPssVerifier = class implements Verifier<rsa.RsaPublicKey, uint8[list]> (
   export last hash: Algorithm
   .Since("0.3.0") export last mask_hash: Algorithm
@@ -2901,7 +2901,7 @@ let Generators = class (
   export let public_key = func -> rsa.RsaPublicKey
   export let verify = func(message: uint8[list], signature: uint8[list]) -> bool
   .NoDiscard export let verify_digest = func(digest: uint8[list], signature: uint8[list]) -> bool
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 ```
 
 ## `Std.Crypto.Asymmetric.X25519`
@@ -2912,13 +2912,13 @@ let Generators = class (
   export let init = func
   export let algorithm = func -> Algorithm
   .NoDiscard export let diffie_hellman = func(private_key: X25519PrivateKey, peer: X25519PublicKey) -> Result<SecretBytes>
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[Final, Since("0.3.0")] export let X25519PublicKey = class (
   export let init = func(bytes: uint8[list])
   .NoDiscard export let to_bytes = func -> uint8[list]
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 .[Final, Since("0.3.0")] export let X25519PrivateKey = class implements PrivateKey<X25519> (
   export let init = func(bytes: uint8[list])
   export let expose = func -> uint8[list]
@@ -2928,7 +2928,7 @@ let Generators = class (
   export let public_key_bytes = func -> uint8[list]
   .NoDiscard export let public_key = func -> X25519PublicKey
   .NoDiscard export let diffie_hellman = func(peer: X25519PublicKey) -> Result<SecretBytes>
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[NoDiscard, Since("0.3.0")] export let generate_key_pair = func -> Result<X25519PrivateKey>
 .[NoDiscard, Since("0.3.0")] export let parse_public_key = func(bytes: uint8[list]) -> Result<X25519PublicKey>
 .[NoDiscard, Since("0.3.0")] export let x25519 = func(scalar: uint8[list], u: uint8[list]) -> uint8[list]
@@ -2942,13 +2942,13 @@ let Generators = class (
   export let init = func
   export let algorithm = func -> Algorithm
   .NoDiscard export let diffie_hellman = func(private_key: X448PrivateKey, peer: X448PublicKey) -> Result<SecretBytes>
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[Final, Since("0.3.0")] export let X448PublicKey = class (
   export let init = func(bytes: uint8[list])
   .NoDiscard export let to_bytes = func -> uint8[list]
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 .[Final, Since("0.3.0")] export let X448PrivateKey = class implements PrivateKey<X448> (
   export let init = func(bytes: uint8[list])
   export let expose = func -> uint8[list]
@@ -2958,7 +2958,7 @@ let Generators = class (
   export let public_key_bytes = func -> uint8[list]
   .NoDiscard export let public_key = func -> X448PublicKey
   .NoDiscard export let diffie_hellman = func(peer: X448PublicKey) -> Result<SecretBytes>
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[NoDiscard, Since("0.3.0")] export let generate_key_pair = func -> Result<X448PrivateKey>
 .[NoDiscard, Since("0.3.0")] export let parse_public_key = func(bytes: uint8[list]) -> Result<X448PublicKey>
 .[NoDiscard, Since("0.3.0")] export let x448 = func(scalar: uint8[list], u: uint8[list]) -> uint8[list]
@@ -3003,7 +3003,7 @@ let Codec = class<T> (
   .Since("0.3.1") export let set_lock_codec = func(encode: func(T) -> uint8[list], decode: func(uint8[list]) -> T)
   .[NoDiscard, Since("0.3.1")] export let try_lock = func -> Result<Unit>
   .Since("0.3.0") export let lock = func
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .Since("0.3.0") export let zero_bytes = func(bytes: uint8[list])
 ```
 
@@ -3020,7 +3020,7 @@ let Codec = class<T> (
   .[NoDiscard, Since("0.3.0")] export let try_lock = func -> Result<Unit>
   .Since("0.3.0") export let lock = func
   .[NoDiscard, Since("0.3.0")] export let ct_equals = func(other: SecretBytes) -> bool
-  .Since("0.3.0") export let.override to_string = func -> string
+  .Since("0.3.0") export override let to_string = func -> string
 ```
 
 ## `Std.Crypto.Core.SecretKey`
@@ -3035,7 +3035,7 @@ let Codec = class<T> (
   export let lock = func
   export let key_length = func -> int
   .NoDiscard export let ct_equals = func(other: SecretKey<Alg>) -> bool
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 ```
 
 ## `Std.Crypto.CryptographicPrimitive`
@@ -3071,7 +3071,7 @@ let Codec = class<T> (
   .Since("0.3.0") export let algorithm = func -> Algorithm
   .[NoDiscard, Since("0.3.0")] export let try_sign = func(message: uint8[list]) -> Result<uint8[list]>
   .[NoDiscard, Since("0.3.0")] export let sign = func(message: uint8[list]) -> uint8[list]
-  .Since("0.3.0") export let.override to_string = func -> string
+  .Since("0.3.0") export override let to_string = func -> string
 ```
 
 ## `Std.Crypto.Enclave.Dcap`
@@ -3090,9 +3090,9 @@ let Codec = class<T> (
   .[NoDiscard, Since("0.3.0")] export let report_data = func -> uint8[list]
   .[NoDiscard, Since("0.3.0")] export let measurement = func -> uint8[list]
   .[NoDiscard, Since("0.3.0")] export let debug = func -> bool
-  .Since("0.3.0") export let.override equals = func(other: class) -> bool
-  .Since("0.3.0") export let.override hash_code = func -> uint32
-  .Since("0.3.0") export let.override to_string = func -> string
+  .Since("0.3.0") export override let equals = func(other: class) -> bool
+  .Since("0.3.0") export override let hash_code = func -> uint32
+  .Since("0.3.0") export override let to_string = func -> string
 let Evidence = class (
   export last quote: Quote
   export last signed_bytes: uint8[list]
@@ -3101,7 +3101,7 @@ let Evidence = class (
   export last qe_signature: uint8[list]
   export last qe_authentication: uint8[list]
   export let init = func(value: Quote, body, sig, key, qe_sig, qe_auth: uint8[list])
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[NoDiscard, Since("0.3.0")] export let parse = func(quote: uint8[list]) -> Result<Quote>
 .[NoDiscard, Since("0.3.0")] export let verify_signed = func(quote: uint8[list], trusted_root_der: uint8[list], at: instant.Instant)
 .Since("0.3.0") export let CollateralVerifier = interface (
@@ -3120,28 +3120,28 @@ let Evidence = class (
   .Since("0.3.0") export let init = func(payload: string, signature_bytes, signer_certificate: uint8[list])
   .[NoDiscard, Since("0.3.0")] export let signature_bytes = func -> uint8[list]
   .[NoDiscard, Since("0.3.0")] export let certificate_der = func -> uint8[list]
-  .Since("0.3.0") export let.override equals = func(other: class) -> bool
-  .Since("0.3.0") export let.override hash_code = func -> uint32
-  .Since("0.3.0") export let.override to_string = func -> string
+  .Since("0.3.0") export override let equals = func(other: class) -> bool
+  .Since("0.3.0") export override let hash_code = func -> uint32
+  .Since("0.3.0") export override let to_string = func -> string
 let PckTcb = class (
   export last svns: uint8[list]
   export last pce_svn: int
   export last pce_id: uint8[list]
   export last fmspc: uint8[list]
   export let init = func(components: uint8[list], svn: int, pce, family: uint8[list])
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 let Collateral = class (
   export let init = func(tcb_info: SignedJson, qe_identity: SignedJson, issuer_der, root_list, pck_list: uint8[list], statuses: TcbStatus[list])
   export let verify = func(quote: dcap.Quote, pck_der: uint8[list], trusted_root_der: uint8[list], at: instant.Instant, expected: dcap.Platform) -> Result<Unit>
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[Final, Since("0.3.0")] export let SgxCollateralVerifier = class implements dcap.CollateralVerifier (
   .Since("0.3.0") export let init = func(tcb_info: SignedJson, qe_identity: SignedJson, issuer_der, root_list, pck_list: uint8[list])
   .[NoDiscard, Since("0.3.0")] export let verify = func(quote: dcap.Quote, pck_der: uint8[list], trusted_root_der: uint8[list], at: instant.Instant) -> Result<Unit>
-  .Since("0.3.0") export let.override to_string = func -> string
+  .Since("0.3.0") export override let to_string = func -> string
 .[Final, Since("0.3.0")] export let TdxCollateralVerifier = class implements dcap.CollateralVerifier (
   .Since("0.3.0") export let init = func(tcb_info: SignedJson, qe_identity: SignedJson, issuer_der, root_list, pck_list: uint8[list])
   .[NoDiscard, Since("0.3.0")] export let verify = func(quote: dcap.Quote, pck_der: uint8[list], trusted_root_der: uint8[list], at: instant.Instant) -> Result<Unit>
-  .Since("0.3.0") export let.override to_string = func -> string
+  .Since("0.3.0") export override let to_string = func -> string
 ```
 
 ## `Std.Crypto.Enclave.Envelope`
@@ -3158,7 +3158,7 @@ let Collateral = class (
   export last wrapped: uint8[list]
   export let uses: uint32 = 0
   export let init = func(key: uint8[list], nonce_prefix: uint8[list], header_metadata: uint8[list], wrapped_key: uint8[list])
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .Final let Header = class (
   export last version: uint32
   export last nonce: uint8[list]
@@ -3166,7 +3166,7 @@ let Collateral = class (
   export last wrapped: uint8[list]
   export last encoded: uint8[list]
   export let init = func(key_version: uint32, data_nonce: uint8[list], wrap_metadata: uint8[list], wrapped_key: uint8[list], header_bytes: uint8[list])
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[Final, NotThreadSafe, Since("0.3.0")] export let Envelope = class<Handle> implements EnvelopeCrypter (
   .Since("0.3.0") export let init = func(provider: VersionedKeyStore<Handle>, key_label: string, version: uint32, uses_per_dek: int)
   .[NoDiscard, Since("0.3.0")] export let rotate_kek = func(version: uint32) -> Result<Unit>
@@ -3175,7 +3175,7 @@ let Collateral = class (
   .[NoDiscard, Since("0.3.0")] export let seal_with_drbg = func(plaintext: uint8[list], associated_data: uint8[list], generator: drbg.ChaCha20Drbg) -> Result<uint8[list]>
   .[NoDiscard, Since("0.3.0")] export let seal_with_material = func(plaintext: uint8[list], associated_data: uint8[list], material: uint8[list]) -> Result<uint8[list]>
   .[NoDiscard, Since("0.3.0")] export let open = func(envelope: uint8[list], associated_data: uint8[list]) -> Result<uint8[list]>
-  .Since("0.3.0") export let.override to_string = func -> string
+  .Since("0.3.0") export override let to_string = func -> string
 ```
 
 ## `Std.Crypto.Enclave.MemoryKeyStore`
@@ -3183,26 +3183,26 @@ let Collateral = class (
 ```text
 .Since("0.3.0") export let MemoryKeyStore = module (
 .Final let Owner = class (
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[Final, Since("0.3.0")] export let MemoryKeyHandle = class (
   .Since("0.3.0") export last label: string
   .Since("0.3.0") export last version: uint32
   .Since("0.3.0") export last algorithm: Algorithm
   export let init = func(store: Owner, name: string, generation: uint32, use: Algorithm)
-  .Since("0.3.0") export let.override equals = func(other: class) -> bool
-  .Since("0.3.0") export let.override hash_code = func -> uint32
-  .Since("0.3.0") export let.override to_string = func -> string
+  .Since("0.3.0") export override let equals = func(other: class) -> bool
+  .Since("0.3.0") export override let hash_code = func -> uint32
+  .Since("0.3.0") export override let to_string = func -> string
 .Final let KeyRecord = class (
   export last handle: MemoryKeyHandle
   export last material: secret.SecretBytes
   export let init = func(reference: MemoryKeyHandle, bytes: uint8[list])
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .Final let LabelRecord = class (
   export last label: string
   export last algorithm: Algorithm
   export let latest: uint32 = 0
   export let init = func(name: string, use: Algorithm)
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[Final, NotThreadSafe, Since("0.3.0")] export let MemoryKeyStore = class implements VersionedKeyStore<MemoryKeyHandle> (
   .[NoDiscard, Since("0.3.0")] export let provider_name = func -> string
   .[NoDiscard, Since("0.3.0")] export let generate_key = func(algorithm: Algorithm, label: string) -> Result<MemoryKeyHandle>
@@ -3213,7 +3213,7 @@ let Collateral = class (
   .[NoDiscard, Since("0.3.0")] export let wrap_key = func(key: MemoryKeyHandle, data_key: uint8[list], associated_data: uint8[list])
   .[NoDiscard, Since("0.3.0")] export let unwrap_key = func(key: MemoryKeyHandle, wrapped: uint8[list], associated_data: uint8[list])
   .[NoDiscard, Since("0.3.0")] export let delete_key = func(key: MemoryKeyHandle) -> Result<Unit>
-  .Since("0.3.0") export let.override to_string = func -> string
+  .Since("0.3.0") export override let to_string = func -> string
 ```
 
 ## `Std.Crypto.Enclave.Nitro`
@@ -3224,9 +3224,9 @@ let Collateral = class (
   .Since("0.3.0") export last index: int
   .Since("0.3.0") export let init = func(register: int, bytes: uint8[list])
   .[NoDiscard, Since("0.3.0")] export let to_bytes = func -> uint8[list]
-  .Since("0.3.0") export let.override equals = func(other: class) -> bool
-  .Since("0.3.0") export let.override hash_code = func -> uint32
-  .Since("0.3.0") export let.override to_string = func -> string
+  .Since("0.3.0") export override let equals = func(other: class) -> bool
+  .Since("0.3.0") export override let hash_code = func -> uint32
+  .Since("0.3.0") export override let to_string = func -> string
 .[Final, Since("0.3.0")] export let Document = class (
   .Since("0.3.0") export last module_id: string
   .Since("0.3.0") export last timestamp_millis: uint64
@@ -3238,9 +3238,9 @@ let Collateral = class (
   .[NoDiscard, Since("0.3.0")] export let public_key = func -> Optional<uint8[list]>
   .[NoDiscard, Since("0.3.0")] export let certificate_der = func -> uint8[list]
   .[NoDiscard, Since("0.3.0")] export let to_bytes = func -> uint8[list]
-  .Since("0.3.0") export let.override equals = func(other: class) -> bool
-  .Since("0.3.0") export let.override hash_code = func -> uint32
-  .Since("0.3.0") export let.override to_string = func -> string
+  .Since("0.3.0") export override let equals = func(other: class) -> bool
+  .Since("0.3.0") export override let hash_code = func -> uint32
+  .Since("0.3.0") export override let to_string = func -> string
 let Reader = class (
   export let init = func(bytes: uint8[list])
   export let peek = func -> int
@@ -3251,7 +3251,7 @@ let Reader = class (
   export let text = func(maximum: int) -> Result<string>
   export let optional_bytes = func -> Result<Optional<uint8[list]>>
   export let finish = func -> Result<Unit>
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 let SignedReport = class (
   export last document: Document
   export last bundle: uint8[list][list]
@@ -3259,7 +3259,7 @@ let SignedReport = class (
   export last payload: uint8[list]
   export last signature: uint8[list]
   export let init = func(claims: Document, ca: uint8[list][list], header, signed, sig: uint8[list])
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 let Payload = class (
   export let module_id: string = ""
   export let sha384: bool = false
@@ -3270,7 +3270,7 @@ let Payload = class (
   export let nonce: Optional<uint8[list]> = Optional<uint8[list]>.None
   export let user_data: Optional<uint8[list]> = Optional<uint8[list]>.None
   export let key: Optional<uint8[list]> = Optional<uint8[list]>.None
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[NoDiscard, Since("0.3.0")] export let parse = func(report: uint8[list]) -> Result<Document>
 .[NoDiscard, Since("0.3.0")] export let verify_signed = func(report: uint8[list], trusted_root_der: uint8[list], at: instant.Instant)
 .[NoDiscard, Since("0.3.0")] export let verify = func(report: uint8[list], trusted_root_der: uint8[list], at: instant.Instant, expected_nonce: uint8[list], expected_pcrs: Measurement[list], max_age_millis: int64) -> Result<Document>
@@ -3297,9 +3297,9 @@ let Payload = class (
   .[NoDiscard, Since("0.3.0")] export let reported_tcb = func -> uint64
   .[NoDiscard, Since("0.3.0")] export let vmpl = func -> uint32
   .[NoDiscard, Since("0.3.0")] export let debug_allowed = func -> bool
-  .Since("0.3.0") export let.override equals = func(other: class) -> bool
-  .Since("0.3.0") export let.override hash_code = func -> uint32
-  .Since("0.3.0") export let.override to_string = func -> string
+  .Since("0.3.0") export override let equals = func(other: class) -> bool
+  .Since("0.3.0") export override let hash_code = func -> uint32
+  .Since("0.3.0") export override let to_string = func -> string
 .[NoDiscard, Since("0.3.0")] export let parse = func(bytes: uint8[list]) -> Result<Report>
 .[NoDiscard, Since("0.3.0")] export let verify = func(bytes: uint8[list], vcek_der, ask_der, trusted_ark_der: uint8[list], at: time.Instant, expected_data, expected_measurement: uint8[list], minimum_tcb: uint64, allow_debug: bool = false) -> Result<Report>
 .[NoDiscard, Since("0.3.0")] export let parse_milan_ca = func(bytes: uint8[list]) -> Result<certs.Certificate>
@@ -3345,7 +3345,7 @@ let Node = class (
   export let init = func(input_cv: uint32[list], block_words: uint32[list], block_counter: uint64, block_length: int, node_flags: int)
   export let chaining_value = func -> uint32[list]
   export let root_block = func(index: uint64) -> uint8[list]
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[Final, Since("0.3.0")] export let Blake3 = class implements ExtendableOutput<Blake3> (
   export let init = func
   export let start = func(key_value: uint32[list], mode: int)
@@ -3356,7 +3356,7 @@ let Node = class (
   export let update = func(bytes: uint8[list])
   export let finish = func -> uint8[list]
   export let squeeze = func(count: int) -> uint8[list]
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[NoDiscard, Since("0.3.0")] export let hash = func(bytes: uint8[list], length: int) -> uint8[list]
 .[NoDiscard, Since("0.3.0")] export let keyed_hash = func(key: uint8[list], bytes: uint8[list], length: int) -> uint8[list]
 .[NoDiscard, Since("0.3.0")] export let derive_key = func(context: string, material: uint8[list], length: int) -> uint8[list]
@@ -3377,7 +3377,7 @@ let Node = class (
   export let root_at = func(tree_size: int) -> uint8[list]
   export let inclusion_proof = func(index: int, tree_size: int) -> uint8[list][list]
   export let consistency_proof = func(old_size: int, new_size: int) -> uint8[list][list]
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[NoDiscard, Since("0.3.0")] export let verify_inclusion = func<H: StreamingDigest<H>>(leaf: uint8[list], index: int, tree_size: int, proof: uint8[list][list], root: uint8[list]) -> bool
 .[NoDiscard, Since("0.3.0")] export let verify_consistency = func<H: StreamingDigest<H>>(old_size: int, new_size: int, old_root: uint8[list], new_root: uint8[list], proof: uint8[list][list]) -> bool
 ```
@@ -3394,7 +3394,7 @@ let Node = class (
   export let algorithm = func -> Algorithm
   export let update = func(bytes: uint8[list])
   export let finish = func -> uint8[list]
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[NoDiscard, Since("0.3.0")] export let sha224 = func(bytes: uint8[list]) -> uint8[list]
 .[Final, Since("0.3.0")] export let Sha256 = class implements StreamingDigest<Sha256> (
   export let init = func
@@ -3404,7 +3404,7 @@ let Node = class (
   export let algorithm = func -> Algorithm
   export let update = func(bytes: uint8[list])
   export let finish = func -> uint8[list]
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[NoDiscard, Since("0.3.0")] export let sha256 = func(bytes: uint8[list]) -> uint8[list]
 .[Final, Since("0.3.0")] export let Sha384 = class implements StreamingDigest<Sha384> (
   export let init = func
@@ -3414,7 +3414,7 @@ let Node = class (
   export let algorithm = func -> Algorithm
   export let update = func(bytes: uint8[list])
   export let finish = func -> uint8[list]
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[NoDiscard, Since("0.3.0")] export let sha384 = func(bytes: uint8[list]) -> uint8[list]
 .[Final, Since("0.3.0")] export let Sha512 = class implements StreamingDigest<Sha512> (
   export let init = func
@@ -3424,7 +3424,7 @@ let Node = class (
   export let algorithm = func -> Algorithm
   export let update = func(bytes: uint8[list])
   export let finish = func -> uint8[list]
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[NoDiscard, Since("0.3.0")] export let sha512 = func(bytes: uint8[list]) -> uint8[list]
 .[Final, Since("0.3.0")] export let Sha512_256 = class implements StreamingDigest<Sha512_256> (
   export let init = func
@@ -3434,7 +3434,7 @@ let Node = class (
   export let algorithm = func -> Algorithm
   export let update = func(bytes: uint8[list])
   export let finish = func -> uint8[list]
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[NoDiscard, Since("0.3.0")] export let sha512_256 = func(bytes: uint8[list]) -> uint8[list]
 ```
 
@@ -3450,7 +3450,7 @@ let Node = class (
   export let algorithm = func -> Algorithm
   export let update = func(bytes: uint8[list])
   export let finish = func -> uint8[list]
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[NoDiscard, Since("0.3.0")] export let sha3_224 = func(bytes: uint8[list]) -> uint8[list]
 .[Final, Since("0.3.0")] export let Sha3_256 = class implements StreamingDigest<Sha3_256> (
   export let init = func
@@ -3460,7 +3460,7 @@ let Node = class (
   export let algorithm = func -> Algorithm
   export let update = func(bytes: uint8[list])
   export let finish = func -> uint8[list]
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[NoDiscard, Since("0.3.0")] export let sha3_256 = func(bytes: uint8[list]) -> uint8[list]
 .[Final, Since("0.3.0")] export let Sha3_384 = class implements StreamingDigest<Sha3_384> (
   export let init = func
@@ -3470,7 +3470,7 @@ let Node = class (
   export let algorithm = func -> Algorithm
   export let update = func(bytes: uint8[list])
   export let finish = func -> uint8[list]
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[NoDiscard, Since("0.3.0")] export let sha3_384 = func(bytes: uint8[list]) -> uint8[list]
 .[Final, Since("0.3.0")] export let Sha3_512 = class implements StreamingDigest<Sha3_512> (
   export let init = func
@@ -3480,7 +3480,7 @@ let Node = class (
   export let algorithm = func -> Algorithm
   export let update = func(bytes: uint8[list])
   export let finish = func -> uint8[list]
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[NoDiscard, Since("0.3.0")] export let sha3_512 = func(bytes: uint8[list]) -> uint8[list]
 .[Final, Since("0.3.0")] export let Shake128 = class implements ExtendableOutput<Shake128> (
   export let init = func
@@ -3491,7 +3491,7 @@ let Node = class (
   export let update = func(bytes: uint8[list])
   export let finish = func -> uint8[list]
   export let squeeze = func(count: int) -> uint8[list]
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[NoDiscard, Since("0.3.0")] export let shake128 = func(bytes: uint8[list], length: int) -> uint8[list]
 .[Final, Since("0.3.0")] export let Shake256 = class implements ExtendableOutput<Shake256> (
   export let init = func
@@ -3502,7 +3502,7 @@ let Node = class (
   export let update = func(bytes: uint8[list])
   export let finish = func -> uint8[list]
   export let squeeze = func(count: int) -> uint8[list]
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[NoDiscard, Since("0.3.0")] export let shake256 = func(bytes: uint8[list], length: int) -> uint8[list]
 .[Final, Since("0.3.0")] export let CShake128 = class implements ExtendableOutput<CShake128> (
   export let init = func
@@ -3513,7 +3513,7 @@ let Node = class (
   export let update = func(bytes: uint8[list])
   export let finish = func -> uint8[list]
   export let squeeze = func(count: int) -> uint8[list]
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[NoDiscard, Since("0.3.0")] export let cshake128 = func(bytes: uint8[list], length: int, function_name: uint8[list], customization: uint8[list])
 .[Final, Since("0.3.0")] export let CShake256 = class implements ExtendableOutput<CShake256> (
   export let init = func
@@ -3524,7 +3524,7 @@ let Node = class (
   export let update = func(bytes: uint8[list])
   export let finish = func -> uint8[list]
   export let squeeze = func(count: int) -> uint8[list]
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[NoDiscard, Since("0.3.0")] export let cshake256 = func(bytes: uint8[list], length: int, function_name: uint8[list], customization: uint8[list])
 .Since("0.3.0") export let start = func(rate: int, function_name: uint8[list], customization: uint8[list]) -> keccak.Sponge
 .[Final, Since("0.3.0")] export let TurboShake128 = class implements ExtendableOutput<TurboShake128> (
@@ -3536,7 +3536,7 @@ let Node = class (
   export let update = func(bytes: uint8[list])
   export let finish = func -> uint8[list]
   export let squeeze = func(count: int) -> uint8[list]
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[Final, Since("0.3.0")] export let TurboShake256 = class implements ExtendableOutput<TurboShake256> (
   export let init = func
   export static let create = func() -> TurboShake256
@@ -3546,7 +3546,7 @@ let Node = class (
   export let update = func(bytes: uint8[list])
   export let finish = func -> uint8[list]
   export let squeeze = func(count: int) -> uint8[list]
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 ```
 
 ## `Std.Crypto.Hash.TupleHash`
@@ -3560,7 +3560,7 @@ let Node = class (
   export let finish = func(length: int) -> uint8[list]
   export let finish_xof = func(length: int) -> uint8[list]
   export let squeeze = func(count: int) -> uint8[list]
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[NoDiscard, Since("0.3.0")] export let tuple_hash128 = func(items: uint8[list][list], length: int, customization: uint8[list]) -> uint8[list]
 .[NoDiscard, Since("0.3.0")] export let tuple_hash128_xof = func(items: uint8[list][list], length: int, customization: uint8[list])
 .[Final, Since("0.3.0")] export let TupleHash256 = class (
@@ -3570,7 +3570,7 @@ let Node = class (
   export let finish = func(length: int) -> uint8[list]
   export let finish_xof = func(length: int) -> uint8[list]
   export let squeeze = func(count: int) -> uint8[list]
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[NoDiscard, Since("0.3.0")] export let tuple_hash256 = func(items: uint8[list][list], length: int, customization: uint8[list]) -> uint8[list]
 .[NoDiscard, Since("0.3.0")] export let tuple_hash256_xof = func(items: uint8[list][list], length: int, customization: uint8[list])
 ```
@@ -3585,15 +3585,15 @@ let Node = class (
   export last parallelism: int
   export last tag_length: int
   export let init = func(memory: int, passes: int, lanes: int, length: int)
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 .[NoDiscard, Since("0.3.0")] export let argon2id = func(password: uint8[list], salt: uint8[list], params: Argon2Params) -> uint8[list]
 .[NoDiscard, Since("0.3.0")] export let argon2id_with = func(password: uint8[list], salt: uint8[list], secret: uint8[list], associated_data: uint8[list], params: Argon2Params) -> uint8[list]
 let Filler = class (
   export let init = func(params: Argon2Params)
   export let run = func(password: uint8[list], salt: uint8[list], secret: uint8[list], associated_data: uint8[list]) -> uint8[list]
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 ```
 
 ## `Std.Crypto.Kdf.Balloon`
@@ -3649,9 +3649,9 @@ let Filler = class (
   export let init = func(id: string, version_number: int, parameter_names: string[list], parameter_values: string[list], salt_bytes: uint8[list], hash_bytes: uint8[list])
   export let parameter = func(name: string) -> Optional<string>
   export let parameter_names = func -> string[list]
-  export let.override to_string = func -> string
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
+  export override let to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
 .[NoDiscard, Since("0.3.0")] export let parse = func(text: string) -> Result<PhcString>
 ```
 
@@ -3670,7 +3670,7 @@ let Filler = class (
   export last shared_secret: SharedSecret
   export last ciphertext: Ciphertext
   export let init = func(secret: SharedSecret, encapsulated: Ciphertext)
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .Since("0.3.0") export let KeyEncapsulation = interface<PubKey, PrivKey, SharedSecret, Ciphertext>:CryptographicPrimitive<Ciphertext> (
   let encapsulate = func(public_key: PubKey) -> Encapsulation<SharedSecret, Ciphertext>
   let decapsulate = func(private_key: PrivKey, ciphertext: Ciphertext) -> Result<SharedSecret>
@@ -3701,7 +3701,7 @@ let Filler = class (
   export let update = func(bytes: uint8[list])
   export let finish = func -> uint8[list]
   export let verify = func(tag: uint8[list]) -> bool
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[NoDiscard, Since("0.3.0")] export let mac = func(key: uint8[list], message: uint8[list]) -> uint8[list]
 ```
 
@@ -3728,7 +3728,7 @@ let Filler = class (
   export let update = func(bytes: uint8[list])
   export let finish = func -> uint8[list]
   export let verify = func(tag: uint8[list]) -> bool
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[NoDiscard, Since("0.3.0")] export let mac = func<H: StreamingDigest<H>>(key: uint8[list], message: uint8[list]) -> uint8[list]
 .[NoDiscard, Since("0.3.0")] export let verify = func<H: StreamingDigest<H>>(key: uint8[list], message: uint8[list], tag: uint8[list]) -> bool
 ```
@@ -3746,7 +3746,7 @@ let Filler = class (
   export let finish_xof = func(count: int) -> uint8[list]
   export let squeeze = func(count: int) -> uint8[list]
   export let verify = func(tag: uint8[list]) -> bool
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[NoDiscard, Since("0.3.0")] export let kmac128 = func(key: uint8[list], data: uint8[list], length: int, customization: uint8[list]) -> uint8[list]
 .[NoDiscard, Since("0.3.0")] export let kmac128_xof = func(key: uint8[list], data: uint8[list], length: int, customization: uint8[list])
 .[Final, Since("0.3.0")] export let Kmac256 = class implements Authenticator (
@@ -3758,7 +3758,7 @@ let Filler = class (
   export let finish_xof = func(count: int) -> uint8[list]
   export let squeeze = func(count: int) -> uint8[list]
   export let verify = func(tag: uint8[list]) -> bool
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[NoDiscard, Since("0.3.0")] export let kmac256 = func(key: uint8[list], data: uint8[list], length: int, customization: uint8[list]) -> uint8[list]
 .[NoDiscard, Since("0.3.0")] export let kmac256_xof = func(key: uint8[list], data: uint8[list], length: int, customization: uint8[list])
 ```
@@ -3774,7 +3774,7 @@ let Filler = class (
   export let update = func(bytes: uint8[list])
   export let finish = func -> uint8[list]
   export let verify = func(tag: uint8[list]) -> bool
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[NoDiscard, Since("0.3.0")] export let mac = func(key: uint8[list], message: uint8[list]) -> uint8[list]
 ```
 
@@ -3790,9 +3790,9 @@ let Filler = class (
   export let has_parameters = func -> bool
   export let has_null_parameters = func -> bool
   .NoDiscard export let pss_parameters = func -> Result<RsaPssParameters>
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 .[Final, Since("0.3.0")] export let RsaPssParameters = class (
   export last hash: Oid
   export last mask_generation: Oid
@@ -3800,9 +3800,9 @@ let Filler = class (
   export last salt_length: int
   export last trailer_field: int
   export let init = func(digest: Oid, mgf: Oid, mgf_digest: Oid, salt: int, trailer: int)
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 .[NoDiscard, Since("0.3.0")] export let parse = func(e: der.Element) -> Result<AlgorithmIdentifier>
 .[NoDiscard, Since("0.3.0")] export let without_parameters = func(dotted: string) -> AlgorithmIdentifier
 .[NoDiscard, Since("0.3.0")] export let with_null = func(dotted: string) -> AlgorithmIdentifier
@@ -3815,7 +3815,7 @@ let Filler = class (
 .[Final, Since("0.3.0")] export let AlgorithmVerifier = class implements SignatureVerifier (
   .Since("0.3.0") export let init = func {}
   .[NoDiscard, Since("0.3.0")] export let verify_signature = func(algorithm: AlgorithmIdentifier, key: SubjectPublicKeyInfo, signed: uint8[list], signature: uint8[list]) -> SignatureCheck
-  .Since("0.3.0") export let.override to_string = func -> string
+  .Since("0.3.0") export override let to_string = func -> string
 ```
 
 ## `Std.Crypto.Pki.BitString`
@@ -3828,9 +3828,9 @@ let Filler = class (
   export let init = func(value: uint8[list], unused: int)
   export let bit_length = func -> int
   export let bit = func(index: int) -> bool
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 ```
 
 ## `Std.Crypto.Pki.Certificate`
@@ -3868,7 +3868,7 @@ let Filler = class (
   export let crl_distribution_points: Optional<DistributionPoint[list]> = Optional<DistributionPoint[list]>.None
   export let authority_info_access: Optional<AccessDescription[list]> = Optional<AccessDescription[list]>.None
   export let sct_list: Optional<uint8[list]> = Optional<uint8[list]>.None
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[Final, Since("0.3.0")] export let Certificate = class (
   export last der_bytes: uint8[list]
   export last tbs_bytes: uint8[list]
@@ -3906,9 +3906,9 @@ let Filler = class (
   export let is_valid_at = func(at: instant.Instant) -> bool
   export let fingerprint_sha256 = func -> uint8[list]
   export let serial_hex = func -> string
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 .[NoDiscard, Since("0.3.0")] export let parse = func(bytes: uint8[list]) -> Result<Certificate>
 .[NoDiscard, Since("0.3.0")] export let parse_pem = func(text: string) -> Result<Certificate[list]>
 ```
@@ -3924,9 +3924,9 @@ let Filler = class (
   export last hash_count: uint32
   export last bits: uint8[list]
   export let init = func(bit_count: uint32, hashes: uint32, data: uint8[list])
-  .[NoDiscard, Since("0.3.0")] export let.override equals = func(other: class) -> bool
-  .[NoDiscard, Since("0.3.0")] export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  .[NoDiscard, Since("0.3.0")] export override let equals = func(other: class) -> bool
+  .[NoDiscard, Since("0.3.0")] export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 .[Final, Since("0.3.0")] export let FilterCascade = class (
   export last version: int
   export last inverted: bool
@@ -3936,14 +3936,14 @@ let Filler = class (
   export last encoded: uint8[list]
   export let init = func(format_version: int, is_inverted: bool, salt_bytes: uint8[list], algorithm: CascadeHash, filters: BloomLayer[list], bytes: uint8[list])
   export let has = func(key: uint8[list]) -> bool
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 .Final let IndexState = class (
   export let init = func(which: CascadeHash, key_bytes: uint8[list], salt_bytes: uint8[list])
   export let next_layer = func
   export let next = func(range: uint32) -> uint32
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[NoDiscard, Since("0.3.0")] export let parse = func(bytes: uint8[list]) -> Result<FilterCascade>
 .[NoDiscard, Since("0.3.0")] export let key_of = func(certificate: Certificate, issuer: Certificate) -> uint8[list]
 .[NoDiscard, Since("0.3.0")] export let check = func(cascade: FilterCascade, certificate: Certificate, issuer: Certificate, covered_issuers: uint8[list][list]) -> Decision
@@ -3958,9 +3958,9 @@ let Filler = class (
   export last values: uint8[list][list]
   export let init = func(attribute: Oid, value_ders: uint8[list][list])
   export let encode = func -> uint8[list]
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 .[Final, Since("0.3.0")] export let CertificationRequest = class (
   export last der_bytes: uint8[list]
   export last info_bytes: uint8[list]
@@ -3974,9 +3974,9 @@ let Filler = class (
   export let init = func(encoded: uint8[list], info: uint8[list], name: Name, key: SubjectPublicKeyInfo, attrs: Attribute[list], requested: Extension[list], password: Optional<string>, algorithm: AlgorithmIdentifier, signature_bytes: uint8[list])
   .[NoDiscard, Since("0.3.0")] export let verify_signature = func -> SignatureCheck
   .NoDiscard export let subject_alt_names = func -> Result<Optional<GeneralName[list]>>
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 .[NoDiscard, Since("0.3.0")] export let parse = func(bytes: uint8[list]) -> Result<CertificationRequest>
 .[NoDiscard, Since("0.3.0")] export let parse_pem = func(text: string) -> Result<CertificationRequest>
 .[NoDiscard, Since("0.3.0")] export let verify_signature = func(request: CertificationRequest) -> SignatureCheck
@@ -4048,9 +4048,9 @@ let Filler = class (
   .NoDiscard export let text = func -> Result<string>
   .NoDiscard export let string_content = func(kind: int) -> Result<string>
   .NoDiscard export let time = func -> Result<instant.Instant>
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 .[Final, Since("0.3.0")] export let Reader = class (
   export let position: int { get }
   export last limit: int
@@ -4062,7 +4062,7 @@ let Filler = class (
   .NoDiscard export let optional_context = func(number: int) -> Result<Optional<Element>>
   .NoDiscard export let optional_universal = func(number: int) -> Result<Optional<Element>>
   .NoDiscard export let finish = func -> Result<Unit>
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[NoDiscard, Since("0.3.0")] export let parse = func(input: uint8[list]) -> Result<Element>
 .[NoDiscard, Since("0.3.0")] export let parse_with_depth = func(input: uint8[list], max_depth: int) -> Result<Element>
 .[NoDiscard, Since("0.3.0")] export let copy_range = func(input: uint8[list], start: int, stop: int) -> uint8[list]
@@ -4113,39 +4113,39 @@ export const DecipherOnly: int = 8
   export last value: uint8[list]
   export let init = func(id: Oid, is_critical: bool, value_bytes: uint8[list])
   export let encode = func -> uint8[list]
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 .[Final, Since("0.3.0")] export let BasicConstraints = class (
   export last ca: bool
   export last path_length: int
   export last der_bytes: uint8[list]
   export let init = func(is_ca: bool, path_len: int, encoded: uint8[list])
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 .[Final, Since("0.3.0")] export let KeyUsage = class (
   export last bits: BitString
   export last der_bytes: uint8[list]
   export let init = func(value: BitString, encoded: uint8[list])
   export let has = func(bit: int) -> bool
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 .[Final, Since("0.3.0")] export let ExtendedKeyUsage = class (
   export last purposes: Oid[list]
   export last der_bytes: uint8[list]
   export let init = func(values: Oid[list], encoded: uint8[list])
   export let has = func(dotted: string) -> bool
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 .[Final, Since("0.3.0")] export let GeneralSubtree = class (
   export last base: GeneralName
   export let init = func(name: GeneralName)
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 .[Final, Since("0.3.0")] export let NameConstraints = class (
   export last permitted: GeneralSubtree[list]
   export last excluded: GeneralSubtree[list]
@@ -4153,9 +4153,9 @@ export const DecipherOnly: int = 8
   export last has_excluded: bool
   export last der_bytes: uint8[list]
   export let init = func(allowed: GeneralSubtree[list], denied: GeneralSubtree[list], allowed_present: bool, denied_present: bool, encoded: uint8[list])
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 .[Final, Since("0.3.0")] export let AuthorityKeyIdentifier = class (
   export last key_identifier: uint8[list]
   export last has_key_identifier: bool
@@ -4163,40 +4163,40 @@ export const DecipherOnly: int = 8
   export last serial: uint8[list]
   export last der_bytes: uint8[list]
   export let init = func(id: uint8[list], id_present: bool, names: GeneralName[list], serial_number: uint8[list], encoded: uint8[list])
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 .[Final, Since("0.3.0")] export let PolicyQualifier = class (
   export last id: Oid
   export last text: string
   export last der_bytes: uint8[list]
   export let init = func(qualifier: Oid, value_text: string, encoded: uint8[list])
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 .[Final, Since("0.3.0")] export let PolicyInformation = class (
   export last policy: Oid
   export last qualifiers: PolicyQualifier[list]
   export last der_bytes: uint8[list]
   export let init = func(id: Oid, items: PolicyQualifier[list], encoded: uint8[list])
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 .[Final, Since("0.3.0")] export let PolicyMapping = class (
   export last issuer_domain: Oid
   export last subject_domain: Oid
   export let init = func(issuer_policy: Oid, subject_policy: Oid)
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 .[Final, Since("0.3.0")] export let PolicyConstraints = class (
   export last require_explicit_policy: int
   export last inhibit_policy_mapping: int
   export last der_bytes: uint8[list]
   export let init = func(require_skip: int, inhibit_skip: int, encoded: uint8[list])
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 .[Final, Since("0.3.0")] export let DistributionPoint = class (
   export last full_name: GeneralName[list]
   export last relative_name: uint8[list]
@@ -4204,16 +4204,16 @@ export const DecipherOnly: int = 8
   export last crl_issuer: GeneralName[list]
   export last der_bytes: uint8[list]
   export let init = func(full: GeneralName[list], relative: uint8[list], reason_bits: uint8[list], issuer: GeneralName[list], encoded: uint8[list])
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 .[Final, Since("0.3.0")] export let AccessDescription = class (
   export last method: Oid
   export last location: GeneralName
   export let init = func(access_method: Oid, where: GeneralName)
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 .[NoDiscard, Since("0.3.0")] export let parse_extension = func(e: der.Element) -> Result<Extension>
 .[NoDiscard, Since("0.3.0")] export let parse_basic_constraints = func(value: uint8[list]) -> Result<BasicConstraints>
 .[NoDiscard, Since("0.3.0")] export let parse_key_usage = func(value: uint8[list]) -> Result<KeyUsage>
@@ -4244,9 +4244,9 @@ export const DecipherOnly: int = 8
   export last oid: Optional<Oid>
   export last der_bytes: uint8[list]
   export let init = func(which: GeneralNameKind, value_text: string, value_bytes: uint8[list], dir: Optional<names.Name>, id: Optional<Oid>, encoded: uint8[list])
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 .[NoDiscard, Since("0.3.0")] export let ip_text = func(bytes: uint8[list]) -> string
 .[NoDiscard, Since("0.3.0")] export let parse = func(e: der.Element) -> Result<GeneralName>
 .[NoDiscard, Since("0.3.0")] export let parse_names = func(e: der.Element) -> Result<GeneralName[list]>
@@ -4280,9 +4280,9 @@ export const DecipherOnly: int = 8
   export last is_text: bool
   export let init = func(attribute: Oid, encoded: uint8[list], tag: int, value_text: string, string_valued: bool)
   export let matches = func(other: AttributeTypeAndValue) -> bool
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 .[Final, Since("0.3.0")] export let Name = class (
   export last rdns: AttributeTypeAndValue[list][list]
   export last der_bytes: uint8[list]
@@ -4292,9 +4292,9 @@ export const DecipherOnly: int = 8
   export let common_names = func -> string[list]
   export let email_addresses = func -> string[list]
   export let starts_with = func(prefix: Name) -> bool
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 .[NoDiscard, Since("0.3.0")] export let parse = func(element: der.Element) -> Result<Name>
 .[NoDiscard, Since("0.3.0")] export let parse_der = func(bytes: uint8[list]) -> Result<Name>
 .[NoDiscard, Since("0.3.0")] export let of = func(types: string[], values: string[]) -> Name
@@ -4315,9 +4315,9 @@ export const DecipherOnly: int = 8
   export let init = func(algorithm: Oid, name_hash: uint8[list], key_hash: uint8[list], serial_number: uint8[list])
   export let encode = func -> uint8[list]
   export let matches = func(certificate: Certificate, issuer: Certificate) -> bool
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 .[Final, Since("0.3.0")] export let SingleResponse = class (
   export last cert_id: CertId
   export last status: CertStatus
@@ -4326,9 +4326,9 @@ export const DecipherOnly: int = 8
   export last this_update: instant.Instant
   export last next_update: Optional<instant.Instant>
   export let init = func(id: CertId, cert_status: CertStatus, revoked_at: Optional<instant.Instant>, reason: int, this_time: instant.Instant, next_time: Optional<instant.Instant>)
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 .[Final, Since("0.3.0")] export let BasicResponse = class (
   export last tbs_bytes: uint8[list]
   export last responder_name: Optional<Name>
@@ -4341,25 +4341,25 @@ export const DecipherOnly: int = 8
   export last certificates: Certificate[list]
   export let init = func(tbs: uint8[list], by_name: Optional<Name>, by_key: uint8[list], produced: instant.Instant, items: SingleResponse[list], exts: Extension[list], algorithm: AlgorithmIdentifier, signature_bytes: uint8[list], certs: Certificate[list])
   export let nonce = func -> uint8[list]
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 .[Final, Since("0.3.0")] export let OcspResponse = class (
   export last status: ResponseStatus
   export last basic: Optional<BasicResponse>
   export last der_bytes: uint8[list]
   export let init = func(response_status: ResponseStatus, body: Optional<BasicResponse>, encoded: uint8[list])
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 .[Final, Since("0.3.0")] export let OcspRequest = class (
   export last cert_ids: CertId[list]
   export last nonce: uint8[list]
   export last der_bytes: uint8[list]
   export let init = func(ids: CertId[list], nonce_bytes: uint8[list], encoded: uint8[list])
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 .[NoDiscard, Since("0.3.0")] export let for_certificate = func(certificate: Certificate, issuer: Certificate, hash: CertIdHash) -> CertId
 .[NoDiscard, Since("0.3.0")] export let build_request = func(ids: CertId[list], nonce: uint8[list]) -> uint8[list]
 .[NoDiscard, Since("0.3.0")] export let parse_request = func(bytes: uint8[list]) -> Result<OcspRequest>
@@ -4377,9 +4377,9 @@ export const DecipherOnly: int = 8
   export last dotted: string
   export let init = func(content_bytes: uint8[list], text: string)
   export let matches = func(text: string) -> bool
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 .[NoDiscard, Since("0.3.0")] export let from_content = func(bytes: uint8[list], offset: int) -> Result<Oid>
 .[NoDiscard, Since("0.3.0")] export let parse = func(text: string) -> Result<Oid>
 .[NoDiscard, Since("0.3.0")] export let of = func(text: string) -> Oid
@@ -4534,15 +4534,15 @@ export const OcspNonce: string = "1.3.6.1.5.5.7.48.1.2"
   export let strict_profile: bool = true
   export let min_rsa_bits: int = 2048
   .Since("0.3.0") export let init = func(at: instant.Instant)
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[Final, Since("0.3.0")] export let ValidatedPath = class (
   export last chain: Certificate[list]
   export last policies: string[list]
   export let init = func(certificates: Certificate[list], valid_policies: string[list])
   export let anchor = func -> Certificate
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 .Final let Search = class (
   export last leaf: Certificate
   export last intermediates: Certificate[list]
@@ -4555,7 +4555,7 @@ export const OcspNonce: string = "1.3.6.1.5.5.7.48.1.2"
   export let edge_results: bool[list] = new
   export let init = func(end_entity: Certificate, pool: Certificate[list], trusted: Certificate[list], settings: ValidationOptions)
   export let note = func(e: Error)
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[NoDiscard, Since("0.3.0")] export let validate = func(leaf: Certificate, intermediates: Certificate[list], anchors: Certificate[list], options: ValidationOptions) -> Result<ValidatedPath>
 ```
 
@@ -4567,9 +4567,9 @@ export const OcspNonce: string = "1.3.6.1.5.5.7.48.1.2"
   export last label: string
   export last der: uint8[list]
   export let init = func(block_label: string, bytes: uint8[list])
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 .[NoDiscard, Since("0.3.0")] export let decode_all = func(text: string) -> Result<PemBlock[list]>
 .[NoDiscard, Since("0.3.0")] export let decode = func(text: string, label: string) -> Result<uint8[list]>
 .[NoDiscard, Since("0.3.0")] export let encode = func(label: string, der: uint8[list]) -> string
@@ -4588,7 +4588,7 @@ export const OcspNonce: string = "1.3.6.1.5.5.7.48.1.2"
   export let init = func(version_number: int, id: AlgorithmIdentifier, key: secret_bytes.SecretBytes, attribute_der: uint8[list], public_bytes: Optional<uint8[list]>)
   export let encode = func -> secret_bytes.SecretBytes
   export let wipe = func
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[Final, Since("0.3.0")] export let EncryptedPrivateKeyInfo = class (
   export last der_bytes: uint8[list]
   export last salt: uint8[list]
@@ -4601,9 +4601,9 @@ export const OcspNonce: string = "1.3.6.1.5.5.7.48.1.2"
   export last encrypted_data: uint8[list]
   export let init = func(encoded: uint8[list], salt_bytes: uint8[list], count: int, length: int, prf_id: Oid, cipher_id: Oid, iv_bytes: uint8[list], icv: int, data: uint8[list])
   .NoDiscard export let decrypt = func(password: uint8[list]) -> Result<PrivateKeyInfo>
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 .[NoDiscard, Since("0.3.0")] export let parse = func(bytes: uint8[list]) -> Result<PrivateKeyInfo>
 .[NoDiscard, Since("0.3.0")] export let parse_pem = func(text: string) -> Result<PrivateKeyInfo>
 .[NoDiscard, Since("0.3.0")] export let parse_encrypted = func(bytes: uint8[list]) -> Result<EncryptedPrivateKeyInfo>
@@ -4627,9 +4627,9 @@ export const OcspNonce: string = "1.3.6.1.5.5.7.48.1.2"
   export let init = func(id: AlgorithmIdentifier, key_bytes: uint8[list], which: KeyAlgorithm, set_name: string, modulus: uint8[list], exponent: uint8[list], encoded: uint8[list])
   export let key_bits = func -> int
   export let policy_algorithm = func -> Optional<Algorithm>
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 .[NoDiscard, Since("0.3.0")] export let parse = func(e: der.Element) -> Result<SubjectPublicKeyInfo>
 .[NoDiscard, Since("0.3.0")] export let parse_der = func(bytes: uint8[list]) -> Result<SubjectPublicKeyInfo>
 .[NoDiscard, Since("0.3.0")] export let of = func(id: AlgorithmIdentifier, key: uint8[list]) -> Result<SubjectPublicKeyInfo>
@@ -4660,9 +4660,9 @@ export const OcspNonce: string = "1.3.6.1.5.5.7.48.1.2"
   export last encoded: uint8[list]
   export let init = func(sct_version: int, id: uint8[list], time: uint64, ext: uint8[list], hash: int, sig_alg: int, sig: uint8[list], bytes: uint8[list])
   export let algorithm = func -> Optional<AlgorithmIdentifier>
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 .[Final, Since("0.3.0")] export let SignedTreeHead = class (
   export last tree_size: int64
   export last timestamp: uint64
@@ -4672,9 +4672,9 @@ export const OcspNonce: string = "1.3.6.1.5.5.7.48.1.2"
   export last signature: uint8[list]
   export let init = func(size: int64, time: uint64, root: uint8[list], hash: int, sig_alg: int, sig: uint8[list])
   export let signed_data = func -> uint8[list]
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 .[NoDiscard, Since("0.3.0")] export let parse_list = func(bytes: uint8[list]) -> Result<SignedCertificateTimestamp[list]>
 .[NoDiscard, Since("0.3.0")] export let parse_sct = func(bytes: uint8[list], offset: int) -> Result<SignedCertificateTimestamp>
 .[NoDiscard, Since("0.3.0")] export let scts_of = func(certificate: Certificate) -> Result<SignedCertificateTimestamp[list]>
@@ -4696,9 +4696,9 @@ export const OcspNonce: string = "1.3.6.1.5.5.7.48.1.2"
 .[Final, Since("0.3.0")] export let CompositePublicKey = class (
   .Since("0.3.0") export let init = func(bytes: uint8[list])
   .[NoDiscard, Since("0.3.0")] export let to_bytes = func -> uint8[list]
-  .Since("0.3.0") export let.override equals = func(other: class) -> bool
-  .Since("0.3.0") export let.override hash_code = func -> uint32
-  .Since("0.3.0") export let.override to_string = func -> string
+  .Since("0.3.0") export override let equals = func(other: class) -> bool
+  .Since("0.3.0") export override let hash_code = func -> uint32
+  .Since("0.3.0") export override let to_string = func -> string
 .[Final, Since("0.3.0")] export let CompositePrivateKey = class implements PrivateKey<CompositePrivateKey> (
   .Since("0.3.0") export let init = func(bytes: uint8[list])
   .Since("0.3.0") export let expose = func -> uint8[list]
@@ -4707,7 +4707,7 @@ export const OcspNonce: string = "1.3.6.1.5.5.7.48.1.2"
   .Since("0.3.0") export let lock = func
   .Since("0.3.0") export let public_key_bytes = func -> uint8[list]
   .[NoDiscard, Since("0.3.0")] export let public_key = func -> CompositePublicKey
-  .Since("0.3.0") export let.override to_string = func -> string
+  .Since("0.3.0") export override let to_string = func -> string
 .[Final, Since("0.3.0")] export let CompositeSigner = class implements Signer<CompositePrivateKey, uint8[list]> (
   .Since("0.3.0") export let init = func(private_key: CompositePrivateKey)
   .Since("0.3.0") export let algorithm = func -> Algorithm
@@ -4715,14 +4715,14 @@ export const OcspNonce: string = "1.3.6.1.5.5.7.48.1.2"
   .[NoDiscard, Since("0.3.0")] export let sign_deterministic = func(message: uint8[list], context: uint8[list]) -> uint8[list]
   .[NoDiscard, Since("0.3.0")] export let try_sign = func(message: uint8[list], context: uint8[list]) -> Result<uint8[list]>
   .[NoDiscard, Since("0.3.0")] export let sign = func(message: uint8[list]) -> uint8[list]
-  .Since("0.3.0") export let.override to_string = func -> string
+  .Since("0.3.0") export override let to_string = func -> string
 .[Final, Since("0.3.0")] export let CompositeVerifier = class implements Verifier<CompositePublicKey, uint8[list]> (
   .Since("0.3.0") export let init = func(public: CompositePublicKey)
   .Since("0.3.0") export let algorithm = func -> Algorithm
   .Since("0.3.0") export let public_key = func -> CompositePublicKey
   .[NoDiscard, Since("0.3.0")] export let verify = func(message: uint8[list], signature: uint8[list]) -> bool
   .[NoDiscard, Since("0.3.0")] export let verify_with_context = func(message: uint8[list], signature: uint8[list], context: uint8[list]) -> bool
-  .Since("0.3.0") export let.override to_string = func -> string
+  .Since("0.3.0") export override let to_string = func -> string
 .[NoDiscard, Since("0.3.0")] export let parse_public_key = func(bytes: uint8[list]) -> Result<CompositePublicKey>
 .[NoDiscard, Since("0.3.0")] export let generate_key_pair = func -> Result<CompositePrivateKey>
 ```
@@ -4750,9 +4750,9 @@ export const OcspNonce: string = "1.3.6.1.5.5.7.48.1.2"
   export last parameter_set: ParameterSet
   export let init = func(set: ParameterSet, bytes: uint8[list])
   .NoDiscard export let to_bytes = func -> uint8[list]
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 .[Final, Since("0.3.0")] export let MlDsaPrivateKey = class implements PrivateKey<MlDsaSigner> (
   export last parameter_set: ParameterSet
   export let init = func(set: ParameterSet, bytes: uint8[list])
@@ -4762,7 +4762,7 @@ export const OcspNonce: string = "1.3.6.1.5.5.7.48.1.2"
   export let lock = func
   export let public_key_bytes = func -> uint8[list]
   .NoDiscard export let public_key = func -> MlDsaPublicKey
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[NoDiscard, Since("0.3.0")] export let key_pair_from_seed = func(set: ParameterSet, xi: uint8[list]) -> MlDsaPrivateKey
 .[NoDiscard, Since("0.3.0")] export let generate_key_pair = func(set: ParameterSet) -> Result<MlDsaPrivateKey>
 .[NoDiscard, Since("0.3.0")] export let parse_public_key = func(set: ParameterSet, bytes: uint8[list]) -> Result<MlDsaPublicKey>
@@ -4778,7 +4778,7 @@ export const OcspNonce: string = "1.3.6.1.5.5.7.48.1.2"
   .NoDiscard export let try_sign = func(message: uint8[list], context: uint8[list]) -> Result<uint8[list]>
   .NoDiscard export let try_sign_prehash = func(message: uint8[list], context: uint8[list], hash: Algorithm) -> Result<uint8[list]>
   export let sign = func(message: uint8[list]) -> uint8[list]
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[Final, Since("0.3.0")] export let MlDsaVerifier = class implements Verifier<MlDsaPublicKey, uint8[list]> (
   export let init = func(public_key: MlDsaPublicKey)
   export let algorithm = func -> Algorithm
@@ -4788,7 +4788,7 @@ export const OcspNonce: string = "1.3.6.1.5.5.7.48.1.2"
   .NoDiscard export let verify_with_context = func(message: uint8[list], signature: uint8[list], context: uint8[list]) -> bool
   .NoDiscard export let verify_prehash = func(message: uint8[list], signature: uint8[list], context: uint8[list], hash: Algorithm) -> bool
   export let verify = func(message: uint8[list], signature: uint8[list]) -> bool
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 ```
 
 ## `Std.Crypto.Pqc.MlKem`
@@ -4805,9 +4805,9 @@ export const OcspNonce: string = "1.3.6.1.5.5.7.48.1.2"
   export last parameter_set: ParameterSet
   export let init = func(set: ParameterSet, bytes: uint8[list])
   .NoDiscard export let to_bytes = func -> uint8[list]
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 .[Final, Since("0.3.0")] export let MlKemPrivateKey = class implements PrivateKey<MlKem> (
   export last parameter_set: ParameterSet
   export let init = func(set: ParameterSet, bytes: uint8[list])
@@ -4817,7 +4817,7 @@ export const OcspNonce: string = "1.3.6.1.5.5.7.48.1.2"
   export let lock = func
   export let public_key_bytes = func -> uint8[list]
   .NoDiscard export let public_key = func -> MlKemPublicKey
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[Final, Since("0.3.0")] export let MlKem = class implements KeyEncapsulation<MlKemPublicKey, MlKemPrivateKey, SecretBytes, uint8[list]> (
   export last parameter_set: ParameterSet
   export let init = func(set: ParameterSet)
@@ -4830,7 +4830,7 @@ export const OcspNonce: string = "1.3.6.1.5.5.7.48.1.2"
   export let decapsulate = func(private_key: MlKemPrivateKey, ciphertext: uint8[list]) -> Result<SecretBytes>
   .NoDiscard export let parse_public_key = func(bytes: uint8[list]) -> Result<MlKemPublicKey>
   .NoDiscard export let parse_private_key = func(bytes: uint8[list]) -> Result<MlKemPrivateKey>
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 ```
 
 ## `Std.Crypto.Pqc.SlhDsa`
@@ -4847,9 +4847,9 @@ export const OcspNonce: string = "1.3.6.1.5.5.7.48.1.2"
   export last parameter_set: ParameterSet
   export let init = func(set: ParameterSet, bytes: uint8[list])
   .NoDiscard export let to_bytes = func -> uint8[list]
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 .[Final, Since("0.3.0")] export let SlhDsaPrivateKey = class implements PrivateKey<SlhDsaSigner> (
   export last parameter_set: ParameterSet
   export let init = func(set: ParameterSet, bytes: uint8[list])
@@ -4859,7 +4859,7 @@ export const OcspNonce: string = "1.3.6.1.5.5.7.48.1.2"
   export let lock = func
   export let public_key_bytes = func -> uint8[list]
   .NoDiscard export let public_key = func -> SlhDsaPublicKey
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[NoDiscard, Since("0.3.0")] export let key_pair_from_seed = func(set: ParameterSet, sk_seed: uint8[list], sk_prf: uint8[list], pk_seed: uint8[list])
 .[NoDiscard, Since("0.3.0")] export let generate_key_pair = func(set: ParameterSet) -> Result<SlhDsaPrivateKey>
 .[NoDiscard, Since("0.3.0")] export let parse_public_key = func(set: ParameterSet, bytes: uint8[list]) -> Result<SlhDsaPublicKey>
@@ -4875,7 +4875,7 @@ export const OcspNonce: string = "1.3.6.1.5.5.7.48.1.2"
   .NoDiscard export let try_sign = func(message: uint8[list], context: uint8[list]) -> Result<uint8[list]>
   .NoDiscard export let try_sign_prehash = func(message: uint8[list], context: uint8[list], hash: Algorithm) -> Result<uint8[list]>
   export let sign = func(message: uint8[list]) -> uint8[list]
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[Final, Since("0.3.0")] export let SlhDsaVerifier = class implements Verifier<SlhDsaPublicKey, uint8[list]> (
   export let init = func(public_key: SlhDsaPublicKey)
   export let algorithm = func -> Algorithm
@@ -4884,7 +4884,7 @@ export const OcspNonce: string = "1.3.6.1.5.5.7.48.1.2"
   .NoDiscard export let verify_with_context = func(message: uint8[list], signature: uint8[list], context: uint8[list]) -> bool
   .NoDiscard export let verify_prehash = func(message: uint8[list], signature: uint8[list], context: uint8[list], hash: Algorithm) -> bool
   export let verify = func(message: uint8[list], signature: uint8[list]) -> bool
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 ```
 
 ## `Std.Crypto.Pqc.X25519MlKem768`
@@ -4898,9 +4898,9 @@ export const OcspNonce: string = "1.3.6.1.5.5.7.48.1.2"
 .[Final, Since("0.3.0")] export let X25519MlKem768PublicKey = class (
   .Since("0.3.0") export let init = func(bytes: uint8[list])
   .[NoDiscard, Since("0.3.0")] export let to_bytes = func -> uint8[list]
-  .Since("0.3.0") export let.override equals = func(other: class) -> bool
-  .Since("0.3.0") export let.override hash_code = func -> uint32
-  .Since("0.3.0") export let.override to_string = func -> string
+  .Since("0.3.0") export override let equals = func(other: class) -> bool
+  .Since("0.3.0") export override let hash_code = func -> uint32
+  .Since("0.3.0") export override let to_string = func -> string
 .[Final, Since("0.3.0")] export let X25519MlKem768PrivateKey = class implements PrivateKey<X25519MlKem768> (
   .Since("0.3.0") export let init = func(seed: uint8[list])
   .Since("0.3.0") export let expose = func -> uint8[list]
@@ -4909,7 +4909,7 @@ export const OcspNonce: string = "1.3.6.1.5.5.7.48.1.2"
   .Since("0.3.0") export let lock = func
   .Since("0.3.0") export let public_key_bytes = func -> uint8[list]
   .[NoDiscard, Since("0.3.0")] export let public_key = func -> X25519MlKem768PublicKey
-  .Since("0.3.0") export let.override to_string = func -> string
+  .Since("0.3.0") export override let to_string = func -> string
 .[Final, Since("0.3.0")] export let X25519MlKem768 = class implements KeyEncapsulation<X25519MlKem768PublicKey, X25519MlKem768PrivateKey, SecretBytes, uint8[list]> (
   .Since("0.3.0") export let init = func
   .Since("0.3.0") export let algorithm = func -> Algorithm
@@ -4920,7 +4920,7 @@ export const OcspNonce: string = "1.3.6.1.5.5.7.48.1.2"
   .[NoDiscard, Since("0.3.0")] export let try_encapsulate = func(public_key: X25519MlKem768PublicKey) -> Result<Encapsulation<SecretBytes, uint8[list]>>
   .Since("0.3.0") export let encapsulate = func(public_key: X25519MlKem768PublicKey) -> Encapsulation<SecretBytes, uint8[list]>
   .Since("0.3.0") export let decapsulate = func(private_key: X25519MlKem768PrivateKey, ciphertext: uint8[list]) -> Result<SecretBytes>
-  .Since("0.3.0") export let.override to_string = func -> string
+  .Since("0.3.0") export override let to_string = func -> string
 ```
 
 ## `Std.Crypto.Pqc.XWing`
@@ -4934,9 +4934,9 @@ export const OcspNonce: string = "1.3.6.1.5.5.7.48.1.2"
 .[Final, Since("0.3.0")] export let XWingPublicKey = class (
   .Since("0.3.0") export let init = func(bytes: uint8[list])
   .[NoDiscard, Since("0.3.0")] export let to_bytes = func -> uint8[list]
-  .Since("0.3.0") export let.override equals = func(other: class) -> bool
-  .Since("0.3.0") export let.override hash_code = func -> uint32
-  .Since("0.3.0") export let.override to_string = func -> string
+  .Since("0.3.0") export override let equals = func(other: class) -> bool
+  .Since("0.3.0") export override let hash_code = func -> uint32
+  .Since("0.3.0") export override let to_string = func -> string
 .[Final, Since("0.3.0")] export let XWingPrivateKey = class implements PrivateKey<XWing> (
   .Since("0.3.0") export let init = func(seed: uint8[list])
   .Since("0.3.0") export let expose = func -> uint8[list]
@@ -4945,7 +4945,7 @@ export const OcspNonce: string = "1.3.6.1.5.5.7.48.1.2"
   .Since("0.3.0") export let lock = func
   .Since("0.3.0") export let public_key_bytes = func -> uint8[list]
   .[NoDiscard, Since("0.3.0")] export let public_key = func -> XWingPublicKey
-  .Since("0.3.0") export let.override to_string = func -> string
+  .Since("0.3.0") export override let to_string = func -> string
 .[Final, Since("0.3.0")] export let XWing = class implements KeyEncapsulation<XWingPublicKey, XWingPrivateKey, SecretBytes, uint8[list]> (
   .Since("0.3.0") export let init = func
   .Since("0.3.0") export let algorithm = func -> Algorithm
@@ -4956,7 +4956,7 @@ export const OcspNonce: string = "1.3.6.1.5.5.7.48.1.2"
   .[NoDiscard, Since("0.3.0")] export let try_encapsulate = func(public_key: XWingPublicKey) -> Result<Encapsulation<SecretBytes, uint8[list]>>
   .Since("0.3.0") export let encapsulate = func(public_key: XWingPublicKey) -> Encapsulation<SecretBytes, uint8[list]>
   .Since("0.3.0") export let decapsulate = func(private_key: XWingPrivateKey, ciphertext: uint8[list]) -> Result<SecretBytes>
-  .Since("0.3.0") export let.override to_string = func -> string
+  .Since("0.3.0") export override let to_string = func -> string
 ```
 
 ## `Std.Crypto.PrivateKey`
@@ -4981,7 +4981,7 @@ export const OcspNonce: string = "1.3.6.1.5.5.7.48.1.2"
   export let next_uint64 = func -> uint64
   export let next_below = func(bound: int) -> int
   export let wipe = func
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[NoDiscard, Since("0.3.0")] export let from_entropy = func -> Result<ChaCha20Drbg>
 .[NoDiscard, Since("0.3.0")] export let fork_safe = func -> Result<ChaCha20Drbg>
 ```
@@ -5037,7 +5037,7 @@ export const OcspNonce: string = "1.3.6.1.5.5.7.48.1.2"
   export let algorithm = func -> Algorithm
   export let encrypt_block = func(block: uint8[list]) -> uint8[list]
   export let decrypt_block = func(block: uint8[list]) -> uint8[list]
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 ```
 
 ## `Std.Crypto.Symmetric.AesGcm`
@@ -5051,7 +5051,7 @@ export const OcspNonce: string = "1.3.6.1.5.5.7.48.1.2"
   export let tag_length = func -> int
   export let seal = func(nonce: uint8[list], plaintext: uint8[list], associated_data: uint8[list]) -> uint8[list]
   export let open = func(nonce: uint8[list], sealed_bytes: uint8[list], associated_data: uint8[list])
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 ```
 
 ## `Std.Crypto.Symmetric.AesGcmSiv`
@@ -5065,7 +5065,7 @@ export const OcspNonce: string = "1.3.6.1.5.5.7.48.1.2"
   export let tag_length = func -> int
   export let seal = func(nonce: uint8[list], plaintext: uint8[list], associated_data: uint8[list]) -> uint8[list]
   export let open = func(nonce: uint8[list], sealed_bytes: uint8[list], associated_data: uint8[list])
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 ```
 
 ## `Std.Crypto.Symmetric.AesSiv`
@@ -5081,7 +5081,7 @@ export const OcspNonce: string = "1.3.6.1.5.5.7.48.1.2"
   export let open = func(nonce: uint8[list], sealed_bytes: uint8[list], associated_data: uint8[list])
   .NoDiscard export let seal_items = func(items: uint8[list][list], plaintext: uint8[list]) -> uint8[list]
   .NoDiscard export let open_items = func(items: uint8[list][list], sealed_bytes: uint8[list]) -> Result<uint8[list]>
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 ```
 
 ## `Std.Crypto.Symmetric.ChaCha20`
@@ -5105,7 +5105,7 @@ export const OcspNonce: string = "1.3.6.1.5.5.7.48.1.2"
   export let tag_length = func -> int
   export let seal = func(nonce: uint8[list], plaintext: uint8[list], associated_data: uint8[list]) -> uint8[list]
   export let open = func(nonce: uint8[list], sealed_bytes: uint8[list], associated_data: uint8[list])
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .Since("0.3.0") export let seal_with = func(key: uint8[list], nonce: uint8[list], plaintext: uint8[list], data: uint8[list]) -> uint8[list]
 .Since("0.3.0") export let open_with = func(key: uint8[list], nonce: uint8[list], sealed_bytes: uint8[list], data: uint8[list])
 ```
@@ -5123,7 +5123,7 @@ export const OcspNonce: string = "1.3.6.1.5.5.7.48.1.2"
   .NoDiscard export let decrypt = func(numerals: int[list], tweak: uint8[list]) -> int[list]
   .NoDiscard export let encrypt_text = func(text: string, tweak: uint8[list]) -> Result<string>
   .NoDiscard export let decrypt_text = func(text: string, tweak: uint8[list]) -> Result<string>
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 ```
 
 ## `Std.Crypto.Symmetric.OnlineCipher`
@@ -5134,12 +5134,12 @@ export const OcspNonce: string = "1.3.6.1.5.5.7.48.1.2"
   export let init = func(aead: AeadCipher<K, uint8[list], uint8[list]>, nonce_prefix: uint8[list], associated_data: uint8[list])
   .NoDiscard export let seal_segment = func(plaintext: uint8[list], last_segment: bool) -> uint8[list]
   export let is_ended = func -> bool
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[Final, Since("0.3.0")] export let StreamDecryptor = class<K> (
   export let init = func(aead: AeadCipher<K, uint8[list], uint8[list]>, nonce_prefix: uint8[list], associated_data: uint8[list])
   .NoDiscard export let open_segment = func(sealed_bytes: uint8[list], last_segment: bool) -> Result<uint8[list]>
   .NoDiscard export let finish = func -> Result<Unit>
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[NoDiscard, Since("0.3.0")] export let seal_segments = func<K>(aead: AeadCipher<K, uint8[list], uint8[list]>, nonce_prefix: uint8[list], associated_data: uint8[list], plaintext: uint8[list], segment_length: int) -> uint8[list][list]
 .[NoDiscard, Since("0.3.0")] export let open_segments = func<K>(aead: AeadCipher<K, uint8[list], uint8[list]>, nonce_prefix: uint8[list], associated_data: uint8[list], segments: uint8[list][list]) -> Result<uint8[list]>
 ```
@@ -5155,7 +5155,7 @@ export const OcspNonce: string = "1.3.6.1.5.5.7.48.1.2"
   export let tag_length = func -> int
   export let seal = func(nonce: uint8[list], plaintext: uint8[list], associated_data: uint8[list]) -> uint8[list]
   export let open = func(nonce: uint8[list], sealed_bytes: uint8[list], associated_data: uint8[list])
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 ```
 
 ## `Std.Crypto.SymmetricKey`
@@ -5218,7 +5218,7 @@ export const OcspNonce: string = "1.3.6.1.5.5.7.48.1.2"
   .Since("0.3.0") export let wipe = func
   .[NoDiscard, Since("0.3.0")] export let is_wiped = func -> bool
   .Since("0.3.0") export let lock = func
-  .Since("0.3.0") export let.override to_string = func -> string
+  .Since("0.3.0") export override let to_string = func -> string
 .[Final, Since("0.3.0")] export let WrappingKey = class implements SecretMemory<uint8[list]> (
   .Since("0.3.0") export last algorithm: WrapAlgorithm
   .Since("0.3.0") export last encryption: ContentEncryption
@@ -5227,7 +5227,7 @@ export const OcspNonce: string = "1.3.6.1.5.5.7.48.1.2"
   .Since("0.3.0") export let wipe = func
   .[NoDiscard, Since("0.3.0")] export let is_wiped = func -> bool
   .Since("0.3.0") export let lock = func
-  .Since("0.3.0") export let.override to_string = func -> string
+  .Since("0.3.0") export override let to_string = func -> string
 .Since("0.3.0") export let GcmWrapAlgorithm = enum (A128GcmKw, A192GcmKw, A256GcmKw)
 .Since("0.3.0") export let Pbes2Algorithm = enum (Hs256A128Kw, Hs384A192Kw, Hs512A256Kw)
 .[Final, Since("0.3.0")] export let GcmWrappingKey = class implements SecretMemory<uint8[list]> (
@@ -5238,7 +5238,7 @@ export const OcspNonce: string = "1.3.6.1.5.5.7.48.1.2"
   .Since("0.3.0") export let wipe = func
   .[NoDiscard, Since("0.3.0")] export let is_wiped = func -> bool
   .Since("0.3.0") export let lock = func
-  .Since("0.3.0") export let.override to_string = func -> string
+  .Since("0.3.0") export override let to_string = func -> string
 .[Final, Since("0.3.0")] export let Pbes2Key = class implements SecretMemory<uint8[list]> (
   .Since("0.3.0") export last algorithm: Pbes2Algorithm
   .Since("0.3.0") export last encryption: ContentEncryption
@@ -5248,33 +5248,33 @@ export const OcspNonce: string = "1.3.6.1.5.5.7.48.1.2"
   .Since("0.3.0") export let wipe = func
   .[NoDiscard, Since("0.3.0")] export let is_wiped = func -> bool
   .Since("0.3.0") export let lock = func
-  .Since("0.3.0") export let.override to_string = func -> string
+  .Since("0.3.0") export override let to_string = func -> string
 .[Final, Since("0.3.0")] export let RsaWrappingKey = class (
   .Since("0.3.0") export last encryption: ContentEncryption
   .Since("0.3.0") export last public_key: rsa.RsaPublicKey
   .Since("0.3.0") export let init = func(enc: ContentEncryption, rsa_key: rsa.RsaPublicKey)
-  .Since("0.3.0") export let.override equals = func(other: class) -> bool
-  .Since("0.3.0") export let.override hash_code = func -> uint32
-  .Since("0.3.0") export let.override to_string = func -> string
+  .Since("0.3.0") export override let equals = func(other: class) -> bool
+  .Since("0.3.0") export override let hash_code = func -> uint32
+  .Since("0.3.0") export override let to_string = func -> string
 .[Final, Since("0.3.0")] export let RsaUnwrappingKey = class (
   .Since("0.3.0") export last encryption: ContentEncryption
   .Since("0.3.0") export let init = func(enc: ContentEncryption, rsa_key: rsa.RsaPrivateKey)
   .[NoDiscard, Since("0.3.0")] export let open = func(compact: string) -> Result<uint8[list]>
-  .Since("0.3.0") export let.override to_string = func -> string
+  .Since("0.3.0") export override let to_string = func -> string
 .[Final, Since("0.3.0")] export let EcdhEncryptionKey = class (
   .Since("0.3.0") export last public_key: ecdsa.EcPublicKey
   .Since("0.3.0") export last algorithm: EcdhAlgorithm
   .Since("0.3.0") export last encryption: ContentEncryption
   .Since("0.3.0") export let init = func(key: ecdsa.EcPublicKey, alg: EcdhAlgorithm, enc: ContentEncryption)
-  .Since("0.3.0") export let.override equals = func(other: class) -> bool
-  .Since("0.3.0") export let.override hash_code = func -> uint32
-  .Since("0.3.0") export let.override to_string = func -> string
+  .Since("0.3.0") export override let equals = func(other: class) -> bool
+  .Since("0.3.0") export override let hash_code = func -> uint32
+  .Since("0.3.0") export override let to_string = func -> string
 .[Final, Since("0.3.0")] export let EcdhDecryptionKey = class (
   .Since("0.3.0") export last algorithm: EcdhAlgorithm
   .Since("0.3.0") export last encryption: ContentEncryption
   .Since("0.3.0") export let init = func(recipient: ecdsa.EcPrivateKey, alg: EcdhAlgorithm, enc: ContentEncryption)
   .[NoDiscard, Since("0.3.0")] export let open = func(compact: string) -> Result<uint8[list]>
-  .Since("0.3.0") export let.override to_string = func -> string
+  .Since("0.3.0") export override let to_string = func -> string
 let OpenFields = class (
   export last protected_bytes: uint8[list]
   export last members: [string, json.JsonValue][list]
@@ -5284,7 +5284,7 @@ let OpenFields = class (
   export last ciphertext: uint8[list]
   export last tag: uint8[list]
   export let init = func(protected: uint8[list], header_members: [string, json.JsonValue][list], content_aad, encrypted_key, nonce, body, authentication_tag: uint8[list])
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[NoDiscard, Since("0.3.0")] export let seal_with = func(key: DirectKey, plaintext: uint8[list], iv: uint8[list]) -> Result<string>
   or func(key: DirectKey, plaintext: uint8[list], iv: uint8[list], protected: string) -> Result<string>
     or func(key: WrappingKey, plaintext: uint8[list], cek: uint8[list], iv: uint8[list], protected: string) -> Result<string>
@@ -5331,7 +5331,7 @@ let OpenFields = class (
 
 ```text
 .Since("0.3.0") export let Jwk = module (
-.[Sealed, Since("0.3.0")] export let VerifierKey = interface<Alg> (
+.Since("0.3.0") export sealed let VerifierKey = interface<Alg> (
   .Since("0.3.0") let jose_algorithm = func -> string
   .Since("0.3.0") let verify_signature = func(input: uint8[list], signature: uint8[list]) -> bool
 .Since("0.3.0") export let HmacAlgorithm = enum (Hs256, Hs384, Hs512)
@@ -5341,41 +5341,41 @@ let OpenFields = class (
   .Since("0.3.0") export let jose_algorithm = func -> string
   .[NoDiscard, Since("0.3.0")] export let verify_signature = func(input: uint8[list], signature: uint8[list]) -> bool
   .Since("0.3.0") export let wipe = func
-  .Since("0.3.0") export let.override to_string = func -> string
+  .Since("0.3.0") export override let to_string = func -> string
 .[Final, Since("0.3.0")] export let HmacSigningKey = class (
   .Since("0.3.0") export let init = func(key: uint8[list], alg: HmacAlgorithm)
   .Since("0.3.0") export let jose_algorithm = func -> string
   .Since("0.3.0") export let wipe = func
-  .Since("0.3.0") export let.override to_string = func -> string
+  .Since("0.3.0") export override let to_string = func -> string
 .[Final, Since("0.3.0")] export let RsaKey = class implements VerifierKey<RsaKey> (
   .Since("0.3.0") export let init = func(key: rsa.RsaPublicKey, alg: RsaAlgorithm)
   .Since("0.3.0") export let jose_algorithm = func -> string
   .[NoDiscard, Since("0.3.0")] export let verify_signature = func(input: uint8[list], signature: uint8[list]) -> bool
-  .Since("0.3.0") export let.override equals = func(other: class) -> bool
-  .Since("0.3.0") export let.override hash_code = func -> uint32
-  .Since("0.3.0") export let.override to_string = func -> string
+  .Since("0.3.0") export override let equals = func(other: class) -> bool
+  .Since("0.3.0") export override let hash_code = func -> uint32
+  .Since("0.3.0") export override let to_string = func -> string
 .[Final, Since("0.3.0")] export let EcKey = class implements VerifierKey<EcKey> (
   .Since("0.3.0") export let init = func(key: ecdsa.EcPublicKey)
   .Since("0.3.0") export let jose_algorithm = func -> string
   .[NoDiscard, Since("0.3.0")] export let verify_signature = func(input: uint8[list], signature: uint8[list]) -> bool
-  .Since("0.3.0") export let.override equals = func(other: class) -> bool
-  .Since("0.3.0") export let.override hash_code = func -> uint32
-  .Since("0.3.0") export let.override to_string = func -> string
+  .Since("0.3.0") export override let equals = func(other: class) -> bool
+  .Since("0.3.0") export override let hash_code = func -> uint32
+  .Since("0.3.0") export override let to_string = func -> string
 .[Final, Since("0.3.0")] export let Ed25519Key = class implements VerifierKey<Ed25519Key> (
   .Since("0.3.0") export let init = func(key: ed25519.Ed25519PublicKey)
   .Since("0.3.0") export let jose_algorithm = func -> string
   .[NoDiscard, Since("0.3.0")] export let verify_signature = func(input: uint8[list], signature: uint8[list]) -> bool
   .[NoDiscard, Since("0.3.0")] export let thumbprint = func -> uint8[list]
-  .Since("0.3.0") export let.override equals = func(other: class) -> bool
-  .Since("0.3.0") export let.override hash_code = func -> uint32
-  .Since("0.3.0") export let.override to_string = func -> string
+  .Since("0.3.0") export override let equals = func(other: class) -> bool
+  .Since("0.3.0") export override let hash_code = func -> uint32
+  .Since("0.3.0") export override let to_string = func -> string
 .[Final, Since("0.3.0")] export let Ed448Key = class implements VerifierKey<Ed448Key> (
   .Since("0.3.0") export let init = func(key: ed448.Ed448PublicKey)
   .Since("0.3.0") export let jose_algorithm = func -> string
   .[NoDiscard, Since("0.3.0")] export let verify_signature = func(input: uint8[list], signature: uint8[list]) -> bool
-  .Since("0.3.0") export let.override equals = func(other: class) -> bool
-  .Since("0.3.0") export let.override hash_code = func -> uint32
-  .Since("0.3.0") export let.override to_string = func -> string
+  .Since("0.3.0") export override let equals = func(other: class) -> bool
+  .Since("0.3.0") export override let hash_code = func -> uint32
+  .Since("0.3.0") export override let to_string = func -> string
 .[NoDiscard, Since("0.3.0")] export let parse_hmac = func(text: string, alg: HmacAlgorithm) -> Result<HmacKey>
 .[NoDiscard, Since("0.3.0")] export let parse_hmac_signing = func(text: string, alg: HmacAlgorithm) -> Result<HmacSigningKey>
 .[NoDiscard, Since("0.3.0")] export let parse_rsa = func(text: string, alg: RsaAlgorithm) -> Result<RsaKey>
@@ -5430,9 +5430,9 @@ let OpenFields = class (
   .[NoDiscard, Since("0.3.0")] export let serialize = func -> string
     or func(format: WireFormat) -> string
   .[NoDiscard, Since("0.3.0")] export let serialize_binary = func(format: WireFormat) -> uint8[list]
-  .Since("0.3.0") export let.override equals = func(other: class) -> bool
-  .Since("0.3.0") export let.override hash_code = func -> uint32
-  .Since("0.3.0") export let.override to_string = func -> string
+  .Since("0.3.0") export override let equals = func(other: class) -> bool
+  .Since("0.3.0") export override let hash_code = func -> uint32
+  .Since("0.3.0") export override let to_string = func -> string
 .[NoDiscard, Since("0.3.0")] export let create = func(location: uint8[list], root_key: uint8[list], identifier: uint8[list]) -> Macaroon
 .[NoDiscard, Since("0.3.0")] export let parse = func(token: string) -> Result<Macaroon>
 .[NoDiscard, Since("0.3.0")] export let parse_binary = func(bytes: uint8[list]) -> Result<Macaroon>
@@ -5441,7 +5441,7 @@ let OpenFields = class (
   export last id: uint8[list]
   export last vid: uint8[list]
   export let init = func(hint: uint8[list], identifier: uint8[list], verification_id: uint8[list])
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .Final let Verification = class (
   export last root_signature: uint8[list]
   export last discharges: Macaroon[list]
@@ -5449,7 +5449,7 @@ let OpenFields = class (
   export last predicates: uint8[list][list] = new
   export let remaining: int = MaxVerifyCaveats
   export let init = func(root: uint8[list], supplied: Macaroon[list])
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .Final let Reader = class (
   export let init = func(input: uint8[list], offset: int)
   export let done = func -> bool
@@ -5458,7 +5458,7 @@ let OpenFields = class (
   export let v2 = func(tag: uint8, optional: bool) -> Result<uint8[list]>
   export let has_v1 = func(name: string) -> bool
   export let v1 = func(name: string, optional: bool) -> Result<uint8[list]>
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 ```
 
 ## `Std.Crypto.Token.Paseto`
@@ -5469,28 +5469,28 @@ let OpenFields = class (
   .Since("0.3.0") export let init = func(payload: uint8[list], footer: uint8[list])
   .[NoDiscard, Since("0.3.0")] export let payload = func -> uint8[list]
   .[NoDiscard, Since("0.3.0")] export let footer = func -> uint8[list]
-  .Since("0.3.0") export let.override equals = func(other: class) -> bool
-  .Since("0.3.0") export let.override hash_code = func -> uint32
-  .Since("0.3.0") export let.override to_string = func -> string
+  .Since("0.3.0") export override let equals = func(other: class) -> bool
+  .Since("0.3.0") export override let hash_code = func -> uint32
+  .Since("0.3.0") export override let to_string = func -> string
 .[Final, Since("0.3.0")] export let Local = class (
   .Since("0.3.0") export let init = func(local_key: SymmetricKey<Local>)
   .[NoDiscard, Since("0.3.0")] export let encrypt = func(plaintext: uint8[list], footer: uint8[list], implicit_assertion: uint8[list])
   .[NoDiscard, Since("0.3.0")] export let encrypt_with_nonce = func(plaintext: uint8[list], nonce: uint8[list], footer: uint8[list], implicit_assertion: uint8[list]) -> string
   .[NoDiscard, Since("0.3.0")] export let decrypt = func(token: string, implicit_assertion: uint8[list]) -> Result<OpenedToken>
-  .Since("0.3.0") export let.override to_string = func -> string
+  .Since("0.3.0") export override let to_string = func -> string
 .[Final, Since("0.3.0")] export let PublicSigner = class implements Signer<ed25519.Ed25519PrivateKey, string> (
   .Since("0.3.0") export let init = func(key: ed25519.Ed25519PrivateKey)
   .Since("0.3.0") export let algorithm = func -> Algorithm
   .[NoDiscard, Since("0.3.0")] export let sign = func(message: uint8[list]) -> string
   .[NoDiscard, Since("0.3.0")] export let sign_with = func(message: uint8[list], footer: uint8[list], implicit_assertion: uint8[list])
-  .Since("0.3.0") export let.override to_string = func -> string
+  .Since("0.3.0") export override let to_string = func -> string
 .[Final, Since("0.3.0")] export let PublicVerifier = class implements Verifier<ed25519.Ed25519PublicKey, string> (
   .Since("0.3.0") export let init = func(key: ed25519.Ed25519PublicKey)
   .Since("0.3.0") export let algorithm = func -> Algorithm
   .Since("0.3.0") export let public_key = func -> ed25519.Ed25519PublicKey
   .[NoDiscard, Since("0.3.0")] export let verify = func(message: uint8[list], signature: string) -> bool
   .[NoDiscard, Since("0.3.0")] export let open = func(token: string, implicit_assertion: uint8[list]) -> Result<OpenedToken>
-  .Since("0.3.0") export let.override to_string = func -> string
+  .Since("0.3.0") export override let to_string = func -> string
 ```
 
 ## `Std.Crypto.Verifier`
@@ -5512,11 +5512,11 @@ let OpenFields = class (
   export last action: string
   export last detail: string
   export let init = func(error_kind: ErrorKind, action_text: string, detail_text: string)
-  .Pure export let.override code = func -> string
-  .Pure export let.override message = func -> string
-  .Pure export let.override equals = func(other: class) -> bool
-  .Pure export let.override hash_code = func -> uint32
-  .Pure export let.override to_string = func -> string
+  .Pure export override let code = func -> string
+  .Pure export override let message = func -> string
+  .Pure export override let equals = func(other: class) -> bool
+  .Pure export override let hash_code = func -> uint32
+  .Pure export override let to_string = func -> string
 .NoDiscard export let kind_of = func(problem: errors.Error) -> Optional<ErrorKind>
 .Since("0.3.0") export let ValueKind = enum (Null, Bool, Int, Float, Text, Bytes)
 .[Final, Since("0.3.0")] export let Value = class (
@@ -5533,9 +5533,9 @@ let OpenFields = class (
   .Pure export let wire_real = func -> float64
   .Pure export let wire_text = func -> string
   export let wire_bytes = func -> uint8[list]
-  .Pure export let.override equals = func(other: class) -> bool
-  .Pure export let.override hash_code = func -> uint32
-  .Pure export let.override to_string = func -> string
+  .Pure export override let equals = func(other: class) -> bool
+  .Pure export override let hash_code = func -> uint32
+  .Pure export override let to_string = func -> string
 .NoDiscard export let null_value = func -> Value
 .NoDiscard export let bool_value = func(value: bool) -> Value
 .NoDiscard export let int_value = func(value: int64) -> Value
@@ -5548,14 +5548,14 @@ let OpenFields = class (
   export last texts: string[list] = new
   export last blobs: uint8[list][list] = new
   export let init = func(values: Value[list])
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[Final, Since("0.3.0")] export let Columns = class (
   export last names: string[list]
   export let init = func(list: string[list])
   .Pure export let index_of = func(name: string) -> int
-  .Pure export let.override equals = func(other: class) -> bool
-  .Pure export let.override hash_code = func -> uint32
-  .Pure export let.override to_string = func -> string
+  .Pure export override let equals = func(other: class) -> bool
+  .Pure export override let hash_code = func -> uint32
+  .Pure export override let to_string = func -> string
 .[Final, Since("0.3.0")] export let Row = class (
   export let init = func(names: Columns, values: Value[list])
   .Pure export let column_count = func -> int
@@ -5574,9 +5574,9 @@ let OpenFields = class (
   .NoDiscard export let optional_text = func(name: string) -> Result<Optional<string>>
   .NoDiscard export let bytes = func(name: string) -> Result<uint8[list]>
   .NoDiscard export let optional_bytes = func(name: string) -> Result<Optional<uint8[list]>>
-  .Pure export let.override equals = func(other: class) -> bool
-  .Pure export let.override hash_code = func -> uint32
-  .Pure export let.override to_string = func -> string
+  .Pure export override let equals = func(other: class) -> bool
+  .Pure export override let hash_code = func -> uint32
+  .Pure export override let to_string = func -> string
 .[Final, Since("0.3.0")] export let Pool = class (
   export last name: string
   export let init = func(pool_name: string)
@@ -5585,9 +5585,9 @@ let OpenFields = class (
   .NoDiscard export let execute = func(text: string, parameters: ...) -> Result<int64>
   .NoDiscard export let query_one = func(text: string, parameters: ...) -> Result<Row>
   .NoDiscard export let query_page = func(text: string, limit: int, parameters: ...)
-  .Pure export let.override to_string = func -> string
-  .Pure export let.override equals = func(other: class) -> bool
-  .Pure export let.override hash_code = func -> uint32
+  .Pure export override let to_string = func -> string
+  .Pure export override let equals = func(other: class) -> bool
+  .Pure export override let hash_code = func -> uint32
 .NoDiscard export let pool = func(name: string) -> Result<Pool>
 .[Final, NoDiscard(reason: "a connection must be closed"), NotThreadSafe, Since("0.3.0")] export let Connection = class implements Closeable (
   export last pool_name: string
@@ -5602,7 +5602,7 @@ let OpenFields = class (
   .NoDiscard export let open_cursor = func(text: string, parameters: ...) -> Result<Cursor>
   .NoDiscard export let begin = func -> Result<Transaction>
   export let close = func -> Result<Unit>
-  .Pure export let.override to_string = func -> string
+  .Pure export override let to_string = func -> string
 .[Final, NoDiscard(reason: "a transaction must be closed"), NotThreadSafe, Since("0.3.0")] export let Transaction = class implements Closeable (
   export last pool_name: string
   export let init = func(lease_value: int64, pool_value: string, owns: bool)
@@ -5614,7 +5614,7 @@ let OpenFields = class (
   .NoDiscard export let commit = func -> Result<Unit>
   .NoDiscard export let rollback = func -> Result<Unit>
   export let close = func -> Result<Unit>
-  .Pure export let.override to_string = func -> string
+  .Pure export override let to_string = func -> string
 .NoDiscard export let in_transaction = func<T>(on: Pool, body: func(Transaction) -> Result<T>) -> Result<T>
 .[Final, NoDiscard(reason: "a cursor must be closed"), NotThreadSafe, Since("0.3.0")] export let Cursor = class implements Closeable (
   export last columns: Columns
@@ -5622,7 +5622,7 @@ let OpenFields = class (
   .Pure export let has_more = func -> bool
   .NoDiscard export let fetch = func(max: int) -> Result<immutable.ImmutableList<Row>>
   export let close = func -> Result<Unit>
-  .Pure export let.override to_string = func -> string
+  .Pure export override let to_string = func -> string
 ```
 
 ## `Std.Desktop`
@@ -5636,14 +5636,14 @@ export const MaxWindows: int = 8
   export let contains = func(id: string) -> bool
   export let json = func -> string
   export let digest = func -> uint8[list]
-  export let.override to_string = func -> string
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-.[Final, Synchronized] let Writer = class (
+  export override let to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+.Final synchronized let Writer = class (
   export let init = func {}
   export let send = func(kind: uint8, body: uint8[list]) -> bool
-  export let.override to_string = func -> string
-.[Final, Synchronized] export let Host = class (
+  export override let to_string = func -> string
+.Final export synchronized let Host = class (
   export let init = func(frames: Writer, requests: atomics.AtomicInt64, registrations: channels.Sender<Waiter>, status: atomics.AtomicInt64, windows: atomics.AtomicInt64)
   export let fork = func -> Host
   export let window = func(handle: uint32) -> Window
@@ -5658,17 +5658,17 @@ export const MaxWindows: int = 8
   export let save_file_dialog = func(window: Window, suggested_name: string, filters: FileFilter[list])
   export let quit = func(status: int) -> Result<Unit>
   export let exit_status = func -> int
-  export let.override to_string = func -> string
-.[Final, Synchronized] export let Window = class (
+  export override let to_string = func -> string
+.Final export synchronized let Window = class (
   export last handle: uint32 { get }
   export let init = func(window_handle: uint32, through: Host)
   export let close = func -> Result<Unit>
   export let focus = func -> Result<Unit>
   export let set_title = func(title: string) -> Result<Unit>
   export let host = func -> Host
-  export let.override to_string = func -> string
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
+  export override let to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
 export let Event = enum (Closed(Window), Focused(Window), Blurred(Window), Resized(Window, int, int), MenuActivated(string, Window))
 export let NotifyOutcome = enum (Shown, Denied, Unsupported)
 export let DialogOutcome = enum<T> (Chosen(T), Cancelled)
@@ -5677,9 +5677,9 @@ export let MenuTarget = enum (Native, Window)
   export last label: string
   export last extensions: string[list]
   export let init = func(name: string, types: string[list])
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 .Final export let MenuItem = class (
   export last kind: string
   export last id: string
@@ -5692,14 +5692,14 @@ export let MenuTarget = enum (Native, Window)
   export let init = func(entry_kind: string, entry_id: string, text: string, shortcut: string, system_role: string, active: bool, destination: MenuTarget, entries: MenuItem[list])
   export let with_accelerator = func(shortcut: string) -> MenuItem
   export let with_enabled = func(active: bool) -> MenuItem
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 export let action = func(id: string, label: string, target: MenuTarget) -> MenuItem
 export let role_item = func(id: string, label: string, role: string) -> MenuItem
 export let separator = func -> MenuItem
 export let submenu = func(label: string, items: MenuItem[list]) -> MenuItem
-.[Final, Synchronized] export let GrantedFile = class implements closeable.Closeable (
+.Final export synchronized let GrantedFile = class implements closeable.Closeable (
   export last handle: uint32 { get }
   export last name: string { get }
   export last writable: bool { get }
@@ -5707,8 +5707,8 @@ export let submenu = func(label: string, items: MenuItem[list]) -> MenuItem
   export let read = func(max: int) -> Result<uint8[list]>
   export let write = func(data: uint8[list]) -> Result<int64>
   export let close = func -> Result<Unit>
-  export let.override to_string = func -> string
-.[Final, Synchronized] export let Call = class (
+  export override let to_string = func -> string
+.Final export synchronized let Call = class (
   export last id: uint32 { get }
   export last operation: string { get }
   export last deadline_nanos: int64 { get }
@@ -5717,24 +5717,24 @@ export let submenu = func(label: string, items: MenuItem[list]) -> MenuItem
   export let text = func -> Optional<string>
   export let window = func -> Window
   export let host = func -> Host
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .Final let Route = class (
   export last operation: string
   export last handler: func(Call) -> Result<uint8[list]>
   export let init = func(id: string, implementation: func(Call) -> Result<uint8[list]>)
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .Final export let Dispatcher = class (
   export last registry: Registry
   export let init = func(served: Registry)
   export let add = func(operation: string, handler: func(Call) -> Result<uint8[list]>) -> Dispatcher
   export let on_event = func(handler: func(Event) -> void) -> Dispatcher
   export let dispatch = func(call: Call) -> [uint32, uint8[list]]
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .Final let Running = class (
   export last id: uint32
   export last cancel: channels.Sender<bool>
   export let init = func(call_id: uint32, stop: channels.Sender<bool>)
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[Final, NotThreadSafe] export let Context = class (
   export last registry: Registry
   export let init = func(served: Registry)
@@ -5754,7 +5754,7 @@ export let submenu = func(label: string, items: MenuItem[list]) -> MenuItem
   export let run = func(dispatcher: Dispatcher) -> Result<Unit>
   export let quit = func(status: int) -> Result<Unit>
   export let exit_status = func -> int
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 export let run_application = func(registry: Registry, start: func(Context) -> Result<Unit>) -> program.ExitCode
 ```
 
@@ -5767,7 +5767,7 @@ export let run_application = func(registry: Registry, start: func(Context) -> Re
   export let update = func(bytes: uint8[list])
   .Pure export let value = func -> uint32
   export let reset = func
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[Pure, ThreadSafe] export let create = func -> Crc32
 .[NoDiscard, Pure, ThreadSafe] export let of = func(bytes: uint8[list]) -> uint32
 ```
@@ -5780,7 +5780,7 @@ export let run_application = func(registry: Registry, start: func(Context) -> Re
   export let init = func
   export let update = func(bytes: uint8[list])
   export let finish = func -> uint8[list]
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[Pure, ThreadSafe] export let create = func -> Sha256
 .[NoDiscard, Pure, ThreadSafe] export let of = func(bytes: uint8[list]) -> uint8[list]
 ```
@@ -5799,7 +5799,7 @@ export let run_application = func(registry: Registry, start: func(Context) -> Re
   .Pure export let is_alive = func -> bool
   .Pure export let scope = func -> scopes.Scope
   export let close = func
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .Pure export let of_confined = func -> Arena
 .Pure export let of_shared = func -> Arena
 export let global = func -> Arena
@@ -5829,9 +5829,9 @@ export let as_segment = func(value: ForeignValue) -> MemorySegment
   .Pure export let return_layout = func -> Optional<MemoryLayout>
   .Pure export let argument_layouts = func -> MemoryLayout[list]
   export let append_argument_layouts = func(more: ...MemoryLayout) -> FunctionDescriptor
-  export let.override equals = func(other: class) -> bool
-  .Pure export let.override hash_code = func -> uint32
-  .Pure export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  .Pure export override let hash_code = func -> uint32
+  .Pure export override let to_string = func -> string
 export let of = func(result: MemoryLayout, arguments: ...MemoryLayout) -> FunctionDescriptor
 export let of_void = func(arguments: ...MemoryLayout) -> FunctionDescriptor
 ```
@@ -5847,7 +5847,7 @@ export let of_void = func(arguments: ...MemoryLayout) -> FunctionDescriptor
   export let upcall_stub = func(target: func(ForeignValue[list]) -> ForeignValue, descriptor: FunctionDescriptor, arena: Arena) -> MemorySegment
   export let default_lookup = func -> lookups.SymbolLookup
   export let canonical_layout = func(name: string) -> Optional<MemoryLayout>
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 export let native_linker = func -> Linker
 ```
 
@@ -5872,9 +5872,9 @@ export let Shape = enum (Value, Struct, Union, Sequence, Padding)
   .Pure export let member = func(member_name: string) -> MemoryLayout
   .Pure export let byte_offset = func(path: ...string) -> int64
   .Pure export let element_offset = func(index: int64) -> int64
-  export let.override equals = func(other: class) -> bool
-  .Pure export let.override hash_code = func -> uint32
-  .Pure export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  .Pure export override let hash_code = func -> uint32
+  .Pure export override let to_string = func -> string
 .Pure export let carrier_name = func(carrier: Carrier) -> string
 .Pure export let carrier_size = func(carrier: Carrier) -> int64
 .Pure export let value = func(carrier: Carrier) -> MemoryLayout
@@ -5930,9 +5930,9 @@ export let sequence_layout = func(elements: int64, element: MemoryLayout) -> Mem
   export let copy_from_bytes = func(offset: int64, bytes: uint8[list])
   export let copy_from = func(source: MemorySegment)
   export let fill = func(value: uint8)
-  export let.override equals = func(other: class) -> bool
-  .Pure export let.override hash_code = func -> uint32
-  .Pure export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  .Pure export override let hash_code = func -> uint32
+  .Pure export override let to_string = func -> string
   .Pure export let check = func(offset: int64, size: int64)
 export let null_segment = func -> MemorySegment
 export let of_address = func(address: int64) -> MemorySegment
@@ -5951,7 +5951,7 @@ export let of_address = func(address: int64) -> MemorySegment
   export static let call_variadic = func(symbol: MemorySegment, fixed: FunctionDescriptor, args: Argument[list])
   export let invoke_values = func(values: ForeignValue[list]) -> ForeignValue
   export let invoke_values_with = func(allocator: Arena, values: ForeignValue[list]) -> ForeignValue
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 ```
 
 ## `Std.DynamicForeign.SymbolLookup`
@@ -5963,7 +5963,7 @@ export let of_address = func(address: int64) -> MemorySegment
   export let find = func(name: string) -> Optional<MemorySegment>
   export let find_or_trap = func(name: string) -> MemorySegment
   .Pure export let or_else = func(other: SymbolLookup) -> SymbolLookup
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 export let library_lookup = func(path: string, arena: Arena) -> Result<SymbolLookup>
 export let default_lookup = func -> SymbolLookup
 export let embedded = func -> SymbolLookup
@@ -6042,7 +6042,7 @@ export let number_to_big_decimal = func(text: string) -> big_decimals.BigDecimal
   export let failure_message: string = ""
   export let init = func
   export let document = func(text: string)
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 export let Codec = interface<T> (
   static let to_json = func(value: T) -> Result<JsonValue>
   static let encode = func(value: T) -> Result<string>
@@ -6052,7 +6052,7 @@ export let Codec = interface<T> (
   export let value: JsonValue = JsonValue.Null
   export let init = func
   export let document = func(text: string) -> bool
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 ```
 
 ## `Std.Encoding.JsonCodecSupport`
@@ -6108,22 +6108,22 @@ export let Codec = interface<T> (
   export let init = func(remove: func(Subscription) -> void)
   export let unsubscribe = func
   export let active = func -> bool
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[Final, NotThreadSafe] let Registration = class<T> (
   export let init = func(subscription: Subscription, run: func(T) -> void)
   export let token_of = func -> Subscription
   export let deliver = func(payload: T)
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[Final, NotThreadSafe] export let Event = class<T> (
   export let subscribe = func(handler: func(T) -> void) -> Subscription
   export let emit = func(payload: T)
   export let view = func -> EventView<T>
   export let subscriber_count = func -> int
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[Final, NotThreadSafe] export let EventView = class<T> (
   export let init = func(event: Event<T>)
   export let subscribe = func(handler: func(T) -> void) -> Subscription
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 ```
 
 ## `Std.Fs.File`
@@ -6139,7 +6139,7 @@ export let SeekOrigin = enum (Start, Current, End)
   .NoDiscard export let seek = func(offset: int64, origin: SeekOrigin) -> result.Result<int64>
   .NoDiscard export let size = func -> result.Result<int64>
   export let close = func -> result.Result<Unit>
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .NoDiscard export let open = func(path: Path, mode: OpenMode) -> result.Result<File>
 .NoDiscard export let with_open = func<T>(path: Path, mode: OpenMode, body: func(File) -> result.Result<T>) -> result.Result<T>
 ```
@@ -6154,9 +6154,9 @@ export let FileKind = enum (File, Directory, Other)
   export last size: int64
   export last modified: instant.Instant
   export let init = func(entry_kind: FileKind, byte_size: int64, modified_at: instant.Instant = nil)
-  export let.override equals = func(other: class) -> bool
-  .Pure export let.override hash_code = func -> uint32
-  .Pure export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  .Pure export override let hash_code = func -> uint32
+  .Pure export override let to_string = func -> string
 export const CopyBufferSize: int = 65536
 .NoDiscard export let read_bytes = func(path: Path) -> result.Result<uint8[list]>
 .NoDiscard export let read_text = func(path: Path) -> result.Result<string>
@@ -6192,9 +6192,9 @@ export const CopyBufferSize: int = 65536
   .Pure export let starts_with = func(other: Path) -> bool
   .Pure export let relative_to = func(base: Path) -> Path
   .Pure export let compare_to = func(other: Path) -> Ordering
-  export let.override equals = func(other: class) -> bool
-  .Pure export let.override hash_code = func -> uint32
-  .Pure export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  .Pure export override let hash_code = func -> uint32
+  .Pure export override let to_string = func -> string
 .[Pure, ThreadSafe] export let of = func(text: string) -> Path
 ```
 
@@ -6209,7 +6209,7 @@ export const MinimumCapacity: int = 16
   .NoDiscard export let read = func(max: int) -> Result<uint8[list]>
   .NoDiscard export let read_exact = func(count: int) -> Result<uint8[list]>
   .NoDiscard export let read_all = func -> Result<uint8[list]>
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[Pure, ThreadSafe] export let create = func(source: func(int) -> Result<uint8[list]>) -> BufferedReader
 .[Pure, ThreadSafe] export let with_capacity = func(source: func(int) -> Result<uint8[list]>, capacity: int) -> BufferedReader
 ```
@@ -6225,7 +6225,7 @@ export const MinimumCapacity: int = 16
   export let init = func(output: func(uint8[list]) -> Result<Unit>, size: int)
   .NoDiscard export let write = func(data: uint8[list]) -> Result<Unit>
   .NoDiscard export let flush = func -> Result<Unit>
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[Pure, ThreadSafe] export let create = func(sink: func(uint8[list]) -> Result<Unit>) -> BufferedWriter
 .[Pure, ThreadSafe] export let with_capacity = func(sink: func(uint8[list]) -> Result<Unit>, capacity: int) -> BufferedWriter
 ```
@@ -6239,9 +6239,9 @@ export const MinimumCapacity: int = 16
   export let write = func(input: uint8[list]) -> Result<Unit>
   .Pure export let to_list = func -> uint8[list]
   export let clear = func
-  export let.override equals = func(other: class) -> bool
-  .Pure export let.override hash_code = func -> uint32
-  .Pure export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  .Pure export override let hash_code = func -> uint32
+  .Pure export override let to_string = func -> string
   .[NoDiscard, Pure] export let reader = func -> func(int) -> Result<uint8[list]>
 .[Pure, ThreadSafe] export let create = func -> ByteBuffer
 ```
@@ -6265,7 +6265,7 @@ export let vformat = func(pattern: string, args: Argument[]) -> string
 export let format = func(pattern: string, args: ...) -> string
 .Final export let Formatter = class (
   export static let format = func(pattern: string, args: ...) -> string
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .ThreadSafe export let print_line = func(s: string)
 .NoDiscard export let try_print_line = func(s: string) -> result.Result<Unit>
 export let print = func(pattern: string, args: ...)
@@ -6295,7 +6295,7 @@ export let input = func -> func(int) -> result.Result<uint8[list]>
   .NoDiscard export let read_scalar = func -> result.Result<Optional<uint32>>
   .NoDiscard export let read_line = func -> result.Result<Optional<string>>
   .NoDiscard export let read_to_end = func -> result.Result<string>
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[Pure, ThreadSafe] export let create = func(source: func(int) -> result.Result<uint8[list]>) -> Utf8Reader
 ```
 
@@ -6307,7 +6307,7 @@ export let input = func -> func(int) -> result.Result<uint8[list]>
   export let init = func(output: func(uint8[list]) -> Result<Unit>)
   .NoDiscard export let write = func(text: string) -> Result<Unit>
   .NoDiscard export let write_line = func(text: string) -> Result<Unit>
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[Pure, ThreadSafe] export let create = func(sink: func(uint8[list]) -> Result<Unit>) -> Utf8Writer
 ```
 
@@ -6327,7 +6327,7 @@ export let LogLevel = enum (Trace, Debug, Info, Warn, Error, Off)
   export let info = func(message: string)
   export let warn = func(message: string)
   export let error = func(message: string)
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[Pure, ThreadSafe] export let create = func(name: string, sink: func(string) -> void, level: LogLevel) -> Logger
 .[Pure, ThreadSafe] export let create_timed = func(name: string, sink: func(string) -> void, level: LogLevel, source: Clock) -> Logger
 ```
@@ -6355,9 +6355,9 @@ export let RoundingMode = enum (Up, Down, Ceiling, Floor, HalfUp, HalfDown, Half
   export let to_big_integer = func(mode: RoundingMode) -> BigInteger
   export let to_float64 = func -> float64
   .Pure export let compare_to = func(other: BigDecimal) -> Ordering
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 .[Pure, ThreadSafe] export let of_int64 = func(value: int64) -> BigDecimal
 .Pure export let of_big_integer = func(value: BigInteger, scale: int) -> BigDecimal
 .[Pure, ThreadSafe] export let of_float64 = func(v: float64) -> BigDecimal
@@ -6391,11 +6391,11 @@ export let RoundingMode = enum (Up, Down, Ceiling, Floor, HalfUp, HalfDown, Half
   .Pure export let bit_length = func -> int
   .Pure export let test_bit = func(n: int) -> bool
   .Pure export let compare_to = func(other: BigInteger) -> Ordering
-  export let.override equals = func(other: class) -> bool
-  .Pure export let.override hash_code = func -> uint32
+  export override let equals = func(other: class) -> bool
+  .Pure export override let hash_code = func -> uint32
   .[NoDiscard, Pure] export let to_int64 = func -> Optional<int64>
   .Pure export let to_float64 = func -> float64
-  .Pure export let.override to_string = func -> string
+  .Pure export override let to_string = func -> string
   .Pure export let to_string_radix = func(radix: int) -> string
 export const Zero: BigInteger = new BigInteger(0, new)
 export const One: BigInteger = new BigInteger(1, new([1]))
@@ -6464,7 +6464,7 @@ export const KindCode: string = "net.handoff_kind"
   export let init = func(opened: socket.Handle)
   or func(opened: socket.Handle, certificate: string, key: string, packed_protocols: string, deadline_nanos: int64, lowest: int, highest: int, client_ca: string, offload: bool)
   .NoDiscard export let close = func -> Result<Unit>
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 ```
 
 ## `Std.Net.Connector`
@@ -6493,7 +6493,7 @@ export let Connector = interface<Addr, Conn>:Endpoint<Addr> (
   export let skip = func(count: int) -> int
   export let readable_slices = func -> slices.IoSlice[list]
   export let clear = func
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 ```
 
 ## `Std.Net.Core.CidrBlock`
@@ -6506,9 +6506,9 @@ export let Connector = interface<Addr, Conn>:Endpoint<Addr> (
   export let init = func(address: ips.IpAddr, prefix: int)
   .Pure export let contains = func(ip: ips.IpAddr) -> bool
   .Pure export let family = func -> AddressFamily
-  export let.override equals = func(other: class) -> bool
-  .Pure export let.override hash_code = func -> uint32
-  .Pure export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  .Pure export override let hash_code = func -> uint32
+  .Pure export override let to_string = func -> string
 .[NoDiscard, Pure, ThreadSafe] export let of = func(ip: ips.IpAddr, prefix: int) -> CidrBlock
 .[NoDiscard, Pure, ThreadSafe] export let parse = func(text: string) -> Result<CidrBlock>
 .[NoDiscard, Pure, ThreadSafe] export let parse_lenient = func(text: string) -> Result<CidrBlock>
@@ -6530,7 +6530,7 @@ export const MaxNameLength: int = 253
   export last text: string
   export last offset: int
   export let init = func(label_text: string, label_offset: int)
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 ```
 
 ## `Std.Net.Core.IoSlice`
@@ -6550,7 +6550,7 @@ export const MaxNameLength: int = 253
   export let starts_with = func(prefix: uint8[list]) -> bool
   export let backing = func -> uint8[list]
   export let offset = func -> int
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[Final, NoDiscard, Since("0.3.0")] export let IoSliceList = class (
   export let init = func
   export let add = func(slice: IoSlice)
@@ -6560,7 +6560,7 @@ export const MaxNameLength: int = 253
   export let total_length = func -> int
   export let gather = func -> uint8[list]
   export let write_to = func(writer: func(IoSlice) -> Result<int>) -> Result<int>
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[NoDiscard, ThreadSafe] export let of = func(bytes: uint8[list]) -> IoSlice
 .[NoDiscard, ThreadSafe] export let view = func(bytes: uint8[list], offset: int, length: int) -> IoSlice
 .ThreadSafe export let total_length = func(slices: IoSlice[list]) -> int
@@ -6599,9 +6599,9 @@ export const MaxNameLength: int = 253
   .Pure export let is_documentation = func -> bool
   .Pure export let family = func -> AddressFamily
   .Pure export let compare_to = func(other: Ipv4Addr) -> Ordering
-  export let.override equals = func(other: class) -> bool
-  .Pure export let.override hash_code = func -> uint32
-  .Pure export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  .Pure export override let hash_code = func -> uint32
+  .Pure export override let to_string = func -> string
 .[NoDiscard, Pure, ThreadSafe] export let of = func(a: int, b: int, c: int, d: int) -> Ipv4Addr
 .[NoDiscard, Pure, ThreadSafe] export let from_bytes = func(bytes: uint8[list], offset: int) -> Ipv4Addr
 .[NoDiscard, Pure, ThreadSafe] export let localhost = func -> Ipv4Addr
@@ -6631,9 +6631,9 @@ export const MaxNameLength: int = 253
   .Pure export let is_documentation = func -> bool
   .Pure export let family = func -> AddressFamily
   .Pure export let compare_to = func(other: Ipv6Addr) -> Ordering
-  export let.override equals = func(other: class) -> bool
-  .Pure export let.override hash_code = func -> uint32
-  .Pure export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  .Pure export override let hash_code = func -> uint32
+  .Pure export override let to_string = func -> string
 .[NoDiscard, Pure, ThreadSafe] export let parse = func(text: string) -> Result<Ipv6Addr>
 .[NoDiscard, Pure, ThreadSafe] export let from_bytes = func(bytes: uint8[list], offset: int) -> Ipv6Addr
 .[NoDiscard, Pure, ThreadSafe] export let of_segments = func(segments: uint16[list]) -> Ipv6Addr
@@ -6682,7 +6682,7 @@ export const MaxNameLength: int = 253
   .NoDiscard export let longest_match_block = func(ip: ips.IpAddr) -> Optional<cidr.CidrBlock>
   .NoDiscard export let exact = func(block: cidr.CidrBlock) -> Optional<V>
   export let size = func -> int
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 ```
 
 ## `Std.Net.Core.Punycode`
@@ -6705,9 +6705,9 @@ export const MaxNameLength: int = 253
   export last value: optional.Optional<string>
   export let init = func(pair_key: string, pair_value: optional.Optional<string>)
   .Pure export let value_or_empty = func -> string
-  export let.override equals = func(other: class) -> bool
-  .Pure export let.override hash_code = func -> uint32
-  .Pure export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  .Pure export override let hash_code = func -> uint32
+  .Pure export override let to_string = func -> string
 .[Final, Since("0.3.0"), NotThreadSafe] export let QueryString = class (
   export let init = func
   export let size = func -> int
@@ -6721,9 +6721,9 @@ export const MaxNameLength: int = 253
   export let set = func(key: string, value: string)
   export let encode = func(mode: QueryMode) -> string
   export let tree = func -> QueryNode
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 .[Final, Since("0.3.0"), NotThreadSafe] export let QueryNode = class (
   export last name: string
   export last values: string[list] = new
@@ -6733,7 +6733,7 @@ export const MaxNameLength: int = 253
   export let value = func -> optional.Optional<string>
   export let child_names = func -> string[list]
   export let child_for = func(segment: string) -> QueryNode
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[NoDiscard, Since("0.3.0")] export let parse = func(raw: string, mode: QueryMode) -> Result<QueryString>
 .[Pure, ThreadSafe] export let key_path = func(key: string) -> string[list]
 ```
@@ -6748,9 +6748,9 @@ export const MaxNameLength: int = 253
   export let init = func(address: ips.IpAddr, port_number: int)
   .Pure export let host_text = func -> string
   .Pure export let family = func -> AddressFamily
-  export let.override equals = func(other: class) -> bool
-  .Pure export let.override hash_code = func -> uint32
-  .Pure export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  .Pure export override let hash_code = func -> uint32
+  .Pure export override let to_string = func -> string
 .[NoDiscard, Pure, ThreadSafe] export let of_v4 = func(ip: v4.Ipv4Addr, port: int) -> SocketAddr
 .[NoDiscard, Pure, ThreadSafe] export let of_v6 = func(ip: v6.Ipv6Addr, port: int) -> SocketAddr
 .[NoDiscard, Pure, ThreadSafe] export let parse = func(text: string) -> Result<SocketAddr>
@@ -6765,9 +6765,9 @@ export const MaxNameLength: int = 253
   export last is_abstract: bool
   export let init = func(name: string, abstract_namespace: bool)
   .Pure export let family = func -> AddressFamily
-  export let.override equals = func(other: class) -> bool
-  .Pure export let.override hash_code = func -> uint32
-  .Pure export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  .Pure export override let hash_code = func -> uint32
+  .Pure export override let to_string = func -> string
 .[NoDiscard, Pure, ThreadSafe] export let of_path = func(path: string) -> UnixAddr
 .[NoDiscard, Pure, ThreadSafe] export let abstract_name = func(name: string) -> UnixAddr
 .[NoDiscard, Pure, ThreadSafe] export let parse = func(text: string) -> Result<UnixAddr>
@@ -6802,9 +6802,9 @@ export const MaxNameLength: int = 253
   .NoDiscard export let resolve = func(reference: Uri) -> Result<Uri>
   .NoDiscard export let normalize = func -> Result<Uri>
   export let equivalent = func(other: Uri) -> bool
-  export let.override equals = func(other: class) -> bool
-  .Pure export let.override hash_code = func -> uint32
-  .Pure export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  .Pure export override let hash_code = func -> uint32
+  .Pure export override let to_string = func -> string
 .[NoDiscard, Pure, ThreadSafe, Since("0.3.0")] export let parse = func(text: string) -> Result<Uri>
 .[NoDiscard, Pure, ThreadSafe, Since("0.3.0")] export let resolve = func(base: Uri, reference: Uri) -> Result<Uri>
 .[NoDiscard, Pure, ThreadSafe, Since("0.3.0")] export let remove_dot_segments = func(path: string) -> string
@@ -6834,7 +6834,7 @@ export const MaxNameLength: int = 253
   export let clear_fragment = func
   export let set_all = func(uri: Uri)
   .NoDiscard export let build = func -> Result<Uri>
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 ```
 
 ## `Std.Net.Core.Urn`
@@ -6852,9 +6852,9 @@ export const MaxNameLength: int = 253
   .Pure export let equivalence_key = func -> string
   .Pure export let assigned_name = func -> string
   .NoDiscard export let decoded_nss = func -> Result<string>
-  export let.override equals = func(other: class) -> bool
-  .Pure export let.override hash_code = func -> uint32
-  .Pure export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  .Pure export override let hash_code = func -> uint32
+  .Pure export override let to_string = func -> string
 .[NoDiscard, Pure, ThreadSafe, Since("0.3.0")] export let parse = func(text: string) -> Result<Urn>
 ```
 
@@ -6872,7 +6872,7 @@ export let CacheResult = enum (Miss, Answer(messages.ResourceRecord[list]), Name
   export last stored_at: int64
   export last expires_at: int64
   export let init = func(found: CacheResult, stored: int64, expires: int64)
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[Final, NotThreadSafe] export let DnsCache = class (
   export last capacity: int
   export last min_ttl: int64
@@ -6888,7 +6888,7 @@ export let CacheResult = enum (Miss, Answer(messages.ResourceRecord[list]), Name
   export let put_negative = func(question: messages.Question, name_error: bool, authority: messages.ResourceRecord[list]) -> int64
   export let remove = func(question: messages.Question)
   export let clear = func
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .NoDiscard export let negative_ttl = func(authority: messages.ResourceRecord[list]) -> int64
 ```
 
@@ -6911,7 +6911,7 @@ export let DnsTransport = interface (
   .NoDiscard export let query_count = func -> int
   export let is_stream = func -> bool
   export let exchange = func(query: messages.Message) -> Result<messages.Message>
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 ```
 
 ## `Std.Net.Dns.DohTransport`
@@ -6925,7 +6925,7 @@ export const MediaType = "application/dns-message"
   export let init = func(carrier: http.Client, endpoint: string, get: bool)
   export let is_stream = func -> bool
   export let exchange = func(query: messages.Message) -> Result<messages.Message>
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .NoDiscard export let wire_query = func(query: messages.Message) -> Result<uint8[list]>
 .NoDiscard export let get_url = func(endpoint: string, query: messages.Message) -> Result<string>
 .NoDiscard export let get_request = func(endpoint: string, query: messages.Message) -> Result<http.ClientRequest>
@@ -6945,7 +6945,7 @@ export const Alpn = "doq"
   export let init = func(address: SocketAddr, name: string, ca_bundle: string = "")
   export let is_stream = func -> bool
   export let exchange = func(query: messages.Message) -> Result<messages.Message>
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .NoDiscard export let stream_payload = func(query: messages.Message) -> Result<uint8[list]>
 ```
 
@@ -6960,7 +6960,7 @@ export const DotPort: int = 853
   export let init = func(address: SocketAddr, client: TlsConfig)
   export let is_stream = func -> bool
   export let exchange = func(query: messages.Message) -> Result<messages.Message>
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 ```
 
 ## `Std.Net.Dns.HostsFile`
@@ -6974,17 +6974,17 @@ export const DefaultPath = "/etc/hosts"
   export let init = func(ip: ips.IpAddr, host_names: string[list])
   .NoDiscard export let canonical_name = func -> string
   .NoDiscard export let has_name = func(name: string) -> bool
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 .Final export let HostsProblem = class (
   export last line: int
   export last text: string
   export last reason: string
   export let init = func(number: int, line_text: string, why: string)
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 .Final export let HostsFile = class (
   export let init = func(accepted: HostsEntry[list], rejected: HostsProblem[list])
   .NoDiscard export let entries = func -> HostsEntry[list]
@@ -6995,9 +6995,9 @@ export const DefaultPath = "/etc/hosts"
   .NoDiscard export let lookup_v4 = func(name: string) -> ips.IpAddr[list]
   .NoDiscard export let lookup_v6 = func(name: string) -> ips.IpAddr[list]
   .NoDiscard export let reverse = func(ip: ips.IpAddr) -> string[list]
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 .NoDiscard export let empty = func -> HostsFile
 .NoDiscard export let parse = func(text: string) -> HostsFile
 .NoDiscard export let read = func(path: string) -> Result<HostsFile>
@@ -7027,7 +7027,7 @@ export const CacheFlushBit: int = 32768
   export let init = func(wait: durations.Duration)
   .NoDiscard export let query_all = func(name: names.DnsName, qtype: int) -> Result<messages.Message[list]>
   .[Since("0.3.1"), NoDiscard] export let query_all_on = func(name: names.DnsName, qtype: int, address: Ipv4Addr)
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .NoDiscard export let responses_in = func(datagrams: uint8[list][list]) -> messages.Message[list]
 ```
 
@@ -7061,9 +7061,9 @@ export const HeaderLength: int = 12
   export last code: int
   export last data: uint8[list]
   export let init = func(option_code: int, option_data: uint8[list])
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 .Final export let Edns = class (
   export last udp_payload_size: int
   export last extended_rcode: int
@@ -7072,9 +7072,9 @@ export const HeaderLength: int = 12
   export last options: EdnsOption[list]
   export let init = func(payload_size: int, rcode_high: int, edns_version: int, dnssec: bool, edns_options: EdnsOption[list])
   .NoDiscard export let ttl_field = func -> int64
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 .NoDiscard export let edns_of = func(payload_size: int) -> Edns
 export let RecordData = enum (A(Ipv4Addr), Aaaa(Ipv6Addr), Ns(names.DnsName), Cname(names.DnsName), Ptr(names.DnsName), Mx { preference: int, exchange: names.DnsName }, Txt(uint8[list][list]), Soa { mname: names.DnsName, rname: names.DnsName, serial: int64, refresh: int64, retry: int64, expire: int64, minimum: int64 }, Srv { priority: int, weight: int, port: int, target: names.DnsName }, Naptr { order: int, preference: int, flags: string, services: string, regexp: string, replacement: names.DnsName }, Opt(EdnsOption[list]), Unknown(uint8[list]))
 .Final export let Question = class (
@@ -7082,9 +7082,9 @@ export let RecordData = enum (A(Ipv4Addr), Aaaa(Ipv6Addr), Ns(names.DnsName), Cn
   export last qtype: int
   export last qclass: int
   export let init = func(asked: names.DnsName, question_type: int, question_class: int)
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 .Final export let ResourceRecord = class (
   export last name: names.DnsName
   export last rtype: int
@@ -7093,9 +7093,9 @@ export let RecordData = enum (A(Ipv4Addr), Aaaa(Ipv6Addr), Ns(names.DnsName), Cn
   export last data: RecordData
   export let init = func(owner: names.DnsName, record_type: int, record_class: int, time_to_live: int64, record_data: RecordData)
   .NoDiscard export let with_ttl = func(time_to_live: int64) -> ResourceRecord
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 .[Final, NotThreadSafe] export let Header = class (
   export let id: int = 0
   export let is_response: bool = false
@@ -7115,7 +7115,7 @@ export let RecordData = enum (A(Ipv4Addr), Aaaa(Ipv6Addr), Ns(names.DnsName), Cn
   export let init = func
   .NoDiscard export let flags = func -> int
   export let set_flags = func(word: int)
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[Final, NotThreadSafe] export let Message = class (
   export last header: Header = new
   export last questions: Question[list] = new
@@ -7126,7 +7126,7 @@ export let RecordData = enum (A(Ipv4Addr), Aaaa(Ipv6Addr), Ns(names.DnsName), Cn
   export let init = func
   .NoDiscard export let rcode = func -> int
   .NoDiscard export let question = func -> Question
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .NoDiscard export let query = func(id: int, name: names.DnsName, qtype: int) -> Message
 .NoDiscard export let response_to = func(request: Message, rcode: int) -> Message
 .NoDiscard export let encode = func(message: Message) -> Result<uint8[list]>
@@ -7158,9 +7158,9 @@ export const MaxNameLength: int = 255
   .NoDiscard export let is_within = func(other: DnsName) -> bool
   .NoDiscard export let to_lower = func -> DnsName
   .NoDiscard export let key = func -> string
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 .NoDiscard export let root = func -> DnsName
 .NoDiscard export let from_labels = func(labels: uint8[list][list]) -> Result<DnsName>
 .NoDiscard export let parse = func(text: string) -> Result<DnsName>
@@ -7182,14 +7182,14 @@ export const MaxRewrites: int = 8
   export let init = func(rule_order: int, rule_preference: int, rule_flags: string, rule_services: string, rule_regexp: string, rule_replacement: names.DnsName)
   .NoDiscard export let is_terminal = func -> bool
   .NoDiscard export let offers = func(service: string) -> bool
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 .[Final, NotThreadSafe] export let NaptrLookup = class (
   export let init = func(stub: resolvers.StubResolver)
   .NoDiscard export let lookup = func(domain: string) -> Result<NaptrRule[list]>
   .NoDiscard export let follow = func(domain: string, service: string) -> Result<NaptrRule>
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .NoDiscard export let rules_from = func(records: messages.ResourceRecord[list]) -> NaptrRule[list]
 .NoDiscard export let sort_rules = func(rules: NaptrRule[list]) -> NaptrRule[list]
 .NoDiscard export let matching_rules = func(rules: NaptrRule[list], service: string) -> NaptrRule[list]
@@ -7222,9 +7222,9 @@ export const DnsPort: int = 53
   .NoDiscard export let domain = func -> string
   .NoDiscard export let unknown_options = func -> string[list]
   .NoDiscard export let problems = func -> string[list]
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 .NoDiscard export let defaults = func -> ResolvConf
 .NoDiscard export let parse = func(text: string) -> ResolvConf
 .NoDiscard export let read = func(path: string) -> Result<ResolvConf>
@@ -7240,14 +7240,14 @@ export const DnsPort: int = 53
   export last port: int
   export last target: names.DnsName
   export let init = func(rank: int, share: int, service_port: int, host: names.DnsName)
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 .[Final, NotThreadSafe] export let SrvLookup = class (
   export let init = func(stub: resolvers.StubResolver, source: Random)
   .NoDiscard export let lookup = func(service: string, proto: string, domain: string) -> Result<SrvTarget[list]>
   .NoDiscard export let socket_addresses = func(service: string, proto: string, domain: string) -> Result<SocketAddr[list]>
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .NoDiscard export let service_name = func(service: string, proto: string, domain: string) -> string
 .NoDiscard export let targets_from = func(records: messages.ResourceRecord[list]) -> SrvTarget[list]
 .NoDiscard export let order_targets = func(targets: SrvTarget[list], source: Random) -> SrvTarget[list]
@@ -7263,7 +7263,7 @@ export const EdnsPayloadSize: int = 1232
   export last primary: transports.DnsTransport
   export last fallback: Optional<transports.DnsTransport>
   export let init = func(first: transports.DnsTransport)
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 export let Source = enum (Hosts, Cache, Network)
 .Final export let Answer = class (
   export last question: messages.Question
@@ -7276,12 +7276,12 @@ export let Source = enum (Hosts, Cache, Network)
   .NoDiscard export let is_name_error = func -> bool
   .NoDiscard export let is_no_data = func -> bool
   .NoDiscard export let addresses = func -> ips.IpAddr[list]
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .Final let Route = class (
   export last suffix: names.DnsName
   export last servers: Upstream[list]
   export let init = func(zone: names.DnsName, upstreams: Upstream[list])
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[Final, NotThreadSafe] export let StubResolver = class (
   export last config: resolv_confs.ResolvConf
   export last hosts: hosts_files.HostsFile
@@ -7293,7 +7293,7 @@ export let Source = enum (Hosts, Cache, Network)
   .NoDiscard export let lookup = func(name: string, qtype: int) -> Result<Answer>
   .NoDiscard export let resolve = func(host: string) -> Result<ips.IpAddr[list]>
   .NoDiscard export let lookup_name = func(name: names.DnsName, qtype: int) -> Result<Answer>
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .NoDiscard export let upstreams_for = func(settings: resolv_confs.ResolvConf) -> Upstream[list]
 .NoDiscard export let from_config = func(settings: resolv_confs.ResolvConf, table: hosts_files.HostsFile, store: caches.DnsCache, random: Random) -> StubResolver
 .NoDiscard export let check_match = func(query: messages.Message, response: messages.Message) -> Result<int>
@@ -7321,7 +7321,7 @@ export const DnsPort: int = 53
   export let init = func(address: SocketAddr, limit: durations.Duration)
   export let is_stream = func -> bool
   export let exchange = func(query: messages.Message) -> Result<messages.Message>
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .NoDiscard export let exchange_on = func(read: func(int) -> Result<uint8[list]>, write: func(uint8[list]) -> Result<Unit>, query: messages.Message) -> Result<messages.Message>
 export let write_framed = func(write: func(uint8[list]) -> Result<Unit>, message: uint8[list]) -> Result<Unit>
 .NoDiscard export let frame = func(message: uint8[list]) -> uint8[list]
@@ -7339,7 +7339,7 @@ export const MaxDatagram: int = 65535
   export let init = func(address: SocketAddr, limit: durations.Duration)
   export let is_stream = func -> bool
   export let exchange = func(query: messages.Message) -> Result<messages.Message>
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 ```
 
 ## `Std.Net.Dns.Wire`
@@ -7359,7 +7359,7 @@ export const MaxPointerOffset: int = 16383
   .NoDiscard export let read_bytes = func(count: int) -> Result<uint8[list]>
   .NoDiscard export let read_character_string = func -> Result<uint8[list]>
   .NoDiscard export let read_name = func -> Result<names.DnsName>
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[Final, NotThreadSafe] export let WireWriter = class (
   export let init = func
   .NoDiscard export let bytes = func -> uint8[list]
@@ -7371,7 +7371,7 @@ export const MaxPointerOffset: int = 16383
   export let write_character_string = func(bytes: uint8[list])
   export let patch_u16 = func(at: int, value: int)
   export let write_name = func(name: names.DnsName, compress: bool)
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 ```
 
 ## `Std.Net.Endpoint`
@@ -7392,17 +7392,17 @@ export let SimpleFilter = interface<Req, Resp>:Filter<Req, Resp, Req, Resp> ()
 .Final export let FilteredService = class<Req, Resp, In, Out> implements Service<Req, Resp> (
   export let init = func(outer: Filter<Req, Resp, In, Out>, inner: Service<In, Out>)
   export let call = func(request: Req) -> Result<Resp>
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .Final export let ComposedFilter = class<A, B, C, D, E, F> implements Filter<A, B, E, F> (
   export let init = func(first: Filter<A, B, C, D>, second: Filter<C, D, E, F>)
   export let apply = func(request: A, next: Service<E, F>) -> Result<B>
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[Final, NotThreadSafe] export let FilterChain = class<Req, Resp> (
   export let init = func
   export let add = func(filter: SimpleFilter<Req, Resp>)
   export let size = func -> int
   .NoDiscard export let then = func(service: Service<Req, Resp>) -> Service<Req, Resp>
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .NoDiscard export let bind = func<Req, Resp, In, Out>(filter: Filter<Req, Resp, In, Out>, service: Service<In, Out>)
 .NoDiscard export let compose = func<A, B, C, D, E, F>(outer: Filter<A, B, C, D>, inner: Filter<C, D, E, F>)
 .NoDiscard export let chain = func<Req, Resp> -> FilterChain<Req, Resp>
@@ -7428,18 +7428,18 @@ export let BodySource = interface (
   export let init = func(content: uint8[list])
   export let read = func(max: int) -> Result<uint8[list]>
   export let close = func -> Result<Unit>
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[Final, NotThreadSafe] export let HostBody = class implements BodySource (
   export let init = func
   export let read = func(max: int) -> Result<uint8[list]>
   export let close = func -> Result<Unit>
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[Final, NotThreadSafe] export let BodyReader = class implements Closeable (
   export let init = func(body: BodySource, max_bytes: int64)
   .NoDiscard export let read = func(max: int) -> Result<uint8[list]>
   export let bytes_read = func -> int64
   export let close = func -> Result<Unit>
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 export let BodySink = interface (
   let write = func(data: uint8[list]) -> Result<Unit>
   let close = func -> Result<Unit>
@@ -7449,21 +7449,21 @@ export let BodySink = interface (
   export let close = func -> Result<Unit>
   export let bytes = func -> uint8[list]
   export let is_closed = func -> bool
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[Final, NotThreadSafe] export let HostSink = class implements BodySink (
   export let init = func
   export let write = func(data: uint8[list]) -> Result<Unit>
   export let close = func -> Result<Unit>
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[Final, NotThreadSafe] export let Principal = class (
   export last subject: string
   export last scheme: string
   export let init = func(identity: string, method: string)
   .NoDiscard export let scopes = func -> string[list]
   export let has_scope = func(scope_name: string) -> bool
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 .[Final, NotThreadSafe] export let Params = class (
   export let init = func
   export let add = func(name: string, value: string)
@@ -7473,9 +7473,9 @@ export let BodySink = interface (
   export let size = func -> int
   export let name_at = func(index: int) -> string
   export let value_at = func(index: int) -> string
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 .[Final, NotThreadSafe] export let Request = class (
   export last method: string
   export last target: string
@@ -7495,7 +7495,7 @@ export let BodySink = interface (
   .NoDiscard export let body_text = func -> Result<string>
   .NoDiscard export let open_body = func -> Result<BodyReader>
   .NoDiscard export let with_principal = func(who: Principal) -> Request
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[Final, NotThreadSafe] export let Response = class (
   export last status: int
   export last headers: Headers
@@ -7505,7 +7505,7 @@ export let BodySink = interface (
   export let is_streamed = func -> bool
   .NoDiscard export let write_to = func(sink: BodySink) -> Result<Unit>
   .NoDiscard export let without_body = func -> Response
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .NoDiscard export let empty = func(status: int) -> Response
 .NoDiscard export let text = func(status: int, body: string) -> Response
 .NoDiscard export let binary = func(status: int, content_type: string, body: uint8[list]) -> Response
@@ -7523,27 +7523,27 @@ export let BodySink = interface (
 .[Final, NotThreadSafe] export let Next = class implements services.Service<Request, Response> (
   export let init = func(service: services.Service<Request, Response>)
   export let call = func(request: Request) -> Result<Response>
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[Final, NotThreadSafe] let Layer = class (
   export last run: func(Request, Next) -> Result<Response>
   export let init = func(middleware: func(Request, Next) -> Result<Response>)
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[Final, NotThreadSafe] let LayerService = class implements services.Service<Request, Response> (
   export let init = func(outer: Layer, inner: services.Service<Request, Response>)
   export let call = func(request: Request) -> Result<Response>
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[Final, NotThreadSafe] let HandlerService = class implements services.Service<Request, Response> (
   export let init = func(body: func(Request, Params) -> Result<Response>, matched: Params)
   export let call = func(request: Request) -> Result<Response>
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[Final, NotThreadSafe] let FixedService = class implements services.Service<Request, Response> (
   export let init = func(answer: int, error_code: string, text: string, allowed: string)
   export let call = func(request: Request) -> Result<Response>
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[Final, NotThreadSafe] export let MiddlewareFilter = class implements filters.SimpleFilter<Request, Response> (
   export let init = func(middleware: func(Request, Next) -> Result<Response>)
   export let apply = func(request: Request, next: services.Service<Request, Response>) -> Result<Response>
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .NoDiscard export let as_filter = func(middleware: func(Request, Next) -> Result<Response>)
 .NoDiscard export let from_filter = func(filter: filters.SimpleFilter<Request, Response>)
 .NoDiscard export let request_log_to = func(logger: logging.Logger, clock: clocks.Clock)
@@ -7557,7 +7557,7 @@ export let BodySink = interface (
   export let init = func(route_method: string, path_pattern: string, host_pattern: string, body: func(Request, Params) -> Result<Response>)
   export let use = func(middleware: func(Request, Next) -> Result<Response>)
   export let middleware_count = func -> int
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[Final, NotThreadSafe] export let Routes = class (
   export last host: string
   export last layers: Layer[list] = new
@@ -7571,18 +7571,18 @@ export let BodySink = interface (
   export let use = func(middleware: func(Request, Next) -> Result<Response>)
   export let size = func -> int
   export let route_at = func(index: int) -> Route
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[Final, NotThreadSafe] let Entry = class (
   export last route: Route
   export last group_layers: Layer[list]
   export last parameter_names: string[list]
   export let init = func(registered: Route, group: Layer[list], names: string[list])
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[Final, NotThreadSafe] let HostTree = class (
   export last host: string
   export last root: tree.Node = new
   export let init = func(pattern: string)
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[Final, NotThreadSafe] export let Router = class implements services.Service<Request, Response> (
   export let init = func
   export let get = func(pattern: string, handler: func(Request, Params) -> Result<Response>)
@@ -7601,13 +7601,13 @@ export let BodySink = interface (
   .NoDiscard export let dispatch_for_host = func(request: Request) -> Response
   export let report_failure = func(request_id: string, problem: errors.Error)
   export let call = func(request: Request) -> Result<Response>
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 export let Authenticator = interface (
   let authenticate = func(request: Request) -> Result<Optional<Principal>>
 .[Final, NotThreadSafe] export let BearerAuthenticator = class implements Authenticator (
   export let init = func(check: func(string) -> Result<Optional<Principal>>)
   export let authenticate = func(request: Request) -> Result<Optional<Principal>>
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .NoDiscard export let bearer = func(check: func(string) -> Result<Optional<Principal>>) -> Authenticator
 .NoDiscard export let bearer_token = func(request: Request) -> Optional<string>
 .NoDiscard export let require = func(authenticator: Authenticator) -> func(Request, Next) -> Result<Response>
@@ -7624,7 +7624,7 @@ export let Authenticator = interface (
   export let admits_headers = func(requested: string) -> bool
   export let decorate = func(response: Response, origin: string)
   .NoDiscard export let preflight = func(origin: string) -> Response
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .NoDiscard export let cors = func(policy: CorsPolicy) -> func(Request, Next) -> Result<Response>
 export let CredentialsMode = enum (Omit, SameOrigin, Include)
 .[Pure, ThreadSafe] export let credentials_code = func(mode: CredentialsMode) -> uint32
@@ -7639,13 +7639,13 @@ export let CredentialsMode = enum (Omit, SameOrigin, Include)
   export let set_deadline = func(span: durations.Duration)
   export let credentials_mode = func -> CredentialsMode
   export let set_credentials = func(mode: CredentialsMode)
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 export let Transport = interface (
   let fetch = func(request: ClientRequest) -> Result<Response>
 .[Final, NotThreadSafe] export let HostTransport = class implements Transport (
   export let init = func
   export let fetch = func(request: ClientRequest) -> Result<Response>
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[Final, NotThreadSafe] export let Client = class implements services.Service<ClientRequest, Response> (
   export let init = func
   export let add_default_header = func(name: string, value: string)
@@ -7653,7 +7653,7 @@ export let Transport = interface (
   export let call = func(request: ClientRequest) -> Result<Response>
   .NoDiscard export let get = func(url: string) -> Result<Response>
   .NoDiscard export let post = func(url: string, content_type: string, body: uint8[list]) -> Result<Response>
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .NoDiscard export let parse_query = func(query: string) -> Params
 .[Pure, ThreadSafe] export let percent_decode_segment = func(text: string) -> string
 ```
@@ -7695,18 +7695,18 @@ export const DefaultMaxAge: int64 = 86400
   export last parameter_names: string[list] = new
   export last parameter_values: string[list] = new
   export let init = func(written_id: string, decoded: uint8[list], alt_host: string, alt_port: int, ma: int64, keep: bool, names: string[list], values: string[list])
-  export let.override to_string = func -> string
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
+  export override let to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
 .[Final, NotThreadSafe] export let AltSvc = class (
   export last clear: bool
   export let init = func(is_clear: bool)
   export let add = func(alternative: Alternative)
   export let size = func -> int
   export let at = func(index: int) -> Alternative
-  export let.override to_string = func -> string
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
+  export override let to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
 .NoDiscard export let parse = func(text: string) -> Result<AltSvc>
 .NoDiscard export let preferred = func(value: AltSvc, supported: uint8[list][list]) -> Optional<Alternative>
 .[Pure, ThreadSafe] export let encode_protocol_id = func(name: uint8[list]) -> string
@@ -7720,7 +7720,7 @@ export const DefaultMaxAge: int64 = 86400
 .[Final, NotThreadSafe] export let RouterHandler = class implements app.Handler (
   export let init = func(routes: http.Router)
   export let handle = func(request: app.Request) -> Result<app.Response>
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .NoDiscard export let handler = func(router: http.Router) -> app.Handler
 .NoDiscard export let to_http_request = func(request: app.Request) -> http.Request
 .NoDiscard export let to_app_response = func(response: http.Response) -> Result<app.Response>
@@ -7739,9 +7739,9 @@ export const HeuristicPercent: int64 = 10
   export last request_time: instant.Instant
   export last response_time: instant.Instant
   export let init = func(code: int, response_fields: header_map.Headers, content: uint8[list], requested: instant.Instant, received: instant.Instant)
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 .[Final, Immutable, ThreadSafe] export let AgeTerms = class (
   export last age_value: int64
   export last date_value: int64
@@ -7752,9 +7752,9 @@ export const HeuristicPercent: int64 = 10
   export last resident_time: int64
   export last current_age: int64
   export let init = func(age: int64, date: int64, apparent: int64, delay: int64, corrected: int64, initial: int64, resident: int64, current: int64)
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 export let Lifetime = enum (SharedMaxAge(int64), MaxAge(int64), Expires(int64), Heuristic(int64), Unknown)
 export let Lookup = enum (Fresh(StoredResponse), Stale(StoredResponse), Miss)
 .NoDiscard export let age_terms = func(stored: StoredResponse, now: instant.Instant) -> AgeTerms
@@ -7775,7 +7775,7 @@ export let is_storable = func(method: string, request_fields: header_map.Headers
   export let used: int64 = 0
   export let init = func(request_method: string, target: string, response: StoredResponse, request_fields: header_map.Headers, tick: int64)
   export let vary_matches = func(request_fields: header_map.Headers) -> bool
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[Final, NotThreadSafe] export let ResponseCache = class (
   export last shared: bool
   export last capacity: int
@@ -7790,7 +7790,7 @@ export let is_storable = func(method: string, request_fields: header_map.Headers
   export let record_response = func(method: string, uri: string, status: int) -> int
   export let remove = func(method: string, uri: string) -> bool
   export let clear = func
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 ```
 
 ## `Std.Net.Http.CacheControl`
@@ -7802,9 +7802,9 @@ export const MaxDeltaSeconds: int64 = 2147483648
   export last name: string
   export last argument: Optional<string>
   export let init = func(directive_name: string, value: Optional<string>)
-  export let.override to_string = func -> string
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
+  export override let to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
 .[Final, NotThreadSafe] export let CacheControl = class (
   export let init = func
   export let add = func(name: string, argument: Optional<string>)
@@ -7831,9 +7831,9 @@ export const MaxDeltaSeconds: int64 = 2147483648
   export let is_private = func -> bool
   .NoDiscard export let private_fields = func -> string[list]
   .NoDiscard export let extensions = func -> Directive[list]
-  export let.override to_string = func -> string
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
+  export override let to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
   export let mark_malformed = func
   export let append_directive = func(d: Directive)
 .NoDiscard export let parse = func(text: string) -> CacheControl
@@ -7856,7 +7856,7 @@ export const MaxDeltaSeconds: int64 = 2147483648
   export let trailers = func -> http_headers.Headers
   export let data_length = func -> int64
   .NoDiscard export let remainder = func -> uint8[list]
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[NoDiscard, Pure, ThreadSafe] export let encode_chunk = func(data: uint8[list]) -> uint8[list]
 .[NoDiscard, Pure, ThreadSafe] export let last_chunk = func(trailer_fields: http_headers.Headers) -> uint8[list]
 .[NoDiscard, Pure, ThreadSafe] export let encode = func(data: uint8[list], chunk_size: int) -> uint8[list]
@@ -7885,7 +7885,7 @@ export const MaxEpochSeconds: int64 = 253402300799
   export let name = func(table: int, what: string) -> int
   export let word = func(literal: string)
   export let finish = func
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 ```
 
 ## `Std.Net.Http.Fetch`
@@ -7903,7 +7903,7 @@ export const DefaultTimeoutSeconds: int64 = 30
   .Pure export let headers = func -> [string, string][list]
   .Pure export let header = func(name: string) -> optional.Optional<string>
   .NoDiscard export let text = func -> result.Result<string>
-  .Pure export let.override to_string = func -> string
+  .Pure export override let to_string = func -> string
 .[Final, Since("0.3.0")] export let Request = class (
   export last method: string
   export last url: string
@@ -7918,7 +7918,7 @@ export const DefaultTimeoutSeconds: int64 = 30
   .Pure export let with_timeout = func(limit: Duration) -> Request
   .Pure export let with_credentials = func(mode: Credentials) -> Request
   .NoDiscard export let send = func -> result.Result<Response>
-  .Pure export let.override to_string = func -> string
+  .Pure export override let to_string = func -> string
 .Pure export let request = func(method: string, url: string) -> Request
 .NoDiscard export let get = func(url: string) -> result.Result<Response>
 .NoDiscard export let post_text = func(url: string, content_type: string, text: string) -> result.Result<Response>
@@ -7979,18 +7979,18 @@ export const ErrorHttp11Required: int = 13
   export last stream_id: int64
   export let init = func(size: int, kind: int, flag_bits: int, stream: int64)
   export let has_flag = func(flag: int) -> bool
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 .[Final, NotThreadSafe] export let Settings = class (
   export last ids: int[list] = new
   export last values: int64[list] = new
   export let init = func
   export let add = func(id: int, value: int64)
   export let get_or = func(id: int, fallback: int64) -> int64
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 .[NoDiscard, Pure, ThreadSafe] export let preface_bytes = func -> uint8[list]
 .NoDiscard export let encode_frame_header = func(header: FrameHeader) -> uint8[list]
 .NoDiscard export let decode_frame_header = func(bytes: uint8[list], offset: int) -> Result<FrameHeader>
@@ -8001,7 +8001,7 @@ export const ErrorHttp11Required: int = 13
   export let init = func(seal: Seal, target: string, stream: int64, timeout: int64)
   .[Since("0.3.1"), NoDiscard] export let send_frame = func(header: FrameHeader, payload: uint8[list]) -> Result<Unit>
   .[Since("0.3.1"), NoDiscard] export let close = func(error_code: int) -> Result<Unit>
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[Since("0.3.1"), NoDiscard] export let connect = func(authority: string, settings: Settings) -> Result<H2Connection>
 .[Since("0.3.1"), NoDiscard] export let connect_with = func(authority: string, settings: Settings, config: tls_config.TlsConfig)
 .[Since("0.3.1"), NoDiscard] export let hpack_encode = func(fields: header_map.Headers) -> Result<uint8[list]>
@@ -8021,7 +8021,7 @@ export const ErrorHttp11Required: int = 13
   or func(list_limit: int, streams: int, window: int, body: int, buffer: int)
   or func(list_limit: int, streams: int, window: int, body: int, buffer: int, preface: duration.Duration, idle: duration.Duration)
   .[NoDiscard, Since("0.3.1")] export let with_timeouts = func(preface: duration.Duration, idle: duration.Duration) -> H2Settings
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .Since("0.3.1") export const MaxConnectionBuffer: int = 67108864
 .Since("0.3.1") export const MaxHeaderListLimit: int = 65536
 .[Final, NotThreadSafe, Since("0.3.1")] export let TcpTransport = class implements Transport<uint8[list], uint8[list]> (
@@ -8030,7 +8030,7 @@ export const ErrorHttp11Required: int = 13
   export let receive = func -> Result<Optional<uint8[list]>>
   export let send = func(data: uint8[list]) -> Result<Unit>
   export let close = func -> Result<Unit>
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .Since("0.3.1") export let StreamEvent = enum (Fields([string, string][list]), Data(uint8[list]), Trailers([string, string][list]), End)
 .[Final, NotThreadSafe, Since("0.3.1")] export let H2Stream = class (
   export let init = func(seal: Seal, owner: session.Session, opened: session.Stream)
@@ -8044,7 +8044,7 @@ export const ErrorHttp11Required: int = 13
   .Since("0.3.1") export let reset_code = func -> int
   export let response_complete = func -> bool
   export let abandon = func
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[Final, NotThreadSafe, Since("0.3.1")] export let H2StreamTransport = class implements Transport<uint8[list], uint8[list]> (
   export last stream: H2Stream
   export let init = func(opened: H2Stream)
@@ -8052,7 +8052,7 @@ export const ErrorHttp11Required: int = 13
   export let receive = func -> Result<Optional<uint8[list]>>
   export let send = func(data: uint8[list]) -> Result<Unit>
   export let close = func -> Result<Unit>
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[Final, NotThreadSafe, Since("0.3.1")] export let H2Client = class (
   export last authority: string
   export last scheme: string
@@ -8065,13 +8065,13 @@ export const ErrorHttp11Required: int = 13
   or func(fields: [string, string][list], end_stream: bool, budget: duration.Duration) -> Result<H2Stream>
   .NoDiscard export let exchange = func(request: messages.HttpRequest<uint8[list]>, max_body: int)
   .NoDiscard export let close = func -> Result<Unit>
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[Final, NotThreadSafe, Since("0.3.1")] export let H2Transport = class implements http.Transport (
   export last client: H2Client
   export last max_body: int
   export let init = func(connection: H2Client, limit: int)
   .NoDiscard export let fetch = func(request: http.ClientRequest) -> Result<http.Response>
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[NoDiscard, Since("0.3.1")] export let client_over = func(transport: Transport<uint8[list], uint8[list]>, authority: string, scheme: string, settings: H2Settings) -> Result<H2Client>
 .[NoDiscard, Since("0.3.1")] export let connect_cleartext = func(host: string, port: int, timeout: duration.Duration, settings: H2Settings)
 or func(authority: string, timeout: duration.Duration, settings: H2Settings) -> Result<H2Client>
@@ -8086,7 +8086,7 @@ or func(authority: string, timeout: duration.Duration, settings: H2Settings) -> 
   export let preface_done = func
   export let before_read = func(open_streams: int) -> Result<Unit>
   export let before_write = func
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[Final, NotThreadSafe, Since("0.3.1")] export let H2ServerStream = class (
   export let init = func(seal: Seal, owner: session.Session, opened: session.Stream)
   export let id = func -> int
@@ -8101,7 +8101,7 @@ or func(authority: string, timeout: duration.Duration, settings: H2Settings) -> 
   .NoDiscard export let send = func(data: uint8[list], end_stream: bool) -> Result<Unit>
   .NoDiscard export let send_trailers = func(fields: [string, string][list]) -> Result<Unit>
   export let cancel = func
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[NoDiscard, Since("0.3.1")] export let serve_streams = func(transport: Transport<uint8[list], uint8[list]>, handler: func(H2ServerStream) -> Result<Unit>, settings: H2Settings) -> Result<Unit>
 ```
 
@@ -8143,26 +8143,26 @@ export const ErrorVersionFallback: uint64 = 272
   export last value: uint64
   export last next: int
   export let init = func(decoded: uint64, after: int)
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 .[Final, Immutable, ThreadSafe] export let FrameHeader = class (
   export last frame_type: uint64
   export last length: uint64
   export last payload_offset: int
   export let init = func(kind: uint64, size: uint64, offset: int)
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 .[Final, NotThreadSafe] export let Settings = class (
   export last ids: uint64[list] = new
   export last values: uint64[list] = new
   export let init = func
   export let add = func(id: uint64, value: uint64)
   export let get_or = func(id: uint64, fallback: uint64) -> uint64
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 .[NoDiscard, Pure, ThreadSafe] export let encode_varint = func(value: uint64) -> uint8[list]
 export let append_varint = func(out: uint8[list], value: uint64)
 .[NoDiscard, Pure, ThreadSafe] export let decode_varint = func(bytes: uint8[list], offset: int) -> Result<Decoded>
@@ -8177,7 +8177,7 @@ export let append_varint = func(out: uint8[list], value: uint64)
   export let init = func(target: string)
   .[NoDiscard, Since("0.3.1")] export let send_frame = func(stream_id: uint64, frame_type: uint64, payload: uint8[list]) -> Result<Unit>
   .[NoDiscard, Since("0.3.1")] export let close = func(error_code: uint64) -> Result<Unit>
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[NoDiscard, Since("0.3.1")] export let connect = func(authority: string, settings: Settings) -> Result<H3Connection>
 .[NoDiscard, Since("0.3.1")] export let encode_field_section = func(fields: header_map.Headers) -> Result<uint8[list]>
 .[NoDiscard, Since("0.3.1")] export let decode_field_section = func(encoded: uint8[list]) -> Result<header_map.Headers>
@@ -8204,9 +8204,9 @@ export let append_varint = func(out: uint8[list], value: uint64)
   .NoDiscard export let lower_names = func -> string[list]
   .NoDiscard export let copy = func -> Headers
   export let add_all = func(other: Headers)
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 .NoDiscard export let of = func(field_names: string[list], field_values: string[list]) -> Headers
 .[Pure, ThreadSafe] export let is_token = func(name: string) -> bool
 .[Pure, ThreadSafe] export let is_tchar = func(b: uint8) -> bool
@@ -8233,16 +8233,16 @@ export const UdpPayloadContext: uint64 = 0
   export let init = func(token: string, request_scheme: string, proxy_authority: string, request_path: string)
   .NoDiscard export let pseudo_names = func -> string[list]
   .NoDiscard export let pseudo_values = func -> string[list]
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 .[Final, NotThreadSafe] export let Tunnel = class (
   export last request: ConnectRequest
   export let init = func(opening: ConnectRequest)
   .[NoDiscard, Since("0.3.1")] export let send_datagram = func(datagram: uint8[list]) -> Result<Unit>
   .[NoDiscard, Since("0.3.1")] export let receive_datagram = func -> Result<uint8[list]>
   .[NoDiscard, Since("0.3.1")] export let close = func -> Result<Unit>
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .NoDiscard export let udp_path = func(target_host: string, target_port: int) -> Result<string>
 .NoDiscard export let ip_path = func(target: string, ipproto: string) -> Result<string>
 .NoDiscard export let udp_request = func(proxy_authority: string, target_host: string, target_port: int) -> Result<ConnectRequest>
@@ -8268,7 +8268,7 @@ export let Version = enum (Http10, Http11, Http2, Http3)
   export last version: Version
   export let init = func(request_method: methods.HttpMethod, request_target: string, fields: header_maps.Headers, content: Body, protocol: Version)
   export let method_name = func -> string
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[Final, NotThreadSafe] export let HttpResponse = class<Body> (
   export last status: int
   export last headers: header_maps.Headers
@@ -8277,7 +8277,7 @@ export let Version = enum (Http10, Http11, Http2, Http3)
   .Since("0.3.1") export last trailers: header_maps.Headers = new
   export let init = func(code: int, fields: header_maps.Headers, content: Body, protocol: Version)
   export let reason = func -> string
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 ```
 
 ## `Std.Net.Http.Method`
@@ -8305,9 +8305,9 @@ export let MultipartEvent = enum (PartStart(http_headers.Headers), Data(uint8[li
   export last max_header_fields: int
   export let init = func
   or func(parts: int, header_bytes: int, header_fields: int)
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 .[Final, NotThreadSafe] export let Part = class (
   export last headers: http_headers.Headers
   export last body: uint8[list]
@@ -8316,16 +8316,16 @@ export let MultipartEvent = enum (PartStart(http_headers.Headers), Data(uint8[li
   .NoDiscard export let name = func -> Optional<string>
   .NoDiscard export let filename = func -> Optional<string>
   export let content_type = func -> string
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 .[Final, NotThreadSafe] export let MultipartParser = class (
   export let init = func(boundary: string)
   or func(boundary: string, applied: MultipartLimits)
   .NoDiscard export let feed = func(chunk: uint8[list]) -> Result<MultipartEvent[list]>
   .NoDiscard export let finish = func -> Result<MultipartEvent[list]>
   export let is_done = func -> bool
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[NoDiscard, Pure, ThreadSafe] export let boundary_of = func(content_type: string) -> Result<string>
 .[Pure, ThreadSafe] export let is_boundary = func(text: string) -> bool
 .[NoDiscard, Pure, ThreadSafe] export let parameter = func(value: string, name: string) -> Result<Optional<string>>
@@ -8347,7 +8347,7 @@ export let RetryDecision = enum (Stop, RetryAfter(durations.Duration))
   export let in_flight = func(url: string) -> int
   export let try_acquire = func(url: string) -> bool
   export let release = func(url: string)
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[Final, NotThreadSafe] export let RetryPolicy = class (
   export last max_attempts: int
   export last base_wait: durations.Duration
@@ -8357,7 +8357,7 @@ export let RetryDecision = enum (Stop, RetryAfter(durations.Duration))
   export let is_repeatable = func(request: http.ClientRequest) -> bool
   export let backoff = func(attempt: int) -> durations.Duration
   .NoDiscard export let decide = func(request: http.ClientRequest, attempt: int, outcome: Result<http.Response>, now: clocks.Clock) -> RetryDecision
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .NoDiscard export let retry_after = func(response: http.Response, now: clocks.Clock) -> Optional<durations.Duration>
 .[Final, NotThreadSafe] export let PooledClient = class implements services.Service<http.ClientRequest, http.Response>, http.Transport (
   export last limits: HostLimits
@@ -8367,7 +8367,7 @@ export let RetryDecision = enum (Stop, RetryAfter(durations.Duration))
   export let fetch = func(request: http.ClientRequest) -> Result<http.Response>
   export let call = func(request: http.ClientRequest) -> Result<http.Response>
   export let attempts = func -> int
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 ```
 
 ## `Std.Net.Http.Status`
@@ -8401,9 +8401,9 @@ export let BodyFraming = enum (None, Length(int64), Chunked, UntilClose)
   or func(head_bytes: int, header_fields: int, body_bytes: int64)
   or func(head_bytes: int, header_fields: int, body_bytes: int64, chunk_line_bytes: int, trailer_bytes: int, bare_lf: bool, known_methods: string[])
   export let knows_method = func(method: string) -> bool
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 .[Final, NotThreadSafe] export let RequestHead = class (
   export last method: string
   export last target: string
@@ -8411,9 +8411,9 @@ export let BodyFraming = enum (None, Length(int64), Chunked, UntilClose)
   export last headers: http_headers.Headers
   export let init = func(method_text: string, target_text: string, version_text: string, fields: http_headers.Headers)
   export let minor_version = func -> int
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 .[Final, NotThreadSafe] export let ResponseHead = class (
   export last version: string
   export last status: int
@@ -8421,9 +8421,9 @@ export let BodyFraming = enum (None, Length(int64), Chunked, UntilClose)
   export last headers: http_headers.Headers
   export let init = func(version_text: string, status_code: int, reason_text: string, fields: http_headers.Headers)
   export let minor_version = func -> int
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 .[Final, NotThreadSafe] export let HeadReader = class (
   export let init = func
   or func(applied: Limits)
@@ -8433,7 +8433,7 @@ export let BodyFraming = enum (None, Length(int64), Chunked, UntilClose)
   .NoDiscard export let request_head = func -> Result<RequestHead>
   .NoDiscard export let response_head = func -> Result<ResponseHead>
   .NoDiscard export let remainder = func -> uint8[list]
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[NoDiscard, Pure, ThreadSafe] export let rejection = func(status: int, message: string) -> errors.Error
 .[Pure, ThreadSafe] export let rejection_status = func(e: errors.Error) -> int
 .NoDiscard export let parse_request_head = func(bytes: uint8[list], limits: Limits) -> Result<RequestHead>
@@ -8469,9 +8469,9 @@ export const MaxParsedMembers: int = 180
   export last value: Optional<string>
   export let init = func(name: string, decoded: Optional<string>)
   .NoDiscard export let to_header = func -> string
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 .Final export let Entry = class (
   export last key: string
   export last value: string
@@ -8479,9 +8479,9 @@ export const MaxParsedMembers: int = 180
   .NoDiscard export let property_count = func -> int
   .NoDiscard export let property_at = func(index: int) -> Property
   .NoDiscard export let to_header = func -> string
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 .Final export let Baggage = class (
   export let init = func(entries: Entry[list])
   .NoDiscard export let size = func -> int
@@ -8491,9 +8491,9 @@ export const MaxParsedMembers: int = 180
   .NoDiscard export let set = func(key: string, value: string) -> Baggage
   .NoDiscard export let remove = func(key: string) -> Baggage
   .NoDiscard export let to_header = func -> string
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 .NoDiscard export let empty = func -> Baggage
 .NoDiscard export let parse = func(text: string) -> Result<Baggage>
 .NoDiscard export let is_baggage_octet = func(b: uint8) -> bool
@@ -8526,32 +8526,32 @@ export let MapKind = enum (SockMap, SockHash)
   export last instructions: uint8[list]
   export let init = func(program_name: string, point: AttachPoint, program_license: string, code: uint8[list])
   .NoDiscard export let instruction_count = func -> int
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 .[Final, Immutable] export let RedirectMap = class (
   export last name: string
   export last kind: MapKind
   export last key_size: int
   export last max_entries: int
   export let init = func(map_name: string, map_kind: MapKind, key_bytes: int, capacity: int)
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 .[Final, Immutable] export let LoadedProgram = class (
   export last handle: int64
   export last attach_point: AttachPoint
   export let init = func(host_handle: int64, point: AttachPoint)
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 .[Final, Immutable] export let LoadedMap = class (
   export last handle: int64
   export last map: RedirectMap
   export let init = func(host_handle: int64, description: RedirectMap)
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 .NoDiscard export let validate = func(program: EbpfProgram) -> Result<Unit>
 .NoDiscard export let validate_map = func(map: RedirectMap) -> Result<Unit>
 .NoDiscard export let load = func(program: EbpfProgram) -> Result<LoadedProgram>
@@ -8596,9 +8596,9 @@ export let Detection = enum (NeedMore, V1, V2, NotProxy)
   export last type_code: int
   export last value: uint8[list]
   export let init = func(code: int, bytes: uint8[list])
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 .Final export let SslInfo = class (
   export last client: int
   export last verify: uint32
@@ -8615,9 +8615,9 @@ export let Detection = enum (NeedMore, V1, V2, NotProxy)
   .NoDiscard export let signature_algorithm = func -> Optional<string>
   .NoDiscard export let key_algorithm = func -> Optional<string>
   .NoDiscard export let to_tlv = func -> Tlv
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 .Final export let ProxyHeader = class (
   export last version: int
   export last command: Command
@@ -8635,9 +8635,9 @@ export let Detection = enum (NeedMore, V1, V2, NotProxy)
   .NoDiscard export let netns = func -> Optional<string>
   .NoDiscard export let crc32c = func -> Optional<uint32>
   .NoDiscard export let ssl = func -> Optional<SslInfo>
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 .NoDiscard export let tcp = func(version: int, source: sockets.SocketAddr, destination: sockets.SocketAddr) -> ProxyHeader
 .NoDiscard export let v2 = func(transport: Transport, addresses: Addresses, tlvs: Tlv[list]) -> ProxyHeader
 .NoDiscard export let local = func(tlvs: Tlv[list]) -> ProxyHeader
@@ -8655,12 +8655,12 @@ export let Detection = enum (NeedMore, V1, V2, NotProxy)
   .NoDiscard export let next = func -> Result<Optional<ProxyHeader>>
   .NoDiscard export let needed = func -> int
   .NoDiscard export let remaining = func -> uint8[list]
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .Final let Decoded = class (
   export last header: ProxyHeader
   export last length: int
   export let init = func(value: ProxyHeader, size: int)
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 ```
 
 ## `Std.Net.Mesh.ProxyProtocolListener`
@@ -8676,18 +8676,18 @@ export const InvalidCode = "mesh.proxy_header_invalid"
   .NoDiscard export let source = func -> Optional<sockets.SocketAddr>
   .NoDiscard export let destination = func -> Optional<sockets.SocketAddr>
   .NoDiscard export let client_or = func(peer: sockets.SocketAddr) -> sockets.SocketAddr
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[Final, NotThreadSafe] export let ProxyProtocolListener = class<A, C> implements Listener<A, ProxiedConnection<C>> (
   export let init = func(listener: Listener<A, C>, reader: func(C, int) -> Result<uint8[list]>, closer: func(C) -> Result<Unit>)
   export let address = func -> A
   export let accept = func -> Result<ProxiedConnection<C>>
   export let close = func -> Result<Unit>
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[Final, NotThreadSafe] export let ProxyProtocolConnector = class<A, C> implements Connector<A, C> (
   export let init = func(connector: Connector<A, C>, header: func(C) -> Result<uint8[list]>, writer: func(C, uint8[list]) -> Result<Unit>, closer: func(C) -> Result<Unit>)
   export let address = func -> A
   export let connect = func -> Result<C>
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .NoDiscard export let fixed_header = func<C>(header: pp.ProxyHeader, with_crc: bool) -> func(C) -> Result<uint8[list]>
 ```
 
@@ -8701,20 +8701,20 @@ export const AllBasisPoints: int = 10000
   export let apply = func(request: Req, next: Service<Req, Resp>) -> Result<Resp>
   .NoDiscard export let mirrored = func -> int64
   .NoDiscard export let dropped = func -> int64
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[Final, NotThreadSafe] export let ConcurrentShadowFilter = class<Req, Resp> implements SimpleFilter<Req, Resp> (
   export let init = func(target: func(Req) -> Result<Resp>, basis_points: int, source: Random)
   export let apply = func(request: Req, next: Service<Req, Resp>) -> Result<Resp>
   .NoDiscard export let mirrored = func -> int64
   .NoDiscard export let shadow_failures = func -> int64
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[Final, Immutable] export let WorkerReport = class (
   export last handled: int64
   export last failed: int64
   export let init = func(count: int64, failures: int64)
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 .NoDiscard export let run_worker = func<Req, Resp>(queue: channels.Receiver<Req>, shadow: func(Req) -> Result<Resp>)
 .NoDiscard export let of_percent = func<Req, Resp>(queue: channels.Sender<Req>, percent: int, random: Random)
 .NoDiscard export let concurrent_percent = func<Req, Resp>(shadow: func(Req) -> Result<Resp>, percent: int, random: Random)
@@ -8734,9 +8734,9 @@ export const BaggageHeader = "baggage"
   export let init = func(trace_parent: Optional<parents.TraceParent>, trace_state: states.TraceState, items: baggages.Baggage)
   .NoDiscard export let has_parent = func -> bool
   .NoDiscard export let next_hop = func(random: Random, sample_new: bool) -> TraceContext
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 .NoDiscard export let empty = func -> TraceContext
 .NoDiscard export let extract = func<Req>(request: Req, get_header: func(Req, string) -> Optional<string>) -> TraceContext
 .NoDiscard export let inject = func<Req>(context: TraceContext, request: Req, with_header: func(Req, string, string) -> Req)
@@ -8765,9 +8765,9 @@ export const ParentIdBytes: int = 8
   .NoDiscard export let to_header = func -> string
   .NoDiscard export let child = func(span_id: uint8[list]) -> TraceParent
   .NoDiscard export let child_sampled = func(span_id: uint8[list], sample: bool) -> TraceParent
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 .NoDiscard export let parse = func(text: string) -> Result<TraceParent>
 .NoDiscard export let random_id = func(random: Random, count: int) -> uint8[list]
 .NoDiscard export let start = func(random: Random, sample: bool) -> TraceParent
@@ -8783,7 +8783,7 @@ export const ParentIdBytes: int = 8
   .NoDiscard export let last_sent = func -> contexts.TraceContext
   .NoDiscard export let continued = func -> int64
   .NoDiscard export let started = func -> int64
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .NoDiscard export let of = func<Req, Resp>(get_header: func(Req, string) -> Optional<string>, with_header: func(Req, string, string) -> Req, random: Random, sample_new: bool)
 ```
 
@@ -8806,9 +8806,9 @@ export const MinPropagated: int = 512
   .NoDiscard export let remove = func(key: string) -> TraceState
   .NoDiscard export let truncated = func(max_length: int) -> TraceState
   .NoDiscard export let to_header = func -> string
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 .NoDiscard export let empty = func -> TraceState
 .NoDiscard export let parse = func(text: string) -> Result<TraceState>
 .NoDiscard export let is_valid_key = func(key: string) -> bool
@@ -8881,7 +8881,7 @@ export let check_event = func(bytes: int64, time_nanos: int64)
   export let on_persistent_congestion = func
   export let set_app_limited = func(limited: bool)
   export let name = func -> string
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .Pure export let k_millis = func(w_max: int64, cwnd_epoch: int64, max_datagram_size: int64) -> int64
 .Pure export let w_cubic = func(t_millis: int64, k: int64, w_max: int64, max_datagram_size: int64) -> int64
 .Pure export let w_est_increase = func(acked: int64, max_datagram_size: int64, cwnd: int64, full_alpha: bool) -> int64
@@ -8923,7 +8923,7 @@ export const MinSegments: int64 = 2
   export let on_persistent_congestion = func
   export let set_app_limited = func(limited: bool)
   export let name = func -> string
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 ```
 
 ## `Std.Net.Quic.NewReno`
@@ -8945,7 +8945,7 @@ export const MinSegments: int64 = 2
   export let on_persistent_congestion = func
   export let set_app_limited = func(limited: bool)
   export let name = func -> string
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 ```
 
 ## `Std.Net.Quic.QuicConfig`
@@ -8965,7 +8965,7 @@ export let CongestionAlgorithm = enum (NewReno, Cubic, Ledbat, Bbr3)
   .Since("0.3.1") export last read_timeout: Duration
   export let init = func(tls_settings: tls.TlsConfig, bidirectional: int64, unidirectional: int64, datagram_frame_size: uint64, idle: Duration, datagram_size: int64, algorithm: CongestionAlgorithm, zero_rtt: bool, default_timeout: Duration)
   .NoDiscard export let new_controller = func -> Result<CongestionController>
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .NoDiscard export let create = func(tls_config: tls.TlsConfig, max_bidirectional_streams: int64, max_unidirectional_streams: int64, max_datagram_frame_size: uint64, idle_timeout: Duration, max_datagram_size: int64, congestion: CongestionAlgorithm, early_data: bool) -> Result<QuicConfig>
   or func(tls_config: tls.TlsConfig, max_bidirectional_streams: int64, max_unidirectional_streams: int64, max_datagram_frame_size: uint64, idle_timeout: Duration, max_datagram_size: int64, congestion: CongestionAlgorithm, early_data: bool, read_timeout: Duration) -> Result<QuicConfig>
 ```
@@ -8996,7 +8996,7 @@ export let CongestionAlgorithm = enum (NewReno, Cubic, Ledbat, Bbr3)
   .NoDiscard export let session_ticket = func -> Result<Optional<SessionTicket>>
   export let close = func -> Result<Unit>
   .Since("0.3.1") export let close_with = func(code: int64, reason: string) -> Result<bool>
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .NoDiscard export let connect = func(address: SocketAddr, config: QuicConfig, ticket: Optional<SessionTicket>, early_bytes: uint8[list]) -> Result<QuicConnection>
 .Since("0.3.1") export let connection_of = func(seal: host.Seal, opened: [int64, string, bool, string, int], label: string, is_client: bool, nanos: int64, server_name: string) -> Result<QuicConnection>
 .[NoDiscard, Since("0.3.1")] export let check_limits = func(config: QuicConfig) -> Result<Unit>
@@ -9012,7 +9012,7 @@ export let CongestionAlgorithm = enum (NewReno, Cubic, Ledbat, Bbr3)
   .NoDiscard export let accept = func -> Result<QuicConnection>
   .[NoDiscard, Since("0.3.1")] export let accept_within = func(timeout: Duration) -> Result<QuicConnection>
   export let close = func -> Result<Unit>
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .NoDiscard export let bind = func(address: SocketAddr, config: QuicConfig) -> Result<QuicEndpoint>
 ```
 
@@ -9045,7 +9045,7 @@ export let CongestionAlgorithm = enum (NewReno, Cubic, Ledbat, Bbr3)
     or func(data: uint8[list], timeout: Duration) -> Result<Unit>
   .NoDiscard export let finish = func -> Result<bool>
     or func(timeout: Duration) -> Result<bool>
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 ```
 
 ## `Std.Net.Quic.ReplayFilter`
@@ -9059,7 +9059,7 @@ export let CongestionAlgorithm = enum (NewReno, Cubic, Ledbat, Bbr3)
   .NoDiscard export let positions = func(token: uint8[list]) -> int64[list]
   .NoDiscard export let check_and_insert = func(token: uint8[list]) -> Result<bool>
   .NoDiscard export let may_contain = func(token: uint8[list]) -> Result<bool>
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .NoDiscard export let create = func(bits: int64, hashes: int, seed: uint8[list], clock: Clock, window: Duration)
 ```
 
@@ -9081,9 +9081,9 @@ export const QuicEarlyDataSentinel: int64 = 4294967295
   .Pure export let age_millis = func(now: instants.Instant) -> int64
   .Pure export let is_usable_at = func(now: instants.Instant) -> bool
   .Pure export let obfuscated_age = func(now: instants.Instant) -> int64
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 .NoDiscard export let create = func(ticket: uint8[list], server_name: string, alpn: string, received: instants.Instant, lifetime_seconds: int64, age_add: int64, max_early_data: int64) -> Result<SessionTicket>
 ```
 
@@ -9109,12 +9109,12 @@ export let StreamType = enum (ClientBidirectional, ServerBidirectional, ClientUn
   .NoDiscard export let open = func(bidirectional: bool) -> Result<int64>
   export let raise_limit = func(bidirectional: bool, max_streams: int64)
   .Pure export let opened = func(bidirectional: bool) -> int64
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[Final, NotThreadSafe] export let PeerStreams = class (
   export last local_client: bool
   export let init = func(is_client: bool, max_bidirectional: int64, max_unidirectional: int64)
   .NoDiscard export let receive = func(id: int64) -> Result<int64[list]>
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 ```
 
 ## `Std.Net.Quic.VarInt`
@@ -9143,15 +9143,15 @@ export let ReadyState = enum (Connecting, Open, Closed)
   export last attempt: int
   export let init = func(target: string, cursor: string, number: int)
   .NoDiscard export let header_lines = func -> string[list]
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 .Final export let SseResponse = class (
   export last status: int
   export last content_type: string
   export last body: func() -> Result<Optional<uint8[list]>>
   export let init = func(code: int, media_type: string, reader: func() -> Result<Optional<uint8[list]>>)
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[Final, NotThreadSafe] export let EventSourceClient = class implements Closeable (
   export last url: string
   export let state: ReadyState = ReadyState.Connecting { get }
@@ -9165,13 +9165,13 @@ export let ReadyState = enum (Connecting, Open, Closed)
   .NoDiscard export let next = func -> Result<Optional<SseEvent>>
   export let close = func -> Result<Unit>
   .NoDiscard export let next_delay_millis = func -> int64
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[Final, NotThreadSafe] export let TypedEventSource = class<T> implements Closeable (
   export last source: EventSourceClient
   export let init = func(client: EventSourceClient, decoder: func(SseEvent) -> Result<T>)
   .NoDiscard export let next = func -> Result<Optional<T>>
   export let close = func -> Result<Unit>
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .NoDiscard export let connect = func(url: string, fetch: func(SseRequest) -> Result<SseResponse>, clock: Clock)
 .[NoDiscard, Pure] export let is_event_stream = func(content_type: string) -> bool
 ```
@@ -9193,11 +9193,11 @@ export const ContentType: string = "text/event-stream"
   .NoDiscard export let send_data = func(data: string) -> Result<Unit>
   .NoDiscard export let send_comment = func(text: string) -> Result<Unit>
   .NoDiscard export let send_keep_alive = func -> Result<Unit>
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[Final, NotThreadSafe] export let TypedEventWriter = class<T> (
   export let init = func(target: EventWriter, encoder: func(T) -> Result<SseEvent>)
   .NoDiscard export let send = func(value: T) -> Result<Unit>
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[NoDiscard, Pure] export let split_lines = func(text: string) -> string[list]
 ```
 
@@ -9215,7 +9215,7 @@ export const LimitErrorCode: string = "sse.limit"
   export let last_event_id: string { get }
   export let reconnection_time: Optional<int64> = Optional<int64>.None { get }
   export let init = func(initial_id: string, line_limit: int, event_limit: int)
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
   .NoDiscard export let feed = func(chunk: uint8[list]) -> Result<SseEvent[list]>
   export let finish = func
 .NoDiscard export let create = func -> EventStreamParser
@@ -9234,9 +9234,9 @@ export const DefaultType: string = "message"
   export last id: string
   export last retry: Optional<int64>
   export let init = func(kind: string, payload: string, identifier: string, retry_millis: Optional<int64>)
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 .NoDiscard export let message = func(payload: string) -> SseEvent
 .NoDiscard export let of = func(kind: string, payload: string, identifier: string) -> SseEvent
 ```
@@ -9257,17 +9257,17 @@ export const FlowControlError: uint64 = 73221255
   export last name: string
   export last value: string
   export let init = func(field_name: string, text: string)
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 .[Final, Immutable] export let SessionRequest = class (
   export last authority: string
   export last path: string
   export last origin: string
   export let init = func(host: string, target: string, origin_value: string)
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 .NoDiscard export let connect_request = func(authority: string, path: string, origin: string) -> Field[list]
 .NoDiscard export let validate_connect_request = func(fields: Field[list]) -> Result<SessionRequest>
 .NoDiscard export let accepts = func(status: int) -> bool
@@ -9284,7 +9284,7 @@ export const FlowControlError: uint64 = 73221255
   .NoDiscard export let finish_stream = func(stream: int64) -> Result<Unit>
   export let close_with = func(reason: wire.SessionClose) -> Result<Unit>
   export let close = func -> Result<Unit>
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .NoDiscard export let connect = func(authority: string, path: string, origin: string) -> Result<WebTransportSession>
 ```
 
@@ -9316,7 +9316,7 @@ export let append_varint = func(out: uint8[list], value: uint64)
   .NoDiscard export let read_uint32 = func -> Result<uint32>
   .NoDiscard export let read_bytes = func(count: int) -> Result<uint8[list]>
   .NoDiscard export let read_rest = func -> uint8[list]
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .NoDiscard export let uni_stream_header = func(session: int64) -> uint8[list]
 .NoDiscard export let bidi_stream_header = func(session: int64) -> uint8[list]
 .NoDiscard export let read_stream_header = func(reader: WireReader, bidirectional: bool) -> Result<int64>
@@ -9325,15 +9325,15 @@ export let append_varint = func(out: uint8[list], value: uint64)
   export last session: int64
   export last payload: uint8[list]
   export let init = func(session_id: int64, data: uint8[list])
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .NoDiscard export let decode_datagram = func(bytes: uint8[list]) -> Result<Datagram>
 .[Final, Immutable] export let SessionClose = class (
   export last code: uint32
   export last message: string
   export let init = func(error_code: uint32, text: string)
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 .NoDiscard export let encode_close_capsule = func(close: SessionClose) -> uint8[list]
 .NoDiscard export let decode_close_capsule = func(bytes: uint8[list]) -> Result<SessionClose>
 .NoDiscard export let to_http3_error = func(code: uint32) -> uint64
@@ -9363,17 +9363,17 @@ export const MaxReasonBytes: int = 123
   export last code: int
   export last reason: string
   export let init = func(status: int, text: string)
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 .Final export let ProtocolFailure = class:errors.ErrorDetail (
   export last status: int
   export let init = func(code_value: int, message_value: string)
-  export let.override code = func -> string
-  export let.override message = func -> string
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let code = func -> string
+  export override let message = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 .NoDiscard export let failure = func(status: int, message: string) -> errors.Error
 .NoDiscard export let status_of = func(problem: errors.Error) -> int
 .NoDiscard export let encode_body = func(code: int, reason: string) -> Result<uint8[list]>
@@ -9404,17 +9404,17 @@ export const ProtocolToken: string = "websocket"
   export last name: string
   export last value: Optional<string>
   export let init = func(param_name: string, param_value: Optional<string>)
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 .Final export let Extension = class (
   export last name: string
   export last params: ExtensionParam[list]
   export let init = func(token: string, parameters: ExtensionParam[list])
   .NoDiscard export let count = func(param_name: string) -> int
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 .[NoDiscard, Pure] export let is_token_byte = func(c: uint8) -> bool
 .[NoDiscard, Pure] export let is_token = func(text: string) -> bool
 .NoDiscard export let parse = func(value: string) -> Result<Extension[list]>
@@ -9442,9 +9442,9 @@ export let Role = enum (Client, Server)
   export last payload: uint8[list]
   export let init = func(final: bool, reserved1: bool, reserved2: bool, reserved3: bool, code: int, data: uint8[list])
   .NoDiscard export let is_control = func -> bool
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 .NoDiscard export let of = func(opcode: int, payload: uint8[list]) -> Frame
 .NoDiscard export let encode = func(frame: Frame, mask: Optional<uint8[list]>) -> Result<uint8[list]>
 .NoDiscard export let encode_as = func(role: Role, frame: Frame, random: Random) -> Result<uint8[list]>
@@ -9453,7 +9453,7 @@ export let Role = enum (Client, Server)
   .NoDiscard export let buffered = func -> int
   export let push = func(chunk: uint8[list])
   .NoDiscard export let next = func -> Result<Optional<Frame>>
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 ```
 
 ## `Std.Net.Realtime.Ws.Handshake`
@@ -9467,9 +9467,9 @@ export const ErrorCode: string = "ws.handshake"
   export last name: string
   export last value: string
   export let init = func(field: string, text: string)
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 .Final export let ClientRequest = class (
   export last host: string
   export last path: string
@@ -9479,7 +9479,7 @@ export const ErrorCode: string = "ws.handshake"
   export let init = func(host_value: string, target: string, nonce: string, offered: string[list], extension_offer: string)
   .NoDiscard export let headers = func -> Header[list]
   .NoDiscard export let to_text = func -> string
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .Final export let ClientOffer = class (
   export last path: string
   export last host: string
@@ -9489,27 +9489,27 @@ export const ErrorCode: string = "ws.handshake"
   export last extensions: string
   export let init = func(target: string, host_value: string, nonce: string, origin_value: string, offered: string[list], extension_offer: string)
   .NoDiscard export let accept_headers = func(protocol: Optional<string>, extension_response: string) -> Header[list]
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[Final, Immutable] export let ServerAcceptance = class (
   export last protocol: Optional<string>
   export last extensions: string
   export let init = func(chosen: Optional<string>, extension_response: string)
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 .Final export let RequestHead = class (
   export last method: string
   export last target: string
   export last version: string
   export last headers: Header[list]
   export let init = func(verb: string, request_target: string, http_version: string, fields: Header[list])
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .Final export let ResponseHead = class (
   export last status: int
   export last reason: string
   export last headers: Header[list]
   export let init = func(code: int, phrase: string, fields: Header[list])
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[NoDiscard, Pure] export let sha1 = func(bytes: uint8[list]) -> uint8[list]
 .[NoDiscard, Pure] export let accept_key = func(key: string) -> string
 .NoDiscard export let generate_key = func(random: Random) -> string
@@ -9544,7 +9544,7 @@ export let HeartbeatAction = enum (Wait, SendPing, PeerDead)
   export let record_activity = func(now: Duration)
   .NoDiscard export let poll = func(now: Duration) -> HeartbeatAction
   .NoDiscard export let next_deadline = func -> Duration
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 ```
 
 ## `Std.Net.Realtime.Ws.Message`
@@ -9560,7 +9560,7 @@ export let Message = enum (Text(string), Binary(uint8[list]))
   export let use_deflate = func(agreed: permessage.DeflateCodec)
   .NoDiscard export let in_message = func -> bool
   .NoDiscard export let add = func(frame: frames.Frame) -> Result<Optional<Message>>
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 ```
 
 ## `Std.Net.Realtime.Ws.PermessageDeflate`
@@ -9575,18 +9575,18 @@ export const ExtensionName: string = "permessage-deflate"
   export last client_max_window_bits: int
   export let init = func(server_no_takeover: bool, client_no_takeover: bool, server_bits: int, client_bits: int)
   .NoDiscard export let to_extension = func -> exts.Extension
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 .[Final, Immutable] export let ServerConfig = class (
   export last accept_server_window_limit: bool
   export last server_no_context_takeover: bool
   export last client_no_context_takeover: bool
   export last client_max_window_bits: int
   export let init = func(accept_limit: bool, server_no_takeover: bool, client_no_takeover: bool, client_bits: int)
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 .NoDiscard export let parse_offer = func(element: exts.Extension) -> Result<DeflateParams>
 .NoDiscard export let parse_response = func(element: exts.Extension) -> Result<DeflateParams>
 .NoDiscard export let negotiate = func(offers: exts.Extension[list], config: ServerConfig) -> Optional<DeflateParams>
@@ -9600,7 +9600,7 @@ export const ClientOffer: string = "permessage-deflate; client_max_window_bits"
   export let init = func(agreed: DeflateParams, endpoint: Role)
   .NoDiscard export let compress = func(message: uint8[list]) -> Result<uint8[list]>
   .NoDiscard export let decompress = func(payload: uint8[list], max_size: int) -> Result<uint8[list]>
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 ```
 
 ## `Std.Net.Realtime.Ws.WebSocket`
@@ -9615,16 +9615,16 @@ export let ReadyState = enum (Open, Closing, Closed)
   export last max_fragment_size: int
   export last permessage_deflate: bool
   export let init = func(frame_limit: int, message_limit: int, fragment: int, deflate: bool = false)
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 .NoDiscard export let default_options = func -> WebSocketOptions
 .[Final, NotThreadSafe] export let StreamTransport = class implements Transport<uint8[list], uint8[list]> (
   export let init = func(read: func(int) -> Result<uint8[list]>, write: func(uint8[list]) -> Result<Unit>, release: func() -> Result<Unit>, size: int)
   export let receive = func -> Result<Optional<uint8[list]>>
   export let send = func(data: uint8[list]) -> Result<Unit>
   export let close = func -> Result<Unit>
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .NoDiscard export let over_tcp = func(stream: tcp.TcpStream) -> StreamTransport
 .[Final, NotThreadSafe] export let WebSocket = class implements FramedTransport<Message> (
   export last role: frames.Role
@@ -9642,7 +9642,7 @@ export let ReadyState = enum (Open, Closing, Closed)
   .NoDiscard export let send_close = func(code: int, reason: string) -> Result<Unit>
   export let supervise = func(supervisor_value: heartbeat.Heartbeat, source: Clock)
   .NoDiscard export let check_heartbeat = func -> Result<heartbeat.HeartbeatAction>
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .NoDiscard export let over_upgraded = func(bytes: Transport<uint8[list], uint8[list]>, role: frames.Role, random: Random, options: WebSocketOptions, protocol: Optional<string>) -> WebSocket
   or func(bytes: Transport<uint8[list], uint8[list]>, role: frames.Role, random: Random, options: WebSocketOptions, protocol: Optional<string>, deflate_params: Optional<permessage.DeflateParams>)
 .NoDiscard export let connect = func(bytes: Transport<uint8[list], uint8[list]>, request: handshake.ClientRequest, random: Random, options: WebSocketOptions) -> Result<WebSocket>
@@ -9667,7 +9667,7 @@ export let Jitter = enum (None, Full, Equal)
   export let init = func(initial: durations.Duration, maximum: durations.Duration, spread: Jitter, source: randoms.Random)
   export let ceiling = func(attempt: int) -> durations.Duration
   export let delay = func(attempt: int) -> durations.Duration
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .NoDiscard export let exponential = func(initial: durations.Duration, maximum: durations.Duration, jitter: Jitter, random: randoms.Random) -> Backoff
 ```
 
@@ -9686,7 +9686,7 @@ export let SlidingWindow = enum (Count(int), Time { buckets: int, span: duration
   .NoDiscard export let window_calls = func -> Result<int>
   .NoDiscard export let window_failures = func -> Result<int>
   export let reset = func
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .NoDiscard export let count_based = func(size: int, failure_rate_threshold: int, minimum_calls: int, open_duration: durations.Duration, half_open_calls: int, clock: Clock) -> CircuitBreaker
 .NoDiscard export let time_based = func(buckets: int, span: durations.Duration, failure_rate_threshold: int, minimum_calls: int, open_duration: durations.Duration, half_open_calls: int, clock: Clock)
 ```
@@ -9699,7 +9699,7 @@ export const OpenCode = "resilience.circuit_open"
 .[Final, NotThreadSafe] export let CircuitBreakerFilter = class<Req, Resp> implements SimpleFilter<Req, Resp> (
   export let init = func(guard: breakers.CircuitBreaker, classify: func(Result<Resp>) -> bool)
   export let apply = func(request: Req, next: Service<Req, Resp>) -> Result<Resp>
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .NoDiscard export let of = func<Req, Resp>(breaker: breakers.CircuitBreaker) -> CircuitBreakerFilter<Req, Resp>
 .NoDiscard export let classified = func<Req, Resp>(breaker: breakers.CircuitBreaker, classify: func(Result<Resp>) -> bool)
 .Pure export let is_err = func<Resp>(outcome: Result<Resp>) -> bool
@@ -9715,7 +9715,7 @@ export const ExceededCode = "resilience.limit_exceeded"
   export let apply = func(request: Req, next: Service<Req, Resp>) -> Result<Resp>
   export let in_flight = func -> int
   export let rejected = func -> int64
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .NoDiscard export let of = func<Req, Resp>(limit: limits.AdaptiveLimit, clock: Clock) -> ConcurrencyLimitFilter<Req, Resp>
 .NoDiscard export let classified = func<Req, Resp>(limit: limits.AdaptiveLimit, is_drop: func(Result<Resp>) -> bool, clock: Clock) -> ConcurrencyLimitFilter<Req, Resp>
 ```
@@ -9730,7 +9730,7 @@ export const ContentionCode = "resilience.rate_store_contention"
   export let emission_interval = func -> durations.Duration
   export let burst_tolerance = func -> durations.Duration
   export let try_acquire = func(key: string, permits: int) -> Result<limiters.RateDecision>
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .NoDiscard export let in_memory = func(rate: int, period: durations.Duration, burst: int, clock: Clock) -> GcraLimiter
 .NoDiscard export let distributed = func(rate: int, period: durations.Duration, burst: int, store: stores.RateStore, clock: Clock) -> GcraLimiter
 ```
@@ -9747,7 +9747,7 @@ export const ContentionCode = "resilience.rate_store_contention"
   export let queue_size = func -> int
   export let on_sample = func(rtt: durations.Duration, in_flight: int, dropped: bool)
   export let reset_rtt_noload = func
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .NoDiscard export let create = func -> GradientLimit
 .NoDiscard export let of = func(initial: int, min_limit: int, max_limit: int, smoothing: float64) -> GradientLimit
 ```
@@ -9764,7 +9764,7 @@ export const UnsupportedCode = "resilience.hedging_unsupported"
   export let hedges = func -> int64
   export let backup_wins = func -> int64
   export let latencies = func -> windows.LatencyWindow
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .NoDiscard export let of = func<Req, Resp>(window: int, percentile: int, min_samples: int, budget: budgets.RetryBudget, clock: Clock) -> HedgingFilter<Req, Resp>
 .NoDiscard export let with_replica = func<Req, Resp>(window: int, percentile: int, min_samples: int, budget: budgets.RetryBudget, clock: Clock, replica: func(Req) -> Result<Resp>) -> HedgingFilter<Req, Resp>
 ```
@@ -9780,7 +9780,7 @@ export const UnsupportedCode = "resilience.hedging_unsupported"
   export let remove_expired = func(epoch_nanos: int64) -> int
   export let size = func -> int
   export let clear = func
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .NoDiscard export let create = func -> InMemoryRateStore
 ```
 
@@ -9794,7 +9794,7 @@ export const UnsupportedCode = "resilience.hedging_unsupported"
   export let size = func -> int
   .NoDiscard export let percentile = func(p: int) -> optional.Optional<durations.Duration>
   export let clear = func
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .NoDiscard export let of = func(capacity: int) -> LatencyWindow
 ```
 
@@ -9812,7 +9812,7 @@ export let LoadBalancer = interface<Endpoint> (
   export last index: int
   export last endpoint: Endpoint
   export let init = func(position: int, chosen: Endpoint)
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 ```
 
 ## `Std.Net.Resilience.PeakEwma`
@@ -9827,7 +9827,7 @@ export let LoadBalancer = interface<Endpoint> (
   export let estimate = func(index: int) -> float64
   export let size = func -> int
   export let pending = func(index: int) -> int
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .NoDiscard export let of = func<Endpoint>(endpoints: Endpoint[list], tau: durations.Duration, default_rtt: durations.Duration, random: randoms.Random, clock: Clock) -> PeakEwma<Endpoint>
 ```
 
@@ -9841,7 +9841,7 @@ export let LoadBalancer = interface<Endpoint> (
   export let report = func(selection: balancers.Selection<Endpoint>, latency: durations.Duration, success: bool)
   export let size = func -> int
   export let pending = func(index: int) -> int
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .NoDiscard export let of = func<Endpoint>(endpoints: Endpoint[list], random: randoms.Random) -> PowerOfTwoChoices<Endpoint>
 ```
 
@@ -9854,7 +9854,7 @@ export const LimitedCode = "resilience.rate_limited"
   export let init = func(rates: limiters.RateLimiter, key: func(Req) -> string)
   export let apply = func(request: Req, next: Service<Req, Resp>) -> Result<Resp>
   .NoDiscard export let last_decision = func -> optional.Optional<limiters.RateDecision>
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .NoDiscard export let of = func<Req, Resp>(limiter: limiters.RateLimiter, key: func(Req) -> string)
 ```
 
@@ -9870,9 +9870,9 @@ export let RateLimiter = interface (
   export last retry_after: durations.Duration
   export last reset_after: durations.Duration
   export let init = func(granted: bool, left: int, retry: durations.Duration, reset: durations.Duration)
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 ```
 
 ## `Std.Net.Resilience.RateStore`
@@ -9893,7 +9893,7 @@ export let RateStore = interface (
   export let deposit = func
   export let try_withdraw = func -> bool
   export let available = func -> int
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .NoDiscard export let of = func(percent: int, initial: int, maximum: int) -> RetryBudget
 .NoDiscard export let unlimited = func -> RetryBudget
 ```
@@ -9907,7 +9907,7 @@ export let RateStore = interface (
   export let apply = func(request: Req, next: Service<Req, Resp>) -> Result<Resp>
   export let retries = func -> int64
   export let budget_refusals = func -> int64
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .NoDiscard export let on_error = func<Req, Resp>(max_attempts: int, backoff: backoffs.Backoff, budget: budgets.RetryBudget, clock: Clock) -> RetryFilter<Req, Resp>
 .NoDiscard export let when = func<Req, Resp>(max_attempts: int, should_retry: func(Result<Resp>) -> bool, backoff: backoffs.Backoff, budget: budgets.RetryBudget, clock: Clock) -> RetryFilter<Req, Resp>
 ```
@@ -9922,7 +9922,7 @@ export let RateStore = interface (
   export let report = func(selection: balancers.Selection<Endpoint>, latency: durations.Duration, success: bool)
   export let size = func -> int
   export let pending = func(index: int) -> int
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .NoDiscard export let of = func<Endpoint>(endpoints: Endpoint[list]) -> RoundRobin<Endpoint>
 ```
 
@@ -9934,7 +9934,7 @@ export let RateStore = interface (
   export let init = func(handler: func(Req) -> Result<Resp>)
   export let call = func(request: Req) -> Result<Resp>
   export let function = func -> func(Req) -> Result<Resp>
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .NoDiscard export let of = func<Req, Resp>(handler: func(Req) -> Result<Resp>) -> SpawnableService<Req, Resp>
 ```
 
@@ -9946,7 +9946,7 @@ export let RateStore = interface (
   export let init = func(size: int, tokens: int, refill_period: durations.Duration, source: Clock)
   .NoDiscard export let try_acquire = func(permits: int) -> Result<limiters.RateDecision>
   .NoDiscard export let available = func -> Result<int>
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .NoDiscard export let create = func(capacity: int, tokens: int, period: durations.Duration, clock: Clock) -> TokenBucket
 ```
 
@@ -9960,7 +9960,7 @@ export let RateStore = interface (
   export let size = func -> int
   export let forget = func(key: string) -> bool
   export let clear = func
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 ```
 
 ## `Std.Net.Resilience.VegasLimit`
@@ -9974,7 +9974,7 @@ export let RateStore = interface (
   export let rtt_no_load = func -> durations.Duration
   export let on_sample = func(rtt: durations.Duration, in_flight: int, dropped: bool)
   export let reset_rtt_noload = func
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .NoDiscard export let create = func -> VegasLimit
 .NoDiscard export let of = func(initial: int, min_limit: int, max_limit: int, smoothing: float64) -> VegasLimit
 .NoDiscard export let with_thresholds = func(initial: int, min_limit: int, max_limit: int, smoothing: float64, alpha: int, beta: int) -> VegasLimit
@@ -9989,9 +9989,9 @@ export const GrpcContentType: string = "application/grpc"
   export last service: string
   export last method: string
   export let init = func(service_name: string, method_name: string)
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 .NoDiscard export let parse_path = func(text: string) -> Result<MethodPath>
 .Final export let RpcRequest = class (
   export last path: MethodPath
@@ -10000,7 +10000,7 @@ export const GrpcContentType: string = "application/grpc"
   export last timeout: Optional<Duration>
   export let init = func(method_path: MethodPath, request_metadata: meta.Metadata, request_messages: uint8[list][list], budget: Optional<Duration>)
   .NoDiscard export let with_timeout = func(budget: Optional<Duration>) -> RpcRequest
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .NoDiscard export let unary_request = func(method_path: MethodPath, message: uint8[list], request_metadata: meta.Metadata, budget: Optional<Duration>) -> RpcRequest
 .Final export let RpcResponse = class (
   export last headers: meta.Metadata
@@ -10008,7 +10008,7 @@ export const GrpcContentType: string = "application/grpc"
   export last status: statuses.RpcStatus
   export last trailers: meta.Metadata
   export let init = func(header_metadata: meta.Metadata, response_messages: uint8[list][list], final_status: statuses.RpcStatus, trailer_metadata: meta.Metadata)
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .NoDiscard export let unary_response = func(message: uint8[list]) -> RpcResponse
 .NoDiscard export let status_response = func(final_status: statuses.RpcStatus) -> RpcResponse
 .Final export let WireRequest = class (
@@ -10016,7 +10016,7 @@ export const GrpcContentType: string = "application/grpc"
   export last body: uint8[list]
   export let init = func(header_pairs: [string, string][list], data: uint8[list])
   .NoDiscard export let header = func(name: string) -> Optional<string>
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .Final export let WireResponse = class (
   export last http_status: int
   export last headers: [string, string][list]
@@ -10024,7 +10024,7 @@ export const GrpcContentType: string = "application/grpc"
   export last trailers: [string, string][list]
   export let init = func(code: int, header_pairs: [string, string][list], data: uint8[list], trailer_pairs: [string, string][list])
   .NoDiscard export let header = func(name: string) -> Optional<string>
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .NoDiscard export let is_grpc_content_type = func(content_type: string) -> bool
 export const AcceptEncoding: string = "identity, deflate, gzip"
 .NoDiscard export let encode_request = func(request: RpcRequest, authority: string, scheme: string, subtype: string)
@@ -10048,7 +10048,7 @@ export const MaxSegments: int = 512
   export let init_root = func(data_words: int, pointer_count: int) -> CapnpStructBuilder
   .NoDiscard export let to_bytes = func -> uint8[list]
   .NoDiscard export let to_segment = func -> uint8[list]
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[Final, NotThreadSafe] export let CapnpStructBuilder = class (
   export last data_words: int
   export last pointer_count: int
@@ -10082,12 +10082,12 @@ export const MaxSegments: int = 512
   export let set_float64_list = func(index: int, values: float64[list])
   export let set_text_list = func(index: int, values: string[list])
   export let set_data_list = func(index: int, values: uint8[list][list])
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[Final, NotThreadSafe] export let CapnpListBuilder = class (
   export last length: int
   export let init = func(owner: uint8[list], first: int, count: int, data_words: int, pointer_count: int)
   export let get = func(index: int) -> CapnpStructBuilder
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .NoDiscard export let read = func(bytes: uint8[list]) -> Result<CapnpStruct>
 .NoDiscard export let read_with_limit = func(bytes: uint8[list], traversal_words: int64) -> Result<CapnpStruct>
 .[Final, NotThreadSafe] export let CapnpMessage = class (
@@ -10095,7 +10095,7 @@ export const MaxSegments: int = 512
   export let bits = func(at: int, width: int) -> uint64
   export let byte = func(at: int) -> uint8
   export let byte_of = func(segment: int, word: int) -> int
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
   export let resolve = func(segment: int, word: int) -> Result<int64[list]>
   export let within = func(segment: int64, target: int64, words: int64, at: int) -> Result<int>
   export let charge = func(words: int64, at: int) -> Result<int>
@@ -10118,7 +10118,7 @@ export const MaxSegments: int = 512
   .NoDiscard export let data_at = func(index: int) -> Result<Optional<uint8[list]>>
   .NoDiscard export let struct_at = func(index: int) -> Result<Optional<CapnpStruct>>
   .NoDiscard export let list_at = func(index: int) -> Result<Optional<CapnpList>>
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[Final, NotThreadSafe] export let CapnpList = class (
   export last length: int
   export last element_code: int
@@ -10139,7 +10139,7 @@ export const MaxSegments: int = 512
   .NoDiscard export let struct_at = func(index: int) -> Result<CapnpStruct>
   .NoDiscard export let to_bytes = func -> Result<uint8[list]>
   .NoDiscard export let to_text = func -> Result<string>
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 ```
 
 ## `Std.Net.Rpc.Codec`
@@ -10156,39 +10156,39 @@ export let RpcCodec = interface<T> (
   export let encode = func(value: uint8[list]) -> uint8[list]
   export let decode = func(bytes: uint8[list]) -> Result<uint8[list]>
   export let subtype = func -> string
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .Final export let JsonCodec = class implements RpcCodec<JsonValue> (
   export let init = func
   export let encode = func(value: JsonValue) -> uint8[list]
   export let decode = func(bytes: uint8[list]) -> Result<JsonValue>
   export let subtype = func -> string
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .Final export let MappedJsonCodec = class<T> implements RpcCodec<T> (
   export let init = func(write: func(T) -> JsonValue, read: func(JsonValue) -> Result<T>)
   export let encode = func(value: T) -> uint8[list]
   export let decode = func(bytes: uint8[list]) -> Result<T>
   export let subtype = func -> string
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .Final export let ProtoCodec = class<T> implements RpcCodec<T> (
   export let init = func(write: func(T, proto.ProtoWriter) -> void, read: func(proto.ProtoReader) -> Result<T>)
   export let encode = func(value: T) -> uint8[list]
   export let decode = func(bytes: uint8[list]) -> Result<T>
   export let subtype = func -> string
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .Final export let FlatBuffersCodec = class<T> implements RpcCodec<T> (
   export last table: string
   export let init = func(table_name: string, write: func(T, flat.FlatBuilder) -> int, read: func(flat.FlatTable) -> Result<T>)
   export let encode = func(value: T) -> uint8[list]
   export let decode = func(bytes: uint8[list]) -> Result<T>
   export let subtype = func -> string
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .Final export let CapnProtoCodec = class<T> implements RpcCodec<T> (
   export last struct_name: string
   export let init = func(name: string, write: func(T, capnp.CapnpBuilder) -> void, read: func(capnp.CapnpStruct) -> Result<T>)
   export let encode = func(value: T) -> uint8[list]
   export let decode = func(bytes: uint8[list]) -> Result<T>
   export let subtype = func -> string
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 ```
 
 ## `Std.Net.Rpc.Deadline`
@@ -10200,16 +10200,16 @@ export let RpcCodec = interface<T> (
   export let init = func(when: Duration)
   .NoDiscard export let remaining = func(clock: Clock) -> Result<Duration>
   .NoDiscard export let is_expired = func(clock: Clock) -> Result<bool>
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 .NoDiscard export let after = func(clock: Clock, budget: Duration) -> Result<Deadline>
 .NoDiscard export let of_request = func(clock: Clock, request: calls.RpcRequest) -> Result<optional.Optional<Deadline>>
 .Final export let DeadlineFilter = class implements SimpleFilter<calls.RpcRequest, calls.RpcResponse> (
   export last deadline: Deadline
   export let init = func(time: Clock, limit: Deadline)
   export let apply = func(request: calls.RpcRequest, next: Service<calls.RpcRequest, calls.RpcResponse>)
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 ```
 
 ## `Std.Net.Rpc.FlatBuffersWire`
@@ -10243,7 +10243,7 @@ export const MaxBufferBytes: int64 = 2147483647
   export let add_offset = func(slot: int, offset: int)
   export let end_table = func -> int
   .NoDiscard export let finish = func(root: int) -> uint8[list]
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .NoDiscard export let root = func(buffer: uint8[list]) -> Result<FlatTable>
 .[Final, NotThreadSafe] export let FlatTable = class (
   export last position: int
@@ -10264,7 +10264,7 @@ export const MaxBufferBytes: int64 = 2147483647
   .NoDiscard export let bytes_at = func(slot: int) -> Result<Optional<uint8[list]>>
   .NoDiscard export let table_at = func(slot: int) -> Result<Optional<FlatTable>>
   .NoDiscard export let vector_at = func(slot: int) -> Result<Optional<FlatVector>>
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[Final, NotThreadSafe] export let FlatVector = class (
   export last length: int
   export let init = func(bytes: uint8[list], first: int, count: int)
@@ -10277,7 +10277,7 @@ export const MaxBufferBytes: int64 = 2147483647
   .NoDiscard export let string_at = func(index: int) -> Result<string>
   .NoDiscard export let table_at = func(index: int) -> Result<FlatTable>
   .NoDiscard export let to_bytes = func -> Result<uint8[list]>
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 ```
 
 ## `Std.Net.Rpc.Framing`
@@ -10299,9 +10299,9 @@ export let Compression = enum (Identity, Gzip, Deflate)
   export let init = func(bits: int, data: uint8[list])
   .NoDiscard export let is_compressed = func -> bool
   .NoDiscard export let is_trailer = func -> bool
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 export let append_frame = func(out: uint8[list], flags: int, payload: uint8[list])
 .NoDiscard export let encode_message = func(payload: uint8[list], compressed: bool) -> uint8[list]
 .NoDiscard export let encode_with = func(compression: Compression, payload: uint8[list]) -> Result<uint8[list]>
@@ -10312,14 +10312,14 @@ export let append_frame = func(out: uint8[list], flags: int, payload: uint8[list
   .NoDiscard export let buffered = func -> int
   .NoDiscard export let next = func -> Result<Optional<Frame>>
   .NoDiscard export let finish = func -> Result<Unit>
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .NoDiscard export let decode_all = func(body: uint8[list], max_message_size: int, grpc_web: bool) -> Result<Frame[list]>
 .NoDiscard export let encode_delimited = func(payload: uint8[list]) -> uint8[list]
 .[Final, NotThreadSafe] export let DelimitedDecoder = class (
   export let init = func(max_message_size: int)
   export let push = func(chunk: uint8[list])
   .NoDiscard export let next = func -> Result<Optional<uint8[list]>>
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 ```
 
 ## `Std.Net.Rpc.Grpc`
@@ -10338,13 +10338,13 @@ export let Protocol = enum (Http2, Http3)
   export let send = func(message: uint8[list])
   .[NoDiscard, Since("0.3.1")] export let ended_early = func -> bool
   export let finish = func(seal: Seal, outcome: statuses.RpcStatus)
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 export let StreamHandler = interface (
   let handle = func(stream: ServerStream) -> Result<Unit>
 .Final export let FunctionStreamHandler = class implements StreamHandler (
   export let init = func(run: func(ServerStream) -> Result<Unit>)
   export let handle = func(stream: ServerStream) -> Result<Unit>
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[Final, NotThreadSafe] export let GrpcServer = class (
   export let init = func(max_size: int)
   export let add_unary = func(path: calls.MethodPath, handler: Service<calls.RpcRequest, calls.RpcResponse>)
@@ -10354,11 +10354,11 @@ export let StreamHandler = interface (
   .NoDiscard export let handle_web = func(wire: calls.WireRequest) -> calls.WireResponse
   .NoDiscard export let as_transport = func -> Service<calls.WireRequest, calls.WireResponse>
   .[NoDiscard, Since("0.3.1")] export let serve_connection = func(transport: Transport<uint8[list], uint8[list]>, settings: h2.H2Settings)
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .Final export let ServerTransport = class implements Service<calls.WireRequest, calls.WireResponse> (
   export let init = func(handle: func(calls.WireRequest) -> calls.WireResponse)
   export let call = func(request: calls.WireRequest) -> Result<calls.WireResponse>
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[Final, NotThreadSafe] export let GrpcChannel = class implements Service<calls.RpcRequest, calls.RpcResponse> (
   export last authority: string
   export last scheme: string
@@ -10370,7 +10370,7 @@ export let StreamHandler = interface (
   .NoDiscard export let unary = func(path: calls.MethodPath, message: uint8[list], call_metadata: meta.Metadata, budget: optional.Optional<Duration>) -> Result<uint8[list]>
   .NoDiscard export let stream = func(path: calls.MethodPath, messages: uint8[list][list], call_metadata: meta.Metadata, budget: optional.Optional<Duration>) -> Result<uint8[list][list]>
   .NoDiscard export let open = func(path: calls.MethodPath, call_metadata: meta.Metadata) -> ClientStream
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[Final, NotThreadSafe] export let ClientStream = class (
   export last path: calls.MethodPath
   export let init = func(run: func(calls.RpcRequest) -> Result<calls.RpcResponse>, method_path: calls.MethodPath, request_metadata: meta.Metadata)
@@ -10378,7 +10378,7 @@ export let StreamHandler = interface (
   .NoDiscard export let close_send = func -> Result<Unit>
   .NoDiscard export let receive = func -> optional.Optional<uint8[list]>
   .NoDiscard export let status = func -> optional.Optional<statuses.RpcStatus>
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[Final, NotThreadSafe, Since("0.3.1")] export let ClientCall = class (
   export last path: calls.MethodPath
   export last timeout: optional.Optional<Duration>
@@ -10392,29 +10392,29 @@ export let StreamHandler = interface (
   .NoDiscard export let status = func -> optional.Optional<statuses.RpcStatus>
   .NoDiscard export let headers = func -> meta.Metadata
   .NoDiscard export let trailers = func -> meta.Metadata
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .Final let PeerReset = class:errors.ErrorDetail (
   export last engine_code: string
   export last error_code: int
   export last text: string
   export let init = func(engine_error: string, code: int, message: string)
-  export let.override code = func -> string
-  export let.override message = func -> string
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let code = func -> string
+  export override let message = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 .NoDiscard export let call_unary = func<Req, Resp>(channel: GrpcChannel, path: calls.MethodPath, request: Req, request_codec: codecs.RpcCodec<Req>, response_codec: codecs.RpcCodec<Resp>, call_metadata: meta.Metadata, budget: optional.Optional<Duration>) -> Result<Resp>
 .NoDiscard export let unary_handler = func(body: func(uint8[list]) -> Result<uint8[list]>)
 .Final export let BytesHandler = class implements Service<calls.RpcRequest, calls.RpcResponse> (
   export let init = func(run: func(uint8[list]) -> Result<uint8[list]>)
   export let call = func(request: calls.RpcRequest) -> Result<calls.RpcResponse>
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[Final, NotThreadSafe] export let H2Transport = class implements Service<calls.WireRequest, calls.WireResponse> (
   export last client: h2.H2Client
   export last max_body: int
   export let init = func(connection: h2.H2Client, limit: int)
   .NoDiscard export let call = func(request: calls.WireRequest) -> Result<calls.WireResponse>
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[NoDiscard, Since("0.3.1")] export let channel_over = func(client: h2.H2Client, subtype: string, max_message_size: int) -> GrpcChannel
 .NoDiscard export let connect = func(authority: string, protocol: Protocol, tls: bool, subtype: string)
   or func(authority: string, protocol: Protocol, tls: bool, subtype: string, settings: h2.H2Settings)
@@ -10435,7 +10435,7 @@ export let StreamHandler = interface (
   export last max_concurrent: int
   export let init = func
   or func(settings: h2.H2Settings, concurrent: int)
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[NoDiscard, Since("0.3.1")] export let serve_on = func(listener: listeners.TcpListener, make_server: func() -> grpc.GrpcServer, settings: ServeSettings, connections: int) -> Result<Unit>
 .[NoDiscard, Since("0.3.1")] export let serve_tls = func(port: int, config: tls_config.TlsConfig, make_server: func() -> grpc.GrpcServer)
 .[NoDiscard, Since("0.3.1")] export let serve_tls_on = func(acceptor: acceptors.TlsAcceptor, make_server: func() -> grpc.GrpcServer, settings: ServeSettings, connections: int) -> Result<Unit>
@@ -10443,7 +10443,7 @@ export let StreamHandler = interface (
   export let init = func {}
   .NoDiscard export let next_pause = func(problem: errors.Error) -> int64
   export let succeeded = func
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 ```
 
 ## `Std.Net.Rpc.GrpcWeb`
@@ -10461,14 +10461,14 @@ export const TrailerFrameFlags: int = 128
   export last trailers: metadata.Metadata
   export last has_trailers: bool
   export let init = func(frames: framing.Frame[list], trailer_metadata: metadata.Metadata, present: bool)
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .NoDiscard export let decode_body = func(body: uint8[list], max_message_size: int) -> Result<WebBody>
 .NoDiscard export let encode_text = func(bytes: uint8[list]) -> string
 .[Final, NotThreadSafe] export let TextDecoder = class (
   export let init = func
   .NoDiscard export let push = func(chunk: string) -> Result<uint8[list]>
   .NoDiscard export let is_complete = func -> bool
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .NoDiscard export let decode_text = func(text: string) -> Result<uint8[list]>
 ```
 
@@ -10491,7 +10491,7 @@ export let ServingStatus = enum (Unknown, Serving, NotServing, ServiceUnknown)
   export last service: string
   export let init = func(watcher_id: int, name: string, notify: func(ServingStatus) -> void)
   export let report = func(value: ServingStatus)
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[Final, NotThreadSafe] export let HealthService = class (
   export let init = func
   export let set_status = func(service: string, value: ServingStatus)
@@ -10501,7 +10501,7 @@ export let ServingStatus = enum (Unknown, Serving, NotServing, ServiceUnknown)
   export let watch = func(service: string, callback: func(ServingStatus) -> void) -> int
   export let cancel_watch = func(id: int) -> bool
   .NoDiscard export let check_handler = func -> Service<calls.RpcRequest, calls.RpcResponse>
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .Since("0.3.1") export const WatchUnavailable: string = "Health.Watch is not implemented by this server, since a watch would " .. "hold the connection's other calls while it runs: poll Check"
 export let register = func(health: HealthService, server: grpc.GrpcServer)
 .NoDiscard export let check_remote = func(channel: grpc.GrpcChannel, service: string, budget: optional.Optional<Duration>)
@@ -10520,7 +10520,7 @@ export let register = func(health: HealthService, server: grpc.GrpcServer)
   export let subscribe = func(service: string, to: channels.Sender<health.ServingStatus>) -> int
   export let unsubscribe = func(id: int) -> bool
   export let size = func -> int
-.[Final, Synchronized] export let HealthRegistry = class (
+.Final export synchronized let HealthRegistry = class (
   export let init = func
   export let set_status = func(service: string, value: health.ServingStatus)
   export let clear_status = func(service: string)
@@ -10528,7 +10528,7 @@ export let register = func(health: HealthService, server: grpc.GrpcServer)
   .NoDiscard export let check = func(service: string) -> Result<health.ServingStatus>
   export let subscribe = func(service: string, to: channels.Sender<health.ServingStatus>) -> int
   export let unsubscribe = func(id: int) -> bool
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 export let register = func(registry: HealthRegistry, server: grpc.GrpcServer)
 ```
 
@@ -10556,9 +10556,9 @@ export const FieldOverhead: int = 32
   export let add_all = func(other: Metadata)
   .NoDiscard export let entries = func -> [string, string][list]
   .NoDiscard export let header_list_size = func -> int
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 .NoDiscard export let empty = func -> Metadata
 .NoDiscard export let from_entries = func(pairs: [string, string][list]) -> Metadata
 ```
@@ -10609,14 +10609,14 @@ export let append_varint = func(out: uint8[list], value: uint64)
   export let write_string = func(field: int, value: string)
   export let write_message = func(field: int, message: ProtoWriter)
   export let write_packed_uint64 = func(field: int, values: uint64[list])
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .Final export let FieldKey = class (
   export last field: int
   export last wire_type: int
   export let init = func(number: int, kind: int)
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 .[Final, NotThreadSafe] export let ProtoReader = class (
   export let init = func(bytes: uint8[list], start: int, stop: int)
   .NoDiscard export let has_next = func -> bool
@@ -10641,7 +10641,7 @@ export let append_varint = func(out: uint8[list], value: uint64)
   .NoDiscard export let read_message = func -> Result<ProtoReader>
   .NoDiscard export let read_packed_uint64 = func -> Result<uint64[list]>
   .NoDiscard export let skip = func(wire_type: int) -> Result<Unit>
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .NoDiscard export let reader = func(bytes: uint8[list]) -> ProtoReader
 .NoDiscard export let writer = func -> ProtoWriter
 ```
@@ -10660,9 +10660,9 @@ export const ServiceName: string = "grpc.reflection.v1.ServerReflection"
   export last client_streaming: bool
   export last server_streaming: bool
   export let init = func(method_name: string, input: string, output: string, client_streams: bool, server_streams: bool)
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 .[Final, NotThreadSafe] export let ReflectionRegistry = class (
   export let init = func
   export let add_service = func(name: string, service_methods: MethodDescriptor[list])
@@ -10671,7 +10671,7 @@ export const ServiceName: string = "grpc.reflection.v1.ServerReflection"
   .NoDiscard export let method_paths = func -> calls.MethodPath[list]
   .NoDiscard export let file_by_filename = func(filename: string) -> Result<uint8[list][list]>
   .NoDiscard export let file_containing_symbol = func(symbol: string) -> Result<uint8[list][list]>
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .NoDiscard export let encode_list_services_response = func(names: string[list]) -> uint8[list]
 .NoDiscard export let decode_list_services_response = func(bytes: uint8[list]) -> Result<string[list]>
 .Since("0.3.1") export let register = func(registry: ReflectionRegistry, server: grpc.GrpcServer)
@@ -10701,9 +10701,9 @@ export const DetailsHeader: string = "grpc-status-details-bin"
   export last details: uint8[list]
   export let init = func(status_code: Code, text: string, detail_bytes: uint8[list])
   .NoDiscard export let is_ok = func -> bool
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 .NoDiscard export let of = func(code: Code, message: string) -> RpcStatus
 .NoDiscard export let ok = func -> RpcStatus
 .NoDiscard export let to_trailers = func(status: RpcStatus) -> metadata.Metadata
@@ -10712,11 +10712,11 @@ export const DetailsHeader: string = "grpc-status-details-bin"
 .Final export let RpcFailure = class:errors.ErrorDetail (
   export last status: RpcStatus
   export let init = func(value: RpcStatus)
-  export let.override code = func -> string
-  export let.override message = func -> string
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let code = func -> string
+  export override let message = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 .NoDiscard export let to_error = func(status: RpcStatus) -> errors.Error
 .NoDiscard export let error = func(code: Code, message: string) -> errors.Error
 .NoDiscard export let of_error = func(problem: errors.Error) -> RpcStatus
@@ -10742,7 +10742,7 @@ export let Service = interface<Req, Resp> (
 .Final export let FunctionService = class<Req, Resp> implements Service<Req, Resp> (
   export let init = func(body: func(Req) -> Result<Resp>)
   export let call = func(request: Req) -> Result<Resp>
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .NoDiscard export let of = func<Req, Resp>(body: func(Req) -> Result<Resp>) -> Service<Req, Resp>
 ```
 
@@ -10754,7 +10754,7 @@ export let Service = interface<Req, Resp> (
   export last data: uint8[list]
   export last sender: Optional<Addr>
   export let init = func(payload: uint8[list], from: Optional<Addr>)
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 export let DatagramSocket = interface<Addr>:Closeable (
   let local_address = func -> Result<Addr>
   let send_to = func(data: uint8[list], target: Addr) -> Result<int>
@@ -10774,9 +10774,9 @@ export let EventLoopBackend = enum (IoUring, Epoll, Kqueue, Poll)
   export last minor: int
   export let init = func(name: string, major_version: int, minor_version: int)
   .Pure export let at_least = func(major_version: int, minor_version: int) -> bool
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 .NoDiscard export let default_order = func -> EventLoopBackend[list]
 .Pure export let is_available = func(backend: EventLoopBackend, platform: Platform) -> bool
 .NoDiscard export let select = func(platform: Platform, preference: EventLoopBackend[list]) -> Result<EventLoopBackend>
@@ -10806,7 +10806,7 @@ export const MaxUdpPayload: int = 65507
   export let read_timeout = func -> Duration
   export let set_read_timeout = func(timeout: Duration)
   export let close = func -> Result<Unit>
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .NoDiscard export let open = func(family: AddressFamily, protocol: int) -> Result<RawSocket>
 ```
 
@@ -10831,9 +10831,9 @@ export let SocketKind = enum (TcpStream, TcpListener, Udp, UnixStream, UnixDatag
   .NoDiscard export let settings = func -> [int, int64][list]
   .Pure export let is_empty = func -> bool
   .Pure export let value_of = func(option: int) -> int64
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 .[Final, NotThreadSafe] export let SocketOptionsBuilder = class (
   export let init = func
   export let set_reuse_address = func(enabled: bool)
@@ -10850,7 +10850,7 @@ export let SocketKind = enum (TcpStream, TcpListener, Udp, UnixStream, UnixDatag
   export let set_broadcast = func(enabled: bool)
   export let set_multipath = func(enabled: bool)
   .NoDiscard export let build = func(kind: SocketKind) -> Result<SocketOptions>
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .NoDiscard export let builder = func -> SocketOptionsBuilder
 .NoDiscard export let none = func(kind: SocketKind) -> SocketOptions
 .Pure export let applies = func(option: int, kind: SocketKind) -> bool
@@ -10881,7 +10881,7 @@ export let StreamSocket = interface<Addr>:Transport<uint8[list], uint8[list]> (
   export let init = func(address: SocketAddr, connect_timeout: Duration, options: SocketOptions)
   export let address = func -> SocketAddr
   .NoDiscard export let connect = func -> Result<TcpSocket>
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .NoDiscard export let create = func(address: SocketAddr, timeout: Duration) -> TcpConnector
 ```
 
@@ -10896,7 +10896,7 @@ export let StreamSocket = interface<Addr>:Transport<uint8[list], uint8[list]> (
   export let local_port = func -> int
   .NoDiscard export let accept = func -> Result<TcpSocket>
   export let close = func -> Result<Unit>
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .NoDiscard export let bind = func(address: SocketAddr) -> Result<TcpServer>
 .NoDiscard export let bind_with = func(address: SocketAddr, options: SocketOptions) -> Result<TcpServer>
 ```
@@ -10923,7 +10923,7 @@ export let StreamSocket = interface<Addr>:Transport<uint8[list], uint8[list]> (
   .NoDiscard export let splice_to = func(target: TcpSocket, count: int64) -> Result<int64>
   .NoDiscard export let send_zerocopy = func(data: uint8[list]) -> Result<Unit>
   export let close = func -> Result<Unit>
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .NoDiscard export let connect = func(address: SocketAddr, timeout: Duration) -> Result<TcpSocket>
 .NoDiscard export let connect_with = func(address: SocketAddr, timeout: Duration, options: SocketOptions)
 ```
@@ -10943,7 +10943,7 @@ export let StreamSocket = interface<Addr>:Transport<uint8[list], uint8[list]> (
   export let read_timeout = func -> Duration
   export let set_read_timeout = func(timeout: Duration)
   export let close = func -> Result<Unit>
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .NoDiscard export let bind = func(address: SocketAddr) -> Result<UdpSocket>
 .NoDiscard export let bind_with = func(address: SocketAddr, options: SocketOptions) -> Result<UdpSocket>
 ```
@@ -10960,7 +10960,7 @@ export let StreamSocket = interface<Addr>:Transport<uint8[list], uint8[list]> (
   export let read_timeout = func -> Duration
   export let set_read_timeout = func(timeout: Duration)
   export let close = func -> Result<Unit>
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .NoDiscard export let bind = func(address: UnixAddr) -> Result<UnixDatagram>
 .NoDiscard export let unbound = func -> Result<UnixDatagram>
 ```
@@ -10974,7 +10974,7 @@ export let StreamSocket = interface<Addr>:Transport<uint8[list], uint8[list]> (
   export let address = func -> UnixAddr
   .NoDiscard export let accept = func -> Result<UnixStream>
   export let close = func -> Result<Unit>
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .NoDiscard export let bind = func(address: UnixAddr) -> Result<UnixListener>
 ```
 
@@ -10987,7 +10987,7 @@ export let StreamSocket = interface<Addr>:Transport<uint8[list], uint8[list]> (
   export let address = func -> UnixAddr
   .NoDiscard export let accept = func -> Result<UnixSeqPacketSocket>
   export let close = func -> Result<Unit>
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .NoDiscard export let bind = func(address: UnixAddr) -> Result<UnixSeqPacketListener>
 ```
 
@@ -11007,7 +11007,7 @@ export const MaxRecord: int = 65536
   export let peer_address = func -> Optional<UnixAddr>
   .NoDiscard export let local_address = func -> Result<UnixAddr>
   export let close = func -> Result<Unit>
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .NoDiscard export let connect = func(address: UnixAddr) -> Result<UnixSeqPacketSocket>
 ```
 
@@ -11027,7 +11027,7 @@ export const MaxRecord: int = 65536
   .NoDiscard export let local_address = func -> Result<UnixAddr>
   .NoDiscard export let shutdown = func(how: Shutdown) -> Result<Unit>
   export let close = func -> Result<Unit>
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .NoDiscard export let connect = func(address: UnixAddr) -> Result<UnixStream>
 ```
 
@@ -11039,7 +11039,7 @@ export const MaxRecord: int = 65536
   .Since("0.2.0") export last local_port: int
   .Since("0.3.1") export let max_unadopted: int = DefaultMaxUnadopted { get; set }
   export let init = func(opened: socket.Handle, bound_port: int)
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
   .NoDiscard export let accept = func -> Result<TcpStream>
   .[NoDiscard, Since("0.3.1")] export let accept_handle = func -> Result<AcceptedConnection>
   export let close = func -> Result<Unit>
@@ -11062,7 +11062,7 @@ export const MaxRecord: int = 65536
 .[Final, NoDiscard(reason: "a stream must be closed"), NotThreadSafe] export let TcpStream = class implements Closeable (
   .Since("0.2.0") export let read_timeout: Duration = of_nanos(0) { get; set }
   export let init = func(opened: socket.Handle)
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
   .NoDiscard export let read = func(max: int) -> Result<uint8[list]>
   .NoDiscard export let write = func(data: uint8[list]) -> Result<Unit>
   .[NoDiscard, Since("0.3.1")] export let shutdown_write = func -> Result<Unit>
@@ -11105,7 +11105,7 @@ export const AcmeTlsAlpn: string = "acme-tls/1"
   .NoDiscard export let respond_to_challenge = func(challenge_url: string) -> Result<string>
   .NoDiscard export let finalize = func(order_url: string, csr_der: uint8[list]) -> Result<string>
   .NoDiscard export let download_certificate = func(certificate_url: string) -> Result<string>
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 ```
 
 ## `Std.Net.Tls.DynamicCertResolver`
@@ -11119,16 +11119,16 @@ export const AcmeTlsAlpn: string = "acme-tls/1"
   export let init = func(chain: string, key: string, trust: string)
   .Pure export let chain_length = func -> int
   .Pure export let trust_anchor_count = func -> int
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 .[Final, NotThreadSafe] export let DynamicCertResolver = class (
   export let init = func(first: CertificateBundle, load: func() -> Result<CertificateBundle>, detect: func() -> Result<bool>, source: Clock, check_interval: Duration, now: int64)
   .NoDiscard export let current = func -> CertificateBundle
   .Pure export let generation = func -> int64
   .NoDiscard export let poll = func -> Result<bool>
   .NoDiscard export let reload = func -> Result<bool>
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .NoDiscard export let bundle = func(chain: string, key: string, trust: string) -> Result<CertificateBundle>
 .NoDiscard export let create = func(loader: func() -> Result<CertificateBundle>, changed: func() -> Result<bool>, clock: Clock, check_interval: Duration) -> Result<DynamicCertResolver>
 .NoDiscard export let watch_paths = func(resolver: DynamicCertResolver, paths: string[list]) -> Result<Unit>
@@ -11171,9 +11171,9 @@ export const MaxTrustDomainLength: int = 255
   .Pure export let member_of = func(domain: string) -> bool
   .NoDiscard export let segments = func -> string[list]
   .NoDiscard export let trust_domain_id = func -> SpiffeId
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 .NoDiscard export let parse = func(text: string) -> Result<SpiffeId>
 .NoDiscard export let of = func(trust_domain: string, path: string) -> Result<SpiffeId>
 .NoDiscard export let check_trust_domain_name = func(domain: string) -> Result<string>
@@ -11193,7 +11193,7 @@ export const MaxTrustDomainLength: int = 255
   .NoDiscard export let accept = func -> Result<TlsStream>
   .[NoDiscard, Since("0.3.1")] export let accept_handle = func -> Result<AcceptedConnection>
   export let close = func -> Result<Unit>
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .NoDiscard export let bind = func(address: SocketAddr, server: TlsConfig) -> Result<TlsAcceptor>
 ```
 
@@ -11218,9 +11218,9 @@ export let TlsRole = enum (Client, Server)
   .NoDiscard export let alpn = func -> string[list]
   .Pure export let is_mutual = func -> bool
   .Pure export let allows_both_versions = func -> bool
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 .[Final, NotThreadSafe] export let TlsConfigBuilder = class (
   export let set_versions = func(lowest_version: TlsVersion, highest_version: TlsVersion)
   export let set_alpn = func(names: string[list])
@@ -11232,7 +11232,7 @@ export let TlsRole = enum (Client, Server)
   export let set_handshake_timeout = func(limit: Duration)
   .NoDiscard export let build_client = func -> Result<TlsConfig>
   .NoDiscard export let build_server = func -> Result<TlsConfig>
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .NoDiscard export let builder = func -> TlsConfigBuilder
 .NoDiscard export let check_alpn = func(names: string[list]) -> Result<Unit>
 .NoDiscard export let check_server_name = func(name: string) -> Result<Unit>
@@ -11247,7 +11247,7 @@ export let TlsRole = enum (Client, Server)
   export let init = func(address: SocketAddr, client: TlsConfig)
   export let address = func -> SocketAddr
   .NoDiscard export let connect = func -> Result<TlsStream>
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .Pure export let version_code = func(version: TlsVersion) -> int
 ```
 
@@ -11273,7 +11273,7 @@ export let TlsRole = enum (Client, Server)
   .NoDiscard export let shutdown = func(how: Shutdown) -> Result<Unit>
   .NoDiscard export let enable_kernel_offload = func -> Result<Unit>
   export let close = func -> Result<Unit>
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[NoDiscard, Since("0.3.1")] export let adopt = func(connection: AcceptedConnection) -> Result<TlsStream>
 ```
 
@@ -11318,7 +11318,7 @@ export let Process = module (
   export let fill_bytes = func(count: int) -> uint8[list]
   export let shuffle = func<T>(items: T[list])
   export let choose = func<T>(items: T[list]) -> T
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[Pure, ThreadSafe] export let seeded = func(seed: uint64) -> Random
 .NoDiscard export let from_entropy = func -> Result<Random>
 ```
@@ -11331,9 +11331,9 @@ export let Process = module (
   export let init = func(high_bits: uint64, low_bits: uint64)
   .Pure export let to_bytes = func -> uint8[list]
   .Pure export let compare_to = func(other: Uuid) -> Ordering
-  export let.override equals = func(other: class) -> bool
-  .Pure export let.override hash_code = func -> uint32
-  .Pure export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  .Pure export override let hash_code = func -> uint32
+  .Pure export override let to_string = func -> string
 .ThreadSafe export let random = func(source: Random) -> Uuid
 .[NoDiscard, Pure, ThreadSafe] export let parse = func(text: string) -> Result<Uuid>
 ```
@@ -11393,7 +11393,7 @@ export let Process = module (
   export let init = func {}
   export let walk = func(root: model.Variant, visitor: ReflectVisitor) -> WalkControl
   export let walk_mut = func(root: model.Variant, visitor: ReflectMutVisitor)
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 ```
 
 ## `Std.Reflect.Core.MemoryLayout`
@@ -11475,9 +11475,9 @@ export let Process = module (
   export last count: int
   export let init = func(label: string, type: CType, inner: CStruct, repeat: int)
   or func(label: string, type: CType, repeat: int)
-  export let.override to_string = func -> string
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
+  export override let to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
 .Since("0.3.0") export let CStruct = class (
   export last name: string
   export last members: CMember[list]
@@ -11485,7 +11485,7 @@ export let Process = module (
   export let scalar = func(label: string, type: CType) -> CStruct
   export let array = func(label: string, type: CType, count: int) -> CStruct
   export let nested = func(label: string, inner: CStruct) -> CStruct
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .Since("0.3.0") export let AbiLayout = class (
   export last target: Target
   export last size: int
@@ -11493,9 +11493,9 @@ export let Process = module (
   export last offsets: [string, int][list]
   export let init = func(on: Target, bytes: int, align: int, at: [string, int][list])
   export let offset = func(name: string) -> int
-  export let.override to_string = func -> string
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
+  export override let to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
 .Since("0.3.0") export let ArgumentClass = enum (Integer, Sse, FloatRegisters, GeneralRegisters, Memory, Indirect)
 .Since("0.3.0") export let target = func(triple: string) -> Optional<Target>
 .Since("0.3.0") export let size_of = func(type: CType, on: Target) -> int
@@ -11518,14 +11518,14 @@ export let Process = module (
   export last parameters: abi.CType[list]
   export let init = func(label: string, at: segments.MemorySegment, on: abi.Target, no_result: bool, result_type: abi.CType, parameter_types: abi.CType[list])
   export let frame = func -> CallFrame
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .Since("0.3.0") export let CallFrame = class (
   export last symbol: ForeignSymbol
   export last arguments: model.Variant[list]
   export let init = func(target: ForeignSymbol)
   export let push = func(value: model.Variant) -> CallFrame
   export let invoke = func -> model.Variant
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .Since("0.3.0") export let lookup = func(name: string, on: abi.Target, returns_void: bool, result: abi.CType, parameters: abi.CType[list]) -> Optional<ForeignSymbol>
 .Since("0.3.0") export let lookup_in = func(library: lookups.SymbolLookup, name: string, on: abi.Target, returns_void: bool, result: abi.CType, parameters: abi.CType[list]) -> Optional<ForeignSymbol>
 .Since("0.3.0") export let value_layout = func(type: abi.CType, on: abi.Target) -> memory_layouts.MemoryLayout
@@ -11558,18 +11558,18 @@ export let Process = module (
   export let value = func -> model.Variant
   export let descriptor = func -> model.TypeDescriptor
   export let child = func(index: int) -> ValueCursor
-  export let.override to_string = func -> string
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
+  export override let to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
 .Since("0.3.0") export let ValueCursorMut = class (
   export last root: model.Variant
   export last path: int[list]
   export let init = func(value: model.Variant, steps: int[list])
   export let value = func -> model.Variant
   export let write = func(replacement: model.Variant)
-  export let.override to_string = func -> string
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
+  export override let to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
 .Since("0.3.0") export let at = func(value: model.Variant) -> ValueCursor
 ```
 
@@ -11644,17 +11644,17 @@ export let decode = func(bytes: uint8[list], charset: Charset) -> string
   export let ignore_ascii_case: bool = false
   export let multi_line: bool = false
   export let dot_all: bool = false
-  export let.override equals = func(other: class) -> bool
-  .Pure export let.override hash_code = func -> uint32
-  .Pure export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  .Pure export override let hash_code = func -> uint32
+  .Pure export override let to_string = func -> string
 .[Final, Since("0.1.0")] export let RegexMatch = class (
   .Since("0.2.0") export last start: int { get }
   .Since("0.2.0") export last end: int { get }
   export let init = func(text: string, captured: int[list], group_names: string[list])
   .[NoDiscard, Pure] export let text = func -> string
-  export let.override equals = func(other: class) -> bool
-  .Pure export let.override hash_code = func -> uint32
-  .Pure export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  .Pure export override let hash_code = func -> uint32
+  .Pure export override let to_string = func -> string
   .[NoDiscard, Pure] export let group = func(index: int) -> optional.Optional<string>
   .Pure export let group_start = func(index: int) -> int
   .[NoDiscard, Pure] export let named_group = func(name: string) -> optional.Optional<string>
@@ -11670,9 +11670,9 @@ export let decode = func(bytes: uint8[list], charset: Charset) -> string
   export let replace_all = func(input: string, replacement: string) -> string
   export let replace_first = func(input: string, replacement: string) -> string
   export let split = func(input: string) -> string[list]
-  export let.override equals = func(other: class) -> bool
-  .Pure export let.override hash_code = func -> uint32
-  .Pure export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  .Pure export override let hash_code = func -> uint32
+  .Pure export override let to_string = func -> string
 .[NoDiscard, Since("0.1.0"), Pure, ThreadSafe] export let compile = func(pattern: string) -> result.Result<Regex>
 .[NoDiscard, Since("0.1.0"), Pure, ThreadSafe] export let compile_with = func(pattern: string, flags: RegexFlags) -> result.Result<Regex>
 ```
@@ -11786,9 +11786,9 @@ export let DayOfWeek = enum (Monday, Tuesday, Wednesday, Thursday, Friday, Satur
   .Pure export let to_seconds = func -> int64
   .Pure export let to_seconds_float64 = func -> float64
   .Pure export let compare_to = func(other: Duration) -> Ordering
-  export let.override equals = func(other: class) -> bool
-  .Pure export let.override hash_code = func -> uint32
-  .Pure export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  .Pure export override let hash_code = func -> uint32
+  .Pure export override let to_string = func -> string
 export const Zero: Duration = new Duration(0)
 .[Pure, ThreadSafe] export let of_nanos = func(nanos: int64) -> Duration
 .[Pure, ThreadSafe] export let of_micros = func(micros: int64) -> Duration
@@ -11802,7 +11802,7 @@ let Accumulator = class (
   export let magnitude: uint64 = 0
   export let init = func(bound: uint64)
   export let add = func(scan: calendar.Scanner, start: int, value: uint64, unit: uint64, extra: uint64)
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 ```
 
 ## `Std.Time.FixedClock`
@@ -11816,7 +11816,7 @@ let Accumulator = class (
   export let sleep = func(span: Duration) -> result.Result<Unit>
   export let set = func(moment: instant.Instant)
   export let advance = func(span: Duration)
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[Pure, ThreadSafe] export let of = func(start: instant.Instant) -> FixedClock
 ```
 
@@ -11834,9 +11834,9 @@ let Accumulator = class (
   .Pure export let duration_since = func(other: Instant) -> duration.Duration
   .Pure export let to_local = func(offset: zone_offset.ZoneOffset) -> local_date_time.LocalDateTime
   .Pure export let compare_to = func(other: Instant) -> Ordering
-  export let.override equals = func(other: class) -> bool
-  .Pure export let.override hash_code = func -> uint32
-  .Pure export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  .Pure export override let hash_code = func -> uint32
+  .Pure export override let to_string = func -> string
 export const Epoch: Instant = new Instant(0, 0)
 .[Pure, ThreadSafe] export let of_epoch_seconds = func(seconds: int64, nanos: int) -> Instant
 .[Pure, ThreadSafe] export let of_epoch_millis = func(millis: int64) -> Instant
@@ -11862,9 +11862,9 @@ export const Epoch: Instant = new Instant(0, 0)
   .Pure export let is_leap_year = func -> bool
   .Pure export let length_of_month = func -> int
   .Pure export let compare_to = func(other: LocalDate) -> Ordering
-  export let.override equals = func(other: class) -> bool
-  .Pure export let.override hash_code = func -> uint32
-  .Pure export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  .Pure export override let hash_code = func -> uint32
+  .Pure export override let to_string = func -> string
 .[Pure, ThreadSafe] export let of = func(year: int, month: int, day: int) -> LocalDate
 .[Pure, ThreadSafe] export let try_of = func(year: int, month: int, day: int) -> LocalDate
 .[Pure, ThreadSafe] export let of_epoch_day = func(epoch_day: int64) -> LocalDate
@@ -11882,9 +11882,9 @@ export const Epoch: Instant = new Instant(0, 0)
   .Pure export let plus = func(span: duration.Duration) -> LocalDateTime
   .Pure export let at_offset = func(offset: zone_offset.ZoneOffset) -> instant.Instant
   .Pure export let compare_to = func(other: LocalDateTime) -> Ordering
-  export let.override equals = func(other: class) -> bool
-  .Pure export let.override hash_code = func -> uint32
-  .Pure export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  .Pure export override let hash_code = func -> uint32
+  .Pure export override let to_string = func -> string
 .[Pure, ThreadSafe] export let of = func(on: local_date.LocalDate, at: local_time.LocalTime) -> LocalDateTime
 .[NoDiscard, Pure, ThreadSafe] export let parse = func(text: string) -> result.Result<LocalDateTime>
 ```
@@ -11902,9 +11902,9 @@ export const Epoch: Instant = new Instant(0, 0)
   .Pure export let to_nano_of_day = func -> int64
   .Pure export let plus = func(span: duration.Duration) -> LocalTime
   .Pure export let compare_to = func(other: LocalTime) -> Ordering
-  export let.override equals = func(other: class) -> bool
-  .Pure export let.override hash_code = func -> uint32
-  .Pure export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  .Pure export override let hash_code = func -> uint32
+  .Pure export override let to_string = func -> string
 export const Midnight: LocalTime = new LocalTime(0)
 .[Pure, ThreadSafe] export let of = func(hour: int, minute: int, second: int, nano: int) -> LocalTime
 .[Pure, ThreadSafe] export let of_nano_of_day = func(nanos: int64) -> LocalTime
@@ -11922,7 +11922,7 @@ export const Midnight: LocalTime = new LocalTime(0)
   export let stop = func -> result.Result<Unit>
   export let reset = func
   .NoDiscard export let elapsed = func -> result.Result<Duration>
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[Pure, ThreadSafe] export let create = func(time_source: Clock) -> Stopwatch
 ```
 
@@ -11934,7 +11934,7 @@ export let SystemClock = class implements Clock (
   .NoDiscard export let now = func -> result.Result<instant.Instant>
   .NoDiscard export let monotonic = func -> result.Result<Duration>
   export let sleep = func(span: Duration) -> result.Result<Unit>
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[Pure, ThreadSafe] export let create = func -> SystemClock
 ```
 
@@ -11946,9 +11946,9 @@ export let SystemClock = class implements Clock (
   export last total_seconds: int
   export let init = func(total: int)
   .Pure export let compare_to = func(other: ZoneOffset) -> Ordering
-  export let.override equals = func(other: class) -> bool
-  .Pure export let.override hash_code = func -> uint32
-  .Pure export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  .Pure export override let hash_code = func -> uint32
+  .Pure export override let to_string = func -> string
 export const Utc: ZoneOffset = new ZoneOffset(0)
 .[Pure, ThreadSafe] export let of_hours_minutes = func(hours: int, minutes: int) -> ZoneOffset
 .[NoDiscard, Pure, ThreadSafe] export let parse = func(text: string) -> result.Result<ZoneOffset>
@@ -11965,34 +11965,34 @@ export let Ui = module (
   export let owner: class = nil
   export let pass: uint64 = 0
   export let init = func(descriptor: string, fragment: uint32, last_slot: storage.Slot = nil)
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[Final, Immutable] export let Url = class (
   export last text: string
   export let init = func(text: string)
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 .[Final, Immutable] export let CssValue = class (
   export last value: float64
   export last unit: string
   export let init = func(value: float64, unit: string)
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 .[Final, Immutable, Since("0.3.0")] export let Stylesheet = class (
   export last digest: string
   export let init = func(digest: string)
   export let path = func -> string
-  export let.override to_string = func -> string
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
+  export override let to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
 .[Final, Immutable, Since("0.3.0")] export let StyleModule = class (
   export last digest: string
   export let init = func(digest: string)
   export let path = func -> string
-  export let.override to_string = func -> string
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
+  export override let to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
 .Since("0.3.0") export let DiagnosticKind = enum (ViewReused, DuplicateKey, LimitExceeded)
 .[Final, Immutable, Since("0.3.0")] export let Diagnostic = class (
   export last kind: DiagnosticKind
@@ -12001,9 +12001,9 @@ export let Ui = module (
   export last index: int64
   export last key: string
   export let init = func(kind: DiagnosticKind, message: string, slot: uint32, index: int64, key: string)
-  export let.override to_string = func -> string
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
+  export override let to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
 .Since("0.3.0") export let RenderOutcome = enum (Committed, Invalid(Diagnostic))
 export let url = func(text: string) -> Url
 export let length = func(value: float64, unit: string) -> CssValue
@@ -12017,9 +12017,9 @@ export let PointerKind = enum (Mouse, Pen, Touch, Other)
   export last meta: bool
   export last shift: bool
   export let init = func(alt: bool, ctrl: bool, meta: bool, shift: bool)
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 .[Final, Immutable] export let ClickEvent = class (
   export last button: uint8
   export last x: float64
@@ -12027,43 +12027,43 @@ export let PointerKind = enum (Mouse, Pen, Touch, Other)
   export last modifiers: Modifiers
   export last detail: int32
   export let init = func(button: uint8, x: float64, y: float64, modifiers: Modifiers, detail: int32)
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 .[Final, Immutable] export let InputEvent = class (
   export last value: string
   export last checked: bool
   export last composing: bool
   export let init = func(value: string, checked: bool, composing: bool)
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 .[Final, Immutable] export let ChangeEvent = class (
   export last value: string
   export last checked: bool
   export let init = func(value: string, checked: bool)
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 .[Final, Immutable] export let SubmitEvent = class (
   export last submitter: string
   export let init = func(submitter: string)
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 .[Final, Immutable] export let KeyEvent = class (
   export last key: string
   export last code: string
   export last modifiers: Modifiers
   export last repeat: bool
   export let init = func(key: string, code: string, modifiers: Modifiers, repeat: bool)
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 .[Final, Immutable] export let FocusEvent = class (
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 .[Final, Immutable] export let PointerEvent = class (
   export last x: float64
   export last y: float64
@@ -12071,37 +12071,37 @@ export let PointerKind = enum (Mouse, Pen, Touch, Other)
   export last kind: PointerKind
   export last modifiers: Modifiers
   export let init = func(x: float64, y: float64, button: uint8, kind: PointerKind, modifiers: Modifiers)
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 .[Final, Immutable] export let ScrollEvent = class (
   export last top: float64
   export last left: float64
   export let init = func(top: float64, left: float64)
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 .[Final, Immutable] export let ToggleEvent = class (
   export last open: bool
   export let init = func(open: bool)
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 .[Final, Immutable] export let CloseEvent = class (
   export last return_value: string
   export let init = func(return_value: string)
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
-  export let.override to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
+  export override let to_string = func -> string
 .[Final, NotThreadSafe] export let Subscription = class (
   export let close = func
   export let is_open = func -> bool
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[Final, NotThreadSafe] let Subscriber = class<T> (
   export last handle: Subscription
   export last listener: func(T) -> void
   export let init = func(handle: Subscription, listener: func(T) -> void)
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[Final, NotThreadSafe] export let State = class<T> (
   export let init = func(initial: T)
   export let get = func -> T
@@ -12110,7 +12110,7 @@ export let PointerKind = enum (Mouse, Pen, Touch, Other)
   export let subscribe = func(listener: func(T) -> void) -> Subscription
   export let subscriber_count = func -> int
   export let use_equality = func(same: func(T, T) -> bool)
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 export let with_equality = func<T>(initial: T, same: func(T, T) -> bool) -> State<T>
 .[Final, NotThreadSafe] export let Component = class (
   export let subscription: Subscription = nil
@@ -12132,7 +12132,7 @@ export let with_equality = func<T>(initial: T, same: func(T, T) -> bool) -> Stat
   export let render_now = func -> View
   export let attach_to = func(root: Root)
   export let detach = func
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 export let component = func<T>(state: State<T>, render: func(T) -> View) -> Component
 export let slot = func(child: Component) -> View
 export let RenderFailure = enum (Invalid(Diagnostic), Fault(Error))
@@ -12141,13 +12141,13 @@ export let RootEvent = enum (InputOverflow(uint32))
   export last component: Component
   export last view: View
   export let init = func(component: Component, view: View)
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[Final, NotThreadSafe] export let Commit = class (
   export last sequence: uint64
   export last rendered: Rendered[list]
   export last top: Component
   export let init = func(sequence: uint64, rendered: Rendered[list], top: Component)
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 export let Host = interface (
   let open = func(target: string) -> result.Result<uint64>
   let commit = func(root: uint64, batch: Commit) -> result.Result<RenderOutcome>
@@ -12162,9 +12162,9 @@ export let Host = interface (
   export last templates: int64
   export last queued: int64
   export let init = func(nodes: int64, listeners: int64, templates: int64, queued: int64)
-  export let.override to_string = func -> string
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
+  export override let to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
 .[Final, NotThreadSafe] let QueuedEvent = class (
   export last listener: uint64
   export last target: Component
@@ -12173,11 +12173,11 @@ export let Host = interface (
   export let deliver: func() -> void
   export last overflow: uint32
   export let init = func(listener: uint64, generation: uint64, coalesce: bool, deliver: func() -> void, overflow: uint32, target: Component = nil)
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[Final, Immutable] export let Launch = class (
   export last ticket: uint64
   export let init = func(ticket: uint64)
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[Final, NotThreadSafe] export let Ticket = class (
   export last id: uint64
   export last launch: func(Launch, channels.Sender<uint64>) -> void
@@ -12186,7 +12186,7 @@ export let Host = interface (
   export let stopped: bool = false
   export let init = func(id: uint64, launch: func(Launch, channels.Sender<uint64>) -> void, finish: func(uint64) -> bool, cancel: func() -> void)
   export let stop = func
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[Final, NotThreadSafe] let Journal = class (
   export last nodes: Component[list] = new
   export last old_children: (Component[list])[list] = new
@@ -12196,7 +12196,7 @@ export let Host = interface (
   export let rendering = func(node: Component)
   export let moved = func(child: Component) -> bool
   export let roll_back = func
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[Final, Immutable] export let RootStats = class (
   export last components: int32
   export last subscriptions: int32
@@ -12207,9 +12207,9 @@ export let Host = interface (
   export last dropped: uint64
   export last discarded: uint64
   export let init = func(components: int32, subscriptions: int32, queued: int32, turns: uint64, renders: uint64, commits: uint64, dropped: uint64, discarded: uint64)
-  export let.override to_string = func -> string
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
+  export override let to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
 .[Final, NotThreadSafe] export let Root = class (
   export let init = func(host: Host, handle: uint64, top: Component)
   export let on_render_failure = func(handler: func(RenderFailure) -> void)
@@ -12252,7 +12252,7 @@ export let Host = interface (
   export let close = func
   export let stats = func -> RootStats
   export let start = func
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 export let Wake = enum (Events, Completed(uint64), Idle)
 export let TaskHost = interface (
   let wait_with = func(root: Root, completions: channels.Receiver<uint64>) -> Wake
@@ -12276,7 +12276,7 @@ export let CommandState = enum<O> (Idle, Running, Succeeded(O), Failed(error.Por
   export last generation: uint64
   export last state: CommandState<O>
   export let init = func(generation: uint64, state: CommandState<O>)
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[Final, NotThreadSafe] export let Command = class<I, O> (
   export last state: ui.State<CommandState<O>>
   export let init = func(work: func(I) -> result.Result<O>)
@@ -12287,7 +12287,7 @@ export let CommandState = enum<O> (Idle, Running, Succeeded(O), Failed(error.Por
   export let runs_in_flight = func -> int32
   export let abandon = func
   export let finish = func(ticket: uint64, outcomes: channels.Receiver<Finished<O>>) -> bool
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 export let run = func(root: ui.Root)
 ```
 
@@ -12299,16 +12299,16 @@ export let run = func(root: ui.Root)
   export last value: string
   export last label: string
   export let init = func(value: string, label: string)
-  export let.override to_string = func -> string
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
+  export override let to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
 .[Final, Immutable] export let TableRow = class (
   export last key: string
   export last cells: frozen.FrozenList<string>
   export let init = func(key: string, cells: frozen.FrozenList<string>)
-  export let.override to_string = func -> string
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
+  export override let to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
 export let text_input = func<T>(field: forms.Field<T>, kind: string) -> ui.Component
 export let text_area = func<T>(field: forms.Field<T>) -> ui.Component
 export let checkbox = func(id: string, label: string, state: ui.State<bool>) -> ui.Component
@@ -12332,9 +12332,9 @@ export let dialog = func(id: string, title: string, open: ui.State<bool>, conten
   export last message: string
   export let init = func(draft: string, touched: bool, valid: bool, message: string)
   export let shows_error = func -> bool
-  export let.override to_string = func -> string
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
+  export override let to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
 export let Validated = interface (
   let element_id = func() -> string
   let validate = func() -> bool
@@ -12353,15 +12353,15 @@ export let Validated = interface (
   export let on_input = func -> func(ui.InputEvent) -> void
   export let on_change = func -> func(ui.ChangeEvent) -> void
   export let on_blur = func -> func(ui.FocusEvent) -> void
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[Final, Immutable] export let FormState = class (
   export last attempts: int32
   export last submitted: int32
   export last first_invalid: string
   export let init = func(attempts: int32, submitted: int32, first_invalid: string)
-  export let.override to_string = func -> string
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
+  export override let to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
 .[Final, NotThreadSafe] export let Form = class (
   export last state: ui.State<FormState> = new ui.State<FormState>(new FormState(0, 0, ""))
   export let add = func(field: Validated)
@@ -12370,7 +12370,7 @@ export let Validated = interface (
   export let on_submit = func(action: func() -> void) -> func(ui.SubmitEvent) -> void
   export let reset = func
   export let field_count = func -> int
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 export let any_text = func -> func(string) -> result.Result<string>
 export let required_text = func(message: string) -> func(string) -> result.Result<string>
 export let integer = func(min: int64, max: int64, message: string) -> func(string) -> result.Result<int64>
@@ -12389,11 +12389,11 @@ export let email = func(message: string) -> func(string) -> result.Result<string
   export let special: func(ui.Root) -> void = new func(root: ui.Root) {}
   export let is_special: bool = false
   export let init = func(listener: uint64, coalesce: bool, deliver: func() -> void, target: ui.Component = nil)
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[Final, NotThreadSafe] let Batch = class (
   export last steps: Step[list] = new
   export let barrier: bool = false
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .Since("0.3.1") export let modifiers = func(alt: bool, ctrl: bool, meta: bool, shift: bool) -> ui.Modifiers
 .[Final, NotThreadSafe] export let Host = class implements ui.Host, ui.TaskHost, ui.HistoryHost, ui.FocusHost (
   export let focused: string = ""
@@ -12442,7 +12442,7 @@ export let email = func(message: string) -> func(string) -> result.Result<string
   export let resynchronize = func(root: ui.Root)
   export let reset = func(root: uint64)
   export let close = func(root: uint64)
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 ```
 
 ## `Std.Ui.Routing`
@@ -12454,9 +12454,9 @@ export let email = func(message: string) -> func(string) -> result.Result<string
   export let get = func(name: string) -> string
   export let has = func(name: string) -> bool
   export let count = func -> int
-  export let.override to_string = func -> string
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
+  export override let to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
 .[Final, Immutable] export let Location = class (
   export last path: string
   export last query: string
@@ -12464,15 +12464,15 @@ export let email = func(message: string) -> func(string) -> result.Result<string
   export last params: Params
   export let init = func(path: string, query: string, route: string, params: Params)
   export let matched = func -> bool
-  export let.override to_string = func -> string
-  export let.override equals = func(other: class) -> bool
-  export let.override hash_code = func -> uint32
+  export override let to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  export override let hash_code = func -> uint32
 .[Final, NotThreadSafe] let Route = class (
   export last pattern: string
   export last segments: string[list]
   export last make: func(Params) -> ui.Component
   export let init = func(pattern: string, segments: string[list], make: func(Params) -> ui.Component)
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[Final, NotThreadSafe] export let Router = class (
   export last location: ui.State<Location>
   export let init = func
@@ -12490,7 +12490,7 @@ export let email = func(message: string) -> func(string) -> result.Result<string
   export let page_for = func(at: Location) -> ui.Component
   export let attach = func(root: ui.Root)
   export let detach = func
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 ```
 
 ## `Std.Web`
@@ -12508,7 +12508,7 @@ export let email = func(message: string) -> func(string) -> result.Result<string
   export let text = func -> string
   export let modifiers = func -> ui.Modifiers
   export let done = func -> bool
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[Final, NotThreadSafe] let Mounted = class (
   export last selector: string
   export let provider: int64
@@ -12517,13 +12517,13 @@ export let email = func(message: string) -> func(string) -> result.Result<string
   export let registered: int = 0
   export let open: bool = true
   export let init = func(selector: string, provider: int64)
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[Final, NotThreadSafe] let RaceResult = class (
   export let posted: bool = false
   export let completed: bool = false
   export let ticket: uint64 = 0
   export let failed: bool = false
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 .[Final, NotThreadSafe] export let Host = class implements ui.Host, ui.HistoryHost, ui.FocusHost, ui.TaskHost (
   export let location = func -> string
   export let push_location = func(path: string) -> string
@@ -12538,6 +12538,6 @@ export let email = func(message: string) -> func(string) -> result.Result<string
   export let reset = func(root: uint64)
   export let close = func(root: uint64)
   export let stats = func(root: uint64) -> ui.HostStats
-  export let.override to_string = func -> string
+  export override let to_string = func -> string
 export let mount = func(selector: string, component: ui.Component, tasks: scopes.Scope) -> result.Result<ui.Root>
 ```

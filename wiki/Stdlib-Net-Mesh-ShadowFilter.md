@@ -30,7 +30,7 @@ The following public declarations are taken from the module source; each links t
   Requests handed to the channel so far. Tagged `.NoDiscard`.
 - **ShadowFilter.ShadowFilter** · [`export let dropped = func -> int64`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/shadow-filter.nra#L92)
   Requests selected but dropped so far. Tagged `.NoDiscard`.
-- **ShadowFilter.ShadowFilter** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/shadow-filter.nra#L95)
+- **ShadowFilter.ShadowFilter** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/shadow-filter.nra#L95)
   Text such as "ShadowFilter(500 bp, 3 mirrored, 1 dropped)".
 - **ShadowFilter** · [`export let ConcurrentShadowFilter = class<Req, Resp> implements SimpleFilter<Req, Resp>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/shadow-filter.nra#L101)
   Mirrors requests to a shadow task that runs beside the primary call; returns after both. Tagged `.Final`, `.NotThreadSafe`.
@@ -42,7 +42,7 @@ The following public declarations are taken from the module source; each links t
   Shadow calls made so far. Tagged `.NoDiscard`.
 - **ShadowFilter.ConcurrentShadowFilter** · [`export let shadow_failures = func -> int64`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/shadow-filter.nra#L150)
   Shadow calls that returned Err so far. Tagged `.NoDiscard`.
-- **ShadowFilter.ConcurrentShadowFilter** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/shadow-filter.nra#L153)
+- **ShadowFilter.ConcurrentShadowFilter** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/shadow-filter.nra#L153)
   Text such as "ConcurrentShadowFilter(500 bp, 3 mirrored, 0 failed)".
 - **ShadowFilter** · [`export let WorkerReport = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/shadow-filter.nra#L159)
   What a shadow worker did before its channel closed. Tagged `.Final`, `.Immutable`.
@@ -52,11 +52,11 @@ The following public declarations are taken from the module source; each links t
   Of those, the calls that returned Err.
 - **ShadowFilter.WorkerReport** · [`export let init = func(count: int64, failures: int64)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/shadow-filter.nra#L166)
   A report.
-- **ShadowFilter.WorkerReport** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/shadow-filter.nra#L172)
+- **ShadowFilter.WorkerReport** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/shadow-filter.nra#L172)
   Equal when both counts are.
-- **ShadowFilter.WorkerReport** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/shadow-filter.nra#L181)
+- **ShadowFilter.WorkerReport** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/shadow-filter.nra#L181)
   Combines the counts.
-- **ShadowFilter.WorkerReport** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/shadow-filter.nra#L185)
+- **ShadowFilter.WorkerReport** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/shadow-filter.nra#L185)
   Text such as "WorkerReport(3 handled, 1 failed)".
 - **ShadowFilter** · [`export let run_worker = func<Req, Resp>(queue: channels.Receiver<Req>, shadow: func(Req) -> Result<Resp>) -> WorkerReport`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/shadow-filter.nra#L192)
   Calls `shadow` for each request received from `queue`, in order, until the channel is closed (or this task is cancelled); run it with `spawn` in the scope that serves requests. Tagged `.NoDiscard`.

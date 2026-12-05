@@ -25,7 +25,7 @@ The following public declarations are taken from the module source; each links t
   The most connections `accept_handle` keeps accepted and not yet adopted; at the limit it fails with `AcceptedConnection.LimitCode` and takes no connection. 64 by default; a value outside 1 through 65,536 traps with "invalid argument: max_unadopted". Since 0.3.1.
 - **TcpListener.TcpListener** · [`export let init = func(opened: socket.Handle, bound_port: int)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tcp-listener.nra#L75)
   Use bind; the handle comes from the library.
-- **TcpListener.TcpListener** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tcp-listener.nra#L81)
+- **TcpListener.TcpListener** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tcp-listener.nra#L81)
   `TcpListener(port N, open)` or `TcpListener(port N, closed)`.
 - **TcpListener.TcpListener** · [`export let accept = func -> Result<TcpStream>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tcp-listener.nra#L86)
   Waits for the next connection. Fails with Cancelled when the task's scope is cancelled first. Tagged `.NoDiscard`.

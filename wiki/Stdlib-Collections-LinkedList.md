@@ -99,11 +99,11 @@ The following public declarations are taken from the module source; each links t
   Removes the first element equal to `value`.
 - **LinkedList.LinkedList** · [`export let validate = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/linked-list.nra#L523)
   Traps with "invalid state: ..." on a broken endpoint, reciprocal link, or count.
-- **LinkedList.LinkedList** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/linked-list.nra#L554)
+- **LinkedList.LinkedList** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/linked-list.nra#L554)
   Another LinkedList with the same element type, size, and equal elements at each index.
-- **LinkedList.LinkedList** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/linked-list.nra#L571)
+- **LinkedList.LinkedList** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/linked-list.nra#L571)
   Folds the element hashes in list order from 1, multiplying by 31 before each addition with 32-bit wraparound.
-- **LinkedList.LinkedList** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/linked-list.nra#L583)
+- **LinkedList.LinkedList** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/linked-list.nra#L583)
   Formats the list as `[a, b, c]`. The list prints "(this collection)" where its own text reaches it again.
 - **LinkedList** · [`export let create = func<T> -> LinkedList<T>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/linked-list.nra#L638)
   Creates an empty linked list.

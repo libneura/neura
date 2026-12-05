@@ -22,10 +22,10 @@ The following public declarations are taken from the module source; each links t
   The DER encoding of the alternative, with its context tag.
 - **GeneralName.GeneralName** · [`export let init = func(which: GeneralNameKind, value_text: string, value_bytes: uint8[list], dir: Optional<names.Name>, id: Optional<Oid>, encoded: uint8[list])`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/general-name.nra#L37)
   Records a checked name; `parse` and the `dns`, `ip`, `email`, `uri` and `directory_name` functions build names.
-- **GeneralName.GeneralName** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/general-name.nra#L48)
+- **GeneralName.GeneralName** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/general-name.nra#L48)
   Equal when the encodings are equal.
-- **GeneralName.GeneralName** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/general-name.nra#L63)
-- **GeneralName.GeneralName** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/general-name.nra#L67)
+- **GeneralName.GeneralName** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/general-name.nra#L63)
+- **GeneralName.GeneralName** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/general-name.nra#L67)
   "DNS:<name>", "email:<address>", "URI:<uri>", "IP:<address>[/<mask>]", "DirName:<name>", "RID:<oid>", "othername:<oid>", or "<kind>:<hex>" for the rest.
 - **GeneralName** · [`export let ip_text = func(bytes: uint8[list]) -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/general-name.nra#L119)
   Dotted IPv4, RFC 5952 IPv6 text, or either followed by "/" and the mask for 8 or 32 bytes. Tagged `.NoDiscard`. Since 0.3.0.

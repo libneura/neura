@@ -35,7 +35,7 @@ The following public declarations are taken from the module source; each links t
   Moves the held bytes into locked memory and traps if the provider refuses the request. Since 0.3.0.
 - **SecretBytes.SecretBytes** · [`export let ct_equals = func(other: SecretBytes) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/core/secret-bytes.nra#L136)
   Compares secret contents. Either wiped input traps. The software comparison is branch-free in source. The runtime does not guarantee constant time. Tagged `.NoDiscard`. Since 0.3.0.
-- **SecretBytes.SecretBytes** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/core/secret-bytes.nra#L156)
+- **SecretBytes.SecretBytes** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/core/secret-bytes.nra#L156)
   Fixed display for secret bytes. Since 0.3.0.
 <!-- END SOURCE API -->
 

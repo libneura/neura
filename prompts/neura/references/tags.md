@@ -78,14 +78,14 @@ Tags persist in `.nir` files, so a program that imports a prebuilt module sees a
 | `#Hidden` | declarations | Left out of `neura docs` and the generated API listings. |
 | `#NoDiscard(reason: string = "")` | classes, interfaces, enums, functions, methods | A statement that drops the result warns `W0003`; on a type, every call returning it and every `new` of it. `let _ = f();` drops on purpose. On a `void` function: `E0916`. |
 | `#Final` | classes, methods | No subclass (`E0912`) or no override (`E0913`). |
-| `#Sealed` | classes, interfaces | Subtypes only inside the declaring module, or file at top level (`E0914`). |
+| `sealed` | classes, interfaces | A modifier word before `let`, not a tag (`.Sealed` is `E0294`). Subtypes only inside the declaring module, or file at top level (`E0914`). |
 | `#Inline(always: bool = false)`, `#NoInline` | functions, methods | Directs the optimizer's inlining; an `always` function it cannot inline warns `W0004`. Changes no output. |
 | `#Allow(warnings...)`, `#Deny(warnings...)` | declarations except variants | Silence the named warnings inside the declaration, or make them errors there. The innermost tag wins; `-Wno-` does not hide a denied warning. |
 | `#Pure` | functions, methods | Checked (`E0917`): writes no global, static, or foreign object state, reads no reassignable binding, makes no host request or scheduler operation, uses no object identity, calls no function value and only pure functions. May allocate, trap, and loop. |
 | `#Immutable` | classes | Checked: every instance field `last` or `const` (`E0918`) of an immutable type (`E0919`), bases and subclasses `#Immutable` (`E0920`). Tasks may share the instances. |
 | `#ThreadSafe` | classes, functions, methods | Checked: the function is task-safe (`E0608`, with the call chain), or the class is `#Immutable` or a monitor (`E0609`) with task-safe exported methods. |
 | `#NotThreadSafe` | classes, functions, methods | No spawned task or parallel worker may call it (`E0601`) or receive the class's instances (`E0602`). |
-| `#Synchronized` | classes, methods | The method runs with exclusive access to its receiver, first come, first served, re-entrant for calls on its own receiver; on a class, every exported method with a body. Not on constructors, destructors, statics, bodyless methods, or kernel or host bindings (`E0921`); an override of a synchronized method must be synchronized (`E0922`). See [concurrency.md](concurrency.md#monitors). |
+| `synchronized` | classes, methods | A modifier word before `let`, not a tag (`.Synchronized` is `E0294`). The method runs with exclusive access to its receiver, first come, first served, re-entrant for calls on its own receiver; on a class, every exported method with a body. Not on constructors, destructors, statics, bodyless methods, or kernel or host bindings (`E0921`); an override of a synchronized method must be synchronized (`E0922`). See [concurrency.md](concurrency.md#monitors). |
 | `#HostEffects` | host bindings | Library only: declares what a call of a function bound to a host service may do (`allocates`, `traps`, `scheduler`, `retains`; an omitted argument says it may). On any other function it is `E0923`. |
 
 <!-- example: warning: W0003 -->
@@ -149,6 +149,6 @@ These parse but fail with `E0908`; do not write them. The message names the alte
 ## Which tags to write
 
 - On a library's public API, as the standard library does: `#Since("x.y.z")` on modules, exported types, and new members; `#Final` on classes not designed for extension (value classes, resource handles); `#NoDiscard` on functions returning a `Result`, an `Optional`, a computed value, or a resource that must be closed; `#Deprecated(use_instead: ...)` before removing something.
-- `#Pure`, `#Immutable`, `#ThreadSafe`, `#Synchronized` where the property is part of the contract. The optimizer infers purity on its own, so do not add `#Pure` only for speed.
+- `#Pure`, `#Immutable`, `#ThreadSafe`, `synchronized` where the property is part of the contract. The optimizer infers purity on its own, so do not add `#Pure` only for speed.
 - `#Internal` on helpers that sibling modules share and users must not call.
 - Put the doc comment first, then the tags, then the declaration.

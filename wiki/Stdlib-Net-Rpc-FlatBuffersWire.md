@@ -72,7 +72,7 @@ The following public declarations are taken from the module source; each links t
   Closes the open table, writes its vtable and returns the table's offset. With no table open it traps with "invalid argument: no table".
 - **FlatBuffersWire.FlatBuilder** · [`export let finish = func(root: int) -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L224)
   The finished buffer whose root is the table at `root`. Tagged `.NoDiscard`.
-- **FlatBuffersWire.FlatBuilder** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L236)
+- **FlatBuffersWire.FlatBuilder** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L236)
   `FlatBuilder(N bytes)`.
 - **FlatBuffersWire** · [`export let root = func(buffer: uint8[list]) -> Result<FlatTable>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L312)
   The root table of a finished buffer, after checking that the root offset, the table and its vtable lie inside it. Tagged `.NoDiscard`.
@@ -114,7 +114,7 @@ The following public declarations are taken from the module source; each links t
   A table field, or `None` when absent. Tagged `.NoDiscard`.
 - **FlatBuffersWire.FlatTable** · [`export let vector_at = func(slot: int) -> Result<Optional<FlatVector>>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L478)
   A vector field, or `None` when absent. Tagged `.NoDiscard`.
-- **FlatBuffersWire.FlatTable** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L487)
+- **FlatBuffersWire.FlatTable** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L487)
   `FlatTable(at N)`.
 - **FlatBuffersWire** · [`export let FlatVector = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L534)
   A vector of a buffer: its length and checked element reads. Tagged `.Final`, `.NotThreadSafe`.
@@ -140,7 +140,7 @@ The following public declarations are taken from the module source; each links t
   Element `index` as a table reference. Tagged `.NoDiscard`.
 - **FlatBuffersWire.FlatVector** · [`export let to_bytes = func -> Result<uint8[list]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L584)
   The elements as bytes, for a `[ubyte]` vector. Tagged `.NoDiscard`.
-- **FlatBuffersWire.FlatVector** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L594)
+- **FlatBuffersWire.FlatVector** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L594)
   `FlatVector(N elements)`.
 <!-- END SOURCE API -->
 

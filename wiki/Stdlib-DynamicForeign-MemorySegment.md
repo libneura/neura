@@ -95,11 +95,11 @@ The following public declarations are taken from the module source; each links t
   Copies all of `source` to the start of this segment.
 - **MemorySegment.MemorySegment** · [`export let fill = func(value: uint8)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/dynamic-foreign/memory-segment.nra#L180)
   Sets every byte to `value`.
-- **MemorySegment.MemorySegment** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/dynamic-foreign/memory-segment.nra#L190)
+- **MemorySegment.MemorySegment** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/dynamic-foreign/memory-segment.nra#L190)
   Segments are equal when their addresses and sizes are. Reading the argument can run its class hook.
-- **MemorySegment.MemorySegment** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/dynamic-foreign/memory-segment.nra#L199)
+- **MemorySegment.MemorySegment** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/dynamic-foreign/memory-segment.nra#L199)
   Hashes the address and size. Tagged `.Pure`.
-- **MemorySegment.MemorySegment** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/dynamic-foreign/memory-segment.nra#L203)
+- **MemorySegment.MemorySegment** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/dynamic-foreign/memory-segment.nra#L203)
   `MemorySegment(address, size)` with the address in hexadecimal. Tagged `.Pure`.
 - **MemorySegment.MemorySegment** · [`export let check = func(offset: int64, size: int64)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/dynamic-foreign/memory-segment.nra#L208)
   Traps unless the scope is open and `size` bytes at `offset` lie inside the segment. Tagged `.Pure`.

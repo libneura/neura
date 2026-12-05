@@ -56,11 +56,11 @@ The following public declarations are taken from the module source; each links t
   The same trace continued by a new span: the same trace id, `span_id` as the parent id, the known flags kept (the random-trace-id flag must not change while the trace id is kept). Traps like `init` on a bad `span_id`. Tagged `.NoDiscard`.
 - **TraceParent.TraceParent** · [`export let child_sampled = func(span_id: uint8[list], sample: bool) -> TraceParent`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/trace-parent.nra#L97)
   As `child` with the sampled flag set to `sample`; the spec allows changing it only together with the parent id. Tagged `.NoDiscard`.
-- **TraceParent.TraceParent** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/trace-parent.nra#L101)
+- **TraceParent.TraceParent** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/trace-parent.nra#L101)
   Equal when the version, both ids and the flags are.
-- **TraceParent.TraceParent** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/trace-parent.nra#L110)
+- **TraceParent.TraceParent** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/trace-parent.nra#L110)
   Combines the version, flags and id bytes.
-- **TraceParent.TraceParent** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/trace-parent.nra#L122)
+- **TraceParent.TraceParent** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/trace-parent.nra#L122)
   The version-00 header value.
 - **TraceParent** · [`export let parse = func(text: string) -> Result<TraceParent>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/trace-parent.nra#L127)
   Parses a `traceparent` value by the rules described for the module. Tagged `.NoDiscard`.

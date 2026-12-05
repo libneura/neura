@@ -28,7 +28,7 @@ The following public declarations are taken from the module source; each links t
   Waits for the next connection; its local address is this listener's, and its peer is the address the peer bound, or `None` for an unnamed peer (the usual case). Tagged `.NoDiscard`.
 - **UnixListener.UnixListener** · [`export let close = func -> Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/unix-listener.nra#L65)
   Releases the listener. Closing again returns Ok.
-- **UnixListener.UnixListener** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/unix-listener.nra#L76)
+- **UnixListener.UnixListener** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/unix-listener.nra#L76)
   Text such as "UnixListener(/run/app.sock)".
 - **UnixListener** · [`export let bind = func(address: UnixAddr) -> Result<UnixListener>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/unix-listener.nra#L81)
   Listens on `address`. Tagged `.NoDiscard`.

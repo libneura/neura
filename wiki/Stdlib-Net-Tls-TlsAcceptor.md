@@ -34,7 +34,7 @@ The following public declarations are taken from the module source; each links t
   Waits for the next TCP connection without a handshake and returns it as a handle for another task to adopt with `TlsStream.adopt`, which runs the handshake within this acceptor's `handshake_timeout` (30 seconds when it is zero). The wait overlaps and is cancellable, as `TcpListener.accept` is. Fails with `AcceptedConnection.LimitCode` at once, taking no connection, while `max_unadopted` connections it accepted are still unadopted and open. Tagged `.NoDiscard`. Since 0.3.1.
 - **TlsAcceptor.TlsAcceptor** · [`export let close = func -> Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/tls-acceptor.nra#L128)
   Releases the listener. Closing again returns Ok.
-- **TlsAcceptor.TlsAcceptor** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/tls-acceptor.nra#L139)
+- **TlsAcceptor.TlsAcceptor** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/tls-acceptor.nra#L139)
   Text such as "TlsAcceptor(127.0.0.1:8443)".
 - **TlsAcceptor** · [`export let bind = func(address: SocketAddr, server: TlsConfig) -> Result<TlsAcceptor>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/tls-acceptor.nra#L146)
   Listens on `address` (port 0 asks for a free port) for TLS connections with a server configuration; a client configuration traps with "invalid argument: a TLS acceptor needs a server configuration". Works today; accepting does not. Tagged `.NoDiscard`.

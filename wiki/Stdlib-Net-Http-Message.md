@@ -40,7 +40,7 @@ The following public declarations are taken from the module source; each links t
   A request over the given protocol.
 - **Message.HttpRequest** · [`export let method_name = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/message.nra#L69)
   The method's token.
-- **Message.HttpRequest** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/message.nra#L72)
+- **Message.HttpRequest** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/message.nra#L72)
   The text "HttpRequest(METHOD target VERSION)".
 - **Message** · [`export let HttpResponse = class<Body>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/message.nra#L78)
   A response: status, header map and body. Tagged `.Final`, `.NotThreadSafe`.
@@ -58,7 +58,7 @@ The following public declarations are taken from the module source; each links t
   A response over the given protocol, with no trailers. A status outside 100 through 599 traps with "invalid argument: status".
 - **Message.HttpResponse** · [`export let reason = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/message.nra#L104)
   The status's reason phrase (RFC 9110 section 15), or "".
-- **Message.HttpResponse** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/message.nra#L107)
+- **Message.HttpResponse** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/message.nra#L107)
   The text "HttpResponse(STATUS VERSION)".
 <!-- END SOURCE API -->
 

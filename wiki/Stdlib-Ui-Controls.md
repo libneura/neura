@@ -21,22 +21,22 @@ The following public declarations are taken from the module source; each links t
 - **Controls.Choice** · [`export last value: string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui/controls.nra#L17)
 - **Controls.Choice** · [`export last label: string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui/controls.nra#L18)
 - **Controls.Choice** · [`export let init = func(value: string, label: string)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui/controls.nra#L20)
-- **Controls.Choice** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui/controls.nra#L23)
+- **Controls.Choice** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui/controls.nra#L23)
   `value: label`.
-- **Controls.Choice** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui/controls.nra#L26)
+- **Controls.Choice** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui/controls.nra#L26)
   Another choice with the same value and label.
-- **Controls.Choice** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui/controls.nra#L34)
+- **Controls.Choice** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui/controls.nra#L34)
   Combines the hashes of the value and label.
 - **Controls** · [`export let TableRow = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui/controls.nra#L39)
   One row of a `table`: a key that stays with the row when rows move, and its cells' text. Tagged `.Final`, `.Immutable`.
 - **Controls.TableRow** · [`export last key: string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui/controls.nra#L40)
 - **Controls.TableRow** · [`export last cells: frozen.FrozenList<string>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui/controls.nra#L41)
 - **Controls.TableRow** · [`export let init = func(key: string, cells: frozen.FrozenList<string>)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui/controls.nra#L43)
-- **Controls.TableRow** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui/controls.nra#L46)
+- **Controls.TableRow** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui/controls.nra#L46)
   `TableRow(` the key `)`.
-- **Controls.TableRow** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui/controls.nra#L49)
+- **Controls.TableRow** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui/controls.nra#L49)
   Another row with the same key and cells.
-- **Controls.TableRow** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui/controls.nra#L57)
+- **Controls.TableRow** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui/controls.nra#L57)
   Combines the hashes of the key and cells.
 - **Controls** · [`export let text_input = func<T>(field: forms.Field<T>, kind: string) -> ui.Component`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui/controls.nra#L160)
   A labelled `input` of the type `kind` (`text`, `email`, `password`, `search`, `tel`, `url` or `number`) over `field`: typing sets the draft, leaving the input touches the field, and a touched invalid field shows its message in an alert linked by `aria-describedby`.

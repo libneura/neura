@@ -1,6 +1,6 @@
 ---
 name: neura
-description: Write, read, debug, and review Neura (.nra) source code and drive the `neura` command-line toolchain. Use whenever a task involves a .nra file, a .nvr or .nir artifact, the `neura` CLI (check, build, run, test, explain, tags, emit-ir, decompile, build --native), the Neura standard library (Std.*), or the Neura language itself, including modules, imports, `let.promote`, `last` bindings, target-typed `new`, accessors (`| get:` / `| set:`), anonymous classes, `#` tags (`#NoDiscard`, `#Final`, `#Pure`, `#Synchronized`, ...), interfaces, classes, generics, enums and `match`, `===`, comparison chains, ranges, tasks and monitors (`scope`, `spawn`, `select`), error codes such as E0201, and foreign interop.
+description: Write, read, debug, and review Neura (.nra) source code and drive the `neura` command-line toolchain. Use whenever a task involves a .nra file, a .nvr or .nir artifact, the `neura` CLI (check, build, run, test, explain, tags, emit-ir, decompile, build --native), the Neura standard library (Std.*), or the Neura language itself, including modules, imports, `let.promote`, `last` bindings, target-typed `new`, accessors (`| get:` / `| set:`), anonymous classes, `#` tags (`#NoDiscard`, `#Final`, `#Pure`, `synchronized`, ...), interfaces, classes, generics, enums and `match`, `===`, comparison chains, ranges, tasks and monitors (`scope`, `spawn`, `select`), error codes such as E0201, and foreign interop.
 ---
 
 # Neura
@@ -32,7 +32,7 @@ Read the reference that matches the task before writing code. They are in `refer
 | [references/modules.md](references/modules.md) | Imports, `let.promote` and wildcards, module interfaces and inheritance, multi-file projects, `#Internal`, the program entry point and exit codes, initialization order, prebuilt `.nir` modules. |
 | [references/stdlib.md](references/stdlib.md) | Using `Std.*`: the module-per-type pattern, which members are fields, `#NoDiscard`, console output and formatting, strings, `Optional`/`Result`/`Error`, collections, files, JSON, time, randomness, environment, logging, tests. |
 | [references/stdlib-api.md](references/stdlib-api.md) | Looking up the exact exported signatures and tags of every standard library module (generated from `stdlib/`). Search it with grep rather than reading it whole. |
-| [references/concurrency.md](references/concurrency.md) | Tasks: `scope`, `spawn`, `join`, `select`, channels, cancellation, timers, `Guarded`, monitors (`#Synchronized`), `#Immutable` sharing, `Parallel.map`, and the isolation rules. |
+| [references/concurrency.md](references/concurrency.md) | Tasks: `scope`, `spawn`, `join`, `select`, channels, cancellation, timers, `Guarded`, monitors (`synchronized`), `#Immutable` sharing, `Parallel.map`, and the isolation rules. |
 | [references/cli.md](references/cli.md) | Running the toolchain: every `neura` command and option, `explain`, `tags`, `check --fix`, diagnostic formats and warnings, capabilities, limits, tiers, native executables, tests, exit statuses. |
 | [references/errors-and-diagnostics.md](references/errors-and-diagnostics.md) | A compile error or warning you do not understand, a runtime trap, or an exit status. Explains the error codes and `--error-format=json`, and lists real compiler messages with their codes and fixes. |
 | [references/foreign.md](references/foreign.md) | Calling C: `Std.DynamicForeign` and `import:c("header.h")`. |
@@ -161,7 +161,7 @@ neura explain E0441                    # what an error code means, with a fixed 
 | `// deprecated, use area` comment | `#Deprecated(use_instead: area)` |
 | A comment saying "the result must be checked" | `#NoDiscard` |
 | `file.write(bytes);` | `let _ = file.write(bytes);` or handle the `Result` |
-| A mutable object passed to `spawn` (rejected) | A `#Synchronized` monitor, an `#Immutable` object, a `Guarded<T>`, or a channel |
+| A mutable object passed to `spawn` (rejected) | A `synchronized` monitor, an `#Immutable` object, a `Guarded<T>`, or a channel |
 | Matching `path:line:col: error: message` in a script | `--error-format=short` (`error[E0201]: ...`) or `--error-format=json` |
 
 ## Other rules that trip up newcomers
@@ -173,7 +173,7 @@ neura explain E0441                    # what an error code means, with a fixed 
 3. Types follow names: `let count: int32 = 0;`, `func(value: int) -> int`. A `void` function may omit `-> void`; a function with no parameters may omit `()`: `let reset = func { ... };`, `let answer = func -> int => 42;`.
 4. Local `let` and `const` bindings require an initializer (`E0404`); a deferred `last x: T;` is the only form without one.
 5. Members are private unless marked `export`. A class that implements an interface method must `export` the implementing member, or the compiler reports `member '...' does not match the interface requirement`. An accessor cannot implement an interface member.
-6. Overriding uses `let.override` (or `const.override`), including when you give a body to an inherited bodyless signature such as `main`.
+6. Overriding uses `override let` (or `override const`), including when you give a body to an inherited bodyless signature such as `main`.
 7. Constructors are `init` methods; `new Class(args)` or a target-typed `new(args)` calls them. In a derived class, `super.init(...)` must be the first statement. `instance` names the receiver (like `this`). Name `init`'s parameters differently from the fields they set.
 
 **Types and expressions**

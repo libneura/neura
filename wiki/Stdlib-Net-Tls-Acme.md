@@ -70,7 +70,7 @@ The following public declarations are taken from the module source; each links t
   Reads the order's finalize URL and submits a DER certificate signing request (section 7.4). Tagged `.NoDiscard`.
 - **Acme.AcmeClient** · [`export let download_certificate = func(certificate_url: string) -> Result<string>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/acme.nra#L353)
   Downloads the issued PEM certificate chain using POST-as-GET (section 7.4.2). Tagged `.NoDiscard`.
-- **Acme.AcmeClient** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/acme.nra#L367)
+- **Acme.AcmeClient** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/acme.nra#L367)
   Text such as "AcmeClient(https://ca.example/directory)".
 <!-- END SOURCE API -->
 

@@ -18,11 +18,11 @@ The following public declarations are taken from the module source; each links t
 - **MemoryKeyStore.MemoryKeyHandle** · [`export last algorithm: Algorithm`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/enclave/memory-key-store.nra#L50)
   The key's algorithm. Since 0.3.0.
 - **MemoryKeyStore.MemoryKeyHandle** · [`export let init = func(store: Owner, name: string, generation: uint32, use: Algorithm)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/enclave/memory-key-store.nra#L53)
-- **MemoryKeyStore.MemoryKeyHandle** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/enclave/memory-key-store.nra#L63)
+- **MemoryKeyStore.MemoryKeyHandle** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/enclave/memory-key-store.nra#L63)
   Whether the handles identify the same key in the same store. Since 0.3.0.
-- **MemoryKeyStore.MemoryKeyHandle** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/enclave/memory-key-store.nra#L73)
+- **MemoryKeyStore.MemoryKeyHandle** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/enclave/memory-key-store.nra#L73)
   The hash of the store identity, label and version. Since 0.3.0.
-- **MemoryKeyStore.MemoryKeyHandle** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/enclave/memory-key-store.nra#L79)
+- **MemoryKeyStore.MemoryKeyHandle** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/enclave/memory-key-store.nra#L79)
   A fixed placeholder that hides key handles and labels. Since 0.3.0.
 - **MemoryKeyStore** · [`export let MemoryKeyStore = class implements VersionedKeyStore<MemoryKeyHandle>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/enclave/memory-key-store.nra#L112)
   An isolated in-memory store. An instance belongs to one task at a time. Tagged `.Final`, `.NotThreadSafe`. Since 0.3.0.
@@ -44,7 +44,7 @@ The following public declarations are taken from the module source; each links t
   Authenticates and unwraps a data key under a live wrapping key. Tagged `.NoDiscard`. Since 0.3.0.
 - **MemoryKeyStore.MemoryKeyStore** · [`export let delete_key = func(key: MemoryKeyHandle) -> Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/enclave/memory-key-store.nra#L250)
   Wipes the stored copy, removes the live key and retires that version. Tagged `.NoDiscard`. Since 0.3.0.
-- **MemoryKeyStore.MemoryKeyStore** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/enclave/memory-key-store.nra#L264)
+- **MemoryKeyStore.MemoryKeyStore** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/enclave/memory-key-store.nra#L264)
   A fixed placeholder for the store contents. Since 0.3.0.
 <!-- END SOURCE API -->
 

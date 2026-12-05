@@ -56,11 +56,11 @@ The following public declarations are taken from the module source; each links t
   The reason text, possibly empty.
 - **CloseStatus.CloseReason** · [`export let init = func(status: int, text: string)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/ws/close-status.nra#L69)
   Stores the code and reason.
-- **CloseStatus.CloseReason** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/ws/close-status.nra#L75)
+- **CloseStatus.CloseReason** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/ws/close-status.nra#L75)
   Equal when the code and reason are.
-- **CloseStatus.CloseReason** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/ws/close-status.nra#L83)
+- **CloseStatus.CloseReason** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/ws/close-status.nra#L83)
   Combines the code and the reason.
-- **CloseStatus.CloseReason** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/ws/close-status.nra#L87)
+- **CloseStatus.CloseReason** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/ws/close-status.nra#L87)
   `code reason`, or the code alone.
 - **CloseStatus** · [`export let ProtocolFailure = class:errors.ErrorDetail`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/ws/close-status.nra#L93)
   The error detail of a WebSocket failure: the status the connection closes with and a message. Tagged `.Final`.
@@ -68,15 +68,15 @@ The following public declarations are taken from the module source; each links t
   The close status this failure maps to, such as 1002 or 1009.
 - **CloseStatus.ProtocolFailure** · [`export let init = func(code_value: int, message_value: string)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/ws/close-status.nra#L100)
   Stores the status and message.
-- **CloseStatus.ProtocolFailure** · [`export let.override code = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/ws/close-status.nra#L107)
+- **CloseStatus.ProtocolFailure** · [`export override let code = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/ws/close-status.nra#L107)
   Always `ws.protocol`.
-- **CloseStatus.ProtocolFailure** · [`export let.override message = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/ws/close-status.nra#L110)
+- **CloseStatus.ProtocolFailure** · [`export override let message = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/ws/close-status.nra#L110)
   The message.
-- **CloseStatus.ProtocolFailure** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/ws/close-status.nra#L113)
+- **CloseStatus.ProtocolFailure** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/ws/close-status.nra#L113)
   Equal when the status and message are.
-- **CloseStatus.ProtocolFailure** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/ws/close-status.nra#L121)
+- **CloseStatus.ProtocolFailure** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/ws/close-status.nra#L121)
   Combines the status and message.
-- **CloseStatus.ProtocolFailure** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/ws/close-status.nra#L125)
+- **CloseStatus.ProtocolFailure** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/ws/close-status.nra#L125)
   `ws.protocol status: message`.
 - **CloseStatus** · [`export let failure = func(status: int, message: string) -> errors.Error`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/ws/close-status.nra#L130)
   A Custom error holding a `ProtocolFailure`. Tagged `.NoDiscard`.

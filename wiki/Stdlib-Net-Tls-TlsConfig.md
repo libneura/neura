@@ -52,11 +52,11 @@ The following public declarations are taken from the module source; each links t
   True when this side presents a certificate as a client (mutual TLS) or requires one as a server. Tagged `.Pure`.
 - **TlsConfig.TlsConfig** · [`export let allows_both_versions = func -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/tls-config.nra#L99)
   True when both TLS 1.2 and 1.3 are allowed, the range the host's basic TLS service negotiates. Tagged `.Pure`.
-- **TlsConfig.TlsConfig** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/tls-config.nra#L103)
+- **TlsConfig.TlsConfig** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/tls-config.nra#L103)
   Equal when every setting is.
-- **TlsConfig.TlsConfig** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/tls-config.nra#L115)
+- **TlsConfig.TlsConfig** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/tls-config.nra#L115)
   A hash consistent with equals.
-- **TlsConfig.TlsConfig** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/tls-config.nra#L131)
+- **TlsConfig.TlsConfig** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/tls-config.nra#L131)
   Text such as "TlsConfig(Client, Tls12..Tls13, alpn h2,http/1.1, sni example.com)". File paths are named; their contents are never read here.
 - **TlsConfig** · [`export let TlsConfigBuilder = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/tls-config.nra#L153)
   Collects settings; `build_client` or `build_server` validates them. Setting a value again replaces it. Tagged `.Final`, `.NotThreadSafe`.
@@ -80,7 +80,7 @@ The following public declarations are taken from the module source; each links t
   A validated client configuration, or a `tls.config` error. Tagged `.NoDiscard`.
 - **TlsConfig.TlsConfigBuilder** · [`export let build_server = func -> Result<TlsConfig>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/tls-config.nra#L239)
   A validated server configuration, or a `tls.config` error. Tagged `.NoDiscard`.
-- **TlsConfig.TlsConfigBuilder** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/tls-config.nra#L252)
+- **TlsConfig.TlsConfigBuilder** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/tls-config.nra#L252)
   Text such as "TlsConfigBuilder".
 - **TlsConfig** · [`export let builder = func -> TlsConfigBuilder`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/tls-config.nra#L270)
   An empty builder: TLS 1.2 through 1.3, no ALPN, the system trust store, no certificate. Tagged `.NoDiscard`.

@@ -38,11 +38,11 @@ The following public declarations are taken from the module source; each links t
   Whether the server streams.
 - **Reflection.MethodDescriptor** · [`export let init = func(method_name: string, input: string, output: string, client_streams: bool, server_streams: bool)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/reflection.nra#L51)
   A descriptor with every part given.
-- **Reflection.MethodDescriptor** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/reflection.nra#L61)
+- **Reflection.MethodDescriptor** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/reflection.nra#L61)
   Equal when every part is.
-- **Reflection.MethodDescriptor** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/reflection.nra#L70)
+- **Reflection.MethodDescriptor** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/reflection.nra#L70)
   Combines the parts.
-- **Reflection.MethodDescriptor** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/reflection.nra#L75)
+- **Reflection.MethodDescriptor** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/reflection.nra#L75)
   `name(input) returns (output)` with `stream` markers, as in a `.proto` file.
 - **Reflection** · [`export let ReflectionRegistry = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/reflection.nra#L81)
   Registered services and their methods. Tagged `.Final`, `.NotThreadSafe`.
@@ -60,7 +60,7 @@ The following public declarations are taken from the module source; each links t
   The serialized `FileDescriptorProto`s of the file named `filename` and its dependencies; in this release always the UNIMPLEMENTED status error `NoDescriptors` (it trapped in 0.3.0). Tagged `.NoDiscard`.
 - **Reflection.ReflectionRegistry** · [`export let file_containing_symbol = func(symbol: string) -> Result<uint8[list][list]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/reflection.nra#L146)
   The serialized `FileDescriptorProto`s of the file defining `symbol` and its dependencies; in this release always the UNIMPLEMENTED status error `NoDescriptors` (it trapped in 0.3.0). Tagged `.NoDiscard`.
-- **Reflection.ReflectionRegistry** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/reflection.nra#L150)
+- **Reflection.ReflectionRegistry** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/reflection.nra#L150)
   The number of services.
 - **Reflection** · [`export let encode_list_services_response = func(names: string[list]) -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/reflection.nra#L157)
   The `ServerReflectionResponse` answering a `list_services` request: field 6 holding a `ListServiceResponse` with one `ServiceResponse` per name, in the order given. Tagged `.NoDiscard`.

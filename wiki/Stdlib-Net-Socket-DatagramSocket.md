@@ -26,7 +26,7 @@ The following public declarations are taken from the module source; each links t
   The sender's address; `None` for an unnamed Unix-domain sender.
 - **DatagramSocket.Datagram** · [`export let init = func(payload: uint8[list], from: Optional<Addr>)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/datagram-socket.nra#L23)
   Pairs a payload with its sender.
-- **DatagramSocket.Datagram** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/datagram-socket.nra#L30)
+- **DatagramSocket.Datagram** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/datagram-socket.nra#L30)
   Text such as "Datagram(5 bytes from 127.0.0.1:9000)" or "Datagram(5 bytes from an unnamed sender)".
 - **DatagramSocket** · [`export let DatagramSocket = interface<Addr>:Closeable`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/datagram-socket.nra#L38)
   A socket that exchanges whole datagrams with addresses of type `Addr`.

@@ -74,6 +74,53 @@ let Span = record (first: int, last: int);
 let widen = func(span: Span) -> Span => new Span(first: span.first, last: span.last + 1);
 ```
 
+### Modifiers
+
+A modifier is a word written before what it modifies. A declaration's modifiers stand before its `let`, `const` or `last`, as in `export static const Limit = 3;` and `export override let area = func -> int => 4;`. Eight words are declaration modifiers:
+
+| Modifier | Applies to | Meaning |
+| --- | --- | --- |
+| `export` | a member of a module, class, record or interface | The member is part of the public interface. |
+| `static` | a member of a class | The member belongs to the class, not to an instance. |
+| `override` | a member of a class or module | The member replaces an inherited member of a base class or module ([Polymorphism](Polymorphism#subtypes-and-dynamic-dispatch)). A member that only implements an interface's requirement takes no `override` ([E0591](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0591.md)). |
+| `sealed` | a class or interface | Extended or implemented only inside the module that declares it, or inside its file at top level ([Tags](Tags#final-and-sealed)). |
+| `synchronized` | a class or an instance method | The method, or every exported method of the class, runs under its instance's guard ([Tags](Tags#synchronized)). |
+| `extension` | a function in a file or module | An extension function, callable as a member of its first parameter's type ([Modules](Modules#extension-sets)). |
+| `mut` | nothing yet | Reserved; it modifies no declaration in this release. |
+| `proof` | a `let` that names a law | A proof of a law declared without one, or of an inherited law ([laws](https://github.com/Kayyo321/neura/blob/main/docs/design/Laws031.md)). |
+
+The parser accepts the modifiers in any order. `neura fmt` writes them in the canonical order, `export static override sealed synchronized extension mut proof`, and keeps each a word. A modifier written twice is [E0274](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0274.md), and so is a pair that does not combine:
+
+| Modifier | Does not combine with |
+| --- | --- |
+| `static` | `override`, `extension`, `synchronized` |
+| `override` | `static`, `extension`, `sealed`, `last` |
+| `extension` | `static`, `override`, `const` |
+| `proof` | every modifier but `export`, and `const` |
+
+`sealed` and `synchronized` stand for the tags `Sealed` and `Synchronized`: the compiler records them as those tags, after the tags written above the declaration, and the tag rules that name them apply, such as `.Final` with `sealed` ([E0907](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0907.md)). The tags `.Sealed` and `.Synchronized` are retired ([E0294](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0294.md)).
+
+A few words are modifiers in one position only, and nowhere else: `virtual` and `override` before the `get` or `set` of an accessor clause (`| virtual get:`, `| override set:`), `invariant` before `law` (`invariant law (...)`), and `reverse` before `rewrite` in a proof (`reverse rewrite`). The earlier spellings that wrote a modifier after a dot, such as `let.override`, `get.virtual` and `law.invariant`, are retired ([E0273](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0273.md)); writing the word both before and after the dot is E0274. `neura check --fix` rewrites each retired form, putting the word among the modifiers already written in the canonical order.
+
+<!-- example: check -->
+```neura
+let Shape = class (
+    export let area = func -> int => 0;
+);
+
+sealed let Square = class : Shape (
+    export override let area = func -> int => 4;
+);
+
+synchronized let Counter = class (
+    let count: int = 0;
+    export let add = func -> int {
+        count = count + 1;
+        return count;
+    };
+);
+```
+
 ### Deferred assignment
 
 A local `last x: T;` is assigned by a plain assignment `x = value;`. The compiler checks each such binding with a definite-assignment analysis over the function body, before lowering. At each point the binding is unassigned, assigned, or assigned on some paths but not others. Branches merge as follows: after an `if` with an `else`, a `match`, or a `select`, a binding is assigned when every arm that can reach the end of the statement assigned it. An arm that ends in `return`, `break`, `continue`, or `trap_with_message(...)` does not reach the end. An `if` without an `else` merges with the path on which its condition is false. A Boolean literal condition selects one arm, so `while (true)` without a `break` does not end. A loop leaves the state as it was before the loop.
@@ -230,7 +277,7 @@ let schedule = func(job: string, retries: int = 3, urgent: bool = false) -> stri
 };
 
 let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line(schedule("backup"));
         console.print_line(schedule("backup", urgent: true));
         console.print_line(schedule(urgent: true, job: "restore", retries: 0));
@@ -620,7 +667,7 @@ let drain = func(inbox: channels.Receiver<int>, spare: channels.Receiver<int>) {
 };
 
 let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let [inbox_sender, inbox, inbox_closer] = channels.open<int>(1);
         let [spare_sender, spare, spare_closer] = channels.open<int>(1);
         inbox_sender.send(1);
@@ -744,7 +791,7 @@ let greet = func(name: string, count: int) -> string =>
     "Hello, " .. name .. "! You have " .. count.to_string() .. " messages.";
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line(greet("Ada", 3));
         console.print_line(("[" .. "x") .. "]");
         return program.ExitCode.Ok;
@@ -791,7 +838,7 @@ let count = func(text: string, wanted: byte) -> int {
 };
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let letter = 'A';
         let code: int32 = '\n';
         console.print_line((letter + 1).to_string() + " " + code.to_string() + " " +
@@ -825,7 +872,7 @@ let console = import:Std.Io.Console;
 let program = import:Std.Program;
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let same = "caf\u{E9}" == "café" && "\xC3\xA9" == "\u{e9}" && "\u{1F600}" == "😀";
         console.print_line(same.to_string() + " " + "it\'s".byte_length.to_string() + " " + "a\0b".byte_length.to_string());
         let latin: byte = '\u{E9}';
@@ -868,7 +915,7 @@ let report = func(name: string, paid: float64, items: int) -> string {
 };
 
 let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let width = 8;
         console.print_line(report("order", 12.5, 3));
         console.print_line($"[{"right":>{width}}] {$"nested {width}"}");
@@ -928,7 +975,7 @@ let Shape = class ( );
 let Circle = class : Shape ( );
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let shape: Shape = new Circle();
         let none: Shape = nil;
         let held: any = 7 as int64;
@@ -976,7 +1023,7 @@ let label = func(name: string) -> string {
 };
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line(sign(4) + " " + sign(0) + " " + sign(-1) + " " + label("") + " " + label("Ada"));
         return program.ExitCode.Ok;
     };

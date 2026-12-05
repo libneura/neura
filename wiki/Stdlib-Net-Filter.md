@@ -28,7 +28,7 @@ The following public declarations are taken from the module source; each links t
   Binds `outer` to `inner`.
 - **Filter.FilteredService** · [`export let call = func(request: Req) -> Result<Resp>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/filter.nra#L38)
   Applies the filter with the bound service.
-- **Filter.FilteredService** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/filter.nra#L41)
+- **Filter.FilteredService** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/filter.nra#L41)
   The fixed text "FilteredService".
 - **Filter** · [`export let ComposedFilter = class<A, B, C, D, E, F> implements Filter<A, B, E, F>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/filter.nra#L46)
   Two filters run one inside the other: `outer` sees the request first and `inner` calls the service. Tagged `.Final`.
@@ -36,7 +36,7 @@ The following public declarations are taken from the module source; each links t
   Composes `first` around `second`.
 - **Filter.ComposedFilter** · [`export let apply = func(request: A, next: Service<E, F>) -> Result<B>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/filter.nra#L59)
   Applies `outer` with `inner` bound to `next`.
-- **Filter.ComposedFilter** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/filter.nra#L63)
+- **Filter.ComposedFilter** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/filter.nra#L63)
   The fixed text "ComposedFilter".
 - **Filter** · [`export let FilterChain = class<Req, Resp>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/filter.nra#L69)
   Simple filters run in list order around a service: the first filter added sees each request first and each response last. Tagged `.Final`, `.NotThreadSafe`.
@@ -48,7 +48,7 @@ The following public declarations are taken from the module source; each links t
   The number of filters.
 - **Filter.FilterChain** · [`export let then = func(service: Service<Req, Resp>) -> Service<Req, Resp>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/filter.nra#L88)
   The service that runs every filter, in order, around `service`. Later changes to the chain do not affect a service already built. Tagged `.NoDiscard`.
-- **Filter.FilterChain** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/filter.nra#L97)
+- **Filter.FilterChain** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/filter.nra#L97)
   The text "FilterChain(N filters)".
 - **Filter** · [`export let bind = func<Req, Resp, In, Out>(filter: Filter<Req, Resp, In, Out>, service: Service<In, Out>) -> Service<Req, Resp>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/filter.nra#L102)
   `filter` bound to `service`. Tagged `.NoDiscard`.

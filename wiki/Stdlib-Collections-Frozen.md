@@ -51,11 +51,11 @@ The following public declarations are taken from the module source; each links t
   A new FrozenList with this list's elements followed by `other`'s.
 - **Frozen.FrozenList** · [`export let iterator = func -> Iterator<T>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/frozen.nra#L145)
   Returns an iterator over the elements in index order.
-- **Frozen.FrozenList** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/frozen.nra#L149)
+- **Frozen.FrozenList** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/frozen.nra#L149)
   Another FrozenList of the same element type with equal elements (`===`) at each index. `==` stays reference identity.
-- **Frozen.FrozenList** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/frozen.nra#L168)
+- **Frozen.FrozenList** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/frozen.nra#L168)
   Folds the element hashes in index order, as a built-in list's `hash_code` does.
-- **Frozen.FrozenList** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/frozen.nra#L171)
+- **Frozen.FrozenList** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/frozen.nra#L171)
   `[a, b, c]`.
 - **Frozen** · [`export let copy_of = func<T>(source: T[]) -> FrozenList<T>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/frozen.nra#L205)
   Copies the elements of `source` into a new FrozenList.

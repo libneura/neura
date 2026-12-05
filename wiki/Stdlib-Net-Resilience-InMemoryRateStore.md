@@ -32,7 +32,7 @@ The following public declarations are taken from the module source; each links t
   The number of keys.
 - **InMemoryRateStore.InMemoryRateStore** · [`export let clear = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/in-memory-rate-store.nra#L55)
   Removes every key.
-- **InMemoryRateStore.InMemoryRateStore** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/in-memory-rate-store.nra#L60)
+- **InMemoryRateStore.InMemoryRateStore** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/in-memory-rate-store.nra#L60)
   Text such as "InMemoryRateStore(3 keys)".
 - **InMemoryRateStore** · [`export let create = func -> InMemoryRateStore`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/in-memory-rate-store.nra#L65)
   An empty store. Tagged `.NoDiscard`.

@@ -31,7 +31,7 @@ The following public declarations are taken from the module source; each links t
   The first `length` bytes of TupleHashXOF128; `squeeze` continues.
 - **TupleHash.TupleHash128** · [`export let squeeze = func(count: int) -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/hash/tuple-hash.nra#L51)
   The next `count` bytes after `finish_xof`.
-- **TupleHash.TupleHash128** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/hash/tuple-hash.nra#L53)
+- **TupleHash.TupleHash128** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/hash/tuple-hash.nra#L53)
 - **TupleHash** · [`export let tuple_hash128 = func(items: uint8[list][list], length: int, customization: uint8[list]) -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/hash/tuple-hash.nra#L58)
   TupleHash128(items, length, customization). Tagged `.NoDiscard`. Since 0.3.0.
 - **TupleHash** · [`export let tuple_hash128_xof = func(items: uint8[list][list], length: int, customization: uint8[list]) -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/hash/tuple-hash.nra#L68)
@@ -50,7 +50,7 @@ The following public declarations are taken from the module source; each links t
   The first `length` bytes of TupleHashXOF256; `squeeze` continues.
 - **TupleHash.TupleHash256** · [`export let squeeze = func(count: int) -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/hash/tuple-hash.nra#L111)
   The next `count` bytes after `finish_xof`.
-- **TupleHash.TupleHash256** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/hash/tuple-hash.nra#L113)
+- **TupleHash.TupleHash256** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/hash/tuple-hash.nra#L113)
 - **TupleHash** · [`export let tuple_hash256 = func(items: uint8[list][list], length: int, customization: uint8[list]) -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/hash/tuple-hash.nra#L118)
   TupleHash256(items, length, customization). Tagged `.NoDiscard`. Since 0.3.0.
 - **TupleHash** · [`export let tuple_hash256_xof = func(items: uint8[list][list], length: int, customization: uint8[list]) -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/hash/tuple-hash.nra#L128)

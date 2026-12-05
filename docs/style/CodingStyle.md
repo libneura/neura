@@ -337,8 +337,8 @@ let timeout_ms = func(retrying: bool, attempts: int) -> int {
   - `#Deprecated(as_of:, use_instead:, reason:)` before removing a declaration, with `use_instead` naming the replacement so that `neura check --fix` can apply it.
   - `#Internal` on a declaration that the other modules of the library use and its users must not.
 - Avoid tags on the members of an anonymous class that should stay fields-only: a tag makes the body a class of its own, so it no longer matches the same fields written elsewhere. Declare a named class when its fields need tags.
-- Write `#Pure`, `#Immutable`, `#ThreadSafe`, and `#Synchronized` where the property is part of a declaration's contract, such as an exported function of a library or a class that tasks share; the compiler checks each one, so the tag documents a promise that holds. Do not tag a function only to help the optimizer, which infers purity on its own.
-- Mark a class `#Synchronized` when every exported method should take the guard, rather than tagging each method, and keep a monitor's methods short: a method that waits holds its guard. Keep a collection that tasks share in a `Std.Concurrent.Guarded` field or with an owner task:
+- Write `#Pure`, `#Immutable`, `#ThreadSafe`, and `synchronized` where the property is part of a declaration's contract, such as an exported function of a library or a class that tasks share; the compiler checks each one, so the tag documents a promise that holds. Do not tag a function only to help the optimizer, which infers purity on its own.
+- Mark a class `synchronized` when every exported method should take the guard, rather than marking each method, and keep a monitor's methods short: a method that waits holds its guard. Keep a collection that tasks share in a `Std.Concurrent.Guarded` field or with an owner task:
   <!-- example: check -->
   ```neura
   /// A count that tasks share.

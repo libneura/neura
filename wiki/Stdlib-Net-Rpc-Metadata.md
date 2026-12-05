@@ -58,11 +58,11 @@ The following public declarations are taken from the module source; each links t
   The entries as `[name, value]` pairs in order (a copy). Tagged `.NoDiscard`.
 - **Metadata.Metadata** · [`export let header_list_size = func -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/metadata.nra#L203)
   The header list size: for each entry its name and value lengths plus 32. Tagged `.NoDiscard`.
-- **Metadata.Metadata** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/metadata.nra#L212)
+- **Metadata.Metadata** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/metadata.nra#L212)
   Equal when the entries are equal in order.
-- **Metadata.Metadata** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/metadata.nra#L229)
+- **Metadata.Metadata** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/metadata.nra#L229)
   Combines every name and value.
-- **Metadata.Metadata** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/metadata.nra#L238)
+- **Metadata.Metadata** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/metadata.nra#L238)
   `name: value` lines joined by `, `.
 - **Metadata** · [`export let empty = func -> Metadata`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/metadata.nra#L249)
   New empty metadata. Tagged `.NoDiscard`.

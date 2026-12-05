@@ -38,7 +38,7 @@ The following public declarations are taken from the module source; each links t
   Sets the read timeout. A negative timeout traps with "invalid argument: negative timeout".
 - **RawSocket.RawSocket** · [`export let close = func -> Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/raw-socket.nra#L91)
   Releases the socket. Closing again returns Ok.
-- **RawSocket.RawSocket** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/raw-socket.nra#L101)
+- **RawSocket.RawSocket** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/raw-socket.nra#L101)
   Text such as "RawSocket(Ipv4, protocol 1)".
 - **RawSocket** · [`export let open = func(family: AddressFamily, protocol: int) -> Result<RawSocket>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/raw-socket.nra#L108)
   A raw socket for `family` (Ipv4 or Ipv6; Unix traps with "invalid argument: address family") and IP protocol number `protocol` (0 through 255, else "invalid argument: protocol"). Tagged `.NoDiscard`.

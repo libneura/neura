@@ -48,11 +48,11 @@ The following public declarations are taken from the module source; each links t
   A state whose header is at most `max_length` characters: whole members are removed, first those longer than 128 characters (right to left), then from the right (spec "tracestate Limits"). Tagged `.NoDiscard`.
 - **TraceState.TraceState** · [`export let to_header = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/trace-state.nra#L134)
   The header value: `key=value` members joined by commas without spaces ("" when empty). Tagged `.NoDiscard`.
-- **TraceState.TraceState** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/trace-state.nra#L143)
+- **TraceState.TraceState** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/trace-state.nra#L143)
   Equal when the members and their order are.
-- **TraceState.TraceState** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/trace-state.nra#L151)
+- **TraceState.TraceState** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/trace-state.nra#L151)
   The hash of the header value.
-- **TraceState.TraceState** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/trace-state.nra#L154)
+- **TraceState.TraceState** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/trace-state.nra#L154)
   The header value.
 - **TraceState** · [`export let empty = func -> TraceState`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/trace-state.nra#L169)
   A state with no members. Tagged `.NoDiscard`.

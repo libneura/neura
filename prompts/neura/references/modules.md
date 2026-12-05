@@ -125,7 +125,7 @@ Rules and advice:
 
 ## Module interfaces and inheritance
 
-A bodyless function signature in a module is a *requirement*. Another module inherits it with `module:Base` and implements it with `let.override`. The derived module's interface is the base's exports plus its own, and inherited implementations call the derived module's overrides.
+A bodyless function signature in a module is a *requirement*. Another module inherits it with `module:Base` and implements it with `override let`. The derived module's interface is the base's exports plus its own, and inherited implementations call the derived module's overrides.
 
 <!-- example: run -->
 ```neura
@@ -182,7 +182,7 @@ stdout -> started
 stdout -> [INFO] inherited WARN
 ```
 
-- `let.override` (or `const.override` to make the replacement constant) is required for every inherited member you redefine, including when supplying a body for a requirement.
+- `override let` (or `override const` to make the replacement constant) is required for every inherited member you redefine, including when supplying a body for a requirement.
 - A module inherits one base. The entry point is the most common use: `module:program.Entry` implements `Std.Program.Entry.main`.
 - Module interfaces are resolved at compile time; modules are not values you can pass. For run-time polymorphism use `interface` and classes ([syntax.md](syntax.md#interfaces)).
 - Do not call a base module's requirement directly (`Logger.log(...)`); call it through an implementing module.

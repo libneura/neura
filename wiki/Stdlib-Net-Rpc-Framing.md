@@ -48,11 +48,11 @@ The following public declarations are taken from the module source; each links t
   Whether the compressed flag is set. Tagged `.NoDiscard`.
 - **Framing.Frame** · [`export let is_trailer = func -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/framing.nra#L114)
   Whether this is a gRPC-Web trailer frame. Tagged `.NoDiscard`.
-- **Framing.Frame** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/framing.nra#L117)
+- **Framing.Frame** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/framing.nra#L117)
   Equal when the flags and bytes are.
-- **Framing.Frame** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/framing.nra#L133)
+- **Framing.Frame** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/framing.nra#L133)
   Combines the flags and bytes.
-- **Framing.Frame** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/framing.nra#L142)
+- **Framing.Frame** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/framing.nra#L142)
   The flags and size.
 - **Framing** · [`export let append_frame = func(out: uint8[list], flags: int, payload: uint8[list])`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/framing.nra#L148)
   Appends a length-prefixed frame with `flags` to `out`. A payload of 2^32 bytes or more traps with "invalid argument: message too large".
@@ -74,7 +74,7 @@ The following public declarations are taken from the module source; each links t
   The next whole frame, `None` when more bytes are needed, or the failure of a bad frame. Tagged `.NoDiscard`.
 - **Framing.MessageDecoder** · [`export let finish = func -> Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/framing.nra#L268)
   Checks the stream ended on a frame boundary: leftover bytes fail with INTERNAL. Tagged `.NoDiscard`.
-- **Framing.MessageDecoder** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/framing.nra#L277)
+- **Framing.MessageDecoder** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/framing.nra#L277)
   The buffered byte count.
 - **Framing** · [`export let decode_all = func(body: uint8[list], max_message_size: int, grpc_web: bool) -> Result<Frame[list]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/framing.nra#L302)
   Every frame of a complete body; fails on a bad frame or a body that ends inside a frame. Tagged `.NoDiscard`.
@@ -88,7 +88,7 @@ The following public declarations are taken from the module source; each links t
   Adds received bytes.
 - **Framing.DelimitedDecoder** · [`export let next = func -> Result<Optional<uint8[list]>>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/framing.nra#L363)
   The next whole message, `None` when more bytes are needed, or a failure: a varint over 10 bytes or 64 bits (INTERNAL) or a length above the maximum (RESOURCE_EXHAUSTED). Tagged `.NoDiscard`.
-- **Framing.DelimitedDecoder** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/framing.nra#L411)
+- **Framing.DelimitedDecoder** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/framing.nra#L411)
   The buffered byte count.
 <!-- END SOURCE API -->
 

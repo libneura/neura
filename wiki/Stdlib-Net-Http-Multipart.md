@@ -30,11 +30,11 @@ The following public declarations are taken from the module source; each links t
   The most header fields of one part.
 - **Multipart.MultipartLimits** · [`export let init = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/multipart.nra#L48)
   The default limits.
-- **Multipart.MultipartLimits** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/multipart.nra#L70)
+- **Multipart.MultipartLimits** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/multipart.nra#L70)
   Equal when every limit is equal.
-- **Multipart.MultipartLimits** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/multipart.nra#L79)
+- **Multipart.MultipartLimits** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/multipart.nra#L79)
   Combines every limit.
-- **Multipart.MultipartLimits** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/multipart.nra#L88)
+- **Multipart.MultipartLimits** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/multipart.nra#L88)
   The limits as text. Built by concatenation, not `$"…"`: interpolation goes through Console.vformat, whose object arm makes the task-safety check of this #ThreadSafe class reach every `to_string` in the program (E0608 once the reflect model is linked).
 - **Multipart** · [`export let Part = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/multipart.nra#L95)
   One complete part: its header fields and body bytes. Tagged `.Final`, `.NotThreadSafe`.
@@ -52,11 +52,11 @@ The following public declarations are taken from the module source; each links t
   The "filename" parameter of Content-Disposition, as `name` reads it. It is not percent-decoded and not checked as a path (RFC 7578 section 4.2 leaves both to the application). Tagged `.NoDiscard`.
 - **Multipart.Part** · [`export let content_type = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/multipart.nra#L134)
   The Content-Type field, or "text/plain" when absent (RFC 7578 section 4.4, RFC 2046 section 5.1.1).
-- **Multipart.Part** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/multipart.nra#L140)
+- **Multipart.Part** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/multipart.nra#L140)
   Equal header maps and equal body bytes.
-- **Multipart.Part** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/multipart.nra#L156)
+- **Multipart.Part** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/multipart.nra#L156)
   Combines the header map and the body bytes.
-- **Multipart.Part** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/multipart.nra#L165)
+- **Multipart.Part** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/multipart.nra#L165)
   The header map and the body length.
 - **Multipart** · [`export let MultipartParser = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/multipart.nra#L175)
   A streaming parser of one multipart body. Feed the body in pieces split anywhere; each `feed` returns the events its bytes completed. After the close delimiter, further bytes are the epilogue and are ignored. Call `finish` at the end of the body. After an error every call returns the same error. Tagged `.Final`, `.NotThreadSafe`.
@@ -68,7 +68,7 @@ The following public declarations are taken from the module source; each links t
   Ends the body: Ok with no events after the close delimiter, else 400 (the close delimiter is missing). Tagged `.NoDiscard`.
 - **Multipart.MultipartParser** · [`export let is_done = func -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/multipart.nra#L326)
   Whether the close delimiter has been read.
-- **Multipart.MultipartParser** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/multipart.nra#L329)
+- **Multipart.MultipartParser** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/multipart.nra#L329)
   The parser's progress as text.
 - **Multipart** · [`export let boundary_of = func(content_type: string) -> Result<string>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/multipart.nra#L409)
   The boundary parameter of a multipart Content-Type value such as `multipart/form-data; boundary=AaB03x`, quoted or not (RFC 2046 section 5.1.1, RFC 7578 section 4.1). 415 when the media type is not multipart/<subtype>; 400 when the parameters are malformed (RFC 9110 section 5.6.6: an unquoted value must be a token), the boundary is missing or given twice, or it is not 1 to 70 bchars without a final space (`is_boundary`). Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.

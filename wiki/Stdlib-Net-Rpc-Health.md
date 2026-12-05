@@ -48,7 +48,7 @@ The following public declarations are taken from the module source; each links t
   A watcher with every part given.
 - **Health.Watcher** · [`export let report = func(value: ServingStatus)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/health.nra#L133)
   Reports `value`.
-- **Health.Watcher** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/health.nra#L136)
+- **Health.Watcher** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/health.nra#L136)
   The id and name.
 - **Health** · [`export let HealthService = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/health.nra#L141)
   Serving statuses by service name, with watchers. Tagged `.Final`, `.NotThreadSafe`.
@@ -68,7 +68,7 @@ The following public declarations are taken from the module source; each links t
   Removes a watcher; returns whether it existed.
 - **Health.HealthService** · [`export let check_handler = func -> Service<calls.RpcRequest, calls.RpcResponse>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/health.nra#L239)
   The `Check` handler: decodes the request, answers the status or NOT_FOUND. Tagged `.NoDiscard`.
-- **Health.HealthService** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/health.nra#L243)
+- **Health.HealthService** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/health.nra#L243)
   The number of registered names.
 - **Health** · [`export const WatchUnavailable: string = "Health.Watch is not implemented by this server, since a watch would " .. "hold the connection's other calls while it runs: poll Check"`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/health.nra#L269)
   Why this module's `Watch` answers UNIMPLEMENTED; the status message a client receives. Since 0.3.1.

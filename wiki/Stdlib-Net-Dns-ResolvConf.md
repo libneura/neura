@@ -64,11 +64,11 @@ The following public declarations are taken from the module source; each links t
   Options the parser did not know, as written. Tagged `.NoDiscard`.
 - **ResolvConf.ResolvConf** · [`export let problems = func -> string[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/resolv-conf.nra#L136)
   The skipped lines and values, each "line N: reason". Tagged `.NoDiscard`.
-- **ResolvConf.ResolvConf** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/resolv-conf.nra#L140)
+- **ResolvConf.ResolvConf** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/resolv-conf.nra#L140)
   Equal when the servers, search list and options are equal (unknown options and problems are not compared).
-- **ResolvConf.ResolvConf** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/resolv-conf.nra#L161)
+- **ResolvConf.ResolvConf** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/resolv-conf.nra#L161)
   Combines the compared fields.
-- **ResolvConf.ResolvConf** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/resolv-conf.nra#L176)
+- **ResolvConf.ResolvConf** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/resolv-conf.nra#L176)
   Text such as "ResolvConf(nameservers [10.0.0.1], search [corp.example], ndots 1, timeout 5, attempts 2)", with " rotate" and " edns0" when set.
 - **ResolvConf** · [`export let defaults = func -> ResolvConf`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/resolv-conf.nra#L196)
   The configuration of an empty file: no servers, empty search list, default options. Tagged `.NoDiscard`.

@@ -56,7 +56,7 @@ The following public declarations are taken from the module source; each links t
   Sends a query to the group and returns every response received within the window. Tagged `.NoDiscard`.
 - **Mdns.MdnsQuerier** · [`export let query_all_on = func(name: names.DnsName, qtype: int, address: Ipv4Addr) -> Result<messages.Message[list]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/mdns.nra#L137)
   Sends a query through the network interface with the given IPv4 address. Tagged `.NoDiscard`. Since 0.3.1.
-- **Mdns.MdnsQuerier** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/mdns.nra#L150)
+- **Mdns.MdnsQuerier** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/mdns.nra#L150)
   Text such as "MdnsQuerier(1s)".
 - **Mdns** · [`export let responses_in = func(datagrams: uint8[list][list]) -> messages.Message[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/mdns.nra#L155)
   The decodable responses among datagrams; others are dropped. Tagged `.NoDiscard`.

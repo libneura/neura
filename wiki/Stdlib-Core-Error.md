@@ -27,21 +27,21 @@ The following public declarations are taken from the module source; each links t
   Returns the detail's application-defined code.
 - **Error.ErrorDetail** · [`export let message = func() -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/error.nra#L30)
   Returns the detail's human-readable message.
-- **Error.ErrorDetail** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/error.nra#L33)
+- **Error.ErrorDetail** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/error.nra#L33)
   Formats the detail as its code and message.
 - **Error** · [`export let SimpleDetail = class:ErrorDetail`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/error.nra#L38)
   Stores a custom error's code and message as strings. Tagged `.Final`. Since 0.1.0.
 - **Error.SimpleDetail** · [`export let init = func(code_value: string, message_value: string)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/error.nra#L45)
   Initializes both parts of the error detail.
-- **Error.SimpleDetail** · [`export let.override code = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/error.nra#L53)
+- **Error.SimpleDetail** · [`export override let code = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/error.nra#L53)
   Returns the stored error code. Tagged `.Pure`.
-- **Error.SimpleDetail** · [`export let.override message = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/error.nra#L57)
+- **Error.SimpleDetail** · [`export override let message = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/error.nra#L57)
   Returns the stored detail message. Tagged `.Pure`.
-- **Error.SimpleDetail** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/error.nra#L61)
+- **Error.SimpleDetail** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/error.nra#L61)
   Two simple details are equal when their code and message are. Reading the argument can run its class hook.
-- **Error.SimpleDetail** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/error.nra#L70)
+- **Error.SimpleDetail** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/error.nra#L70)
   Combines the hashes of the code and message. Tagged `.Pure`.
-- **Error.SimpleDetail** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/error.nra#L75)
+- **Error.SimpleDetail** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/error.nra#L75)
   Returns the formatted custom error detail. Tagged `.Pure`.
 - **Error** · [`export let ErrorLink = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/error.nra#L81)
   The link from a Context error to the error that caused it. An enum value is stored inline, so an Error cannot hold another Error directly; the class holds it by reference instead. Tagged `.Final`. Since 0.3.0.
@@ -49,7 +49,7 @@ The following public declarations are taken from the module source; each links t
   The error that the context describes.
 - **Error.ErrorLink** · [`export let init = func(value: Error)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/error.nra#L86)
   Links to the given cause.
-- **Error.ErrorLink** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/error.nra#L91)
+- **Error.ErrorLink** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/error.nra#L91)
   Names the link and shows its cause's message.
 - **Error** · [`export let PortableErrorLink = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/error.nra#L97)
   The link from a PortableError context to its cause. It is #Immutable, like PortableError, so that a portable error stays transferable. Tagged `.Final`, `.Immutable`, `.ThreadSafe`. Since 0.3.0.
@@ -57,7 +57,7 @@ The following public declarations are taken from the module source; each links t
   The portable error that the context describes.
 - **Error.PortableErrorLink** · [`export let init = func(value: PortableError)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/error.nra#L102)
   Links to the given cause.
-- **Error.PortableErrorLink** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/error.nra#L107)
+- **Error.PortableErrorLink** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/error.nra#L107)
   Names the link and shows its cause's message.
 - **Error** · [`export let Error = enum ( Io { kind: IoErrorKind, message: string, path: string }, Parse { kind: ParseErrorKind, offset: int, message: string }, Encoding { offset: int, message: string }, Custom(ErrorDetail), Context { message: string, cause: ErrorLink } )`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/error.nra#L114)
   Represents an expected failure and its category-specific context. A Context error reaches its cause through an ErrorLink: match Context { message, cause } and read cause.cause. Since 0.1.0.

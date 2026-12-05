@@ -25,7 +25,7 @@ The following public declarations are taken from the module source; each links t
   The ciphertext for the holder of the private key.
 - **KeyEncapsulation.Encapsulation** · [`export let init = func(secret: SharedSecret, encapsulated: Ciphertext)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/key-encapsulation.nra#L18)
   Stores both parts.
-- **KeyEncapsulation.Encapsulation** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/key-encapsulation.nra#L24)
+- **KeyEncapsulation.Encapsulation** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/key-encapsulation.nra#L24)
   A fixed text: the shared secret is never printed.
 - **KeyEncapsulation** · [`export let KeyEncapsulation = interface<PubKey, PrivKey, SharedSecret, Ciphertext>:CryptographicPrimitive<Ciphertext>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/key-encapsulation.nra#L30)
   Establishes a shared secret for the holder of a key pair, classically or post-quantum. The primitive is named by `Ciphertext`. Since 0.3.0.

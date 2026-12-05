@@ -25,7 +25,7 @@ The following public declarations are taken from the module source; each links t
   Removes the registration. It takes effect from the next emission: a handler removed during an emission is still called by it. A second call does nothing.
 - **Event.Subscription** · [`export let active = func -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/events/event.nra#L30)
   Whether the registration is still in place.
-- **Event.Subscription** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/events/event.nra#L33)
+- **Event.Subscription** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/events/event.nra#L33)
   Names the subscription and whether it is attached.
 - **Event** · [`export let Event = class<T>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/events/event.nra#L60)
   The owner's side of an event with payloads of type T. The registrations are an immutable list that subscribe and unsubscribe replace, so an emission delivers to the registrations that existed when it started and copies nothing. Tagged `.Final`, `.NotThreadSafe`.
@@ -37,7 +37,7 @@ The following public declarations are taken from the module source; each links t
   A view that can subscribe and nothing else, for the owner to export.
 - **Event.Event** · [`export let subscriber_count = func -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/events/event.nra#L93)
   The number of registrations in place.
-- **Event.Event** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/events/event.nra#L106)
+- **Event.Event** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/events/event.nra#L106)
   Names the event and its registration count.
 - **Event** · [`export let EventView = class<T>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/events/event.nra#L112)
   What an owner exports: subscribe only. It cannot emit and gives no access to the Event. Tagged `.Final`, `.NotThreadSafe`.
@@ -45,7 +45,7 @@ The following public declarations are taken from the module source; each links t
   Use Event.view.
 - **Event.EventView** · [`export let subscribe = func(handler: func(T) -> void) -> Subscription`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/events/event.nra#L121)
   Registers `handler` on the event; see Event.subscribe.
-- **Event.EventView** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/events/event.nra#L124)
+- **Event.EventView** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/events/event.nra#L124)
   Names the view.
 <!-- END SOURCE API -->
 
@@ -69,6 +69,6 @@ The following sections are taken from the [standard library specification](Stdli
 - `emit` compares nothing and suppresses nothing. An owner commits its state first and then emits the old and new values it accepted, as a tuple payload; it does not read them again through a getter.
 - The registrations are an immutable list that `subscribe` and `unsubscribe` replace, so `emit` copies nothing. `subscribe` and `unsubscribe` allocate; `emit` does not, beyond what handlers do.
 - The three classes are not transferable, so giving one to a task is [E0602](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0602.md).
-- `emit` is not called under a monitor guard ([E0550](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0550.md)): in a `#Synchronized` method, in a lambda passed directly to `Guarded.with`, or in a function either of them reaches through calls the compiler resolves. A call through a function value is not followed, so the check is a check of the known call graph and not a proof.
+- `emit` is not called under a monitor guard ([E0550](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0550.md)): in a `synchronized` method, in a lambda passed directly to `Guarded.with`, or in a function either of them reaches through calls the compiler resolves. A call through a function value is not followed, so the check is a check of the known call graph and not a proof.
 - Tests include `stdlib-events` and the `lifetime-programs-events-*` entries for delivery in every execution mode.
 

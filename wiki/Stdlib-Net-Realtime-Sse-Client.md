@@ -36,11 +36,11 @@ The following public declarations are taken from the module source; each links t
   Stores the fields.
 - **Client.SseRequest** · [`export let header_lines = func -> string[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/sse/client.nra#L58)
   The request header lines: `Accept: text/event-stream`, `Cache-Control: no-store`, and `Last-Event-ID` when the cursor is not empty. Tagged `.NoDiscard`.
-- **Client.SseRequest** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/sse/client.nra#L69)
+- **Client.SseRequest** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/sse/client.nra#L69)
   Equal when the URL, cursor and attempt number are equal.
-- **Client.SseRequest** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/sse/client.nra#L77)
+- **Client.SseRequest** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/sse/client.nra#L77)
   Combines the three fields.
-- **Client.SseRequest** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/sse/client.nra#L82)
+- **Client.SseRequest** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/sse/client.nra#L82)
   `SseRequest(url, Last-Event-ID "...", attempt n)`.
 - **Client** · [`export let SseResponse = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/sse/client.nra#L89)
   The response to an attempt: status, media type, and the body as a chunk source that returns `None` at the end of the body. Tagged `.Final`.
@@ -52,7 +52,7 @@ The following public declarations are taken from the module source; each links t
   Reads the next chunk of the body.
 - **Client.SseResponse** · [`export let init = func(code: int, media_type: string, reader: func() -> Result<Optional<uint8[list]>>)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/sse/client.nra#L98)
   Stores the fields.
-- **Client.SseResponse** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/sse/client.nra#L105)
+- **Client.SseResponse** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/sse/client.nra#L105)
   `SseResponse(status, content type)`.
 - **Client** · [`export let EventSourceClient = class implements Closeable`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/sse/client.nra#L111)
   A reconnecting event-stream client. Not for use by several tasks at once. Tagged `.Final`, `.NotThreadSafe`.
@@ -80,7 +80,7 @@ The following public declarations are taken from the module source; each links t
   Closes the client: no further fetch is made and `next` returns `None`.
 - **Client.EventSourceClient** · [`export let next_delay_millis = func -> int64`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/sse/client.nra#L212)
   The wait before the next attempt: the reconnection time, doubled per consecutive failure up to `max_backoff_millis` when backoff is on. Tagged `.NoDiscard`.
-- **Client.EventSourceClient** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/sse/client.nra#L321)
+- **Client.EventSourceClient** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/sse/client.nra#L321)
   `EventSourceClient(url, state)`.
 - **Client** · [`export let TypedEventSource = class<T> implements Closeable`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/sse/client.nra#L328)
   Decodes each event of a client into a `T` with a decoding hook, such as a JSON decoder for streamed model tokens. Tagged `.Final`, `.NotThreadSafe`.
@@ -92,7 +92,7 @@ The following public declarations are taken from the module source; each links t
   The next decoded value, `None` at the end, or the client's or decoder's error. After a decoder error the client stays open and the next call reads the following event. Tagged `.NoDiscard`.
 - **Client.TypedEventSource** · [`export let close = func -> Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/sse/client.nra#L357)
   Closes the client.
-- **Client.TypedEventSource** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/sse/client.nra#L360)
+- **Client.TypedEventSource** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/sse/client.nra#L360)
   `TypedEventSource(url)`.
 - **Client** · [`export let connect = func(url: string, fetch: func(SseRequest) -> Result<SseResponse>, clock: Clock) -> EventSourceClient`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/sse/client.nra#L365)
   A client for a new stream at `url`. Tagged `.NoDiscard`.

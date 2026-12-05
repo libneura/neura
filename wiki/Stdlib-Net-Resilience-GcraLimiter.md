@@ -30,7 +30,7 @@ The following public declarations are taken from the module source; each links t
   The tolerance `tau = T * (burst - 1)`.
 - **GcraLimiter.GcraLimiter** · [`export let try_acquire = func(key: string, permits: int) -> Result<limiters.RateDecision>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/gcra-limiter.nra#L79)
   Takes `permits` for `key`. `permits` must be from 1 through the burst, else the call traps with "invalid argument: permits".
-- **GcraLimiter.GcraLimiter** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/gcra-limiter.nra#L110)
+- **GcraLimiter.GcraLimiter** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/gcra-limiter.nra#L110)
   Text such as "GcraLimiter(interval PT0.1S, burst 3)".
 - **GcraLimiter** · [`export let in_memory = func(rate: int, period: durations.Duration, burst: int, clock: Clock) -> GcraLimiter`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/gcra-limiter.nra#L116)
   A limiter of `rate` per `period` with bursts of `burst`, keeping its state in a new in-memory store. Tagged `.NoDiscard`.

@@ -30,7 +30,7 @@ The following public declarations are taken from the module source; each links t
   The stream transport for truncated answers.
 - **StubResolver.Upstream** · [`export let init = func(first: transports.DnsTransport)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/stub-resolver.nra#L64)
   A server reached through `first` only; or with a stream fallback.
-- **StubResolver.Upstream** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/stub-resolver.nra#L73)
+- **StubResolver.Upstream** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/stub-resolver.nra#L73)
   Text such as "Upstream(MemoryTransport(a, 2 records))".
 - **StubResolver** · [`export let Source = enum (Hosts, Cache, Network)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/stub-resolver.nra#L77)
   Where an answer came from.
@@ -56,7 +56,7 @@ The following public declarations are taken from the module source; each links t
   Whether the name exists without records of the type. Tagged `.NoDiscard`.
 - **StubResolver.Answer** · [`export let addresses = func -> ips.IpAddr[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/stub-resolver.nra#L116)
   The addresses among the records (A and AAAA). Tagged `.NoDiscard`.
-- **StubResolver.Answer** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/stub-resolver.nra#L134)
+- **StubResolver.Answer** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/stub-resolver.nra#L134)
   Text such as "Answer(www.example.com. IN A, 2 records, Network)".
 - **StubResolver** · [`export let StubResolver = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/stub-resolver.nra#L158)
   The resolver. Tagged `.Final`, `.NotThreadSafe`.
@@ -80,7 +80,7 @@ The following public declarations are taken from the module source; each links t
   The addresses of `host`: an address literal as itself; else the hosts table; else A and AAAA lookups (A first). Err (Io NotFound) when there are none. Tagged `.NoDiscard`.
 - **StubResolver.StubResolver** · [`export let lookup_name = func(name: names.DnsName, qtype: int) -> Result<Answer>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/stub-resolver.nra#L317)
   Looks up one absolute name (no search list): hosts, cache, then the network with CNAME chasing. Tagged `.NoDiscard`.
-- **StubResolver.StubResolver** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/stub-resolver.nra#L343)
+- **StubResolver.StubResolver** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/stub-resolver.nra#L343)
   Text such as "StubResolver(2 servers, 1 routes)".
 - **StubResolver** · [`export let upstreams_for = func(settings: resolv_confs.ResolvConf) -> Upstream[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/stub-resolver.nra#L516)
   One `Upstream` per name server of `settings` (`effective_nameservers`, port 53): UDP first, TCP for truncated answers, each waiting `timeout_seconds`. The UDP half needs the `neura.net.udp.*` services. Tagged `.NoDiscard`.

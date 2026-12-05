@@ -28,7 +28,7 @@ The following public declarations are taken from the module source; each links t
   The ceiling `min(cap, base * 2^(attempt - 1))`; `attempt` must be at least 1, else the call traps with "invalid argument: attempt".
 - **Backoff.Backoff** · [`export let delay = func(attempt: int) -> durations.Duration`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/backoff.nra#L66)
   The delay before retry `attempt`, drawing one random value for `Full` and `Equal` jitter.
-- **Backoff.Backoff** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/backoff.nra#L76)
+- **Backoff.Backoff** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/backoff.nra#L76)
   Text such as "Backoff(PT0.1S to PT10S, Full jitter)".
 - **Backoff** · [`export let exponential = func(initial: durations.Duration, maximum: durations.Duration, jitter: Jitter, random: randoms.Random) -> Backoff`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/backoff.nra#L86)
   Exponential backoff with jitter. Tagged `.NoDiscard`.

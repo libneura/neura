@@ -611,7 +611,7 @@ let shown = display(new Alert("Attention"));          // "[Alert: Attention]"
 ```
 
 - One base class; any number of interfaces (`class:Base implements A, B ( ... )`).
-- An override must match the inherited parameter and result types exactly and uses `let.override` / `const.override`.
+- An override must match the inherited parameter and result types exactly and uses `override let` / `override const`.
 - A class with an unimplemented bodyless method is abstract and cannot be instantiated; concrete subclasses implement every requirement.
 - The base class must be non-generic. Generic methods cannot override or be overridden.
 
@@ -861,7 +861,7 @@ let Temperature = class (
 );
 ```
 
-The implemented tags are `#Deprecated`, `#Experimental`, `#Internal`, `#Hidden`, `#NoDiscard`, `#Final`, `#Sealed`, `#Inline`, `#NoInline`, `#Allow`, `#Deny`, and the checked `#Pure`, `#Immutable`, `#ThreadSafe`, `#NotThreadSafe`, and `#Synchronized`. Informational tags such as `#Since`, `#Note`, and `#Unit` change nothing. Reserved tags (`#Memoize`, `#Test`, `#Total`, ...) are error `E0908`. Tags cannot precede statements or destructuring (`E0909`).
+The implemented tags are `#Deprecated`, `#Experimental`, `#Internal`, `#Hidden`, `#NoDiscard`, `#Final`, `#Inline`, `#NoInline`, `#Allow`, `#Deny`, and the checked `#Pure`, `#Immutable`, `#ThreadSafe`, and `#NotThreadSafe`. `sealed` and `synchronized` are modifier words before `let`, not tags. Informational tags such as `#Since`, `#Note`, and `#Unit` change nothing. Reserved tags (`#Memoize`, `#Test`, `#Total`, ...) are error `E0908`. Tags cannot precede statements or destructuring (`E0909`).
 
 ## Documentation comments
 

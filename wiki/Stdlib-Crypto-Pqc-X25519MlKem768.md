@@ -23,11 +23,11 @@ The following public declarations are taken from the module source; each links t
   Validates and copies the public key. Invalid bytes trap. Use `parse_public_key` for untrusted input. Since 0.3.0.
 - **X25519MlKem768.X25519MlKem768PublicKey** · [`export let to_bytes = func -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pqc/x25519-ml-kem768.nra#L71)
   A copy of the encoded key. Tagged `.NoDiscard`. Since 0.3.0.
-- **X25519MlKem768.X25519MlKem768PublicKey** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pqc/x25519-ml-kem768.nra#L76)
+- **X25519MlKem768.X25519MlKem768PublicKey** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pqc/x25519-ml-kem768.nra#L76)
   Whether the other key has the same type and bytes. Since 0.3.0.
-- **X25519MlKem768.X25519MlKem768PublicKey** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pqc/x25519-ml-kem768.nra#L86)
+- **X25519MlKem768.X25519MlKem768PublicKey** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pqc/x25519-ml-kem768.nra#L86)
   A hash of the encoded key bytes. Since 0.3.0.
-- **X25519MlKem768.X25519MlKem768PublicKey** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pqc/x25519-ml-kem768.nra#L97)
+- **X25519MlKem768.X25519MlKem768PublicKey** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pqc/x25519-ml-kem768.nra#L97)
   The type and size, without the key contents. Since 0.3.0.
 - **X25519MlKem768** · [`export let X25519MlKem768PrivateKey = class implements PrivateKey<X25519MlKem768>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pqc/x25519-ml-kem768.nra#L103)
   A private key stored as a 96-byte Neura seed. TLS uses no serialized private-key format. Tagged `.Final`. Since 0.3.0.
@@ -45,7 +45,7 @@ The following public declarations are taken from the module source; each links t
   A copy of the encoded public key. Since 0.3.0.
 - **X25519MlKem768.X25519MlKem768PrivateKey** · [`export let public_key = func -> X25519MlKem768PublicKey`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pqc/x25519-ml-kem768.nra#L146)
   The matching X25519MLKEM768 public key. Tagged `.NoDiscard`. Since 0.3.0.
-- **X25519MlKem768.X25519MlKem768PrivateKey** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pqc/x25519-ml-kem768.nra#L151)
+- **X25519MlKem768.X25519MlKem768PrivateKey** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pqc/x25519-ml-kem768.nra#L151)
   A fixed placeholder for the private key. Since 0.3.0.
 - **X25519MlKem768** · [`export let X25519MlKem768 = class implements KeyEncapsulation<X25519MlKem768PublicKey, X25519MlKem768PrivateKey, SecretBytes, uint8[list]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pqc/x25519-ml-kem768.nra#L157)
   X25519MLKEM768 key generation, encapsulation and decapsulation. Tagged `.Final`. Since 0.3.0.
@@ -67,7 +67,7 @@ The following public declarations are taken from the module source; each links t
   Encapsulates with fresh randomness. An entropy failure traps. Use `try_encapsulate` to handle that failure. Since 0.3.0.
 - **X25519MlKem768.X25519MlKem768** · [`export let decapsulate = func(private_key: X25519MlKem768PrivateKey, ciphertext: uint8[list]) -> Result<SecretBytes>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pqc/x25519-ml-kem768.nra#L244)
   Recovers the shared secret, or returns an error for a wrong-length ciphertext. A low-order X25519 share also fails. Since 0.3.0.
-- **X25519MlKem768.X25519MlKem768** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pqc/x25519-ml-kem768.nra#L259)
+- **X25519MlKem768.X25519MlKem768** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pqc/x25519-ml-kem768.nra#L259)
   A fixed placeholder for the encapsulation state. Since 0.3.0.
 <!-- END SOURCE API -->
 

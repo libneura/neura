@@ -27,7 +27,7 @@ The following public declarations are taken from the module source; each links t
   The next line without its LF or a CR before it; None at the end of the stream. A final line without an LF is returned. Invalid UTF-8 fails with InvalidData and consumes the line. Tagged `.NoDiscard`.
 - **Utf8Reader.Utf8Reader** · [`export let read_to_end = func -> result.Result<string>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/io/utf8-reader.nra#L117)
   The rest of the stream as text. Tagged `.NoDiscard`.
-- **Utf8Reader.Utf8Reader** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/io/utf8-reader.nra#L174)
+- **Utf8Reader.Utf8Reader** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/io/utf8-reader.nra#L174)
   Names the reader.
 - **Utf8Reader** · [`export let create = func(source: func(int) -> result.Result<uint8[list]>) -> Utf8Reader`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/io/utf8-reader.nra#L179)
   Creates a UTF-8 reader over the supplied byte source. Tagged `.Pure`, `.ThreadSafe`.

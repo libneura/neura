@@ -42,11 +42,11 @@ The following public declarations are taken from the module source; each links t
   The value.
 - **Session.Field** · [`export let init = func(field_name: string, text: string)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/web-transport/session.nra#L50)
   Stores the name and value.
-- **Session.Field** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/web-transport/session.nra#L56)
+- **Session.Field** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/web-transport/session.nra#L56)
   Equal when the name and value are.
-- **Session.Field** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/web-transport/session.nra#L64)
+- **Session.Field** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/web-transport/session.nra#L64)
   Combines the name and value.
-- **Session.Field** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/web-transport/session.nra#L67)
+- **Session.Field** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/web-transport/session.nra#L67)
   `name: value`.
 - **Session** · [`export let SessionRequest = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/web-transport/session.nra#L72)
   What a server learned from a valid session request. Tagged `.Final`, `.Immutable`.
@@ -58,11 +58,11 @@ The following public declarations are taken from the module source; each links t
   The `origin` value, or the empty string.
 - **Session.SessionRequest** · [`export let init = func(host: string, target: string, origin_value: string)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/web-transport/session.nra#L81)
   Stores the fields.
-- **Session.SessionRequest** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/web-transport/session.nra#L88)
+- **Session.SessionRequest** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/web-transport/session.nra#L88)
   Equal when the authority, path and origin are.
-- **Session.SessionRequest** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/web-transport/session.nra#L96)
+- **Session.SessionRequest** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/web-transport/session.nra#L96)
   Combines the authority, path and origin, consistent with equals.
-- **Session.SessionRequest** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/web-transport/session.nra#L100)
+- **Session.SessionRequest** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/web-transport/session.nra#L100)
   The authority, path and origin.
 - **Session** · [`export let connect_request = func(authority: string, path: string, origin: string) -> Field[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/web-transport/session.nra#L106)
   The request fields that open a session (draft section 3.2). An empty origin is left out. Tagged `.NoDiscard`.
@@ -96,7 +96,7 @@ The following public declarations are taken from the module source; each links t
   Ends the session: the WT_CLOSE_SESSION capsule (`Wire.encode_close_capsule`) in an HTTP/3 DATA frame on the request stream, which is then finished.
 - **Session.WebTransportSession** · [`export let close = func -> Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/web-transport/session.nra#L263)
   Ends the session with code 0 and no message.
-- **Session.WebTransportSession** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/web-transport/session.nra#L266)
+- **Session.WebTransportSession** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/web-transport/session.nra#L266)
   The session ID and role.
 - **Session** · [`export let connect = func(authority: string, path: string, origin: string) -> Result<WebTransportSession>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/web-transport/session.nra#L274)
   Opens a QUIC connection to `authority`, waits for the server's settings to allow WebTransport, and sends the session request. Tagged `.NoDiscard`.

@@ -24,7 +24,7 @@ The following public declarations are taken from the module source; each links t
   Wraps `routes`.
 - **AppHandler.RouterHandler** · [`export let handle = func(request: app.Request) -> Result<app.Response>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/app-handler.nra#L41)
   Converts, dispatches and converts back.
-- **AppHandler.RouterHandler** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/app-handler.nra#L56)
+- **AppHandler.RouterHandler** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/app-handler.nra#L56)
   The text "RouterHandler(Router(N routes))".
 - **AppHandler** · [`export let handler = func(router: http.Router) -> app.Handler`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/app-handler.nra#L61)
   `router` as a handler. Tagged `.NoDiscard`.

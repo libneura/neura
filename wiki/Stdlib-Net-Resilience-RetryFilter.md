@@ -28,7 +28,7 @@ The following public declarations are taken from the module source; each links t
   The retries made so far.
 - **RetryFilter.RetryFilter** · [`export let budget_refusals = func -> int64`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/retry-filter.nra#L71)
   The retries the budget refused so far.
-- **RetryFilter.RetryFilter** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/retry-filter.nra#L74)
+- **RetryFilter.RetryFilter** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/retry-filter.nra#L74)
   Text such as "RetryFilter(3 attempts)".
 - **RetryFilter** · [`export let on_error = func<Req, Resp>(max_attempts: int, backoff: backoffs.Backoff, budget: budgets.RetryBudget, clock: Clock) -> RetryFilter<Req, Resp>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/retry-filter.nra#L79)
   A filter that retries every `Err`. Tagged `.NoDiscard`.

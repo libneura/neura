@@ -26,7 +26,7 @@ The following public declarations are taken from the module source; each links t
   Takes `permits` tokens when the bucket holds them. `permits` must be from 1 through the capacity, else the call traps with "invalid argument: permits". Err only when the clock fails. Tagged `.NoDiscard`.
 - **TokenBucket.TokenBucket** · [`export let available = func -> Result<int>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/token-bucket.nra#L70)
   The whole tokens available now. Err only when the clock fails. Tagged `.NoDiscard`.
-- **TokenBucket.TokenBucket** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/token-bucket.nra#L76)
+- **TokenBucket.TokenBucket** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/token-bucket.nra#L76)
   Text such as "TokenBucket(capacity 10)".
 - **TokenBucket** · [`export let create = func(capacity: int, tokens: int, period: durations.Duration, clock: Clock) -> TokenBucket`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/token-bucket.nra#L109)
   A full bucket of `capacity` tokens refilled at `tokens` per `period`. Tagged `.NoDiscard`.

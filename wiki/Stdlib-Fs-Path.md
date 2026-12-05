@@ -43,11 +43,11 @@ The following public declarations are taken from the module source; each links t
   A relative path that joined to `base` names this path, or nil when the two do not have the same root (one is absolute and the other relative, or their roots differ, as `C:/` and `D:/` or `/` do) or when `base` has a `..` component after the common part. Tagged `.Pure`.
 - **Path.Path** · [`export let compare_to = func(other: Path) -> Ordering`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/fs/path.nra#L190)
   Orders paths lexicographically by their normalized UTF-8 bytes. Tagged `.Pure`.
-- **Path.Path** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/fs/path.nra#L194)
+- **Path.Path** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/fs/path.nra#L194)
   Tests equality of the normalized path text. Reading the argument can run its class hook.
-- **Path.Path** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/fs/path.nra#L203)
+- **Path.Path** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/fs/path.nra#L203)
   Hashes the normalized path text. Tagged `.Pure`.
-- **Path.Path** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/fs/path.nra#L207)
+- **Path.Path** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/fs/path.nra#L207)
   Returns the normalized path text. Tagged `.Pure`.
 - **Path** · [`export let of = func(text: string) -> Path`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/fs/path.nra#L212)
   Constructs a path and normalizes its separators and dot components. Tagged `.Pure`, `.ThreadSafe`.

@@ -28,7 +28,7 @@ The following public declarations are taken from the module source; each links t
   Waits for the next connection; its local address is this listener's, and its peer is the address the peer bound, or `None` for an unnamed peer (the usual case). Tagged `.NoDiscard`.
 - **UnixSeqPacketListener.UnixSeqPacketListener** · [`export let close = func -> Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/unix-seq-packet-listener.nra#L54)
   Releases the listener. Closing again returns Ok.
-- **UnixSeqPacketListener.UnixSeqPacketListener** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/unix-seq-packet-listener.nra#L65)
+- **UnixSeqPacketListener.UnixSeqPacketListener** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/unix-seq-packet-listener.nra#L65)
   Text such as "UnixSeqPacketListener(@bus)".
 - **UnixSeqPacketListener** · [`export let bind = func(address: UnixAddr) -> Result<UnixSeqPacketListener>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/unix-seq-packet-listener.nra#L80)
   Listens on `address` (`neura.net.unix.seqpacket.listen`). Fails with Unsupported off Linux. Tagged `.NoDiscard`.

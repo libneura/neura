@@ -30,11 +30,11 @@ The following public declarations are taken from the module source; each links t
   The IP text without brackets (with any IPv6 zone), as `TcpStream.connect` takes a host. Tagged `.Pure`.
 - **SocketAddr.SocketAddr** · [`export let family = func -> AddressFamily`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/socket-addr.nra#L41)
   The family of the IP address. Tagged `.Pure`.
-- **SocketAddr.SocketAddr** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/socket-addr.nra#L44)
+- **SocketAddr.SocketAddr** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/socket-addr.nra#L44)
   Tests whether another object is a `SocketAddr` with an equal address and the same port.
-- **SocketAddr.SocketAddr** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/socket-addr.nra#L53)
+- **SocketAddr.SocketAddr** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/socket-addr.nra#L53)
   Combines the address hash with the port. Tagged `.Pure`.
-- **SocketAddr.SocketAddr** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/socket-addr.nra#L57)
+- **SocketAddr.SocketAddr** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/socket-addr.nra#L57)
   `a.b.c.d:port` or `[ipv6]:port`. Tagged `.Pure`.
 - **SocketAddr** · [`export let of_v4 = func(ip: v4.Ipv4Addr, port: int) -> SocketAddr`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/socket-addr.nra#L65)
   The socket address of an IPv4 address and a port; traps when the port is outside 0 to 65535. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.

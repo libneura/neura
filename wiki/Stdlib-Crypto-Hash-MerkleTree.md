@@ -39,7 +39,7 @@ The following public declarations are taken from the module source; each links t
   The audit path of leaf `index` in the tree of the first `tree_size` leaves (RFC 6962 PATH). Traps unless index < tree_size <= size().
 - **MerkleTree.MerkleTree** · [`export let consistency_proof = func(old_size: int, new_size: int) -> uint8[list][list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/hash/merkle-tree.nra#L105)
   The proof that the tree of `old_size` leaves is a prefix of the tree of `new_size` leaves (RFC 6962 PROOF). Empty when old_size is 0 or equals new_size. Traps unless 0 <= old_size <= new_size <= size().
-- **MerkleTree.MerkleTree** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/hash/merkle-tree.nra#L158)
+- **MerkleTree.MerkleTree** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/hash/merkle-tree.nra#L158)
 - **MerkleTree** · [`export let verify_inclusion = func<H: StreamingDigest<H>>(leaf: uint8[list], index: int, tree_size: int, proof: uint8[list][list], root: uint8[list]) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/hash/merkle-tree.nra#L164)
   Whether `proof` shows that the leaf hash is at `index` in the tree of `tree_size` leaves with the root (RFC 9162, section 2.1.3.2). Tagged `.NoDiscard`. Since 0.3.0.
 - **MerkleTree** · [`export let verify_consistency = func<H: StreamingDigest<H>>(old_size: int, new_size: int, old_root: uint8[list], new_root: uint8[list], proof: uint8[list][list]) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/hash/merkle-tree.nra#L195)

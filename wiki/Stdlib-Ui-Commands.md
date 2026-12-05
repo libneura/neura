@@ -40,7 +40,7 @@ The following public declarations are taken from the module source; each links t
   Unmounting the owner: cancel the runs in flight and raise the generation.
 - **Commands.Command** · [`export let finish = func(ticket: uint64, outcomes: channels.Receiver<Finished<O>>) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui/commands.nra#L160)
   Applies a finished run in the root's turn; false when its generation is old.
-- **Commands.Command** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui/commands.nra#L197)
+- **Commands.Command** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui/commands.nra#L197)
   `Command(generation N, M in flight)`.
 - **Commands** · [`export let run = func(root: ui.Root)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui/commands.nra#L207)
   Runs `root`'s turns, as `root.run()` does, inside a scope that owns every command task the root starts. Each turn is either the next event or the completion of a command. With commands in flight and no event queued, the root waits for both together when its host is a `ui.TaskHost`, and otherwise for the next completion first. It returns when the root is closed or faulted, or when the host has no more events and no command is in flight; it cancels the commands still running and returns after their tasks have finished.

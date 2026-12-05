@@ -31,7 +31,7 @@ The following public declarations are taken from the module source; each links t
   Buffers small writes and forwards larger ones after flushing pending bytes. Tagged `.NoDiscard`.
 - **BufferedWriter.BufferedWriter** · [`export let flush = func -> Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/io/buffered-writer.nra#L62)
   Passes the buffered bytes to the sink. Tagged `.NoDiscard`.
-- **BufferedWriter.BufferedWriter** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/io/buffered-writer.nra#L73)
+- **BufferedWriter.BufferedWriter** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/io/buffered-writer.nra#L73)
   Names the writer and the bytes it holds.
 - **BufferedWriter** · [`export let create = func(sink: func(uint8[list]) -> Result<Unit>) -> BufferedWriter`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/io/buffered-writer.nra#L79)
   A writer collecting up to 8,192 bytes. Tagged `.Pure`, `.ThreadSafe`.

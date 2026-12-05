@@ -29,7 +29,7 @@ The following public declarations are taken from the module source; each links t
   Vault's layout: the y bytes followed by the x byte. Tagged `.NoDiscard`. Since 0.3.0.
 - **Sss.Gf256Share** · [`export let wipe = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/sss.nra#L92)
   Overwrites the y bytes. Since 0.3.0.
-- **Sss.Gf256Share** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/sss.nra#L97)
+- **Sss.Gf256Share** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/sss.nra#L97)
   A fixed display that redacts the share. Since 0.3.0.
 - **Sss** · [`export let PrimeShare = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/sss.nra#L104)
   A prime-field share: the x-coordinate (at least 1) and the 66-byte big-endian value f(x) below 2^521 - 1, in secret memory. `to_string` never prints the value. Equality is identity. Tagged `.Final`. Since 0.3.0.
@@ -43,7 +43,7 @@ The following public declarations are taken from the module source; each links t
   x as 4 big-endian bytes followed by the 66 value bytes. Tagged `.NoDiscard`. Since 0.3.0.
 - **Sss.PrimeShare** · [`export let wipe = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/sss.nra#L144)
   Overwrites the value bytes. Since 0.3.0.
-- **Sss.PrimeShare** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/sss.nra#L149)
+- **Sss.PrimeShare** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/sss.nra#L149)
   A fixed display that redacts the share. Since 0.3.0.
 - **Sss** · [`export let split_with_coefficients = func(secret: uint8[list], parts: int, threshold: int, coefficients: uint8[list]) -> Gf256Share[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/sss.nra#L220)
   The GF(2^8) shares of the secret for x = 1 to `parts`, with the given coefficients: for each secret byte in order, the coefficients a_1 to a_(threshold-1) (secret length times threshold - 1 bytes, as Vault draws them). A wrong coefficient length, an empty secret, or counts outside 2 <= threshold <= parts <= 255 trap. Tagged `.NoDiscard`. Since 0.3.0.

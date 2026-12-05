@@ -34,11 +34,11 @@ The following public declarations are taken from the module source; each links t
   Stores the parameters. Window bits outside 0 and 8 to 15 (and -1 for the client) trap with "invalid argument: window bits".
 - **PermessageDeflate.DeflateParams** · [`export let to_extension = func -> exts.Extension`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/ws/permessage-deflate.nra#L69)
   The element, as written in a Sec-WebSocket-Extensions header. Tagged `.NoDiscard`.
-- **PermessageDeflate.DeflateParams** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/ws/permessage-deflate.nra#L91)
+- **PermessageDeflate.DeflateParams** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/ws/permessage-deflate.nra#L91)
   Equal when the four parameters are.
-- **PermessageDeflate.DeflateParams** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/ws/permessage-deflate.nra#L102)
+- **PermessageDeflate.DeflateParams** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/ws/permessage-deflate.nra#L102)
   Combines the four parameters.
-- **PermessageDeflate.DeflateParams** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/ws/permessage-deflate.nra#L110)
+- **PermessageDeflate.DeflateParams** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/ws/permessage-deflate.nra#L110)
   The header form.
 - **PermessageDeflate** · [`export let ServerConfig = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/ws/permessage-deflate.nra#L115)
   What a server is willing to agree to. Tagged `.Final`, `.Immutable`.
@@ -52,11 +52,11 @@ The following public declarations are taken from the module source; each links t
   The client window bits to request when the client supports the parameter, or 0.
 - **PermessageDeflate.ServerConfig** · [`export let init = func(accept_limit: bool, server_no_takeover: bool, client_no_takeover: bool, client_bits: int)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/ws/permessage-deflate.nra#L126)
   Stores the policy. Window bits outside 0 and 8 to 15 trap with "invalid argument: window bits".
-- **PermessageDeflate.ServerConfig** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/ws/permessage-deflate.nra#L138)
+- **PermessageDeflate.ServerConfig** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/ws/permessage-deflate.nra#L138)
   Equal when the four settings are.
-- **PermessageDeflate.ServerConfig** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/ws/permessage-deflate.nra#L149)
+- **PermessageDeflate.ServerConfig** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/ws/permessage-deflate.nra#L149)
   Combines the four settings, consistent with equals.
-- **PermessageDeflate.ServerConfig** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/ws/permessage-deflate.nra#L154)
+- **PermessageDeflate.ServerConfig** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/ws/permessage-deflate.nra#L154)
   The four settings.
 - **PermessageDeflate** · [`export let parse_offer = func(element: exts.Extension) -> Result<DeflateParams>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/ws/permessage-deflate.nra#L165)
   Reads a client's offer element (RFC 7692 section 7). Fails for another extension name, an unknown or repeated parameter, a value on a takeover parameter, or window bits that are not 8 to 15 without leading zeros (`server_max_window_bits` needs a value; `client_max_window_bits` may have none). Tagged `.NoDiscard`.
@@ -84,7 +84,7 @@ The following public declarations are taken from the module source; each links t
   The payload of a compressed message: DEFLATE of the message with a sync flush, tail stripped (section 7.2.1). Tagged `.NoDiscard`.
 - **PermessageDeflate.DeflateCodec** · [`export let decompress = func(payload: uint8[list], max_size: int) -> Result<uint8[list]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/ws/permessage-deflate.nra#L318)
   The message of a compressed payload (section 7.2.2), at most `max_size` bytes. A larger message fails like an uncompressed one, with status 1009 and "message exceeds the limit of N bytes"; malformed data fails with status 1007. After a failure the codec starts over with empty windows. Tagged `.NoDiscard`.
-- **PermessageDeflate.DeflateCodec** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/ws/permessage-deflate.nra#L339)
+- **PermessageDeflate.DeflateCodec** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/ws/permessage-deflate.nra#L339)
   The agreement and role.
 <!-- END SOURCE API -->
 

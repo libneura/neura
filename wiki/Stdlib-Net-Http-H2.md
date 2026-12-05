@@ -118,11 +118,11 @@ The following public declarations are taken from the module source; each links t
   Stores the fields; `encode_frame_header` checks their ranges.
 - **H2.FrameHeader** · [`export let has_flag = func(flag: int) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/h2.nra#L169)
   Whether every bit of `flag` is set.
-- **H2.FrameHeader** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/h2.nra#L172)
+- **H2.FrameHeader** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/h2.nra#L172)
   Equal fields.
-- **H2.FrameHeader** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/h2.nra#L181)
+- **H2.FrameHeader** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/h2.nra#L181)
   Combines the fields.
-- **H2.FrameHeader** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/h2.nra#L184)
+- **H2.FrameHeader** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/h2.nra#L184)
   The fields by name.
 - **H2** · [`export let Settings = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/h2.nra#L191)
   The identifiers and values of a SETTINGS frame, in order. Tagged `.Final`, `.NotThreadSafe`.
@@ -136,11 +136,11 @@ The following public declarations are taken from the module source; each links t
   Appends a setting. Traps with "invalid argument: setting" when the identifier or value does not fit 16 or 32 bits.
 - **H2.Settings** · [`export let get_or = func(id: int, fallback: int64) -> int64`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/h2.nra#L212)
   The last value of `id` (later entries override earlier ones, section 6.5.3), or `fallback`.
-- **H2.Settings** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/h2.nra#L223)
+- **H2.Settings** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/h2.nra#L223)
   Equal settings in the same order.
-- **H2.Settings** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/h2.nra#L231)
+- **H2.Settings** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/h2.nra#L231)
   The hash of the text form.
-- **H2.Settings** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/h2.nra#L234)
+- **H2.Settings** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/h2.nra#L234)
   "Settings{id=value, ...}".
 - **H2** · [`export let preface_bytes = func -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/h2.nra#L248)
   The preface as bytes. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
@@ -162,7 +162,7 @@ The following public declarations are taken from the module source; each links t
   Writes one complete frame within the connection's positive per-operation deadline. A write waiting on TLS lets other tasks run. Length/payload disagreements and fixed-size frame violations return FRAME_SIZE_ERROR; invalid stream identifiers return PROTOCOL_ERROR. Frames remain limited to 16,384 payload bytes. Tagged `.NoDiscard`. Since 0.3.1.
 - **H2.H2Connection** · [`export let close = func(error_code: int) -> Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/h2.nra#L401)
   Sends GOAWAY with last-stream-id zero, sends close_notify and discards inbound data until peer close_notify, within one deadline. TLS waits let other tasks run. Releases TLS on success or failure. Closing again succeeds. A negative `error_code` returns InvalidInput without closing. Tagged `.NoDiscard`. Since 0.3.1.
-- **H2.H2Connection** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/h2.nra#L433)
+- **H2.H2Connection** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/h2.nra#L433)
   The authority.
 - **H2** · [`export let connect = func(authority: string, settings: Settings) -> Result<H2Connection>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/h2.nra#L503)
   Opens verified TLS with ALPN h2 and system trust, then writes the preface and SETTINGS. The complete connect operation has a thirty-second deadline. Network waits park the calling task while other tasks run. Needs net and clock capabilities. Tagged `.NoDiscard`. Since 0.3.1.
@@ -196,7 +196,7 @@ The following public declarations are taken from the module source; each links t
   The defaults.
 - **H2.H2Settings** · [`export let with_timeouts = func(preface: duration.Duration, idle: duration.Duration) -> H2Settings`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/h2.nra#L788)
   These settings with the preface and idle timeouts given; zero `idle` waits without limit. Tagged `.NoDiscard`. Since 0.3.1.
-- **H2.H2Settings** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/h2.nra#L792)
+- **H2.H2Settings** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/h2.nra#L792)
   The fields by name.
 - **H2** · [`export const MaxConnectionBuffer: int = 67108864`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/h2.nra#L820)
   The hard cap of `H2Settings.connection_buffer`, 64 MiB. Since 0.3.1.
@@ -214,7 +214,7 @@ The following public declarations are taken from the module source; each links t
   Writes every byte.
 - **H2.TcpTransport** · [`export let close = func -> Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/h2.nra#L849)
   Closes the stream.
-- **H2.TcpTransport** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/h2.nra#L852)
+- **H2.TcpTransport** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/h2.nra#L852)
   "TcpTransport(STREAM)".
 - **H2** · [`export let StreamEvent = enum ( Fields([string, string][list]), Data(uint8[list]), Trailers([string, string][list]), End )`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/h2.nra#L858)
   What `H2Stream.next` returns: the response's header fields, a piece of its body, its trailers, or its end. Since 0.3.1.
@@ -240,7 +240,7 @@ The following public declarations are taken from the module source; each links t
   Whether the whole response arrived and the stream did not fail.
 - **H2.H2Stream** · [`export let abandon = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/h2.nra#L977)
   Gives the stream up after an error of this end: resets it while it is open, and drops it.
-- **H2.H2Stream** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/h2.nra#L986)
+- **H2.H2Stream** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/h2.nra#L986)
   "H2Stream(ID)".
 - **H2** · [`export let H2StreamTransport = class implements Transport<uint8[list], uint8[list]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/h2.nra#L993)
   A byte `Transport` over one `H2Stream` whose response has started: received DATA, then `None` at the end; `send` writes DATA, and `close` ends this end's side. Extended CONNECT tunnels, such as `ExtendedConnect.connect_http2`'s WebSocket, run over it. Tagged `.Final`, `.NotThreadSafe`. Since 0.3.1.
@@ -254,7 +254,7 @@ The following public declarations are taken from the module source; each links t
   Sends `data` as DATA.
 - **H2.H2StreamTransport** · [`export let close = func -> Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/h2.nra#L1031)
   Ends this end's side with an empty END_STREAM, and closes the connection when the transport owns it. Closing again does nothing.
-- **H2.H2StreamTransport** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/h2.nra#L1050)
+- **H2.H2StreamTransport** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/h2.nra#L1050)
   "H2StreamTransport(STREAM)".
 - **H2** · [`export let H2Client = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/h2.nra#L1056)
   An HTTP/2 client connection, task-local. Its requests may run one after another, or as several `H2Stream`s at once read in any order. Tagged `.Final`, `.NotThreadSafe`. Since 0.3.1.
@@ -276,7 +276,7 @@ The following public declarations are taken from the module source; each links t
   Sends `request` and reads its whole response, whose body may be at most `max_body` octets. The request's `host` field, or the client's authority, becomes `:authority`; fields an HTTP/2 message cannot carry (`connection`, `keep-alive`, `proxy-connection`, `transfer-encoding`, `upgrade`, and `te` other than `trailers`) are left out. Informational responses are skipped. Response fields that `Headers` cannot hold fail with `PROTOCOL_ERROR`; a body past `max_body` with `http.body_limit`. Tagged `.NoDiscard`.
 - **H2.H2Client** · [`export let close = func -> Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/h2.nra#L1221)
   Sends GOAWAY, ends this end's writing side, reads and discards what the server still sends until it closes too, for at most `connection_buffer` octets and one second (64 reads without the clock), then closes the connection. The GOAWAY write itself has no timeout over h2c, since TCP writes have none; over TLS it is bounded by the stream's write timeout, 30 seconds by default. So frames left unread, such as a RST_STREAM after a complete answer, do not make this end's system reset the connection under the server. Closing again does nothing. Tagged `.NoDiscard`.
-- **H2.H2Client** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/h2.nra#L1230)
+- **H2.H2Client** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/h2.nra#L1230)
   "H2Client(SCHEME://AUTHORITY)".
 - **H2** · [`export let H2Transport = class implements http.Transport`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/h2.nra#L1238)
   An `Http.Transport` over one `H2Client`, so that `Http.Client` runs over HTTP/2. It sends each request on a new stream of the connection; a request for another origin than the connection's fails with the Custom error `h2.authority`. A request's deadline is not applied: waits are the connection transport's timeouts. Response bodies are limited to `max_body` octets. Tagged `.Final`, `.NotThreadSafe`. Since 0.3.1.
@@ -288,7 +288,7 @@ The following public declarations are taken from the module source; each links t
   A transport over `connection`.
 - **H2.H2Transport** · [`export let fetch = func(request: http.ClientRequest) -> Result<http.Response>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/h2.nra#L1252)
   Sends `request` on a new stream and returns its response. Tagged `.NoDiscard`.
-- **H2.H2Transport** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/h2.nra#L1273)
+- **H2.H2Transport** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/h2.nra#L1273)
   "H2Transport(CLIENT)".
 - **H2** · [`export let client_over = func(transport: Transport<uint8[list], uint8[list]>, authority: string, scheme: string, settings: H2Settings) -> Result<H2Client>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/h2.nra#L1279)
   A client connection over `transport`, already connected to `authority` with prior knowledge of HTTP/2: it sends the preface and SETTINGS. `scheme` is "http" or "https". Tagged `.NoDiscard`. Since 0.3.1.
@@ -328,7 +328,7 @@ The following public declarations are taken from the module source; each links t
   Sends the trailer fields, which end the stream. Tagged `.NoDiscard`.
 - **H2.H2ServerStream** · [`export let cancel = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/h2.nra#L1946)
   Resets the stream with CANCEL; the client's late frames on it are discarded.
-- **H2.H2ServerStream** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/h2.nra#L1951)
+- **H2.H2ServerStream** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/h2.nra#L1951)
   "H2ServerStream(ID)".
 - **H2** · [`export let serve_streams = func(transport: Transport<uint8[list], uint8[list]>, handler: func(H2ServerStream) -> Result<Unit>, settings: H2Settings) -> Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/h2.nra#L1976)
   Serves one HTTP/2 connection over `transport` stream by stream, for calls that stream: reads the client's preface, then hands each request to `handler` as an `H2ServerStream` as soon as its header fields arrive, one at a time in stream order, until the client closes the connection. The handler reads the request body as it arrives and sends the response in parts. A request body has no total limit; each stream buffers at most its window (`settings.stream_window`), and a request waiting behind the running handler at most its initial window, which it gets no more of until its handler starts, so the waiting ones never fill the connection buffer. Handlers run one at a time, so a long stream starves the connection's other calls until it ends, not merely delays them (head-of-line blocking, a limit of 0.3.1; open one connection per concurrent call). So a client that sends, from the task that holds a live call waiting for it, a request body longer than the stream window stalls until a read timeout passes: the queued request gets no window until the live call ends. The client's preface and first SETTINGS must arrive within `settings.preface_timeout` per read, and later reads wait at most `settings.idle_timeout`; a read that waits longer ends the connection with GOAWAY NO_ERROR, as an orderly close. When the handler returns, a response it did not end is reset with INTERNAL_ERROR, and a request it did not read to its end with NO_ERROR (RFC 9113 section 8.1). A handler `Err` resets the stream, unless the connection failed, which ends serving. A request whose header list is over the limit is answered with 431. Returns `Ok` when the client closes the connection, and the connection error otherwise. A client that sent GOAWAY has closed the connection, even when its system then resets the connection under this end's late frames, which this end may meet on a write or on its next read. A reset that follows neither a GOAWAY nor the end of the client's data ends serving with the transport's error, unless a handler met it and did not return it. On Windows, a reset discards the client's frames this end has not read yet, so a GOAWAY not yet read when the reset arrives is lost, and serving ends with the reset's error. Tagged `.NoDiscard`. Since 0.3.1.

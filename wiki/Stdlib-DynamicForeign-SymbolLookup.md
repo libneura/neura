@@ -25,7 +25,7 @@ The following public declarations are taken from the module source; each links t
   The address of `name`. Traps with "invalid argument: no symbol <name>" when it is missing.
 - **SymbolLookup.SymbolLookup** · [`export let or_else = func(other: SymbolLookup) -> SymbolLookup`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/dynamic-foreign/symbol-lookup.nra#L60)
   A lookup that tries this one, then `other` (Java's SymbolLookup.or). Tagged `.Pure`.
-- **SymbolLookup.SymbolLookup** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/dynamic-foreign/symbol-lookup.nra#L71)
+- **SymbolLookup.SymbolLookup** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/dynamic-foreign/symbol-lookup.nra#L71)
   Names the lookup and its library identifier.
 - **SymbolLookup** · [`export let library_lookup = func(path: string, arena: Arena) -> Result<SymbolLookup>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/dynamic-foreign/symbol-lookup.nra#L80)
   Loads the library at `path`, or by name through the platform's search when `path` has no slash (such as "libm.so.6"), owned by `arena` (Java's SymbolLookup.libraryLookup). A library that cannot be loaded is an Io error of kind NotFound. On Windows a `path` that contains `/` or `\`, or starts with a drive such as `C:`, loads that file; any other name (such as "ucrtbase.dll") is searched in the application's directory, in `System32` and then in each `PATH` directory, never in the current directory. Any file extension is accepted.

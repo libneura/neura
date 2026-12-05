@@ -32,11 +32,11 @@ The following public declarations are taken from the module source; each links t
   The field value with surrounding whitespace removed.
 - **Handshake.Header** · [`export let init = func(field: string, text: string)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/ws/handshake.nra#L39)
   Stores the name and value.
-- **Handshake.Header** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/ws/handshake.nra#L45)
+- **Handshake.Header** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/ws/handshake.nra#L45)
   Equal when the names match without ASCII case and the values match exactly.
-- **Handshake.Header** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/ws/handshake.nra#L53)
+- **Handshake.Header** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/ws/handshake.nra#L53)
   Combines the lowercase name and the value.
-- **Handshake.Header** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/ws/handshake.nra#L57)
+- **Handshake.Header** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/ws/handshake.nra#L57)
   `name: value`.
 - **Handshake** · [`export let ClientRequest = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/ws/handshake.nra#L62)
   The opening request a client sends (RFC 6455 section 4.1). Tagged `.Final`.
@@ -56,7 +56,7 @@ The following public declarations are taken from the module source; each links t
   The request headers in the order they are written. Tagged `.NoDiscard`.
 - **Handshake.ClientRequest** · [`export let to_text = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/ws/handshake.nra#L104)
   The HTTP/1.1 request head, ending with the empty line. Tagged `.NoDiscard`.
-- **Handshake.ClientRequest** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/ws/handshake.nra#L107)
+- **Handshake.ClientRequest** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/ws/handshake.nra#L107)
   The host, path and offered protocols; the key is shown because it is a public nonce.
 - **Handshake** · [`export let ClientOffer = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/ws/handshake.nra#L113)
   What a server learned from a valid client request (RFC 6455 section 4.2.1). Tagged `.Final`.
@@ -76,7 +76,7 @@ The following public declarations are taken from the module source; each links t
   Stores the fields; `validate_client_request` makes one.
 - **Handshake.ClientOffer** · [`export let accept_headers = func(protocol: Optional<string>, extension_response: string) -> Header[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/ws/handshake.nra#L141)
   The response headers that accept this offer with the chosen subprotocol and extension response (each `None` or empty to choose none), status 101. Tagged `.NoDiscard`.
-- **Handshake.ClientOffer** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/ws/handshake.nra#L159)
+- **Handshake.ClientOffer** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/ws/handshake.nra#L159)
   The path, host and offered protocols.
 - **Handshake** · [`export let ServerAcceptance = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/ws/handshake.nra#L165)
   What a client learned from a valid server response (RFC 6455 section 4.1). Tagged `.Final`, `.Immutable`.
@@ -86,11 +86,11 @@ The following public declarations are taken from the module source; each links t
   The Sec-WebSocket-Extensions response, or the empty string.
 - **Handshake.ServerAcceptance** · [`export let init = func(chosen: Optional<string>, extension_response: string)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/ws/handshake.nra#L172)
   Stores the fields.
-- **Handshake.ServerAcceptance** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/ws/handshake.nra#L178)
+- **Handshake.ServerAcceptance** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/ws/handshake.nra#L178)
   Equal when the chosen protocol and the extension response are.
-- **Handshake.ServerAcceptance** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/ws/handshake.nra#L186)
+- **Handshake.ServerAcceptance** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/ws/handshake.nra#L186)
   Combines the protocol and the extension response, consistent with equals.
-- **Handshake.ServerAcceptance** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/ws/handshake.nra#L190)
+- **Handshake.ServerAcceptance** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/ws/handshake.nra#L190)
   The chosen protocol and extensions.
 - **Handshake** · [`export let RequestHead = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/ws/handshake.nra#L201)
   An HTTP/1.1 request head: method, target and headers. Tagged `.Final`.
@@ -104,7 +104,7 @@ The following public declarations are taken from the module source; each links t
   The header fields in order.
 - **Handshake.RequestHead** · [`export let init = func(verb: string, request_target: string, http_version: string, fields: Header[list])`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/ws/handshake.nra#L212)
   Stores the fields.
-- **Handshake.RequestHead** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/ws/handshake.nra#L220)
+- **Handshake.RequestHead** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/ws/handshake.nra#L220)
   The request line.
 - **Handshake** · [`export let ResponseHead = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/ws/handshake.nra#L225)
   An HTTP/1.1 response head: status, reason and headers. Tagged `.Final`.
@@ -116,7 +116,7 @@ The following public declarations are taken from the module source; each links t
   The header fields in order.
 - **Handshake.ResponseHead** · [`export let init = func(code: int, phrase: string, fields: Header[list])`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/ws/handshake.nra#L234)
   Stores the fields.
-- **Handshake.ResponseHead** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/ws/handshake.nra#L241)
+- **Handshake.ResponseHead** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/ws/handshake.nra#L241)
   The status line.
 - **Handshake** · [`export let sha1 = func(bytes: uint8[list]) -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/ws/handshake.nra#L249)
   The 20-byte SHA-1 hash (FIPS 180-4) of the bytes. Exposed for the handshake and for tests of it. SHA-1 is not collision resistant; do not use it for new integrity or signature purposes. Tagged `.NoDiscard`, `.Pure`.

@@ -30,7 +30,7 @@ The following public declarations are taken from the module source; each links t
 - **AesCmac.AesCmac** · [`export let update = func(bytes: uint8[list])`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/mac/aes-cmac.nra#L48)
 - **AesCmac.AesCmac** · [`export let finish = func -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/mac/aes-cmac.nra#L62)
 - **AesCmac.AesCmac** · [`export let verify = func(tag: uint8[list]) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/mac/aes-cmac.nra#L81)
-- **AesCmac.AesCmac** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/mac/aes-cmac.nra#L83)
+- **AesCmac.AesCmac** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/mac/aes-cmac.nra#L83)
 - **AesCmac** · [`export let mac = func(key: uint8[list], message: uint8[list]) -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/mac/aes-cmac.nra#L88)
   The 16-byte AES-CMAC tag of the message under the key. Tagged `.NoDiscard`. Since 0.3.0.
 <!-- END SOURCE API -->

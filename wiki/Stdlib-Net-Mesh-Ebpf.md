@@ -42,11 +42,11 @@ The following public declarations are taken from the module source; each links t
   A program (the bytecode is copied). Use `validate` before loading.
 - **Ebpf.EbpfProgram** · [`export let instruction_count = func -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/ebpf.nra#L78)
   The number of instructions. Tagged `.NoDiscard`.
-- **Ebpf.EbpfProgram** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/ebpf.nra#L81)
+- **Ebpf.EbpfProgram** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/ebpf.nra#L81)
   Equal when the name, attach point, license and bytecode are.
-- **Ebpf.EbpfProgram** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/ebpf.nra#L98)
+- **Ebpf.EbpfProgram** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/ebpf.nra#L98)
   Combines the name and the bytecode.
-- **Ebpf.EbpfProgram** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/ebpf.nra#L107)
+- **Ebpf.EbpfProgram** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/ebpf.nra#L107)
   Text such as "EbpfProgram(redirect, SkMsg, 12 instructions)".
 - **Ebpf** · [`export let RedirectMap = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/ebpf.nra#L113)
   A socket redirect map description. Tagged `.Final`, `.Immutable`.
@@ -60,11 +60,11 @@ The following public declarations are taken from the module source; each links t
   The most entries.
 - **Ebpf.RedirectMap** · [`export let init = func(map_name: string, map_kind: MapKind, key_bytes: int, capacity: int)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/ebpf.nra#L124)
   A map description. Use `validate_map` before creating it.
-- **Ebpf.RedirectMap** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/ebpf.nra#L132)
+- **Ebpf.RedirectMap** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/ebpf.nra#L132)
   Equal when every field is.
-- **Ebpf.RedirectMap** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/ebpf.nra#L141)
+- **Ebpf.RedirectMap** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/ebpf.nra#L141)
   Combines the fields.
-- **Ebpf.RedirectMap** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/ebpf.nra#L144)
+- **Ebpf.RedirectMap** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/ebpf.nra#L144)
   Text such as "RedirectMap(socks, SockHash, key 12 bytes, 1024 entries)".
 - **Ebpf** · [`export let LoadedProgram = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/ebpf.nra#L150)
   A program loaded into the kernel, by its host handle. Tagged `.Final`, `.Immutable`.
@@ -74,11 +74,11 @@ The following public declarations are taken from the module source; each links t
   The program's attach point.
 - **Ebpf.LoadedProgram** · [`export let init = func(host_handle: int64, point: AttachPoint)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/ebpf.nra#L157)
   Wraps a host handle.
-- **Ebpf.LoadedProgram** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/ebpf.nra#L163)
+- **Ebpf.LoadedProgram** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/ebpf.nra#L163)
   Equal when the handles are.
-- **Ebpf.LoadedProgram** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/ebpf.nra#L171)
+- **Ebpf.LoadedProgram** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/ebpf.nra#L171)
   The low bits of the handle.
-- **Ebpf.LoadedProgram** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/ebpf.nra#L174)
+- **Ebpf.LoadedProgram** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/ebpf.nra#L174)
   Text such as "LoadedProgram(7, SkMsg)".
 - **Ebpf** · [`export let LoadedMap = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/ebpf.nra#L180)
   A redirect map created in the kernel, by its host handle. Tagged `.Final`, `.Immutable`.
@@ -88,11 +88,11 @@ The following public declarations are taken from the module source; each links t
   The map description.
 - **Ebpf.LoadedMap** · [`export let init = func(host_handle: int64, description: RedirectMap)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/ebpf.nra#L187)
   Wraps a host handle.
-- **Ebpf.LoadedMap** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/ebpf.nra#L193)
+- **Ebpf.LoadedMap** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/ebpf.nra#L193)
   Equal when the handles are.
-- **Ebpf.LoadedMap** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/ebpf.nra#L201)
+- **Ebpf.LoadedMap** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/ebpf.nra#L201)
   The low bits of the handle.
-- **Ebpf.LoadedMap** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/ebpf.nra#L204)
+- **Ebpf.LoadedMap** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/ebpf.nra#L204)
   Text such as "LoadedMap(8, socks)".
 - **Ebpf** · [`export let validate = func(program: EbpfProgram) -> Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/ebpf.nra#L210)
   Checks a program: a name of 1 to 15 bytes of letters, digits, `_` and `.`; a non-empty license without NUL; 1 to 1000000 whole 8-byte instructions. Tagged `.NoDiscard`.

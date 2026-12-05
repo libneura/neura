@@ -28,7 +28,7 @@ The following public declarations are taken from the module source; each links t
 - **Poly1305.Poly1305** · [`export let update = func(bytes: uint8[list])`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/mac/poly1305.nra#L53)
 - **Poly1305.Poly1305** · [`export let finish = func -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/mac/poly1305.nra#L109)
 - **Poly1305.Poly1305** · [`export let verify = func(tag: uint8[list]) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/mac/poly1305.nra#L169)
-- **Poly1305.Poly1305** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/mac/poly1305.nra#L171)
+- **Poly1305.Poly1305** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/mac/poly1305.nra#L171)
 - **Poly1305** · [`export let mac = func(key: uint8[list], message: uint8[list]) -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/mac/poly1305.nra#L176)
   The 16-byte Poly1305 tag of the message under the one-time key. Tagged `.NoDiscard`. Since 0.3.0.
 <!-- END SOURCE API -->

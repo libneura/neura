@@ -29,9 +29,9 @@ The following public declarations are taken from the module source; each links t
   Copies the encoded key. A wrong length, or a key that fails the modulus check, traps with `invalid argument`; use `MlKem.parse_public_key` for keys from outside the program.
 - **MlKem.MlKemPublicKey** · [`export let to_bytes = func -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pqc/ml-kem.nra#L103)
   A copy of the encoded key. Tagged `.NoDiscard`.
-- **MlKem.MlKemPublicKey** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pqc/ml-kem.nra#L105)
-- **MlKem.MlKemPublicKey** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pqc/ml-kem.nra#L121)
-- **MlKem.MlKemPublicKey** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pqc/ml-kem.nra#L129)
+- **MlKem.MlKemPublicKey** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pqc/ml-kem.nra#L105)
+- **MlKem.MlKemPublicKey** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pqc/ml-kem.nra#L121)
+- **MlKem.MlKemPublicKey** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pqc/ml-kem.nra#L129)
 - **MlKem** · [`export let MlKemPrivateKey = class implements PrivateKey<MlKem>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pqc/ml-kem.nra#L136)
   An ML-KEM decapsulation key (dk_PKE || ek || H(ek) || z) in secret memory. Every instance has passed the length and hash checks of FIPS 203, section 7.3. `to_string` never prints it. Tagged `.Final`. Since 0.3.0.
 - **MlKem.MlKemPrivateKey** · [`export last parameter_set: ParameterSet`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pqc/ml-kem.nra#L138)
@@ -46,7 +46,7 @@ The following public declarations are taken from the module source; each links t
   The encapsulation key stored inside the decapsulation key.
 - **MlKem.MlKemPrivateKey** · [`export let public_key = func -> MlKemPublicKey`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pqc/ml-kem.nra#L169)
   The matching public key. Tagged `.NoDiscard`.
-- **MlKem.MlKemPrivateKey** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pqc/ml-kem.nra#L172)
+- **MlKem.MlKemPrivateKey** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pqc/ml-kem.nra#L172)
   A fixed placeholder, never the key.
 - **MlKem** · [`export let MlKem = class implements KeyEncapsulation<MlKemPublicKey, MlKemPrivateKey, SecretBytes, uint8[list]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pqc/ml-kem.nra#L178)
   An ML-KEM parameter set as a `KeyEncapsulation`. The shared secret is a 32-byte `SecretBytes` and the ciphertext a byte list. Tagged `.Final`. Since 0.3.0.
@@ -72,7 +72,7 @@ The following public declarations are taken from the module source; each links t
   An encapsulation key from outside the program, after the length and modulus checks of FIPS 203, section 7.2. A failure is `Custom` code `crypto.invalid_key`. Tagged `.NoDiscard`.
 - **MlKem.MlKem** · [`export let parse_private_key = func(bytes: uint8[list]) -> Result<MlKemPrivateKey>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pqc/ml-kem.nra#L319)
   A decapsulation key from outside the program, after the length and hash checks of FIPS 203, section 7.3. A failure is `Custom` code `crypto.invalid_key`. Tagged `.NoDiscard`.
-- **MlKem.MlKem** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pqc/ml-kem.nra#L330)
+- **MlKem.MlKem** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pqc/ml-kem.nra#L330)
 <!-- END SOURCE API -->
 
 ## Shared contracts

@@ -49,11 +49,11 @@ The following public declarations are taken from the module source; each links t
   The offset of the member reached by following `path` through named struct and union members. Tagged `.Pure`.
 - **MemoryLayout.MemoryLayout** · [`export let element_offset = func(index: int64) -> int64`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/dynamic-foreign/memory-layout.nra#L154)
   The offset of element `index` of a sequence. Traps outside 0 through element_count() - 1. Tagged `.Pure`.
-- **MemoryLayout.MemoryLayout** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/dynamic-foreign/memory-layout.nra#L179)
+- **MemoryLayout.MemoryLayout** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/dynamic-foreign/memory-layout.nra#L179)
   Layouts compare by shape, carrier, size, alignment, name, and members. Reading the argument can run its class hook.
-- **MemoryLayout.MemoryLayout** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/dynamic-foreign/memory-layout.nra#L188)
+- **MemoryLayout.MemoryLayout** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/dynamic-foreign/memory-layout.nra#L188)
   Hashes the text form. Tagged `.Pure`.
-- **MemoryLayout.MemoryLayout** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/dynamic-foreign/memory-layout.nra#L192)
+- **MemoryLayout.MemoryLayout** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/dynamic-foreign/memory-layout.nra#L192)
   A compact form such as `i32`, `[i32(x)i32(y)](point)`, or `4:i8`. Tagged `.Pure`.
 - **MemoryLayout** · [`export let carrier_name = func(carrier: Carrier) -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/dynamic-foreign/memory-layout.nra#L218)
   The short name of a carrier. Tagged `.Pure`.

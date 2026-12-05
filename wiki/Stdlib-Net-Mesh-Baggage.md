@@ -34,11 +34,11 @@ The following public declarations are taken from the module source; each links t
   A property. A key that is not a token traps with "invalid argument: key".
 - **Baggage.Property** · [`export let to_header = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/baggage.nra#L51)
   The encoded form, `key` or `key=value`. Tagged `.NoDiscard`.
-- **Baggage.Property** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/baggage.nra#L57)
+- **Baggage.Property** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/baggage.nra#L57)
   Equal when the key and value are.
-- **Baggage.Property** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/baggage.nra#L65)
+- **Baggage.Property** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/baggage.nra#L65)
   The hash of the encoded form.
-- **Baggage.Property** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/baggage.nra#L68)
+- **Baggage.Property** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/baggage.nra#L68)
   The encoded form.
 - **Baggage** · [`export let Entry = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/baggage.nra#L73)
   One list-member: key, decoded value, and properties in order. Tagged `.Final`.
@@ -54,11 +54,11 @@ The following public declarations are taken from the module source; each links t
   The property at `index`. Tagged `.NoDiscard`.
 - **Baggage.Entry** · [`export let to_header = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/baggage.nra#L105)
   The encoded member, `key=value;prop;prop=value`, without spaces. Tagged `.NoDiscard`.
-- **Baggage.Entry** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/baggage.nra#L114)
+- **Baggage.Entry** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/baggage.nra#L114)
   Equal when the encoded members are.
-- **Baggage.Entry** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/baggage.nra#L122)
+- **Baggage.Entry** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/baggage.nra#L122)
   The hash of the encoded member.
-- **Baggage.Entry** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/baggage.nra#L125)
+- **Baggage.Entry** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/baggage.nra#L125)
   The encoded member.
 - **Baggage** · [`export let Baggage = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/baggage.nra#L130)
   The list-members of one baggage, in order; duplicate keys are kept as received. Tagged `.Final`.
@@ -78,11 +78,11 @@ The following public declarations are taken from the module source; each links t
   A baggage without the members named `key`. Tagged `.NoDiscard`.
 - **Baggage.Baggage** · [`export let to_header = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/baggage.nra#L202)
   The header value within the propagation limits: whole members from the left while the result holds at most 64 members and 8192 bytes; members are joined by "," without spaces. Tagged `.NoDiscard`.
-- **Baggage.Baggage** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/baggage.nra#L218)
+- **Baggage.Baggage** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/baggage.nra#L218)
   Equal when every member and the order are.
-- **Baggage.Baggage** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/baggage.nra#L232)
+- **Baggage.Baggage** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/baggage.nra#L232)
   Combines the member hashes.
-- **Baggage.Baggage** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/baggage.nra#L241)
+- **Baggage.Baggage** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/baggage.nra#L241)
   Text such as "Baggage(3 members)".
 - **Baggage** · [`export let empty = func -> Baggage`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/baggage.nra#L246)
   A baggage with no members. Tagged `.NoDiscard`.

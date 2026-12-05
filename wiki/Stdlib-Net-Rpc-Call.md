@@ -28,11 +28,11 @@ The following public declarations are taken from the module source; each links t
   The method name, such as `Check`.
 - **Call.MethodPath** · [`export let init = func(service_name: string, method_name: string)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/call.nra#L36)
   A path from its parts; an empty part or one containing `/` traps with "invalid argument: method path".
-- **Call.MethodPath** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/call.nra#L46)
+- **Call.MethodPath** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/call.nra#L46)
   Equal when the service and method are (case-sensitive).
-- **Call.MethodPath** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/call.nra#L54)
+- **Call.MethodPath** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/call.nra#L54)
   Combines both parts.
-- **Call.MethodPath** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/call.nra#L58)
+- **Call.MethodPath** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/call.nra#L58)
   The `:path` value `/service/method`.
 - **Call** · [`export let parse_path = func(text: string) -> Result<MethodPath>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/call.nra#L63)
   Parses a `:path` of the form `/service/method`; anything else is a Parse error. Tagged `.NoDiscard`.
@@ -50,7 +50,7 @@ The following public declarations are taken from the module source; each links t
   A request with every part given.
 - **Call.RpcRequest** · [`export let with_timeout = func(budget: Optional<Duration>) -> RpcRequest`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/call.nra#L96)
   The same request with another timeout. Tagged `.NoDiscard`.
-- **Call.RpcRequest** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/call.nra#L100)
+- **Call.RpcRequest** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/call.nra#L100)
   The path, message count and timeout.
 - **Call** · [`export let unary_request = func(method_path: MethodPath, message: uint8[list], request_metadata: meta.Metadata, budget: Optional<Duration>) -> RpcRequest`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/call.nra#L110)
   A unary request with one message. Tagged `.NoDiscard`.
@@ -66,7 +66,7 @@ The following public declarations are taken from the module source; each links t
   Custom trailing metadata (without the `grpc-status`, `grpc-message`, details entries).
 - **Call.RpcResponse** · [`export let init = func(header_metadata: meta.Metadata, response_messages: uint8[list][list], final_status: statuses.RpcStatus, trailer_metadata: meta.Metadata)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/call.nra#L130)
   A response with every part given.
-- **Call.RpcResponse** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/call.nra#L139)
+- **Call.RpcResponse** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/call.nra#L139)
   The status and message count.
 - **Call** · [`export let unary_response = func(message: uint8[list]) -> RpcResponse`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/call.nra#L145)
   An OK response with one message and no metadata. Tagged `.NoDiscard`.
@@ -82,7 +82,7 @@ The following public declarations are taken from the module source; each links t
   A request with both parts.
 - **Call.WireRequest** · [`export let header = func(name: string) -> Optional<string>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/call.nra#L172)
   The first value of header `name` (case-insensitive). Tagged `.NoDiscard`.
-- **Call.WireRequest** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/call.nra#L175)
+- **Call.WireRequest** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/call.nra#L175)
   The header count and body size.
 - **Call** · [`export let WireResponse = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/call.nra#L181)
   An HTTP response as gRPC receives it: status, header pairs, whole body, trailer pairs. Tagged `.Final`.
@@ -98,7 +98,7 @@ The following public declarations are taken from the module source; each links t
   A response with every part.
 - **Call.WireResponse** · [`export let header = func(name: string) -> Optional<string>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/call.nra#L202)
   The first value of header `name` (case-insensitive). Tagged `.NoDiscard`.
-- **Call.WireResponse** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/call.nra#L205)
+- **Call.WireResponse** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/call.nra#L205)
   The status, header count, body size and trailer count.
 - **Call** · [`export let is_grpc_content_type = func(content_type: string) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/call.nra#L212)
   Whether a content type is gRPC: `application/grpc` alone or followed by `+` or `;`. Tagged `.NoDiscard`.

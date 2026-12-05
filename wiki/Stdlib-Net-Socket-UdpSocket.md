@@ -40,7 +40,7 @@ The following public declarations are taken from the module source; each links t
   Sets the read timeout. A negative timeout traps with "invalid argument: negative timeout".
 - **UdpSocket.UdpSocket** · [`export let close = func -> Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/udp-socket.nra#L115)
   Releases the socket. Closing again returns Ok.
-- **UdpSocket.UdpSocket** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/udp-socket.nra#L126)
+- **UdpSocket.UdpSocket** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/udp-socket.nra#L126)
   Text such as "UdpSocket(127.0.0.1:5353)".
 - **UdpSocket** · [`export let bind = func(address: SocketAddr) -> Result<UdpSocket>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/udp-socket.nra#L131)
   Binds a UDP socket to `address` (port 0 asks for a free port) with no options. Tagged `.NoDiscard`.

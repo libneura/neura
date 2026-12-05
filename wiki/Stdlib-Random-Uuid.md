@@ -25,11 +25,11 @@ The following public declarations are taken from the module source; each links t
   The 16 bytes in order, as a new list. Tagged `.Pure`.
 - **Uuid.Uuid** · [`export let compare_to = func(other: Uuid) -> Ordering`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/random/uuid.nra#L38)
   Lexicographic over the bytes, each unsigned. Tagged `.Pure`.
-- **Uuid.Uuid** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/random/uuid.nra#L47)
+- **Uuid.Uuid** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/random/uuid.nra#L47)
   Tests whether another UUID has the same two halves. Reading the argument can run its class hook.
-- **Uuid.Uuid** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/random/uuid.nra#L56)
+- **Uuid.Uuid** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/random/uuid.nra#L56)
   Starts from 17 and combines each byte in order. Tagged `.Pure`.
-- **Uuid.Uuid** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/random/uuid.nra#L66)
+- **Uuid.Uuid** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/random/uuid.nra#L66)
   The 36-character hyphenated form in lowercase. Tagged `.Pure`.
 - **Uuid** · [`export let random = func(source: Random) -> Uuid`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/random/uuid.nra#L86)
   A version 4 identifier from 16 bytes of random.fill_bytes, with the version bits set to 0100 and the variant bits to 10. Tagged `.ThreadSafe`.

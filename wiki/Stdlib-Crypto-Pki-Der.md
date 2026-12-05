@@ -127,10 +127,10 @@ The following public declarations are taken from the module source; each links t
   The content read as the universal string type `kind` (for implicit tags such as dNSName). Tagged `.NoDiscard`.
 - **Der.Element** · [`export let time = func -> Result<instant.Instant>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/der.nra#L368)
   The instant of a UTCTime (`YYMMDDHHMMSSZ`, years 1950 to 2049) or a GeneralizedTime (`YYYYMMDDHHMMSSZ`, no fraction). Tagged `.NoDiscard`.
-- **Der.Element** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/der.nra#L435)
+- **Der.Element** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/der.nra#L435)
   Equal when the encodings are equal.
-- **Der.Element** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/der.nra#L450)
-- **Der.Element** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/der.nra#L453)
+- **Der.Element** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/der.nra#L450)
+- **Der.Element** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/der.nra#L453)
   "Element(class <c>, tag <n>, <length> bytes at <offset>)".
 - **Der** · [`export let Reader = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/der.nra#L461)
   Reads consecutive DER elements from a range of an input list. Tagged `.Final`. Since 0.3.0.
@@ -154,7 +154,7 @@ The following public declarations are taken from the module source; each links t
   The next element if it has the universal tag, else None. Tagged `.NoDiscard`.
 - **Der.Reader** · [`export let finish = func -> Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/der.nra#L556)
   Fails when bytes remain. Tagged `.NoDiscard`.
-- **Der.Reader** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/der.nra#L564)
+- **Der.Reader** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/der.nra#L564)
   "Reader(<position>..<limit>)".
 - **Der** · [`export let parse = func(input: uint8[list]) -> Result<Element>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/der.nra#L569)
   Parses an input that holds exactly one DER element, with the default nesting limit. Tagged `.NoDiscard`. Since 0.3.0.

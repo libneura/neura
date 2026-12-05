@@ -33,9 +33,9 @@ The following public declarations are taken from the module source; each links t
   The value of the named parameter.
 - **Phc.PhcString** · [`export let parameter_names = func -> string[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/kdf/phc.nra#L72)
   The parameter names, in order.
-- **Phc.PhcString** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/kdf/phc.nra#L80)
-- **Phc.PhcString** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/kdf/phc.nra#L104)
-- **Phc.PhcString** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/kdf/phc.nra#L111)
+- **Phc.PhcString** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/kdf/phc.nra#L80)
+- **Phc.PhcString** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/kdf/phc.nra#L104)
+- **Phc.PhcString** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/kdf/phc.nra#L111)
 - **Phc** · [`export let parse = func(text: string) -> Result<PhcString>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/kdf/phc.nra#L162)
   Parses a PHC string. A malformed string fails with a `Parse` error at the offending field. Tagged `.NoDiscard`. Since 0.3.0.
 <!-- END SOURCE API -->

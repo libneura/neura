@@ -25,7 +25,7 @@ The following public declarations are taken from the module source; each links t
   The ciphertext with a fresh seed. A message too long traps; an entropy failure is returned. Tagged `.NoDiscard`.
 - **RsaOaep.RsaOaep** · [`export let decrypt = func(key: rsa.RsaPrivateKey, ciphertext: uint8[list], label: uint8[list]) -> Result<uint8[list]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/rsa-oaep.nra#L90)
   The message, or `Custom` code `crypto.decryption` for any decryption failure. A wiped key traps. Tagged `.NoDiscard`.
-- **RsaOaep.RsaOaep** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/rsa-oaep.nra#L114)
+- **RsaOaep.RsaOaep** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/rsa-oaep.nra#L114)
 <!-- END SOURCE API -->
 
 ## Shared contracts

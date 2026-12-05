@@ -25,11 +25,11 @@ The following public declarations are taken from the module source; each links t
   The reported guest VM privilege level. Tagged `.NoDiscard`. Since 0.3.0.
 - **SevSnp.Report** · [`export let debug_allowed = func -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/enclave/sev-snp.nra#L72)
   Whether the signed policy allows debugging. Tagged `.NoDiscard`. Since 0.3.0.
-- **SevSnp.Report** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/enclave/sev-snp.nra#L77)
+- **SevSnp.Report** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/enclave/sev-snp.nra#L77)
   Equality by complete report bytes. Since 0.3.0.
-- **SevSnp.Report** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/enclave/sev-snp.nra#L83)
+- **SevSnp.Report** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/enclave/sev-snp.nra#L83)
   Hash of the complete report bytes. Since 0.3.0.
-- **SevSnp.Report** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/enclave/sev-snp.nra#L88)
+- **SevSnp.Report** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/enclave/sev-snp.nra#L88)
   Displays the report type without displaying chip identification or challenge bytes. Since 0.3.0.
 - **SevSnp** · [`export let parse = func(bytes: uint8[list]) -> Result<Report>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/enclave/sev-snp.nra#L129)
   Parses an untrusted version 2 report and checks its fixed layout and signature padding. Tagged `.NoDiscard`. Since 0.3.0.

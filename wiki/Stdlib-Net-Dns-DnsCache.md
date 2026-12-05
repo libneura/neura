@@ -58,7 +58,7 @@ The following public declarations are taken from the module source; each links t
   Drops every entry for the question's name, type and class, and its name error.
 - **DnsCache.DnsCache** · [`export let clear = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/dns-cache.nra#L196)
   Drops everything.
-- **DnsCache.DnsCache** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/dns-cache.nra#L202)
+- **DnsCache.DnsCache** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/dns-cache.nra#L202)
   Text such as "DnsCache(3 of 1024 entries)".
 - **DnsCache** · [`export let negative_ttl = func(authority: messages.ResourceRecord[list]) -> int64`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/dns-cache.nra#L296)
   The negative TTL of an authority section: the smaller of the first SOA record's TTL and its MINIMUM (RFC 2308 sections 3 and 5), or -1 when there is no SOA. Tagged `.NoDiscard`.

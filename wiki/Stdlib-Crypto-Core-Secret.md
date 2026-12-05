@@ -33,7 +33,7 @@ The following public declarations are taken from the module source; each links t
   Retains a serialized copy in locked host memory. Failure retains the original value. Success releases this wrapper's reference to T without erasing or locking T or its aliases. Uses the entropy capability and refuses in a recording run. Repeated successful calls are idempotent. Tagged `.NoDiscard`. Since 0.3.1.
 - **Secret.Secret** · [`export let lock = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/core/secret.nra#L134)
   Locks a serialized copy using the configured codec, not the original T or any aliases. Traps with the provider or codec diagnostic if locking fails. Since 0.3.0.
-- **Secret.Secret** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/core/secret.nra#L150)
+- **Secret.Secret** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/core/secret.nra#L150)
   A fixed placeholder, never the value.
 - **Secret** · [`export let zero_bytes = func(bytes: uint8[list])`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/core/secret.nra#L155)
   An eraser for byte lists: overwrites every byte with zero. Since 0.3.0.

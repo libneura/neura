@@ -30,7 +30,7 @@ The following public declarations are taken from the module source; each links t
   Exposes text formatting through a static method. Tagged `.Final`.
 - **Console.Formatter** · [`export static let format = func(pattern: string, args: ...) -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/io/console.nra#L66)
   Formats variadic arguments into text with the console grammar. Invalid formats trap.
-- **Console.Formatter** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/io/console.nra#L69)
+- **Console.Formatter** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/io/console.nra#L69)
   Names the formatter.
 - **Console** · [`export let print_line = func(s: string)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/io/console.nra#L74)
   Writes the text and one LF. A failed write traps with "console write failed". Tagged `.ThreadSafe`.

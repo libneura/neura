@@ -21,9 +21,9 @@ The following public declarations are taken from the module source; each links t
   n as big-endian bytes without leading zeros. Tagged `.NoDiscard`.
 - **Rsa.RsaPublicKey** · [`export let exponent = func -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/rsa.nra#L98)
   e as big-endian bytes without leading zeros. Tagged `.NoDiscard`.
-- **Rsa.RsaPublicKey** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/rsa.nra#L100)
-- **Rsa.RsaPublicKey** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/rsa.nra#L107)
-- **Rsa.RsaPublicKey** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/rsa.nra#L115)
+- **Rsa.RsaPublicKey** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/rsa.nra#L100)
+- **Rsa.RsaPublicKey** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/rsa.nra#L107)
+- **Rsa.RsaPublicKey** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/rsa.nra#L115)
 - **Rsa** · [`export let RsaPrivateKey = class implements PrivateKey<RsaPrivateKey>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/rsa.nra#L122)
   An RSA private key in CRT form. `expose` gives the concatenated big-endian numbers d, p, q, dP, dQ and qInv, each of n's byte length (or half of it for the last five), in secret memory. `to_string` never prints them. Tagged `.Final`. Since 0.3.0.
 - **Rsa.RsaPrivateKey** · [`export last public_key: RsaPublicKey`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/rsa.nra#L124)
@@ -41,7 +41,7 @@ The following public declarations are taken from the module source; each links t
   n || e as big-endian bytes, n padded to its byte length (the public numbers are not secret).
 - **Rsa.RsaPrivateKey** · [`export let bits = func -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/rsa.nra#L177)
   The bit length of n.
-- **Rsa.RsaPrivateKey** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/rsa.nra#L180)
+- **Rsa.RsaPrivateKey** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/rsa.nra#L180)
   A fixed placeholder for the private key.
 - **Rsa** · [`export let parse_public_key = func(modulus: uint8[list], exponent: uint8[list]) -> Result<RsaPublicKey>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/rsa.nra#L270)
   A public key from outside the program. Unusable numbers are `Custom` code `crypto.invalid_key`; a modulus below 2048 bits under a policy that denies `Rsa1024` is `Custom` code `crypto.policy`. Tagged `.NoDiscard`. Since 0.3.0.

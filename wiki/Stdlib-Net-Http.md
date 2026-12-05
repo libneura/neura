@@ -32,7 +32,7 @@ The following public declarations are taken from the module source; each links t
   The next bytes, at most `max`.
 - **Http.MemoryBody** · [`export let close = func -> Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http.nra#L87)
   Does nothing.
-- **Http.MemoryBody** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http.nra#L90)
+- **Http.MemoryBody** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http.nra#L90)
   The text "MemoryBody(N bytes)".
 - **Http** · [`export let HostBody = class implements BodySource`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http.nra#L96)
   The body of the request the server host assigned to this worker. Outside a server worker, reads return CapabilityDenied. Tagged `.Final`, `.NotThreadSafe`.
@@ -42,7 +42,7 @@ The following public declarations are taken from the module source; each links t
   The next bytes from the host, at most `max`.
 - **Http.HostBody** · [`export let close = func -> Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http.nra#L117)
   Does nothing: the host releases the body when the response completes.
-- **Http.HostBody** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http.nra#L120)
+- **Http.HostBody** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http.nra#L120)
   The text "HostBody".
 - **Http** · [`export let BodyReader = class implements Closeable`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http.nra#L126)
   Reads a request body in chunks within the request's limit; a closeable owner (close it when done; `using` is not in this branch). Tagged `.Final`, `.NotThreadSafe`.
@@ -54,7 +54,7 @@ The following public declarations are taken from the module source; each links t
   Bytes read so far.
 - **Http.BodyReader** · [`export let close = func -> Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http.nra#L162)
   Closes the source; closing again does nothing.
-- **Http.BodyReader** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http.nra#L171)
+- **Http.BodyReader** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http.nra#L171)
   The text "BodyReader(N bytes read)".
 - **Http** · [`export let BodySink = interface`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http.nra#L175)
   Where a response body goes: memory, or the server host.
@@ -70,7 +70,7 @@ The following public declarations are taken from the module source; each links t
   The bytes written so far (the sink's own list).
 - **Http.MemorySink** · [`export let is_closed = func -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http.nra#L215)
   Whether close ran.
-- **Http.MemorySink** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http.nra#L218)
+- **Http.MemorySink** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http.nra#L218)
   The text "MemorySink(N bytes)".
 - **Http** · [`export let HostSink = class implements BodySink`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http.nra#L224)
   The response body of the current host request, after its response head has been sent. Writes and close return CapabilityDenied outside a server worker. Tagged `.Final`, `.NotThreadSafe`.
@@ -80,7 +80,7 @@ The following public declarations are taken from the module source; each links t
   Hands the bytes to the host, which applies backpressure.
 - **Http.HostSink** · [`export let close = func -> Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http.nra#L233)
   Ends the body at the host.
-- **Http.HostSink** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http.nra#L236)
+- **Http.HostSink** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http.nra#L236)
   The text "HostSink".
 - **Http** · [`export let Principal = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http.nra#L243)
   The authenticated identity of a request, produced by an `Authenticator`. Tagged `.Final`, `.NotThreadSafe`.
@@ -94,11 +94,11 @@ The following public declarations are taken from the module source; each links t
   The scopes, as a new list. Tagged `.NoDiscard`.
 - **Http.Principal** · [`export let has_scope = func(scope_name: string) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http.nra#L276)
   Whether `scope` was granted.
-- **Http.Principal** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http.nra#L286)
+- **Http.Principal** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http.nra#L286)
   Equal subject, scheme and scopes.
-- **Http.Principal** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http.nra#L306)
+- **Http.Principal** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http.nra#L306)
   Combines subject, scheme and scopes.
-- **Http.Principal** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http.nra#L316)
+- **Http.Principal** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http.nra#L316)
   The text "Principal(scheme:subject)".
 - **Http** · [`export let Params = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http.nra#L321)
   An ordered list of names and values: the path parameters of a matched route, or query pairs. Tagged `.Final`, `.NotThreadSafe`.
@@ -118,11 +118,11 @@ The following public declarations are taken from the module source; each links t
   The name of pair `index`.
 - **Http.Params** · [`export let value_at = func(index: int) -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http.nra#L378)
   The value of pair `index`.
-- **Http.Params** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http.nra#L381)
+- **Http.Params** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http.nra#L381)
   Equal pairs in equal order.
-- **Http.Params** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http.nra#L397)
+- **Http.Params** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http.nra#L397)
   Combines every name and value.
-- **Http.Params** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http.nra#L407)
+- **Http.Params** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http.nra#L407)
   The text "Params{a=1, b=2}".
 - **Http** · [`export let Request = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http.nra#L424)
   One HTTP request: immutable fields and a body read once (Backend030, "HTTP"). `path` is the request target's path, still percent-encoded; `query` the text after `?` without it ("" when absent). An absolute-form target (`http://host/path`) keeps its path and query. `body()` reads the whole body within the limit and keeps it, so later calls and `open_body()` see the same bytes; `open_body()` before `body()` streams the body and can be called once. `headers` returns a copy, so a handler cannot change the request. Tagged `.Final`, `.NotThreadSafe`.
@@ -162,7 +162,7 @@ The following public declarations are taken from the module source; each links t
   The body as a chunk reader within `body_limit`; close it when done. After `body()` it reads the kept bytes; otherwise it can be opened once. Tagged `.NoDiscard`.
 - **Http.Request** · [`export let with_principal = func(who: Principal) -> Request`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http.nra#L561)
   The same request carrying `who` as its principal. The copy shares the body. Tagged `.NoDiscard`.
-- **Http.Request** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http.nra#L580)
+- **Http.Request** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http.nra#L580)
   The text "Request(METHOD target)".
 - **Http** · [`export let Response = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http.nra#L590)
   An HTTP response: a status, headers, and a body of bytes or a stream (Backend030, "HTTP"). The header map is the response's own and mutable, so middleware can add fields on the way out. A streamed body is a producer that writes to a `BodySink` when the response is sent (`write_to`). Tagged `.Final`, `.NotThreadSafe`.
@@ -182,7 +182,7 @@ The following public declarations are taken from the module source; each links t
   Writes the body to `sink` and closes it: the bytes, or whatever the producer writes. Tagged `.NoDiscard`.
 - **Http.Response** · [`export let without_body = func -> Response`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http.nra#L651)
   The same status and a copy of the fields with no body, as a HEAD answer: a byte body's length becomes `Content-Length` unless the field is already set; a stream is not run. Tagged `.NoDiscard`.
-- **Http.Response** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http.nra#L660)
+- **Http.Response** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http.nra#L660)
   The text "Response(STATUS, N bytes)" or "Response(STATUS, streamed)".
 - **Http** · [`export let empty = func(status: int) -> Response`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http.nra#L668)
   A response with an empty body. Tagged `.NoDiscard`.
@@ -218,7 +218,7 @@ The following public declarations are taken from the module source; each links t
   Continues with `service`.
 - **Http.Next** · [`export let call = func(request: Request) -> Result<Response>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http.nra#L787)
   Runs the rest of the chain.
-- **Http.Next** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http.nra#L790)
+- **Http.Next** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http.nra#L790)
   The text "Next".
 - **Http** · [`export let MiddlewareFilter = class implements filters.SimpleFilter<Request, Response>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http.nra#L891)
   A middleware as a `Std.Net.Filter.SimpleFilter<Request, Response>`. Tagged `.Final`, `.NotThreadSafe`.
@@ -226,7 +226,7 @@ The following public declarations are taken from the module source; each links t
   Wraps `middleware`.
 - **Http.MiddlewareFilter** · [`export let apply = func(request: Request, next: services.Service<Request, Response>) -> Result<Response>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http.nra#L901)
   Runs the middleware with `next` as the rest of the chain.
-- **Http.MiddlewareFilter** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http.nra#L907)
+- **Http.MiddlewareFilter** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http.nra#L907)
   The text "MiddlewareFilter".
 - **Http** · [`export let as_filter = func(middleware: func(Request, Next) -> Result<Response>) -> filters.SimpleFilter<Request, Response>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http.nra#L912)
   `middleware` as a simple filter. Tagged `.NoDiscard`.
@@ -254,7 +254,7 @@ The following public declarations are taken from the module source; each links t
   Appends a middleware that runs after the earlier ones and before the handler.
 - **Http.Route** · [`export let middleware_count = func -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http.nra#L975)
   The number of the route's own middlewares.
-- **Http.Route** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http.nra#L978)
+- **Http.Route** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http.nra#L978)
   The text "Route(METHOD host/pattern)".
 - **Http** · [`export let Routes = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http.nra#L988)
   A group of routes for `Router.mount`, such as a generated contract adapter's. A group may be bound to a host pattern (an addition to Backend030): an exact host name such as "api.example.com", or "*.example.com" for any host with one or more labels before ".example.com"; case is ignored and the request's port is not compared. The group's `use` middlewares run before each route's own middlewares, after the router's. Tagged `.Final`, `.NotThreadSafe`.
@@ -282,7 +282,7 @@ The following public declarations are taken from the module source; each links t
   The number of routes.
 - **Http.Routes** · [`export let route_at = func(index: int) -> Route`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http.nra#L1041)
   Route `index`.
-- **Http.Routes** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http.nra#L1044)
+- **Http.Routes** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http.nra#L1044)
   The text "Routes(host, N routes)".
 - **Http** · [`export let Router = class implements services.Service<Request, Response>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http.nra#L1102)
   The application's routes and middleware; dispatches one request to one response (Backend030, "HTTP"). A `Std.Net.Service<Request, Response>` whose `call` never fails. Patterns are "/" or "/" followed by segments separated by "/": a literal segment of path characters without braces, or `{name}` with an identifier name, which matches one non-empty segment. Registration never fails; an invalid pattern or a second route with the same host, method and shape (parameter names ignored) is recorded and reported by `check`, the startup check, and such a route is never matched. Dispatch: the request's host selects the trees to search: exact host groups, then wildcard groups, in the order mounted, then the routes for any host. The first tree with a route for the method and path wins (literal before parameter at every segment, backtracking). HEAD uses the GET route and drops the body. Without a match, a path that some route matches under other methods is 405 with `Allow` (GET, HEAD, POST, PUT, PATCH, DELETE in that order, then other methods as registered; HEAD is listed with GET), otherwise 404; both carry the framework envelope. The router's `use` middlewares wrap every request, including 404 and 405 answers (so `cors` can answer preflight requests and `request_log` sees misses); a route's group and own middlewares wrap only that route's handler. Tagged `.Final`, `.NotThreadSafe`.
@@ -320,7 +320,7 @@ The following public declarations are taken from the module source; each links t
   Sends "request ID failed: MESSAGE" for `problem` to the error sink (`on_error`), as `dispatch` does for a handler or middleware error. Adapters that fail after dispatch, such as `Std.Net.Http.AppHandler` collecting a streamed body, report through it so every failure reaches one sink.
 - **Http.Router** · [`export let call = func(request: Request) -> Result<Response>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http.nra#L1264)
   `dispatch` as a service call: always Ok.
-- **Http.Router** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http.nra#L1267)
+- **Http.Router** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http.nra#L1267)
   The text "Router(N routes)".
 - **Http** · [`export let Authenticator = interface`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http.nra#L1348)
   Establishes who sent a request: Ok(Some) for an authenticated principal, Ok(None) for none, Err when the check itself failed (Backend030, "HTTP").
@@ -330,7 +330,7 @@ The following public declarations are taken from the module source; each links t
   Checks tokens with `check`.
 - **Http.BearerAuthenticator** · [`export let authenticate = func(request: Request) -> Result<Optional<Principal>>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http.nra#L1367)
   None without an `Authorization: Bearer` field or with a malformed token; otherwise the check's answer.
-- **Http.BearerAuthenticator** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http.nra#L1376)
+- **Http.BearerAuthenticator** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http.nra#L1376)
   The fixed text "BearerAuthenticator" (it holds no token).
 - **Http** · [`export let bearer = func(check: func(string) -> Result<Optional<Principal>>) -> Authenticator`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http.nra#L1381)
   A bearer authenticator over `check`. Tagged `.NoDiscard`.
@@ -364,7 +364,7 @@ The following public declarations are taken from the module source; each links t
   Adds the response fields for an admitted actual request from `origin`.
 - **Http.CorsPolicy** · [`export let preflight = func(origin: string) -> Response`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http.nra#L1584)
   The 204 answer to an admitted preflight request from `origin`. Tagged `.NoDiscard`.
-- **Http.CorsPolicy** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http.nra#L1598)
+- **Http.CorsPolicy** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http.nra#L1598)
   The text "CorsPolicy(origins)".
 - **Http** · [`export let cors = func(policy: CorsPolicy) -> func(Request, Next) -> Result<Response>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http.nra#L1608)
   A middleware applying `policy` (Fetch standard CORS protocol). A request without `Origin` passes unchanged. A preflight (OPTIONS with `Access-Control-Request-Method`) is answered here: 204 with the policy's fields when the origin, method and requested headers are admitted, 403 with the envelope otherwise. Other requests run the chain; an admitted origin's response gets `Access-Control-Allow-Origin` (the origin itself, never "*") and `Vary: Origin`; a refused origin's response is left without them, so the browser withholds it. Tagged `.NoDiscard`.
@@ -394,7 +394,7 @@ The following public declarations are taken from the module source; each links t
   The credentials mode (default SameOrigin, as in the Fetch standard).
 - **Http.ClientRequest** · [`export let set_credentials = func(mode: CredentialsMode)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http.nra#L1699)
   Sets the credentials mode.
-- **Http.ClientRequest** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http.nra#L1704)
+- **Http.ClientRequest** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http.nra#L1704)
   The text "ClientRequest(METHOD url)".
 - **Http** · [`export let Transport = interface`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http.nra#L1708)
   What carries a client request: the host's `neura.http.fetch`, or a test double.
@@ -404,7 +404,7 @@ The following public declarations are taken from the module source; each links t
   The host transport.
 - **Http.HostTransport** · [`export let fetch = func(request: ClientRequest) -> Result<Response>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http.nra#L1721)
   Sends the request through the host.
-- **Http.HostTransport** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http.nra#L1724)
+- **Http.HostTransport** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http.nra#L1724)
   The text "HostTransport".
 - **Http** · [`export let Client = class implements services.Service<ClientRequest, Response>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http.nra#L1731)
   An HTTP client over a transport (Components030, "HTTP clients"); a `Std.Net.Service<ClientRequest, Response>`. The URL must be absolute `http` or `https`; otherwise the send fails with InvalidInput before the transport is called. Tagged `.Final`, `.NotThreadSafe`.
@@ -420,7 +420,7 @@ The following public declarations are taken from the module source; each links t
   A GET of `url`. Tagged `.NoDiscard`.
 - **Http.Client** · [`export let post = func(url: string, content_type: string, body: uint8[list]) -> Result<Response>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http.nra#L1773)
   A POST of `body` with `content_type` to `url`. Tagged `.NoDiscard`.
-- **Http.Client** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http.nra#L1781)
+- **Http.Client** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http.nra#L1781)
   The text "Client".
 - **Http** · [`export let parse_query = func(query: string) -> Params`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http.nra#L1837)
   The pairs of an `application/x-www-form-urlencoded` query: split on "&", then on the first "="; "+" is a space and percent escapes are decoded (invalid escapes and invalid UTF-8 are kept as written). Tagged `.NoDiscard`.

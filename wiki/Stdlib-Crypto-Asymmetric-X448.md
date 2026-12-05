@@ -17,16 +17,16 @@ The following public declarations are taken from the module source; each links t
   `Algorithm.X448`.
 - **X448.X448** · [`export let diffie_hellman = func(private_key: X448PrivateKey, peer: X448PublicKey) -> Result<SecretBytes>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/x448.nra#L40)
   The shared secret of the private key and the peer's public key; see `X448PrivateKey.diffie_hellman`. Tagged `.NoDiscard`.
-- **X448.X448** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/x448.nra#L43)
+- **X448.X448** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/x448.nra#L43)
 - **X448** · [`export let X448PublicKey = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/x448.nra#L48)
   An X448 public key: 56 bytes, the u-coordinate little-endian. Equal keys have equal bytes. Tagged `.Final`. Since 0.3.0.
 - **X448.X448PublicKey** · [`export let init = func(bytes: uint8[list])`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/x448.nra#L52)
   Copies the 56 bytes; another length traps (use `parse_public_key` for outside input).
 - **X448.X448PublicKey** · [`export let to_bytes = func -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/x448.nra#L62)
   A copy of the 56 bytes. Tagged `.NoDiscard`.
-- **X448.X448PublicKey** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/x448.nra#L64)
-- **X448.X448PublicKey** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/x448.nra#L71)
-- **X448.X448PublicKey** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/x448.nra#L79)
+- **X448.X448PublicKey** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/x448.nra#L64)
+- **X448.X448PublicKey** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/x448.nra#L71)
+- **X448.X448PublicKey** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/x448.nra#L79)
 - **X448** · [`export let X448PrivateKey = class implements PrivateKey<X448>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/x448.nra#L85)
   An X448 private key: 56 bytes in secret memory, with its public key. `to_string` never prints it. Tagged `.Final`. Since 0.3.0.
 - **X448.X448PrivateKey** · [`export let init = func(bytes: uint8[list])`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/x448.nra#L90)
@@ -40,7 +40,7 @@ The following public declarations are taken from the module source; each links t
   The matching public key. Tagged `.NoDiscard`.
 - **X448.X448PrivateKey** · [`export let diffie_hellman = func(peer: X448PublicKey) -> Result<SecretBytes>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/x448.nra#L112)
   X448(this key, the peer's key). An all-zero result is `Custom` code `crypto.key_agreement`: the peer sent a small-order point. Tagged `.NoDiscard`.
-- **X448.X448PrivateKey** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/x448.nra#L124)
+- **X448.X448PrivateKey** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/x448.nra#L124)
   A fixed placeholder, never the key.
 - **X448** · [`export let generate_key_pair = func -> Result<X448PrivateKey>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/x448.nra#L137)
   A new private key from 56 bytes of `Entropy.os_bytes`, or from the given generator. Fails when the entropy source fails. Tagged `.NoDiscard`. Since 0.3.0.

@@ -25,7 +25,7 @@ The following public declarations are taken from the module source; each links t
   Adds the bytes to the message.
 - **Sha256.Sha256** · [`export let finish = func -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/digest/sha256.nra#L33)
   Pads the message, ends the digest, and returns the 32 bytes of the hash.
-- **Sha256.Sha256** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/digest/sha256.nra#L36)
+- **Sha256.Sha256** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/digest/sha256.nra#L36)
   Names the hasher.
 - **Sha256** · [`export let create = func -> Sha256`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/digest/sha256.nra#L41)
   A new digest with no bytes added. Tagged `.Pure`, `.ThreadSafe`.

@@ -30,7 +30,7 @@ The following public declarations are taken from the module source; each links t
   The nearest-rank `p`-th percentile, or None when the window is empty. `p` must be from 1 through 100, else the call traps with "invalid argument: percentile". Tagged `.NoDiscard`.
 - **LatencyWindow.LatencyWindow** · [`export let clear = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/latency-window.nra#L72)
   Removes every sample.
-- **LatencyWindow.LatencyWindow** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/latency-window.nra#L80)
+- **LatencyWindow.LatencyWindow** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/latency-window.nra#L80)
   Text such as "LatencyWindow(12 of 100 samples)".
 - **LatencyWindow** · [`export let of = func(capacity: int) -> LatencyWindow`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/latency-window.nra#L86)
   An empty window of `capacity` samples. Tagged `.NoDiscard`.

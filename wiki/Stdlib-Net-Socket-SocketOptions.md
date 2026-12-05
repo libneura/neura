@@ -34,11 +34,11 @@ The following public declarations are taken from the module source; each links t
   True when no option is set and multipath is off, so applying needs no host call. Tagged `.Pure`.
 - **SocketOptions.SocketOptions** · [`export let value_of = func(option: int) -> int64`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/socket-options.nra#L88)
   The value set for option number `option`, or -1 when it is not set. Tagged `.Pure`.
-- **SocketOptions.SocketOptions** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/socket-options.nra#L99)
+- **SocketOptions.SocketOptions** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/socket-options.nra#L99)
   Equal when the kind, the settings and the multipath flag are.
-- **SocketOptions.SocketOptions** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/socket-options.nra#L119)
+- **SocketOptions.SocketOptions** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/socket-options.nra#L119)
   A hash consistent with equals.
-- **SocketOptions.SocketOptions** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/socket-options.nra#L130)
+- **SocketOptions.SocketOptions** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/socket-options.nra#L130)
   Text such as "SocketOptions(TcpStream: no_delay=1, keep_alive=1)".
 - **SocketOptions** · [`export let SocketOptionsBuilder = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/socket-options.nra#L148)
   Collects option values; `build` validates them for one socket kind. Setting an option again replaces its value. Tagged `.Final`, `.NotThreadSafe`.
@@ -72,7 +72,7 @@ The following public declarations are taken from the module source; each links t
   Creates the socket with Multipath TCP (`IPPROTO_MPTCP`, Linux 5.6 and later; Unsupported on Windows).
 - **SocketOptions.SocketOptionsBuilder** · [`export let build = func(kind: SocketKind) -> Result<SocketOptions>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/socket-options.nra#L235)
   The validated option set for `kind`, or the first problem as a Custom error with the code `socket.options` (see the module documentation). Tagged `.NoDiscard`.
-- **SocketOptions.SocketOptionsBuilder** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/socket-options.nra#L293)
+- **SocketOptions.SocketOptionsBuilder** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/socket-options.nra#L293)
   Text such as "SocketOptionsBuilder".
 - **SocketOptions** · [`export let builder = func -> SocketOptionsBuilder`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/socket-options.nra#L311)
   An empty builder. Tagged `.NoDiscard`.

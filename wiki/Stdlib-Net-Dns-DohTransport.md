@@ -32,7 +32,7 @@ The following public declarations are taken from the module source; each links t
   A stream transport (HTTP responses are never truncated for size).
 - **DohTransport.DohTransport** · [`export let exchange = func(query: messages.Message) -> Result<messages.Message>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/doh-transport.nra#L45)
   One DoH exchange.
-- **DohTransport.DohTransport** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/doh-transport.nra#L53)
+- **DohTransport.DohTransport** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/doh-transport.nra#L53)
   Text such as "DohTransport(POST https://dns.example/dns-query)".
 - **DohTransport** · [`export let wire_query = func(query: messages.Message) -> Result<uint8[list]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/doh-transport.nra#L59)
   The query's wire form with DNS ID 0 (RFC 8484 section 4.1). Tagged `.NoDiscard`.

@@ -44,11 +44,11 @@ The following public declarations are taken from the module source; each links t
   Always `AddressFamily.Ipv4`. Tagged `.Pure`.
 - **Ipv4Addr.Ipv4Addr** · [`export let compare_to = func(other: Ipv4Addr) -> Ordering`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/ipv4-addr.nra#L85)
   Compares the unsigned values. Tagged `.Pure`.
-- **Ipv4Addr.Ipv4Addr** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/ipv4-addr.nra#L91)
+- **Ipv4Addr.Ipv4Addr** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/ipv4-addr.nra#L91)
   Tests whether another address is an `Ipv4Addr` with the same value.
-- **Ipv4Addr.Ipv4Addr** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/ipv4-addr.nra#L100)
+- **Ipv4Addr.Ipv4Addr** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/ipv4-addr.nra#L100)
   Combines 17 with the value. Tagged `.Pure`.
-- **Ipv4Addr.Ipv4Addr** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/ipv4-addr.nra#L104)
+- **Ipv4Addr.Ipv4Addr** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/ipv4-addr.nra#L104)
   The dotted-decimal form, for example `192.0.2.1`. Tagged `.Pure`.
 - **Ipv4Addr** · [`export let of = func(a: int, b: int, c: int, d: int) -> Ipv4Addr`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/ipv4-addr.nra#L114)
   The address `a.b.c.d`; traps when a part is outside 0 to 255. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.

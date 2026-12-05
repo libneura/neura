@@ -101,11 +101,11 @@ The following public declarations are taken from the module source; each links t
   Returns the entry with the least key strictly above `key`, or `None` when absent. Tagged `.NoDiscard`.
 - **TreeMap.TreeMap** · [`export let validate = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/tree-map.nra#L449)
   Traps with "invalid state: tree ..." on a broken invariant: AVL balance, stored heights, ascending key order, reciprocal parent links, a nil parent at the root, and the count.
-- **TreeMap.TreeMap** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/tree-map.nra#L496)
+- **TreeMap.TreeMap** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/tree-map.nra#L496)
   Another TreeMap of the same size in which, for each of its entries, this map holds an equal value for the key.
-- **TreeMap.TreeMap** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/tree-map.nra#L519)
+- **TreeMap.TreeMap** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/tree-map.nra#L519)
   The wrapping sum over entries of the key hash exclusive-or the value hash.
-- **TreeMap.TreeMap** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/tree-map.nra#L532)
+- **TreeMap.TreeMap** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/tree-map.nra#L532)
   Formats entries as `{k: v, k2: v2}` in ascending order. The map prints "(this collection)" where its own text reaches it again.
 - **TreeMap** · [`export let create = func<K, V>(comparator: func(K, K) -> ordering.Ordering) -> TreeMap<K, V>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/tree-map.nra#L898)
   An empty map ordered by `comparator`, which must define a total order.

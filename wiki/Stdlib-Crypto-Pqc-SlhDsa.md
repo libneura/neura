@@ -29,9 +29,9 @@ The following public declarations are taken from the module source; each links t
   Copies the encoded key; a wrong length traps with `invalid argument` (use `SlhDsa.parse_public_key` for keys from outside the program).
 - **SlhDsa.SlhDsaPublicKey** · [`export let to_bytes = func -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pqc/slh-dsa.nra#L115)
   A copy of the encoded key. Tagged `.NoDiscard`.
-- **SlhDsa.SlhDsaPublicKey** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pqc/slh-dsa.nra#L117)
-- **SlhDsa.SlhDsaPublicKey** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pqc/slh-dsa.nra#L133)
-- **SlhDsa.SlhDsaPublicKey** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pqc/slh-dsa.nra#L141)
+- **SlhDsa.SlhDsaPublicKey** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pqc/slh-dsa.nra#L117)
+- **SlhDsa.SlhDsaPublicKey** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pqc/slh-dsa.nra#L133)
+- **SlhDsa.SlhDsaPublicKey** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pqc/slh-dsa.nra#L141)
 - **SlhDsa** · [`export let SlhDsaPrivateKey = class implements PrivateKey<SlhDsaSigner>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pqc/slh-dsa.nra#L148)
   An SLH-DSA private key (SK.seed || SK.prf || PK.seed || PK.root) in secret memory. `to_string` never prints it. Tagged `.Final`. Since 0.3.0.
 - **SlhDsa.SlhDsaPrivateKey** · [`export last parameter_set: ParameterSet`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pqc/slh-dsa.nra#L150)
@@ -46,7 +46,7 @@ The following public declarations are taken from the module source; each links t
   PK.seed || PK.root, the second half of the key.
 - **SlhDsa.SlhDsaPrivateKey** · [`export let public_key = func -> SlhDsaPublicKey`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pqc/slh-dsa.nra#L178)
   The matching public key. Tagged `.NoDiscard`.
-- **SlhDsa.SlhDsaPrivateKey** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pqc/slh-dsa.nra#L181)
+- **SlhDsa.SlhDsaPrivateKey** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pqc/slh-dsa.nra#L181)
   A fixed placeholder, never the key.
 - **SlhDsa** · [`export let key_pair_from_seed = func(set: ParameterSet, sk_seed: uint8[list], sk_prf: uint8[list], pk_seed: uint8[list]) -> SlhDsaPrivateKey`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pqc/slh-dsa.nra#L186)
   slh_keygen_internal (FIPS 205, Algorithm 18) from the three n-byte seeds; another length traps. Tagged `.NoDiscard`. Since 0.3.0.
@@ -78,7 +78,7 @@ The following public declarations are taken from the module source; each links t
   Hedged hash_slh_sign. Fails when the entropy source fails. Tagged `.NoDiscard`.
 - **SlhDsa.SlhDsaSigner** · [`export let sign = func(message: uint8[list]) -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pqc/slh-dsa.nra#L351)
   Hedged pure SLH-DSA with an empty context. Traps with `unavailable: ...` when the entropy source fails; `try_sign` returns that failure instead.
-- **SlhDsa.SlhDsaSigner** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pqc/slh-dsa.nra#L362)
+- **SlhDsa.SlhDsaSigner** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pqc/slh-dsa.nra#L362)
 - **SlhDsa** · [`export let SlhDsaVerifier = class implements Verifier<SlhDsaPublicKey, uint8[list]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pqc/slh-dsa.nra#L368)
   Verifies SLH-DSA signatures under a public key. `verify` is pure SLH-DSA with an empty context. A signature of the wrong length, a context longer than 255 bytes, or a failed check gives false. Tagged `.Final`. Since 0.3.0.
 - **SlhDsa.SlhDsaVerifier** · [`export let init = func(public_key: SlhDsaPublicKey)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pqc/slh-dsa.nra#L373)
@@ -93,7 +93,7 @@ The following public declarations are taken from the module source; each links t
 - **SlhDsa.SlhDsaVerifier** · [`export let verify_prehash = func(message: uint8[list], signature: uint8[list], context: uint8[list], hash: Algorithm) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pqc/slh-dsa.nra#L404)
   hash_slh_verify (FIPS 205, Algorithm 25) with the pre-hash function `hash`. Tagged `.NoDiscard`.
 - **SlhDsa.SlhDsaVerifier** · [`export let verify = func(message: uint8[list], signature: uint8[list]) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pqc/slh-dsa.nra#L412)
-- **SlhDsa.SlhDsaVerifier** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pqc/slh-dsa.nra#L415)
+- **SlhDsa.SlhDsaVerifier** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pqc/slh-dsa.nra#L415)
 <!-- END SOURCE API -->
 
 ## Shared contracts

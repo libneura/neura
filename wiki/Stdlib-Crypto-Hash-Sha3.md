@@ -33,7 +33,7 @@ The following public declarations are taken from the module source; each links t
   Adds the bytes to the message.
 - **Sha3.Sha3_224** · [`export let finish = func -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/hash/sha3.nra#L46)
   Ends the digest and returns the 28-byte hash. A second call traps.
-- **Sha3.Sha3_224** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/hash/sha3.nra#L53)
+- **Sha3.Sha3_224** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/hash/sha3.nra#L53)
 - **Sha3** · [`export let sha3_224 = func(bytes: uint8[list]) -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/hash/sha3.nra#L58)
   The SHA3-224 hash of the bytes. Tagged `.NoDiscard`. Since 0.3.0.
 - **Sha3** · [`export let Sha3_256 = class implements StreamingDigest<Sha3_256>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/hash/sha3.nra#L66)
@@ -52,7 +52,7 @@ The following public declarations are taken from the module source; each links t
   Adds the bytes to the message.
 - **Sha3.Sha3_256** · [`export let finish = func -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/hash/sha3.nra#L90)
   Ends the digest and returns the 32-byte hash. A second call traps.
-- **Sha3.Sha3_256** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/hash/sha3.nra#L97)
+- **Sha3.Sha3_256** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/hash/sha3.nra#L97)
 - **Sha3** · [`export let sha3_256 = func(bytes: uint8[list]) -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/hash/sha3.nra#L102)
   The SHA3-256 hash of the bytes. Tagged `.NoDiscard`. Since 0.3.0.
 - **Sha3** · [`export let Sha3_384 = class implements StreamingDigest<Sha3_384>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/hash/sha3.nra#L110)
@@ -71,7 +71,7 @@ The following public declarations are taken from the module source; each links t
   Adds the bytes to the message.
 - **Sha3.Sha3_384** · [`export let finish = func -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/hash/sha3.nra#L134)
   Ends the digest and returns the 48-byte hash. A second call traps.
-- **Sha3.Sha3_384** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/hash/sha3.nra#L141)
+- **Sha3.Sha3_384** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/hash/sha3.nra#L141)
 - **Sha3** · [`export let sha3_384 = func(bytes: uint8[list]) -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/hash/sha3.nra#L146)
   The SHA3-384 hash of the bytes. Tagged `.NoDiscard`. Since 0.3.0.
 - **Sha3** · [`export let Sha3_512 = class implements StreamingDigest<Sha3_512>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/hash/sha3.nra#L154)
@@ -90,7 +90,7 @@ The following public declarations are taken from the module source; each links t
   Adds the bytes to the message.
 - **Sha3.Sha3_512** · [`export let finish = func -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/hash/sha3.nra#L178)
   Ends the digest and returns the 64-byte hash. A second call traps.
-- **Sha3.Sha3_512** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/hash/sha3.nra#L185)
+- **Sha3.Sha3_512** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/hash/sha3.nra#L185)
 - **Sha3** · [`export let sha3_512 = func(bytes: uint8[list]) -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/hash/sha3.nra#L190)
   The SHA3-512 hash of the bytes. Tagged `.NoDiscard`. Since 0.3.0.
 - **Sha3** · [`export let Shake128 = class implements ExtendableOutput<Shake128>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/hash/sha3.nra#L198)
@@ -111,7 +111,7 @@ The following public declarations are taken from the module source; each links t
   The first 32 bytes of output (or the next 32, if output was already read).
 - **Sha3.Shake128** · [`export let squeeze = func(count: int) -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/hash/sha3.nra#L226)
   The next `count` bytes of output.
-- **Sha3.Shake128** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/hash/sha3.nra#L228)
+- **Sha3.Shake128** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/hash/sha3.nra#L228)
 - **Sha3** · [`export let shake128 = func(bytes: uint8[list], length: int) -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/hash/sha3.nra#L233)
   The first `length` bytes of SHAKE128 of the bytes. Tagged `.NoDiscard`. Since 0.3.0.
 - **Sha3** · [`export let Shake256 = class implements ExtendableOutput<Shake256>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/hash/sha3.nra#L241)
@@ -132,7 +132,7 @@ The following public declarations are taken from the module source; each links t
   The first 64 bytes of output (or the next 64, if output was already read).
 - **Sha3.Shake256** · [`export let squeeze = func(count: int) -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/hash/sha3.nra#L269)
   The next `count` bytes of output.
-- **Sha3.Shake256** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/hash/sha3.nra#L271)
+- **Sha3.Shake256** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/hash/sha3.nra#L271)
 - **Sha3** · [`export let shake256 = func(bytes: uint8[list], length: int) -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/hash/sha3.nra#L276)
   The first `length` bytes of SHAKE256 of the bytes. Tagged `.NoDiscard`. Since 0.3.0.
 - **Sha3** · [`export let CShake128 = class implements ExtendableOutput<CShake128>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/hash/sha3.nra#L284)
@@ -153,7 +153,7 @@ The following public declarations are taken from the module source; each links t
   The first 32 bytes of output (or the next 32, if output was already read).
 - **Sha3.CShake128** · [`export let squeeze = func(count: int) -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/hash/sha3.nra#L315)
   The next `count` bytes of output.
-- **Sha3.CShake128** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/hash/sha3.nra#L317)
+- **Sha3.CShake128** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/hash/sha3.nra#L317)
 - **Sha3** · [`export let cshake128 = func(bytes: uint8[list], length: int, function_name: uint8[list], customization: uint8[list]) -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/hash/sha3.nra#L322)
   The first `length` bytes of cSHAKE128(bytes, length, function_name, customization). Tagged `.NoDiscard`. Since 0.3.0.
 - **Sha3** · [`export let CShake256 = class implements ExtendableOutput<CShake256>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/hash/sha3.nra#L331)
@@ -174,7 +174,7 @@ The following public declarations are taken from the module source; each links t
   The first 64 bytes of output (or the next 64, if output was already read).
 - **Sha3.CShake256** · [`export let squeeze = func(count: int) -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/hash/sha3.nra#L362)
   The next `count` bytes of output.
-- **Sha3.CShake256** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/hash/sha3.nra#L364)
+- **Sha3.CShake256** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/hash/sha3.nra#L364)
 - **Sha3** · [`export let cshake256 = func(bytes: uint8[list], length: int, function_name: uint8[list], customization: uint8[list]) -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/hash/sha3.nra#L369)
   The first `length` bytes of cSHAKE256(bytes, length, function_name, customization). Tagged `.NoDiscard`. Since 0.3.0.
 - **Sha3** · [`export let start = func(rate: int, function_name: uint8[list], customization: uint8[list]) -> keccak.Sponge`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/hash/sha3.nra#L379)
@@ -197,7 +197,7 @@ The following public declarations are taken from the module source; each links t
   The first 32 bytes of output (or the next 32, if output was already read).
 - **Sha3.TurboShake128** · [`export let squeeze = func(count: int) -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/hash/sha3.nra#L425)
   The next `count` bytes of output.
-- **Sha3.TurboShake128** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/hash/sha3.nra#L427)
+- **Sha3.TurboShake128** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/hash/sha3.nra#L427)
 - **Sha3** · [`export let TurboShake256 = class implements ExtendableOutput<TurboShake256>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/hash/sha3.nra#L432)
   TurboSHAKE256 (RFC 9861). The Keccak-p[1600, 12] sponge with a domain byte D from 0x01 to 0x7F (0x1F by default). Tagged `.Final`. Since 0.3.0.
 - **Sha3.TurboShake256** · [`export let init = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/hash/sha3.nra#L437)
@@ -216,7 +216,7 @@ The following public declarations are taken from the module source; each links t
   The first 64 bytes of output (or the next 64, if output was already read).
 - **Sha3.TurboShake256** · [`export let squeeze = func(count: int) -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/hash/sha3.nra#L466)
   The next `count` bytes of output.
-- **Sha3.TurboShake256** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/hash/sha3.nra#L468)
+- **Sha3.TurboShake256** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/hash/sha3.nra#L468)
 <!-- END SOURCE API -->
 
 ## Detailed contracts

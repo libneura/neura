@@ -63,15 +63,15 @@ The following public declarations are taken from the module source; each links t
   Bit n of the magnitude. A negative n traps. Tagged `.Pure`.
 - **BigInteger.BigInteger** · [`export let compare_to = func(other: BigInteger) -> Ordering`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/math/big-integer.nra#L260)
   Compares signed values by sign and then magnitude. Tagged `.Pure`.
-- **BigInteger.BigInteger** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/math/big-integer.nra#L273)
+- **BigInteger.BigInteger** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/math/big-integer.nra#L273)
   Tests whether another BigInteger has the same sign and magnitude. Reading the argument can run its class hook.
-- **BigInteger.BigInteger** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/math/big-integer.nra#L283)
+- **BigInteger.BigInteger** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/math/big-integer.nra#L283)
   Starts at 0, combines each limb from most to least significant, then negates (wrapping) for a negative value. Tagged `.Pure`.
 - **BigInteger.BigInteger** · [`export let to_int64 = func -> Optional<int64>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/math/big-integer.nra#L293)
   Returns Some when the value fits in int64, or None otherwise. Tagged `.NoDiscard`, `.Pure`.
 - **BigInteger.BigInteger** · [`export let to_float64 = func -> float64`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/math/big-integer.nra#L321)
   The nearest float64, ties to even; an infinity beyond the range. Tagged `.Pure`.
-- **BigInteger.BigInteger** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/math/big-integer.nra#L341)
+- **BigInteger.BigInteger** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/math/big-integer.nra#L341)
   Decimal, by repeated division by 10^9 and nine-digit groups. Tagged `.Pure`.
 - **BigInteger.BigInteger** · [`export let to_string_radix = func(radix: int) -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/math/big-integer.nra#L345)
   Lowercase digits. A radix outside 2 through 36 traps. Tagged `.Pure`.

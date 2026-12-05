@@ -46,11 +46,11 @@ The following public declarations are taken from the module source; each links t
   The pseudo-header names in the order of the RFC examples: :method, :protocol, :scheme, :path, :authority. Tagged `.NoDiscard`.
 - **Masque.ConnectRequest** · [`export let pseudo_values = func -> string[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/masque.nra#L81)
   The pseudo-header values, parallel to `pseudo_names`. Tagged `.NoDiscard`.
-- **Masque.ConnectRequest** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/masque.nra#L92)
+- **Masque.ConnectRequest** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/masque.nra#L92)
   Equal pseudo-header values and fields.
-- **Masque.ConnectRequest** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/masque.nra#L100)
+- **Masque.ConnectRequest** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/masque.nra#L100)
   Combines the pseudo-header values and the fields.
-- **Masque.ConnectRequest** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/masque.nra#L104)
+- **Masque.ConnectRequest** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/masque.nra#L104)
   The HEADERS lines as in the RFC figures, "name = value" joined by "; ".
 - **Masque** · [`export let Tunnel = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/masque.nra#L120)
   A proxied UDP or IP flow descriptor whose transport operations return `Io(Unsupported)`. Tagged `.Final`, `.NotThreadSafe`.
@@ -64,7 +64,7 @@ The following public declarations are taken from the module source; each links t
   Returns `Io(Unsupported)` because MASQUE QUIC DATAGRAM transport is unavailable. Tagged `.NoDiscard`. Since 0.3.1.
 - **Masque.Tunnel** · [`export let close = func -> Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/masque.nra#L144)
   Returns `Io(Unsupported)` because this value owns no native MASQUE tunnel to close. Tagged `.NoDiscard`. Since 0.3.1.
-- **Masque.Tunnel** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/masque.nra#L148)
+- **Masque.Tunnel** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/masque.nra#L148)
   The protocol and path.
 - **Masque** · [`export let udp_path = func(target_host: string, target_port: int) -> Result<string>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/masque.nra#L154)
   The default CONNECT-UDP path for a target (RFC 9298 section 2), for example `/.well-known/masque/udp/192.0.2.6/443/`. Tagged `.NoDiscard`.

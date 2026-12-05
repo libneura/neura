@@ -38,7 +38,7 @@ The following public declarations are taken from the module source; each links t
   The reconnection time in milliseconds that the latest valid `retry` field set, if any.
 - **Parser.EventStreamParser** · [`export let init = func(initial_id: string, line_limit: int, event_limit: int)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/sse/parser.nra#L76)
   A parser with the limits whose ID buffer starts as `initial_id` (empty for a new source). A limit below 1 traps with "invalid argument: limit below 1".
-- **Parser.EventStreamParser** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/sse/parser.nra#L87)
+- **Parser.EventStreamParser** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/sse/parser.nra#L87)
   `EventStreamParser(max line N bytes, max event M bytes)`; the buffered text is not shown.
 - **Parser.EventStreamParser** · [`export let feed = func(chunk: uint8[list]) -> Result<SseEvent[list]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/sse/parser.nra#L93)
   Parses the chunk and returns the events it completes, in order, or a `sse.limit` error. Tagged `.NoDiscard`.

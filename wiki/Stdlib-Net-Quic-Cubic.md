@@ -54,7 +54,7 @@ The following public declarations are taken from the module source; each links t
   Whether the sender is application- or flow-control-limited.
 - **Cubic.Cubic** · [`export let name = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/cubic.nra#L183)
   "Cubic".
-- **Cubic.Cubic** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/cubic.nra#L186)
+- **Cubic.Cubic** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/cubic.nra#L186)
   Text such as "Cubic(window 12000, in flight 0)".
 - **Cubic** · [`export let k_millis = func(w_max: int64, cwnd_epoch: int64, max_datagram_size: int64) -> int64`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/cubic.nra#L193)
   K in whole milliseconds, rounded down: cbrt((w_max - cwnd_epoch) / (C * size)) seconds, with windows in bytes; 0 when `w_max` is not above `cwnd_epoch`. Tagged `.Pure`.

@@ -32,7 +32,7 @@ The following public declarations are taken from the module source; each links t
   The bytes unchanged.
 - **Codec.RawCodec** · [`export let subtype = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/codec.nra#L52)
   The subtype given.
-- **Codec.RawCodec** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/codec.nra#L55)
+- **Codec.RawCodec** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/codec.nra#L55)
   `RawCodec(subtype)`.
 - **Codec** · [`export let JsonCodec = class implements RpcCodec<JsonValue>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/codec.nra#L60)
   JSON values as UTF-8 JSON text (RFC 8259), subtype `json`. Tagged `.Final`.
@@ -44,7 +44,7 @@ The following public declarations are taken from the module source; each links t
   Parses UTF-8 JSON text.
 - **Codec.JsonCodec** · [`export let subtype = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/codec.nra#L78)
   `json`.
-- **Codec.JsonCodec** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/codec.nra#L81)
+- **Codec.JsonCodec** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/codec.nra#L81)
   `JsonCodec`.
 - **Codec** · [`export let MappedJsonCodec = class<T> implements RpcCodec<T>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/codec.nra#L86)
   A type mapped to JSON through two functions, subtype `json`. Tagged `.Final`.
@@ -56,7 +56,7 @@ The following public declarations are taken from the module source; each links t
   Parses JSON text, then maps it.
 - **Codec.MappedJsonCodec** · [`export let subtype = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/codec.nra#L111)
   `json`.
-- **Codec.MappedJsonCodec** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/codec.nra#L114)
+- **Codec.MappedJsonCodec** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/codec.nra#L114)
   `MappedJsonCodec`.
 - **Codec** · [`export let ProtoCodec = class<T> implements RpcCodec<T>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/codec.nra#L119)
   A type mapped to protobuf through a writer function and a reader function, subtype `proto`. Tagged `.Final`.
@@ -68,7 +68,7 @@ The following public declarations are taken from the module source; each links t
   Reads the value from protobuf bytes.
 - **Codec.ProtoCodec** · [`export let subtype = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/codec.nra#L142)
   `proto`.
-- **Codec.ProtoCodec** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/codec.nra#L145)
+- **Codec.ProtoCodec** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/codec.nra#L145)
   `ProtoCodec`.
 - **Codec** · [`export let FlatBuffersCodec = class<T> implements RpcCodec<T>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/codec.nra#L152)
   A type mapped to a FlatBuffers table through a builder function and a reader function, subtype `flatbuffers`. The builder function writes the value's strings, vectors and tables and returns the root table's offset; the reader function reads the value from the root table. Tagged `.Final`.
@@ -82,7 +82,7 @@ The following public declarations are taken from the module source; each links t
   Reads the value from a FlatBuffers buffer; a malformed buffer is a Parse error.
 - **Codec.FlatBuffersCodec** · [`export let subtype = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/codec.nra#L178)
   `flatbuffers`.
-- **Codec.FlatBuffersCodec** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/codec.nra#L181)
+- **Codec.FlatBuffersCodec** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/codec.nra#L181)
   `FlatBuffersCodec(table)`.
 - **Codec** · [`export let CapnProtoCodec = class<T> implements RpcCodec<T>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/codec.nra#L189)
   A type mapped to a Cap'n Proto message through a builder function and a reader function, subtype `capnp`. The builder function writes the value into the message's root struct, which it creates with `init_root`; the reader function reads the value from the root struct. Messages are framed with the stream segment table. Tagged `.Final`.
@@ -96,7 +96,7 @@ The following public declarations are taken from the module source; each links t
   Reads the value from a framed message; a malformed message is a Parse error.
 - **Codec.CapnProtoCodec** · [`export let subtype = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/codec.nra#L216)
   `capnp`.
-- **Codec.CapnProtoCodec** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/codec.nra#L219)
+- **Codec.CapnProtoCodec** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/codec.nra#L219)
   `CapnProtoCodec(struct)`.
 <!-- END SOURCE API -->
 

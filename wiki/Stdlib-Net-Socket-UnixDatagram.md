@@ -34,7 +34,7 @@ The following public declarations are taken from the module source; each links t
   Sets the read timeout. A negative timeout traps with "invalid argument: negative timeout".
 - **UnixDatagram.UnixDatagram** · [`export let close = func -> Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/unix-datagram.nra#L86)
   Releases the socket. Closing again returns Ok.
-- **UnixDatagram.UnixDatagram** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/unix-datagram.nra#L96)
+- **UnixDatagram.UnixDatagram** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/unix-datagram.nra#L96)
   Text such as "UnixDatagram(/run/app.sock)" or "UnixDatagram(unbound)".
 - **UnixDatagram** · [`export let bind = func(address: UnixAddr) -> Result<UnixDatagram>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/unix-datagram.nra#L107)
   A socket bound to `address`. Tagged `.NoDiscard`.

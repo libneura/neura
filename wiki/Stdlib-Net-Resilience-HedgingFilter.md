@@ -34,7 +34,7 @@ The following public declarations are taken from the module source; each links t
   Requests whose backup answered first, so far.
 - **HedgingFilter.HedgingFilter** · [`export let latencies = func -> windows.LatencyWindow`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/hedging-filter.nra#L123)
   The latency window.
-- **HedgingFilter.HedgingFilter** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/hedging-filter.nra#L126)
+- **HedgingFilter.HedgingFilter** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/hedging-filter.nra#L126)
   Text such as "HedgingFilter(p95, 3 hedges)".
 - **HedgingFilter** · [`export let of = func<Req, Resp>(window: int, percentile: int, min_samples: int, budget: budgets.RetryBudget, clock: Clock) -> HedgingFilter<Req, Resp>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/hedging-filter.nra#L197)
   A filter hedging at percentile `percentile` of the last `window` latencies once it holds `min_samples`, with backups bounded by `budget`, sending backups to the same function. Tagged `.NoDiscard`.

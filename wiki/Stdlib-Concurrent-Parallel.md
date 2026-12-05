@@ -27,7 +27,7 @@ The following public declarations are taken from the module source; each links t
   The most heap cells one item may hold at once, the copies of the program's constants it can read included.
 - **Parallel.ItemLimits** · [`export let init = func(steps: int64, heap_cells: int64)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/concurrent/parallel.nra#L22)
   Limits of the given steps and heap cells, both positive.
-- **Parallel.ItemLimits** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/concurrent/parallel.nra#L34)
+- **Parallel.ItemLimits** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/concurrent/parallel.nra#L34)
   Formats the limits with both bounds.
 - **Parallel** · [`export let limits = func(steps: int64, heap_cells: int64) -> ItemLimits`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/concurrent/parallel.nra#L40)
   Limits of the given steps and heap cells for each item. Tagged `.Pure`, `.ThreadSafe`.

@@ -47,11 +47,11 @@ The following public declarations are taken from the module source; each links t
   Returns the number of days in this date's month. Tagged `.Pure`.
 - **LocalDate.LocalDate** · [`export let compare_to = func(other: LocalDate) -> Ordering`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/local-date.nra#L84)
   Orders dates by year, month, and then day. Tagged `.Pure`.
-- **LocalDate.LocalDate** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/local-date.nra#L96)
+- **LocalDate.LocalDate** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/local-date.nra#L96)
   Tests whether the year, month, and day all agree. Reading the argument can run its class hook.
-- **LocalDate.LocalDate** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/local-date.nra#L105)
+- **LocalDate.LocalDate** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/local-date.nra#L105)
   Combines the hashes of the year, month, and day. Tagged `.Pure`.
-- **LocalDate.LocalDate** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/local-date.nra#L113)
+- **LocalDate.LocalDate** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/local-date.nra#L113)
   YYYY-MM-DD; a year outside 0000 through 9999 has a sign and at least four digits. Tagged `.Pure`.
 - **LocalDate** · [`export let of = func(year: int, month: int, day: int) -> LocalDate`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/local-date.nra#L121)
   Traps with "invalid argument: invalid date" for a year outside -999,999 through 999,999, a month outside 1 through 12, or a day outside the month. Tagged `.Pure`, `.ThreadSafe`.

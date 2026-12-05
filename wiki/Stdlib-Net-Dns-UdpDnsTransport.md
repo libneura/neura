@@ -32,7 +32,7 @@ The following public declarations are taken from the module source; each links t
   A datagram transport.
 - **UdpDnsTransport.UdpDnsTransport** · [`export let exchange = func(query: messages.Message) -> Result<messages.Message>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/udp-dns-transport.nra#L45)
   Sends the query and waits for the matching datagram.
-- **UdpDnsTransport.UdpDnsTransport** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/udp-dns-transport.nra#L56)
+- **UdpDnsTransport.UdpDnsTransport** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/udp-dns-transport.nra#L56)
   Text such as "UdpDnsTransport(192.0.2.53:53)".
 <!-- END SOURCE API -->
 

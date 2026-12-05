@@ -41,7 +41,7 @@ The following public declarations are taken from the module source; each links t
   Logs a Warn record if that level is enabled.
 - **Logger.Logger** · [`export let error = func(message: string)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/log/logger.nra#L71)
   Logs an Error record if that level is enabled.
-- **Logger.Logger** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/log/logger.nra#L85)
+- **Logger.Logger** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/log/logger.nra#L85)
   Names the logger.
 - **Logger** · [`export let create = func(name: string, sink: func(string) -> void, level: LogLevel) -> Logger`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/log/logger.nra#L90)
   A logger without timestamps. Tagged `.Pure`, `.ThreadSafe`.

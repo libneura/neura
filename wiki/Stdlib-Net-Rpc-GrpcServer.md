@@ -30,7 +30,7 @@ The following public declarations are taken from the module source; each links t
   The most connections served at once, each in a task of its own (1,024 by default). At the limit the accept loop waits for a connection's task to end before it accepts again; the kernel's listen backlog holds new connections meanwhile, and none is refused by the server.
 - **GrpcServer.ServeSettings** · [`export let init = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/grpc-server.nra#L68)
   The defaults: `H2Settings`' own and 1,024 connections.
-- **GrpcServer.ServeSettings** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/grpc-server.nra#L82)
+- **GrpcServer.ServeSettings** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/grpc-server.nra#L82)
   The fields by name.
 - **GrpcServer** · [`export let serve_on = func(listener: listeners.TcpListener, make_server: func() -> grpc.GrpcServer, settings: ServeSettings, connections: int) -> Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/grpc-server.nra#L93)
   Serves gRPC over h2c on `listener`: accepts `connections` connections (0 for no limit), serves each in a task of its own that adopts it and builds its server with `make_server`, and returns once every connection's task has ended. At most `settings.max_concurrent` connections are served at once: at the limit the loop accepts again only once a connection's task has ended. A connection's own failure ends only that connection. Fails with the error of an accept that fails, and with an Io error of kind Cancelled when the task's scope is cancelled while the loop waits for a connection to end. Tagged `.NoDiscard`. Since 0.3.1.
@@ -46,7 +46,7 @@ The following public declarations are taken from the module source; each links t
   The pause in milliseconds before accepting again after `problem`, or -1 when serving ends. Tagged `.NoDiscard`.
 - **GrpcServer.AcceptBackoff** · [`export let succeeded = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/grpc-server.nra#L218)
   Starts over after an accept that succeeded.
-- **GrpcServer.AcceptBackoff** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/grpc-server.nra#L224)
+- **GrpcServer.AcceptBackoff** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/grpc-server.nra#L224)
   The current pause.
 <!-- END SOURCE API -->
 

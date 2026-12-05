@@ -1,7 +1,7 @@
 // The checked tags (docs/lang/Tags.md): a monitor that tasks share, an
 // immutable value class whose instances tasks share, and pure and task-safe
 // functions. The compiler checks each promise: an exported method left out of
-// #Synchronized, a let field in the #Immutable class, or a write to a module
+// synchronized, a let field in the #Immutable class, or a write to a module
 // binding in a #Pure function is a compile-time error.
 let console = import:Std.Io.Console;
 let program = import:Std.Program;

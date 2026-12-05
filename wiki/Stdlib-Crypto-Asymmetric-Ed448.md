@@ -15,9 +15,9 @@ The following public declarations are taken from the module source; each links t
   Copies the 57 bytes; another length traps (use `parse_public_key` for outside input).
 - **Ed448.Ed448PublicKey** · [`export let to_bytes = func -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/ed448.nra#L48)
   A copy of the 57 bytes. Tagged `.NoDiscard`.
-- **Ed448.Ed448PublicKey** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/ed448.nra#L50)
-- **Ed448.Ed448PublicKey** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/ed448.nra#L57)
-- **Ed448.Ed448PublicKey** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/ed448.nra#L65)
+- **Ed448.Ed448PublicKey** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/ed448.nra#L50)
+- **Ed448.Ed448PublicKey** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/ed448.nra#L57)
+- **Ed448.Ed448PublicKey** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/ed448.nra#L65)
 - **Ed448** · [`export let Ed448PrivateKey = class implements PrivateKey<Ed448Signer>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/ed448.nra#L71)
   An Ed448 private key: the 57-byte seed of RFC 8032 in secret memory, with its public key. `to_string` never prints it. Tagged `.Final`. Since 0.3.0.
 - **Ed448.Ed448PrivateKey** · [`export let init = func(seed: uint8[list])`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/ed448.nra#L76)
@@ -29,7 +29,7 @@ The following public declarations are taken from the module source; each links t
 - **Ed448.Ed448PrivateKey** · [`export let public_key_bytes = func -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/ed448.nra#L92)
 - **Ed448.Ed448PrivateKey** · [`export let public_key = func -> Ed448PublicKey`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/ed448.nra#L96)
   The matching public key. Tagged `.NoDiscard`.
-- **Ed448.Ed448PrivateKey** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/ed448.nra#L99)
+- **Ed448.Ed448PrivateKey** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/ed448.nra#L99)
   A fixed placeholder, never the key.
 - **Ed448** · [`export let Ed448Signer = class implements Signer<Ed448PrivateKey, uint8[list]>, Verifier<Ed448PublicKey, uint8[list]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/ed448.nra#L104)
   Signs with an Ed448 private key; it also verifies against the matching public key. Tagged `.Final`. Since 0.3.0.
@@ -47,7 +47,7 @@ The following public declarations are taken from the module source; each links t
   The Ed448ph signature: the message is hashed with SHAKE256 to 64 bytes first. The context has at most 255 bytes. Tagged `.NoDiscard`.
 - **Ed448.Ed448Signer** · [`export let verify = func(message: uint8[list], signature: uint8[list]) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/ed448.nra#L140)
   Strict Ed448 verification against the matching public key (see the module).
-- **Ed448.Ed448Signer** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/ed448.nra#L145)
+- **Ed448.Ed448Signer** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/ed448.nra#L145)
 - **Ed448** · [`export let Ed448Verifier = class implements Verifier<Ed448PublicKey, uint8[list]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/ed448.nra#L151)
   Verifies Ed448 and Ed448ph signatures under a public key, strictly (see the module). Tagged `.Final`. Since 0.3.0.
 - **Ed448.Ed448Verifier** · [`export let init = func(public_key: Ed448PublicKey)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/ed448.nra#L155)
@@ -62,7 +62,7 @@ The following public declarations are taken from the module source; each links t
   Whether the signature is a valid Ed448 signature under the context (at most 255 bytes). Tagged `.NoDiscard`.
 - **Ed448.Ed448Verifier** · [`export let verify_prehashed = func(message: uint8[list], signature: uint8[list], context: uint8[list]) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/ed448.nra#L181)
   Whether the signature is a valid Ed448ph signature under the context. Tagged `.NoDiscard`.
-- **Ed448.Ed448Verifier** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/ed448.nra#L187)
+- **Ed448.Ed448Verifier** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/ed448.nra#L187)
 - **Ed448** · [`export let generate_key_pair = func -> Result<Ed448PrivateKey>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/ed448.nra#L292)
   A new private key from a 57-byte seed of `Entropy.os_bytes`, or from the given generator. Fails when the entropy source fails. Tagged `.NoDiscard`. Since 0.3.0.
 - **Ed448** · [`export let parse_public_key = func(bytes: uint8[list]) -> Result<Ed448PublicKey>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/ed448.nra#L313)

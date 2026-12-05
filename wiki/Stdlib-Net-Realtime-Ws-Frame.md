@@ -52,11 +52,11 @@ The following public declarations are taken from the module source; each links t
   A frame with every field given. An opcode outside 0 to 15 traps with "invalid argument: opcode".
 - **Frame.Frame** · [`export let is_control = func -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/ws/frame.nra#L70)
   Whether the opcode is a control opcode (8 to 15). Tagged `.NoDiscard`.
-- **Frame.Frame** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/ws/frame.nra#L73)
+- **Frame.Frame** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/ws/frame.nra#L73)
   Equal when every field and every payload byte are.
-- **Frame.Frame** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/ws/frame.nra#L90)
+- **Frame.Frame** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/ws/frame.nra#L90)
   Combines the header bits, the opcode and the payload bytes.
-- **Frame.Frame** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/ws/frame.nra#L100)
+- **Frame.Frame** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/ws/frame.nra#L100)
   The opcode, flags and payload length.
 - **Frame** · [`export let of = func(opcode: int, payload: uint8[list]) -> Frame`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/ws/frame.nra#L118)
   A final frame with no reserved bits. Tagged `.NoDiscard`.
@@ -74,7 +74,7 @@ The following public declarations are taken from the module source; each links t
   Adds received bytes.
 - **Frame.FrameDecoder** · [`export let next = func -> Result<Optional<Frame>>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/ws/frame.nra#L245)
   The next whole frame, `None` when more bytes are needed, or the failure of a malformed frame. Tagged `.NoDiscard`.
-- **Frame.FrameDecoder** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/ws/frame.nra#L339)
+- **Frame.FrameDecoder** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/ws/frame.nra#L339)
   The role and buffered byte count.
 <!-- END SOURCE API -->
 

@@ -43,7 +43,7 @@ The following public declarations are taken from the module source; each links t
   The value of the first field named `name`, compared without ASCII case. Tagged `.NoDiscard`.
 - **App.Request** · [`export let body_text = func -> Result<string>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/app.nra#L103)
   The body as UTF-8 text; invalid UTF-8 is an error. Tagged `.NoDiscard`.
-- **App.Request** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/app.nra#L106)
+- **App.Request** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/app.nra#L106)
   The method and target, such as "GET /parts?page=2".
 - **App** · [`export let BodyReader = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/app.nra#L111)
   Reads the body of a request handled by `Context.serve_streamed` as the client sends it. Tagged `.Final`, `.NotThreadSafe`.
@@ -53,7 +53,7 @@ The following public declarations are taken from the module source; each links t
   Up to `max` further body bytes, waiting for the client to send them; an empty list at the end of the body. Fails when the body cannot be read to its end: the client left, the request deadline (S-8) passed, or the body went past S-6. Tagged `.NoDiscard`.
 - **App.BodyReader** · [`export let read_all = func -> Result<uint8[list]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/app.nra#L145)
   The rest of the body. Tagged `.NoDiscard`.
-- **App.BodyReader** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/app.nra#L164)
+- **App.BodyReader** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/app.nra#L164)
   A fixed description.
 - **App** · [`export let BodyWriter = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/app.nra#L169)
   Writes the body of a streamed response (`stream`) to the client as it is produced. Tagged `.Final`, `.NotThreadSafe`.
@@ -63,7 +63,7 @@ The following public declarations are taken from the module source; each links t
   Sends `content` to the client now, as one chunk; waits while the client reads slowly (backpressure). Fails when the client left or the request deadline (S-8) passed. Tagged `.NoDiscard`.
 - **App.BodyWriter** · [`export let write_text = func(content: string) -> Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/app.nra#L189)
   Sends `content` as UTF-8. Tagged `.NoDiscard`.
-- **App.BodyWriter** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/app.nra#L192)
+- **App.BodyWriter** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/app.nra#L192)
   A fixed description.
 - **App** · [`export let Response = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/app.nra#L199)
   An HTTP response: a status from 100 through 599, header fields, and the body bytes, or for a response made by `stream` a function that writes the body. The host writes Content-Length, Transfer-Encoding and Connection itself and ignores those fields here. Tagged `.Final`.
@@ -83,7 +83,7 @@ The following public declarations are taken from the module source; each links t
   Whether the body is streamed by a function (`stream`). Tagged `.NoDiscard`.
 - **App.Response** · [`export let write_stream = func(writer: BodyWriter) -> Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/app.nra#L248)
   Writes a streamed body through `writer`; `Context.serve` calls it after sending the head. For a response that is not streamed it writes nothing. Tagged `.NoDiscard`.
-- **App.Response** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/app.nra#L251)
+- **App.Response** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/app.nra#L251)
   The status and the body size, such as "200 (5 bytes)".
 - **App** · [`export let stream = func(status: int, fields: [string, string][list], producer: func(BodyWriter) -> Result<Unit>) -> Response`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/app.nra#L264)
   A response whose body `producer` writes while the client receives it, sent with chunked transfer coding: a large download, server-sent events, a long report. The status and fields are sent first; the body is not buffered and S-7 does not apply to it; the request deadline (S-8) bounds it. When `producer` fails, the connection is closed without the end of the body, so the client sees it truncated. Tagged `.NoDiscard`.
@@ -95,7 +95,7 @@ The following public declarations are taken from the module source; each links t
   Wraps `function`.
 - **App.FunctionStreamingHandler** · [`export let handle = func(request: Request, body: BodyReader) -> Result<Response>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/app.nra#L289)
   Calls the function.
-- **App.FunctionStreamingHandler** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/app.nra#L292)
+- **App.FunctionStreamingHandler** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/app.nra#L292)
   A fixed description.
 - **App** · [`export let streaming_handler_of = func(function: func(Request, BodyReader) -> Result<Response>) -> StreamingHandler`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/app.nra#L297)
   A streaming handler that calls `function` for each request. Tagged `.NoDiscard`.
@@ -107,7 +107,7 @@ The following public declarations are taken from the module source; each links t
   Wraps `function`.
 - **App.FunctionHandler** · [`export let handle = func(request: Request) -> Result<Response>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/app.nra#L319)
   Calls the function.
-- **App.FunctionHandler** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/app.nra#L322)
+- **App.FunctionHandler** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/app.nra#L322)
   A fixed description.
 - **App** · [`export let handler_of = func(function: func(Request) -> Result<Response>) -> Handler`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/app.nra#L327)
   A handler that calls `function` for each request. Tagged `.NoDiscard`.
@@ -137,7 +137,7 @@ The following public declarations are taken from the module source; each links t
   Like `serve`, but calls `handler` at once with an empty `Request.body` and a `BodyReader`, so the handler reads the body as the client sends it: a large upload is processed without holding it whole. What the handler leaves unread is discarded. Tagged `.NoDiscard`.
 - **App.Context** · [`export let serve = func(handler: Handler) -> Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/app.nra#L446)
   Receives the request the host assigned, calls `handler` and sends its response. A startup check is answered with 204 without calling the handler. A handler error is answered with status 500 and the body {"error":"internal"}, and the error is logged with the request identifier; it does not make `serve` fail. `serve` fails when there is no assigned request (for example under `neura run`), when it is called a second time, and when the response cannot be sent. Tagged `.NoDiscard`.
-- **App.Context** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/app.nra#L551)
+- **App.Context** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/app.nra#L551)
   A fixed description.
 - **App** · [`export let run = func(serve: func(Context) -> Result<Unit>) -> program.ExitCode`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/app.nra#L586)
   Builds the context, calls `serve` and turns its result into the exit code: Ok for Ok; for an error, Failure after the error's message is written to the log (or, without a host, to the console's error stream). Tagged `.NoDiscard`.

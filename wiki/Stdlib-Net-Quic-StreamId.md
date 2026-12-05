@@ -54,7 +54,7 @@ The following public declarations are taken from the module source; each links t
   Applies a MAX_STREAMS frame from the peer; a smaller value than the current limit is ignored (section 19.11). A value above 2^60 traps with "invalid argument: stream limit".
 - **StreamId.StreamIdAllocator** · [`export let opened = func(bidirectional: bool) -> int64`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/stream-id.nra#L148)
   The number of streams opened in the direction. Tagged `.Pure`.
-- **StreamId.StreamIdAllocator** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/stream-id.nra#L152)
+- **StreamId.StreamIdAllocator** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/stream-id.nra#L152)
   Text such as "StreamIdAllocator(client, 3/100 bidirectional, 0/3 unidirectional)".
 - **StreamId** · [`export let PeerStreams = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/stream-id.nra#L159)
   Tracks the streams a peer opens, applying the implicit opening of lower-numbered streams. Tagged `.Final`, `.NotThreadSafe`.
@@ -64,7 +64,7 @@ The following public declarations are taken from the module source; each links t
   A tracker with the limits this endpoint advertised. A limit outside 0 through 2^60 traps.
 - **StreamId.PeerStreams** · [`export let receive = func(id: int64) -> Result<int64[list]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/stream-id.nra#L184)
   Records a frame on stream `id` from the peer and returns the IDs it newly opens, in increasing order (empty when the stream was already open). Err `quic.stream_state` when `id` is of a type the local endpoint opens, and `quic.stream_limit` when it exceeds the advertised limit. Tagged `.NoDiscard`.
-- **StreamId.PeerStreams** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/stream-id.nra#L214)
+- **StreamId.PeerStreams** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/stream-id.nra#L214)
   Text such as "PeerStreams(2 bidirectional, 0 unidirectional)".
 <!-- END SOURCE API -->
 

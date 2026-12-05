@@ -23,7 +23,7 @@ The following public declarations are taken from the module source; each links t
   Whether the signature (exactly k bytes) is valid for the message.
 - **RsaPkcs1v15.RsaPkcs1v15Verifier** · [`export let verify_digest = func(digest: uint8[list], signature: uint8[list]) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/rsa-pkcs1v15.nra#L55)
   Whether the signature is valid for a digest computed elsewhere (of the hash's length). Tagged `.NoDiscard`.
-- **RsaPkcs1v15.RsaPkcs1v15Verifier** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/rsa-pkcs1v15.nra#L71)
+- **RsaPkcs1v15.RsaPkcs1v15Verifier** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/rsa-pkcs1v15.nra#L71)
 <!-- END SOURCE API -->
 
 ## Shared contracts

@@ -22,7 +22,7 @@ The following public declarations are taken from the module source; each links t
   Wipes the storage holding the inverse. Since 0.3.0.
 - **RsaBlindSignature.BlindRequest** · [`export let matches = func(issuer: rsa.RsaPublicKey, variant: Variant) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/rsa-blind-signature.nra#L73)
 - **RsaBlindSignature.BlindRequest** · [`export let consume = func(limbs: int) -> uint32[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/rsa-blind-signature.nra#L77)
-- **RsaBlindSignature.BlindRequest** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/rsa-blind-signature.nra#L86)
+- **RsaBlindSignature.BlindRequest** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/rsa-blind-signature.nra#L86)
   A fixed placeholder for the request and inverse. Since 0.3.0.
 - **RsaBlindSignature** · [`export let Client = class implements Verifier<rsa.RsaPublicKey, uint8[list]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/rsa-blind-signature.nra#L92)
   The client and public verifier for one key and variant. Tagged `.Final`, `.NotThreadSafe`. Since 0.3.0.
@@ -48,7 +48,7 @@ The following public declarations are taken from the module source; each links t
   Consumes the inverse and verifies the unblinded signature with RSA-PSS. An invalid response, mismatched request or signature failure returns `crypto.invalid_signature`. Using a wiped request traps with invalid state. Tagged `.NoDiscard`. Since 0.3.0.
 - **RsaBlindSignature.Client** · [`export let verify = func(message: uint8[list], signature: uint8[list]) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/rsa-blind-signature.nra#L273)
   Verifies a finalized signature over the prepared message with this variant's exact salt length. Tagged `.NoDiscard`. Since 0.3.0.
-- **RsaBlindSignature.Client** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/rsa-blind-signature.nra#L281)
+- **RsaBlindSignature.Client** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/rsa-blind-signature.nra#L281)
   The verifier's type. Since 0.3.0.
 - **RsaBlindSignature** · [`export let BlindSigner = class implements Signer<rsa.RsaPrivateKey, Result<uint8[list]>>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/rsa-blind-signature.nra#L287)
   The server's signer under a dedicated RSA private key. Tagged `.Final`, `.NotThreadSafe`. Since 0.3.0.
@@ -64,7 +64,7 @@ The following public declarations are taken from the module source; each links t
   Signs with a caller-supplied generator for the server's independent blinding. Tagged `.NoDiscard`. Since 0.3.0.
 - **RsaBlindSignature.BlindSigner** · [`export let sign_with_factor = func(message: uint8[list], factor: uint8[list]) -> Result<uint8[list]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/rsa-blind-signature.nra#L326)
   Signs with explicit server-side blinding input for tests. The factor's byte width must equal the modulus's or the call traps. Tagged `.NoDiscard`. Since 0.3.0.
-- **RsaBlindSignature.BlindSigner** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/rsa-blind-signature.nra#L353)
+- **RsaBlindSignature.BlindSigner** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/rsa-blind-signature.nra#L353)
   A fixed placeholder for the signing key. Since 0.3.0.
 <!-- END SOURCE API -->
 

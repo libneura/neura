@@ -28,11 +28,11 @@ The following public declarations are taken from the module source; each links t
   Constructs the address; traps when the name is empty or longer than 107 bytes, or when a path contains a NUL byte.
 - **UnixAddr.UnixAddr** · [`export let family = func -> AddressFamily`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/unix-addr.nra#L45)
   Always `AddressFamily.Unix`. Tagged `.Pure`.
-- **UnixAddr.UnixAddr** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/unix-addr.nra#L48)
+- **UnixAddr.UnixAddr** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/unix-addr.nra#L48)
   Tests whether another object is a `UnixAddr` of the same kind and name.
-- **UnixAddr.UnixAddr** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/unix-addr.nra#L57)
+- **UnixAddr.UnixAddr** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/unix-addr.nra#L57)
   Combines the kind with the name's hash. Tagged `.Pure`.
-- **UnixAddr.UnixAddr** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/unix-addr.nra#L62)
+- **UnixAddr.UnixAddr** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/unix-addr.nra#L62)
   The path, or `@` followed by the abstract name. Tagged `.Pure`.
 - **UnixAddr** · [`export let of_path = func(path: string) -> UnixAddr`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/unix-addr.nra#L68)
   The address of a filesystem path; traps when the path is empty, longer than 107 bytes, or contains NUL. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.

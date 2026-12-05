@@ -16,9 +16,9 @@ The following public declarations are taken from the module source; each links t
 - **Csr.Attribute** · [`export let init = func(attribute: Oid, value_ders: uint8[list][list])`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/csr.nra#L37)
 - **Csr.Attribute** · [`export let encode = func -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/csr.nra#L43)
   The DER of SEQUENCE { type, SET OF values }.
-- **Csr.Attribute** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/csr.nra#L45)
-- **Csr.Attribute** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/csr.nra#L55)
-- **Csr.Attribute** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/csr.nra#L60)
+- **Csr.Attribute** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/csr.nra#L45)
+- **Csr.Attribute** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/csr.nra#L55)
+- **Csr.Attribute** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/csr.nra#L60)
 - **Csr** · [`export let CertificationRequest = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/csr.nra#L65)
   A parsed certification request. Equal requests have equal DER. Tagged `.Final`. Since 0.3.0.
 - **Csr.CertificationRequest** · [`export last der_bytes: uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/csr.nra#L66)
@@ -37,9 +37,9 @@ The following public declarations are taken from the module source; each links t
   Checks the request's signature under its public key. A supplied verifier overrides the library's AlgorithmVerifier. Tagged `.NoDiscard`. Since 0.3.0.
 - **Csr.CertificationRequest** · [`export let subject_alt_names = func -> Result<Optional<GeneralName[list]>>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/csr.nra#L104)
   The requested subjectAltName entries, if the extensionRequest has them. Tagged `.NoDiscard`.
-- **Csr.CertificationRequest** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/csr.nra#L114)
-- **Csr.CertificationRequest** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/csr.nra#L117)
-- **Csr.CertificationRequest** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/csr.nra#L120)
+- **Csr.CertificationRequest** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/csr.nra#L114)
+- **Csr.CertificationRequest** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/csr.nra#L117)
+- **Csr.CertificationRequest** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/csr.nra#L120)
   A fixed placeholder for a request that may contain a challenge password.
 - **Csr** · [`export let parse = func(bytes: uint8[list]) -> Result<CertificationRequest>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/csr.nra#L143)
   Parses a DER certification request (version v1 only). Tagged `.NoDiscard`. Since 0.3.0.

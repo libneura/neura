@@ -28,11 +28,11 @@ The following public declarations are taken from the module source; each links t
   The argument, unquoted, or None when the directive has none.
 - **CacheControl.Directive** · [`export let init = func(directive_name: string, value: Optional<string>)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/cache-control.nra#L38)
   Stores a name (lowercased) and an argument.
-- **CacheControl.Directive** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/cache-control.nra#L44)
+- **CacheControl.Directive** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/cache-control.nra#L44)
   The directive as it is written in a field value.
-- **CacheControl.Directive** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/cache-control.nra#L50)
+- **CacheControl.Directive** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/cache-control.nra#L50)
   Equal names and arguments.
-- **CacheControl.Directive** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/cache-control.nra#L58)
+- **CacheControl.Directive** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/cache-control.nra#L58)
   The hash of the written form.
 - **CacheControl** · [`export let CacheControl = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/cache-control.nra#L63)
   An ordered list of cache directives with typed accessors for the RFC 9111 directives. Tagged `.Final`, `.NotThreadSafe`.
@@ -86,11 +86,11 @@ The following public declarations are taken from the module source; each links t
   The field names of a qualified `private` (section 5.2.2.7); empty when unqualified or absent. Tagged `.NoDiscard`.
 - **CacheControl.CacheControl** · [`export let extensions = func -> Directive[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/cache-control.nra#L186)
   The directives that RFC 9111 section 5.2 does not define, in order. Tagged `.NoDiscard`.
-- **CacheControl.CacheControl** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/cache-control.nra#L198)
+- **CacheControl.CacheControl** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/cache-control.nra#L198)
   The directives as a field value: joined with ", ", arguments as tokens where possible and as quoted-strings otherwise (always quoted for the field lists of `no-cache` and `private`).
-- **CacheControl.CacheControl** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/cache-control.nra#L207)
+- **CacheControl.CacheControl** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/cache-control.nra#L207)
   Equal when both hold equal directives in the same order.
-- **CacheControl.CacheControl** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/cache-control.nra#L221)
+- **CacheControl.CacheControl** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/cache-control.nra#L221)
   Combines the directives' hashes in order.
 - **CacheControl.CacheControl** · [`export let mark_malformed = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/cache-control.nra#L230)
   Records that a parsed element did not fit the grammar.

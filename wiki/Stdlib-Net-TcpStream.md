@@ -23,7 +23,7 @@ The following public declarations are taken from the module source; each links t
   The longest a read waits; zero, the initial value, waits without limit. Setting a negative timeout traps with "invalid argument: negative timeout". Since 0.2.0.
 - **TcpStream.TcpStream** · [`export let init = func(opened: socket.Handle)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tcp-stream.nra#L72)
   Use connect or TcpListener.accept; the handle comes from the library.
-- **TcpStream.TcpStream** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tcp-stream.nra#L78)
+- **TcpStream.TcpStream** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tcp-stream.nra#L78)
   `TcpStream(<address>, open)` or `TcpStream(<address>, closed)`; the address is the text the socket was opened with, empty for an accepted connection.
 - **TcpStream.TcpStream** · [`export let read = func(max: int) -> Result<uint8[list]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tcp-stream.nra#L84)
   Up to `max` bytes; an empty list once the peer has closed its side. Waits at most the read timeout, then fails with TimedOut. A maximum below 1 traps. Tagged `.NoDiscard`.

@@ -36,11 +36,11 @@ The following public declarations are taken from the module source; each links t
   The path segments; empty for an ID without a path. Tagged `.NoDiscard`.
 - **Spiffe.SpiffeId** · [`export let trust_domain_id = func -> SpiffeId`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/spiffe.nra#L74)
   The ID of the trust domain itself (`spiffe://<domain>`), as a signing authority uses. Tagged `.NoDiscard`.
-- **Spiffe.SpiffeId** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/spiffe.nra#L77)
+- **Spiffe.SpiffeId** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/spiffe.nra#L77)
   Equal when the trust domain and path are.
-- **Spiffe.SpiffeId** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/spiffe.nra#L85)
+- **Spiffe.SpiffeId** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/spiffe.nra#L85)
   A hash consistent with equals.
-- **Spiffe.SpiffeId** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/spiffe.nra#L88)
+- **Spiffe.SpiffeId** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/spiffe.nra#L88)
   The URI text, `spiffe://<trust domain><path>`.
 - **Spiffe** · [`export let parse = func(text: string) -> Result<SpiffeId>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/spiffe.nra#L93)
   Parses a SPIFFE ID (see the module documentation). Tagged `.NoDiscard`.

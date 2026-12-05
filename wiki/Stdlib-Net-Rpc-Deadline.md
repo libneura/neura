@@ -28,11 +28,11 @@ The following public declarations are taken from the module source; each links t
   The time left on `clock`: zero or negative once passed. Tagged `.NoDiscard`.
 - **Deadline.Deadline** · [`export let is_expired = func(clock: Clock) -> Result<bool>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/deadline.nra#L38)
   Whether the deadline has passed on `clock`. Tagged `.NoDiscard`.
-- **Deadline.Deadline** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/deadline.nra#L44)
+- **Deadline.Deadline** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/deadline.nra#L44)
   Equal when the readings are.
-- **Deadline.Deadline** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/deadline.nra#L52)
+- **Deadline.Deadline** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/deadline.nra#L52)
   The reading's hash.
-- **Deadline.Deadline** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/deadline.nra#L55)
+- **Deadline.Deadline** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/deadline.nra#L55)
   `Deadline(at ...)`.
 - **Deadline** · [`export let after = func(clock: Clock, budget: Duration) -> Result<Deadline>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/deadline.nra#L60)
   The deadline `budget` after now on `clock`. Tagged `.NoDiscard`.
@@ -46,7 +46,7 @@ The following public declarations are taken from the module source; each links t
   A filter for `limit` on `time`.
 - **Deadline.DeadlineFilter** · [`export let apply = func(request: calls.RpcRequest, next: Service<calls.RpcRequest, calls.RpcResponse>) -> Result<calls.RpcResponse>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/deadline.nra#L91)
   Checks the budget, forwards with the remaining timeout, and checks again after the call.
-- **Deadline.DeadlineFilter** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/deadline.nra#L111)
+- **Deadline.DeadlineFilter** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/deadline.nra#L111)
   The deadline.
 <!-- END SOURCE API -->
 

@@ -30,7 +30,7 @@ The following public declarations are taken from the module source; each links t
   Drops the bucket of `key`; its next request starts full. Returns whether it had one.
 - **TokenBucketLimiter.TokenBucketLimiter** · [`export let clear = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/token-bucket-limiter.nra#L56)
   Drops every bucket.
-- **TokenBucketLimiter.TokenBucketLimiter** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/token-bucket-limiter.nra#L61)
+- **TokenBucketLimiter.TokenBucketLimiter** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/token-bucket-limiter.nra#L61)
   Text such as "TokenBucketLimiter(capacity 10, 2 keys)".
 <!-- END SOURCE API -->
 

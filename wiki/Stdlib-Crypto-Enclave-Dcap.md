@@ -33,11 +33,11 @@ The following public declarations are taken from the module source; each links t
   The initial measurement, MRENCLAVE for SGX or MRTD for TDX. Tagged `.NoDiscard`. Since 0.3.0.
 - **Dcap.Quote** · [`export let debug = func -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/enclave/dcap.nra#L122)
   Whether the application's report indicates debug mode. Tagged `.NoDiscard`. Since 0.3.0.
-- **Dcap.Quote** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/enclave/dcap.nra#L127)
+- **Dcap.Quote** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/enclave/dcap.nra#L127)
   Whether the original encodings are equal. Since 0.3.0.
-- **Dcap.Quote** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/enclave/dcap.nra#L134)
+- **Dcap.Quote** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/enclave/dcap.nra#L134)
   A hash of the quote bytes. Since 0.3.0.
-- **Dcap.Quote** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/enclave/dcap.nra#L145)
+- **Dcap.Quote** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/enclave/dcap.nra#L145)
   The platform name. Since 0.3.0.
 - **Dcap** · [`export let parse = func(quote: uint8[list]) -> Result<Quote>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/enclave/dcap.nra#L240)
   Parses an SGX v3 or TDX v4 quote, checking declared lengths and refusing trailing bytes. Tagged `.NoDiscard`. Since 0.3.0.

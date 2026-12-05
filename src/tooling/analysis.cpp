@@ -2172,6 +2172,11 @@ Json AnalysisSession::completion(const EditorDocument &doc, std::size_t offset, 
                     }) || std::any_of(candidate.tags.begin(), candidate.tags.end(), [](const TagSyntax &tag) {
                         return tag.name == "Final";
                     })) continue;
+                // An interface's requirement is implemented without
+                // `override`, in a class, a module or an extending interface
+                // alike: the word on it is E0591 (docs/lang/Polymorphism.md,
+                // Interfaces).
+                if (target.owner && target.owner->kind == Declaration::Kind::Interface) continue;
                 // In a class, a field is overridden only through a virtual
                 // accessor (docs/design/Records030.md, Virtual accessors).
                 if (container.kind == Declaration::Kind::Class && candidate.kind != Declaration::Kind::Function &&

@@ -133,7 +133,11 @@ class EditorRegressionTests(unittest.TestCase):
                   ' export let generic = func<T>(value: T) -> T => value;\n'
                   ' export let overloaded = func(value: int) -> int => value or func(value: string) -> int => 1;\n'
                   ');\nlet Child = class:Base implements View (\n export override let <cursor>\n);')
-        self.assertEqual(self.labels(source), {'open', 'required', 'equals', 'hash_code', 'to_string'})
+        # An interface's requirement is implemented without 'override' (E0591).
+        self.assertEqual(self.labels(source), {'open', 'equals', 'hash_code', 'to_string'})
+        self.assertNotIn('required', self.labels(source))
+        self.assertNotIn('required', self.labels('let View = interface (let required = func -> int;);\n'
+                                                 'let Wider = interface:View (\n override let <cursor>\n);'))
 
     def test_imported_entry_override_and_nested_member_completion(self):
         self.assertEqual(self.labels('let program = import:Std.Program;\n'

@@ -2534,18 +2534,11 @@ void Lowering::check_override(SymbolId id, const Declaration& decl) {
         auto error = Diagnostic(decl.span, "inherited member '" + decl.name + "' requires 'override'").with_code("E0502")
             .label("replaces the inherited '" + decl.name + "'")
             .label(name_span(inherited), "'" + decl.name + "' is inherited from here");
-        // `override` goes directly before the declaration's `let` or `const`.
-        if (const auto text = source_text(decl.span); text && user_source(decl.span.file)) {
-            const auto keyword = decl.constant ? std::string("const") : std::string("let");
-            for (std::size_t at = 0; (at = text->find(keyword, at)) != std::string::npos; at += keyword.size()) {
-                const bool word = (at == 0 || text->at(at - 1) == ' ') && at + keyword.size() < text->size() &&
-                                  text->at(at + keyword.size()) == ' ';
-                if (!word) continue;
-                if (const auto before = source_span(decl.span.file, decl.span.offset + at, 0))
-                    error.suggest("declare it as an override", *before, "override ", Applicability::MaybeIncorrect);
-                break;
-            }
-        }
+        // The parser records where the word goes among the written
+        // modifiers, and leaves the place empty where it would not combine.
+        if (decl.override_place && user_source(decl.span.file))
+            error.suggest("declare it as an override", *decl.override_place, "override ",
+                          Applicability::MaybeIncorrect);
         throw error;
     }
     if (!decl.exported) throw Diagnostic(decl.span, "an override must be exported").with_code("E0502");

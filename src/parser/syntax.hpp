@@ -493,6 +493,11 @@ struct Declaration {
     // and the space after it, or `.override` in the retiring form.
     std::optional<Span> override_word{};
     std::optional<Span> override_removal{};
+    // Where `override ` would be written when the word is missing: its
+    // canonical place among the written modifiers, else the introducer.
+    // Empty when the word is written, or when it would not combine with a
+    // written modifier or with `last` (CoreLanguage.md, Modifiers).
+    std::optional<Span> override_place{};
     bool promote_import{};
     bool static_member{};
     bool singleton{};

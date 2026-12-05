@@ -1302,6 +1302,18 @@ private:
         } else if (!result.constant) {
             expect("let");
         }
+        if (!result.override_member && !result.last &&
+            std::ranges::none_of(modifiers, [](const WrittenModifier& modifier) {
+                return modifiers_conflict(modifier.word, "override");
+            })) {
+            auto place = tokens_[introducer].span;
+            for (const auto& modifier : modifiers)
+                if (modifier_rank(modifier.word) > modifier_rank("override")) {
+                    place = modifier.span;
+                    break;
+                }
+            result.override_place = Span{place.file, place.line, place.column, place.offset, 0};
+        }
         for (const auto& modifier : modifiers) {
             if (modifier.word == "extension" && result.constant)
                 record(Diagnostic(modifier.span, "'extension' does not combine with '" + tokens_[introducer].text + "'")
@@ -1410,6 +1422,7 @@ private:
                     branch.override_member = result.override_member;
                     branch.override_word = result.override_word;
                     branch.override_removal = result.override_removal;
+                    branch.override_place = result.override_place;
                     branch.extension = result.extension;
                     branch.static_member = result.static_member;
                     if (result.cast_target) {

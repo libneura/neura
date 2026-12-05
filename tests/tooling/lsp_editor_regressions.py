@@ -273,7 +273,7 @@ class EditorRegressionTests(unittest.TestCase):
 
     def test_interface_statics_are_only_available_on_declaring_interface(self):
         declaration = ('let I = interface (static let utility = func -> int => 1; let required = func -> int;);\n'
-                       'let C = class implements I (export override let required = func -> int => 1;);\n')
+                       'let C = class implements I (export let required = func -> int => 1;);\n')
         self.assertEqual(self.labels(declaration + 'I.<cursor>'), {'utility'})
         self.assertEqual(self.labels(declaration + 'C.<cursor>'), set())
         self.assertEqual(self.labels(declaration + 'let work = func(item: I) { item.<cursor> };'), {'required'})

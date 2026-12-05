@@ -144,6 +144,36 @@ CATEGORIES = {
         skip=HISTORY + ("stdlib/*", "examples/*", "templates/*", "docs/*", "wiki/*", "prompts/*", "*.md",
                         "tests/ui/names/reserved-*"),
     ),
+    # The retired dot modifiers (E0273): 'let.override', 'const.override',
+    # 'let.extension', 'let.proof', the clause forms 'get.virtual' and
+    # 'set.override', 'law.invariant' and 'rewrite.rev' become the word before
+    # what it modifies. Their own tests keep the dot.
+    "dot-modifiers": Category(
+        codes=("E0273",),
+        skip=HISTORY + ("tests/ui/parser/retired-*", "docs/diagnostics/E0273.md"),
+        prose=r"\b(?:let|const)\.(?:override|extension|proof)\b|\b(?:get|set)\.(?:virtual|override)\b"
+              r"|\blaw\.invariant\b|\brewrite\.rev\b",
+        # The word is written where the match starts, so an insertion
+        # before 'let' or 'get' lies at the edge of its match.
+        spelling=r"\b(?:let|const)\.(?:override|extension|proof)\b|\b(?:get|set)(?:\.(?:virtual|override))+\b"
+                 r"|\blaw\.invariant\b|\brewrite\.rev\b",
+    ),
+    # The tags '.Sealed' and '.Synchronized' on a declaration (E0294) become
+    # the words 'sealed' and 'synchronized'. The spelling runs from the tag
+    # to the declaration's introducer, where the word is written.
+    "modifier-tags": Category(
+        codes=("E0294",),
+        skip=HISTORY + ("tests/ui/tags/retired-modifier-tags.nra", "docs/diagnostics/E0294.md"),
+        prose=r"\.(?:\[[^\]\n]*)?\b(?:Sealed|Synchronized)\b",
+        spelling=r"\.(?:\[[^\]\n]*)?\b(?:Sealed|Synchronized)\b[\s\S]*?\b(?:let|const|last)\b",
+    ),
+    # 'override' on a member that only implements an interface's
+    # requirement (E0591) is removed. A typed fix: lowering finds the sites.
+    "interface-override": Category(
+        codes=("E0591",),
+        skip=HISTORY + ("tests/ui/classes/override-interface-only*", "docs/diagnostics/E0591.md"),
+        spelling=r"\boverride\s+",
+    ),
 }
 
 # Strings in tests that may hold Neura source, as (pattern, group, raw).

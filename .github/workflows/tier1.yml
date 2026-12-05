@@ -227,6 +227,67 @@ jobs:
           fi
           grep -F "part of the Neura-sdk component" build/missing.txt
 
+  # The browser runtime (nvm.wasm and nvm.mjs) of the wasm-runtime preset,
+  # built with the Emscripten SDK that packaging/components.lock.toml pins
+  # (configure checks the SDK revision and compiler with scripts/check-emsdk.py).
+  # The Windows shards register the browser checks with it and run them in
+  # Edge and Chrome (docs/ContinuousIntegration.md, "Browsers on Windows").
+  browser-runtime:
+    name: Browser runtime (wasm32)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends ninja-build
+      - name: Read the pinned Emscripten SDK
+        id: emsdk
+        run: |
+          python3 - >> "$GITHUB_OUTPUT" <<'EOF'
+          import tomllib
+          lock = tomllib.load(open("packaging/components.lock.toml", "rb"))["toolchains"]["emscripten"]
+          print(f"version={lock['version']}")
+          print(f"revision={lock['sdk_revision']}")
+          print(f"source={lock['source']}")
+          EOF
+      - name: Restore the Emscripten SDK
+        id: emsdk-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/emsdk
+          key: emsdk-${{ runner.os }}-${{ steps.emsdk.outputs.revision }}-${{ steps.emsdk.outputs.version }}
+      - name: Install the Emscripten SDK
+        if: ${{ steps.emsdk-cache.outputs.cache-hit != 'true' }}
+        env:
+          SOURCE: ${{ steps.emsdk.outputs.source }}
+          REVISION: ${{ steps.emsdk.outputs.revision }}
+          VERSION: ${{ steps.emsdk.outputs.version }}
+        run: |
+          git clone --no-checkout "$SOURCE" ~/emsdk
+          git -C ~/emsdk checkout --detach "$REVISION"
+          ~/emsdk/emsdk install "$VERSION"
+          ~/emsdk/emsdk activate "$VERSION"
+      - name: Build the browser runtime
+        run: |
+          NEURA_EMSDK="$HOME/emsdk" cmake --preset wasm-runtime -DNEURA_WASM_HOST=ON
+          cmake --build build/wasm-runtime --target neura_wasm --parallel "$(nproc)"
+          ls -l build/wasm-runtime/nvm.wasm build/wasm-runtime/nvm.mjs
+          sha256sum build/wasm-runtime/nvm.wasm build/wasm-runtime/nvm.mjs
+      - name: Upload the browser runtime
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: browser-runtime
+          path: |
+            build/wasm-runtime/nvm.wasm
+            build/wasm-runtime/nvm.mjs
+          if-no-files-found: error
+          retention-days: 14
+
   # Interpreter-only Windows uses the same scale as macOS/arm64. The suite
   # is split into four jobs of one build each (docs/ContinuousIntegration.md,
   # "Test inventories"): shards 1 and 2 share the entries by their measured
@@ -234,6 +295,7 @@ jobs:
   # on Windows before 0.3.1, whose times are still estimates.
   build-and-test-windows:
     name: Build and test (Windows x86-64, shard ${{ matrix.shard }} of 4)
+    needs: browser-runtime
     runs-on: windows-2022
     timeout-minutes: 360
     strategy:
@@ -329,11 +391,40 @@ jobs:
           '@ | python -
           if ($LASTEXITCODE -ne 0) { Stop-Unready 'the locked Electron archive could not be fetched, verified or unpacked.' }
           "ready=true" >> $env:GITHUB_OUTPUT
+      - name: Download the browser runtime
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: browser-runtime
+          path: build/wasm-runtime
+      # The web checks run in the runner's Edge and Chrome; their versions go
+      # into the job's log and evidence.
+      - name: Find Edge and Chrome
+        shell: pwsh
+        run: |
+          $browsers = @(
+            "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe",
+            "$env:ProgramFiles\Google\Chrome\Application\chrome.exe"
+          )
+          foreach ($browser in $browsers) {
+            if (-not (Test-Path -LiteralPath $browser)) { throw "Missing browser: $browser" }
+            $info = (Get-Item -LiteralPath $browser).VersionInfo
+            "$($info.ProductName) $($info.ProductVersion): $browser" | Tee-Object -Append build/browsers.txt
+          }
+          "NEURA_TEST_BROWSERS=$($browsers -join ';')" >> $env:GITHUB_ENV
+      # The web checks serve their pages with Python's file host, whose media types come from the
+      # platform's own tables (on Windows, the registry); a module script served as text/plain or
+      # application/octet-stream is refused by every browser. The log shows what this runner serves.
+      - name: Report the media types of Python's file host
+        shell: pwsh
+        run: >
+          python -c "import mimetypes, sys; print(sys.version); [print(e, mimetypes.guess_type('x' + e)) for e in
+          ('.html', '.js', '.mjs', '.wasm', '.css', '.json', '.nvr')]"
       - name: Configure
         shell: pwsh
         run: >
           cmake --preset windows-msvc -DNEURA_TEST_TIMEOUT_SCALE=12 -DNEURA_TEST_FRAME_HOOKS=ON
           "-DNEURA_DESKTOP_ENGINE=$env:NEURA_DESKTOP_ENGINE"
+          "-DNEURA_TEST_BROWSERS=$env:NEURA_TEST_BROWSERS"
       # The configured CTest inventory, for the expected-inventory check
       # (docs/ContinuousIntegration.md, "Test inventories").
       - name: Save the test inventory
@@ -407,6 +498,7 @@ jobs:
         with:
           name: tier1-windows-shard-${{ matrix.shard }}
           path: |
+            build/browsers.txt
             build-windows-msvc/build.log
             build-windows-msvc/ctest-inventory.json
             build-windows-msvc/ctest-junit.xml
@@ -462,8 +554,8 @@ jobs:
           RECIPE: ${{ hashFiles('packaging/server-components.lock.toml', 'packaging/build-server-components.ps1', 'packaging/server-component-keys/*.asc') }}
         run: |
           $compiler = (Get-Item -LiteralPath (Get-Command cl.exe).Source).VersionInfo.FileVersion -replace '[^0-9A-Za-z_.-]', '-'
-          $nasm = if (Get-Command nasm -ErrorAction SilentlyContinue) { 'nasm' } else { 'no-asm' }
-          "key=server-components-windows-x64-$compiler-$nasm-$env:RECIPE" | Out-File -Append -Encoding utf8 $env:GITHUB_OUTPUT
+          # NASM is a pinned input of the lock, so the recipe's hash covers it.
+          "key=server-components-windows-x64-$compiler-$env:RECIPE" | Out-File -Append -Encoding utf8 $env:GITHUB_OUTPUT
       - name: Restore the built server components
         id: server-built
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -477,13 +569,25 @@ jobs:
         timeout-minutes: 75
         shell: pwsh
         run: ./packaging/build-server-components.ps1 -Downloads server-downloads -Jobs $env:JOBS $env:NEURA_SERVER_COMPONENTS
-      # Which OpenSSL build this run got: NASM or the no-asm fallback.
-      - name: Report the server components
+      # The components must be OpenSSL assembled by the locked NASM: a
+      # manifest without that openssl-assembler line (a no-asm build, or
+      # another NASM) fails here.
+      - name: Require the NASM build of the server components
         shell: pwsh
         run: |
-          Get-Content -LiteralPath "$env:NEURA_SERVER_COMPONENTS\components.txt"
-          Get-Content -LiteralPath "$env:NEURA_SERVER_COMPONENTS\components.txt" | Select-String '^openssl-assembler' |
-            ForEach-Object { "Server components: $($_.Line)" } | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY
+          $manifest = Get-Content -LiteralPath "$env:NEURA_SERVER_COMPONENTS\components.txt"
+          $manifest
+          $lock = Get-Content -Raw -LiteralPath packaging/server-components.lock.toml
+          if ($lock -notmatch '(?s)\[providers\.nasm\][^\[]*?\nversion = "([^"]*)"[^\[]*?\nsha256 = "([0-9a-f]{64})"') {
+            "::error::the lock has no NASM version and SHA-256"
+            exit 1
+          }
+          $expected = "openssl-assembler nasm $($Matches[1]) $($Matches[2])"
+          if ($manifest -notcontains $expected) {
+            "::error::components.txt has no line '$expected'"
+            exit 1
+          }
+          "Server components: $expected" | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY
       # The server host test's and the HTTP/2 interop test's curl cases need a
       # curl with HTTP/2. Windows' own curl.exe and Git's are Schannel builds
       # without it; MSYS2's has it. This step lists every curl.exe it can find
@@ -567,38 +671,65 @@ jobs:
       - name: Require an MSVC build without Neura compiler warnings
         shell: pwsh
         run: ./.github/scripts/check-msvc-warnings.ps1 build-windows-msvc-tls/build.log
-      # The TLS and HTTP/2 entries, and the Windows crypto host test; the
-      # rest of the suite runs in build-and-test-windows above. With nghttp2,
+      # The TLS and HTTP/2 entries, the QUIC provider and loopback tests, the
+      # DoQ loopback test, and the Windows crypto host test; the rest of the
+      # suite runs in build-and-test-windows above. With nghttp2,
       # stdlib-net-http-proto leaves hpack-tests to an entry of its own,
       # stdlib-net-http-proto-hpack, which no other Windows job registers.
       - name: Test the TLS and HTTP/2 entries
         run: >
           ctest --test-dir build-windows-msvc-tls --parallel 6 --no-tests=error
           --output-on-failure --output-junit ctest-junit.xml
-          -R "^(tls-material|stdlib-net-tls|stdlib-net-tls-loopback|stdlib-net-dtls-loopback|server-http-tls|server-http-listeners|server-host|server-host-h2c|hpack-codec|stdlib-net-http-h2-loopback|stdlib-net-http-h2-interop|stdlib-net-http-native-fetch|stdlib-net-http-proto|stdlib-net-http-proto-hpack|stdlib-net-rpc|host-windows-secret-memory)$"
-      # stdlib-net-dtls-loopback skips its interactive OpenSSL-tool cases on
-      # Windows (OpenSSL's s_server and s_client read a piped standard input
-      # before they look at the socket) and prints the result of a reduced
-      # interop probe. This step shows both in the annotations and the summary;
-      # it never fails the job (docs/ContinuousIntegration.md).
+          -R "^(tls-material|stdlib-net-tls|stdlib-net-tls-loopback|stdlib-net-dtls-loopback|server-http-tls|server-http-listeners|server-host|server-host-h2c|hpack-codec|stdlib-net-http-h2-loopback|stdlib-net-http-h2-interop|stdlib-net-http-native-fetch|stdlib-net-http-proto|stdlib-net-http-proto-hpack|stdlib-net-rpc|stdlib-net-quic-loopback|host-quic-provider|stdlib-net-dns-doq-loopback|host-windows-secret-memory)$"
+      # stdlib-net-dtls-loopback cannot type to OpenSSL's s_server and s_client
+      # on Windows (they read a piped standard input before they look at the
+      # socket). It checks the handshake and the answer with standard input at
+      # end of file instead; the key-update cases need no typing and run in
+      # full. This step shows the reduced checks in the annotations and the
+      # summary; it never fails the job (docs/ContinuousIntegration.md).
       - name: Report the DTLS interoperability exception
         if: ${{ !cancelled() }}
         continue-on-error: true
         shell: pwsh
         run: |
           $log = 'build-windows-msvc-tls/Testing/Temporary/LastTest.log'
-          $lines = if (Test-Path -LiteralPath $log) { @(Select-String -LiteralPath $log -Pattern '^(SKIP: public-|PROBE openssl-server-reduced)' | ForEach-Object { $_.Line }) } else { @() }
+          $lines = if (Test-Path -LiteralPath $log) { @(Select-String -LiteralPath $log -Pattern '^(SKIP: public-|PASS openssl-(server|client)-handshake)' | ForEach-Object { $_.Line }) } else { @() }
           $skipped = @($lines | Where-Object { $_ -like 'SKIP:*' })
-          $probe = @($lines | Where-Object { $_ -like 'PROBE*' })
-          "::warning::DTLS interoperability with OpenSSL's command-line tool is not checked on Windows ($($skipped.Count) cases skipped: $(($skipped -replace '^SKIP: public-([^:]*):.*','$1') -join ', ')); the Neura-to-Neura DTLS cases run."
-          "DTLS interop with OpenSSL's tool skipped on Windows: $($skipped.Count) cases" | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY
-          foreach ($line in $probe) { $line; "Reduced interop probe: $line" | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY }
-          if (-not $probe) { "No probe line in $log" | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY }
-      # The 16 selected entries and stdlib-install, the fixture the stdlib
+          $reduced = @($lines | Where-Object { $_ -like 'PASS*' })
+          "::warning::DTLS interoperability with OpenSSL's command-line tool is checked on Windows only as far as the handshake and the answer ($($reduced.Count) reduced checks passed); $($skipped.Count) cases skipped: $(($skipped -replace '^SKIP: public-([^:]*):.*','$1') -join ', ')."
+          "DTLS interop with OpenSSL's tool on Windows: $($reduced.Count) reduced checks, $($skipped.Count) cases skipped" | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY
+          foreach ($line in ($reduced + $skipped)) { $line; "- $line" | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY }
+          if (-not $reduced) { "No reduced interop line in $log" | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY }
+      # The 19 selected entries and stdlib-install, the fixture the stdlib
       # areas need: a selected entry that is not registered fails here.
       - name: Require every selected test to have run
         if: ${{ !cancelled() }}
-        run: python scripts/check-test-report.py build-windows-msvc-tls/ctest-junit.xml --minimum 17
+        run: python scripts/check-test-report.py build-windows-msvc-tls/ctest-junit.xml --minimum 20
+      # A passing test prints nothing in the job's log, so the cases that only
+      # Windows compiles are shown to have run by the lines they print at their
+      # end, which LastTest.log keeps for passing tests: the four junction cases
+      # and five forbidden paths of tls-material, and the working-set quota
+      # refusal of host-windows-secret-memory.
+      - name: Require the Windows-only host cases to have run
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $log = 'build-windows-msvc-tls/Testing/Temporary/LastTest.log'
+          $text = if (Test-Path -LiteralPath $log) { Get-Content -LiteralPath $log } else { @() }
+          $status = 0
+          foreach ($pattern in '^tls-material: 4 junction cases and 5 forbidden Windows paths passed$',
+                               '^windows-secret-memory: the working-set quota refused buffer [0-9]+ as too_large$',
+                               '^windows-secret-memory: ok$') {
+            $line = @($text | Select-String -Pattern $pattern)
+            if ($line.Count -ne 1) {
+              "::error::$log has $($line.Count) lines matching $pattern, not 1"
+              $status = 1
+            } else {
+              $line[0].Line
+              "Windows host case: $($line[0].Line)" | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY
+            }
+          }
+          exit $status
       - name: Upload the build and test evidence
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -740,6 +871,7 @@ jobs:
       - repository
       - build-and-test
       - runtime-only
+      - browser-runtime
       - build-and-test-windows
       - runtime-only-windows
     runs-on: ubuntu-24.04

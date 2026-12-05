@@ -225,6 +225,7 @@ Lowering::CoverPattern Lowering::lower_pattern(const PatternSyntax& pattern, con
                                                std::vector<PatternStep>& steps,
                                                std::vector<IrNode>& declarations, Context& context,
                                                SymbolId owner) {
+    const Nest nest(*this, pattern.span);
     using Kind = PatternSyntax::Kind;
     const auto& type = value.type;
     switch (pattern.kind) {

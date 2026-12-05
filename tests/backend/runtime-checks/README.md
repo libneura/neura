@@ -1,6 +1,6 @@
 # Hand-built images the loader or the runtime refuses
 
-Each `.nvra` file here is an NVR image in assembler text. Each one does something that only a hand-built image can do: an operation the compiler never emits, or an operand whose type only the runtime knows. It pins one check of the memory-safety case ([docs/design/MemorySafety031.md](../../../docs/design/MemorySafety031.md), gaps 10, 13, 14, 17, 27, 29 and 33).
+Each `.nvra` file here is an NVR image in assembler text. Each one does something that only a hand-built image can do: an operation the compiler never emits, or an operand whose type only the runtime knows. It pins one check of the memory-safety case ([docs/design/MemorySafety031.md](../../../docs/design/MemorySafety031.md), gaps 10, 13, 14, 17, 27, 29 and 33). The `request-*` and `load-request-*` files and `load-select-arm-kind-5`, `-255` and `load-select-request-arm-not-uint64` pin the checks of started host requests ([NVR 1.14](../../../docs/runtime/NVR.md#started-host-requests-114)). Each `load-request-*` and `load-select-*` file of those is [`concurrency-io/started/request-operations.nvra`](../concurrency-io/started/request-operations.nvra), which loads and runs, with one field changed.
 
 The first line says what must happen:
 

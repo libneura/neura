@@ -23,15 +23,15 @@ namespace neura::nvm::provider {
 
 namespace {
 
-// The longest verifier log a rejection carries, with its truncation note.
-constexpr std::size_t max_log_bytes = 64U << 10;
-constexpr std::string_view truncated_note = "\n(verifier log truncated at 64 KiB)";
-
 HostSignature ebpf_signature(std::string name, std::vector<HostType> parameters, HostType success) {
     return signature("neura.net.ebpf." + std::move(name), std::move(parameters), std::move(success));
 }
 
 #ifdef __linux__
+
+// The longest verifier log a rejection carries, with its truncation note.
+constexpr std::size_t max_log_bytes = 64U << 10;
+constexpr std::string_view truncated_note = "\n(verifier log truncated at 64 KiB)";
 
 using Object = StandardServices::Tables::EbpfObject;
 

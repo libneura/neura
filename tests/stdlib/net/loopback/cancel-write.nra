@@ -1,0 +1,102 @@
+// A started TCP write of 4 MiB to a peer that never reads, cancelled at once:
+// wait() returns, reporting how many bytes went out, which is less than the
+// data. Then a started write of 4 MiB to a peer task that reads everything
+// completes as one host request, and the peer receives every byte. tcp-started.py runs it in every tier setting,
+// recorded and replayed.
+let console = import:Std.Io.Console;
+let duration = import:Std.Time.Duration;
+let errors = import:Std.Core.Error;
+let hex = import:Std.Encoding.Hex;
+let program = import:Std.Program;
+let result = import:Std.Core.Result;
+let tcp_listener = import:Std.Net.TcpListener;
+let tcp_pending = import:Std.Net.TcpPending;
+let tcp_stream = import:Std.Net.TcpStream;
+let.promote _ = import:Std.Core.Unit;
+
+const Size = 4194304;
+
+// Byte i is i % 251. One period is made by a loop and its hex text doubled, which keeps the work in the built-in
+// concatenation and hex kernels instead of 4 MiB of single appends.
+let data = func -> uint8[list] {
+    let period: uint8[list] = new;
+    for (let i: int = 0; i < 251; i++) {
+        period.append(i as uint8);
+    }
+    let text = hex.encode(period);
+    while (text.byte_length < 2 * Size) {
+        text = text .. text;
+    }
+    return result.expect<uint8[list]>(hex.decode(text.slice(0, 2 * Size)), "data");
+};
+
+let read_all = func(stream: tcp_stream.TcpStream) -> int {
+    let total = 0;
+    while (true) {
+        match (stream.read(65536)) {
+            result.Result.Ok(chunk) => {
+                if (chunk.length == 0) {
+                    return total;
+                }
+                total = total + chunk.length;
+            },
+            result.Result.Err(_) => {
+                return total;
+            },
+        }
+    }
+};
+
+let peer = func(port: int) -> int {
+    let stream = result.expect<tcp_stream.TcpStream>(tcp_stream.connect("127.0.0.1", port, duration.of_seconds(5)),
+        "connect");
+    last total = read_all(stream);
+    let _ = stream.close();
+    return total;
+};
+
+export let Main = module:program.Entry (
+    export let.override main = func(args: string[]) -> program.ExitCode {
+        let listener = result.expect<tcp_listener.TcpListener>(tcp_listener.bind("127.0.0.1", 0), "bind");
+        let client = result.expect<tcp_stream.TcpStream>(tcp_stream.connect("127.0.0.1", listener.local_port,
+            duration.of_seconds(5)), "connect");
+        let silent = result.expect<tcp_stream.TcpStream>(listener.accept(), "accept");
+        last bytes = data();
+        last writing = tcp_pending.start_write(client, bytes);
+        writing.cancel();
+        match (writing.wait()) {
+            result.Result.Ok(_) => {
+                console.print_line("cancelled write: Ok");
+            },
+            result.Result.Err(failure) => {
+                let kind = "other";
+                match (failure) {
+                    errors.Error.Io { kind: io_kind, message: _, path: _ } => {
+                        kind = errors.io_kind_name(io_kind);
+                    },
+                    _ => {},
+                }
+                console.print_line("cancelled write: " .. kind .. ", " .. (errors.message(failure).contains(
+                    "cancelled after") ? "reports the bytes sent" : errors.message(failure)));
+            },
+        }
+        let _ = client.close();
+        let _ = silent.close();
+        scope {
+            last reader = spawn peer(listener.local_port);
+            let sender = result.expect<tcp_stream.TcpStream>(listener.accept(), "accept");
+            match (tcp_pending.start_write(sender, bytes).wait()) {
+                result.Result.Ok(_) => {
+                    console.print_line("full write: Ok");
+                },
+                result.Result.Err(failure) => {
+                    console.print_line("full write: " .. errors.message(failure));
+                },
+            }
+            let _ = sender.close();
+            console.print_line("peer received " .. reader.join().to_string() .. " of " .. Size.to_string() .. " bytes");
+        }
+        let _ = listener.close();
+        return program.ExitCode.Ok;
+    };
+);

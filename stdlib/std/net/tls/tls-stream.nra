@@ -169,6 +169,10 @@ export let TlsStream = module (
             write_timeout_nanos = nanos;
         };
 
+        /// @brief The timeout of each host write or write shutdown (30 seconds unless `set_write_timeout` changed it).
+        .[NoDiscard, Since("0.3.1")]
+        export let write_timeout = func -> Duration => of_nanos(write_timeout_nanos);
+
         /// @brief The verified peer chain as DER certificates, leaf first, including the trust anchor.
         /// A server stream without client certificate verification returns PermissionDenied.
         .[Since("0.3.1"), NoDiscard]

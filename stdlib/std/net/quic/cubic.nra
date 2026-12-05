@@ -2,6 +2,9 @@ let.promote _ = import:Std.Net.Quic.CongestionController;
 
 /// @brief The CUBIC congestion controller of RFC 9438 for QUIC, in exact integer arithmetic.
 ///
+/// A library state machine: it does not drive a connection's sending in 0.3.1, which the pinned QUIC stack does
+/// with its own NewReno (see `CongestionController`).
+///
 /// With C = 0.4 segments per second cubed and beta_cubic = 0.7 (sections 4.6 and 5), windows in bytes of
 /// `max_datagram_size` segments and times in whole milliseconds:
 ///

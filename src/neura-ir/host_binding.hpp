@@ -73,4 +73,13 @@ inline SymbolId source_file(const IrProgram& program, SymbolId symbol) {
     return no_symbol;
 }
 
+// NeuraIR 1.20: a starting host binding (IrHostBinding::started), and the
+// success type its service answers: the T of its Started<T> result, or void
+// when T is Std.Core.Unit's Unit.
+inline bool started_binding(const IrSymbol& symbol) {
+    return symbol.host_binding && symbol.host_binding->started && !symbol.has_body;
+}
+
+inline IrType started_success(const IrProgram&, const IrSymbol& binding) { return binding.host_binding->success; }
+
 } // namespace neura

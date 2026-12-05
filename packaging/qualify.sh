@@ -116,10 +116,11 @@ clean() {
 install_archive() {
     mkdir -p "$1/unpack"
     tar -xzf "$2" -C "$1/unpack"
-    top=$(tar -tzf "$2" | head -n 1 | cut -d / -f 1)
+    # sed reads the whole listing; head would end the pipe early and make tar report a write error.
+    top=$(tar -tzf "$2" | sed -n 1p | cut -d / -f 1)
     if [ -n "${3:-}" ]; then
         tar -xzf "$3" -C "$1/unpack"
-        other=$(tar -tzf "$3" | head -n 1 | cut -d / -f 1)
+        other=$(tar -tzf "$3" | sed -n 1p | cut -d / -f 1)
         (cd "$1/unpack/$top" && clean "$1" sh ./install.sh --add "$1/unpack/$other") > "$1/install.log" 2>&1
     else
         (cd "$1/unpack/$top" && clean "$1" sh ./install.sh) > "$1/install.log" 2>&1

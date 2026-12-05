@@ -5,7 +5,10 @@
 `generate-wiki.py`, `check-doc-examples.py`, `check-diagnostics.py`, and
 `build-site.py` gate pull
 requests, so each must accept valid input and reject each kind of problem it
-exists to find. This script runs them on small inputs built in a temporary
+exists to find. The migration scripts (`check-expectation-shift.py`, the image
+reading of `check-migration-images.py`, and the source finding and report
+reading of `migrate.py`) are tested here on their own
+inputs, which need no build. This script runs them on small inputs built in a temporary
 directory and compares the exit status and the reported problem.
 
 The exit status is 0 when every case behaves as expected and 1 otherwise.
@@ -17,7 +20,9 @@ import hashlib
 import importlib.util
 import io
 import json
+import os
 import re
+import struct
 import subprocess
 import sys
 import tempfile
@@ -162,6 +167,8 @@ def load_script(name: str):
     """Import a script whose file name has a hyphen."""
     spec = importlib.util.spec_from_file_location(name.replace("-", "_"), SCRIPTS / f"{name}.py")
     module = importlib.util.module_from_spec(spec)
+    # Data classes look their module up while it loads.
+    sys.modules[spec.name] = module
     spec.loader.exec_module(module)
     return module
 
@@ -619,6 +626,102 @@ def windows_binaries() -> None:
         same("Windows core closure: identifies the unexpected object", str(unexpected in output.getvalue()), "True")
 
 
+def emsdk() -> None:
+    """check-emsdk.py reads the compiler from standard output only (a first run of emcc writes an INFO line to
+    standard error first)."""
+    if sys.platform == "win32":
+        print("SKIP check-emsdk cases: they use sh stand-ins for emcc")
+        return
+    check = load_script("check-emsdk")
+    revision = "777e6e5db7b4990bcaeb1b9998ed642cc84e6629"
+    version_line = f"emcc (Emscripten gcc/clang-like replacement + linker emulating GNU ld) 7.0.0 ({revision})"
+    with tempfile.TemporaryDirectory() as directory:
+        emsdk_dir = Path(directory)
+        emcc = emsdk_dir / "upstream/emscripten/emcc"
+        emcc.parent.mkdir(parents=True)
+
+        def stand_in(body: str) -> None:
+            emcc.write_text("#!/bin/sh\n" + body, encoding="utf-8")
+            emcc.chmod(0o755)
+
+        def identity() -> str:
+            try:
+                return ", ".join(check.compiler_identity(emcc))
+            except ValueError as error:
+                return f"refused: {error}"
+
+        stand_in(f"echo 'shared:INFO: (Emscripten: Running sanity checks)' >&2\necho '{version_line}'\n")
+        same("emcc: an INFO line on stderr before the version on stdout", identity(), f"7.0.0, {revision}")
+        stand_in(f"echo '{version_line}'\n")
+        same("emcc: the version alone", identity(), f"7.0.0, {revision}")
+        stand_in("echo 'shared:INFO: (Emscripten: Running sanity checks)' >&2\n")
+        refused = identity()
+        same("emcc: no version on stdout is refused", str(refused.startswith("refused: could not read the compiler")), "True")
+        same("emcc: the refusal carries the standard error",
+             str("shared:INFO: (Emscripten: Running sanity checks)" in refused), "True")
+        stand_in(f"echo '{version_line}'\necho 'shared:ERROR: broken' >&2\nexit 3\n")
+        failed = identity()
+        same("emcc: a version line from an emcc that exits nonzero is refused",
+             str(failed.startswith("refused:") and "exit 3" in failed and "shared:ERROR: broken" in failed), "True")
+        stand_in("echo 'emcc something 7.0.0 (not-a-revision)'\n")
+        same("emcc: a malformed revision is refused", str(identity().startswith("refused:")), "True")
+        # The whole script: the stand-in's compiler passes, so the first mismatch is the SDK revision of the
+        # temporary checkout, not an unreadable compiler.
+        stand_in(f"echo 'shared:INFO: (Emscripten: Running sanity checks)' >&2\necho '{version_line}'\n")
+        for command in (["git", "init", "-q"], ["git", "-c", "user.name=t", "-c", "user.email=t@example.com",
+                                                "commit", "-q", "--allow-empty", "-m", "x"]):
+            subprocess.run(command, cwd=emsdk_dir, check=True, capture_output=True)
+        expect("check-emsdk: reads the compiler after an INFO line, then compares", [sys.executable,
+               str(SCRIPTS / "check-emsdk.py"), str(emsdk_dir)], "Emscripten sdk_revision: expected")
+        stand_in("echo 'shared:INFO: (Emscripten: Running sanity checks)' >&2\n")
+        # parser.error ends the script with status 2.
+        result = subprocess.run([sys.executable, str(SCRIPTS / "check-emsdk.py"), str(emsdk_dir)],
+                                capture_output=True, text=True, check=False)
+        same("check-emsdk: an emcc that names no version is refused with its stderr",
+             str(result.returncode == 2 and "could not verify" in result.stderr
+                 and "Running sanity checks" in result.stderr), "True")
+
+
+def web_media_types() -> None:
+    """The web checks' file hosts serve their modules with fixed media types, whatever the machine's tables say."""
+    import mimetypes
+
+    spec = importlib.util.spec_from_file_location("check_host", SCRIPTS.parent / "tests/wasm/check-host.py")
+    host = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(host)
+    saved = dict(mimetypes.types_map)
+    try:
+        for extension in (".js", ".mjs", ".wasm", ".css", ".json", ".html"):
+            mimetypes.add_type("text/plain", extension)  # what a registry entry can do on Windows
+        same("web media types: a machine table that says text/plain",
+             ", ".join(host.Handler.guess_type(None, f"x{extension}") for extension in
+                       (".js", ".MJS", ".wasm", ".css", ".json", ".html")),
+             "text/javascript, text/javascript, application/wasm, text/css, application/json, text/html")
+    finally:
+        mimetypes.types_map.clear()
+        mimetypes.types_map.update(saved)
+
+
+def web_output_encoding() -> None:
+    """The web checks print a character a cp1252 console cannot encode without dying after the check passed."""
+    host_path = SCRIPTS.parent / "tests/wasm/check-host.py"
+    program = ("import importlib.util, sys\n"
+               f"spec = importlib.util.spec_from_file_location('check_host', {str(host_path)!r})\n"
+               "host = importlib.util.module_from_spec(spec); spec.loader.exec_module(host)\n"
+               "if sys.argv[1] == 'fixed': host.utf8_output()\n"
+               "print('Chromium: the front end called the server: status \\u2713')\n"
+               "print('page said \\u2713', file=sys.stderr)\n")
+    environment = dict(os.environ, PYTHONIOENCODING="cp1252")
+    results = {}
+    for mode in ("plain", "fixed"):
+        run = subprocess.run([sys.executable, "-c", program, mode], capture_output=True, env=environment)
+        results[mode] = (run.returncode, run.stdout.decode("utf-8", "replace").strip(), run.stderr.decode("utf-8", "replace"))
+    same("web output encoding: a cp1252 console without the fix (the control)", str(results["plain"][0] != 0), "True")
+    same("web output encoding: a cp1252 console with the fix",
+         f"{results['fixed'][0]} {results['fixed'][1]} | {'page said' in results['fixed'][2]}",
+         "0 Chromium: the front end called the server: status \u2713 | True")
+
+
 RULESET = {"name": "main", "target": "branch", "enforcement": "active", "bypass_actors": [],
            "rules": [{"type": "deletion"}, {"type": "pull_request", "parameters": {"required_approving_review_count": 0}}]}
 
@@ -653,6 +756,276 @@ def release_tag(label: str, tag: str, version: str, changelog: str, problem: str
         (Path(directory) / "CHANGELOG.md").write_text(changelog, encoding="utf-8")
         expect(f"release tag: {label}", [sys.executable, str(SCRIPTS / "check-release-tag.py"), tag, "--root", directory,
                                          "--no-ancestry"], problem)
+
+
+SHIFT_OLD_SOURCE = "let f = func(x: bool) -> int {\n    if (not x) { return undefined_name + 1; }\n    return 0;\n};\n"
+SHIFT_NEW_SOURCE = SHIFT_OLD_SOURCE.replace("not x", "!x")
+SHIFT_OLD = """error[E0304]: unknown name 'undefined_name'
+ --> $DIR/t.nra:2:25
+  |
+2 |     if (not x) { return undefined_name + 1; }
+  |                         ^^^^^^^^^^^^^^ not found in this scope
+
+For more information about this error, try `neura explain E0304`.
+"""
+SHIFT_NEW = """error[E0304]: unknown name 'undefined_name'
+ --> $DIR/t.nra:2:22
+  |
+2 |     if (!x) { return undefined_name + 1; }
+  |                      ^^^^^^^^^^^^^^ not found in this scope
+
+For more information about this error, try `neura explain E0304`.
+"""
+
+
+def expectation_shift() -> None:
+    """A re-blessed `.stderr` may change only with the source it quotes."""
+    module = load_script("check-expectation-shift")
+    shifts = {"$DIR/t.nra": module.SourceShift(SHIFT_OLD_SOURCE, SHIFT_NEW_SOURCE)}
+
+    def case(label: str, new: str, problem: str | None) -> None:
+        problems = module.UiStderr().check("t.stderr", SHIFT_OLD, new, shifts)
+        got = "pass" if not problems else problems[0]
+        wanted = "pass" if problem is None else problem
+        same(f"expectation shift: {label}", got if problem is None or problem not in got else problem, wanted)
+
+    case("a location, a quoted line and markers that moved with the source", SHIFT_NEW, None)
+    case("an expectation left as it was after the source moved", SHIFT_OLD, "unchanged, but the source edits move it")
+    unmoved = {"$DIR/t.nra": module.SourceShift(SHIFT_OLD_SOURCE, SHIFT_OLD_SOURCE)}
+    same("expectation shift: an unchanged expectation of an unchanged source",
+         str(module.UiStderr().check("t.stderr", SHIFT_OLD, SHIFT_OLD, unmoved)), "[]")
+    case("a location moved by the wrong width", SHIFT_NEW.replace("t.nra:2:22", "t.nra:2:23"),
+         "not explained by the source edits")
+    case("markers that did not move", SHIFT_NEW.replace("  |                      ^", "  |                         ^"),
+         "unchanged, but the source edits move it")
+    case("a location that did not move", SHIFT_NEW.replace("t.nra:2:22", "t.nra:2:25"),
+         "unchanged, but the source edits move it")
+    case("a changed label", SHIFT_NEW.replace("not found in this scope", "not found here"),
+         "not explained by the source edits")
+    case("a changed message", SHIFT_NEW.replace("unknown name", "unknown identifier"),
+         "not explained by the source edits")
+    case("a quoted line that is not the new source", SHIFT_NEW.replace("if (!x)", "if (! x)"),
+         "not explained by the source edits")
+    case("a line added", SHIFT_NEW.replace("\nFor more", "\nnote: more\nFor more"), "lines added or removed")
+
+    # A line inserted before the error moves its line number and leaves its
+    # column; a position inside an edit cannot be moved.
+    moved = module.SourceShift("a;\nb;\n", "x;\na;\nb;\n")
+    same("expectation shift: a line inserted before", str(moved.position(2, 1)), "(3, 1)")
+    inside = module.SourceShift("if (not x) {}\n", "if (!x) {}\n")
+    same("expectation shift: a column inside an edit", str(inside.position(1, 7)), "None")
+    same("expectation shift: the start of an edit", str(inside.position(1, 5)), "(1, 5)")
+    same("expectation shift: a column after the edits", str(inside.position(1, 12)), "(1, 9)")
+    # Columns count bytes, as the lexer does.
+    wide = module.SourceShift("let é = not x;\n", "let é = !x;\n")
+    same("expectation shift: columns in bytes", str(wide.position(1, 14)), "(1, 11)")
+
+
+def migration_images() -> None:
+    """The image comparison reads the section directory and the source map."""
+    module = load_script("check-migration-images")
+    smap = struct.pack("<I", 2) + struct.pack("<III", 0, 0, 5) + b"a.nra" + struct.pack("<II", 3, 9) \
+        + struct.pack("<III", 1, 2, 5) + b"a.nra" + struct.pack("<II", 4, 1)
+    moved = struct.pack("<I", 2) + struct.pack("<III", 0, 0, 5) + b"a.nra" + struct.pack("<II", 3, 7) \
+        + struct.pack("<III", 1, 2, 5) + b"a.nra" + struct.pack("<II", 5, 1)
+
+    def image(sections: dict[bytes, bytes]) -> bytes:
+        header_size = 24 + 24 * len(sections)
+        body = b""
+        directory = b""
+        for tag, data in sorted(sections.items()):
+            directory += struct.pack("<4sIQQ", tag, 1, header_size + len(body), len(data))
+            body += data
+        return struct.pack("<4sHHIIQ", b"NEUR", 1, 7, 1, len(sections), header_size + len(body)) + directory + body
+
+    base = image({b"FUNC": b"\x01\x02", b"SMAP": smap})
+    tip = image({b"FUNC": b"\x01\x02", b"SMAP": moved})
+    changed = image({b"FUNC": b"\x01\x03", b"SMAP": smap})
+    other_path = image({b"FUNC": b"\x01\x02", b"SMAP": smap.replace(b"a.nra", b"b.nra")})
+    digests = lambda data, exact=False, ignored=frozenset(): module.image_digests(data, exact, set(ignored))
+    same("migration images: positions aside", str(module.compare_digests(digests(base), digests(tip))), "[]")
+    same("migration images: exact source map", str(module.compare_digests(digests(base, True), digests(tip, True))),
+         "['SMAP']")
+    same("migration images: a changed section", str(module.compare_digests(digests(base), digests(changed))),
+         "['FUNC']")
+    same("migration images: a changed source path", str(module.compare_digests(digests(base), digests(other_path))),
+         "['SMAP']")
+    same("migration images: an ignored section",
+         str(module.compare_digests(digests(base, True, {"SMAP"}), digests(tip, True, {"SMAP"}))), "[]")
+    try:
+        module.sections(base[:-1])
+        truncated = "read"
+    except module.ImageError as error:
+        truncated = str(error)
+    same("migration images: a truncated image", truncated, "not an NVR image")
+    problems, counts = module.compare({"a.nra": ("ok", "x", {}, ""), "b.nra": ("fail", None, None, "e"),
+                                       "c.nra": ("ok", "y", {}, "")},
+                                      {"a.nra": ("ok", "x", {}, ""), "b.nra": ("fail", None, None, "e"),
+                                       "c.nra": ("fail", None, None, "error: E0272")})
+    same("migration images: counts", str(counts), "{'both': 1, 'neither': 1, 'one': 1, 'plain': 0, 'mapped': 0}")
+    same("migration images: a program built at one revision only", problems[0],
+         "c.nra: builds only at BASE: error: E0272")
+    same("migration images: source map records", str(module.source_map_records(smap)),
+         "[(0, 0, 'a.nra', 3, 9), (1, 2, 'a.nra', 4, 1)]")
+
+    # Listings: positions aside, a moved column is the same and a changed
+    # operation is not.
+    tree = "/s/tree/"
+    listing = ['neura.ir\n', 'symbols {\n',
+               '  %0 file "/s/tree/tests/a.nra" : void at "/s/tree/tests/a.nra":1:1\n',
+               '  %1 function "f" : bool owner=%0 parameters=[%2] defined @tag([13u, "Pure", [], '
+               'span("/s/tree/tests/a.nra":3:1+5)]) at "/s/tree/tests/a.nra":4:1\n',
+               '  %2 parameter "x" : bool owner=%1 at "/s/tree/tests/a.nra":4:18\n', '}\n',
+               'body %1 {\n', '  return : void at "/s/tree/tests/a.nra":4:31\n', '    operands {\n',
+               '      not : bool at "/s/tree/tests/a.nra":4:31\n', '        operands {\n',
+               '          load %2 : bool at "/s/tree/tests/a.nra":4:35\n', '        }\n', '    }\n', '}\n']
+    moved = [line.replace(":4:35", ":4:32").replace(":3:1+5", ":2:1+5") for line in listing]
+    changed = [line.replace("not : bool", "negate : bool") for line in listing]
+    digest = lambda lines: module.listing_digest(lines, tree)
+    same("migration listings: a moved column", str(digest(listing) == digest(moved)), "True")
+    same("migration listings: a changed operation", str(digest(listing) == digest(changed)), "False")
+    same("migration listings: an anonymous class's position",
+         module.without_positions('  %4 class "class(x)@a.nra:3:9" : class(x)@a.nra:3:9#4 @class.anonymous([false, '
+                                  '"class(x)@a.nra:3:9", span("/s/tree/a.nra":3:9+1)]) at "/s/tree/a.nra":3:9', tree),
+         '  %4 class "class(x)@a.nra" : class(x)@a.nra#4 @class.anonymous([false, "class(x)@a.nra", span()])')
+    # A string literal is program text, even where it reads like a position.
+    literal = lambda text: f'      string "made at @a.nra:{text} and at \\"a.nra\\":{text}" : string at "/s/tree/a.nra":4:24'
+    same("migration listings: a position in a string literal",
+         str(digest([literal("1:2")]) == digest([literal("3:4")])), "False")
+    same("migration listings: a string literal kept", module.without_positions(literal("1:2"), tree),
+         '      string "made at @a.nra:1:2 and at \\"a.nra\\":1:2" : string')
+    # Symbols are named after their owners, so a renumbering is no difference.
+    renumbered = [line.replace("%2", "%3") for line in listing]
+    same("migration listings: a renumbered symbol", str(module.explain(
+        module.Listing(listing, tree), module.Listing(renumbered, tree), {}, set())), "([], 0)")
+    problems, _ = module.explain(module.Listing(listing, tree), module.Listing(changed, tree), {}, set())
+    same("migration listings: a difference by source line", "\n".join(problems),
+         "tests/a.nra:4: body file 'tests/a.nra' / function 'f': BASE not : bool\n"
+         "tests/a.nra:4: body file 'tests/a.nra' / function 'f': TIP negate : bool")
+    same("migration listings: an expected site", str(module.explain(
+        module.Listing(listing, tree), module.Listing(changed, tree), {}, {("tests/a.nra", 4)})), "([], 2)")
+    # The order of the symbols and the tables after the bodies count too.
+    swapped = listing[:3] + [listing[4], listing[3]] + listing[5:]
+    problems, _ = module.explain(module.Listing(listing, tree), module.Listing(swapped, tree), {}, set())
+    same("migration listings: symbols in another order", str([line.split(": ")[1] for line in problems]),
+         "['order of symbols', 'order of symbols']")
+    tables = lambda state: listing + ["nil_results {\n", f'  result %1 {state} at "/s/tree/tests/a.nra":4:31\n',
+                                      "}\n"]
+    problems, _ = module.explain(module.Listing(tables("unknown"), tree), module.Listing(tables("maybe_nil"), tree),
+                                 {}, set())
+    same("migration listings: a changed table", str([line.split(": ")[:2] for line in problems]),
+         "[['tests/a.nra:4', 'table nil_results'], ['tests/a.nra:4', 'table nil_results']]")
+    # BASE lines move to TIP by the diff: a line inserted above line 4.
+    hunks = module.diff_hunks("diff --git a/tests/a.nra b/tests/a.nra\n--- a/tests/a.nra\n+++ b/tests/a.nra\n"
+                              "@@ -2,0 +3 @@\n+// added\n@@ -9 +10,2 @@\n-x\n+y\n+z\n")
+    same("migration listings: diff hunks", str(hunks), "{'tests/a.nra': [(2, 0, 3, 1), (9, 1, 10, 2)]}")
+    same("migration listings: changed lines", str(module.sites_of(hunks)),
+         "[('tests/a.nra', 3), ('tests/a.nra', 10), ('tests/a.nra', 11)]")
+    line_map = module.LineMap(hunks["tests/a.nra"])
+    same("migration listings: lines moved to TIP",
+         str([list(line_map.lines(line)) for line in (1, 4, 9, 12)]), "[[1], [5], [10, 11], [14]]")
+    # Sites: a body extent runs from its tags to its last operation, and the
+    # source map's block starts make it live.
+    spans, declared = module.extents(listing, tree, {"tests/a.nra"})
+    same("migration listings: a body's extent", str(spans), "[('tests/a.nra', 3, 4)]")
+    live = module.live_extents(spans, [(0, 0, "a.nra", 4, 31)])
+    same("migration listings: sites", str(module.site_report(
+        [("tests/a.nra", 3), ("tests/a.nra", 1), ("tests/a.nra", 9)], set(spans), declared, live)),
+        "([('tests/a.nra', 3)], [], [('tests/a.nra', 1), ('tests/a.nra', 9)])")
+    # A module's body holds its members' initializers: each of its lines is
+    # an extent, so a line between them is in no body.
+    module_listing = ['symbols {\n', '  %5 module "M" : M#5 at "/s/tree/tests/a.nra":10:1\n', '}\n', 'body %5 {\n',
+                      '  store %6 : void at "/s/tree/tests/a.nra":11:5\n',
+                      '  store %7 : void at "/s/tree/tests/a.nra":13:5\n', '}\n']
+    module_spans, module_declared = module.extents(module_listing, tree, {"tests/a.nra"})
+    same("migration listings: a module's body", str(module.site_report(
+        [("tests/a.nra", 11), ("tests/a.nra", 12)], set(module_spans), module_declared,
+        module.live_extents(module_spans, [(0, 0, "a.nra", 11, 5)]))),
+        "([('tests/a.nra', 11)], [], [('tests/a.nra', 12)])")
+    same("migration listings: a body no image holds", str(module.site_report(
+        [("tests/a.nra", 3)], set(spans), declared, set())), "([], [('tests/a.nra', 3)], [])")
+    same("migration listings: library modules", str((module.pascal("utf8-reader"),
+                                                     module.module_path("Std.Io.Utf8Reader"))),
+         "('Utf8Reader', 'std/io/utf8-reader.nra')")
+
+
+def migrate_reading() -> None:
+    """migrate.py finds embedded Neura source and reads check --fix reports."""
+    module = load_script("migrate")
+    cmake = 'file(WRITE x.nra [=[\nlet a = 1;\n]=])\nset(X [[not neura]])\n'
+    blocks = list(module.embedded_blocks("tests/a.cmake", cmake))
+    same("migrate: a CMake bracket argument", str([(b[2], b[3]) for b in blocks]), "[('let a = 1;\\n', True)]")
+    python = 'A = """let a = 1;\n"""\nB = """let b = "\\\\n";\n"""\nC = r"""let c = 2;"""\nD = """plain text"""\n'
+    blocks = list(module.embedded_blocks("tests/a.py", python))
+    same("migrate: Python strings, with and without escapes",
+         str([b[3] for b in blocks]), "[True, False, True]")
+    cpp = 'auto s = R"neura(let a = 1;)neura"; auto t = R"(func)";\n'
+    blocks = list(module.embedded_blocks("tests/a.cpp", cpp))
+    same("migrate: C++ raw strings", str([b[2] for b in blocks]), "['let a = 1;', 'func']")
+    report = module.Report()
+    report.read("a.nra", "edit E0201 a.nra:1:10 9+0 \";\"\nedit E0201 a.nra:2:10 19+0 \";\" round=2\n"
+                "nofix E0204 a.nra:3:1 no machine-applicable fix: expected an expression\n"
+                "refused std/x.nra it is a standard library file\nsummary: ...\n")
+    same("migrate: a dry-run report", f"{report.edits} {report.hands} {sorted(report.refused)}",
+         "{'E0201': 2} ['a.nra: E0204 a.nra:3:1 no machine-applicable fix: expected an expression'] "
+         "['a.nra: std/x.nra it is a standard library file']")
+    same("migrate: skipped paths", str([module.skipped(module.CATEGORIES["missing-semicolon"], path)
+                                         for path in ("tests/ui/parser/a.nra", "tests/b.nra", "CHANGELOG.md")]),
+         "[True, False, True]")
+    report = module.Report()
+    report.read("b.nra", "conflict E0201 b.nra:4:2 needs a hand: its fixes differ, one is \"x\"\n")
+    same("migrate: a conflict needs a hand", str(report.hands),
+         "['b.nra: E0201 b.nra:4:2 needs a hand: its fixes differ, one is \"x\"']")
+
+    # The literal rule: no diagnostic but the category's before the fix,
+    # none at all after it.
+    site = 'edit E0201 literal.nra:1:10 9+0 ";"\nsummary: ...\n'
+    other = "error E0202 literal.nra:1:1 expected 'let'\nsummary: ...\n"
+    clean = "summary: 0 edits ...\n"
+    verdicts = [module.literal_verdict(site, site, clean), module.literal_verdict(other, "", None),
+                module.literal_verdict(clean, clean, clean), module.literal_verdict(clean, site, clean),
+                module.literal_verdict(site, site, other)]
+    same("migrate: the literal rule", str([v and v.split(" ")[0:3] for v in verdicts]),
+         "[None, ['it', 'does', 'not'], ['it', 'holds', 'no'], None, ['its', 'fixed', 'text']]")
+    same("migrate: a literal edit, with its file, line and both texts",
+         str(module.literal_changes("tests/a.cmake", 10, "let a = 1\nlet b = 2;\n", "let a = 1;\nlet b = 2;\n")),
+         "['tests/a.cmake:10: - let a = 1\\n    + let a = 1;']")
+    spelling = re.compile(r"#[A-Z]")
+    cmake = "#[[ a #Deprecated note ]]\nset(X [[plain]])\n"
+    same("migrate: a literal that holds only the spelling is a candidate",
+         str([b[2] for b in module.embedded_blocks("tests/a.cmake", cmake, spelling)]), "[' a #Deprecated note ']")
+
+    # A literal is edited only when every edit touches the retired spelling.
+    spelled = re.compile(r"#[A-Z]\w*")
+    found = 'edit E0272 literal.nra:1:1 0+1 "."\nsummary: ...\n'
+    off = 'edit E0272 literal.nra:1:1 0+1 "."\nedit E0272 literal.nra:1:9 8+0 ";"\nsummary: ...\n'
+    later = 'edit E0272 literal.nra:1:1 0+1 "." round=2\nsummary: ...\n'
+    same("migrate: edits on the spelling", str([module.edits_off_spelling("#Tag x;", found, spelled),
+                                                 module.edits_off_spelling("#Tag x; y", off, spelled) is not None,
+                                                 module.edits_off_spelling("#Tag x;", later, spelled) is not None,
+                                                 module.edits_off_spelling("#Tag x;", found, None) is not None]),
+         "[None, True, True, True]")
+
+    # An imported file's edit counts once, whichever program reaches it.
+    report = module.Report()
+    root = Path("/work")
+    report.read("a.nra", 'edit E0201 lib/x.nra:1:10 9+0 ";"\nedit E0201 a.nra:2:10 19+0 ";"\n', root)
+    report.read("b/b.nra", 'edit E0201 ../lib/x.nra:1:10 9+0 ";" round=2\n', root / "b")
+    # Checked on its own, x.nra has its two edits in one round; from a, the
+    # second in round 2, after the first moved it by one byte.
+    report.read("lib/x.nra", 'edit E0201 x.nra:1:10 9+0 ";"\nedit E0201 x.nra:2:10 30+0 ";"\n', root / "lib")
+    report.read("c.nra", 'edit E0201 lib/x.nra:1:10 9+0 ";"\nedit E0201 lib/x.nra:2:11 31+0 ";" round=2\n', root)
+    same("migrate: an edit counted once per file and offset as read", str(report.edits), "{'E0201': 3}")
+    refusal = subprocess.run([sys.executable, str(SCRIPTS / "migrate.py"), "missing-semicolon", "--neura", "neura"],
+                             capture_output=True, text=True)
+    same("migrate: a demonstration runs only with --dry-run",
+         str(refusal.returncode == 2 and "runs only with --dry-run" in refusal.stderr), "True")
+
+    # --verify compares blobs of the produced tree and of the commit.
+    produced = module.tree_blobs("100644 aaa 0\ta.nra\n100644 bbb 0\tb.nra\n160000 ccc 0\tthird_party/x\n")
+    wanted = module.tree_blobs("100644 blob aaa\ta.nra\n100644 blob ddd\tb.nra\n100644 blob eee\tc.nra\n"
+                               "160000 commit fff\tthird_party/x\n")
+    same("migrate: files that differ from the commit", str(module.differing(produced, wanted)), "['b.nra', 'c.nra']")
 
 
 def main() -> int:
@@ -828,6 +1201,21 @@ def main() -> int:
         "docs/diagnostics/E0101.md": "# E0101: invalid character\n\n<!-- diagnostic: not reproducible: bytes -->\n\n"
                                      "<!-- example: check -->\n```neura\nlet x = 1;\n```\n",
         "tests/ui/lexer/a.stderr": "error[E0101]: invalid character\n"}, None)
+    ui_page = ("# E0101: invalid character\n\n<!-- diagnostic: failing example: tests/ui/lexer/deep.nra -->\n\n"
+               "<!-- example: fragment: schematic -->\n```neura\nlet x = $;\n```\n\n"
+               "<!-- example: check -->\n```neura\nlet x = 1;\n```\n")
+    ui_test = {"docs/diagnostics/E0101.md": ui_page, "tests/ui/lexer/deep.nra": "let x = $;\n",
+               "tests/ui/lexer/deep.stderr": "error[E0101]: invalid character\n"}
+    diagnostics("a UI test named as the failing example", ui_test, None)
+    diagnostics("a UI test named as the failing example that does not exist",
+                {**ui_test, "tests/ui/lexer/deep.nra": None, "tests/ui/lexer/deep.stderr": None},
+                "the failing example tests/ui/lexer/deep.nra does not exist")
+    diagnostics("a UI test named as the failing example that reports another code",
+                {**ui_test, "tests/ui/lexer/deep.stderr": "error[E0102]: x\n\nerror[E0101]: invalid character\n"},
+                "the failing example tests/ui/lexer/deep.nra reports E0102 first, not E0101")
+    diagnostics("a failing example named outside tests/ui",
+                {**ui_test, "docs/diagnostics/E0101.md": ui_page.replace("tests/ui/lexer/deep.nra", "docs/deep.nra")},
+                "the failing example docs/deep.nra is not a .nra file under tests/ui")
     reserved = {
         "src/util/diagnostic_codes.def": DIAGNOSTIC_FILES["src/util/diagnostic_codes.def"]
                                      .replace("NEURA_DIAGNOSTIC", "NEURA_RESERVED_DIAGNOSTIC"),
@@ -878,6 +1266,9 @@ def main() -> int:
     inventory("a shard that ran another shard's entry", "ran", "b: ran but was not selected", cases=passed, extra=shard)
     inventory_shards()
     windows_binaries()
+    emsdk()
+    web_media_types()
+    web_output_encoding()
 
     site("a site that follows the rules", {}, None)
     home("a missing file", 'src="assets/logo.png"', 'src="assets/none.png"', "site/assets/none.png does not exist")
@@ -944,6 +1335,9 @@ def main() -> int:
     redirects()
     numeric_source_syntax()
     site_build()
+    expectation_shift()
+    migration_images()
+    migrate_reading()
 
     print(f"{failures} unexpected results.")
     return 1 if failures else 0

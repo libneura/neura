@@ -32,8 +32,8 @@ let web = import:Std.Net.Rpc.GrpcWeb;
 /// `GrpcChannel.call` and the helpers send a call whole and read its whole response; `open_call` returns a
 /// `ClientCall` that sends and receives as it goes, in any order. `GrpcServer.serve_connection` serves one
 /// connection's calls one at a time (`H2.serve_streams`), stream handlers with a live `ServerStream`; accepting
-/// connections, each in a task of its own, is `Std.Net.Rpc.GrpcServer`'s. A call's `grpc-timeout` bounds each wait
-/// for the peer, on both ends. This module has no scheduler operation, so a program that only makes calls may use
+/// connections, each in a task of its own, is `Std.Net.Rpc.GrpcServer`'s. A call's `grpc-timeout` is its deadline
+/// on both ends: every wait of the call ends when it passes. This module has no scheduler operation, so a program that only makes calls may use
 /// native bindings. HTTP/3 returns a typed `Unsupported`.
 /// @see [Std.Net.Rpc.Grpc](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Rpc-Grpc)
 .Since("0.3.0")
@@ -154,6 +154,8 @@ export let Grpc = module (
                     if (client_gone) {
                         return;
                     }
+                    // The status is sent even after the call's deadline passed: it is how the client learns of it.
+                    stream.clear_deadline();
                     last final_status = optional.value_or<statuses.RpcStatus>(failure, outcome);
                     last status_pairs = statuses.to_trailers(final_status).entries();
                     if (not headers_sent) {
@@ -400,9 +402,11 @@ export let Grpc = module (
         /// gets a live `ServerStream`: it reads each request message as it arrives and sends each response as it
         /// goes, so client, server and bidirectional streaming run for real. A unary handler gets its one request
         /// message once it has arrived; a second one is UNIMPLEMENTED at once. A call's status travels in the
-        /// trailers, or in the headers of a Trailers-Only answer. A received `grpc-timeout` bounds each wait of
-        /// the call for the client's frames (a per-read timeout, `H2ServerStream.set_read_timeout`): one that
-        /// passes ends the call with DEADLINE_EXCEEDED. The handler's own computation is not interrupted.
+        /// trailers, or in the headers of a Trailers-Only answer. A received `grpc-timeout` is the call's
+        /// deadline on the monotonic clock (`H2ServerStream.set_deadline`): every wait of the call, for the
+        /// client's frames, for window to send, or for a TLS write, ends when it passes, and so does any send
+        /// after it (`ServerStream.ended_early` turns true); the call ends with DEADLINE_EXCEEDED. The handler's
+        /// own computation is not interrupted, nor is an h2c write to a client that stopped reading.
         .[NoDiscard, Since("0.3.1")]
         export let serve_connection = func(transport: Transport<uint8[list], uint8[list]>, settings: h2.H2Settings)
             -> Result<Unit> => h2.serve_streams(transport, new bound(serve_stream), settings);
@@ -447,7 +451,7 @@ export let Grpc = module (
             }
             match (call.timeout) {
                 optional.Optional.Some(span) => {
-                    stream.set_read_timeout(span.is_zero() ? of_nanos(1) : span);
+                    stream.set_deadline(span);
                 },
                 optional.Optional.None => {},
             }
@@ -628,27 +632,29 @@ export let Grpc = module (
 
         /// @brief Starts a call of any kind to `path`. Over HTTP/2 (a channel of `connect`, `connect_with` or
         /// `channel_over`) it is live on a stream of its own: each `send` writes a message as it goes and each
-        /// `receive` reads the next response as it arrives, so the two interleave freely, as a ping-pong call
-        /// needs. `timeout` is sent as `grpc-timeout`, and bounds each wait of the call for the server's frames
-        /// (a per-read timeout): one that passes ends the call with DEADLINE_EXCEEDED. A call made in a task whose
-        /// scope is cancelled, by `cancel` or by its deadline, ends with CANCELLED, or with DEADLINE_EXCEEDED once
-        /// the call's own timeout has passed on the clock: a caller who wants DEADLINE_EXCEEDED gives the call its
-        /// own timeout. Either way the stream is reset and the connection stays usable. Over another transport the call is whole-body: the
-        /// messages are sent when the requests end (`ClientCall.close_send`, or the first `receive`).
+        /// `receive` reads the next response as it arrives, so the two interleave freely, as a ping-pong call needs.
+        /// `timeout` is sent as `grpc-timeout` and is the call's deadline on the monotonic clock: every wait of the
+        /// call ends when it passes (a read, a wait for flow-control window, a TLS write), and the call ends with
+        /// DEADLINE_EXCEEDED; a TLS write it ended closes the connection, since part of a frame may have gone out. It
+        /// does not interrupt computation between waits, such as encoding a message, nor an h2c write blocked on a
+        /// server that stopped reading, since a TCP write has no timeout. Without the clock it bounds each read
+        /// instead. A call made in a task whose scope is cancelled, by `cancel` or by its deadline, ends with
+        /// CANCELLED, or with DEADLINE_EXCEEDED once the call's own timeout has passed on the clock: a caller who wants
+        /// DEADLINE_EXCEEDED gives the call its own timeout. Either way the stream is reset; after a read or a wait for
+        /// window the connection stays usable. Over another transport the call is whole-body: the messages are sent
+        /// when the requests end (`ClientCall.close_send`, or the first `receive`).
         .[NoDiscard, Since("0.3.1")]
         export let open_call = func(path: calls.MethodPath, call_metadata: meta.Metadata,
             timeout: optional.Optional<Duration>) -> Result<ClientCall> {
             if (transport is that: H2Transport) {
                 last head = calls.encode_request(new calls.RpcRequest(path, call_metadata, new, timeout), authority,
                     scheme, subtype);
-                match (that.client.open_streaming(head.headers, false)) {
+                last opened = match (timeout) {
+                    optional.Optional.Some(span) => that.client.open_streaming(head.headers, false, span),
+                    optional.Optional.None => that.client.open_streaming(head.headers, false),
+                };
+                match (opened) {
                     Result.Ok(stream) => {
-                        match (timeout) {
-                            optional.Optional.Some(span) => {
-                                stream.set_read_timeout(span.is_zero() ? of_nanos(1) : span);
-                            },
-                            optional.Optional.None => {},
-                        }
                         return Result<ClientCall>.Ok(new ClientCall(path, stream, timeout, max_message_size));
                     },
                     Result.Err(problem) => {
@@ -1125,8 +1131,9 @@ export let Grpc = module (
             : Result<optional.Optional<uint8[list]>>.Err(statuses.to_error(status));
     );
 
-    /// @brief The status of a call whose stream or connection failed: DEADLINE_EXCEEDED for a read that timed
-    /// out in a call with a timeout, or a wait cancelled once the call's own deadline passed on the clock;
+    /// @brief The status of a call whose stream or connection failed: DEADLINE_EXCEEDED for a wait that timed
+    /// out in a call with a timeout (its message names the wait, or says the stream's deadline had passed before it
+    /// began), or a wait cancelled once the call's own deadline passed on the clock;
     /// CANCELLED for a wait cancelled otherwise, a scope deadline above the call included (asking the scheduler for
     /// the task's deadline would keep a program that makes calls from using native bindings). For a stream the server reset, the status its RST_STREAM error code maps to: CANCEL is
     /// CANCELLED, REFUSED_STREAM UNAVAILABLE, ENHANCE_YOUR_CALM RESOURCE_EXHAUSTED, INADEQUATE_SECURITY
@@ -1136,8 +1143,9 @@ export let Grpc = module (
     let failure_status = func(problem: errors.Error, timeout: optional.Optional<Duration>,
         started: optional.Optional<Duration>) -> statuses.RpcStatus {
         if (is_wait(problem, errors.IoErrorKind.TimedOut) && optional.is_some<Duration>(timeout)) {
-            return statuses.of(statuses.Code.DeadlineExceeded, "deadline exceeded: a wait for the server passed "
-                .. timeouts.format(optional.expect<Duration>(timeout, "the timeout")));
+            return statuses.of(statuses.Code.DeadlineExceeded, "deadline exceeded: "
+                .. timeouts.format(optional.expect<Duration>(timeout, "the timeout")) .. " passed in a wait ("
+                .. wait_message(problem) .. ")");
         }
         if (is_wait(problem, errors.IoErrorKind.Cancelled)) {
             return deadline_passed(timeout, started)
@@ -1302,18 +1310,18 @@ export let Grpc = module (
         /// that ends after its headers is Trailers-Only: its status is in the headers.
         .NoDiscard
         export let call = func(request: calls.WireRequest) -> Result<calls.WireResponse> {
-            last stream = client.open_stream(request.headers, request.body.length == 0, max_body)?;
-            match (request.header(timeouts.Header)) {
-                optional.Optional.Some(text) => {
-                    match (timeouts.parse(text)) {
-                        Result.Ok(span) => {
-                            stream.set_read_timeout(span.is_zero() ? of_nanos(1) : span);
-                        },
-                        Result.Err(_) => {},
-                    }
+            last budget = match (request.header(timeouts.Header)) {
+                optional.Optional.Some(text) => match (timeouts.parse(text)) {
+                    Result.Ok(span) => optional.Optional<Duration>.Some(span),
+                    Result.Err(_) => optional.Optional<Duration>.None,
                 },
-                optional.Optional.None => {},
-            }
+                optional.Optional.None => optional.Optional<Duration>.None,
+            };
+            last stream = match (budget) {
+                optional.Optional.Some(span) => client.open_stream(request.headers, request.body.length == 0, max_body,
+                    span)?,
+                optional.Optional.None => client.open_stream(request.headers, request.body.length == 0, max_body)?,
+            };
             match (read_response(stream, request.body)) {
                 Result.Ok(response) => {
                     return Result<calls.WireResponse>.Ok(response);
@@ -1424,6 +1432,13 @@ export let Grpc = module (
     let is_wait = func(problem: errors.Error, kind: errors.IoErrorKind) -> bool => match (problem) {
         errors.Error.Io { kind: found, message: _, path: _ } => found == kind,
         _ => false,
+    };
+
+    /// @brief The message of an I/O failure, which names the wait that ended or says that a deadline passed before it
+    /// began; empty for another failure.
+    let wait_message = func(problem: errors.Error) -> string => match (problem) {
+        errors.Error.Io { kind: _, message: text, path: _ } => text,
+        _ => "",
     };
 
     /// @brief The typed Unsupported of HTTP/3, which waits for `Std.Net.Http.H3`'s client and server.

@@ -1,0 +1,23 @@
+// A join arm beside a started sleep, so that its .nir is NeuraIR 1.20.
+// backend-nir edits the arm's kind to 4 and expects
+// the verifier to refuse it: a request arm waits on a Pending only.
+let console = import:Std.Io.Console;
+let program = import:Std.Program;
+let durations = import:Std.Time.Duration;
+let pending = import:Std.Concurrent.Pending;
+let work = func(x: int) -> int => x * 2;
+export let Main = module:program.Entry (
+    export let.override main = func(args: string[]) -> program.ExitCode {
+        last p = pending.start_sleep(durations.of_millis(50));
+        scope {
+            last t = spawn work(21);
+            select {
+                let v = t.join() => {
+                    console.print_line("joined " + v.to_string());
+                },
+            }
+        }
+        console.print_line("end");
+        return program.ExitCode.Ok;
+    };
+);

@@ -272,6 +272,7 @@ void print_symbol(std::ostream& output, SymbolId id, const IrSymbol& symbol) {
         output << " host=";
         print_quoted(output, symbol.host_binding->name);
         output << " version=" << symbol.host_binding->version;
+        if (symbol.host_binding->started) output << " started";
     }
     if (symbol.bound) {
         output << " bound=";

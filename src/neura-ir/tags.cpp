@@ -398,13 +398,23 @@ bool simple_name(std::string_view text) {
     return std::ranges::all_of(text, [](char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; });
 }
 
+// How a diagnostic names a tagged declaration. A constructor is named by
+// its class: `new`, `super.init` and the implicit call of a base's
+// constructor use it where the program never writes `init`.
+std::string subject(const IrProgram& program, SymbolId target) {
+    const auto& item = program.symbols[target];
+    if (item.name == "init" && valid(program, item.owner) && program.symbols[item.owner].kind == SymbolKind::Class)
+        return "the constructor of " + in_quotes(program.symbols[item.owner].name);
+    return std::string(kind_word(program, target)) + " " + in_quotes(item.name);
+}
+
 void deprecated_use(const IrProgram& program, SymbolId target, const Span& use, SymbolId scope,
-                    const NameLookup& lookup, std::string_view what) {
+                    const NameLookup& lookup) {
     const auto& item = program.symbols[target];
     const auto as_of = tag_text(item, TagId::Deprecated, "as_of").value_or("");
     const auto reason = tag_text(item, TagId::Deprecated, "reason").value_or("");
     const auto instead = tag_text(item, TagId::Deprecated, "use_instead").value_or("");
-    std::string message = std::string(what) + in_quotes(item.name) + " is deprecated";
+    std::string message = subject(program, target) + " is deprecated";
     if (!as_of.empty()) message += " since " + as_of;
     if (!reason.empty()) message += ": " + reason;
     auto warning = Diagnostic::warning(use, "deprecated", std::move(message)).with_code("W0001");
@@ -442,11 +452,10 @@ void deprecated_use(const IrProgram& program, SymbolId target, const Span& use, 
     report_scoped_warning(program, scope, std::move(warning));
 }
 
-void experimental_use(const IrProgram& program, SymbolId target, const Span& use, SymbolId scope,
-                      std::string_view what) {
+void experimental_use(const IrProgram& program, SymbolId target, const Span& use, SymbolId scope) {
     const auto& item = program.symbols[target];
     const auto feature = tag_text(item, TagId::Experimental, "feature").value_or("");
-    std::string message = std::string(what) + in_quotes(item.name) + " is experimental";
+    std::string message = subject(program, target) + " is experimental";
     if (!feature.empty()) message += ": it belongs to the preview feature " + in_quotes(feature);
     auto warning = Diagnostic::warning(use, "experimental", std::move(message)).with_code("W0002");
     if (const auto at = tag_span(item, TagId::Experimental))
@@ -462,8 +471,7 @@ void internal_use(const IrProgram& program, SymbolId target, const Span& use, Sy
     if (declared->standard ? used->standard : !used->standard && contains(declared->directory, used->directory))
         return;
     const auto& item = program.symbols[target];
-    auto error = Diagnostic(use, std::string(kind_word(program, target)) + " " + in_quotes(item.name) +
-                                     " is internal to its library")
+    auto error = Diagnostic(use, subject(program, target) + " is internal to its library")
         .with_code("E0911").label("used outside the library that declares it");
     if (const auto at = tag_span(item, TagId::Internal))
         error.label(*at, in_quotes(item.name) + " is marked internal here");
@@ -792,7 +800,6 @@ void check_tagged_use(const IrProgram& program, SymbolId target, const Span& use
     const auto& item = program.symbols[target];
     if (item.attributes.empty()) return;
     scope = effective_scope(program, scope);
-    const std::string what = std::string(kind_word(program, target)) + " ";
     if (has_tag(item, TagId::Internal)) internal_use(program, target, use, scope);
     // A field is the representation of its class: the class's own methods,
     // accessors, and initializers use it without a warning, and only a use
@@ -800,11 +807,11 @@ void check_tagged_use(const IrProgram& program, SymbolId target, const Span& use
     const bool own = within(program, scope, target) ||
                      (item.kind == SymbolKind::Field && within(program, scope, item.owner));
     if (has_tag(item, TagId::Deprecated) && !own && !inside_tagged(program, scope, TagId::Deprecated))
-        deprecated_use(program, target, use, scope, lookup, what);
+        deprecated_use(program, target, use, scope, lookup);
     // `lookup` can add symbols to the program, so the symbol is read again.
     if (has_tag(program.symbols[target], TagId::Experimental) && !own &&
         !inside_tagged(program, scope, TagId::Experimental))
-        experimental_use(program, target, use, scope, what);
+        experimental_use(program, target, use, scope);
 }
 
 void check_discarded_result(const IrProgram& program, const IrNode& value, const Span& statement, SymbolId scope) {

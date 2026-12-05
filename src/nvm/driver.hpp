@@ -8,6 +8,7 @@
 
 #include "machine.hpp"
 
+#include <chrono>
 #include <cstdint>
 #include <functional>
 #include <map>
@@ -30,6 +31,23 @@ enum class IoBackend { Poll, Epoll, IoUring, Kqueue, WaitForMultipleObjects };
 IoBackend io_backend();
 const char* io_backend_name(IoBackend backend);
 
+// Servicing background work while the program computes (docs/runtime/NVM.md,
+// "Background work"). While a provider's background work is live, a live
+// driver advances the run in slices of `service_steps` steps and, between
+// two slices, runs the background work that is due: at once when its
+// wake-up has come, and otherwise at most once per `service_floor` of real
+// time. Neither value has been measured; their cost is to be measured on
+// Linux. They change no output, step, trap, tick, or trace, only how soon a
+// provider processes its events.
+inline constexpr std::uint64_t service_steps = 65'536;  // not measured
+inline constexpr std::chrono::milliseconds service_floor{1}; // not measured
+
+// Whether the image imports a service whose provider has background work
+// (HostService::background): such a run can slice, so a run without tasks
+// keeps Tier 3 to full frames (NVM.md, "Background work"). Every other image
+// is driven and framed exactly as before.
+bool imports_background_work(const Bindings& bindings);
+
 // The overlapping requests a driver has started and not yet delivered.
 class PendingRequests {
 public:
@@ -43,6 +61,18 @@ public:
         // collected, whatever the answer is.
         bool cancelled = false;
     };
+
+    // Runs `work` on every check from now on (HostService::background). A
+    // work added twice runs once.
+    void add_background(BackgroundWork* work);
+    // Whether any background work added is live (BackgroundWork::live).
+    bool background_live() const;
+    // Between two slices of the run: runs the live background work that is
+    // due, as described at service_steps. It only runs BackgroundWork. It
+    // attempts and delivers nothing, never moves the task clock (it reads
+    // now() for wake-ups), and calls no DriveHooks member, so nothing it
+    // does reaches the run or its trace.
+    void service();
 
     // Keeps request `sequence`, which `service.begin` answered with `started`.
     void add(std::uint64_t sequence, std::variant<HostCompletion, PendingOperation> started, bool cancellable);
@@ -77,6 +107,12 @@ private:
         std::optional<HostCompletion> answer;
         bool cancellable = false;
         bool cancelled = false;
+        // The no-spin guard of wake_at: attempts in a row that a wake-up alone
+        // caused and that did not finish, and the real (steady) time before
+        // which a wake-up is ignored. Real time, because under virtual time a
+        // wake-up bounds the real wait and must not stall the virtual clock.
+        int fruitless_wakes = 0;
+        std::chrono::steady_clock::time_point wake_floor{};
     };
 
     // Tries every entry that may have progressed, or only `only`. The native
@@ -88,6 +124,9 @@ private:
     TaskClock& clock_;
     IoBackend backend_;
     std::map<std::uint64_t, Entry> entries_;
+    std::vector<BackgroundWork*> background_;
+    // The real time before which service() runs only work whose wake-up has come.
+    std::chrono::steady_clock::time_point service_floor_{};
 };
 
 // What the driver asks of its caller. Every function may be empty except
@@ -102,6 +141,8 @@ struct DriveHooks {
     // The clock reading `now` expired at least one timer or deadline at
     // scheduling point `tick`.
     std::function<void(std::uint64_t tick, std::int64_t now)> clock_read;
+    // The steps of a slice while background work is live (service_steps).
+    std::uint64_t slice_steps = service_steps;
 };
 
 // Advances `execution` to its end and returns the final event.

@@ -1,7 +1,8 @@
 // Return forms (docs/design/Expressions030.md, Return forms, edge cases
 // 48-53): `return if` with compact arms, with and without `;` before
 // `else`, and `return ... unless guard`, also over a whole `return if`,
-// build the image of the `if` statements they stand for; `unless` stays an
+// build the image of what they stand for: `return if` the return of a
+// conditional, `unless` an `if` around the return; `unless` stays an
 // ordinary name elsewhere.
 let console = import:Std.Io.Console;
 let program = import:Std.Program;

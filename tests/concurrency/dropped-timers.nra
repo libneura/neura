@@ -1,0 +1,88 @@
+// Timers that a select arms through `_` and then drops (Concurrency.md
+// section 6). An armed timer stays reachable through the scheduler's
+// deadlines until it fires, so the collector never removes a deadline: the
+// schedule, and with it the trace, is the same at every heap limit and in
+// every tier, and the armed timers count against the heap limit. The program
+// spawns, so its loops have polls; it runs under --virtual-time, and each
+// pass waits one millisecond, so short deadlines expire and long ones pile
+// up. Arguments: the passes, and each timer's deadline in milliseconds.
+let console = import:Std.Io.Console;
+let program = import:Std.Program;
+let durations = import:Std.Time.Duration;
+let result = import:Std.Core.Result;
+let timers = import:Std.Concurrent.Timer;
+
+let nothing = func {};
+
+// Several quanta of work with only the dropped timers outstanding.
+let spin = func(rounds: int) -> int {
+    let total = 0;
+    for (let i: int = 0; i < rounds; i++) {
+        total = (total + i) % 1000;
+    }
+    return total;
+};
+
+let churn = func(count: int) -> int {
+    let junk: int[list] = new;
+    for (let j: int = 0; j < count; j++) {
+        junk.append(j);
+    }
+    return junk.length;
+};
+
+let tick = func {
+    match (timers.after(durations.of_millis(1))) {
+        result.Result.Ok(short) => {
+            let _ = short.wait();
+        },
+        result.Result.Err(_) => {},
+    }
+};
+
+let arm_and_drop = func(millis: int64) -> bool {
+    match (timers.after(durations.of_millis(millis))) {
+        result.Result.Ok(timer) => {
+            select {
+                timer.wait() => {
+                    return false;
+                },
+                _ => {
+                    return true;
+                },
+            }
+        },
+        result.Result.Err(_) => {
+            return false;
+        },
+    }
+};
+
+export let Main = module:program.Entry (
+    export let.override main = func(args: string[]) -> program.ExitCode {
+        last passes = result.expect<int>(int.parse(args[0]), "passes");
+        last millis = result.expect<int>(int.parse(args[1]), "deadline") as int64;
+        scope {
+            spawn nothing();
+        }
+        let armed = 0;
+        let work = 0;
+        for (let pass: int = 0; pass < passes; pass++) {
+            if (arm_and_drop(millis)) {
+                armed = armed + 1;
+            }
+            // Garbage, so that the collector runs between the arming and the
+            // work, at points that depend on the heap limit.
+            churn(300);
+            work = (work + spin(3000)) % 1000;
+            // One virtual millisecond passes, so timers with short deadlines
+            // fire and leave the deadlines again.
+            tick();
+            if (pass % 10 == 0) {
+                console.print_line("pass " + pass.to_string() + ", work " + work.to_string());
+            }
+        }
+        console.print_line("armed and dropped " + armed.to_string() + " timers");
+        return program.ExitCode.Ok;
+    };
+);

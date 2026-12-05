@@ -320,6 +320,9 @@ Errors about circuit conversion and the image.
 | [E0806](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0806.md) | external function without a runtime binding |
 | [E0807](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0807.md) | literal not representable in the circuit |
 | [E0808](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0808.md) | generic specialization limit exceeded |
+| [E0809](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0809.md) | syntax nesting limit exceeded |
+| [E0810](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0810.md) | lowering nesting limit exceeded |
+| [E0811](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0811.md) | NeuraIR too deep for a .nir file |
 | [E0899](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0899.md) | internal compiler error |
 
 ## E09xx: Tags

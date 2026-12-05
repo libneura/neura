@@ -4,6 +4,7 @@
 #undef NDEBUG
 #endif
 #include <cassert>
+#include <cstdio>
 #include <cstdlib>
 #include <fstream>
 #ifdef __linux__
@@ -305,26 +306,36 @@ int main() {
     junction(inside_to_inside, inside_target);
     junction(inside_to_outside, outside_target);
     junction(outside_to_inside, inside_target);
+    // Each case counts once it has passed; the count is printed at the end, so a run's log shows that the cases ran.
+    int junction_cases = 0;
     path = path_text(inside_to_inside / "credential.pem");
     assert(tls_material::read(capabilities, prefixes, path) == 0 && path == material);
+    ++junction_cases;
     path = path_text(inside_to_outside / "credential.pem");
     assert(tls_material::read(capabilities, prefixes, path) == host_error::capability_denied);
+    ++junction_cases;
     path = path_text(outside_to_inside / "credential.pem");
     assert(tls_material::read(capabilities, prefixes, path) == 0 && path == material);
+    ++junction_cases;
     // Without prefixes every junction is followed.
     path = path_text(inside_to_outside / "credential.pem");
     assert(tls_material::read(capabilities, {}, path) == 0 && path == material);
+    ++junction_cases;
     // Removing a junction removes the link, not its target's files.
     for (const auto& link : {inside_to_inside, inside_to_outside, outside_to_inside}) {
         assert(::RemoveDirectoryW(link.c_str()) != 0);
     }
     assert(fs::exists(outside_target / "credential.pem"));
 
+    int forbidden_cases = 0;
     for (const char* forbidden : {R"(\\example.invalid\credentials\root.pem)", "//example.invalid/credentials/root.pem",
                                   R"(\\.\NUL)", R"(\\?\C:\root.pem)", "NUL.pem"}) {
         path = forbidden;
         assert(tls_material::read(capabilities, {}, path) == host_error::invalid_input);
         assert(tls_material::read(capabilities, prefixes, path) == host_error::invalid_input);
+        ++forbidden_cases;
     }
+    std::printf("tls-material: %d junction cases and %d forbidden Windows paths passed\n", junction_cases,
+                forbidden_cases);
 #endif
 }

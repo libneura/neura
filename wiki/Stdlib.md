@@ -57,6 +57,7 @@ Tasks, channels, cancellation, timers, and shared-state handles. The [concurrenc
 | [`Std.Concurrent.Channel`](Stdlib-Concurrent-Channel) | [Contracts](Stdlib-Concurrent-Channel#detailed-contracts) | [Declarations](Stdlib-Concurrent-Channel#exported-declarations) |
 | [`Std.Concurrent.Guarded`](Stdlib-Concurrent-Guarded) | [Contracts](Stdlib-Concurrent-Guarded#detailed-contracts) | [Declarations](Stdlib-Concurrent-Guarded#exported-declarations) |
 | [`Std.Concurrent.Parallel`](Stdlib-Concurrent-Parallel) | [Contracts](Stdlib-Concurrent-Parallel#detailed-contracts) | [Declarations](Stdlib-Concurrent-Parallel#exported-declarations) |
+| [`Std.Concurrent.Pending`](Stdlib-Concurrent-Pending) | [Contracts](Stdlib-Concurrent-Pending#detailed-contracts) | [Declarations](Stdlib-Concurrent-Pending#exported-declarations) |
 | [`Std.Concurrent.Scope`](Stdlib-Concurrent-Scope) | [Contracts](Stdlib-Concurrent-Scope#detailed-contracts) | [Declarations](Stdlib-Concurrent-Scope#exported-declarations) |
 | [`Std.Concurrent.Semaphore`](Stdlib-Concurrent-Semaphore) | [Contracts](Stdlib-Concurrent-Semaphore#detailed-contracts) | [Declarations](Stdlib-Concurrent-Semaphore#exported-declarations) |
 | [`Std.Concurrent.Task`](Stdlib-Concurrent-Task) | [Contracts](Stdlib-Concurrent-Task#detailed-contracts) | [Declarations](Stdlib-Concurrent-Task#exported-declarations) |
@@ -318,6 +319,8 @@ The networking contracts, TCP streams and listeners, and the packages added in 0
 | [`Std.Net.Quic.QuicConfig`](Stdlib-Net-Quic-QuicConfig) | [Contracts](Stdlib-Net-Quic-QuicConfig#detailed-contracts) | [Declarations](Stdlib-Net-Quic-QuicConfig#exported-declarations) |
 | [`Std.Net.Quic.QuicConnection`](Stdlib-Net-Quic-QuicConnection) | [Contracts](Stdlib-Net-Quic-QuicConnection#detailed-contracts) | [Declarations](Stdlib-Net-Quic-QuicConnection#exported-declarations) |
 | [`Std.Net.Quic.QuicEndpoint`](Stdlib-Net-Quic-QuicEndpoint) | [Contracts](Stdlib-Net-Quic-QuicEndpoint#detailed-contracts) | [Declarations](Stdlib-Net-Quic-QuicEndpoint#exported-declarations) |
+| [`Std.Net.Quic.QuicPending`](Stdlib-Net-Quic-QuicPending) | [Contracts](Stdlib-Net-Quic-QuicPending#detailed-contracts) | [Declarations](Stdlib-Net-Quic-QuicPending#exported-declarations) |
+| [`Std.Net.Quic.QuicStream`](Stdlib-Net-Quic-QuicStream) | [Contracts](Stdlib-Net-Quic-QuicStream#detailed-contracts) | [Declarations](Stdlib-Net-Quic-QuicStream#exported-declarations) |
 | [`Std.Net.Quic.ReplayFilter`](Stdlib-Net-Quic-ReplayFilter) | [Contracts](Stdlib-Net-Quic-ReplayFilter#detailed-contracts) | [Declarations](Stdlib-Net-Quic-ReplayFilter#exported-declarations) |
 | [`Std.Net.Quic.SessionTicket`](Stdlib-Net-Quic-SessionTicket) | [Contracts](Stdlib-Net-Quic-SessionTicket#detailed-contracts) | [Declarations](Stdlib-Net-Quic-SessionTicket#exported-declarations) |
 | [`Std.Net.Quic.StreamId`](Stdlib-Net-Quic-StreamId) | [Contracts](Stdlib-Net-Quic-StreamId#detailed-contracts) | [Declarations](Stdlib-Net-Quic-StreamId#exported-declarations) |
@@ -370,6 +373,7 @@ The networking contracts, TCP streams and listeners, and the packages added in 0
 | [`Std.Net.Rpc.GrpcServer`](Stdlib-Net-Rpc-GrpcServer) | [Contracts](Stdlib-Net-Rpc-GrpcServer#detailed-contracts) | [Declarations](Stdlib-Net-Rpc-GrpcServer#exported-declarations) |
 | [`Std.Net.Rpc.GrpcWeb`](Stdlib-Net-Rpc-GrpcWeb) | [Contracts](Stdlib-Net-Rpc-GrpcWeb#detailed-contracts) | [Declarations](Stdlib-Net-Rpc-GrpcWeb#exported-declarations) |
 | [`Std.Net.Rpc.Health`](Stdlib-Net-Rpc-Health) | [Contracts](Stdlib-Net-Rpc-Health#detailed-contracts) | [Declarations](Stdlib-Net-Rpc-Health#exported-declarations) |
+| [`Std.Net.Rpc.HealthServer`](Stdlib-Net-Rpc-HealthServer) | [Contracts](Stdlib-Net-Rpc-HealthServer#detailed-contracts) | [Declarations](Stdlib-Net-Rpc-HealthServer#exported-declarations) |
 | [`Std.Net.Rpc.Metadata`](Stdlib-Net-Rpc-Metadata) | [Contracts](Stdlib-Net-Rpc-Metadata#detailed-contracts) | [Declarations](Stdlib-Net-Rpc-Metadata#exported-declarations) |
 | [`Std.Net.Rpc.ProtoWire`](Stdlib-Net-Rpc-ProtoWire) | [Contracts](Stdlib-Net-Rpc-ProtoWire#detailed-contracts) | [Declarations](Stdlib-Net-Rpc-ProtoWire#exported-declarations) |
 | [`Std.Net.Rpc.Reflection`](Stdlib-Net-Rpc-Reflection) | [Contracts](Stdlib-Net-Rpc-Reflection#detailed-contracts) | [Declarations](Stdlib-Net-Rpc-Reflection#exported-declarations) |
@@ -394,6 +398,7 @@ The networking contracts, TCP streams and listeners, and the packages added in 0
 | [`Std.Net.Socket.UnixStream`](Stdlib-Net-Socket-UnixStream) | [Contracts](Stdlib-Net-Socket-UnixStream#detailed-contracts) | [Declarations](Stdlib-Net-Socket-UnixStream#exported-declarations) |
 | [`Std.Net.TcpListener`](Stdlib-Net-TcpListener) | [Contracts](Stdlib-Net-TcpListener#detailed-contracts) | [Declarations](Stdlib-Net-TcpListener#exported-declarations) |
 | [`Std.Net.Http.Fetch`](Stdlib-Net-Http-Fetch) | [Contracts](Stdlib-Net-Http-Fetch#api-and-shared-contracts) | [Declarations](Stdlib-Net-Http-Fetch#exported-declarations) |
+| [`Std.Net.TcpPending`](Stdlib-Net-TcpPending) | [Contracts](Stdlib-Net-TcpPending#detailed-contracts) | [Declarations](Stdlib-Net-TcpPending#exported-declarations) |
 | [`Std.Net.TcpStream`](Stdlib-Net-TcpStream) | [Contracts](Stdlib-Net-TcpStream#detailed-contracts) | [Declarations](Stdlib-Net-TcpStream#exported-declarations) |
 | [`Std.Net.Tls.Acme`](Stdlib-Net-Tls-Acme) | [Contracts](Stdlib-Net-Tls-Acme#detailed-contracts) | [Declarations](Stdlib-Net-Tls-Acme#exported-declarations) |
 | [`Std.Net.Tls.DynamicCertResolver`](Stdlib-Net-Tls-DynamicCertResolver) | [Contracts](Stdlib-Net-Tls-DynamicCertResolver#detailed-contracts) | [Declarations](Stdlib-Net-Tls-DynamicCertResolver#exported-declarations) |

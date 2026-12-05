@@ -2,7 +2,7 @@
 
 These three files are Cap'n Proto's own test messages, kept as they are under the MIT licence in `LICENSE` beside them. `programs/capn-proto-conformance.nra` reads them into the values of the reference's `c++/src/capnp/testdata/pretty.txt`, and checks that `Std.Net.Rpc.CapnProtoWire`'s builder gives `flat` byte for byte.
 
-They come from the capnproto v1.5.0 source archive (the GitHub tag archive, SHA-256 `d5ebdf858e9885c33d4b3f765006d68bd66e9b002bf4d607ff4317ef9c1aac6a`), downloaded with the owner's approval (lane net-b, RULINGS-25). Only these files were copied, never the tree. Nothing from the archive was built or run.
+They come from the capnproto v1.5.0 source archive (the GitHub tag archive, SHA-256 `d5ebdf858e9885c33d4b3f765006d68bd66e9b002bf4d607ff4317ef9c1aac6a`), downloaded with the owner's approval. Only these files were copied, never the tree. Nothing from the archive was built or run.
 
 | File | SHA-256 | Size (bytes) | Copied from |
 | --- | --- | --- | --- |

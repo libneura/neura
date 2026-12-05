@@ -1,0 +1,31 @@
+let console = import:Std.Io.Console;
+let foreign = import:Std.DynamicForeign.Linker;
+let grpc = import:Std.Net.Rpc.Grpc;
+let health = import:Std.Net.Rpc.Health;
+let optional = import:Std.Core.Optional;
+let program = import:Std.Program;
+let duration = import:Std.Time.Duration;
+let result = import:Std.Core.Result;
+
+// A program that makes gRPC calls and keeps a Health.HealthService may still use native bindings: neither Grpc nor
+// Health has a scheduler operation. Std.Net.Rpc.HealthServer, whose registry is a monitor, does, so it stays out of
+// Health. The Check runs over an in-memory transport.
+export let Main = module:program.Entry (
+    export let.override main = func(args: string[]) -> program.ExitCode {
+        last registry = new health.HealthService();
+        registry.set_status("db", health.ServingStatus.NotServing);
+        last server = new grpc.GrpcServer(1024);
+        health.register(registry, server);
+        last channel = new grpc.GrpcChannel("local", "http", "proto", server.as_transport(), 1024);
+        match (health.check_remote(channel, "db", optional.Optional<duration.Duration>.None)) {
+            result.Result.Ok(value) => {
+                console.print_line("db: " + health.number(value).to_string());
+                return program.ExitCode.Ok;
+            },
+            result.Result.Err(problem) => {
+                console.print_line(problem.to_string());
+                return program.ExitCode.Failure;
+            },
+        }
+    };
+);

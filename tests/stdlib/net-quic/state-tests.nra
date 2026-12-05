@@ -1,4 +1,6 @@
+let bbr = import:Std.Net.Quic.Bbr;
 let config = import:Std.Net.Quic.QuicConfig;
+let controllers = import:Std.Net.Quic.CongestionController;
 let duration = import:Std.Time.Duration;
 let error = import:Std.Core.Error;
 let fixed_clock = import:Std.Time.FixedClock;
@@ -110,17 +112,40 @@ let StateTests = module (
         return test.assert_ok<tls.TlsConfig>(builder.build_client());
     };
 
+    // BBRv3 is a typed Unsupported, from Bbr.bbr3 and from a configuration
+    // that asks for it, naming both reasons and no release.
+    export let test_bbr3_is_a_typed_unsupported = func {
+        last expected = "BBRv3 is not available: the pinned QUIC stack exposes no congestion-control hook, and "
+            .. "BBRv3 is still an IETF draft";
+        for (let failure in [test.assert_err<controllers.CongestionController>(bbr.bbr3(1200)),
+            test.assert_err<config.QuicConfig>(config.create(tls_client(tls.TlsVersion.Tls13, new(["h3"])), 1, 1, 0,
+                duration.of_seconds(0), 1200, config.CongestionAlgorithm.Bbr3, false))]) {
+            match (failure) {
+                error.Error.Io { kind, message, path: _ } => {
+                    test.assert(kind == error.IoErrorKind.Unsupported);
+                    test.assert_equal_string(expected, message);
+                },
+                _ => {
+                    test.fail("not an Io error: " .. error.message(failure));
+                },
+            }
+        }
+    };
+
     export let test_quic_config = func {
         last good = tls_client(tls.TlsVersion.Tls13, new(["h3"]));
         last settings = test.assert_ok<config.QuicConfig>(config.create(good, 100, 3, 65535, duration.of_seconds(30),
             1200, config.CongestionAlgorithm.Cubic, true));
         test.assert_equal_string("QuicConfig(Cubic, alpn h3, 100/3 streams, datagrams 65535)", settings.to_string());
-        test.assert_equal_string("Cubic", settings.new_controller().name());
-        test.assert_equal_int64(12000, settings.new_controller().window());
+        test.assert_equal_string("Cubic",
+            test.assert_ok<controllers.CongestionController>(settings.new_controller()).name());
+        test.assert_equal_int64(12000,
+            test.assert_ok<controllers.CongestionController>(settings.new_controller()).window());
         for (let algorithm in [config.CongestionAlgorithm.NewReno, config.CongestionAlgorithm.Ledbat]) {
             last other = test.assert_ok<config.QuicConfig>(config.create(good, 1, 1, 0, duration.of_seconds(0), 1350,
                 algorithm, false));
-            test.assert_equal_string(algorithm.to_string(), other.new_controller().name());
+            test.assert_equal_string(algorithm.to_string(),
+                test.assert_ok<controllers.CongestionController>(other.new_controller()).name());
         }
         last messages: string[list] = new;
         messages.append(error.message(test.assert_err<config.QuicConfig>(config.create(

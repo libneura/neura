@@ -1,0 +1,1322 @@
+// General QUIC connections for Std.Net.Quic (docs/runtime/NVM.md, "QUIC
+// services"), on the pinned OpenSSL 4.1 QUIC stack, in builds with the TLS
+// provider (NEURA_NVM_TLS). Elsewhere every call with the net capability
+// answers Unsupported (13).
+//
+// This is milestone A1-0 of lane net-a (lead RULINGS-03): the slice that
+// shows the P1 model works. Connection and stream state live here; the
+// library holds immutable handles of IDs that any task may use.
+//
+// - IDs carry a generation: a slot freed by close and reused by a later
+//   endpoint or connection gets a new generation, so the old ID never reaches
+//   the new object. An unknown or stale ID answers NotFound (1), which the
+//   QUIC library reports as a closed handle.
+// - At most one operation per direction is pending: one accept per endpoint,
+//   one accept_stream per connection, and on each stream one read and one
+//   write. A second one answers Busy (17) at once and is never queued.
+// - Every waiting call overlaps and can be cancelled. Its wait source is the
+//   UDP socket in the direction OpenSSL asks for; its wake-up is OpenSSL's
+//   next timer (SSL_get_event_timeout), so retransmissions and the idle
+//   timer run although no datagram arrives.
+// - Live endpoints and connections are serviced on every driver check and
+//   between slices of the program's steps through BackgroundWork, whether or
+//   not a call is pending on them, so data a completed write accepted is
+//   always sent and acknowledgments go out.
+// - Nothing calls SSL_CTX_set_max_early_data: with it set on the server,
+//   0 of 3 resumptions succeeded in the lane's probe (quic_probe3), against
+//   3 of 3 without it. Early data is not offered.
+// - Resumption: session_ticket serializes a client connection's newest
+//   resumable session (SSL_get1_session, i2d_SSL_SESSION), and connect sets
+//   one parsed back (d2i_SSL_SESSION) on a new connection with its own
+//   context; lane probe quic_probe7 resumed 2 of 2 that way on both sides.
+// - connect and accept report the peer's address (SSL_get_peer_addr).
+#include "provider_internal.hpp"
+
+#include "platform/socket.hpp"
+
+#include <algorithm>
+#include <chrono>
+#include <climits>
+#include <cstring>
+#include <map>
+#include <memory>
+#include <optional>
+#include <string>
+#include <thread>
+#include <type_traits>
+#include <utility>
+#include <variant>
+#include <vector>
+
+#ifdef NEURA_NVM_TLS
+#ifdef _WIN32
+#include "platform/windows.hpp"
+
+#include <mstcpip.h>
+#ifndef SIO_UDP_NETRESET
+#define SIO_UDP_NETRESET _WSAIOW(IOC_VENDOR, 15)
+#endif
+#else
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
+#endif
+#include <openssl/err.h>
+#include <openssl/quic.h>
+#include <openssl/ssl.h>
+#include <openssl/x509v3.h>
+#include "tls_material.hpp"
+#endif
+
+namespace neura::nvm::provider {
+
+#if defined(NEURA_NVM_TLS) && !defined(OPENSSL_NO_QUIC)
+namespace {
+
+#ifdef _WIN32
+// A datagram to a port that nothing serves makes Windows fail the socket's
+// next receive with WSAECONNRESET (WSAENETRESET when its time to live ran
+// out), which OpenSSL's datagram BIO would take as a failure of the network
+// path; POSIX reports neither on an unconnected socket. Turn both reports
+// off, as socket_provider.cpp does for Std.Net UDP sockets.
+void ignore_udp_resets(platform::native_socket socket) {
+    for (const DWORD code : {static_cast<DWORD>(SIO_UDP_CONNRESET), static_cast<DWORD>(SIO_UDP_NETRESET)}) {
+        BOOL report = FALSE;
+        DWORD bytes = 0;
+        ::WSAIoctl(socket, code, &report, sizeof report, nullptr, 0, &bytes, nullptr, nullptr);
+    }
+}
+#endif
+
+
+using SteadyClock = std::chrono::steady_clock;
+constexpr std::int64_t none = PendingOperation::no_deadline;
+constexpr std::int32_t max_read_bytes = 1 << 20;
+// Slot indices take the low 24 bits of an ID and the generation the rest.
+constexpr std::int64_t slot_bits = 24;
+constexpr std::size_t max_slots = (std::size_t{1} << slot_bits) - 1;
+
+// The largest serialized session connect accepts (a TLS 1.3 session with a
+// ticket and a certificate chain fits well inside it).
+constexpr std::size_t max_ticket_bytes = 65'536;
+
+// Peer-reported stream and connection endings, carried in the success value
+// of stream_read and stream_write so that their application codes reach the
+// library (a host binding's error is a bare uint32). Fin and Stopped are
+// stream_read version 2's: the FIN after the answer's bytes, and a filling
+// read ended early after it consumed bytes (the code says why). IdleTimeout
+// is never answered: it becomes error 12.
+enum class Ending : std::int32_t {
+    None = 0,
+    StreamReset = 1,
+    PeerClosed = 2,
+    TransportClosed = 3,
+    Fin = 4,
+    Stopped = 5,
+    IdleTimeout = 6,
+};
+
+struct Ssl {
+    SSL* ssl = nullptr;
+    explicit Ssl(SSL* owned = nullptr) : ssl(owned) {}
+    Ssl(const Ssl&) = delete;
+    Ssl& operator=(const Ssl&) = delete;
+    ~Ssl() { if (ssl) SSL_free(ssl); }
+};
+
+struct Stream {
+    std::unique_ptr<Ssl> ssl;
+    bool reading = false;
+    bool writing = false;
+};
+
+// An endpoint's UDP socket, listener and context. The endpoint and every
+// connection it produced share it, so the socket is closed only when the last
+// of them is gone: closing an endpoint can never leave a connection that is
+// still closing or handshaking on a descriptor number another socket reuses.
+struct Port {
+    platform::native_socket socket = platform::invalid_socket;
+    SSL_CTX* context = nullptr;
+    std::unique_ptr<Ssl> listener;
+    std::string alpn_wire;
+    Port() = default;
+    Port(const Port&) = delete;
+    Port& operator=(const Port&) = delete;
+    ~Port() {
+        listener.reset();
+        if (context) SSL_CTX_free(context);
+        if (socket != platform::invalid_socket) BIO_closesocket(static_cast<int>(socket));
+    }
+};
+
+struct Connection;
+
+// Connections still in their handshake are held at most this many at a time;
+// further ones wait in OpenSSL's own queue.
+constexpr std::size_t max_handshaking = 64;
+
+struct Endpoint {
+    std::shared_ptr<Port> port;
+    // Connections taken from the listener whose handshake has not finished.
+    // An accept completes with whichever finishes first, so one stalled
+    // client never holds up the others.
+    std::vector<std::unique_ptr<Connection>> handshaking;
+    bool accepting = false;
+};
+
+struct Connection {
+    // A server connection keeps its endpoint's port alive (declared first, so
+    // released last); a client connection owns its context and UDP socket.
+    std::shared_ptr<Port> port;
+    SSL_CTX* context = nullptr;
+    platform::native_socket socket = platform::invalid_socket;
+    std::int64_t endpoint = 0;
+    std::unique_ptr<Ssl> ssl;
+    std::map<std::uint64_t, Stream> streams;
+    std::string alpn;
+    bool accepting = false;
+    ~Connection() {
+        streams.clear();
+        ssl.reset();
+        if (context) SSL_CTX_free(context);
+        if (socket != platform::invalid_socket) BIO_closesocket(static_cast<int>(socket));
+    }
+};
+
+using Object = std::variant<std::unique_ptr<Endpoint>, std::unique_ptr<Connection>>;
+
+// Generation-checked IDs: id = generation << 24 | (slot + 1).
+class Table {
+public:
+    std::optional<std::int64_t> insert(Object object) {
+        std::size_t index;
+        if (!free_.empty()) {
+            index = free_.back();
+            free_.pop_back();
+        } else {
+            if (slots_.size() >= max_slots || slots_.size() >= max_open_ids) return std::nullopt;
+            index = slots_.size();
+            slots_.emplace_back();
+        }
+        auto& slot = slots_[index];
+        ++slot.generation;
+        slot.object = std::move(object);
+        return static_cast<std::int64_t>(slot.generation) << slot_bits | static_cast<std::int64_t>(index + 1);
+    }
+
+    template<typename T> T* find(std::int64_t id) {
+        auto* slot = live(id);
+        if (!slot) return nullptr;
+        auto* held = std::get_if<std::unique_ptr<T>>(&*slot->object);
+        return held ? held->get() : nullptr;
+    }
+
+    // Removes the object without destroying it: its ID is refused from now on.
+    std::optional<Object> take(std::int64_t id) {
+        auto* slot = live(id);
+        if (!slot) return std::nullopt;
+        auto object = std::move(slot->object);
+        slot->object.reset();
+        free_.push_back(static_cast<std::size_t>((id & ((std::int64_t{1} << slot_bits) - 1)) - 1));
+        return object;
+    }
+
+    bool erase(std::int64_t id) {
+        auto* slot = live(id);
+        if (!slot) return false;
+        slot->object.reset();
+        free_.push_back(static_cast<std::size_t>((id & ((std::int64_t{1} << slot_bits) - 1)) - 1));
+        return true;
+    }
+
+    // Whether any endpoint or connection is held.
+    bool empty() const { return slots_.size() == free_.size(); }
+
+    template<typename F> void each(F&& visit) {
+        for (auto& slot : slots_) {
+            if (slot.object) std::visit([&](auto& held) { visit(*held); }, *slot.object);
+        }
+    }
+
+    // The live connections accepted from `endpoint`.
+    std::vector<std::int64_t> children_of(std::int64_t endpoint) {
+        std::vector<std::int64_t> children;
+        for (std::size_t i = 0; i < slots_.size(); ++i) {
+            const auto& slot = slots_[i];
+            if (!slot.object) continue;
+            const auto* connection = std::get_if<std::unique_ptr<Connection>>(&*slot.object);
+            if (connection && (*connection)->endpoint == endpoint) {
+                children.push_back(static_cast<std::int64_t>(slot.generation) << slot_bits |
+                                   static_cast<std::int64_t>(i + 1));
+            }
+        }
+        return children;
+    }
+
+    void clear() {
+        for (std::size_t i = 0; i < slots_.size(); ++i) {
+            if (slots_[i].object) {
+                slots_[i].object.reset();
+                free_.push_back(i);
+            }
+        }
+    }
+
+private:
+    struct Slot {
+        std::uint64_t generation = 0;
+        std::optional<Object> object;
+    };
+
+    Slot* live(std::int64_t id) {
+        if (id <= 0) return nullptr;
+        const auto index = (id & ((std::int64_t{1} << slot_bits) - 1)) - 1;
+        const auto generation = static_cast<std::uint64_t>(id >> slot_bits);
+        if (index < 0 || static_cast<std::size_t>(index) >= slots_.size()) return nullptr;
+        auto& slot = slots_[static_cast<std::size_t>(index)];
+        if (!slot.object || slot.generation != generation) return nullptr;
+        return &slot;
+    }
+
+    std::vector<Slot> slots_;
+    std::vector<std::size_t> free_;
+};
+
+std::int64_t nanos_until_event(SSL* ssl) {
+    timeval timer{};
+    int infinite = 1;
+    if (!ssl || SSL_get_event_timeout(ssl, &timer, &infinite) != 1 || infinite) return -1;
+    return static_cast<std::int64_t>(timer.tv_sec) * 1'000'000'000 + static_cast<std::int64_t>(timer.tv_usec) * 1'000;
+}
+
+PosixWait::Interest interest_of(SSL* ssl, platform::native_socket socket) {
+    if (!ssl || socket == platform::invalid_socket) return {};
+    const bool read = SSL_net_read_desired(ssl) == 1;
+    const bool write = SSL_net_write_desired(ssl) == 1;
+    const auto events = read && write ? PosixWait::Events::ReadWrite
+                       : write        ? PosixWait::Events::Write
+                                      : PosixWait::Events::Read;
+    return {static_cast<std::intptr_t>(socket), events};
+}
+
+struct QuicState final : BackgroundWork {
+    Table objects;
+
+    // A held endpoint or connection needs its events processed.
+    bool live() const override { return !objects.empty(); }
+
+    std::vector<PosixWait::Interest> interests() override {
+        std::vector<PosixWait::Interest> out;
+        objects.each([&](auto& object) { out.push_back(interest(object)); });
+        return out;
+    }
+
+    std::int64_t wake_at(std::int64_t now) override {
+        auto earliest = none;
+        objects.each([&](auto& object) {
+            const auto nanos = nanos_until_event(handle(object));
+            if (nanos >= 0) earliest = std::min(earliest, now + nanos);
+        });
+        return earliest;
+    }
+
+    void run() override {
+        objects.each([](auto& object) {
+            if (auto* ssl = handle(object)) static_cast<void>(SSL_handle_events(ssl));
+            handshakes(object);
+        });
+    }
+
+    static void handshakes(Connection&) {}
+    static void handshakes(Endpoint& endpoint) {
+        for (auto& connection : endpoint.handshaking) static_cast<void>(SSL_handle_events(connection->ssl->ssl));
+    }
+
+    static SSL* handle(Endpoint& endpoint) {
+        return endpoint.port && endpoint.port->listener ? endpoint.port->listener->ssl : nullptr;
+    }
+    static SSL* handle(Connection& connection) { return connection.ssl ? connection.ssl->ssl : nullptr; }
+
+    PosixWait::Interest interest(Endpoint& endpoint) {
+        return interest_of(handle(endpoint), endpoint.port ? endpoint.port->socket : platform::invalid_socket);
+    }
+    PosixWait::Interest interest(Connection& connection) {
+        return interest_of(handle(connection), socket_of(connection));
+    }
+
+    static platform::native_socket socket_of(Connection& connection) {
+        if (connection.socket != platform::invalid_socket) return connection.socket;
+        return connection.port ? connection.port->socket : platform::invalid_socket;
+    }
+};
+
+std::uint32_t socket_error() {
+#ifdef _WIN32
+    return host_error::from_wsa(platform::last_socket_error().code);
+#else
+    return host_error::from_errno(platform::last_socket_error().code);
+#endif
+}
+
+std::unique_ptr<BIO_ADDR, decltype(&BIO_ADDR_free)> numeric_address(const std::string& host, std::int32_t port) {
+    std::unique_ptr<BIO_ADDR, decltype(&BIO_ADDR_free)> address(BIO_ADDR_new(), BIO_ADDR_free);
+    in_addr ipv4{};
+    in6_addr ipv6{};
+    const auto network_port = htons(static_cast<std::uint16_t>(port));
+    if (address && ::inet_pton(AF_INET, host.c_str(), &ipv4) == 1 &&
+        BIO_ADDR_rawmake(address.get(), AF_INET, &ipv4, sizeof ipv4, network_port) == 1) return address;
+    if (address && ::inet_pton(AF_INET6, host.c_str(), &ipv6) == 1 &&
+        BIO_ADDR_rawmake(address.get(), AF_INET6, &ipv6, sizeof ipv6, network_port) == 1) return address;
+    address.reset();
+    return address;
+}
+
+// ALPN protocols in wire form; empty when a name is empty or too long, or
+// when there is none (QUIC requires ALPN).
+std::string alpn_wire(const HostValue& names) {
+    std::string wire;
+    for (const auto& name : names.elements) {
+        if (name.bytes.empty() || name.bytes.size() > 255) return {};
+        wire.push_back(static_cast<char>(name.bytes.size()));
+        wire += name.bytes;
+    }
+    return wire;
+}
+
+std::string selected_alpn(SSL* ssl) {
+    const unsigned char* selected = nullptr;
+    unsigned int length = 0;
+    SSL_get0_alpn_selected(ssl, &selected, &length);
+    return selected ? std::string(reinterpret_cast<const char*>(selected), length) : std::string();
+}
+
+// The peer's address of a connection as [numeric text, port], without an
+// IPv6 zone (the library's addresses have none); empty and 0 when the stack
+// does not report one.
+std::pair<std::string, std::int32_t> peer_of(SSL* ssl) {
+    std::unique_ptr<BIO_ADDR, decltype(&BIO_ADDR_free)> address(BIO_ADDR_new(), BIO_ADDR_free);
+    if (!address || SSL_get_peer_addr(ssl, address.get()) != 1) return {};
+    char* text = BIO_ADDR_hostname_string(address.get(), 1);
+    if (!text) return {};
+    std::string host(text);
+    OPENSSL_free(text);
+    if (const auto zone = host.find('%'); zone != std::string::npos) host.resize(zone);
+    return {host, static_cast<std::int32_t>(ntohs(BIO_ADDR_rawport(address.get())))};
+}
+
+// What connect and accept answer for an established connection: [ID, ALPN,
+// whether the handshake resumed a session, the peer's numeric address, port].
+HostValue connection_value(std::int64_t id, const std::string& alpn, SSL* ssl) {
+    const auto [host, port] = peer_of(ssl);
+    return tuple_value({int64_value(id), bytes_value(alpn), scalar(SSL_session_reused(ssl) == 1 ? 1 : 0),
+                        bytes_value(host), int32_value(port)});
+}
+
+// A session to resume, from the bytes `session_ticket` gave: it must parse,
+// be a resumable TLS 1.3 session, and have negotiated one of the ALPN
+// protocols offered now. Null otherwise. The bytes hold a resumption secret
+// and the server's identity as first verified: a session resumes without the
+// server's certificate, so only a session this provider issued is safe.
+std::unique_ptr<SSL_SESSION, decltype(&SSL_SESSION_free)> session_of(const std::string& bytes,
+                                                                     const std::string& wire) {
+    std::unique_ptr<SSL_SESSION, decltype(&SSL_SESSION_free)> none(nullptr, SSL_SESSION_free);
+    if (bytes.empty() || bytes.size() > max_ticket_bytes) return none;
+    const auto* cursor = reinterpret_cast<const unsigned char*>(bytes.data());
+    std::unique_ptr<SSL_SESSION, decltype(&SSL_SESSION_free)> session(
+        d2i_SSL_SESSION(nullptr, &cursor, static_cast<long>(bytes.size())), SSL_SESSION_free);
+    if (!session || cursor != reinterpret_cast<const unsigned char*>(bytes.data()) + bytes.size()) return none;
+    if (SSL_SESSION_is_resumable(session.get()) != 1 || SSL_SESSION_get_protocol_version(session.get()) != TLS1_3_VERSION) {
+        return none;
+    }
+    const unsigned char* alpn = nullptr;
+    std::size_t length = 0;
+    SSL_SESSION_get0_alpn_selected(session.get(), &alpn, &length);
+    for (std::size_t at = 0; alpn && length > 0 && at < wire.size();) {
+        const auto size = static_cast<unsigned char>(wire[at]);
+        if (size == length && wire.compare(at + 1, size, reinterpret_cast<const char*>(alpn), length) == 0) {
+            return session;
+        }
+        at += 1 + size;
+    }
+    return none;
+}
+
+int select_alpn(SSL*, const unsigned char** out, unsigned char* out_length, const unsigned char* offered,
+                unsigned int offered_length, void* argument) {
+    const auto& wire = static_cast<Port*>(argument)->alpn_wire;
+    unsigned char* chosen = nullptr;
+    if (SSL_select_next_proto(&chosen, out_length, reinterpret_cast<const unsigned char*>(wire.data()),
+                              static_cast<unsigned int>(wire.size()), offered, offered_length) !=
+        OPENSSL_NPN_NEGOTIATED) {
+        return SSL_TLSEXT_ERR_ALERT_FATAL;
+    }
+    *out = chosen;
+    return SSL_TLSEXT_ERR_OK;
+}
+
+// The idle timeout (nanoseconds; zero: none) and the largest UDP payload this
+// side asks for, as QUIC transport parameters. On a listener they apply to
+// every connection it accepts (lane probe quic_probe5: a listener's values
+// reached the client as the server's transport parameters).
+bool request_transport(SSL* ssl, std::int64_t idle_nanos, std::int32_t payload) {
+    if (idle_nanos < 0 || payload < 1200 || payload > 65527) return false;
+    const auto idle_ms = static_cast<std::uint64_t>(idle_nanos / 1'000'000 + (idle_nanos % 1'000'000 != 0 ? 1 : 0));
+    return SSL_set_feature_request_uint(ssl, SSL_VALUE_QUIC_IDLE_TIMEOUT, idle_ms) == 1 &&
+           SSL_set_feature_request_uint(ssl, SSL_VALUE_QUIC_UDP_PAYLOAD_SIZE_MAX,
+                                        static_cast<std::uint64_t>(payload)) == 1;
+}
+
+bool verify_identity(SSL* ssl, const std::string& name) {
+    auto* parameters = SSL_get0_param(ssl);
+    X509_VERIFY_PARAM_set_hostflags(parameters, X509_CHECK_FLAG_NO_PARTIAL_WILDCARDS);
+    if (numeric_address(name, 0)) return X509_VERIFY_PARAM_set1_ip_asc(parameters, name.c_str()) == 1;
+    return SSL_set_tlsext_host_name(ssl, name.c_str()) == 1 && SSL_set1_dnsname(ssl, name.c_str()) == 1;
+}
+
+// The code for a failed SSL call on `ssl`, part of `connection`.
+std::uint32_t failure_of(SSL* connection) {
+    if (connection && SSL_get_verify_result(connection) != X509_V_OK) return host_error::permission_denied;
+    return host_error::connection_reset;
+}
+
+// How a stream or connection ended, from the peer's side, as [kind, code].
+std::pair<Ending, std::int64_t> ending_of(SSL* connection, SSL* stream, bool reading) {
+    const int state = reading ? SSL_get_stream_read_state(stream) : SSL_get_stream_write_state(stream);
+    if (state == SSL_STREAM_STATE_RESET_REMOTE) {
+        std::uint64_t code = 0;
+        const int known = reading ? SSL_get_stream_read_error_code(stream, &code)
+                                  : SSL_get_stream_write_error_code(stream, &code);
+        return {Ending::StreamReset, known == 1 ? static_cast<std::int64_t>(code) : -1};
+    }
+    SSL_CONN_CLOSE_INFO info{};
+    if (SSL_get_conn_close_info(connection, &info, sizeof info) == 1) {
+        // The idle timer ended the connection here: reported as TimedOut.
+        if ((info.flags & SSL_CONN_CLOSE_FLAG_LOCAL) != 0 && info.error_code == OSSL_QUIC_LOCAL_ERR_IDLE_TIMEOUT) {
+            return {Ending::IdleTimeout, -1};
+        }
+        const bool transport = (info.flags & SSL_CONN_CLOSE_FLAG_TRANSPORT) != 0;
+        return {transport ? Ending::TransportClosed : Ending::PeerClosed, static_cast<std::int64_t>(info.error_code)};
+    }
+    return {Ending::None, -1};
+}
+
+HostValue ending_value(HostValue first, Ending ending, std::int64_t code) {
+    return tuple_value({std::move(first), int32_value(static_cast<std::int32_t>(ending)), int64_value(code)});
+}
+
+// One overlapping operation: attempt it until it finishes, starting from
+// the state the caller prepared. `retry` returns the completion or nothing.
+struct Operation {
+    std::function<std::optional<HostCompletion>()> retry;
+    std::function<HostCompletion(std::uint32_t)> settle; // Ends it early (cancel, deadline, closed).
+    std::function<PosixWait::Interest()> interest;
+    std::function<SSL*()> engine;                        // Whose timers bound the wait.
+    // Whether OpenSSL already reports what the operation waits for. Another
+    // operation or the background work can process the datagram that made it
+    // ready, so the socket alone cannot be trusted to wake it.
+    std::function<bool()> progress;
+};
+
+// Whether `ssl` reports any of `events` now, without processing events.
+bool reports(SSL* ssl, std::uint64_t events) {
+    if (!ssl) return true; // Gone: the attempt reports it.
+    SSL_POLL_ITEM item{};
+    item.desc = SSL_as_poll_descriptor(ssl);
+    item.events = events;
+    timeval zero{};
+    std::size_t ready = 0;
+    // A failed poll leaves the operation to its socket and timers; it never makes it busy-wait.
+    if (SSL_poll(&item, 1, sizeof item, &zero, SSL_POLL_FLAG_NO_HANDLE_EVENTS, &ready) != 1) return false;
+    return ready > 0 && (item.revents & events) != 0;
+}
+
+PendingOperation pending_of(std::shared_ptr<Operation> operation, std::int64_t now, std::int64_t timeout) {
+    PendingOperation pending;
+    pending.wait_source = PosixWait{{}, [operation] { return operation->interest(); }};
+    if (timeout > 0) pending.deadline = deadline_after(now, timeout);
+    pending.attempt = [operation](bool cancelled) -> std::optional<HostCompletion> {
+        if (auto done = operation->retry()) return done;
+        if (cancelled) return operation->settle(host_error::cancelled);
+        return std::nullopt;
+    };
+    pending.expire = [operation] { return operation->settle(host_error::timed_out); };
+    pending.wake_at = [operation](std::int64_t at) {
+        if (operation->progress && operation->progress()) return at;
+        const auto nanos = nanos_until_event(operation->engine());
+        return nanos < 0 ? none : at + nanos;
+    };
+    return pending;
+}
+
+// The same operation without tasks: wait on the socket and OpenSSL's timers
+// here, up to the timeout (zero: none).
+HostCompletion run_blocking(const std::shared_ptr<Operation>& operation, std::int64_t timeout) {
+    const auto start = SteadyClock::now();
+    for (;;) {
+        if (auto done = operation->retry()) return *done;
+        auto wait_ms = -1;
+        if (timeout > 0) {
+            const auto spent = std::chrono::duration_cast<std::chrono::nanoseconds>(SteadyClock::now() - start).count();
+            if (spent >= timeout) return operation->settle(host_error::timed_out);
+            wait_ms = timeout_milliseconds(timeout - spent);
+        }
+        const auto timer = nanos_until_event(operation->engine());
+        if (timer >= 0) {
+            const auto timer_ms = timeout_milliseconds(std::max<std::int64_t>(timer, 1'000'000));
+            wait_ms = wait_ms < 0 ? timer_ms : std::min(wait_ms, timer_ms);
+        }
+        const auto interest = operation->interest();
+        if (interest.descriptor < 0) {
+            if (wait_ms != 0) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            continue;
+        }
+        short events = interest.events == PosixWait::Events::Write ? platform::poll_out
+                     : interest.events == PosixWait::Events::ReadWrite ? static_cast<short>(platform::poll_in | platform::poll_out)
+                                                                         : platform::poll_in;
+        platform::PollItem item{static_cast<platform::native_socket>(interest.descriptor), events, 0};
+        const auto ready = platform::poll(std::span(&item, 1), wait_ms);
+        if (ready < 0 && !platform::last_socket_error().interrupted()) return operation->settle(socket_error());
+    }
+}
+
+class Services {
+public:
+    Services(const Capabilities& capabilities, const std::vector<ResolvedPath>& prefixes,
+             std::shared_ptr<QuicState> state)
+        : granted_(&capabilities), prefixes_(&prefixes), state_(std::move(state)) {}
+
+    HostCompletion listen(const HostRequest& request) {
+        if (!granted_->net) return denied();
+        const auto& args = request.arguments;
+        const auto& host = args.at(0).bytes;
+        const auto port = as_int32(args.at(1));
+        auto certificate = args.at(2).bytes;
+        auto key = args.at(3).bytes;
+        const auto idle = as_int64(args.at(5));
+        const auto payload = as_int32(args.at(6));
+        auto client_ca = args.at(7).bytes;
+        auto endpoint = std::make_unique<Endpoint>();
+        endpoint->port = std::make_shared<Port>();
+        auto& shared = *endpoint->port;
+        shared.alpn_wire = alpn_wire(args.at(4));
+        if (port < 0 || port > 65535 || !usable_text(host) || shared.alpn_wire.empty()) {
+            return fail(host_error::invalid_input);
+        }
+        if (const auto error = tls_material::read(*granted_, *prefixes_, certificate)) return fail(error);
+        if (const auto error = tls_material::read(*granted_, *prefixes_, key)) return fail(error);
+        if (const auto error = tls_material::read(*granted_, *prefixes_, client_ca)) return fail(error);
+        const auto address = numeric_address(host, port);
+        if (!address) return fail(host_error::invalid_input);
+#ifdef _WIN32
+        if (const auto error = platform::ensure_sockets()) return fail(host_error::from_wsa(error.value()));
+#endif
+        const int descriptor = BIO_socket(BIO_ADDR_family(address.get()), SOCK_DGRAM, IPPROTO_UDP, BIO_SOCK_NONBLOCK);
+        if (descriptor < 0) return fail(socket_error());
+        shared.socket = static_cast<platform::native_socket>(descriptor);
+        platform::set_no_inherit(shared.socket);
+#ifdef _WIN32
+        ignore_udp_resets(shared.socket);
+#endif
+        if (BIO_bind(descriptor, address.get(), BIO_SOCK_REUSEADDR) != 1) return fail(socket_error());
+        shared.context = SSL_CTX_new(OSSL_QUIC_server_method());
+        if (!shared.context || !tls_material::identity(shared.context, certificate, key)) {
+            return fail(host_error::invalid_input);
+        }
+        SSL_CTX_set_alpn_select_cb(shared.context, select_alpn, &shared);
+        // Mutual TLS: a client must present a certificate that chains to the
+        // given CA file, or its handshake fails.
+        if (!client_ca.empty()) {
+            if (!tls_material::trust(shared.context, client_ca)) return fail(host_error::invalid_input);
+            SSL_CTX_set_verify(shared.context, SSL_VERIFY_PEER | SSL_VERIFY_FAIL_IF_NO_PEER_CERT, nullptr);
+        }
+        // Partial writes, so a write reports exactly the prefix OpenSSL took.
+        SSL_CTX_set_mode(shared.context, SSL_MODE_ENABLE_PARTIAL_WRITE);
+        shared.listener = std::make_unique<Ssl>(SSL_new_listener(shared.context, 0));
+        BIO* datagram = shared.listener->ssl ? BIO_new_dgram(descriptor, BIO_NOCLOSE) : nullptr;
+        if (!datagram) return fail(host_error::other);
+        SSL_set_bio(shared.listener->ssl, datagram, datagram);
+        if (!request_transport(shared.listener->ssl, idle, payload)) return fail(host_error::invalid_input);
+        if (SSL_set_blocking_mode(shared.listener->ssl, 0) != 1 || SSL_listen(shared.listener->ssl) != 1) {
+            return fail(host_error::other);
+        }
+        const auto bound = local_port(shared.socket);
+        if (bound < 0) return fail(socket_error());
+        const auto id = state_->objects.insert(std::move(endpoint));
+        if (!id) return fail(host_error::other);
+        return HostCompletion::ok(tuple_value({int64_value(*id), int32_value(bound)}));
+    }
+
+    std::variant<HostCompletion, PendingOperation> accept(const HostRequest& request, bool blocking) {
+        if (!granted_->net) return denied();
+        const auto id = as_int64(request.arguments.at(0));
+        const auto timeout = as_int64(request.arguments.at(1));
+        auto* endpoint = state_->objects.find<Endpoint>(id);
+        if (!endpoint) return fail(host_error::not_found);
+        if (timeout < 0) return fail(host_error::invalid_input);
+        if (endpoint->accepting) return fail(host_error::busy);
+        endpoint->accepting = true;
+        auto state = state_;
+        auto operation = std::make_shared<Operation>();
+        const auto release = [state, id] {
+            if (auto* live = state->objects.find<Endpoint>(id)) live->accepting = false;
+        };
+        operation->engine = [state, id]() -> SSL* {
+            auto* live = state->objects.find<Endpoint>(id);
+            return live ? QuicState::handle(*live) : nullptr;
+        };
+        operation->interest = [state, id]() -> PosixWait::Interest {
+            auto* live = state->objects.find<Endpoint>(id);
+            return live ? state->interest(*live) : PosixWait::Interest{};
+        };
+        operation->settle = [release](std::uint32_t code) {
+            release();
+            return fail(code);
+        };
+        // Ready when a new connection is queued, or a handshaking one finished
+        // or failed, which the listener's event processing may have done.
+        operation->progress = [state, id]() {
+            auto* live = state->objects.find<Endpoint>(id);
+            if (!live) return true;
+            for (const auto& connection : live->handshaking) {
+                auto* ssl = connection->ssl->ssl;
+                if (SSL_is_init_finished(ssl) == 1 || reports(ssl, SSL_POLL_EVENT_EC)) return true;
+            }
+            return live->handshaking.size() < max_handshaking &&
+                   reports(QuicState::handle(*live), SSL_POLL_EVENT_IC | SSL_POLL_EVENT_EL);
+        };
+        operation->retry = [state, id, release]() -> std::optional<HostCompletion> {
+            auto* live = state->objects.find<Endpoint>(id);
+            if (!live) return fail(host_error::not_found);
+            auto* listener = QuicState::handle(*live);
+            static_cast<void>(SSL_handle_events(listener));
+            while (live->handshaking.size() < max_handshaking) {
+                SSL* incoming = SSL_accept_connection(listener, SSL_ACCEPT_CONNECTION_NO_BLOCK);
+                if (!incoming) break;
+                auto connection = std::make_unique<Connection>();
+                connection->port = live->port;
+                connection->ssl = std::make_unique<Ssl>(incoming);
+                connection->endpoint = id;
+                static_cast<void>(SSL_set_blocking_mode(incoming, 0));
+                static_cast<void>(SSL_set_default_stream_mode(incoming, SSL_DEFAULT_STREAM_MODE_NONE));
+                live->handshaking.push_back(std::move(connection));
+            }
+            // The first connection, in arrival order, whose handshake finished.
+            // A failed one is dropped; the endpoint keeps listening.
+            for (auto at = live->handshaking.begin(); at != live->handshaking.end();) {
+                auto* ssl = (*at)->ssl->ssl;
+                ERR_clear_error();
+                const int done = SSL_accept(ssl);
+                if (done == 1) {
+                    auto connection = std::move(*at);
+                    live->handshaking.erase(at);
+                    connection->alpn = selected_alpn(connection->ssl->ssl);
+                    const auto alpn = connection->alpn;
+                    auto* established = connection->ssl->ssl;
+                    const auto inserted = state->objects.insert(std::move(connection));
+                    release();
+                    if (!inserted) return fail(host_error::other);
+                    return HostCompletion::ok(connection_value(*inserted, alpn, established));
+                }
+                const int reason = SSL_get_error(ssl, done);
+                if (reason == SSL_ERROR_WANT_READ || reason == SSL_ERROR_WANT_WRITE) {
+                    ++at;
+                } else {
+                    at = live->handshaking.erase(at);
+                }
+            }
+            return std::nullopt;
+        };
+        if (blocking) return run_blocking(operation, timeout);
+        if (auto done = operation->retry()) return *done;
+        return pending_of(operation, request.now, timeout);
+    }
+
+    std::variant<HostCompletion, PendingOperation> connect(const HostRequest& request, bool blocking) {
+        if (!granted_->net) return denied();
+        const auto& args = request.arguments;
+        const auto& host = args.at(0).bytes;
+        const auto port = as_int32(args.at(1));
+        const auto timeout = as_int64(args.at(2));
+        const auto& name = args.at(3).bytes;
+        const auto wire = alpn_wire(args.at(4));
+        auto ca_bundle = args.at(5).bytes;
+        const auto idle = as_int64(args.at(6));
+        const auto payload = as_int32(args.at(7));
+        auto client_certificate = args.at(8).bytes;
+        auto client_key = args.at(9).bytes;
+        const auto& ticket = args.at(10).bytes;
+        if (port < 1 || port > 65535 || timeout < 0 || !usable_text(host) || !usable_text(name) || wire.empty() ||
+            client_certificate.empty() != client_key.empty()) {
+            return fail(host_error::invalid_input);
+        }
+        // A session to resume (no early data: the provider never offers it).
+        auto session = session_of(ticket, wire);
+        if (!ticket.empty() && !session) return fail(host_error::invalid_input);
+        if (const auto error = tls_material::read(*granted_, *prefixes_, ca_bundle)) return fail(error);
+        if (const auto error = tls_material::read(*granted_, *prefixes_, client_certificate)) return fail(error);
+        if (const auto error = tls_material::read(*granted_, *prefixes_, client_key)) return fail(error);
+        const auto peer = numeric_address(host, port);
+        if (!peer) return fail(host_error::invalid_input);
+#ifdef _WIN32
+        if (const auto error = platform::ensure_sockets()) return fail(host_error::from_wsa(error.value()));
+#endif
+        auto connection = std::make_shared<std::unique_ptr<Connection>>(std::make_unique<Connection>());
+        auto& owned = **connection;
+        owned.context = SSL_CTX_new(OSSL_QUIC_client_method());
+        if (!owned.context) return fail(host_error::other);
+        SSL_CTX_set_verify(owned.context, SSL_VERIFY_PEER, nullptr);
+        SSL_CTX_set_mode(owned.context, SSL_MODE_ENABLE_PARTIAL_WRITE);
+        if (!tls_material::trust(owned.context, ca_bundle)) return fail(host_error::permission_denied);
+        if (!client_certificate.empty() && !tls_material::identity(owned.context, client_certificate, client_key)) {
+            return fail(host_error::invalid_input);
+        }
+        owned.ssl = std::make_unique<Ssl>(SSL_new(owned.context));
+        auto* ssl = owned.ssl->ssl;
+        if (!ssl || !verify_identity(ssl, name) ||
+            SSL_set_alpn_protos(ssl, reinterpret_cast<const unsigned char*>(wire.data()),
+                                static_cast<unsigned int>(wire.size())) != 0 ||
+            SSL_set_default_stream_mode(ssl, SSL_DEFAULT_STREAM_MODE_NONE) != 1 ||
+            SSL_set1_initial_peer_addr(ssl, peer.get()) != 1 || !request_transport(ssl, idle, payload) ||
+            (session && SSL_set_session(ssl, session.get()) != 1)) {
+            return fail(host_error::invalid_input);
+        }
+        const int descriptor = BIO_socket(BIO_ADDR_family(peer.get()), SOCK_DGRAM, IPPROTO_UDP, BIO_SOCK_NONBLOCK);
+        if (descriptor < 0) return fail(socket_error());
+        owned.socket = static_cast<platform::native_socket>(descriptor);
+        platform::set_no_inherit(owned.socket);
+#ifdef _WIN32
+        ignore_udp_resets(owned.socket);
+#endif
+        BIO* datagram = BIO_new_dgram(descriptor, BIO_NOCLOSE);
+        if (!datagram) return fail(host_error::other);
+        SSL_set_bio(ssl, datagram, datagram);
+        if (SSL_set_blocking_mode(ssl, 0) != 1) return fail(host_error::other);
+        auto state = state_;
+        auto operation = std::make_shared<Operation>();
+        operation->engine = [connection]() -> SSL* { return *connection ? (*connection)->ssl->ssl : nullptr; };
+        operation->interest = [connection]() -> PosixWait::Interest {
+            return *connection ? interest_of((*connection)->ssl->ssl, (*connection)->socket) : PosixWait::Interest{};
+        };
+        operation->settle = [connection](std::uint32_t code) {
+            connection->reset();
+            return fail(code);
+        };
+        operation->retry = [state, connection]() -> std::optional<HostCompletion> {
+            if (!*connection) return fail(host_error::other);
+            auto* ssl = (*connection)->ssl->ssl;
+            ERR_clear_error();
+            const int done = SSL_connect(ssl);
+            if (done != 1) {
+                const int reason = SSL_get_error(ssl, done);
+                if (reason == SSL_ERROR_WANT_READ || reason == SSL_ERROR_WANT_WRITE) return std::nullopt;
+                const auto code = failure_of(ssl);
+                connection->reset();
+                return fail(code);
+            }
+            (*connection)->alpn = selected_alpn(ssl);
+            if ((*connection)->alpn.empty()) {
+                connection->reset();
+                return fail(host_error::connection_reset);
+            }
+            const auto alpn = (*connection)->alpn;
+            auto* established = (*connection)->ssl->ssl;
+            const auto id = state->objects.insert(std::move(*connection));
+            if (!id) return fail(host_error::other);
+            return HostCompletion::ok(connection_value(*id, alpn, established));
+        };
+        if (blocking) return run_blocking(operation, timeout);
+        if (auto done = operation->retry()) return *done;
+        return pending_of(operation, request.now, timeout);
+    }
+
+    HostCompletion open_stream(const HostRequest& request) {
+        if (!granted_->net) return denied();
+        auto* connection = state_->objects.find<Connection>(as_int64(request.arguments.at(0)));
+        if (!connection) return fail(host_error::not_found);
+        const bool bidirectional = as_bool(request.arguments.at(1));
+        auto* ssl = connection->ssl->ssl;
+        static_cast<void>(SSL_handle_events(ssl));
+        SSL* stream = SSL_new_stream(ssl, SSL_STREAM_FLAG_NO_BLOCK | (bidirectional ? 0 : SSL_STREAM_FLAG_UNI));
+        if (!stream) return fail(host_error::busy); // The peer's stream limit, or a closed connection.
+        const auto number = SSL_get_stream_id(stream);
+        connection->streams[number].ssl = std::make_unique<Ssl>(stream);
+        return HostCompletion::ok(int64_value(static_cast<std::int64_t>(number)));
+    }
+
+    // The newest resumable session of a client connection, serialized for a
+    // later connect: [held, bytes, lifetime in seconds (at most seven days),
+    // issue time in seconds since the epoch, ALPN]. A server connection, and a
+    // client whose server has not yet sent a ticket, hold none.
+    HostCompletion session_ticket(const HostRequest& request) {
+        if (!granted_->net) return denied();
+        auto* connection = state_->objects.find<Connection>(as_int64(request.arguments.at(0)));
+        if (!connection) return fail(host_error::not_found);
+        auto* ssl = connection->ssl->ssl;
+        const auto none = HostCompletion::ok(
+            tuple_value({scalar(0), bytes_value(""), int64_value(0), int64_value(0), bytes_value("")}));
+        if (SSL_is_server(ssl) == 1) return none;
+        // A NewSessionTicket the stack has received but not yet processed.
+        static_cast<void>(SSL_handle_events(ssl));
+        std::unique_ptr<SSL_SESSION, decltype(&SSL_SESSION_free)> session(SSL_get1_session(ssl), SSL_SESSION_free);
+        if (!session || SSL_SESSION_is_resumable(session.get()) != 1) return none;
+        const auto lifetime = std::min<unsigned long>(SSL_SESSION_get_ticket_lifetime_hint(session.get()), 604'800);
+        const int size = i2d_SSL_SESSION(session.get(), nullptr);
+        if (lifetime == 0 || size <= 0 || static_cast<std::size_t>(size) > max_ticket_bytes) return none;
+        std::string bytes(static_cast<std::size_t>(size), '\0');
+        auto* cursor = reinterpret_cast<unsigned char*>(bytes.data());
+        if (i2d_SSL_SESSION(session.get(), &cursor) != size) return none;
+        const unsigned char* alpn = nullptr;
+        std::size_t length = 0;
+        SSL_SESSION_get0_alpn_selected(session.get(), &alpn, &length);
+        return HostCompletion::ok(tuple_value({scalar(1), bytes_value(std::move(bytes)),
+                                               int64_value(static_cast<std::int64_t>(lifetime)),
+                                               int64_value(static_cast<std::int64_t>(SSL_SESSION_get_time_ex(session.get()))),
+                                               bytes_value(alpn ? std::string(reinterpret_cast<const char*>(alpn), length)
+                                                                : std::string())}));
+    }
+
+    std::variant<HostCompletion, PendingOperation> accept_stream(const HostRequest& request, bool blocking) {
+        if (!granted_->net) return denied();
+        const auto id = as_int64(request.arguments.at(0));
+        const auto timeout = as_int64(request.arguments.at(1));
+        auto* connection = state_->objects.find<Connection>(id);
+        if (!connection) return fail(host_error::not_found);
+        if (timeout < 0) return fail(host_error::invalid_input);
+        if (connection->accepting) return fail(host_error::busy);
+        connection->accepting = true;
+        auto state = state_;
+        auto operation = connection_operation(id);
+        operation->settle = [state, id](std::uint32_t code) {
+            if (auto* live = state->objects.find<Connection>(id)) live->accepting = false;
+            return fail(code);
+        };
+        operation->progress = [state, id]() {
+            auto* live = state->objects.find<Connection>(id);
+            return !live || reports(live->ssl->ssl, SSL_POLL_EVENT_IS | SSL_POLL_EVENT_EC);
+        };
+        operation->retry = [state, id]() -> std::optional<HostCompletion> {
+            auto* live = state->objects.find<Connection>(id);
+            if (!live) return fail(host_error::not_found);
+            auto* ssl = live->ssl->ssl;
+            static_cast<void>(SSL_handle_events(ssl));
+            SSL* incoming = SSL_accept_stream(ssl, SSL_ACCEPT_STREAM_NO_BLOCK);
+            if (!incoming) {
+                SSL_CONN_CLOSE_INFO info{};
+                if (SSL_get_conn_close_info(ssl, &info, sizeof info) == 1) {
+                    live->accepting = false;
+                    const bool idle = (info.flags & SSL_CONN_CLOSE_FLAG_LOCAL) != 0 &&
+                                      info.error_code == OSSL_QUIC_LOCAL_ERR_IDLE_TIMEOUT;
+                    return fail(idle ? host_error::timed_out : host_error::connection_reset);
+                }
+                return std::nullopt;
+            }
+            const auto number = SSL_get_stream_id(incoming);
+            const bool bidirectional = SSL_get_stream_type(incoming) == SSL_STREAM_TYPE_BIDI;
+            live->streams[number].ssl = std::make_unique<Ssl>(incoming);
+            live->accepting = false;
+            return HostCompletion::ok(
+                tuple_value({int64_value(static_cast<std::int64_t>(number)), scalar(bidirectional ? 1 : 0)}));
+        };
+        if (blocking) return run_blocking(operation, timeout);
+        if (auto done = operation->retry()) return *done;
+        return pending_of(operation, request.now, timeout);
+    }
+
+    // Version 1 answers the first bytes that arrive, up to `maximum`, and
+    // empty bytes at FIN. Version 2 adds `fill`: a filling read completes
+    // only when it holds `maximum` bytes (at most 1 MiB) or at the FIN, so
+    // one timeout bounds an exact-length read. Version 2 marks the FIN with
+    // ending 4 after the bytes before it, and a filling read never drops
+    // what it consumed: ended early by its timeout, a cancel, a failure or
+    // the peer, it answers those bytes, with ending 5 and the error code in
+    // the first three cases and the peer's ending in the last.
+    std::variant<HostCompletion, PendingOperation> stream_read(const HostRequest& request, bool blocking) {
+        if (!granted_->net) return denied();
+        const auto& args = request.arguments;
+        const auto id = as_int64(args.at(0));
+        const auto number = static_cast<std::uint64_t>(as_int64(args.at(1)));
+        const auto maximum = as_int32(args.at(2));
+        const auto timeout = as_int64(args.at(3));
+        const bool version2 = args.size() > 4;
+        const bool fill = version2 && as_bool(args.at(4));
+        auto* connection = state_->objects.find<Connection>(id);
+        if (!connection) return fail(host_error::not_found);
+        const auto found = connection->streams.find(number);
+        if (found == connection->streams.end() || maximum < 1 || timeout < 0 || (fill && maximum > max_read_bytes)) {
+            return fail(host_error::invalid_input);
+        }
+        if (found->second.reading) return fail(host_error::busy);
+        found->second.reading = true;
+        auto state = state_;
+        auto buffer = std::make_shared<std::string>(static_cast<std::size_t>(std::min(maximum, max_read_bytes)), '\0');
+        auto filled = std::make_shared<std::size_t>(0);
+        const auto release = [state, id, number] {
+            if (auto* live = state->objects.find<Connection>(id)) {
+                if (auto at = live->streams.find(number); at != live->streams.end()) at->second.reading = false;
+            }
+        };
+        const auto answer = [buffer, filled](Ending ending, std::int64_t code) {
+            return HostCompletion::ok(ending_value(bytes_value(buffer->substr(0, *filled)), ending, code));
+        };
+        // Ends the read with `code`, or with the bytes a filling read consumed.
+        const auto stop = [release, filled, answer](std::uint32_t code) {
+            release();
+            if (*filled > 0) return answer(Ending::Stopped, static_cast<std::int64_t>(code));
+            return fail(code);
+        };
+        auto operation = connection_operation(id);
+        operation->settle = stop;
+        operation->progress = stream_progress(state, id, number, SSL_POLL_EVENT_R | SSL_POLL_EVENT_ER);
+        operation->retry = [state, id, number, buffer, filled, fill, version2, release, answer,
+                            stop]() -> std::optional<HostCompletion> {
+            auto* live = state->objects.find<Connection>(id);
+            if (!live) return stop(host_error::not_found);
+            auto at = live->streams.find(number);
+            if (at == live->streams.end()) return stop(host_error::not_found);
+            auto* ssl = live->ssl->ssl;
+            auto* stream = at->second.ssl->ssl;
+            static_cast<void>(SSL_handle_events(ssl));
+            for (;;) {
+                std::size_t got = 0;
+                ERR_clear_error();
+                const int status = SSL_read_ex(stream, buffer->data() + *filled, buffer->size() - *filled, &got);
+                if (status == 1) {
+                    *filled += got;
+                    if (fill && *filled < buffer->size()) continue;
+                    release();
+                    return answer(Ending::None, -1);
+                }
+                const int reason = SSL_get_error(stream, status);
+                if (reason == SSL_ERROR_ZERO_RETURN) {
+                    release();
+                    return answer(version2 ? Ending::Fin : Ending::None, -1);
+                }
+                if (reason == SSL_ERROR_WANT_READ || reason == SSL_ERROR_WANT_WRITE) return std::nullopt;
+                const auto [ending, code] = ending_of(ssl, stream, true);
+                if (ending == Ending::None) return stop(failure_of(ssl));
+                if (ending == Ending::IdleTimeout) return stop(host_error::timed_out);
+                release();
+                return answer(ending, code);
+            }
+        };
+        if (blocking) return run_blocking(operation, timeout);
+        if (auto done = operation->retry()) return *done;
+        return pending_of(operation, request.now, timeout);
+    }
+
+    std::variant<HostCompletion, PendingOperation> stream_write(const HostRequest& request, bool blocking) {
+        if (!granted_->net) return denied();
+        const auto& args = request.arguments;
+        const auto id = as_int64(args.at(0));
+        const auto number = static_cast<std::uint64_t>(as_int64(args.at(1)));
+        auto data = std::make_shared<std::string>(args.at(2).bytes);
+        const bool fin = as_bool(args.at(3));
+        const auto timeout = as_int64(args.at(4));
+        auto* connection = state_->objects.find<Connection>(id);
+        if (!connection) return fail(host_error::not_found);
+        const auto found = connection->streams.find(number);
+        if (found == connection->streams.end() || timeout < 0 || data->size() > INT_MAX) {
+            return fail(host_error::invalid_input);
+        }
+        if (found->second.writing) return fail(host_error::busy);
+        found->second.writing = true;
+        auto state = state_;
+        auto sent = std::make_shared<std::size_t>(0);
+        auto concluded = std::make_shared<bool>(false);
+        const auto release = [state, id, number] {
+            if (auto* live = state->objects.find<Connection>(id)) {
+                if (auto at = live->streams.find(number); at != live->streams.end()) at->second.writing = false;
+            }
+        };
+        const auto answer = [sent](Ending ending, std::int64_t code, bool acknowledged) {
+            return HostCompletion::ok(tuple_value({int32_value(static_cast<std::int32_t>(*sent)),
+                                                   int32_value(static_cast<std::int32_t>(ending)), int64_value(code),
+                                                   scalar(acknowledged ? 1 : 0)}));
+        };
+        auto operation = connection_operation(id);
+        // An early end reports the prefix OpenSSL accepted, as a cancelled or
+        // timed-out neura.net.write does; with nothing accepted, the code. A
+        // finish whose FIN is queued but whose data the peer has not yet
+        // acknowledged ends with acknowledged false.
+        operation->settle = [release, sent, concluded, answer](std::uint32_t code) {
+            release();
+            if (*concluded || *sent > 0) return answer(Ending::None, -1, false);
+            return fail(code);
+        };
+        const auto writable = stream_progress(state, id, number, SSL_POLL_EVENT_W | SSL_POLL_EVENT_EW);
+        operation->progress = [state, id, number, concluded, writable]() {
+            if (!*concluded) return writable();
+            auto* live = state->objects.find<Connection>(id);
+            if (!live) return true;
+            const auto at = live->streams.find(number);
+            if (at == live->streams.end()) return true;
+            std::uint64_t used = 0;
+            return SSL_get_stream_write_buf_used(at->second.ssl->ssl, &used) != 1 || used == 0 ||
+                   reports(live->ssl->ssl, SSL_POLL_EVENT_EC) || reports(at->second.ssl->ssl, SSL_POLL_EVENT_EW);
+        };
+        operation->retry = [state, id, number, data, fin, sent, concluded, release,
+                            answer]() -> std::optional<HostCompletion> {
+            auto* live = state->objects.find<Connection>(id);
+            if (!live) return fail(host_error::not_found);
+            auto at = live->streams.find(number);
+            if (at == live->streams.end()) return fail(host_error::not_found);
+            auto* ssl = live->ssl->ssl;
+            auto* stream = at->second.ssl->ssl;
+            static_cast<void>(SSL_handle_events(ssl));
+            while (*sent < data->size()) {
+                std::size_t accepted = 0;
+                ERR_clear_error();
+                const int status = SSL_write_ex(stream, data->data() + *sent, data->size() - *sent, &accepted);
+                if (status == 1) {
+                    *sent += accepted;
+                    continue;
+                }
+                const int reason = SSL_get_error(stream, status);
+                if (reason == SSL_ERROR_WANT_READ || reason == SSL_ERROR_WANT_WRITE) return std::nullopt;
+                const auto [ending, code] = ending_of(ssl, stream, false);
+                release();
+                if (ending == Ending::None) return fail(failure_of(ssl));
+                if (ending == Ending::IdleTimeout) return fail(host_error::timed_out);
+                return answer(ending, code, false);
+            }
+            if (!fin) {
+                release();
+                return answer(Ending::None, -1, false);
+            }
+            if (!*concluded) {
+                if (SSL_stream_conclude(stream, 0) != 1) {
+                    release();
+                    return fail(failure_of(ssl));
+                }
+                *concluded = true;
+            }
+            // finish: wait until the stream's send buffer is empty, i.e. the
+            // peer acknowledged every byte, or the peer ended the stream.
+            std::uint64_t used = 0;
+            if (SSL_get_stream_write_buf_used(stream, &used) == 1 && used != 0) {
+                const auto [ending, code] = ending_of(ssl, stream, false);
+                if (ending == Ending::None) return std::nullopt;
+                release();
+                if (ending == Ending::IdleTimeout) return fail(host_error::timed_out);
+                return answer(ending, code, false);
+            }
+            release();
+            return answer(Ending::None, -1, true);
+        };
+        if (blocking) return run_blocking(operation, timeout);
+        if (auto done = operation->retry()) return *done;
+        return pending_of(operation, request.now, timeout);
+    }
+
+    // Closes a connection: it leaves the table at once, so every operation
+    // on its ID, pending or later, answers NotFound; then CONNECTION_CLOSE
+    // with the code and reason is sent, after the streams' buffered data
+    // (SSL_shutdown_ex flushes streams first). Completes with true once
+    // OpenSSL reports the connection terminated, or with false when the
+    // timeout passes first. An endpoint closes at once with the connections
+    // it accepted, which share its socket.
+    std::variant<HostCompletion, PendingOperation> close(const HostRequest& request, bool blocking) {
+        if (!granted_->net) return denied();
+        const auto id = as_int64(request.arguments.at(0));
+        const auto code = as_int64(request.arguments.at(1));
+        const auto& reason = request.arguments.at(2).bytes;
+        const auto timeout = as_int64(request.arguments.at(3));
+        // The reason may be empty; it travels in CONNECTION_CLOSE, so it is bounded and has no NUL.
+        if (code < 0 || timeout < 0 || reason.size() > 1024 || reason.find('\0') != std::string::npos) {
+            return fail(host_error::invalid_input);
+        }
+        if (state_->objects.find<Endpoint>(id)) {
+            for (const auto child : state_->objects.children_of(id)) state_->objects.erase(child);
+            state_->objects.erase(id);
+            return HostCompletion::ok(scalar(1));
+        }
+        auto taken = state_->objects.take(id);
+        if (!taken) return fail(host_error::not_found);
+        auto closing = std::make_shared<std::unique_ptr<Connection>>(
+            std::move(std::get<std::unique_ptr<Connection>>(*taken)));
+        auto state = state_;
+        auto words = std::make_shared<std::string>(reason);
+        auto operation = std::make_shared<Operation>();
+        operation->engine = [closing]() -> SSL* { return *closing ? (*closing)->ssl->ssl : nullptr; };
+        operation->interest = [state, closing]() -> PosixWait::Interest {
+            return *closing ? state->interest(**closing) : PosixWait::Interest{};
+        };
+        operation->progress = [closing]() {
+            return !*closing || reports((*closing)->ssl->ssl, SSL_POLL_EVENT_ECD);
+        };
+        operation->settle = [closing](std::uint32_t) {
+            closing->reset();
+            return HostCompletion::ok(scalar(0)); // The timeout passed first: released without termination.
+        };
+        operation->retry = [closing, words, code]() -> std::optional<HostCompletion> {
+            if (!*closing) return HostCompletion::ok(scalar(0));
+            auto* ssl = (*closing)->ssl->ssl;
+            SSL_SHUTDOWN_EX_ARGS close_args{static_cast<std::uint64_t>(code), words->c_str()};
+            static_cast<void>(SSL_handle_events(ssl));
+            if (SSL_shutdown_ex(ssl, SSL_SHUTDOWN_FLAG_NO_BLOCK, &close_args, sizeof close_args) != 1) {
+                return std::nullopt;
+            }
+            closing->reset();
+            return HostCompletion::ok(scalar(1));
+        };
+        const auto bound = timeout > 0 ? timeout : 2 * 1'000'000'000LL;
+        if (blocking) return run_blocking(operation, bound);
+        if (auto done = operation->retry()) return *done;
+        return pending_of(operation, request.now, bound);
+    }
+
+private:
+    // Whether a stream's direction (R or W) or its connection reports progress.
+    static std::function<bool()> stream_progress(std::shared_ptr<QuicState> state, std::int64_t id,
+                                                 std::uint64_t number, std::uint64_t events) {
+        return [state, id, number, events]() {
+            auto* live = state->objects.find<Connection>(id);
+            if (!live) return true;
+            const auto at = live->streams.find(number);
+            if (at == live->streams.end()) return true;
+            return reports(at->second.ssl->ssl, events) || reports(live->ssl->ssl, SSL_POLL_EVENT_EC);
+        };
+    }
+
+    std::shared_ptr<Operation> connection_operation(std::int64_t id) {
+        auto state = state_;
+        auto operation = std::make_shared<Operation>();
+        operation->engine = [state, id]() -> SSL* {
+            auto* live = state->objects.find<Connection>(id);
+            return live ? live->ssl->ssl : nullptr;
+        };
+        operation->interest = [state, id]() -> PosixWait::Interest {
+            auto* live = state->objects.find<Connection>(id);
+            return live ? state->interest(*live) : PosixWait::Interest{};
+        };
+        return operation;
+    }
+
+    static std::int32_t local_port(platform::native_socket socket) {
+        sockaddr_storage address{};
+#ifdef _WIN32
+        int length = sizeof address;
+#else
+        socklen_t length = sizeof address;
+#endif
+        if (::getsockname(socket, reinterpret_cast<sockaddr*>(&address), &length) != 0) return -1;
+        if (address.ss_family == AF_INET) return ntohs(reinterpret_cast<const sockaddr_in&>(address).sin_port);
+        if (address.ss_family == AF_INET6) return ntohs(reinterpret_cast<const sockaddr_in6&>(address).sin6_port);
+        return -1;
+    }
+
+    const Capabilities* granted_;
+    const std::vector<ResolvedPath>* prefixes_;
+    std::shared_ptr<QuicState> state_;
+};
+
+} // namespace
+#endif
+
+struct QuicTables {
+#if defined(NEURA_NVM_TLS) && !defined(OPENSSL_NO_QUIC)
+    std::shared_ptr<QuicState> state = std::make_shared<QuicState>();
+#endif
+};
+
+void close_quic(StandardServices::Tables& tables) {
+#if defined(NEURA_NVM_TLS) && !defined(OPENSSL_NO_QUIC)
+    if (!tables.quic) return;
+    auto& state = *tables.quic->state;
+    // The run ended: every connection still open is closed as close() would,
+    // after its streams' buffered data, so a program that wrote and ended
+    // without closing still delivers what OpenSSL accepted. Two seconds in all
+    // bound it; then everything is released.
+    std::vector<SSL*> open;
+    state.objects.each([&](auto& object) {
+        if constexpr (std::is_same_v<std::decay_t<decltype(object)>, Connection>) {
+            if (object.ssl && object.ssl->ssl) open.push_back(object.ssl->ssl);
+        }
+    });
+    const auto deadline = SteadyClock::now() + std::chrono::seconds(2);
+    while (!open.empty() && SteadyClock::now() < deadline) {
+        state.run();
+        std::erase_if(open, [](SSL* ssl) {
+            return SSL_shutdown_ex(ssl, SSL_SHUTDOWN_FLAG_NO_BLOCK, nullptr, 0) == 1;
+        });
+        if (!open.empty()) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    state.objects.clear();
+#else
+    (void)tables;
+#endif
+}
+
+void add_quic_services(const QuicAdder& add, const QuicOverlapAdder& overlap, StandardServices::Tables& tables,
+                       const Capabilities& capabilities, const std::vector<ResolvedPath>& prefixes) {
+    if (!tables.quic) tables.quic = std::make_shared<QuicTables>();
+    const auto* granted = &capabilities;
+    const HostType endpoint_result = tuple({int64(), int32()});
+    const HostType connection_result = tuple({int64(), text(), boolean(), text(), int32()});
+    const HostType ticket_result = tuple({boolean(), byte_list(), int64(), int64(), text()});
+    const HostType stream_result = tuple({int64(), boolean()});
+    const HostType read_result = tuple({byte_list(), int32(), int64()});
+    const HostType write_result = tuple({int32(), int32(), int64(), boolean()});
+    const auto listen_signature = signature("neura.net.quic.listen",
+                                            {text(), int32(), text(), text(), text_list(), int64(), int32(), text()},
+                                            endpoint_result);
+    const auto accept_signature = signature("neura.net.quic.accept", {int64(), int64()}, connection_result);
+    const auto connect_signature = signature("neura.net.quic.connect",
+                                             {text(), int32(), int64(), text(), text_list(), text(), int64(), int32(),
+                                              text(), text(), byte_list()},
+                                             connection_result);
+    const auto ticket_signature = signature("neura.net.quic.session_ticket", {int64()}, ticket_result);
+    const auto open_signature = signature("neura.net.quic.open_stream", {int64(), boolean()}, int64());
+    const auto accept_stream_signature = signature("neura.net.quic.accept_stream", {int64(), int64()}, stream_result);
+    const auto read_signature = signature("neura.net.quic.stream_read", {int64(), int64(), int32(), int64()},
+                                          read_result);
+    const HostSignature fill_signature{"neura.net.quic.stream_read", 2,
+                                       {int64(), int64(), int32(), int64(), boolean()}, read_result, uint32()};
+    const auto write_signature = signature("neura.net.quic.stream_write",
+                                           {int64(), int64(), byte_list(), boolean(), int64()}, write_result);
+    const auto close_signature = signature("neura.net.quic.close", {int64(), int64(), text(), int64()}, boolean());
+#if defined(NEURA_NVM_TLS) && !defined(OPENSSL_NO_QUIC)
+    auto state = tables.quic->state;
+    auto services = std::make_shared<Services>(capabilities, prefixes, state);
+    BackgroundWork* background = state.get();
+    add(listen_signature, [services](const HostRequest& request) { return services->listen(request); }, background);
+    add(open_signature, [services](const HostRequest& request) { return services->open_stream(request); },
+        background);
+    add(ticket_signature, [services](const HostRequest& request) { return services->session_ticket(request); },
+        background);
+    const auto waiting = [&](HostSignature service,
+                             std::variant<HostCompletion, PendingOperation> (Services::*start)(const HostRequest&,
+                                                                                                bool)) {
+        overlap(std::move(service),
+            [services, start](const HostRequest& request) {
+                return std::get<HostCompletion>(((*services).*start)(request, true));
+            },
+            [services, start](const HostRequest& request) { return ((*services).*start)(request, false); },
+            background);
+    };
+    waiting(accept_signature, &Services::accept);
+    waiting(connect_signature, &Services::connect);
+    waiting(accept_stream_signature, &Services::accept_stream);
+    waiting(read_signature, &Services::stream_read);
+    waiting(fill_signature, &Services::stream_read);
+    waiting(write_signature, &Services::stream_write);
+    waiting(close_signature, &Services::close);
+#else
+    (void)prefixes;
+    const auto unsupported = [granted](const HostRequest&) {
+        return granted->net ? fail(host_error::unsupported) : denied();
+    };
+    const auto begin_unsupported = [unsupported](const HostRequest& request)
+        -> std::variant<HostCompletion, PendingOperation> { return unsupported(request); };
+    add(listen_signature, unsupported, nullptr);
+    add(open_signature, unsupported, nullptr);
+    add(ticket_signature, unsupported, nullptr);
+    for (auto service : {accept_signature, connect_signature, accept_stream_signature, read_signature,
+                         fill_signature, write_signature, close_signature}) {
+        overlap(std::move(service), unsupported, begin_unsupported, nullptr);
+    }
+#endif
+    (void)granted;
+}
+
+} // namespace neura::nvm::provider

@@ -1,0 +1,6 @@
+rotation (Ok): request Ok receive request Ok receive
+parked: request Ok
+default: _ first, then Ok
+cancel: before Cancelled, after Ok and Ok
+abandon: using Ok, next Ok
+cancelled context: receive Cancelled, request Cancelled

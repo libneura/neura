@@ -46,7 +46,9 @@ export let Testing = module (
 
 PROGRAM = r"""
 let console = import:Std.Io.Console;
+let model = import:Std.Ui.ModelHost;
 let program = import:Std.Program;
+let result = import:Std.Core.Result;
 let ui = import:Std.Ui;
 let testing = import:Std.Ui.Testing;
 let.promote optional = import:Std.Core.Optional;
@@ -56,6 +58,33 @@ let record = new func(event: ui.ClickEvent) { clicks.append(event.detail); };
 let other = new func(event: ui.ClickEvent) { clicks.append(1000 + event.detail); };
 
 let badge = html(label: string) { <em>{label}</em> };
+let tap = html(on_press: func(ui.ClickEvent) -> void) {
+    <button type="button" on:click={on_press}>x</button>
+};
+
+// Events as a program gets them: a model host of its own delivers a click and an input to the handlers it is
+// given. The click's detail is 1.
+let clicked: ui.ClickEvent[list] = new();
+let typed_in: ui.InputEvent[list] = new();
+let take_events = func {
+    let host = new model.Host();
+    let top = ui.component<int>(new ui.State<int>(0), new func(value: int) -> ui.View =>
+        tap(new func(event: ui.ClickEvent) {}));
+    match (ui.mount(host, "#app", top)) {
+        result.Result.Ok(root) => {
+            host.click(1, top, new func(event: ui.ClickEvent) {
+                clicked.append(event);
+            });
+            host.input(1, top, new func(event: ui.InputEvent) {
+                typed_in.append(event);
+            }, "");
+            host.end_batch();
+            root.run();
+            root.close();
+        },
+        result.Result.Err(_) => {},
+    }
+};
 let pair = html(first: ui.View, second: ui.View) {
     <div>{first}{second}</div>
 };
@@ -216,18 +245,16 @@ let show = func(r: testing.Reconciler, label: string, view: ui.View) {
 let App = module:program.Entry (
     export let.override main = func(args: string[]) -> program.ExitCode {
         scenario("reconciler: mount, keyed update, equal commit and replacement");
+        take_events();
         last r = new testing.Reconciler();
         show(r, "mount", page(["a", "b", "c"], Optional<string>.Some("Stock"), false, badge("new"), true, "x",
                               record, false));
-        console.print_line("deliver " + r.deliver<ui.ClickEvent>(1, new ui.ClickEvent(0, 0.0, 0.0,
-            new ui.Modifiers(false, false, false, false), 7)).to_string());
+        console.print_line("deliver " + r.deliver<ui.ClickEvent>(1, clicked[0]).to_string());
         show(r, "update", page(["c", "d", "a"], Optional<string>.None, true, badge("old"), false, "y",
                                other, true));
-        console.print_line("deliver " + r.deliver<ui.ClickEvent>(1, new ui.ClickEvent(0, 0.0, 0.0,
-            new ui.Modifiers(false, false, false, false), 9)).to_string());
-        console.print_line("deliver " + r.deliver<ui.ClickEvent>(2, new ui.ClickEvent(0, 0.0, 0.0,
-            new ui.Modifiers(false, false, false, false), 8)).to_string());
-        console.print_line("wrong record " + r.deliver<ui.InputEvent>(2, new ui.InputEvent("", false, false)).to_string());
+        console.print_line("deliver " + r.deliver<ui.ClickEvent>(1, clicked[0]).to_string());
+        console.print_line("deliver " + r.deliver<ui.ClickEvent>(2, clicked[0]).to_string());
+        console.print_line("wrong record " + r.deliver<ui.InputEvent>(2, typed_in[0]).to_string());
         console.print_line("handlers " + r.handler_count().to_string());
         for (let value in clicks) {
             console.print_line("clicked " + value.to_string());
@@ -596,7 +623,7 @@ with TemporaryDirectory() as temporary:
 
     # Handler 1 left with the replaced button; handler 2 holds the new callable.
     check(extras == ["deliver true", "deliver false", "deliver true", "wrong record false", "handlers 1",
-                     "clicked 7", "clicked 1008"],
+                     "clicked 1", "clicked 1001"],
           f"delivery {extras}")
 
     def outcome(label):

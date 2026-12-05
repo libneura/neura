@@ -1123,4 +1123,150 @@ check_accepted(named_scope_in_a_generic_function "let run = func<T>(value: T) ->
         console.print_line(run<string>("a").to_string());
 ]=] "5\n5\n")
 
+# Started host requests (NeuraIR 1.20): a select arm `p.wait()` on a
+# Std.Concurrent.Pending is a request arm (kind 4); a wait arm whose
+# select_handle() is neither an object nor uint64 is E0606; a Pending is
+# #NotThreadSafe, so it is not transferable even though it is declared in
+# std/concurrent (Concurrency.md section 5.1). Each runs with --virtual-time.
+set(pending_import [=[
+let pending = import:Std.Concurrent.Pending;
+let durations = import:Std.Time.Duration;
+let result = import:Std.Core.Result;
+let.promote _ = import:Std.Core.Unit;
+]=])
+
+check_accepted(select_request_arm "${pending_import}" [=[
+        last sleeping = pending.start_sleep(durations.of_millis(1));
+        select {
+            let outcome = sleeping.wait() => {
+                console.print_line(match (outcome) { result.Result.Ok(_) => "Ok", result.Result.Err(_) => "Err" });
+            },
+        }
+]=] "Ok\n")
+
+check_accepted(select_request_arm_constant_binding "${pending_import}" [=[
+        last sleeping = pending.start_sleep(durations.of_millis(1));
+        select {
+            const outcome = sleeping.wait() => {
+                console.print_line("const");
+            },
+        }
+]=] "const\n")
+
+check_accepted(select_request_arm_discarded "${pending_import}" [=[
+        last sleeping = pending.start_sleep(durations.of_millis(1));
+        select {
+            let _ = sleeping.wait() => {
+                console.print_line("discarded");
+            },
+        }
+]=] "discarded\n")
+
+check_rejection(select_wait_arm_on_a_text_handle [=[
+let Odd = class (
+    export let init = func { };
+    export let wait = func -> int => 1;
+    export let select_handle = func -> string => "handle";
+    export let wait_selected = func(code: uint32) -> int => 1;
+);
+]=] [=[
+        last odd = new Odd();
+        select {
+            odd.wait() => { },
+        }
+]=] "13:13" "error\\[E0606\\]: a wait arm waits on a Std.Concurrent.Timer or a Std.Concurrent.Pending")
+
+# A program's own class cannot forge a request arm with a uint64 handle.
+check_rejection(select_wait_arm_on_a_forged_request [=[
+let Forged = class (
+    export let init = func { };
+    export let wait = func -> int => 1;
+    export let select_handle = func -> uint64 => 0;
+    export let wait_selected = func(code: uint32) -> int => 1;
+);
+]=] [=[
+        last forged = new Forged();
+        select {
+            forged.wait() => { },
+        }
+]=] "13:13" "error\\[E0606\\]: a wait arm waits on a Std.Concurrent.Timer or a Std.Concurrent.Pending")
+
+check_rejection(pending_not_transferable "${pending_import}let hold = func(request: pending.Pending<result.Result<Unit>>) { };\n" [=[
+        last sleeping = pending.start_sleep(durations.of_millis(1));
+        scope {
+            spawn hold(sleeping);
+        }
+]=] "12:24" "error\\[E0602\\]: a value of type Pending<Result<Unit>> is not transferable")
+
+# Only the library starts a request: a program cannot name Started<T>, the
+# result of a starting host binding, because its module is internal (and a
+# host binding outside the standard library is E0710 in any case).
+check_rejection(started_is_internal [=[
+let started = import:Std.Concurrent.Internal.Started;
+let start_mine = func(nanos: int64) -> started.Started<int64> host("neura.clock.sleep", 2);
+]=] [=[
+        last request = start_mine(1);
+]=] "3:15" "error\\[E0702\\]: cannot import internal standard library module 'Std.Concurrent.Internal.Started'")
+
+# A program cannot build a Pending around a handle it chose: its constructor and
+# `of` take Std.Concurrent.Internal.Started.Seal, which no program can import
+# (E0702 above), so `of` and `new` without it are refused; a subclass is
+# refused as generic inheritance; re-wrapping a real Pending's
+# select_handle() needs the seal as well.
+check_rejection(pending_of_without_seal "let pending = import:Std.Concurrent.Pending;\n" [=[
+        last forged = pending.of<int>(2u64, func -> int => 1);
+]=] "6:23" "error\\[E0407\\]: expected 3 argument\\(s\\)")
+
+check_rejection(pending_new_without_seal "let pending = import:Std.Concurrent.Pending;\n" [=[
+        last forged = new pending.Pending<int>(2u64, func -> int => 1);
+]=] "6:23" "error\\[E0407\\]: expected 3 argument\\(s\\)")
+
+check_rejection(pending_subclass [=[
+let pending = import:Std.Concurrent.Pending;
+let Mine = class : pending.Pending<int> ( export let init = func { }; );
+]=] [=[
+        console.print_line("x");
+]=] "4:20" "error\\[E0503\\]: generic inheritance is not supported")
+
+check_rejection(pending_rewrapped_handle "${pending_import}" [=[
+        last real = pending.start_sleep(durations.of_millis(1));
+        last copy = pending.of<result.Result<Unit>>(real.select_handle(), func -> result.Result<Unit> => real.wait());
+]=] "10:21" "error\\[E0407\\]: expected 3 argument\\(s\\)")
+
+# A wait arm's receiver is a Std.Concurrent.Timer or a Pending; a program
+# class whose select_handle() gives an object, which would otherwise trap at
+# run time, is refused at the arm, and a Timer arm is accepted.
+check_rejection(select_wait_arm_on_a_fake_timer [=[
+let Box = class (
+    export let init = func { };
+);
+let FakeTimer = class (
+    last box: Box;
+    export let init = func {
+        box = new Box();
+    };
+    export let wait = func -> int => 1;
+    export let select_handle = func -> Box => box;
+    export let wait_selected = func(code: uint32) -> int => 1;
+);
+]=] [=[
+        last fake = new FakeTimer();
+        select {
+            fake.wait() => { },
+        }
+]=] "19:13" "error\\[E0606\\]: a wait arm waits on a Std.Concurrent.Timer or a Std.Concurrent.Pending")
+
+check_accepted(select_wait_arm_on_a_timer [=[
+let timers = import:Std.Concurrent.Timer;
+let durations = import:Std.Time.Duration;
+let result = import:Std.Core.Result;
+]=] [=[
+        last timer = result.expect<timers.Timer>(timers.after(durations.of_millis(1)), "clock");
+        select {
+            let outcome = timer.wait() => {
+                console.print_line(outcome.to_string());
+            },
+        }
+]=] "Fired\n")
+
 message(STATUS "concurrency frontend conformance passed")

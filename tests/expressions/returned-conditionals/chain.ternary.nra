@@ -1,0 +1,21 @@
+// An else-if chain whose arms have effects, as one returned conditional.
+let console = import:Std.Io.Console;
+let program = import:Std.Program;
+
+let note = func(text: string, value: int) -> int {
+    console.print_line(text);
+    return value;
+};
+
+let pick = func(n: int) -> int {
+    return n < 1 ? note("a", 1) : n < 2 ? note("b", 2) : n < 3 ? note("c", 3) : note("d", 4);
+};
+
+export let Main = module : program.Entry (
+    export let.override main = func(args: string[]) -> program.ExitCode {
+        for (let i = 0; i < 5; i++) {
+            console.print_line(pick(note("condition", i)).to_string());
+        }
+        return program.ExitCode.Ok;
+    };
+);

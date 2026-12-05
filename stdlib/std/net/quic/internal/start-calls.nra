@@ -1,0 +1,26 @@
+let started = import:Std.Concurrent.Internal.Started;
+
+/// @brief The starting forms of the waiting QUIC host calls (Concurrency.md section 6.1). Library use only.
+///
+/// Each binding is the service of the `HostCalls` function of the same name, started without waiting: its call
+/// returns the request at once as a `Started<T>`, where `T` is the blocking call's success value. They are a
+/// module of their own so that only a program that imports `Std.Net.Quic.QuicPending` links the scheduler
+/// operations of `Started`, and every other QUIC program keeps its image.
+.Since("0.3.1")
+export let StartCalls = module (
+    /// @brief Starts `HostCalls.accept`.
+    export let start_accept = func(endpoint: int64, timeout_nanos: int64)
+        -> started.Started<[int64, string, bool, string, int]> host("neura.net.quic.accept", 1);
+
+    /// @brief Starts `HostCalls.accept_stream`.
+    export let start_accept_stream = func(connection: int64, timeout_nanos: int64) -> started.Started<[int64, bool]>
+        host("neura.net.quic.accept_stream", 1);
+
+    /// @brief Starts `HostCalls.stream_read`.
+    export let start_stream_read = func(connection: int64, stream: int64, maximum: int, timeout_nanos: int64)
+        -> started.Started<[uint8[list], int, int64]> host("neura.net.quic.stream_read", 1);
+
+    /// @brief Starts `HostCalls.stream_write`.
+    export let start_stream_write = func(connection: int64, stream: int64, data: uint8[list], fin: bool,
+        timeout_nanos: int64) -> started.Started<[int, int, int64, bool]> host("neura.net.quic.stream_write", 1);
+);

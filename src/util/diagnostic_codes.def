@@ -297,6 +297,9 @@ NEURA_DIAGNOSTIC(E0805, "invalid entry point signature")
 NEURA_DIAGNOSTIC(E0806, "external function without a runtime binding")
 NEURA_DIAGNOSTIC(E0807, "literal not representable in the circuit")
 NEURA_DIAGNOSTIC(E0808, "generic specialization limit exceeded")
+NEURA_DIAGNOSTIC(E0809, "syntax nesting limit exceeded")
+NEURA_DIAGNOSTIC(E0810, "lowering nesting limit exceeded")
+NEURA_DIAGNOSTIC(E0811, "NeuraIR too deep for a .nir file")
 NEURA_DIAGNOSTIC(E0899, "internal compiler error")
 
 // Tags (docs/lang/Tags.md); E0924-E0929 stay free for later tags.

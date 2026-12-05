@@ -14,7 +14,7 @@ let random = import:Std.Random.Random;
 let ws = import:Std.Net.Realtime.Ws.WebSocket;
 let ws_message = import:Std.Net.Realtime.Ws.Message;
 
-// Std.Net.Http.H2 against scripted peers, for the fixes of RULINGS-13 (RFC 9113). A peer's bytes come in
+// Std.Net.Http.H2 against scripted peers, for the RFC 9113 review fixes. A peer's bytes come in
 // chunks, one per receive, so a test decides which frames a connection has read at each step.
 let H2ReviewTests = module (
     .[Final, NotThreadSafe]

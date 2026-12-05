@@ -18,7 +18,6 @@ build is missing.
 
 import argparse
 import http.client
-import itertools
 import json
 import os
 import shutil
@@ -30,6 +29,8 @@ import tempfile
 import threading
 import time
 from pathlib import Path
+
+import curl_request
 
 FAILURES = []
 SKIP = 77
@@ -115,33 +116,12 @@ def run_host(args, image, *options, env=None, timeout=120):
                           timeout=timeout)
 
 
-CURL_CALLS = itertools.count()
-
-
-def curl_text(value):
-    """A quoted value of a curl configuration file, with curl's own escapes."""
-    return '"' + value.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n") + '"'
-
-
 def call(args, port, method, path, body=None, timeout=CALL_TIMEOUT):
     """One request: with curl when the build found it, otherwise with http.client."""
     if args.curl:
-        # The request is a configuration file and the body a file beside it, so the command line holds only a
-        # path. The Windows runner's curl is a Cygwin (MSYS2) program, whose runtime rebuilds its arguments
-        # from the Windows command line by rules of its own: it brace-expands "%{http_code}", reads an
-        # argument that starts with "@" as a file of more arguments, and with globbing off (MSYS=noglob)
-        # drops the quotes of a JSON body and keeps their backslashes. curl reads the file itself.
-        stem = Path(args.work) / f"curl-{next(CURL_CALLS)}"
-        options = ["silent", "show-error", f"max-time = {timeout}", f"request = {curl_text(method)}",
-                   'output = "-"', f"write-out = {curl_text(chr(10) + '%{http_code}')}",
-                   f"url = {curl_text(f'http://127.0.0.1:{port}{path}')}"]
-        if body is not None:
-            stem.with_suffix(".body").write_bytes(body)
-            options.append(f"data-binary = {curl_text('@' + stem.with_suffix('.body').as_posix())}")
-        stem.with_suffix(".config").write_bytes("".join(option + "\n" for option in options).encode())
-        # -q first: no .curlrc of the machine takes part.
-        result = subprocess.run([args.curl, "-q", "--config", stem.with_suffix(".config").as_posix()],
-                                capture_output=True, timeout=timeout + 10)
+        # The request is a configuration file (curl_request.py says why).
+        result = curl_request.run(args.curl, args.work, f"http://127.0.0.1:{port}{path}", method=method, body=body,
+                                  write_out="\n%{http_code}", timeout=timeout)
         text, _, code = result.stdout.rpartition(b"\n")
         return int(code or b"0"), text
     connection = http.client.HTTPConnection("127.0.0.1", port, timeout=timeout)

@@ -17,7 +17,7 @@ A reference into a table is its zero-based `u32` index. `0xffffffff` marks absen
 | --- | --- | --- |
 | Magic | 4 bytes | ASCII `NEUR` |
 | Major | u16 | 1 |
-| Minor | u16 | 0 through 10 |
+| Minor | u16 | 0 through 14 |
 | Graph profile | u32 | 1 for checked integer identity and ReLU graphs |
 | Section count | u32 | Number of directory records |
 | File size | u64 | Total size in bytes, including the header and directory |
@@ -44,8 +44,12 @@ Minor version 12 adds the private object-storage operation 38 of shared pointers
 
 Minor version 13 adds the soft-pointer cell registration, operation 39. [Soft pointer cells](#soft-pointer-cells-113)
 
+### Version 1.14
+
+Minor version 14 adds started host requests: the scheduler operations 26 through 30 and the select arm kind 4. [Started host requests](#started-host-requests-114)
+
 - A writer emits the lowest minor version whose features the image uses. A writer that re-encodes a loaded image keeps at least the minor version the image declared.
-- The loader accepts major version 1 with minor versions 0 through 13. A feature newer than the version declared by the image makes the image malformed.
+- The loader accepts major version 1 with minor versions 0 through 14. A feature newer than the version declared by the image makes the image malformed.
 - An unknown required section or graph profile produces an unsupported-image error. A recognized version can carry unknown optional sections. The loader keeps their bytes so that re-encoding the image reproduces them; execution ignores them. A known section must carry the required flag given in the table below. Executable sections never reference optional sections.
 
 | Tag | Contents | Required |
@@ -163,6 +167,11 @@ The assembly names are the spellings `disassemble` writes and `assemble` reads. 
 | 23 | `guard-exit` | Zero | The guard | Absent |
 | 24 | `parallel-start` | Function index of the item | The item's single argument, `int64` step limit, `int64` heap-cell limit | `uint64`: the item's identity |
 | 25 | `parallel-finish` | Zero | A list of `uint64` item identities, optionally a region token (1.7) | An array of the items' results |
+| 26 (1.14) | `request-start` | Import index | One value per parameter of the import | `uint64`: the request's handle |
+| 27 (1.14) | `request-wait` | Zero | `uint64` handle | `uint64`: 0, or 1 and an error code in the high 32 bits |
+| 28 (1.14) | `request-take` | Type index of the success value | `uint64` handle | Of the target type; absent when it is void |
+| 29 (1.14) | `request-cancel` | Zero | `uint64` handle | Absent |
+| 30 (1.14) | `request-drop` | Zero | `uint64` handle | Absent |
 
 A deadline and a timer's time are readings of the monotonic clock in nanoseconds, and `int64` maximum (`9223372036854775807`) means no deadline. A channel, timer, or guard is an ordinary object that the scheduler opens: the object keeps its layout and fields, and the scheduler attaches a record to its handle, which is released when the object is collected or freed. A scope, task, or item identity is an unsigned 64-bit number with no distinct static type.
 
@@ -176,7 +185,8 @@ A deadline and a timer's time are readings of the monotonic clock in nanoseconds
 - `timer-open` and `timer-wait` work the same way for a one-shot timer: `timer-wait` returns outcome 0 once the timer has fired and parks until then.
 - `guard-open` stores a value under exclusive access. `guard-enter` gives the value to one task at a time and parks later tasks first come, first served, and `guard-exit` passes it to the next. That wait is not cancellable.
 - `select` commits exactly one arm (below).
-- `parallel-start` and `parallel-finish` run an item to completion in its own state, with its own heap and no scheduler, under the given limits, and `parallel-finish` returns the results in the order of the list, publishing the lowest-index trap if an item trapped.
+- `parallel-start` and `parallel-finish` run an item to completion in its own state, with its own heap and no scheduler, under the given limits (the step and heap limits are each clamped to what the run has left when the item starts, and an item that uses up a clamped budget ends the run with the run's own step-limit or heap-limit trap at the join; an image that never exceeds the run's limits behaves as before, so the format version does not change), and `parallel-finish` returns the results in the order of the list, publishing the lowest-index trap if an item trapped.
+- `request-start`, `request-wait`, `request-take`, `request-cancel` and `request-drop` start a host request without parking the task, wait for it, take its answer, ask to cancel it, and give it up ([Started host requests](#started-host-requests-114)).
 
 **Outcome codes.** An operation that can park or find nothing to do returns a `uint32`:
 
@@ -196,8 +206,9 @@ A deadline and a timer's time are readings of the monotonic clock in nanoseconds
 | 1 | Send | The channel, a transferable value |
 | 2 | Join | A `uint64` task identity |
 | 3 | Timer | The timer |
+| 4 (1.14) | Request | A `uint64` handle of a started host request |
 
-The scheduler scans the arms cyclically starting at the arm numbered `selects mod n`, where `selects` is the number of selects the running task has committed and `n` the number of listed arms, and commits the first arm that is ready: a receive that finds a value or a closed channel, a send that completes or finds the channel closed, a join of a finished task, or a timer that has fired. If none is ready and the flag is 1, the default arm commits with index `n`. If none is ready and the task's context is cancelled, the first non-join arm in scan order commits with outcome 2. Otherwise the task parks on every arm and the first operation to complete for it commits. A committed receive or join leaves its value for a `take`. A commit counts toward `selects` whichever arm it was.
+The scheduler scans the arms cyclically starting at the arm numbered `selects mod n`, where `selects` is the number of selects the running task has committed and `n` the number of listed arms, and commits the first arm that is ready: a receive that finds a value or a closed channel, a send that completes or finds the channel closed, a join of a finished task, a timer that has fired, or a request whose answer has been delivered, or whose handle is 0. If none is ready and the flag is 1, the default arm commits with index `n`. If none is ready and the task's context is cancelled, the first arm in scan order that is neither a join nor a request commits with outcome 2. Otherwise the task parks on every arm and the first operation to complete for it commits; a request arm commits with outcome 0 when its answer is delivered. A committed receive or join leaves its value for a `take`; a committed request arm leaves its answer in the request for `request-wait` and `request-take`. A commit counts toward `selects` whichever arm it was.
 
 ### What the loader checks and what the scheduler checks
 
@@ -205,7 +216,7 @@ The loader checks every scheduler exit before the image runs. The scheduler chec
 
 | Operation | Loader (static) | Scheduler (run time) |
 | --- | --- | --- |
-| Every operation | The operation code is below 26; the target is zero unless the operation is `spawn`, `channel-open`, `select`, or `parallel-start`; the number of arguments; the types of arguments and of the result slot; the resume block exists | A violation of the contract below is an *invalid task operation*, status 132 |
+| Every operation | The operation code is below 31, and below 26 in an image before 1.14; the target is zero unless the operation is `spawn`, `channel-open`, `select`, `parallel-start`, `request-start`, or `request-take`; the number of arguments; the types of arguments and of the result slot; the resume block exists | A violation of the contract below is an *invalid task operation*, status 132 |
 | `scope-enter` | No arguments; the slot, if present, is `uint64` | The heap budget accepts the scope's cell |
 | `scope-exit` | No arguments, no slot | The running frame has an open scope; a function returns with none open |
 | `spawn` | The function exists; one argument per parameter, each assignable to its parameter; every argument and parameter type is transferable; the slot, if present, is `uint64` | The frame has an open scope; the live task count is below `--max-tasks` (else the task limit, 137); every object reachable through written fields of an argument has a marked layout; the heap budget accepts the task record and its frame |
@@ -219,14 +230,39 @@ The loader checks every scheduler exit before the image runs. The scheduler chec
 | `channel-receive`, `channel-try-receive`, `channel-close` | An object argument; a `uint32` slot, except for close | The object is an open channel |
 | `timer-open` | An object and an `int64`; no slot | The object is not already a scheduler object; the heap budget accepts the record |
 | `timer-wait` | An object; a `uint32` slot | The object is an open timer |
-| `select` | The flag is 0 or 1; every arm begins with a `uint32` constant below 4 and has the operands of its kind; at least one arm; a `uint64` slot | Before any arm commits: each channel is open, each sent value is assignable and marked, each joined task is a live child, each timer is open |
+| `select` | The flag is 0 or 1; every arm begins with a `uint32` constant below 5 (below 4 before 1.14) and has the operands of its kind; at least one arm; a `uint64` slot | Before any arm commits: each channel is open, each sent value is assignable and marked, each joined task is a live child, each timer is open, each non-zero request handle names a started request of the running task |
 | `guard-open` | An object and a value of any type; no slot | The object is not already a scheduler object; the heap budget accepts the record |
 | `guard-enter` | An object; a slot that exists | The object is an open guard; the slot accepts the guarded value; the task does not already hold the guard, else the program trap `invalid state: guard already held` (reason 3, status 134) |
 | `guard-exit` | An object; no slot | The running task holds the guard |
 | `parallel-start` | The function exists and takes one parameter; the argument is assignable to it; the argument and the function's result are transferable and the result is not void; two `int64` limits; a `uint64` slot | Both limits are positive; every object reachable from the argument has a marked layout and is not a channel, timer, or guard; the heap budget accepts the item. An item that issues a host request is an invalid task operation |
 | `parallel-finish` | One list of `uint64` and an optional region token (1.7); an array slot | Each identity names an item started and not yet finished; each result is assignable to the array's element type; an item's trap is the run's trap, with the item's index |
+| `request-start` | The target is an import index (`request-start: invalid import` otherwise); one argument per parameter, each assignable to it; the import's error type is `uint32`; a `uint64` slot | `--max-pending-requests` (else the pending request limit, 137), then the heap budget for the record's 8 cells |
+| `request-wait` | One `uint64` argument; a `uint64` slot | A non-zero handle names a started request of the running task; a delivered answer is valid |
+| `request-take` | One `uint64` argument; the target is a type index; a slot that accepts the target type, absent exactly when it is void | The handle names a started request of the running task; the target is the import's success type; the answer was delivered, is valid and is a success; the conversion of the answer fits the heap limit |
+| `request-cancel`, `request-drop` | One `uint64` argument; no slot | A non-zero handle names a started request of the running task |
 
 Runtime violations of the first kind trap with the diagnostic `invalid task operation: ` and a reason, and exit with status 132. The diagnostics that name a task or spawn chain add it in parentheses. The limits use their own kinds: `task limit exceeded`, `queued message limit exceeded`, and `pending request limit exceeded`, each with status 137, and each checked before any state changes.
+
+### Started host requests (1.14)
+
+A started host request is an overlapping host request whose task does not park. The task collects the answer later, or selects on it beside channels and timers ([Concurrency, section 10.4](Concurrency#104-host-io)).
+
+- **`request-start`** issues the host request of its target import with the arguments, as a host exit does, and writes the request's **handle**, its sequence number plus 1, to the result slot. The task continues. When the service overlaps, the request is pending until the driver delivers its answer at a scheduling point. When it does not, as in a run with no overlapping services, it is answered before the task continues. The run checks `--max-pending-requests` and then the record's 8 heap cells before anything changes.
+- **The record.** The scheduler keeps the request, by sequence number, from its start until it is released. A delivery stores the provider's answer in it as host data, unconverted, so a delivery cannot fault whatever its task is doing, and wakes the task if it waits for the request.
+- **Release.** A record is released at exactly these points: a `request-take` of a success; a `request-wait` that reports an error, whether it finds the answer delivered or is woken by it; a `request-drop`; and the end of its task. Afterwards the handle names no request. A select arm that commits on an error does not release it; the wait that follows does.
+- **Answers that cannot be observed.** A process exit answering a started request ends the run with its status at its delivery, exactly where the plain path would end it (a valid `neura.process.exit` answer); it is the service's effect, not a value. Any other exit, and an error value wider than the import's `uint32` error type, marks the record invalid at delivery, without a fault. The first `request-wait`, select commit or `request-take` that observes it traps as an ill-typed host completion (`invalid process exit completion` or `numeric completion exceeds its width`) in the owning task at that operation; a task parked in the wait or the select traps when it next runs, at the waiting operation. A `request-drop` or the end of the task releases such a record without observing it.
+- **`request-wait`** of a delivered request returns 0 for a success, or `1 | code << 32` for an error with its `uint32` code, and releases an error's record. Of a pending one, it parks the task until the answer is delivered. Handle 0 names no request: its wait returns 0.
+- **`request-take`** converts the stored success value to the target type, writes it to the slot, and releases the record. A fault in the conversion, such as the heap limit, is a trap of the running task at the take. The take traps as an invalid task operation when the request has not been delivered (`started host request taken before it completed`), when the target is not the import's success type (`started host request taken as another type`), and when the answer is an error not yet released by a wait (`started host request taken after it failed`).
+- **`request-cancel`** of a pending request whose service is cancellable sends one cancel request to the driver; otherwise, and for handle 0, it does nothing. It never parks.
+- **`request-drop`** gives the request up: a delivered answer is released now; a pending request is sent a cancel request if its service is cancellable, and its answer is dropped when it arrives, as at the end of the task. Handle 0 does nothing. It never parks. A dropped request still counts toward `--max-pending-requests` while it is in flight.
+- **Several arms on one request.** In a parked select, the delivery commits the first of several request arms on one handle, as the first of several timer or receive arms on one object commits.
+- **Ownership.** A handle is a `uint64` that can reach another task. Every operation and the select's validation check that it names a record of the running task: otherwise the run traps with `invalid task operation: a started host request belongs to the task that started it`, or with `invalid task operation: not a started host request` for a handle that no start returned, a request that was not started, and one already released. Each is status 132.
+- **Cancellation and the end of a task.** When a task's context is cancelled, each of its started requests that is pending and cancellable is cancelled, in sequence order, whatever the task is doing. When a task finishes, its pending started requests are cancelled the same way and its delivered ones are dropped; a pending one's answer is dropped when it arrives. None of this depends on the collector.
+- **Accounting.** A started request counts toward `--max-pending-requests` and costs 8 heap cells from its start until it is released (taken, waited for as an error, dropped, or ended with its task; a dropped one counts while it is in flight). Its answer is outside the heap until the take converts it, and the answers held at once are bounded by `--max-held-answer-cells` ([NVM](NVM#determinism-limits-and-observability)).
+- **Held answers.** At delivery a success answer is counted in the cells its take would charge (one per entry plus one per field, element or byte). An answer that would bring the held total past `--max-held-answer-cells` (default: `--max-heap-cells`) is not held: its host data is dropped at once and the record is marked. The first `request-wait`, select commit or `request-take` that observes the mark traps `HeapLimit` (`held host answers exceed N cells`) in the owning task, as for an answer that cannot be observed, and while a marked record is unreleased every `request-start` traps `HeapLimit` before anything changes. A drop or the end of the task releases a marked record without a trap.
+- **Versions.** The writer selects 1.14 for an image that uses one of these operations or a request select arm, and the loader and the assembler reject the operations and the arm kind in an image declaring an earlier version. The trace of a run that starts a request is version 4 ([NVM](NVM#traces-of-images-with-tasks)).
+
+The compiler emits them for `Std.Concurrent.Pending` ([Concurrency](Concurrency#61-waiting-for-a-host-request-in-a-select)): a call of a starting host binding (NeuraIR 1.20) is `request-start`, `Pending.wait()` is `request-wait` then `request-take` (of `void` for a service that answers no value), `cancel()` is `request-cancel`, `abandon()` and `close()` are `request-drop`, and a `select` arm `p.wait()` is arm kind 4.
 
 ### Transferable layouts
 
@@ -421,7 +457,7 @@ A callback record contains `name:text, interface_version:u32, function:u32`. A c
 
 The `NATV` section contains `triple:text, object:bytes, symbols:vector<text>`: the target triple the shared object was linked for, the object's bytes, and the symbols the image's C imports use, unique and in ascending byte order. A runner loads the object only when the program first asks for the embedded library, and only on a matching target; on any other target that request fails and the rest of the image runs. The object is native code: the decompiler shows it as an opaque region with its triple, size, and symbols ([Foreign interop](ForeignInterop)).
 
-A source map record contains `function:u32, block:u32, path:text, line:u32, column:u32`. Lines and columns start at one. Entries are sorted by function and block and are unique for each block. Paths are display labels. NVM does not open them. Source maps can be omitted without affecting execution.
+A source map record contains `function:u32, block:u32, path:text, line:u32, column:u32`. Lines and columns start at one. Entries are sorted by function and block and are unique for each block. Paths are display labels. NVM does not open them. Source maps can be omitted without affecting execution. `neura build` gives no entry to a block without a source line of its own, such as the blocks of a value type's generated `===`, `hash_code` and `to_string`.
 
 ### Names
 

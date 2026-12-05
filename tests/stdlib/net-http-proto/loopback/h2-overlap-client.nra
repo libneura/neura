@@ -1,3 +1,4 @@
+let channels = import:Std.Concurrent.Channel;
 let config = import:Std.Net.Tls.TlsConfig;
 let console = import:Std.Io.Console;
 let duration = import:Std.Time.Duration;
@@ -17,7 +18,9 @@ let H2OverlapClient = module:program.Entry (
         }
     };
 
-    let exercise = func(scenario: string, authority: string, ca_file: string) -> result.Result<unit.Unit> {
+    // `ready` is told just before the operation a cancel case stalls in: the connect, or the close's read.
+    let exercise = func(scenario: string, authority: string, ca_file: string, ready: channels.Sender<int>)
+        -> result.Result<unit.Unit> {
         last settings: h2.Settings = new;
         settings.add(h2.SettingEnablePush, 0);
         settings.add(h2.SettingHeaderTableSize, 0);
@@ -26,8 +29,15 @@ let H2OverlapClient = module:program.Entry (
         builder.set_ca_file(ca_file);
         builder.set_server_name("localhost");
         builder.set_handshake_timeout(duration.of_millis(500));
-        last connection = h2.connect_with(authority, settings, builder.build_client()?)?;
+        last client = builder.build_client()?;
+        if (scenario == "cancel-connect") {
+            let _ = ready.try_send(1);
+        }
+        last connection = h2.connect_with(authority, settings, client)?;
         if (scenario != "blocked-write") {
+            if (scenario == "cancel-close") {
+                let _ = ready.try_send(1);
+            }
             last closed = connection.close(h2.ErrorNoError);
             connection.close(h2.ErrorNoError)?;
             return closed;
@@ -48,10 +58,24 @@ let H2OverlapClient = module:program.Entry (
         return result.Result<unit.Unit>.Err(errors.custom("test.h2.no-backpressure", "all writes completed"));
     };
 
+    // Cancels the stalled operation only after this task, not the one that waits, has printed four heartbeats
+    // since the waiting task said it was about to start it. The cancel no longer races the connect or handshake
+    // that comes first. The waiting task goes on from its signal to the request with a few local steps, so the
+    // trace holds another task's heartbeats between the request's issue and its cancelled delivery, unless that
+    // task is held back for the whole 100 ms of the four sleeps. The ten-second cancel only ends a run whose
+    // operation never started.
     let cancel_operation = func(scenario: string, authority: string, ca_file: string) -> result.Result<unit.Unit> {
         scope (request) {
-            request.cancel_after(duration.of_millis(200))?;
-            last blocked = spawn exercise(scenario, authority, ca_file);
+            request.cancel_after(duration.of_seconds(10))?;
+            const [ready, started, closer] = channels.open<int>(1);
+            last blocked = spawn exercise(scenario, authority, ca_file, ready);
+            let _ = started.receive();
+            last clock = system_clock.create();
+            for (let i in 0 .. 4) {
+                let _ = clock.sleep(duration.of_millis(25));
+                console.print_line("heartbeat");
+            }
+            request.cancel();
             return blocked.join();
         }
     };
@@ -61,7 +85,7 @@ let H2OverlapClient = module:program.Entry (
             let _ = spawn heartbeat();
             last outcome = (args[0] == "cancel-connect" || args[0] == "cancel-close")
                 ? cancel_operation(args[0], args[1], args[2])
-                : exercise(args[0], args[1], args[2]);
+                : exercise(args[0], args[1], args[2], channels.open<int>(1)[0]);
             test.cancel();
             match (outcome) {
                 result.Result.Err(errors.Error.Io { kind, message: _, path: _ }) => {

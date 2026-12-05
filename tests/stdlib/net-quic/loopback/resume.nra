@@ -1,0 +1,274 @@
+// Milestone A1, rest (lead RULINGS-06): session tickets and resumption
+// without early data, connecting by name, and the peer address. One program
+// is both peers over loopback; quic-loopback.py runs it live and replays the
+// recording with --deny-all.
+//
+// 1. A first connection makes a full handshake; its session ticket comes from
+//    the server's NewSessionTicket and names the server and the ALPN.
+// 2. A second connection with that ticket resumes, on both sides.
+// 3. A connection by the name "localhost" resolves it, tries its addresses
+//    in the resolver's order with the handshake timeout split among them (an
+//    address where nothing listens uses only its allotment), verifies that name
+//    (the configuration has none), resumes with the same ticket, and finishes
+//    within one handshake timeout.
+// 4. Both sides report the peer's address.
+// 5. A ticket issued for another name fails before the host (quic.ticket);
+//    bytes that are not a session are refused by the host (InvalidInput).
+let channels = import:Std.Concurrent.Channel;
+let config = import:Std.Net.Quic.QuicConfig;
+let connections = import:Std.Net.Quic.QuicConnection;
+let console = import:Std.Io.Console;
+let durations = import:Std.Time.Duration;
+let endpoints = import:Std.Net.Quic.QuicEndpoint;
+let errors = import:Std.Core.Error;
+let instant = import:Std.Time.Instant;
+let ip = import:Std.Net.Core.IpAddr;
+let ipv4 = import:Std.Net.Core.Ipv4Addr;
+let optional = import:Std.Core.Optional;
+let program = import:Std.Program;
+let result = import:Std.Core.Result;
+let socket_addr = import:Std.Net.Core.SocketAddr;
+let streams = import:Std.Net.Quic.QuicStream;
+let strings = import:Std.Text.Strings;
+let tickets = import:Std.Net.Quic.SessionTicket;
+let timers = import:Std.Concurrent.Timer;
+let system_clock = import:Std.Time.SystemClock;
+let tls = import:Std.Net.Tls.TlsConfig;
+
+let describe = func(failure: errors.Error) -> string => match (failure) {
+    errors.Error.Io { kind, message: _, path: _ } => errors.io_kind_name(kind),
+    errors.Error.Custom(detail) => detail.code(),
+    _ => errors.message(failure),
+};
+
+let text_of = func(data: uint8[list]) -> string {
+    let [valid, text] = string.from_utf8(data);
+    return valid ? text : "<invalid>";
+};
+
+let read_text = func(stream: streams.QuicStream) -> string => match (stream.read(64)) {
+    result.Result.Ok(optional.Optional.Some(data)) => text_of(data),
+    result.Result.Ok(optional.Optional.None) => "<fin>",
+    result.Result.Err(failure) => "<" .. describe(failure) .. ">",
+};
+
+let quic_config = func(settings: tls.TlsConfig) -> config.QuicConfig {
+    match (config.create(settings, connections.StackStreamLimit, connections.StackStreamLimit, 0u64,
+        durations.of_seconds(30), 1200, config.CongestionAlgorithm.NewReno, false)) {
+        result.Result.Ok(built) => {
+            return built;
+        },
+        result.Result.Err(failure) => {
+            trap_with_message("QUIC configuration: " .. errors.message(failure));
+        },
+    }
+};
+
+// A client configuration names `server_name` unless it is empty. Each
+// handshake attempt is bounded by `handshake_seconds`.
+let tls_settings = func(server: bool, certificate: string, key: string, server_name: string,
+    handshake_seconds: int64) -> tls.TlsConfig {
+    let builder = tls.builder();
+    builder.set_versions(tls.TlsVersion.Tls13, tls.TlsVersion.Tls13);
+    builder.set_alpn(new(["spike"]));
+    builder.set_handshake_timeout(durations.of_seconds(handshake_seconds));
+    if (server) {
+        builder.set_certificate(certificate, key);
+    } else {
+        if (server_name.byte_length > 0) {
+            builder.set_server_name(server_name);
+        }
+        builder.set_ca_file(certificate);
+    }
+    match (server ? builder.build_server() : builder.build_client()) {
+        result.Result.Ok(built) => {
+            return built;
+        },
+        result.Result.Err(failure) => {
+            trap_with_message("TLS configuration: " .. errors.message(failure));
+        },
+    }
+};
+
+// Accepts `rounds` connections and reports each one's first stream.
+let serve = func(endpoint: endpoints.QuicEndpoint, rounds: int, lines: channels.Sender<string>) {
+    let round = 0;
+    while (round < rounds) {
+        // Longer than any client step, which may spend a whole handshake
+        // timeout at another address of a name first; bounded, so that a
+        // failed client step ends the run instead of leaving it waiting.
+        match (endpoint.accept_within(durations.of_seconds(20))) {
+            result.Result.Ok(connection) => {
+                match (connection.accept()) {
+                    result.Result.Ok(stream) => {
+                        last got = read_text(stream);
+                        let _ = stream.write(strings.to_bytes("ok"));
+                        lines.send("server " .. round.to_string() .. ": read " .. got .. ", resumed "
+                            .. connection.resumed().to_string() .. ", peer "
+                            .. connection.peer_address().host_text());
+                    },
+                    result.Result.Err(failure) => {
+                        lines.send("server stream failed: " .. errors.message(failure));
+                    },
+                }
+            },
+            result.Result.Err(failure) => {
+                lines.send("server accept failed: " .. errors.message(failure));
+                return;
+            },
+        }
+        round = round + 1;
+    }
+};
+
+// The monotonic clock in nanoseconds.
+let monotonic_nanos = func -> int64 =>
+    result.expect<durations.Duration>(system_clock.create().monotonic(), "monotonic clock").to_nanos();
+
+// One exchange on a new stream: "hi" out, the server's reply back.
+let exchange = func(connection: connections.QuicConnection) -> string {
+    match (connection.open(true)) {
+        result.Result.Ok(stream) => {
+            match (stream.write(strings.to_bytes("hi"))) {
+                result.Result.Ok(_) => {
+                    return read_text(stream);
+                },
+                result.Result.Err(failure) => {
+                    return "<" .. describe(failure) .. ">";
+                },
+            }
+        },
+        result.Result.Err(failure) => {
+            return "<" .. describe(failure) .. ">";
+        },
+    }
+};
+
+let report = func(label: string, opened: result.Result<connections.QuicConnection>, port: int,
+    lines: channels.Receiver<string>) -> optional.Optional<connections.QuicConnection> {
+    match (opened) {
+        result.Result.Ok(connection) => {
+            last peer = connection.peer_address();
+            console.print_line(label .. ": resumed " .. connection.resumed().to_string() .. ", peer "
+                .. peer.host_text() .. ", port matches " .. (peer.port == port).to_string());
+            console.print_line(label .. ": exchange " .. exchange(connection));
+            match (lines.receive()) {
+                channels.Received.Value(line) => {
+                    console.print_line(line);
+                },
+                _ => {
+                    console.print_line("<no server line>");
+                },
+            }
+            return optional.Optional<connections.QuicConnection>.Some(connection);
+        },
+        result.Result.Err(failure) => {
+            console.print_line(label .. ": connect failed: " .. errors.message(failure));
+            return optional.Optional<connections.QuicConnection>.None;
+        },
+    }
+};
+
+// The client's ticket once the server's NewSessionTicket has been processed.
+let ticket_of = func(connection: connections.QuicConnection) -> optional.Optional<tickets.SessionTicket> {
+    let attempts = 0;
+    while (attempts < 200) {
+        match (connection.session_ticket()) {
+            result.Result.Ok(optional.Optional.Some(held)) => {
+                return optional.Optional<tickets.SessionTicket>.Some(held);
+            },
+            result.Result.Ok(optional.Optional.None) => {},
+            result.Result.Err(failure) => {
+                console.print_line("session ticket failed: " .. errors.message(failure));
+                return optional.Optional<tickets.SessionTicket>.None;
+            },
+        }
+        // A short wait lets the ticket arrive; each call processes what did.
+        match (timers.after(durations.of_millis(5))) {
+            result.Result.Ok(timer) => {
+                let _ = timer.wait();
+            },
+            result.Result.Err(_) => {},
+        }
+        attempts = attempts + 1;
+    }
+    return optional.Optional<tickets.SessionTicket>.None;
+};
+
+let close = func(held: optional.Optional<connections.QuicConnection>) {
+    match (held) {
+        optional.Optional.Some(connection) => {
+            let _ = connection.close();
+        },
+        optional.Optional.None => {},
+    }
+};
+
+export let Main = module:program.Entry (
+    export let.override main = func(args: string[]) -> program.ExitCode {
+        last certificate = args[0];
+        last any = new socket_addr.SocketAddr(ip.IpAddr.V4(ipv4.localhost()), 0);
+        last endpoint = result.expect<endpoints.QuicEndpoint>(endpoints.bind(any,
+            quic_config(tls_settings(true, certificate, args[1], "", 5))), "bind");
+        last port = endpoint.address().port;
+        last target = new socket_addr.SocketAddr(ip.IpAddr.V4(ipv4.localhost()), port);
+        last named = quic_config(tls_settings(false, certificate, "", "localhost", 5));
+        // "localhost" may resolve to ::1 first, where nothing listens. The
+        // 4-second handshake timeout is split between the two addresses ahead
+        // of time: the ::1 attempt is allotted half of it, so 127.0.0.1 is
+        // reached well inside one timeout. Resolved the other way round, the
+        // first attempt connects at once.
+        last unnamed = quic_config(tls_settings(false, certificate, "", "", 4));
+        let [to_root, from_server, closer] = channels.open<string>(4);
+        scope {
+            spawn serve(endpoint, 3, to_root);
+            last first = report("client 0", connections.connect(target, named,
+                optional.Optional<tickets.SessionTicket>.None, new), port, from_server);
+            let ticket = optional.Optional<tickets.SessionTicket>.None;
+            match (first) {
+                optional.Optional.Some(connection) => {
+                    ticket = ticket_of(connection);
+                },
+                optional.Optional.None => {},
+            }
+            match (ticket) {
+                optional.Optional.Some(held) => {
+                    console.print_line("ticket: server " .. held.server_name .. ", alpn " .. held.alpn
+                        .. ", lifetime positive " .. (held.lifetime_seconds > 0).to_string() .. ", 0-RTT "
+                        .. held.early_data.to_string() .. ", " .. held.to_string());
+                },
+                optional.Optional.None => {
+                    console.print_line("ticket: none");
+                },
+            }
+            close(first);
+            close(report("client 1", connections.connect(target, named, ticket, new), port, from_server));
+            last before = monotonic_nanos();
+            last by_name = connections.connect("localhost", port, unnamed, ticket, new);
+            last elapsed = monotonic_nanos() - before;
+            close(report("client 2", by_name, port, from_server));
+            console.print_line("client 2: within one handshake timeout " .. (elapsed < 4000000000).to_string());
+            last other = quic_config(tls_settings(false, certificate, "", "other.test", 5));
+            match (connections.connect(target, other, ticket, new)) {
+                result.Result.Ok(_) => {
+                    console.print_line("ticket for another name: connected");
+                },
+                result.Result.Err(failure) => {
+                    console.print_line("ticket for another name: " .. describe(failure));
+                },
+            }
+            last garbage = result.expect<tickets.SessionTicket>(tickets.create(strings.to_bytes("not a session"),
+                "localhost", "spike", instant.Epoch, 3600, 0, 0 - 1), "ticket");
+            match (connections.connect(target, named, optional.Optional<tickets.SessionTicket>.Some(garbage), new)) {
+                result.Result.Ok(_) => {
+                    console.print_line("ticket that is not a session: connected");
+                },
+                result.Result.Err(failure) => {
+                    console.print_line("ticket that is not a session: " .. describe(failure));
+                },
+            }
+        }
+        let _ = endpoint.close();
+        return program.ExitCode.Ok;
+    };
+);

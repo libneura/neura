@@ -10,6 +10,12 @@
 #                          `// host-dependent-counts: <reason>` header line:
 #                          its two optimized runs must give the same results,
 #                          and their step and heap counts are not compared.
+#                          A file whose steps are fixed but whose peak heap
+#                          cells depend on the order of live host completions
+#                          has a `// host-dependent-heap: <reason>` header
+#                          line instead: its two optimized runs must give the
+#                          same results and steps, and only their peak heap
+#                          cells are not compared.
 #   Windows single run     On Windows the files that WINDOWS_SINGLE_OPTIMIZED_RUN
 #                          names below run optimized once (and unoptimized once):
 #                          the heaviest PQC signing files, which run for hours on
@@ -95,9 +101,16 @@ foreach(file IN LISTS test_files)
         neura(second "${TEST_DIR}" test --stats ${test_options} ${support} "${file}")
     endif()
     file(STRINGS "${file}" host_dependent REGEX "^// host-dependent-counts: [^ ]")
+    file(STRINGS "${file}" host_dependent_heap REGEX "^// host-dependent-heap: [^ ]")
+    if(host_dependent AND host_dependent_heap)
+        message(FATAL_ERROR "${AREA}/${name}: use one of host-dependent-counts and host-dependent-heap, not both")
+    endif()
     if(host_dependent)
         string(REGEX REPLACE " \\(steps [0-9]+, peak heap cells [0-9]+(, peak stack cells [0-9]+)?\\)" "" first_compared "${first_stdout}")
         string(REGEX REPLACE " \\(steps [0-9]+, peak heap cells [0-9]+(, peak stack cells [0-9]+)?\\)" "" second_compared "${second_stdout}")
+    elseif(host_dependent_heap)
+        string(REGEX REPLACE " \\(steps ([0-9]+), peak heap cells [0-9]+" " (steps \\1" first_compared "${first_stdout}")
+        string(REGEX REPLACE " \\(steps ([0-9]+), peak heap cells [0-9]+" " (steps \\1" second_compared "${second_stdout}")
     else()
         set(first_compared "${first_stdout}")
         set(second_compared "${second_stdout}")

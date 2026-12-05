@@ -1,0 +1,11 @@
+Ints words 3 plain false
+Cons(0: int32, 1: Ints)
+Tree words 4 plain false
+Node(left: Tree, right: Tree)
+Ints
+variant 1 payloads 2
+head 1 tail Cons(2, Nil) 2
+made Cons(0, Cons(1, Cons(2, Nil))) true
+{"variant":"Cons","payload":[1,{"variant":"Cons","payload":[2,{"variant":"Nil"}]}]}
+decoded true
+{"variant":"Node","payload":[{"variant":"Leaf","payload":[1]},{"variant":"Node","payload":[{"variant":"Leaf","payload":[2]},{"variant":"Leaf","payload":[3]}]}]}

@@ -539,6 +539,12 @@ let Tagged = module (
     export let open = func() -> int => secret();
     #Final
     export let Sealed = class ();
+    export let Locked = class (
+        export last x: int;
+        #Internal
+        export let init = func(x: int) => set;
+    );
+    export let locked = func() -> Locked => new Locked(5);
 );
 ]=])
 neura(emit-ir "${source}/tagged.nra" -o "${artifacts}/tagged.nir")
@@ -561,3 +567,11 @@ let tagged = import:"tagged.nir";
 let Mine = class:tagged.Sealed ();
 ]=])
 reject("tag-subclass[.]nra:2:18: error\\[E0912\\]" check "${artifacts}/tag-subclass.nra")
+# A constructor's #Internal travels too: the library's function makes the
+# object, and `new` from the program is refused.
+file(WRITE "${artifacts}/tag-new.nra" [=[
+let tagged = import:"tagged.nir";
+let made = tagged.locked();
+let own = new tagged.Locked(1);
+]=])
+reject("tag-new[.]nra:3:11: error\\[E0911\\]: the constructor of 'Locked' is internal to its library" check "${artifacts}/tag-new.nra")

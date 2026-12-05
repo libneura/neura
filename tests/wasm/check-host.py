@@ -12,6 +12,7 @@ import secrets
 import shutil
 import signal
 import subprocess
+import sys
 from tempfile import TemporaryDirectory
 from threading import Thread
 
@@ -77,7 +78,52 @@ def make_fixtures(neura, wasm, work):
     (work / 'oracles.json').write_text(json.dumps(oracles))
 
 
-class Handler(SimpleHTTPRequestHandler):
+# The media types of the files a page and its modules are made of, fixed here: a test's file host must not take
+# them from the machine's tables (on Windows `mimetypes` reads the registry, where an entry can serve a module
+# script as text/plain, which a browser refuses without any error in the page). The real hosts set these types
+# themselves: the bundle's media table (src/app/project.cpp, `media_types`, recorded in bundle.json) is what
+# `neura dev` sends (src/app/dev.cpp, the Content-Type header of its responses).
+MEDIA_TYPES = {'.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript',
+               '.wasm': 'application/wasm', '.css': 'text/css', '.json': 'application/json'}
+
+
+class FixedMediaTypes:
+    """Mixin for a SimpleHTTPRequestHandler: the types of MEDIA_TYPES, whatever the machine's tables say."""
+
+    def guess_type(self, path):
+        return MEDIA_TYPES.get(os.path.splitext(str(path))[1].lower()) or super().guess_type(path)
+
+
+class Recording:
+    """Mixin for a file host that remembers each response (method, path, status, media type) in
+    `server.served`, so a page that never reports can be told from one whose files were not served as
+    expected (a module script served with a media type a browser refuses is the case this was written
+    for: the media types come from the platform's own tables, which differ on Windows)."""
+
+    def send_response(self, code, message=None):
+        self._recorded = [self.command, self.path, code, '']
+        super().send_response(code, message)
+
+    def send_header(self, keyword, value):
+        if keyword.lower() == 'content-type' and getattr(self, '_recorded', None):
+            self._recorded[3] = value
+        super().send_header(keyword, value)
+
+    def end_headers(self):
+        served = getattr(self.server, 'served', None)
+        if served is not None and getattr(self, '_recorded', None):
+            served.append(tuple(self._recorded))
+        super().end_headers()
+
+
+def served_text(server):
+    """The responses a file host sent, one per line, for a failure message."""
+    lines = [f'{method} {path} -> {code} {kind or "(no media type)"}' for method, path, code, kind in
+             getattr(server, 'served', [])]
+    return 'the host served:\n  ' + ('\n  '.join(lines[-60:]) if lines else '(nothing: the page never asked)')
+
+
+class Handler(FixedMediaTypes, Recording, SimpleHTTPRequestHandler):
     def log_message(self, *_):
         pass
 
@@ -97,6 +143,41 @@ class Handler(SimpleHTTPRequestHandler):
         self.end_headers()
 
 
+def browser_version(browser):
+    """The browser's name and version. Chrome and Edge on Windows print nothing for --version (and may open a
+    window), so there the executable's version resource is read instead."""
+    if os.name == 'nt':
+        found = shutil.which(browser) or browser
+        quoted = found.replace("'", "''")  # a single-quoted PowerShell string doubles its quotes
+        script = f"(Get-Item -LiteralPath '{quoted}').VersionInfo | ForEach-Object {{ $_.ProductName + ' ' + $_.ProductVersion }}"
+        return subprocess.check_output(['powershell', '-NoProfile', '-NonInteractive', '-Command', script],
+                                       text=True, timeout=30).strip()
+    return subprocess.check_output([browser, '--version'], text=True, timeout=10).strip()
+
+
+def stop_browser(process):
+    """Ends the browser and every process it started."""
+    if os.name == 'nt':
+        # The browser runs in a process group of its own; taskkill /T ends its tree.
+        subprocess.run(['taskkill', '/T', '/F', '/PID', str(process.pid)], stdout=subprocess.DEVNULL,
+                       stderr=subprocess.DEVNULL)
+        try:
+            process.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            pass
+        return
+    for sig in (signal.SIGTERM, signal.SIGKILL):
+        try:
+            os.killpg(process.pid, sig)
+        except ProcessLookupError:
+            pass
+        try:
+            process.wait(timeout=3)
+            break
+        except subprocess.TimeoutExpired:
+            continue
+
+
 def run_browser(browser, work, timeout=45, path='/', fallback=False, handler=Handler):
     """Serves `work` and opens `path` in `browser` until the page posts its report. With `fallback`, a path that
     names no file is answered with index.html, as a host serving a history-routed application must. `handler` is a
@@ -104,12 +185,15 @@ def run_browser(browser, work, timeout=45, path='/', fallback=False, handler=Han
     with ThreadingHTTPServer(('127.0.0.1', 0), partial(handler, directory=work)) as server:
         server.fallback = fallback
         server.reports = Queue()
+        server.served = []
         server.token = secrets.token_hex(20)
         thread = Thread(target=server.serve_forever, daemon=True)
         thread.start()
         try:
             # Keep browser profiles and logs outside the served directory.
-            with TemporaryDirectory(prefix='neura-wasm-browser-') as tmp:
+            # On Windows a profile file can stay open for a moment after taskkill ended the browser tree, and
+            # removing it then raises PermissionError: a leftover in the temporary directory is not a failure.
+            with TemporaryDirectory(prefix='neura-wasm-browser-', ignore_cleanup_errors=os.name == 'nt') as tmp:
                 profile = Path(tmp) / 'profile'
                 profile.mkdir()
                 log = Path(tmp) / 'browser.log'
@@ -120,23 +204,16 @@ def run_browser(browser, work, timeout=45, path='/', fallback=False, handler=Han
                              '--no-first-run', f'--user-data-dir={profile}']
                 address = f'http://127.0.0.1:{server.server_port}{path}?{server.token}'
                 with log.open('wb') as output:
-                    process = subprocess.Popen([browser, *flags, address], start_new_session=True,
-                                               stdout=output, stderr=subprocess.STDOUT)
+                    group = ({'creationflags': subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == 'nt'
+                             else {'start_new_session': True})
+                    process = subprocess.Popen([browser, *flags, address], stdout=output, stderr=subprocess.STDOUT,
+                                               **group)
                     try:
                         report = server.reports.get(timeout=timeout)
                     except Empty as error:
-                        raise RuntimeError(log.read_text(errors='replace')[-4096:]) from error
+                        raise RuntimeError(f"{log.read_text(errors='replace')[-4096:]}\n{served_text(server)}") from error
                     finally:
-                        for sig in (signal.SIGTERM, signal.SIGKILL):
-                            try:
-                                os.killpg(process.pid, sig)
-                            except ProcessLookupError:
-                                pass
-                            try:
-                                process.wait(timeout=3)
-                                break
-                            except subprocess.TimeoutExpired:
-                                continue
+                        stop_browser(process)
                 return report
         finally:
             server.shutdown()
@@ -158,7 +235,16 @@ def print_report(label, report):
               f'longest {max(report["browserPauses"]):.3f} ms')
 
 
+def utf8_output():
+    """Print in UTF-8 whatever the console's code page is: page text and the checks' own PASS lines hold characters
+    (U+2713, a page's own words) that a Windows console's cp1252 cannot encode, and an error there would replace the
+    result of a check that had passed. A character that still cannot be written is escaped, never raised."""
+    for stream in (sys.stdout, sys.stderr):
+        stream.reconfigure(encoding='utf-8', errors='backslashreplace')
+
+
 def main():
+    utf8_output()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--neura', required=True, type=Path)
     parser.add_argument('--wasm', default=ROOT / 'build/wasm-runtime', type=Path)
@@ -170,7 +256,7 @@ def main():
         report = subprocess.check_output(['node', work / 'host.mjs'], text=True, timeout=45)
         print_report('Node', json.loads(report))
         for browser in args.browser:
-            version = subprocess.check_output([browser, '--version'], text=True, timeout=5).strip()
+            version = browser_version(browser)
             print_report(version, run_browser(browser, work))
 
 

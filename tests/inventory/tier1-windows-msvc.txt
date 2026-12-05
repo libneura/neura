@@ -4,12 +4,17 @@
 # Derived from the ctest-inventory.json of Tier 1 run 46180544901 at 7fd1208d, plus the nine
 # split entries of stdlib-character, -crypto-asymmetric and -crypto-advanced, and with
 # stdlib-crypto-pqc-slh-dsa-sign-shake-small replaced by its -shake-128s, -192s and -256s parts.
+# The three web checks (app-web-browser, app-web-backend, project-web-browser) run in Edge and Chrome with the
+# browser runtime of tier1.yml's browser-runtime job.
 app-frozen-storage
 app-html-styles
 app-html-typed
+app-ui-model-host-events
 app-ui-reconcile
 app-ui-retained
 app-ui-trace
+app-web-backend
+app-web-browser
 backend-capabilities
 backend-circuits
 backend-cli
@@ -71,6 +76,11 @@ desktop-app
 desktop-native-child
 desktop-package
 desktop-shell
+diagnostics-fix-choose
+diagnostics-fix-library
+diagnostics-fix-options
+diagnostics-fix-report
+diagnostics-fix-retired
 diagnostics-unit-edits
 diagnostics-unit-render
 diagnostics-unit-sink
@@ -85,9 +95,11 @@ expressions-nil-loop-scaling
 expressions-nil-narrowing
 expressions-nil-override-defaults
 expressions-nil-summary-kinds
+expressions-nil-table
 expressions-nil-warnings
 expressions-range-loop-stack
 expressions-string-joins
+expressions-returned-conditionals
 frontend
 hook-operations
 hook-references
@@ -109,6 +121,8 @@ kernels-integer
 kernels-math
 kernels-sort
 kernels-table
+kernel-fuzz
+kernel-fuzz-exponents
 kernels-text
 laws-class-existentials
 laws-ordered-quantifiers
@@ -184,6 +198,7 @@ native-pe-no-toolchain
 native-pe-policy
 native-pe-unicode
 native-replay
+nesting-limits
 neura-libclang-cwd
 neura-libclang-env
 neura-libclang-load
@@ -192,6 +207,10 @@ nil-conditions
 nir-link
 nir-library-identity
 nir-core-roundtrip
+migration-listings
+nir-corpus-subset
+parallel-step-clamp
+parallel-heap-clamp
 nir-visibility-routes
 nvm-wait-source
 parameters-equivalence
@@ -220,6 +239,7 @@ project-new
 project-package
 project-resolve
 project-toml
+project-web-browser
 records-boundary
 records-codecs
 records-equivalence
@@ -356,6 +376,7 @@ stdlib-net-socket-raw
 stdlib-net-socket-seqpacket
 stdlib-net-socket-udp-coalescing
 stdlib-net-sse
+stdlib-net-tcp-started
 stdlib-net-tls
 stdlib-net-uri
 stdlib-net-ws

@@ -3,6 +3,9 @@
 
 #include "source_docs.hpp"
 #include "source_loader.hpp"
+#include "fix.hpp"
+#include "lexer/lexer.hpp"
+#include "parser/syntax.hpp"
 #include "backend/converter.hpp"
 #include "ir-optimization/optimizer.hpp"
 #include "launcher/container.hpp"
@@ -13,6 +16,7 @@
 #include "neura-ir/scoped_resources.hpp"
 #include "neura-ir/inline_limit.hpp"
 #include "neura-ir/ir.hpp"
+#include "neura-ir/nil_table.hpp"
 #include "neura-ir/nir_format.hpp"
 #include "neura-ir/reference_storage.hpp"
 #include "neura-ir/specialize.hpp"
@@ -243,6 +247,10 @@ neura::IrProgram load_program(const Options& options) {
 
 int emit_ir(const Options& options) {
     auto program = load_program(options);
+    if (options.nil_table && options.output) throw std::runtime_error("--nil-table prints with the listing, not with -o");
+    // The nil-state table reads the program as specialization leaves it,
+    // before storage rewriting and optimization move or inline declarations.
+    std::ostringstream nil_table;
     if (options.output) {
         // .nir holds NeuraIR as lowered, before optimization.
         neura::require_valid_lowered_ir(program, "before writing .nir");
@@ -255,13 +263,16 @@ int emit_ir(const Options& options) {
     if (options.optimize) {
         neura::require_valid_lowered_ir(program, "before specialization");
         neura::specialize(program);
+        if (options.nil_table) neura::print_nil_table(nil_table, program);
         neura::check_using_results(program);
         neura::check_storage(program, neura::StorageStage::Specialized);
         neura::materialize_reference_storage(program);
         neura::elaborate_class_hooks(program);
         neura::optimize(program);
     }
+    if (options.nil_table && !options.optimize) neura::print_nil_table(nil_table, program);
     neura::print_ir(std::cout, program);
+    std::cout << nil_table.str();
     return 0;
 }
 
@@ -546,34 +557,178 @@ int check_program(neura::IrProgram program) {
     return 0;
 }
 
-// check --fix: checks the program, applies the machine-applicable suggestions
-// of what it reports to user source files, and repeats until no suggestion
-// applies (or a bound is reached), then reports what remains as check does.
+// Whether --fix-only lets check --fix act on the diagnostic.
+bool wanted(const Options& options, const neura::Diagnostic& diagnostic) {
+    return options.fix_only.empty() || std::ranges::find(options.fix_only, diagnostic.code()) != options.fix_only.end();
+}
+
+void flatten(std::vector<neura::Diagnostic>& into, const neura::Diagnostic& error) {
+    into.push_back(error);
+    into.insert(into.end(), error.following().begin(), error.following().end());
+}
+
+bool machine_applicable(const neura::Diagnostic& diagnostic) {
+    const auto* data = diagnostic.data();
+    return data && std::ranges::any_of(data->suggestions, [](const neura::DiagnosticSuggestion& suggestion) {
+        return suggestion.applicability == neura::Applicability::MachineApplicable;
+    });
+}
+
+// Applies the chosen suggestions of one round to `texts`, the current text
+// of each file, and records each edit.
+// A record for each suggestion of a site whose fixes differ (one code, the
+// same spans, different text): the site needs a hand.
+void record_conflicts(const std::vector<fix::Candidate>& conflicting, std::size_t rounds,
+                      std::vector<fix::Record>& records) {
+    for (const auto& candidate : conflicting) {
+        const auto& edit = candidate.suggestion.edits.front();
+        records.push_back({fix::Record::Kind::Conflict, candidate.code, edit.span.file, edit.span.line,
+                           edit.span.column, edit.span.offset, edit.span.length,
+                           "needs a hand: its fixes differ, one is " + neura::tooling::Json(edit.replacement).dump(),
+                           rounds});
+    }
+}
+
+void apply_round(const std::vector<fix::Candidate>& chosen, std::size_t round,
+                 std::map<std::string, std::string, std::less<>>& texts, std::vector<fix::Record>& records) {
+    std::map<std::string, std::vector<neura::DiagnosticEdit>> edits;
+    for (const auto& candidate : chosen) {
+        for (const auto& edit : candidate.suggestion.edits) {
+            edits[edit.span.file].push_back(edit);
+            records.push_back({fix::Record::Kind::Edit, candidate.code, edit.span.file, edit.span.line, edit.span.column,
+                               edit.span.offset, edit.span.length, edit.replacement, round});
+        }
+    }
+    for (auto& [name, list] : edits) neura::cli::apply_edits(texts.at(name), std::move(list));
+}
+
+// check --fix --syntax-only --stdin-filepath NAME: a fragment of source,
+// which need not be a program, fixed with the lexer's and the parser's
+// suggestions only.
+int fix_fragment(const Options& options) {
+    const auto& name = *options.stdin_filepath;
+    std::map<std::string, std::string, std::less<>> texts{
+        {name, neura::util::normalize_crlf(std::string(std::istreambuf_iterator<char>(std::cin), {}))}};
+    const auto original = texts.at(name);
+    auto& sources = neura::SourceMap::global();
+    std::vector<fix::Record> records;
+    std::vector<neura::Diagnostic> found;
+    constexpr std::size_t bound = 200;
+    std::size_t rounds = 0;
+    bool unfinished = false;
+    std::vector<fix::Candidate> conflicting;
+    for (;;) {
+        sources.clear();
+        sources.add(name, texts.at(name), neura::SourceKind::User);
+        found.clear();
+        const auto tokens = neura::lex_recovering(texts.at(name), name, found);
+        (void)neura::parse_recovering(tokens, found);
+        // Recovery can report one error twice.
+        std::vector<neura::Diagnostic> unique;
+        for (auto& diagnostic : found) {
+            const bool repeated = std::ranges::any_of(unique, [&](const neura::Diagnostic& earlier) {
+                return earlier.code() == diagnostic.code() && earlier.span.offset == diagnostic.span.offset &&
+                       std::string_view(earlier.what()) == diagnostic.what();
+            });
+            if (!repeated) unique.push_back(std::move(diagnostic));
+        }
+        found = std::move(unique);
+        std::vector<fix::Candidate> candidates;
+        for (const auto& diagnostic : found) {
+            if (!wanted(options, diagnostic) || !diagnostic.data()) continue;
+            for (const auto& suggestion : diagnostic.data()->suggestions) {
+                if (suggestion.applicability != neura::Applicability::MachineApplicable) continue;
+                if (std::ranges::all_of(suggestion.edits, [&](const auto& edit) { return edit.span.file == name; }))
+                    candidates.push_back({std::string(diagnostic.code()), suggestion});
+            }
+        }
+        auto choice = fix::choose(std::move(candidates));
+        conflicting = std::move(choice.conflicting);
+        if (choice.chosen.empty()) break;
+        if (rounds == bound) {
+            unfinished = true;
+            break;
+        }
+        apply_round(choice.chosen, ++rounds, texts, records);
+    }
+    record_conflicts(conflicting, rounds, records);
+    std::size_t left = conflicting.size() + (unfinished ? 1 : 0);
+    for (const auto& diagnostic : found) {
+        if (!wanted(options, diagnostic)) {
+            records.push_back({fix::Record::Kind::Error, std::string(diagnostic.code()), name, diagnostic.span.line,
+                               diagnostic.span.column, diagnostic.span.offset, 0, diagnostic.what(), rounds});
+            continue;
+        }
+        if (machine_applicable(diagnostic)) continue;
+        ++left;
+        records.push_back({fix::Record::Kind::NoFix, std::string(diagnostic.code()), name, diagnostic.span.line,
+                           diagnostic.span.column, diagnostic.span.offset, 0, fix::reason_without_fix(diagnostic, true),
+                           rounds});
+    }
+    sources.clear();
+    if (options.fix_dry_run) {
+        std::cout << fix::report(std::move(records), rounds, fs::current_path());
+    } else {
+        // A fragment whose suggestions loop is printed as it was read.
+        std::cout << (unfinished ? original : texts.at(name));
+        for (const auto& record : records) {
+            if (record.kind != fix::Record::Kind::Edit)
+                std::cerr << "neura: " << name << ':' << record.line << ':' << record.column << ": "
+                          << (record.code.empty() ? std::string("error") : record.code) << ": " << record.text << '\n';
+        }
+    }
+    if (unfinished) std::cerr << "neura: check --fix stopped after " << bound << " rounds with edits left\n";
+    return left == 0 ? 0 : 1;
+}
+
+// check --fix: checks the program and applies the machine-applicable
+// suggestions of what it reports, in rounds in memory until none applies
+// (or a bound is reached), then writes each edited file once and checks the
+// result as check does. --dry-run reports the edits instead of writing them.
 int check_fix(const Options& options) {
+    if (options.syntax_only) return fix_fragment(options);
+    const auto current = fs::current_path();
+    if (options.fix_library) {
+        if (const auto refusal = fix::library_refusal(options.executable, options.library, current))
+            throw std::runtime_error("--fix-library: " + *refusal);
+    }
     auto& sources = neura::SourceMap::global();
     auto* sink = neura::DiagnosticSink::current();
-    // Each round reports one error, so the bound allows a file with many
-    // missing semicolons while still ending a loop of suggestions.
-    constexpr int rounds = 200;
-    std::size_t applied = 0;
-    std::set<std::string> edited;
+    // Lowering reports every retired form of a round, so a round fixes every
+    // site that does not overlap another; the bound ends a loop of
+    // suggestions.
+    constexpr std::size_t bound = 200;
+    // The text of each edited file, given to the loader instead of the file.
+    std::map<std::string, std::string, std::less<>> texts;
+    // The text of each file as first loaded, to detect a change on disk.
+    std::map<std::string, std::string> originals;
     std::map<std::string, std::string> refused;
-    for (int round = 0; round < rounds; ++round) {
+    std::vector<fix::Record> records;
+    std::vector<neura::Diagnostic> found;
+    std::size_t rounds = 0;
+    bool unfinished = false;
+    std::vector<fix::Candidate> conflicting;
+    const auto library_reason = options.fix_library
+        ? "it is a standard library file outside this source tree"
+        : "it is a standard library file (--fix-library allows the source tree's own)";
+    for (;;) {
         sources.clear();
         if (sink) sink->clear();
-        std::vector<neura::Diagnostic> found;
-        try {
-            check_program(load_source_program(options));
-        } catch (const neura::Diagnostic& error) {
-            found.push_back(error);
-            found.insert(found.end(), error.following().begin(), error.following().end());
+        found.clear();
+        {
+            const neura::SourceOverlayScope overlay(texts, true);
+            try {
+                check_program(load_source_program(options));
+            } catch (const neura::Diagnostic& error) {
+                flatten(found, error);
+            }
         }
         if (sink) found.insert(found.end(), sink->entries().begin(), sink->entries().end());
-        std::map<std::string, std::vector<neura::DiagnosticEdit>> edits;
+        for (const auto& file : sources.files()) originals.try_emplace(file->name(), file->text());
+        std::vector<fix::Candidate> candidates;
         for (const auto& diagnostic : found) {
-            const auto* data = diagnostic.data();
-            if (!data) continue;
-            for (const auto& suggestion : data->suggestions) {
+            if (!wanted(options, diagnostic) || !diagnostic.data()) continue;
+            for (const auto& suggestion : diagnostic.data()->suggestions) {
                 if (suggestion.applicability != neura::Applicability::MachineApplicable) continue;
                 // A suggestion applies whole or not at all.
                 bool usable = !suggestion.edits.empty();
@@ -581,42 +736,99 @@ int check_fix(const Options& options) {
                     const auto file = sources.find(edit.span.file);
                     if (!file) {
                         usable = false;
-                    } else if (file->kind() != neura::SourceKind::User) {
-                        refused.emplace(file->name(), file->kind() == neura::SourceKind::Library
-                                                          ? "it is a standard library file"
-                                                          : "it was generated from a C header");
+                    } else if (file->kind() == neura::SourceKind::Generated) {
+                        refused.emplace(file->name(), "it was generated from a C header");
+                        usable = false;
+                    } else if (file->kind() == neura::SourceKind::Library && !options.fix_library) {
+                        refused.emplace(file->name(), library_reason);
                         usable = false;
                     }
                 }
-                if (!usable) continue;
-                for (const auto& edit : suggestion.edits) edits[edit.span.file].push_back(edit);
+                if (usable) candidates.push_back({std::string(diagnostic.code()), suggestion});
             }
         }
-        std::size_t this_round = 0;
-        for (auto& [name, list] : edits) {
-            const auto file = sources.find(name);
-            const auto bytes = read_file(name);
-            if (neura::util::normalize_crlf(std::string(bytes.begin(), bytes.end())) != file->text()) {
-                refused.emplace(name, "it changed while it was being checked");
-                continue;
-            }
-            auto text = file->text();
-            const auto count = neura::cli::apply_edits(text, std::move(list));
-            if (count == 0) continue;
-            write_file(name, std::vector<std::uint8_t>(text.begin(), text.end()));
-            this_round += count;
-            edited.insert(name);
+        auto choice = fix::choose(std::move(candidates));
+        conflicting = std::move(choice.conflicting);
+        if (choice.chosen.empty()) break;
+        if (rounds == bound) {
+            unfinished = true;
+            break;
         }
-        applied += this_round;
-        if (this_round == 0) break;
+        for (const auto& candidate : choice.chosen)
+            for (const auto& edit : candidate.suggestion.edits)
+                texts.try_emplace(edit.span.file, sources.find(edit.span.file)->text());
+        apply_round(choice.chosen, ++rounds, texts, records);
+    }
+    // Conflicts are those of the last round, placed in the final text.
+    record_conflicts(conflicting, rounds, records);
+    // What is left after the edits, placed in the edited text.
+    for (const auto& diagnostic : found) {
+        if (!wanted(options, diagnostic)) {
+            if (diagnostic.severity() == neura::Severity::Error)
+                records.push_back({fix::Record::Kind::Error, std::string(diagnostic.code()), diagnostic.span.file,
+                                   diagnostic.span.line, diagnostic.span.column, diagnostic.span.offset, 0,
+                                   diagnostic.what(), rounds});
+            continue;
+        }
+        const auto file = sources.find(diagnostic.span.file);
+        if (file && file->kind() != neura::SourceKind::User &&
+            !(options.fix_library && file->kind() == neura::SourceKind::Library))
+            continue;
+        std::string reason;
+        if (const auto at = refused.find(diagnostic.span.file); at != refused.end() && machine_applicable(diagnostic))
+            reason = "its file is refused: " + at->second;
+        else if (!machine_applicable(diagnostic)) reason = fix::reason_without_fix(diagnostic, false);
+        else continue;
+        records.push_back({fix::Record::Kind::NoFix, std::string(diagnostic.code()), diagnostic.span.file,
+                           diagnostic.span.line, diagnostic.span.column, diagnostic.span.offset, 0, reason, rounds});
+    }
+    for (const auto& [name, reason] : refused)
+        records.push_back({fix::Record::Kind::Refused, {}, name, 0, 0, 0, 0, reason, 0});
+    std::size_t applied = 0;
+    for (const auto& record : records) applied += record.kind == fix::Record::Kind::Edit;
+    if (options.fix_dry_run) {
+        std::cout << fix::report(std::move(records), rounds, current);
+        if (unfinished) std::cerr << "neura: check --fix stopped after " << bound << " rounds with edits left\n";
+        // The result is checked as --fix would write it.
+        sources.clear();
+        if (sink) sink->clear();
+        const neura::SourceOverlayScope overlay(texts, true);
+        const auto status = check_program(load_source_program(options));
+        return unfinished || !conflicting.empty() ? 1 : status;
+    }
+    // Every edited file is written, or none: a file that changed on disk
+    // since it was read stops the whole write.
+    std::vector<std::string> changed;
+    // A run that reached the bound writes nothing: its suggestions loop.
+    if (unfinished) {
+        applied = 0;
+        texts.clear();
+    }
+    for (const auto& [name, text] : texts) {
+        const auto bytes = read_file(name);
+        if (neura::util::normalize_crlf(std::string(bytes.begin(), bytes.end())) != originals.at(name)) changed.push_back(name);
+    }
+    if (changed.empty()) {
+        for (const auto& [name, text] : texts) write_file(name, std::vector<std::uint8_t>(text.begin(), text.end()));
+    } else {
+        applied = 0;
+        texts.clear();
     }
     sources.clear();
     if (sink) sink->clear();
+    for (const auto& name : changed)
+        std::cerr << "neura: check --fix did not edit " << name << ": it changed while it was being checked\n";
     for (const auto& [name, reason] : refused)
         std::cerr << "neura: check --fix did not edit " << name << ": " << reason << "\n";
+    for (const auto& record : records)
+        if (record.kind == fix::Record::Kind::Conflict)
+            std::cerr << "neura: check --fix did not edit " << record.file << ':' << record.line << ':'
+                      << record.column << ": " << record.code << ": " << record.text << "\n";
+    if (unfinished) std::cerr << "neura: check --fix stopped after " << bound << " rounds with edits left\n";
     std::cerr << "neura: check --fix applied " << applied << (applied == 1 ? " edit" : " edits") << " to "
-              << edited.size() << (edited.size() == 1 ? " file" : " files") << "\n";
-    return check_program(load_source_program(options));
+              << texts.size() << (texts.size() == 1 ? " file" : " files") << "\n";
+    const auto status = check_program(load_source_program(options));
+    return unfinished || !changed.empty() || !conflicting.empty() ? 1 : status;
 }
 
 } // namespace

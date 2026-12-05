@@ -1,0 +1,24 @@
+// run-options: --deny-all --replay @AREA_DIR@/programs/replay-error-15.trace
+let console = import:Std.Io.Console;
+let error = import:Std.Core.Error;
+let fs = import:Std.Fs.Fs;
+let path = import:Std.Fs.Path;
+let program = import:Std.Program;
+let result = import:Std.Core.Result;
+
+// Error 15 is a cancel only for a cancellable service. neura.fs.remove is
+// not one, so a replay takes its error 15 as recorded, although the run
+// cancels nothing, and the library reports the kind that code names.
+export let ReplayError15 = module:program.Entry (
+    export let.override main = func(args: string[]) -> program.ExitCode {
+        match (fs.remove_file(path.of("absent.txt"))) {
+            result.Result.Ok(_) => {
+                console.print_line("removed");
+            },
+            result.Result.Err(failure) => {
+                console.print_line(error.message(failure));
+            },
+        }
+        return program.ExitCode.Ok;
+    };
+);

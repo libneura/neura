@@ -4,6 +4,9 @@ let.promote _ = import:Std.Time.Duration;
 /// @brief LEDBAT, Low Extra Delay Background Transport (RFC 6817 section 2.4.2), as a QUIC congestion
 /// controller for background transfers that yield to other traffic.
 ///
+/// A library state machine: it does not drive a connection's sending in 0.3.1, which the pinned QUIC stack does
+/// with its own NewReno (see `CongestionController`).
+///
 /// Each acknowledgment carries a one-way delay sample (`delay_nanos`), kept in microseconds. The current delay
 /// is the minimum of the last `CurrentFilter` (4) samples (a MIN filter, which section 2.4.2 allows); the base
 /// delay is the minimum of `BaseHistory` (10) per-minute minima, a new minute (by `now_nanos` / 60 s) starting a

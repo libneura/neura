@@ -1,0 +1,20 @@
+// status: 139
+// stderr: read of an uninitialized global: global [0-9]+ in function 0 block [0-9]+ at early-read-tuple\.nra:16:30
+let console = import:Std.Io.Console;
+let program = import:Std.Program;
+
+let App = module:program.Entry (
+    export let.override main = func(args: string[]) -> program.ExitCode {
+        return program.ExitCode.Ok;
+    };
+);
+
+console.print_line("start");
+
+// A tuple is stored inline as a run of global words; none is written before
+// Later's initializer runs, so the read faults instead of yielding zeros.
+let first: [int32, string] = Later.pair;
+
+let Later = module (
+    export let pair: [int32, string] = [2 * 3, "six"];
+);

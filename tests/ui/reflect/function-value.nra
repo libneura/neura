@@ -1,0 +1,11 @@
+// A function value cannot be held in an any (E0492). Variant.of reaches Std.Reflect's any through its type
+// parameter, so the error is at the program's call, as it is for `let a: any = f`.
+let program = import:Std.Program;
+let variant = import:Std.Reflect.Dynamic.Variant;
+let f = func -> int => 3;
+export let Main = module:program.Entry (
+    export let.override main = func(args: string[]) -> program.ExitCode {
+        let _ = variant.of(f);
+        return program.ExitCode.Ok;
+    };
+);

@@ -15,12 +15,11 @@ let reflection = import:Std.Net.Rpc.Reflection;
 let result = import:Std.Core.Result;
 let statuses = import:Std.Net.Rpc.Status;
 let streams = import:Std.Net.TcpStream;
-let strings = import:Std.Text.Strings;
 let test = import:Std.Test;
 let unit = import:Std.Core.Unit;
 
-// B2 milestone 3: health Check and reflection's ServerReflectionInfo over Std.Net.Http.H2 on loopback, and Watch's
-// typed UNIMPLEMENTED until the started-request select arm.
+// Health Check and reflection's ServerReflectionInfo over Std.Net.Http.H2 on loopback, and Watch's
+// typed UNIMPLEMENTED.
 let GrpcServicesTests = module (
     let none = func -> optional.Optional<duration.Duration> => optional.Optional<duration.Duration>.None;
 
@@ -81,8 +80,9 @@ let GrpcServicesTests = module (
         });
     };
 
-    // Watch would hold the connection's other calls while it runs (head-of-line blocking), so until the select
-    // arm it answers a typed UNIMPLEMENTED that says why, and the connection goes on.
+    // Watch would hold the connection's other calls while it runs (head-of-line blocking), so in this release it
+    // answers a typed UNIMPLEMENTED that says why (Health.WatchUnavailable), and the connection goes on. When
+    // Watch ships, this test changes with it.
     export let test_health_watch_is_unimplemented = func() -> void {
         with_server(func(channel: grpc.GrpcChannel) {
             last call = test.assert_ok<grpc.ClientCall>(channel.open_call(health.watch_path(), meta.empty(), none()));
@@ -90,7 +90,7 @@ let GrpcServicesTests = module (
             test.assert_ok<unit.Unit>(call.close_send());
             last ended = statuses.of_error(test.assert_err<optional.Optional<uint8[list]>>(call.receive()));
             test.assert_equal<int>(12, statuses.number(ended.code));
-            test.assert(strings.contains(ended.message, "select"));
+            test.assert_equal_string(health.WatchUnavailable, ended.message);
             test.assert(test.assert_ok<health.ServingStatus>(health.check_remote(channel, "", none()))
                 == health.ServingStatus.Serving);
         });

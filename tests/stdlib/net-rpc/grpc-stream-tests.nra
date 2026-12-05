@@ -15,6 +15,7 @@ let result = import:Std.Core.Result;
 let statuses = import:Std.Net.Rpc.Status;
 let streams = import:Std.Net.TcpStream;
 let strings = import:Std.Text.Strings;
+let system_clock = import:Std.Time.SystemClock;
 let test = import:Std.Test;
 let timers = import:Std.Concurrent.Timer;
 let transports = import:Std.Net.Transport;
@@ -127,6 +128,21 @@ let GrpcStreamTests = module (
         return result.Result<unit.Unit>.Ok(unit.Unit.Value);
     };
 
+    // A message every 200 ms, up to twenty, until the call ends early (its deadline passed): a server that keeps
+    // sending past the deadline without waiting for the client.
+    let drip = func(stream: grpc.ServerStream) -> result.Result<unit.Unit> {
+        for (let i = 0; i < 20 && not stream.ended_early(); i++) {
+            pause(200);
+            stream.send(strings.to_bytes("drip"));
+        }
+        return result.Result<unit.Unit>.Ok(unit.Unit.Value);
+    };
+
+    let now_millis = func -> int64 => match (system_clock.create().monotonic()) {
+        result.Result.Ok(reading) => reading.to_millis(),
+        result.Result.Err(_) => -1,
+    };
+
     let make_server = func() -> grpc.GrpcServer {
         last server = new grpc.GrpcServer(65536);
         server.add_streaming(path("Count"), new grpc.FunctionStreamHandler(count));
@@ -134,6 +150,7 @@ let GrpcStreamTests = module (
         server.add_streaming(path("Echo"), new grpc.FunctionStreamHandler(echo));
         server.add_streaming(path("Broken"), new grpc.FunctionStreamHandler(broken));
         server.add_streaming(path("Patient"), new grpc.FunctionStreamHandler(patient));
+        server.add_streaming(path("Drip"), new grpc.FunctionStreamHandler(drip));
         server.add_unary(path("Slow"), grpc.unary_handler(slow));
         server.add_unary(path("Ping"), grpc.unary_handler(func(message: uint8[list]) -> result.Result<uint8[list]> =>
             result.Result<uint8[list]>.Ok(message)));
@@ -361,6 +378,78 @@ let GrpcStreamTests = module (
                 }
             }
             test.assert_equal_string("4", status);
+        });
+    };
+
+    // The documented limit of this release: a connection's calls are served one at a time, in stream order. An
+    // Echo opened after a Slow call (its handler waits 400 ms) is answered only after Slow's handler returns,
+    // although Echo needs no wait of its own. A later release serves each stream in a task of its own; this test
+    // then changes with it.
+    export let test_calls_on_one_connection_run_in_turn = func() -> void {
+        with_server(func(channel: grpc.GrpcChannel, client: h2.H2Client) {
+            last start = now_millis();
+            last slow = test.assert_ok<grpc.ClientCall>(channel.open_call(path("Slow"), meta.empty(), none()));
+            test.assert_ok<unit.Unit>(slow.send(strings.to_bytes("first")));
+            test.assert_ok<unit.Unit>(slow.close_send());
+            last quick = test.assert_ok<grpc.ClientCall>(channel.open_call(path("Echo"), meta.empty(), none()));
+            test.assert_ok<unit.Unit>(quick.send(strings.to_bytes("second")));
+            test.assert_ok<unit.Unit>(quick.close_send());
+            test.assert_equal_string("SECOND", strings.from_bytes_lossy(optional.expect<uint8[list]>(
+                test.assert_ok<optional.Optional<uint8[list]>>(quick.receive()), "second")));
+            // A lower bound only: Echo waited for Slow's 400 ms, however fast this machine is.
+            test.assert(now_millis() - start >= 400);
+            test.assert_equal_string("first", strings.from_bytes_lossy(optional.expect<uint8[list]>(
+                test.assert_ok<optional.Optional<uint8[list]>>(slow.receive()), "first")));
+        });
+    };
+
+    // A received grpc-timeout bounds the whole call on the server, not only its waits for the client: a handler
+    // that keeps sending, each send inside any per-read bound, ends with DEADLINE_EXCEEDED once 1,000 ms have
+    // passed, within one of its 200 ms steps (and a margin for this machine). The raw client here has no deadline
+    // of its own, so the server's deadline is what ends the call.
+    export let test_server_whole_call_deadline = func() -> void {
+        with_server(func(channel: grpc.GrpcChannel, client: h2.H2Client) {
+            last fields: [string, string][list] = new;
+            fields.append([":method", "POST"]);
+            fields.append([":scheme", "http"]);
+            fields.append([":path", "/test.v1.Stream/Drip"]);
+            fields.append([":authority", client.authority]);
+            fields.append(["grpc-timeout", "1000m"]);
+            fields.append(["content-type", "application/grpc+proto"]);
+            fields.append(["te", "trailers"]);
+            last start = now_millis();
+            last stream = test.assert_ok<h2.H2Stream>(client.open_streaming(fields, true));
+            let status = "";
+            let message = "";
+            let data = 0;
+            while (true) {
+                match (test.assert_ok<h2.StreamEvent>(stream.next())) {
+                    h2.StreamEvent.Data(bytes) => {
+                        data += bytes.length;
+                    },
+                    h2.StreamEvent.Trailers(list) => {
+                        for (let pair in list) {
+                            if (pair[0] == "grpc-status") {
+                                status = pair[1];
+                            }
+                            if (pair[0] == "grpc-message") {
+                                message = pair[1];
+                            }
+                        }
+                    },
+                    h2.StreamEvent.End => {
+                        break;
+                    },
+                    _ => {},
+                }
+            }
+            last elapsed = now_millis() - start;
+            test.assert_equal_string("4", status);
+            test.assert(message.byte_length > 0);
+            // Each message is 9 octets framed ("drip" and the 5-octet prefix); four went out by 800 ms, none
+            // after 1,000 ms.
+            test.assert(data >= 9 * 3 && data <= 9 * 5);
+            test.assert(elapsed >= 1000 && elapsed < 1000 + 200 + 800);
         });
     };
 
@@ -674,15 +763,13 @@ let GrpcStreamTests = module (
             return result.Result<unit.Unit>.Ok(unit.Unit.Value);
         }
         if (target == "/raw/Late") {
-            // A message every 100 ms for a second, then CANCEL: past a 500 ms deadline, though no wait passed it.
+            // One message, then CANCEL after 700 ms: after the client's 500 ms deadline.
             last fields: [string, string][list] = new;
             fields.append([":status", "200"]);
             fields.append(["content-type", "application/grpc"]);
             stream.send_headers(fields, false)?;
-            for (let i = 0; i < 10; i++) {
-                pause(100);
-                stream.send(framing.encode_message(strings.to_bytes("tick"), false), false)?;
-            }
+            stream.send(framing.encode_message(strings.to_bytes("tick"), false), false)?;
+            pause(700);
             stream.cancel();
             return result.Result<unit.Unit>.Ok(unit.Unit.Value);
         }
@@ -716,7 +803,8 @@ let GrpcStreamTests = module (
     };
 
     // A server's CANCEL is DEADLINE_EXCEEDED only once the call's deadline has passed on the clock, as when a
-    // server cancels a call whose grpc-timeout passed; well before it, or without a timeout, it is CANCELLED.
+    // server cancels a call whose grpc-timeout passed; well before it, or without a timeout, it is CANCELLED. A
+    // CANCEL read after the deadline by another call's wait counts as after it.
     // A gzip response is decompressed per message.
     export let test_server_cancel_and_compressed_response = func() -> void {
         last listener = test.assert_ok<listeners.TcpListener>(listeners.bind("127.0.0.1", 0));
@@ -734,28 +822,18 @@ let GrpcStreamTests = module (
             last late = test.assert_ok<grpc.ClientCall>(channel.open_call(new calls.MethodPath("raw", "Late"),
                 meta.empty(), within(500)));
             test.assert_ok<unit.Unit>(late.close_send());
-            let ticks = 0;
-            let code = 0;
-            while (code == 0) {
-                match (late.receive()) {
-                    result.Result.Ok(next) => {
-                        if (optional.is_some<uint8[list]>(next)) {
-                            ticks++;
-                        } else {
-                            code = -1;
-                        }
-                    },
-                    result.Result.Err(problem) => {
-                        code = code_of(problem);
-                    },
-                }
-            }
-            test.assert_equal<int>(10, ticks);
-            test.assert_equal<int>(4, code);
+            test.assert(optional.is_some<uint8[list]>(test.assert_ok<optional.Optional<uint8[list]>>(late.receive())));
+            // The next call waits behind Late's handler, so its reads take Late's CANCEL off the connection after
+            // Late's deadline passed, without a wait of Late's own: Late then ends with DEADLINE_EXCEEDED.
             last unbounded = test.assert_ok<grpc.ClientCall>(channel.open_call(new calls.MethodPath("raw", "Cancel"),
                 meta.empty(), none()));
             test.assert_ok<unit.Unit>(unbounded.close_send());
             test.assert_equal<int>(1, code_of(test.assert_err<optional.Optional<uint8[list]>>(unbounded.receive())));
+            // The CANCEL's mapping, not the deadline's own check: the message says the server cancelled.
+            last late_status = statuses.of_error(test.assert_err<optional.Optional<uint8[list]>>(late.receive()));
+            test.assert_equal<int>(4, statuses.number(late_status.code));
+            test.assert_equal_string("deadline exceeded: the server cancelled the call after its deadline",
+                late_status.message);
             last zipped = test.assert_ok<grpc.ClientCall>(channel.open_call(new calls.MethodPath("raw", "Gzip"),
                 meta.empty(), none()));
             test.assert_ok<unit.Unit>(zipped.close_send());

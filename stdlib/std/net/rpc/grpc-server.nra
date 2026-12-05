@@ -167,7 +167,7 @@ export let GrpcServer = module (
         return outcome;
     };
 
-    /// @brief The pauses of an accept loop after accepts that failed (RULINGS-20 item 5).
+    /// @brief The pauses of an accept loop after accepts that failed.
     ///
     /// Retried, after a pause that starts at 10 ms for the listener's limit of unadopted connections (a connection's
     /// task has yet to adopt its connection) and at 100 ms for the transient errors ConnectionReset,

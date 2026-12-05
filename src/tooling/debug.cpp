@@ -315,7 +315,7 @@ private:
     void terminate();
     void stopped(std::string reason, const nvm::DebugPosition& position, std::string description = {},
                  std::vector<int> breakpoint_ids = {});
-    bool should_stop(const nvm::DebugPosition& position);
+    bool should_stop(const nvm::DebugPosition& position, bool visit = true);
     std::string location_key(const nvm::DebugPosition& position) const;
     const nvr::SourceLocation* location(std::uint32_t function, std::uint32_t block) const;
     Json source(const nvr::SourceLocation& location) const;
@@ -839,12 +839,20 @@ std::string Adapter::interpolate(std::string_view text, const FrameRef& frame) {
     return result;
 }
 
-bool Adapter::should_stop(const nvm::DebugPosition& position) {
+bool Adapter::should_stop(const nvm::DebugPosition& position, bool visit) {
     std::unique_lock lock(mutex_);
     if (terminate_.load()) return false;
     if (pause_.exchange(false)) { lock.unlock(); stopped("pause", position); return true; }
     const auto key = location_key(position);
     if (key.empty()) return false;
+    // A return to a line the frame is already on is no new visit, so no
+    // breakpoint hits there; a step that leaves the frame it started in ends
+    // there, in its caller.
+    if (!visit) {
+        if (step_ == Step::Continue || position.task != step_origin_.task || position.depth >= step_origin_.depth)
+            return false;
+        lock.unlock(); stopped("step", position); return true;
+    }
     if (stop_on_entry_) {
         stop_on_entry_ = false;
         lock.unlock(); stopped("entry", position); return true;
@@ -906,6 +914,15 @@ void Adapter::execute() {
         // A trap shows the frames and the region entries they hold.
         limits.keep_regions_at_end = true;
         limits.host_modes = &modes;
+        // The tasks that finished since the last step, whose visits below
+        // are dropped, so a session with many tasks keeps only live ones.
+        struct FinishedTasks final : nvm::TaskObserver {
+            std::vector<std::uint64_t> tasks;
+            void event(const nvm::TaskEvent& event) override {
+                if (event.kind == nvm::TaskEvent::Kind::Finish) tasks.push_back(event.task);
+            }
+        } finished;
+        limits.observer = &finished;
         if (launch_arguments_["maxSteps"].is_number()) {
             const auto value = launch_arguments_["maxSteps"].integer();
             if (value <= 0) throw std::runtime_error("maxSteps must be positive");
@@ -923,31 +940,54 @@ void Adapter::execute() {
         nvm::PendingRequests pending(clock);
         std::vector<std::int64_t> scratch, outputs;
         std::optional<nvm::Event> final;
-        std::string previous_location;
-        std::uint64_t previous_task = std::numeric_limits<std::uint64_t>::max();
-        std::uint32_t previous_function = nvr::absent;
-        std::size_t previous_depth = 0;
-        std::set<std::uint32_t> line_blocks;
+        // The line each active frame, by task and depth, is visiting, and the
+        // blocks of that line it has run in this visit.
+        struct Visit {
+            std::uint32_t function = nvr::absent;
+            std::string location;
+            std::set<std::uint32_t> blocks;
+        };
+        std::map<std::pair<std::uint64_t, std::size_t>, Visit> visits;
         const auto deliver = [&](std::vector<nvm::PendingRequests::Done> done) {
             for (const auto& answer : done) execution_->deliver(answer.sequence, answer.completion);
         };
         while (!terminate_.load()) {
             nvm::Execution::GraphStep graph_step;
             auto event_value = execution_->begin_step(graph_step);
+            for (const auto task : finished.tasks)
+                visits.erase(visits.lower_bound({task, 0}), visits.lower_bound({task + 1, 0}));
+            finished.tasks.clear();
             if (!event_value) {
                 const auto position = execution_->debug_position();
                 const auto key = location_key(position);
-                // One breakpoint hit per dynamic source-line visit. Multiple
-                // lowered blocks of the same statement are one source stop.
-                const bool changed = key != previous_location || position.task != previous_task ||
-                                     position.function != previous_function || position.depth != previous_depth;
-                const bool repeated = !changed && line_blocks.contains(position.block);
-                if (changed || repeated) line_blocks.clear();
-                line_blocks.insert(position.block);
-                if (changed || repeated || pause_.load()) should_stop(position);
+                // One stop per dynamic source-line visit of a frame. A visit
+                // starts when the frame reaches the line from another line,
+                // or loops back to a block of the line it already ran. The
+                // lowered blocks of one statement, the calls it makes and the
+                // returns to it are the same visit. A block with no source
+                // location (a generated value member) is no visit and leaves
+                // the frames' visits as they are.
+                bool visit = false, returned = false;
+                if (!key.empty()) {
+                    const auto frame = std::pair{position.task, position.depth};
+                    for (auto deeper = visits.upper_bound(frame);
+                         deeper != visits.end() && deeper->first.first == position.task;) {
+                        deeper = visits.erase(deeper);
+                        returned = true;
+                    }
+                    auto& current = visits[frame];
+                    const bool changed = current.function != position.function || current.location != key;
+                    visit = changed || current.blocks.contains(position.block);
+                    if (visit) {
+                        current.function = position.function;
+                        current.location = key;
+                        current.blocks.clear();
+                    }
+                    current.blocks.insert(position.block);
+                }
+                if (visit || pause_.load()) should_stop(position);
+                else if (returned) should_stop(position, false);
                 if (terminate_.load()) break;
-                previous_location = key; previous_task = position.task;
-                previous_function = position.function; previous_depth = position.depth;
                 const auto& graph = image_->graphs[graph_step.graph];
                 outputs.resize(graph.outputs.size());
                 const auto overflow = nvm::evaluate_outputs(graph, graph_step.inputs, scratch, outputs);
@@ -983,9 +1023,15 @@ void Adapter::execute() {
                 }
             } else if (at.kind == nvm::Event::Kind::Cancel) pending.cancel(at.sequence);
             else {
-                deliver(pending.poll());
-                if (at.timer) execution_->advance_clock(clock.now());
-                if (at.kind == nvm::Event::Kind::Waiting) {
+                // What this poll delivers, or a timer it fires, already wakes a
+                // task: waiting for another event then would wait forever when
+                // the answer arrived before the Waiting event (a started
+                // request that completed while the program was stopped).
+                auto ready = pending.poll();
+                bool woke = !ready.empty();
+                deliver(std::move(ready));
+                if (at.timer && execution_->advance_clock(clock.now()) != 0) woke = true;
+                if (at.kind == nvm::Event::Kind::Waiting && !woke) {
                     // Poll in short intervals so disconnect and pause remain
                     // responsive while a socket, host request, or timer waits.
                     while (!terminate_.load()) {
@@ -1030,7 +1076,10 @@ Json Adapter::stack_trace(const Json& arguments) {
         const auto& frame = thread->frames[i];
         const int reference = reference_sequence_++;
         frames_.emplace(reference, FrameRef{thread_index, i});
-        Json value{{"id", reference}, {"name", function_name(frame.function)}, {"line", 1}, {"column", 1}};
+        // A frame without a source location (a generated value member) has no
+        // source, and line and column 0, which the protocol says a client
+        // ignores when the source is missing.
+        Json value{{"id", reference}, {"name", function_name(frame.function)}, {"line", 0}, {"column", 0}};
         if (const auto* at = location(frame.function, frame.block)) {
             value["source"] = source(*at); value["line"] = at->line;
             std::size_t column = at->column;

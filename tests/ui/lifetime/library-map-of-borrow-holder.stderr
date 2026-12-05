@@ -6,7 +6,7 @@ error[E0452]: the standard library would keep or return a value of type 'S', whi
   ::: $ROOT/stdlib/std/collections/hash-map.nra:72:13
    |
 72 |             return if (slot < 0) -> fallback else -> stored_values[core.index[slot]];
-   |             -------------------------------- the library returns the value here, without creating it
+   |             ------------------------------------------------------------------------- the library returns the value here, without creating it
    |
    = note: a value that holds a borrow obeys the same rules as the borrow itself, in library code too
    = help: hold the value itself rather than a borrow of it, or keep the borrow in a type that this generic does not store or return

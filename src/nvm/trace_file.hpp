@@ -48,10 +48,17 @@ namespace neura::nvm {
 // zero. Its tick is the number of scheduling decisions made when it was
 // issued. `abandoned` replaces the completion of an overlapping request that the
 // run ended without delivering. The deliver and clock lines follow the last
-// request, in the order they happened. A reader accepts 1, 2, and 3.
+// request, in the order they happened. Version 4 is written only for a run
+// that starts a host request (NVR 1.14 request-start), and adds the token
+// `started` to such a request's line, after its mode if it has one:
+//
+//   request <import> <version> <arguments> task <id> tick <n> [overlapping | cancellable] [started]
+//
+// A reader accepts 1 through 4.
 inline constexpr int trace_callbacks_version = 2;
 inline constexpr int trace_tasks_version = 3;
-inline constexpr int trace_file_version = trace_tasks_version;
+inline constexpr int trace_started_version = 4;
+inline constexpr int trace_file_version = trace_started_version;
 
 class TraceFormatError : public std::runtime_error {
 public:

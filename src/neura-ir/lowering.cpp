@@ -1,4 +1,5 @@
 #include "aggregate.hpp"
+#include "util/language_limits.hpp"
 #include "any.hpp"
 #include "attributes.hpp"
 #include "class_hooks.hpp"
@@ -14,6 +15,7 @@
 #include "scheduler_ops.hpp"
 #include "integer.hpp"
 #include "ir.hpp"
+#include "library_modules.hpp"
 #include "lifetime.hpp"
 #include "law_program.hpp"
 #include "linker.hpp"
@@ -50,10 +52,28 @@
 #include <set>
 #include <span>
 #include <string_view>
+#include <tuple>
 #include <utility>
 
 namespace neura {
 namespace {
+
+// Called with each expression that lowering lowers; set only by tests
+// (set_lowering_probe_for_testing), to report retired forms without a
+// language rule. In every product run it is null, and the cost of the hook
+// is the test at the start of Lowering::expression: one load of this plain
+// pointer and one branch, with no virtual call and no allocation. It is in
+// lowering only; nothing in the optimizer, the converter, the JIT or the
+// runtime reads it.
+void (*lowering_probe)(const Expr& expr) = nullptr;
+
+// Retired forms in source order: lowering visits some bodies late (generic
+// instances), so the order it reported them in is not the reader's.
+void sort_by_source(std::vector<Diagnostic>& diagnostics) {
+    std::ranges::stable_sort(diagnostics, [](const Diagnostic& a, const Diagnostic& b) {
+        return std::tie(a.span.file, a.span.offset) < std::tie(b.span.file, b.span.offset);
+    });
+}
 
 using Names = std::map<std::string, SymbolId, std::less<>>;
 using Substitution = std::map<SymbolId, IrType>;
@@ -202,6 +222,12 @@ SymbolId closure_owner(const Context& context) {
     return context.initializer == no_symbol ? context.owner : context.initializer;
 }
 
+// Past lowering's nesting limit (E0810). It is not a Diagnostic, so no
+// speculative lowering takes it; lower() reports it.
+struct LoweringNestingExceeded {
+    Diagnostic diagnostic;
+};
+
 class Lowering {
 public:
     IrProgram run(const std::vector<ParsedFile>& files, LinkedImports linked, std::size_t proof_fuel);
@@ -313,6 +339,9 @@ private:
         bool native_boundary = false;
     };
     std::optional<ExpectedOrigin> expected_origin_;
+    // The result type's origin for the arms of a returned conditional,
+    // which conditional() passes on to each arm.
+    std::optional<ExpectedOrigin> returned_origin_;
     // The origin that value() received for a `new` expression it lowers.
     std::optional<std::pair<const Expr*, ExpectedOrigin>> new_origin_;
     // The list literals and ranges that a `new` initializes (Storage030.md,
@@ -375,7 +404,12 @@ private:
     void check_interfaces(SymbolId id);
     void check_constructor(SymbolId id, const Declaration& decl);
     void check_constructor_shorthand(SymbolId id, const Declaration& decl);
-    void require_implicit_constructor(SymbolId cls, const Span& span);
+    // The base constructor that a class without one, or `=> set`, calls with
+    // no arguments, or no_symbol when no base declares one: E0506 when it
+    // takes arguments. Its tags are checked by the class directly below its
+    // owner (check_implicit_base_use, or the `=> set` path), not here.
+    SymbolId require_implicit_constructor(SymbolId cls, const Span& span);
+    void check_implicit_base_use(SymbolId id, const Declaration& decl);
 
     SymbolId own_member(SymbolId owner, std::string_view name) const;
     SymbolId member(SymbolId owner, std::string_view name, bool exported) const;
@@ -545,6 +579,34 @@ private:
     void hoist_operands(IrNode& call, std::vector<IrNode>& saved, std::size_t number, const Context& context);
     IrNode lower_using(const Statement& stmt, Context& context);
     std::size_t lifetime_statements_ = 0;
+    // Lowering's own nesting (docs/lang/CoreLanguage.md, "Limits"; E0810):
+    // one level for each expression, statement and type it lowers inside
+    // another, and for each declaration it resolves inside another because
+    // the declaration is used before it is resolved. `resolving_` holds those
+    // declarations, outermost first, for the message.
+    std::size_t nesting_ = 0;
+    std::vector<SymbolId> resolving_;
+    class Nest {
+    public:
+        Nest(Lowering& lowering, const Span& at) : lowering_(lowering) {
+            if (lowering.nesting_ >= limits::lowering_nesting) {
+                deep_stack::prepare_unwind();
+                lowering.nesting_exceeded(at);
+            }
+            ++lowering.nesting_;
+        }
+        ~Nest() {
+            deep_stack::leave();
+            --lowering_.nesting_;
+        }
+        Nest(const Nest&) = delete;
+        Nest& operator=(const Nest&) = delete;
+
+    private:
+        Lowering& lowering_;
+    };
+    [[noreturn]] void nesting_exceeded(const Span& at);
+    [[noreturn]] void lowered_code_too_deep(const IrNode& node, SymbolId owner);
     // A generator's state class and the `$resume` method that runs its body.
     struct GeneratorState {
         SymbolId cls = no_symbol;
@@ -588,6 +650,12 @@ private:
 
     // Scoped tasks (Concurrency.md sections 4 and 5).
     bool scope_bound_class(SymbolId id) const;
+    // Started host requests (NVR 1.14, NeuraIR 1.20): the class a starting
+    // host binding returns, and whether a type is Std.Core.Unit's Unit.
+    bool started_class(SymbolId id) const;
+    bool pending_class(SymbolId id) const;
+    bool timer_class(SymbolId id) const;
+    bool unit_enum(const IrType& type) const;
     bool scope_bound(const IrType& type) const;
     bool declared_in_task_scope(const IrNode& place, const Context& context) const;
     void require_scope_local(const IrNode& place, const IrType& stored, const Span& span,
@@ -1475,6 +1543,7 @@ Substitution Lowering::type_arguments(const std::vector<SymbolId>& params,
 }
 
 IrType Lowering::type(const TypeSyntax& syntax, const Context& context) {
+    const Nest nest(*this, syntax.span);
     if (syntax.name == "[html View]") return html_view_type(syntax.span, context);
     IrType result;
     if (syntax.name == "[tuple]") {
@@ -2067,11 +2136,20 @@ void Lowering::resolve(SymbolId id) {
     if (state == Resolution::Resolved) return;
     if (state == Resolution::Resolving)
         throw Diagnostic(symbol(id).span, "cyclic declaration of '" + symbol(id).name + "'").with_code("E0309");
+    const Nest nest(*this, symbol(id).span);
+    resolving_.push_back(id);
+    struct Resolved {
+        std::vector<SymbolId>& chain;
+        ~Resolved() { chain.pop_back(); }
+    } resolved{resolving_};
     if (const auto* destructure = entries_[id].destructure) {
         resolve_destructure(*destructure, symbol(id).owner);
         return;
     }
     entries_[id].resolution = Resolution::Resolving;
+    // What this resolution reports is pinned once it completes (below).
+    auto* const sink = DiagnosticSink::current();
+    const auto reported_from = sink ? sink->size() : 0;
     const TagScope tag_scope(id);
     const auto& decl = *entries_[id].declaration;
     // A static requirement's signature may use its interface's type
@@ -2217,11 +2295,22 @@ void Lowering::resolve(SymbolId id) {
                     throw Diagnostic(symbol(parameter).span, "this parameter cannot cross the host boundary")
                         .with_code("E0710");
             }
-            if (!host_variants(program_, symbol(id).type))
+            // A starting binding (NeuraIR 1.20) returns Started<T>: its call
+            // starts the request without waiting, and T is what the service
+            // answers on success, host data or Unit for no value.
+            const auto& result_type = symbol(id).type;
+            const bool started = result_type.kind == TypeKind::Object && started_class(result_type.symbol);
+            if (started && (result_type.arguments.size() != 1 ||
+                            (!host_data_type(result_type.arguments.front()) && !unit_enum(result_type.arguments.front()))))
+                throw Diagnostic(decl.span, "a starting host binding returns Started<T> with T host data or Unit")
+                    .with_code("E0710");
+            if (!started && !host_variants(program_, symbol(id).type))
                 throw Diagnostic(decl.span, "a host result needs exactly Ok or Ok(T), and Error(uint32)")
                     .with_code("E0710");
             symbol(id).external = true;
-            symbol(id).host_binding = IrHostBinding{decl.host_binding->first, decl.host_binding->second};
+            symbol(id).host_binding = IrHostBinding{decl.host_binding->first, decl.host_binding->second, started};
+            if (started && !unit_enum(result_type.arguments.front()))
+                symbol(id).host_binding->success = result_type.arguments.front();
         }
         if (decl.kernel_binding) {
             // A built-in C kernel implements the function (Kernels.md,
@@ -2296,6 +2385,13 @@ void Lowering::resolve(SymbolId id) {
         resolve_binding(id, decl);
     }
     entries_[id].resolution = Resolution::Resolved;
+    // The resolution completed here and is kept: the declaration is not
+    // resolved again, so what it reported (its initializer's warnings and
+    // retired forms) is pinned and survives a speculative reading that
+    // asked for it and is abandoned (SpeculativeDiagnostics). A resolution
+    // that throws pins nothing; it stays Resolving, and only the source
+    // loader's retry, which drops pinned reports too, lowers it again.
+    if (sink) sink->pin(reported_from);
     if (decl.kind == DeclKind::Function) prepare_nil_defaults(id);
 }
 
@@ -3030,7 +3126,10 @@ IrNode Lowering::call(const Expr& expr, Context& context, const IrType* expected
         }
         if (!expr.type_arguments.empty())
             throw Diagnostic(expr.span, "super.init takes no type arguments").with_code("E0417");
-        if (target == no_symbol) require_implicit_constructor(callee.operands.front().type.symbol, expr.span);
+        if (target == no_symbol)
+            require_implicit_constructor(callee.operands.front().type.symbol, expr.span);
+        else
+            check_tagged_use(program_, target, expr.span, lexical_owner(context));
         result.op = IrOp::BaseInitialize;
         result.operands = std::move(callee.operands);
         result.symbol = select_overload(target, expr, 1, {}, context, result);
@@ -3105,6 +3204,21 @@ IrNode Lowering::call(const Expr& expr, Context& context, const IrType* expected
         if (scheduler_operation(bound->second)->typed) {
             result.type_arguments.push_back(replacements.at(symbol(target).generics.front()));
         }
+        if (bound->second == "request.take" && unit_enum(result.type)) {
+            // A service that succeeds with no value: the take carries void
+            // and the call is Unit.Value.
+            const auto unit_type = result.type;
+            result.type_arguments = {IrType{TypeKind::Void, "void", no_symbol, {}}};
+            result.type = IrType{TypeKind::Void, "void", no_symbol, {}};
+            auto scoped = node(IrOp::ScopedValue, expr.span, unit_type);
+            auto discard = node(IrOp::Discard, expr.span);
+            discard.operands.push_back(finish_call(std::move(result)));
+            scoped.body.push_back(std::move(discard));
+            auto value = node(IrOp::Reference, expr.span, unit_type);
+            value.symbol = library_variant(unit_type.symbol, "Value", expr.span);
+            scoped.body.push_back(std::move(value));
+            return scoped;
+        }
         return finish_call(std::move(result));
     }
     if (!callee.operands.empty() && symbol(target).owner != callee.operands.front().type.symbol)
@@ -3135,6 +3249,20 @@ IrNode Lowering::call(const Expr& expr, Context& context, const IrType* expected
     result.symbol = select_overload(target, expr, 1, replacements, context, result,
                                     wrapped_receiver ? &*wrapped_receiver : nullptr);
     result.type = substitute(symbol(result.symbol).type, replacements);
+    if (const auto& bound = symbol(result.symbol).host_binding; bound && bound->started && !symbol(result.symbol).has_body) {
+        // A starting host binding: the call starts the request and yields
+        // its uint64 handle, which becomes a Started<T>, as a spawn's task
+        // identity becomes a Task<T>.
+        const auto started_type = result.type;
+        const auto init = own_member(started_type.symbol, "init");
+        if (init == no_symbol) throw Diagnostic(expr.span, "Started<T> must declare a constructor").with_code("E0899");
+        resolve(init);
+        result.type = uint64_type;
+        auto wrap = node(IrOp::Allocate, expr.span, started_type);
+        wrap.symbol = init;
+        wrap.operands.push_back(finish_call(std::move(result)));
+        return qualifier ? discard_before(std::move(*qualifier), std::move(wrap)) : std::move(wrap);
+    }
     result = finish_call(std::move(result));
     return qualifier ? discard_before(std::move(*qualifier), std::move(result)) : std::move(result);
 }
@@ -3166,6 +3294,9 @@ IrNode Lowering::allocate(const Expr& expr, Context& context, const IrType* targ
                                      trusted_pointer_declaration(program_, lexical_owner(context));
         if (!symbol(target).exported && !inside(lexical_owner(context), id) && !pointer_factory)
             throw Diagnostic(expr.span, "constructor is not exported").with_code("E0507");
+        // `new` uses the constructor as a call uses a function: its tags
+        // apply here (E0911, W0001, W0002). Alternatives share the group's.
+        check_tagged_use(program_, target, expr.span, lexical_owner(context));
     } else {
         require_implicit_constructor(id, expr.span);
     }
@@ -3567,21 +3698,33 @@ IrNode Lowering::binary(const Expr& expr, Context& context, const IrType* expect
 
 IrNode Lowering::conditional(const Expr& expr, Context& context, const IrType* expected, bool call_argument,
                              ValueUse use) {
+    // Taken before the condition, which may hold a conditional of its own.
+    const auto origin = std::exchange(returned_origin_, std::nullopt);
     auto condition = condition_value(expr.operands[0], context);
     const auto& yes = expr.operands[1];
     const auto& no = expr.operands[2];
     auto result = node(IrOp::SelectValue, expr.span);
     result.operands.push_back(std::move(condition));
     const auto* required = use == ValueUse::Ordinary ? expected : nullptr;
+    // Each arm of a returned conditional is checked against the result type
+    // with that type's label, as a returned value is; a nested conditional
+    // passes it on to its own arms.
+    const auto label_arm = [&](const Expr& arm) {
+        if (!origin || !required) return;
+        expected_origin_ = origin;
+        if (arm.kind == ExprKind::Conditional) returned_origin_ = origin;
+    };
     if (!required && ((contextual_number(yes) && !contextual_number(no)) || yes.kind == ExprKind::Nil)) {
         auto when_false = value(no, context, expected, false, use);
         result.type = when_false.type;
         result.body.push_back(value(yes, context, &result.type));
         result.alternative.push_back(std::move(when_false));
     } else {
+        label_arm(yes);
         auto when_true = value(yes, context, expected, call_argument, use);
         result.type = required ? *required : when_true.type;
         result.body.push_back(std::move(when_true));
+        label_arm(no);
         result.alternative.push_back(value(no, context, &result.type, call_argument && expected));
     }
     return result;
@@ -3953,6 +4096,8 @@ IrNode Lowering::concatenation_assignment(const Statement& stmt, Context& contex
 
 IrNode Lowering::expression(const Expr& expr, Context& context, const IrType* expected, bool call_argument,
                             ValueUse use) {
+    const Nest nest(*this, expr.span);
+    if (lowering_probe) lowering_probe(expr);
     if (expr.kind == ExprKind::Binary && expr.text == "!==") {
         // docs/design/Expressions030.md, Value inequality: `a !== b` is
         // `!(a === b)`, lowered as that form so it builds the same image.
@@ -4511,6 +4656,11 @@ void Lowering::require_scope_local(const IrNode& place, const IrType& stored, co
 // first, as a primitive wrapper's does.
 SymbolId Lowering::library_module(std::string_view path, std::string_view module, const Span& span,
                                   const Context& context, const std::string& message) {
+    // The linker reads the same list (library_modules.hpp) to accept the
+    // dependency below in a library file of a .nir.
+    if (!library_module_listed(path, module))
+        throw Diagnostic(span, "standard library module " + std::string(path) + " is not in library_modules")
+            .with_code("E0899");
     const auto file = library_files_.find(path);
     if (file == library_files_.end()) {
         MissingPrimitiveWrapper missing(span, message, std::string(path));
@@ -4527,6 +4677,37 @@ SymbolId Lowering::library_module(std::string_view path, std::string_view module
         symbol(dependency).type = symbol(result).type;
     }
     return result;
+}
+
+bool Lowering::started_class(SymbolId id) const {
+    if (id >= program_.symbols.size()) return false;
+    const auto& item = program_.symbols[id];
+    if (item.kind != SymbolKind::Class || item.name != "Started" || item.generics.size() != 1) return false;
+    const auto file = source_file(program_, id);
+    return file != no_symbol && program_.symbols[file].library_path == "std/concurrent/internal/started.nra";
+}
+
+bool Lowering::pending_class(SymbolId id) const {
+    if (id >= program_.symbols.size()) return false;
+    const auto& item = program_.symbols[id];
+    if (item.kind != SymbolKind::Class || item.name != "Pending" || item.generics.size() != 1) return false;
+    const auto file = source_file(program_, id);
+    return file != no_symbol && program_.symbols[file].library_path == "std/concurrent/pending.nra";
+}
+
+bool Lowering::timer_class(SymbolId id) const {
+    if (id >= program_.symbols.size()) return false;
+    const auto& item = program_.symbols[id];
+    if (item.kind != SymbolKind::Class || item.name != "Timer") return false;
+    const auto file = source_file(program_, id);
+    return file != no_symbol && program_.symbols[file].library_path == "std/concurrent/timer.nra";
+}
+
+bool Lowering::unit_enum(const IrType& type) const {
+    if (type.kind != TypeKind::Enum || type.symbol >= program_.symbols.size()) return false;
+    const auto& item = program_.symbols[type.symbol];
+    const auto file = source_file(program_, type.symbol);
+    return item.name == "Unit" && file != no_symbol && program_.symbols[file].library_path == "std/core/unit.nra";
 }
 
 IrNode Lowering::task_scope(const Statement& stmt, Context& context) {
@@ -4636,12 +4817,27 @@ IrNode Lowering::select_statement(const Statement& stmt, Context& context) {
         const auto saved = save_temporary(std::move(receiver), result.body, context, lowered.receiver_name);
         context.scopes.back().emplace(lowered.receiver_name, saved.symbol);
         // kind, then select_handle() of the receiver, then a send's value.
+        const auto kind_operand = call.operands.size();
         call.operands.push_back(integer(uint32_type, std::to_string(kind), operation.span));
         auto handle_callee = synthetic(ExprKind::Member, receiver_span, "select_handle");
         handle_callee.operands.push_back(synthetic(ExprKind::Name, receiver_span, lowered.receiver_name));
         auto handle_call = synthetic(ExprKind::Call, receiver_span, {});
         handle_call.operands.push_back(std::move(handle_callee));
         auto handle = save_temporary(value(handle_call, context), result.body, context, "$handle" + index);
+        if (kind == select_timer) {
+            // A wait arm waits on a Std.Concurrent.Timer (kind 3) or on the
+            // started host request of a Std.Concurrent.Pending (kind 4, NVR
+            // 1.14), decided by the receiver's class: a program's own class
+            // cannot stand in for either, whatever its select_handle() gives.
+            const bool on_class = lowered.receiver_type.kind == TypeKind::Object;
+            if (on_class && pending_class(lowered.receiver_type.symbol) && handle.type == uint64_type) {
+                call.operands[kind_operand].text = std::to_string(select_request);
+            } else if (!on_class || !timer_class(lowered.receiver_type.symbol) || handle.type.kind != TypeKind::Object) {
+                throw Diagnostic(operation.span,
+                                 "a wait arm waits on a Std.Concurrent.Timer or a Std.Concurrent.Pending")
+                    .with_code("E0606");
+            }
+        }
         if (kind == select_send) {
             // Type the value as the member's parameter, as the call would.
             // A member has no parameters until it is resolved.
@@ -4871,6 +5067,7 @@ IrNode Lowering::spawn(const Expr& expr, Context& context, bool handle) {
 }
 
 IrNode Lowering::statement(const Statement& stmt, Context& context) {
+    const Nest nest(*this, stmt.span);
     switch (stmt.kind) {
     case StmtKind::Binding: {
         const auto& declaration = *stmt.declaration;
@@ -5081,10 +5278,13 @@ IrNode Lowering::statement(const Statement& stmt, Context& context) {
                 const auto* function = entries_[context.function].declaration;
                 expected_origin_ = ExpectedOrigin{result_span->second, "expected because of this result type",
                                                   function && function->type ? &*function->type : nullptr};
+                if (stmt.expressions.front().kind == ExprKind::Conditional) returned_origin_ = expected_origin_;
             }
             result.operands.push_back(value(stmt.expressions.front(), context, &expected));
+            // A returned conditional is reported at the whole statement.
+            const bool conditional = stmt.expressions.front().kind == ExprKind::Conditional;
             if (scope_bound(result.operands.back().type))
-                throw Diagnostic(result.operands.back().span,
+                throw Diagnostic(conditional ? stmt.span : result.operands.back().span,
                                  "a value of type " + describe(result.operands.back().type) +
                                  " cannot leave its scope: it cannot be returned from a function").with_code("E0605");
         }
@@ -5422,6 +5622,7 @@ IrNode Lowering::for_each_iterable(const Statement& stmt, Context& context, IrNo
 }
 
 IrNode Lowering::lower_if(const Statement& stmt, Context& context, std::vector<IrNode>* hoisted, Names* after) {
+    const Nest nest(*this, stmt.span);
     const auto branch = [&] {
         if (!stmt.bindings.empty()) return narrowing_if(stmt, context, hoisted, after);
         auto result = node(IrOp::Branch, stmt.span);
@@ -5514,6 +5715,8 @@ void Lowering::resolve_destructure(const Statement& stmt, SymbolId file) {
     for (const auto id : group.bindings) {
         if (id != no_symbol) entries_[id].resolution = Resolution::Resolving;
     }
+    auto* const sink = DiagnosticSink::current();
+    const auto reported_from = sink ? sink->size() : 0;
     auto scope = context(file);
     if (const auto first = std::ranges::find_if(group.bindings, [](SymbolId id) { return id != no_symbol; });
         first != group.bindings.end()) scope.initializer = *first;
@@ -5522,6 +5725,7 @@ void Lowering::resolve_destructure(const Statement& stmt, SymbolId file) {
         if (id != no_symbol) entries_[id].resolution = Resolution::Resolved;
     }
     group.resolution = Resolution::Resolved;
+    if (sink) sink->pin(reported_from); // kept, as in resolve()
 }
 
 IrNode Lowering::lower_match(const Statement& stmt, Context& context, bool produces_value,
@@ -5711,10 +5915,17 @@ void Lowering::check_constructor_shorthand(SymbolId id, const Declaration& decl)
     }
     if (symbol(owner).base != no_symbol && symbol(owner).base != root_class_) {
         try {
-            require_implicit_constructor(owner, *decl.set_shorthand);
+            // The constructor uses its direct base's: a constructor further up
+            // is used by the implicit constructor of the class between.
+            const auto inherited = require_implicit_constructor(owner, *decl.set_shorthand);
+            if (inherited != no_symbol && symbol(inherited).owner == symbol(owner).base)
+                check_tagged_use(program_, inherited, *decl.set_shorthand, owner);
         } catch (Diagnostic& error) {
-            error.help("'=> set' calls super.init() first; write the constructor as a block that calls "
-                       "super.init(...) itself");
+            // Only a missing zero-argument base constructor (E0506) is helped
+            // by an explicit super.init; an internal one (E0911) is not.
+            if (error.code() == "E0506")
+                error.help("'=> set' calls super.init() first; write the constructor as a block that calls "
+                           "super.init(...) itself");
             throw;
         }
     }
@@ -5752,7 +5963,7 @@ void Lowering::check_constructor(SymbolId id, const Declaration& decl) {
     throw Diagnostic(decl.span, "derived constructor must start with super.init").with_code("E0506");
 }
 
-void Lowering::require_implicit_constructor(SymbolId cls, const Span& span) {
+SymbolId Lowering::require_implicit_constructor(SymbolId cls, const Span& span) {
     for (auto base = symbol(cls).base; base != no_symbol; base = symbol(base).base) {
         const auto inherited = own_member(base, "init");
         if (inherited == no_symbol) continue;
@@ -5765,11 +5976,26 @@ void Lowering::require_implicit_constructor(SymbolId cls, const Span& span) {
         if (!accepts_zero(inherited) && std::ranges::none_of(branches, accepts_zero))
             throw Diagnostic(span, "class '" + symbol(cls).name + "' needs a constructor to initialize its base")
                 .with_code("E0506");
-        return;
+        return inherited;
     }
+    return no_symbol;
+}
+
+// A class without a constructor has an implicit one, which calls its direct
+// base's constructor: that is the class's use of it, made once, at the base
+// in its header, whether or not the class is ever constructed. A base without
+// a constructor of its own makes the same check for the constructor above it.
+void Lowering::check_implicit_base_use(SymbolId id, const Declaration& decl) {
+    const auto base = symbol(id).base;
+    if (!decl.base || base == no_symbol || base == root_class_ || own_member(id, "init") != no_symbol) return;
+    const auto inherited = own_member(base, "init");
+    if (inherited == no_symbol) return;
+    resolve(inherited);
+    check_tagged_use(program_, inherited, decl.base->span, id);
 }
 
 void Lowering::lower_declaration(SymbolId id) {
+    const Nest nest(*this, symbol(id).span);
     const TagScope tag_scope(id);
     resolve(id);
     const auto& declaration = *entries_[id].declaration;
@@ -5812,6 +6038,7 @@ void Lowering::lower_declaration(SymbolId id) {
         // (satisfies_by_conformance); any other module's is rejected here.
         if (declaration.kind == DeclKind::Module && !companion_primitive(id)) check_module_conformance(id);
         if (symbol(id).kind == SymbolKind::Class) {
+            check_implicit_base_use(id, declaration);
             const auto fields = reference_fields(declaration);
             if (!fields.empty()) {
                 auto ctx = context(id);
@@ -6101,6 +6328,15 @@ IrProgram Lowering::run(const std::vector<ParsedFile>& files, LinkedImports link
             body->instructions = std::move(constants);
         }
     }
+    // The passes below recurse over the lowered code, so its height is checked
+    // first, without recursion: a match lowers its arms, and a comparison chain
+    // its comparisons, one inside the next (E0810).
+    for (std::size_t i = linked_bodies; i < program_.bodies.size(); ++i) {
+        if (const auto* deep = deeper_than(program_.bodies[i].instructions, limits::lowering_nesting)) {
+            deep_stack::prepare_unwind();
+            lowered_code_too_deep(*deep, program_.bodies[i].owner);
+        }
+    }
     finish_tags(program_, linked_symbols, warning_mark, [&](SymbolId id) -> std::optional<TagDeclarationSpans> {
         if (id >= entries_.size() || !entries_[id].declaration) return std::nullopt;
         const auto& decl = *entries_[id].declaration;
@@ -6149,9 +6385,15 @@ IrProgram Lowering::run(const std::vector<ParsedFile>& files, LinkedImports link
         }
     }
     analyze_nil_references(program_, linked_bodies);
+    // Warnings that #Deny made errors, and the retired forms reported on the
+    // way (report_retired_form), end lowering here: a program with either is
+    // never returned.
     if (auto* sink = DiagnosticSink::current()) {
         sink->deduplicate(warning_mark);
         auto errors = sink->take_errors(warning_mark);
+        auto deferred = sink->take_deferred(warning_mark);
+        sort_by_source(deferred);
+        errors.insert(errors.end(), std::make_move_iterator(deferred.begin()), std::make_move_iterator(deferred.end()));
         if (!errors.empty()) {
             auto error = std::move(errors.front());
             for (std::size_t index = 1; index < errors.size(); ++index) error.also(std::move(errors[index]));
@@ -6618,6 +6860,34 @@ IrNode Lowering::destructure_source(const Statement& stmt, Context& context) {
     return result;
 }
 
+void Lowering::nesting_exceeded(const Span& at) {
+    static_assert(limits::lowering_nesting == 6144, "the messages below name the limit");
+    auto error = Diagnostic(at, "lowering nests more than 6,144 levels deep here").with_code("E0810");
+    error.label("this would be level 6,145");
+    if (resolving_.size() > 1) {
+        const auto& first = symbol(resolving_.front());
+        error.label(first.span, "'" + first.name + "' starts a chain of " + std::to_string(resolving_.size()) +
+                                    " declarations, each resolved inside the one before");
+        error.note("a declaration is resolved where it is first used, inside the declaration that uses it, and "
+                   "each level of the expressions, statements and types of every declaration in the chain counts");
+        error.help("declare each declaration before the declarations that use it, or make the chain shorter");
+    } else {
+        error.note("each expression, statement and type inside another counts one level");
+        error.help("give part of it a name with 'let', or move it into a function");
+    }
+    throw LoweringNestingExceeded{std::move(error)};
+}
+
+void Lowering::lowered_code_too_deep(const IrNode& node, SymbolId owner) {
+    static_assert(limits::lowering_nesting == 6144, "the messages below name the limit");
+    auto error = Diagnostic(node.span, "this lowers to code nested more than 6,144 levels deep").with_code("E0810");
+    error.label("this would be level 6,145 of the code of '" + symbol(owner).name + "'");
+    error.note("the arms of a match and the comparisons of a chain are lowered one inside the next, so each counts "
+               "one level, as each level of nested expressions and statements does");
+    error.help("split the match or the chain, for example into functions that each handle part of it");
+    throw LoweringNestingExceeded{std::move(error)};
+}
+
 } // namespace
 
 IrProgram lower(const std::vector<ParsedFile>& files) {
@@ -6625,9 +6895,41 @@ IrProgram lower(const std::vector<ParsedFile>& files) {
 }
 
 IrProgram lower(const std::vector<ParsedFile>& files, LinkedImports linked, std::size_t proof_fuel) {
-    auto program = Lowering{}.run(files, std::move(linked), proof_fuel);
-    insert_polls(program);
-    return program;
+    auto* sink = DiagnosticSink::current();
+    const auto mark = sink ? sink->size() : 0;
+    // An error that stops lowering carries the retired forms reported
+    // before it, each once and in source order after it, so that they
+    // are not lost and not printed again from the sink.
+    const auto with_retired_forms = [&](Diagnostic& error) {
+        if (!sink) return;
+        sink->deduplicate(mark);
+        auto deferred = sink->take_deferred(mark);
+        sort_by_source(deferred);
+        for (auto& retired : deferred) error.also(std::move(retired));
+    };
+    try {
+        auto program = Lowering{}.run(files, std::move(linked), proof_fuel);
+        insert_polls(program);
+        return program;
+    } catch (const MissingPrimitiveWrapper&) {
+        // The source loader adds the wrapper and lowers again, which reports
+        // the retired forms again.
+        throw;
+    } catch (const LoweringNestingExceeded& error) {
+        // Not a Diagnostic, so that no speculative lowering takes it; it is
+        // reported from here, as any other error that stops lowering.
+        deep_stack::finish_unwind();
+        auto diagnostic = error.diagnostic;
+        with_retired_forms(diagnostic);
+        throw diagnostic;
+    } catch (Diagnostic& error) {
+        with_retired_forms(error);
+        throw;
+    }
+}
+
+void set_lowering_probe_for_testing(void (*probe)(const Expr& expr)) {
+    lowering_probe = probe;
 }
 
 IrProgram builtin_class_ir() {

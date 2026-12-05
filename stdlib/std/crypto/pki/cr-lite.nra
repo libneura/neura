@@ -331,7 +331,7 @@ export let CrLite = module (
         trap_with_message("invalid argument: the certificate's encoding does not parse");
     };
 
-    let read_cascade = func(given: FilterCascade) -> FilterCascade {
+    let cascade_from = func(given: FilterCascade) -> FilterCascade {
         match (parse(given.encoded)) {
             Result.Ok(parsed) => {
                 return parsed;
@@ -353,13 +353,13 @@ export let CrLite = module (
     /// cascade, the certificate and the issuer are read from their encodings; an encoding that does not parse is an
     /// invalid argument.
     .[NoDiscard, Since("0.3.0")]
-    export let check = func(given_cascade: FilterCascade, given_certificate: Certificate, given_issuer: Certificate,
+    export let check = func(cascade: FilterCascade, certificate: Certificate, issuer: Certificate,
         covered_issuers: uint8[list][list]) -> Decision {
-        last cascade = read_cascade(given_cascade);
-        last certificate = read(given_certificate);
-        last issuer = read(given_issuer);
+        last read_cascade = cascade_from(cascade);
+        last read_certificate = read(certificate);
+        last read_issuer = read(issuer);
         if (covered_issuers.length > 0) {
-            last issuer_hash = sha2.sha256(issuer.public_key.der_bytes);
+            last issuer_hash = sha2.sha256(read_issuer.public_key.der_bytes);
             let covered = false;
             for (let h in covered_issuers) {
                 if (h.length == issuer_hash.length) {
@@ -376,6 +376,6 @@ export let CrLite = module (
             }
             return Decision.NotCovered unless covered;
         }
-        return cascade.has(key_from(certificate, issuer)) ? Decision.Revoked : Decision.NotRevoked;
+        return read_cascade.has(key_from(read_certificate, read_issuer)) ? Decision.Revoked : Decision.NotRevoked;
     };
 );

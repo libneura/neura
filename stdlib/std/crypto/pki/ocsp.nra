@@ -691,23 +691,23 @@ export let Ocsp = module (
     export let verify = func(response: OcspResponse, certificate: Certificate, issuer: Certificate,
         at: instant.Instant, skew_seconds: int64, nonce: uint8[list]) -> Result<SingleResponse> {
         return verify(response, certificate, issuer, new algorithm_verifier.AlgorithmVerifier(), at, skew_seconds, nonce);
-    } or func(response: OcspResponse, given_certificate: Certificate, given_issuer: Certificate,
+    } or func(response: OcspResponse, certificate: Certificate, issuer: Certificate,
         verifier: SignatureVerifier, at: instant.Instant, skew_seconds: int64, nonce: uint8[list]) -> Result<SingleResponse> {
         if (response.status != ResponseStatus.Successful) {
             return failure<SingleResponse>("ocsp.status", "the responder did not answer successfully");
         }
-        last certificate = certificates.from_encoding(given_certificate)?;
-        last issuer = certificates.from_encoding(given_issuer)?;
+        last read_certificate = certificates.from_encoding(certificate)?;
+        last read_issuer = certificates.from_encoding(issuer)?;
         last basic = as_signed(must(response.basic))?;
         let found = Optional<SingleResponse>.None;
         for (let single in basic.responses) {
-            if (names_certificate(single.cert_id, certificate, issuer)) {
+            if (names_certificate(single.cert_id, read_certificate, read_issuer)) {
                 found = Optional<SingleResponse>.Some(single);
                 break;
             }
         }
         last single = to_result(found)?;
-        last signer = responder(basic, issuer, verifier, at)?;
+        last signer = responder(basic, read_issuer, verifier, at)?;
         last check = verifier.verify_signature(basic.signature_algorithm, signer.public_key, basic.tbs_bytes, basic.signature);
         if (check != SignatureCheck.Valid) {
             return failure<SingleResponse>("ocsp.signature", "the OCSP response signature does not verify");

@@ -758,17 +758,17 @@ export let DcapCollateral = module (
             allowed = copy;
         };
 
-        export let verify = func(given_quote: dcap.Quote, pck_der: uint8[list], trusted_root_der: uint8[list],
+        export let verify = func(quote: dcap.Quote, pck_der: uint8[list], trusted_root_der: uint8[list],
             at: instant.Instant, expected: dcap.Platform) -> Result<Unit> {
             // The quote as its original bytes give it.
-            last quote = dcap.parse(given_quote.to_bytes())?;
-            if (quote.platform != expected) {
+            last signed_quote = dcap.parse(quote.to_bytes())?;
+            if (signed_quote.platform != expected) {
                 return Result<Unit>.Err(error.custom("crypto.unsupported_dcap", "DCAP collateral profile differs from the quote"));
             }
             if (at.nanos < 0 || at.nanos >= 1000000000) {
                 trap_with_message("invalid argument: DCAP collateral needs a normalized instant");
             }
-            check_issuer(quote, pck_issuer)?;
+            check_issuer(signed_quote, pck_issuer)?;
             last given_root = parse_certificate(trusted_root_der)?;
             last given_issuer = parse_certificate(pck_issuer)?;
             last given_pck = parse_certificate(pck_der)?;
@@ -787,12 +787,12 @@ export let DcapCollateral = module (
             verify_crl(pck_crl, issuer, new([pck]), at)?;
             last platform = authenticate_json(tcb, tcb_signer, root, at)?;
             last quoting = authenticate_json(identity, qe_signer, root, at)?;
-            last qe_status = qe_tcb(quoting, quote.qe_report(), expected, at)?;
+            last qe_status = qe_tcb(quoting, signed_quote.qe_report(), expected, at)?;
             check_status(qe_status, allowed)?;
             last tdx = expected == dcap.Platform.Tdx;
             last pck_tcb = read_pck(pck, tdx)?;
             if (tdx) {
-                last report = quote.report_body();
+                last report = signed_quote.report_body();
                 last platform_status = platform_tcb(platform, pck_tcb, words.slice(report, 0, 16), at)?;
                 check_status(platform_status, allowed)?;
                 last module_status = tdx_module_tcb(platform, report, at)?;

@@ -220,9 +220,9 @@ export let Transparency = module (
     /// @brief The SCTs of a certificate's SCT list extension (RFC 6962, section 3.3), read from the certificate's
     /// encoding; empty when it has none.
     .[NoDiscard, Since("0.3.0")]
-    export let scts_of = func(given: Certificate) -> Result<SignedCertificateTimestamp[list]> {
-        last certificate = certificates.from_encoding(given)?;
-        match (certificate.sct_list) {
+    export let scts_of = func(certificate: Certificate) -> Result<SignedCertificateTimestamp[list]> {
+        last read_certificate = certificates.from_encoding(certificate)?;
+        match (read_certificate.sct_list) {
             Optional.Some(list) => {
                 return parse_list(list);
             },
@@ -304,13 +304,13 @@ export let Transparency = module (
     /// timestamp, entry type and signed entry, and the SCT's extensions. The SCT is read from its serialized form
     /// and the certificates from their encodings.
     .[NoDiscard, Since("0.3.0")]
-    export let signed_data = func(given: SignedCertificateTimestamp, entry: EntryType, certificate: Certificate,
+    export let signed_data = func(sct: SignedCertificateTimestamp, entry: EntryType, certificate: Certificate,
         issuer: Optional<Certificate>) -> Result<uint8[list]> {
-        last sct = parse_sct(given.encoded, 0)?;
+        last read_sct = parse_sct(sct.encoded, 0)?;
         let out: uint8[list] = new([0, 0]);
-        words.append64_be(out, sct.timestamp);
+        words.append64_be(out, read_sct.timestamp);
         words.append_all(out, signed_entry(entry, certificate, issuer)?);
-        append16(out, sct.extensions);
+        append16(out, read_sct.extensions);
         return Result<uint8[list]>.Ok(out);
     };
 
@@ -322,15 +322,15 @@ export let Transparency = module (
     export let verify_sct = func(sct: SignedCertificateTimestamp, entry: EntryType, certificate: Certificate,
         issuer: Optional<Certificate>, log_key: SubjectPublicKeyInfo) -> Result<Unit> {
         return verify_sct(sct, entry, certificate, issuer, log_key, new algorithm_verifier.AlgorithmVerifier());
-    } or func(given: SignedCertificateTimestamp, entry: EntryType, certificate: Certificate,
-        issuer: Optional<Certificate>, given_key: SubjectPublicKeyInfo, verifier: SignatureVerifier) -> Result<Unit> {
-        last sct = parse_sct(given.encoded, 0)?;
-        last log_key = public_keys.parse_der(given_key.der_bytes)?;
-        if (not same(sha2.sha256(log_key.der_bytes), sct.log_id)) {
+    } or func(sct: SignedCertificateTimestamp, entry: EntryType, certificate: Certificate,
+        issuer: Optional<Certificate>, log_key: SubjectPublicKeyInfo, verifier: SignatureVerifier) -> Result<Unit> {
+        last read_sct = parse_sct(sct.encoded, 0)?;
+        last read_key = public_keys.parse_der(log_key.der_bytes)?;
+        if (not same(sha2.sha256(read_key.der_bytes), read_sct.log_id)) {
             return failure<Unit>("ct.log_id", "the SCT's log ID is not this log's key");
         }
-        last data = signed_data(sct, entry, certificate, issuer)?;
-        return check(sct.algorithm(), log_key, data, sct.signature, verifier);
+        last data = signed_data(read_sct, entry, certificate, issuer)?;
+        return check(read_sct.algorithm(), read_key, data, read_sct.signature, verifier);
     };
 
     let check = func(algorithm: Optional<AlgorithmIdentifier>, key: SubjectPublicKeyInfo, data: uint8[list],
@@ -372,13 +372,13 @@ export let Transparency = module (
     /// TimestampedEntry, with the SCT and the certificates read from their encodings. Its leaf hash is
     /// `merkle.leaf_hash<Sha256>(leaf)`.
     .[NoDiscard, Since("0.3.0")]
-    export let leaf_input = func(given: SignedCertificateTimestamp, entry: EntryType, certificate: Certificate,
+    export let leaf_input = func(sct: SignedCertificateTimestamp, entry: EntryType, certificate: Certificate,
         issuer: Optional<Certificate>) -> Result<uint8[list]> {
-        last sct = parse_sct(given.encoded, 0)?;
+        last read_sct = parse_sct(sct.encoded, 0)?;
         let out: uint8[list] = new([0, 0]);
-        words.append64_be(out, sct.timestamp);
+        words.append64_be(out, read_sct.timestamp);
         words.append_all(out, signed_entry(entry, certificate, issuer)?);
-        append16(out, sct.extensions);
+        append16(out, read_sct.extensions);
         return Result<uint8[list]>.Ok(out);
     };
 

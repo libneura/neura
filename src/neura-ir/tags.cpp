@@ -936,7 +936,8 @@ void finish_tags(const IrProgram& program, SymbolId first, std::size_t mark,
                         .with_code("E0913").label(verb + " a final method");
                     if (const auto tag = tag_span(overridden, TagId::Final))
                         error.label(*tag, in_quotes(overridden.name) + " is marked .Final here");
-                    error.help("give the method another name, or remove .Final from the base method");
+                    error.help(verb == "implements" ? "give the method another name, or remove .Final from the interface's method"
+                                                     : "give the method another name, or remove .Final from the base method");
                     throw error;
                 }
                 if (has_tag(overridden, TagId::Deprecated) && !inside_tagged(program, id, TagId::Deprecated)) {

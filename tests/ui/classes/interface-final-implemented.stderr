@@ -7,6 +7,6 @@ error[E0913]: method 'area' implements a final method
 7 |     export let area = func() -> int => 4;
   |                ^^^^ implements a final method
   |
-  = help: give the method another name, or remove .Final from the base method
+  = help: give the method another name, or remove .Final from the interface's method
 
 For more information about this error, try `neura explain E0913`.

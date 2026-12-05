@@ -1057,8 +1057,7 @@ export let Sql = module (
         /// @brief Whether the lease is still held.
         let open_now: bool = true;
 
-        /// @brief Wraps a lease; use `Pool.acquire`.
-        .Internal
+        /// @brief Wraps a lease; use `Pool.acquire`. The host refuses a number that it did not hand out.
         export let init = func(pool_value: string, handle_value: int64) {
             pool_name = pool_value;
             lease = handle_value;

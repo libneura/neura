@@ -68,6 +68,26 @@ class DotTagTests(unittest.TestCase):
                 self.require_success("check", "--fix", "--fix-only=E0272", "program.nra")
                 self.assertEqual(self.source.read_bytes(), dot)
 
+    def test_retired_modifier_tag_fix_keeps_the_documentation(self):
+        # A comment after '.Sealed' or '.Synchronized' must not end up between
+        # the documentation and the declaration once E0294's fix applies.
+        self.source.write_text(
+            "/// The shape of every figure.\n"
+            ".Sealed // only this file extends it\n"
+            "let Shape = class (\n    export let f = func -> int => 1;\n);\n"
+            "/// A counter.\n"
+            ".Synchronized\n"
+            "// guarded\n"
+            "let Counter = class (\n    export let f = func -> int => 1;\n);\n",
+            encoding="utf-8",
+        )
+        self.require_success("check", "--fix", "--fix-only=E0294", "program.nra")
+        self.require_success("check", "program.nra")
+        symbols = json.loads(self.require_success("docs", "program.nra"))["files"][0]["symbols"]
+        documented = {symbol["name"]: symbol.get("documentation", {}).get("text") for symbol in symbols}
+        self.assertEqual(documented["Shape"], "The shape of every figure.")
+        self.assertEqual(documented["Counter"], "A counter.")
+
     def test_tag_fixtures_are_formatted(self):
         self.require_success("fmt", "--check", str(FIXTURES / "dot-tags.nra"))
         self.assertNotEqual(self.neura("fmt", "--check", str(FIXTURES / "hash-tags.nra")).returncode, 0)

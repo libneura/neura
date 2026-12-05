@@ -930,24 +930,43 @@ private:
         Span removed = removed_item.value_or(group.value_or(Span{sigil.span.file, sigil.span.line, sigil.span.column,
                                                                  sigil.span.offset,
                                                                  tag.span.offset + tag.span.length - sigil.span.offset}));
+        const auto& place = tokens_[std::min(at, tokens_.size() - 1)].span;
+        const Span insert{place.file, place.line, place.column, place.offset, 0};
+        std::vector<DiagnosticEdit> edits{{removed, ""}, {insert, word + " "}};
+        auto applicability = Applicability::MachineApplicable;
+        std::optional<std::string> kept;
         if (!removed_item) {
             if (const auto file = SourceMap::global().find(removed.file)) {
                 const auto& text = file->text();
-                auto end = removed.offset + removed.length;
-                end = std::min(text.find_first_not_of(" \t\r\n", end), text.size());
-                // Up to the next line's indentation, or the next word on
-                // the same line.
-                removed.length = end - removed.offset;
+                const auto end = std::min(text.find_first_not_of(" \t\r\n", removed.offset + removed.length),
+                                          text.size());
+                if (text.compare(end, 2, "//") != 0 && text.compare(end, 2, "/*") != 0) {
+                    // Up to the next line's indentation, or the next word on
+                    // the same line.
+                    removed.length = end - removed.offset;
+                    edits.front().span = removed;
+                } else if (first == 0 || tokens_[first - 1].span.offset < end) {
+                    // A comment lies between the tag and the declaration:
+                    // removing the tag would put it between a documentation
+                    // comment and the declaration, which ends the
+                    // documentation (CoreLanguage.md, Comments). The word
+                    // takes the tag's place instead; `neura fmt` orders the
+                    // modifiers.
+                    edits = {{removed, word}};
+                } else {
+                    // A comment and then more tags follow: neither the tag's
+                    // place (before tags) nor the removal keeps both.
+                    applicability = Applicability::MaybeIncorrect;
+                    kept = "a comment follows the tag; check that the declaration keeps its documentation";
+                }
             }
         }
-        const auto& place = tokens_[std::min(at, tokens_.size() - 1)].span;
-        const Span insert{place.file, place.line, place.column, place.offset, 0};
-        record(Diagnostic(tag.name_span, "the tag '." + tag.name + "' is retired; write the word '" + word + "'")
-                   .with_code("E0294")
-                   .label("retired tag")
-                   .note("'sealed' and 'synchronized' are modifiers, written before 'let', 'const' or 'last'")
-                   .suggest("write '" + word + "' before the declaration", {{removed, ""}, {insert, word + " "}},
-                            Applicability::MachineApplicable));
+        auto error = Diagnostic(tag.name_span, "the tag '." + tag.name + "' is retired; write the word '" + word + "'")
+                         .with_code("E0294")
+                         .label("retired tag")
+                         .note("'sealed' and 'synchronized' are modifiers, written before 'let', 'const' or 'last'");
+        if (kept) error.note(*kept);
+        record(error.suggest("write '" + word + "' before the declaration", std::move(edits), applicability));
     }
 
 

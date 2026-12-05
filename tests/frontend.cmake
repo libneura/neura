@@ -668,8 +668,8 @@ let Tools = module (
 );
 ]=] "3:5" "host callbacks are only allowed in standard library modules")
 
-# `last` bindings (CoreLanguage.md, "Deferred assignment"). `last` is a
-# contextual word: it declares only when an identifier follows it.
+# `last` bindings (CoreLanguage.md, "Deferred assignment"). `last` declares
+# only when an identifier follows it; as a name it is a member's.
 file(WRITE "${TEST_DIR}/last-accepted.nra" [=[
 let Collection = class (
     export let last = func -> int => 3;
@@ -684,14 +684,14 @@ let Collection = class (
         }
     };
 );
-let last = func(values: int[]) -> int => values[values.length - 1];
+let Pick = module (export let last = func(values: int[]) -> int => values[values.length - 1];);
 let tail = func(values: int[]) -> int {
-    let last = [0, 0];
-    last[0] = values[0];
-    last = [1, 2];
-    return last[0];
+    let pair = [0, 0];
+    pair[0] = values[0];
+    pair = [1, 2];
+    return pair[0];
 };
-let latest = func(items: Collection) -> int => items.last() + last([1, 2]);
+let latest = func(items: Collection) -> int => items.last() + Pick.last([1, 2]);
 let choose = func(flag: bool, other: bool) -> int {
     last value: int;
     if (flag && other) {

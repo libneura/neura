@@ -96,7 +96,7 @@ let ProgramCalls = module:program.Entry (
         return total;
     };
 
-    let loop = func(size: int32) -> int64 {
+    let loop_ = func(size: int32) -> int64 {
         let total: int64 = 0;
         for (let i = 0; i < size; i = i + 1) {
             total = add(total, twist(i as int64));
@@ -161,7 +161,7 @@ let ProgramCalls = module:program.Entry (
             size = result.value_or<int32>(int32s.parse(args[1]), 20);
         }
         if (kind == "calls") {
-            report("loop", ProgramCalls.loop(size * 10));
+            report("loop", loop_(size * 10));
             report("fib", fib((size % 18) as int64));
             let even: int64 = 0;
             if (is_even((size * 7) as int64)) {

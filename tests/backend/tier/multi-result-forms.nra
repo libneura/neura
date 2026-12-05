@@ -14,7 +14,7 @@ prepare(0 as uint32);
 let Forms = module:program.Entry (
     let add = func(a: int64, b: int64) -> int64 => a + b;
 
-    let loop = func(n: int64) -> int64 {
+    let loop_ = func(n: int64) -> int64 {
         let s: int64 = 0;
         for (let i: int64 = 0; i < n; i = i + 1) {
             s = add(s, i);
@@ -23,7 +23,7 @@ let Forms = module:program.Entry (
     };
 
     export let.override main = func(args: string[]) -> program.ExitCode {
-        if (Forms.loop(10) == 45) {
+        if (loop_(10) == 45) {
             return program.ExitCode.Ok;
         }
         return program.ExitCode.Failure;

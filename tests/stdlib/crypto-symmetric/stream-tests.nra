@@ -46,8 +46,8 @@ let StreamTests = module (
             plaintexts: uint8[list][list], expected: uint8[list][list]) {
         let encryptor = new online.StreamEncryptor<K>(cipher, prefix, data);
         for (let i = 0; i < plaintexts.length; i++) {
-            last sealed_ = encryptor.seal_segment(plaintexts[i], i == plaintexts.length - 1);
-            test.assert_equal_string(hex.encode(expected[i]), hex.encode(sealed_));
+            last sealed_bytes = encryptor.seal_segment(plaintexts[i], i == plaintexts.length - 1);
+            test.assert_equal_string(hex.encode(expected[i]), hex.encode(sealed_bytes));
         }
         test.assert(encryptor.is_ended());
         last whole = hex.encode(joined(plaintexts));
@@ -90,17 +90,17 @@ let StreamTests = module (
             last data = decode(rows[i + 3]);
             last count = test.assert_ok(int32s.parse(rows[i + 4]));
             last plaintexts = split(rows[i + 5], count);
-            last sealed_ = split(rows[i + 6], count);
+            last sealed_bytes = split(rows[i + 6], count);
             if (rows[i] == "aes-gcm") {
-                check<SymmetricKey<aes_gcm.AesGcm>>(new aes_gcm.AesGcm(key), prefix, data, plaintexts, sealed_);
+                check<SymmetricKey<aes_gcm.AesGcm>>(new aes_gcm.AesGcm(key), prefix, data, plaintexts, sealed_bytes);
             } else if (rows[i] == "aes-gcm-siv") {
-                check<SymmetricKey<aes_gcm_siv.AesGcmSiv>>(new aes_gcm_siv.AesGcmSiv(key), prefix, data, plaintexts, sealed_);
+                check<SymmetricKey<aes_gcm_siv.AesGcmSiv>>(new aes_gcm_siv.AesGcmSiv(key), prefix, data, plaintexts, sealed_bytes);
             } else if (rows[i] == "chacha20-poly1305") {
                 check<SymmetricKey<chacha20_poly1305.ChaCha20Poly1305>>(new chacha20_poly1305.ChaCha20Poly1305(key), prefix,
-                    data, plaintexts, sealed_);
+                    data, plaintexts, sealed_bytes);
             } else {
                 check<SymmetricKey<xchacha20_poly1305.XChaCha20Poly1305>>(new xchacha20_poly1305.XChaCha20Poly1305(key),
-                    prefix, data, plaintexts, sealed_);
+                    prefix, data, plaintexts, sealed_bytes);
             }
         }
     };

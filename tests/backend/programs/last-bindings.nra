@@ -89,7 +89,7 @@ let early = func(limit: int) -> int {
     return adder(1);
 };
 
-// `last` as a function value: called, and reassigned.
+// A function value: called, and reassigned.
 let tail_value = func(values: int[]) -> int {
     let last_ = func(items: int[]) -> int => items[items.length - 1];
     let first = last_(values);
@@ -116,7 +116,7 @@ let LastBindings = module:program.Entry (
         let plain = new Account("linus", false);
         console.print_line(basic.last() + " " + premium.last() + " " + plain.last() + " " + basic.currency);
 
-        // `last` as an ordinary local name, with every expression form.
+        // A local beside a field named `last`, with every expression form.
         let last_ = new Node();
         last_.value = 7;
         last_.last = true;

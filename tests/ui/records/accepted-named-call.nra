@@ -1,4 +1,5 @@
-// Parenthesized, the callee is a call with a named argument (edge case 13).
-let record = func(count: int) -> int => count;
+// Parenthesized, a member named `record` is a callee with a named argument
+// (edge case 13).
+let Calls = module (export let record = func(count: int) -> int => count;);
 let limit = 3;
-let x = (record)(count: limit);
+let x = (Calls.record)(count: limit);

@@ -277,7 +277,7 @@ let t=['\t','\\','\'','\x41','\xff'];let n='a'..'z';let y=t[0]+'B';let s=$"{'}'}
         self.assertIn('    } else if (.[Note("n"), Unit("ms")] let q = 2; q > 0) {\n', formatted)
 
     def test_for_header_and_overload_groups(self):
-        source = '''let Example=module(export let run=func(){for(let i=0;i<10;i++){if(i==3){continue;}else{let last=i;last++;}}}or func(value:int){do{value--;}while(value>0);};);'''
+        source = '''let Example=module(export let run=func(){for(let i=0;i<10;i++){if(i==3){continue;}else{let last_=i;last_++;}}}or func(value:int){do{value--;}while(value>0);};);'''
         formatted = self.formatted(source)
         self.assertIn('for (let i = 0; i < 10; i++) {', formatted)
         self.assertIn('} else {', formatted)

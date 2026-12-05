@@ -22,10 +22,10 @@ let MemoryKeyStoreTests = module (
         last imported = bytes(values[0]);
         last wrap = test.assert_ok(store.import_key(Algorithm.Aes512Siv, "encryption", imported));
         imported[0] = 255;
-        last sealed_ = test.assert_ok(store.wrap_key(wrap, bytes(values[2]), bytes(values[3])));
-        test.assert_equal_string(values[4], hex.encode(sealed_));
-        test.assert_equal_string(values[2], hex.encode(test.assert_ok(store.unwrap_key(wrap, sealed_, bytes(values[3])))));
-        test.assert_equal_string("crypto.authentication", code(test.assert_err(store.unwrap_key(wrap, sealed_, new))));
+        last sealed_bytes = test.assert_ok(store.wrap_key(wrap, bytes(values[2]), bytes(values[3])));
+        test.assert_equal_string(values[4], hex.encode(sealed_bytes));
+        test.assert_equal_string(values[2], hex.encode(test.assert_ok(store.unwrap_key(wrap, sealed_bytes, bytes(values[3])))));
+        test.assert_equal_string("crypto.authentication", code(test.assert_err(store.unwrap_key(wrap, sealed_bytes, new))));
         test.assert_equal_string("crypto.key_usage", code(test.assert_err(store.sign(wrap, new))));
 
         last ed = test.assert_ok(store.import_key(Algorithm.Ed25519, "signature", bytes(values[5])));

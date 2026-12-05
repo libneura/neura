@@ -151,15 +151,22 @@ check_accepted(join_twice "${work}" [=[
         }
 ]=] "4\ntrue\n")
 
-# Programs that use the three words as names keep their meaning (C3).
-check_accepted(words_as_names "let pick = func -> int => 2;\n" [=[
-        let scope = 3;
-        let spawn = func(x: int) -> int => x + scope;
-        let select = spawn(4);
-        scope = select + pick();
-        console.print_line(scope.to_string());
-        console.print_line(spawn(scope).to_string());
-]=] "9\n12\n")
+# Members named with the three words keep their meaning, reached through
+# their owner (C3).
+check_accepted(words_as_names [=[
+let pick = func -> int => 2;
+let Names = class (
+    export let scope: int = 3;
+    export let spawn = func(x: int) -> int => x + instance.scope;
+    export let init = func { };
+);
+]=] [=[
+        let names = new Names();
+        let chosen = names.spawn(4);
+        names.scope = chosen + pick();
+        console.print_line(names.scope.to_string());
+        console.print_line(names.spawn(names.scope).to_string());
+]=] "9\n18\n")
 
 check_accepted(words_as_members [=[
 let Words = module (
@@ -452,12 +459,12 @@ check_accepted(hooked_root "${hooked_getter}" [=[
 
 check_rejection(hooked_thread_safe [=[
 let count: int = 0;
-let record = func() {
+let record_ = func() {
     count = 1;
 };
 let Token = class (
     | set: {
-        record();
+        record_();
         return value;
     };
     export let id = func() -> int => 7;
@@ -468,7 +475,7 @@ let admitted = func() -> int {
     return value.id();
 };
 ]=] "" "14:1" [[error\[E0608\]: .*uses the reassignable binding 'count']])
-check_labels(hooked_thread_safe [[calls '\$class_set']] "calls 'record'")
+check_labels(hooked_thread_safe [[calls '\$class_set']] "calls 'record_'")
 
 check_accepted(hooked_spawn_safe [=[
 const Answer: int = 42;
@@ -740,23 +747,25 @@ check_accepted(select_nested "${channels_import}" [=[
         }
 ]=] "outer\ninner 2\n")
 
-# The contextual words stay ordinary names next to the forms they begin: a local named select, a function named
-# scope called as a statement, and fields named spawn and select.
+# Members named with the words sit next to the forms the words begin: a function named scope called through its
+# module as a statement, and fields named spawn and select.
 check_accepted(words_next_to_forms [=[
 let channels = import:Std.Concurrent.Channel;
-let scope = func(x: int) { console.print_line("function scope " + x.to_string()); };
+let Log = module (
+    export let scope = func(x: int) { console.print_line("function scope " + x.to_string()); };
+);
 let Box = class (
     export let spawn: int = 4;
     export let select: int = 5;
     export let init = func { };
 );
 ]=] [=[
-        let select = 3;
-        scope(select);
+        let chosen = 3;
+        Log.scope(chosen);
         let box = new Box();
-        console.print_line((box.spawn + box.select + select).to_string());
+        console.print_line((box.spawn + box.select + chosen).to_string());
         let [sender, receiver, closer] = channels.open<int>(1);
-        sender.send(select);
+        sender.send(chosen);
         scope {
             select {
                 let message = receiver.receive() => { console.print_line("received"); },

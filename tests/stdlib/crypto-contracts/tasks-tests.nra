@@ -13,9 +13,9 @@ let TasksTests = module (
     let work = func(n: int) -> int {
         last digest = sha2.sha256(new([n as uint8]));
         last tag = hmac.mac<sha3.Sha3_256>(digest, digest);
-        last sealed_ = new aes_gcm.AesGcm(digest).seal(new([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]), tag, new);
+        last sealed_bytes = new aes_gcm.AesGcm(digest).seal(new([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]), tag, new);
         last stretched = argon2.argon2id(digest, digest, new argon2.Argon2Params(8, 1, 1, 16));
-        return sealed_.length + blake3.hash(stretched, 8).length;
+        return sealed_bytes.length + blake3.hash(stretched, 8).length;
     };
 
     export let test_primitives_in_tasks = func {

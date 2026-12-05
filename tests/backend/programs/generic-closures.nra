@@ -38,7 +38,7 @@ let GenericClosures = module:program.Entry (
         return Action.Callback(read_later<T>(value));
     };
 
-    let defer = func<T>(value: T) -> Deferred<T> {
+    let defer_ = func<T>(value: T) -> Deferred<T> {
         return Deferred<T>.Callback(remember<T>(value));
     };
 
@@ -101,7 +101,7 @@ let GenericClosures = module:program.Entry (
         match (remember_action<bool>(true)) {
             Action.Callback(run) => { report(run() == 5); }
         }
-        match (GenericClosures.defer<int>(7)) {
+        match (defer_<int>(7)) {
             Deferred.Callback(run) => { report(run() == 7); }
         }
         let callback = wrap<int>(identity);

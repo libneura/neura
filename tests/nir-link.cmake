@@ -541,7 +541,7 @@ let Tagged = module (
     export let Sealed = class ();
     export let Locked = class (
         export last x: int;
-        #Internal
+        .Internal
         export let init = func(x: int) => set;
     );
     export let locked = func() -> Locked => new Locked(5);

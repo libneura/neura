@@ -1821,10 +1821,19 @@ private:
             if (!valid(node.symbol) || symbol(node.symbol).kind != SymbolKind::Function) return;
             const auto& function = symbol(node.symbol);
             given = substitute_type(function.type, function.generics, node.type_arguments);
-            // A starting binding's call yields the request's handle, which
-            // lowering wraps in the Started<T> its declaration gives.
-            if (node.op == IrOp::ExternalCall && started_binding(function))
-                given = IrType{TypeKind::Integer, "uint64", no_symbol, {}};
+            // A starting binding's call yields the request's uint64 handle,
+            // which an allocation of the Started<T> its declaration gives
+            // wraps (lowering, NeuraIR 1.20); the converter makes the call
+            // yield the handle whatever type the node states.
+            if (node.op == IrOp::ExternalCall && started_binding(function)) {
+                const IrType handle{TypeKind::Integer, "uint64", no_symbol, {}};
+                if (node.type != handle)
+                    report(node.span, "external call of the starting host binding '" + function.name + "' has type " +
+                                          describe(node.type) +
+                                          ", but it yields the request's uint64 handle, which an allocation of " +
+                                          describe(*given) + " must wrap");
+                return;
+            }
             if (node.op == IrOp::VirtualCall) given = through_owner(std::move(*given), function.owner, receiver);
             role = node.op == IrOp::Call ? "call" : node.op == IrOp::VirtualCall ? "virtual call" : "external call";
             break;

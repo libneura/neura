@@ -1137,10 +1137,11 @@ private:
             } else if (word.text == "extension") {
                 result.extension = true;
                 result.extension_word = word.span;
+                // As for 'let.extension', the declaration is not read on.
                 if (block_depth_ > 0)
-                    record(malformed_extension(word.span, "'extension' belongs to a file or a module, not a block"));
-                else if (owner == Declaration::Kind::Class || owner == Declaration::Kind::Interface)
-                    record(malformed_extension(word.span, "'extension' belongs to a file or a module, not a class"));
+                    throw malformed_extension(word.span, "'extension' belongs to a file or a module, not a block");
+                if (owner == Declaration::Kind::Class || owner == Declaration::Kind::Interface)
+                    throw malformed_extension(word.span, "'extension' belongs to a file or a module, not a class");
             } else if (word.text == "sealed" || word.text == "synchronized") {
                 // The word sets the attribute that the tag of the same name
                 // set (Tags.md): it is read as that tag, with the word's span.

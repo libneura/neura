@@ -37,8 +37,9 @@ bool library_declaration(const IrProgram& program, SymbolId id);
 // library-internal as well when one of its type arguments is; the class of a
 // function value is library-internal when a parameter or result type is. Program
 // declarations, and compiler-made symbols that belong to no file, are never
-// library-internal. `#Internal` is not part of this definition;
-// verify_library_visibility applies it.
+// library-internal. A declaration tagged `#Internal`, or one inside a tagged
+// declaration, is library-internal as an unexported one is, unless a visible
+// exported library alias names it.
 class LibraryVisibility {
 public:
     explicit LibraryVisibility(const IrProgram& program);
@@ -68,13 +69,12 @@ private:
 //   a variant, a type test or cast, an unpack from any, a base, an overridden
 //   method or an implemented interface) is program-visible.
 // - A member it reaches through a value (a field, or a method called or
-//   bound on a receiver) is exported; its class need not be visible.
-// - No declaration it names or reaches is tagged `#Internal`, on itself or on
-//   an enclosing declaration, as reflection decides: the constructor that an
-//   allocation or a base initialization runs, and the direct base's own
-//   constructor that a class without one runs, included. In the rules about
-//   types below, a class, interface or enum tagged so counts as a
-//   library-internal one.
+//   bound on a receiver) is exported and not itself tagged `#Internal`; its
+//   class need not be visible.
+// - A constructor is named, not reached: the one an allocation or a base
+//   initialization names is program-visible, and so is the direct base's own
+//   constructor that a base initialization naming none, or a class without a
+//   constructor, runs.
 // - A value of a library-internal type is never made from nothing: no
 //   literal, nil or conversion has such a type, no type argument mentions
 //   one unless an argument of the same call holds a value whose type does,

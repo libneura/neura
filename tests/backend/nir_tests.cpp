@@ -4908,9 +4908,9 @@ export let Main = module : program.Entry (
     fs::remove_all(directory);
 }
 
-// A standard library member tagged `#Internal`, on itself or on an enclosing
-// declaration, is not for programs, even when it is exported and reached
-// through a value. Forged on the base's `Std.Ui.View.descriptor`: a read added
+// A standard library member tagged `#Internal` itself is not for programs,
+// even when it is exported and reached through a value. Forged on the
+// installed `Std.Ui.View.descriptor`: a read added
 // over a local and over a parameter, and a call of `Component.current_view`
 // repointed to `render_now`. Each is refused by the rule, by a build and
 // through an imported artifact. The generated `Std.Ui.Internal.Build` calls
@@ -5044,7 +5044,7 @@ export let Main = module : program.Entry (
         {"a repointed call", "'Ui.Component.render_now'", [&](IrProgram& p) { return render_now(p, "main"); },
          [&](IrProgram& p) { return render_now(p, "current"); }},
     };
-    const std::string rule = "a program uses the #Internal-tagged ";
+    const std::string rule = "a member reached through a value is the #Internal-tagged ";
     for (const auto& forge : forges) {
         const auto expected = rule + forge.target;
         {
@@ -5077,16 +5077,21 @@ export let Main = module : program.Entry (
     fs::remove_all(directory);
 }
 
-// A class tagged `#Internal`, or a tagged constructor, is the library's alone.
-// In a copy of the library with a tagged class and classes with tagged
-// constructors, honest programs are forged by repointing an untagged twin to
-// the tagged declaration: a type test and a cast of the tagged class, `new`,
-// `super.init`, an `=> set` constructor, and a class without a constructor
-// over a tagged base constructor, directly and with a program class between.
-// Each is refused by the rule, by a build and through an imported artifact. A
-// program that holds a value of the tagged class in a local and in a generic
-// parameter, and one that constructs a library class without a constructor
-// over a tagged base constructor, build by every route.
+// A declaration tagged `#Internal`, or one inside a tagged declaration, is
+// library-internal unless a visible library alias names it, and a member
+// reached through a value is limited by its own export and its own tag. In a
+// copy of the library with tagged declarations, honest programs are forged by
+// repointing an untagged twin: a type test, a cast, `new`, `super.init`, an
+// `=> set` constructor, a base initialization that names no constructor, a
+// class without a constructor over a tagged base constructor (directly and
+// with a program class between), a function of a tagged module, a tagged
+// base, a parameter's default variant of a tagged enum, and an override of a
+// tagged method. Each is refused by the rule with its own message, by a
+// build and through an imported artifact. Programs that hold a value of a
+// tagged class, construct a library class without a constructor over a
+// tagged base constructor, construct a tagged class through a library alias,
+// or call an untagged method of a tagged class through a value build by every
+// route.
 NEURA_TEST(nir, a_program_names_no_type_or_constructor_tagged_internal) {
     const auto stamp = std::to_string(std::chrono::steady_clock::now().time_since_epoch().count());
     const auto library = fs::temp_directory_path() / ("neura-nir-tagged-lib-" + stamp);
@@ -5105,10 +5110,34 @@ NEURA_TEST(nir, a_program_names_no_type_or_constructor_tagged_internal) {
     .Internal
     export let Secret = class (
         export let init = func {};
+
+        export let count = func -> int => 4;
     );
 
     export let any_secret = func -> class => new Secret();
     export let make_secret = func -> Secret => new Secret();
+
+    .Internal
+    export let Hidden = module (
+        export let helper = func -> int => 1;
+
+        export let Thing = class (
+            export let init = func {};
+
+            export let count = func -> int => 3;
+        );
+    );
+
+    export let Shown = module (
+        export let helper = func -> int => 1;
+    );
+
+    export let Thing = Hidden.Thing;
+
+    export let Shade = enum (Light, Dark);
+
+    .Internal
+    export let Tint = enum (Light, Dark);
 );
 )nra";
     std::ofstream(library / "std" / "zz" / "based.nra", std::ios::binary) << R"nra(export let Based = module (
@@ -5145,55 +5174,124 @@ NEURA_TEST(nir, a_program_names_no_type_or_constructor_tagged_internal) {
     export let HidMid = class:Hid0 (
         export let more = func -> int => 8;
     );
+
+    export let Hooked = class (
+        export let init = func {};
+
+        .Internal
+        export let hook = func -> int => 1;
+
+        export let run = func -> int => hook();
+    );
+
+    export let Hooks = class (
+        export let init = func {};
+
+        export let hook = func -> int => 1;
+
+        export let run = func -> int => hook();
+    );
 );
 )nra";
+    using Pairs = std::vector<std::pair<std::string, std::string>>;
     struct Case {
         std::string name;
         std::string declarations;
         std::string run;
-        std::vector<std::pair<std::string, std::string>> remap;
+        Pairs remap;
         std::string expected;
+        std::function<void(IrProgram&)> edit;
     };
-    const std::vector<std::pair<std::string, std::string>> to_secret{{"Kinds.Plain", "Kinds.Secret"}};
-    const std::vector<std::pair<std::string, std::string>> to_base{
-        {"Based.Open", "Based.Base"}, {"Open.init", "Base.init"}, {"Open.value", "Base.value"}};
-    const std::vector<std::pair<std::string, std::string>> to_hid0{
-        {"Based.Pub0", "Based.Hid0"}, {"Pub0.init", "Hid0.init"}, {"Pub0.value", "Hid0.value"}};
-    const std::string named = "#Internal-tagged ";
-    const std::string used = "a program uses the #Internal-tagged ";
-    const std::string implicit = "a program class without a constructor runs the #Internal-tagged ";
+    const auto find = [](const IrProgram& program, const std::string& qualified) {
+        const auto dot = qualified.find('.');
+        for (SymbolId id = 0; id < program.symbols.size(); ++id) {
+            const auto& item = program.symbols[id];
+            if (item.name == qualified.substr(dot + 1) && library_declaration(program, id) &&
+                item.owner < program.symbols.size() && program.symbols[item.owner].name == qualified.substr(0, dot))
+                return id;
+        }
+        return no_symbol;
+    };
+    const auto each_program_node = [](IrProgram& program, const std::function<void(IrNode&)>& visit) {
+        const std::function<void(IrNode&)> walk = [&](IrNode& node) {
+            visit(node);
+            for (auto* region : {&node.operands, &node.body, &node.alternative})
+                for (auto& child : *region) walk(child);
+        };
+        for (auto& body : program.bodies)
+            if (!library_declaration(program, body.owner))
+                for (auto& node : body.instructions) walk(node);
+    };
+    // A base initialization that names no constructor.
+    const auto unnamed_base = [&](IrProgram& program) {
+        bool cleared = false;
+        each_program_node(program, [&](IrNode& node) {
+            if (node.op != IrOp::BaseInitialize) return;
+            node.symbol = no_symbol;
+            cleared = true;
+        });
+        check(cleared, "the forge cleared a base initialization's constructor");
+    };
+    const Pairs to_secret{{"Kinds.Plain", "Kinds.Secret"}, {"Plain.init", "Secret.init"}};
+    const Pairs to_base{{"Based.Open", "Based.Base"}, {"Open.init", "Base.init"}, {"Open.value", "Base.value"}};
+    const Pairs to_hid0{{"Based.Pub0", "Based.Hid0"}, {"Pub0.init", "Hid0.init"}, {"Pub0.value", "Hid0.value"}};
+    const Pairs to_hooked{
+        {"Based.Hooks", "Based.Hooked"}, {"Hooks.init", "Hooked.init"}, {"Hooks.hook", "Hooked.hook"}, {"Hooks.run", "Hooked.run"}};
+    const std::string tagged = " #Internal-tagged ";
     const std::vector<Case> cases{
         {"a type test", "",
-         "let v = kinds.any_secret();\n        if (v is p: kinds.Plain) { return 1; }\n        return 0;",
-         to_secret, named + "'Kinds.Secret'"},
-        {"a cast", "", "let v = kinds.any_secret();\n        let p = v as kinds.Plain;\n        return 0;",
-         to_secret, named + "'Kinds.Secret'"},
-        {"new", "", "return new based.Open(5).value();", to_base, used + "'Based.Base.init'"},
+         "let v = kinds.any_secret();\n        if (v is kinds.Plain) { return 1; }\n        return 0;", to_secret,
+         "a type argument names the" + tagged + "'Kinds.Secret'", {}},
+        {"a cast", "", "let v = kinds.any_secret();\n        let p = v as kinds.Plain;\n        return 0;", to_secret,
+         "a program names the type" + tagged + "'Kinds.Secret'", {}},
+        {"new", "", "return new based.Open(5).value();", to_base, "a program names the" + tagged + "'Based.Base.init'",
+         {}},
         {"super.init",
          "export let D = class:based.Open (\n        export let init = func(n: int) {\n            super.init(n);\n"
          "        };\n    );\n",
-         "return new D(5).value();", to_base, used + "'Based.Base.init'"},
+         "return new D(5).value();", to_base, "a program names the" + tagged + "'Based.Base.init'", {}},
         {"an => set constructor",
          "export let D = class:based.Pub0 (\n        let k: int;\n\n        export let init = func(k: int) => set;\n"
          "    );\n",
-         "return new D(3).value();", to_hid0, used + "'Based.Hid0.init'"},
+         "return new D(3).value();", to_hid0, "a program names the" + tagged + "'Based.Hid0.init'", {}},
+        {"a base initialization that names no constructor",
+         "export let D = class:based.Pub0 (\n        export let init = func {\n            super.init();\n"
+         "        };\n    );\n",
+         "return new D().value();", to_hid0,
+         "a base initialization that names no constructor runs the" + tagged + "'Based.Hid0.init'", unnamed_base},
         {"a class without a constructor",
          "export let D = class:based.Pub0 (\n        export let extra = func -> int => 1;\n    );\n",
-         "return new D().value();", to_hid0, implicit + "'Based.Hid0.init'"},
+         "return new D().value();", to_hid0,
+         "a program class without a constructor runs the" + tagged + "'Based.Hid0.init'", {}},
         {"a program class between",
          "export let M = class:based.Pub0 (\n        export let extra = func -> int => 1;\n    );\n\n"
          "    export let D = class:M (\n        export let init = func {\n            super.init();\n        };\n"
          "    );\n",
-         "return new D().value();", to_hid0, implicit + "'Based.Hid0.init'"},
+         "return new D().value();", to_hid0,
+         "a program class without a constructor runs the" + tagged + "'Based.Hid0.init'", {}},
+        {"a function of a tagged module", "", "return kinds.Shown.helper();", {{"Shown.helper", "Hidden.helper"}},
+         "a program names the" + tagged + "'Kinds.Hidden.helper'", {}},
+        {"a tagged base", "export let D = class:kinds.Plain (\n        export let extra = func -> int => 1;\n    );\n",
+         "return new D().extra();", to_secret, "a program declaration names the" + tagged + "'Kinds.Secret'", {}},
+        {"a parameter's default variant", "export let pick = func(shade: kinds.Shade = kinds.Shade.Light) -> int => 1;\n",
+         "return 0;", {{"Kinds.Shade", "Kinds.Tint"}, {"Shade.Light", "Tint.Light"}},
+         "a program declaration names the" + tagged + "'Kinds.Tint.Light'", {}},
+        {"an override",
+         "export let D = class:based.Hooks (\n        export let.override hook = func -> int => 2;\n    );\n",
+         "return new D().run();", to_hooked,
+         "a program declaration overrides the" + tagged + "'Based.Hooked.hook'", {}},
         {"a held value", "export let hold = func<T>(item: T) -> T => item;\n",
          "let secret = kinds.make_secret();\n        let held = hold(secret);\n"
          "        return held == secret ? 1 : 0;",
-         {}, ""},
+         {}, "", {}},
         {"a library class between",
          "export let D = class:based.HidMid (\n        export let init = func {\n            super.init();\n"
          "        };\n    );\n\n    export let E = class:based.HidMid (\n"
          "        export let extra = func -> int => 1;\n    );\n",
-         "return new based.HidMid().value() + new D().value() + new E().more();", {}, ""},
+         "return new based.HidMid().value() + new D().value() + new E().more();", {}, "", {}},
+        {"a tagged class through a library alias", "", "return new kinds.Thing().count();", {}, "", {}},
+        {"an untagged member of a tagged class through a value", "", "return kinds.make_secret().count();", {}, "",
+         {}},
     };
     const auto module_text = [](const Case& item) {
         return "let based = import:Std.Zz.Based;\nlet kinds = import:Std.Zz.Kinds;\n\nexport let Lib = module (\n    " +
@@ -5208,19 +5306,9 @@ NEURA_TEST(nir, a_program_names_no_type_or_constructor_tagged_internal) {
     };
     std::ofstream(directory / "main.nra") << program_text("Lib");
     std::ofstream(directory / "imports.nra") << program_text("\"lib.nir\".Lib");
-    const auto find = [](const IrProgram& program, const std::string& qualified) {
-        const auto dot = qualified.find('.');
-        for (SymbolId id = 0; id < program.symbols.size(); ++id) {
-            const auto& item = program.symbols[id];
-            if (item.name == qualified.substr(dot + 1) && library_declaration(program, id) &&
-                item.owner < program.symbols.size() && program.symbols[item.owner].name == qualified.substr(0, dot))
-                return id;
-        }
-        return no_symbol;
-    };
-    // Every type, target and base of the program's own code that names the
-    // first declaration of a pair now names the second.
-    const auto repoint = [&](IrProgram& program, const std::vector<std::pair<std::string, std::string>>& pairs) {
+    // Every type, target, base and overridden method of the program's own
+    // code that names the first declaration of a pair now names the second.
+    const auto repoint = [&](IrProgram& program, const Pairs& pairs) {
         std::map<SymbolId, SymbolId> map;
         for (const auto& [from, to] : pairs) {
             const auto source = find(program, from), target = find(program, to);
@@ -5228,38 +5316,32 @@ NEURA_TEST(nir, a_program_names_no_type_or_constructor_tagged_internal) {
             map[source] = target;
         }
         std::size_t edits = 0;
-        const std::function<void(IrType&)> retype = [&](IrType& type) {
-            if (const auto found = map.find(type.symbol); found != map.end()) {
+        const auto moved = [&](SymbolId& id) {
+            if (const auto found = map.find(id); found != map.end()) {
+                id = found->second;
                 ++edits;
-                if (type.name == program.symbols[type.symbol].type.name)
-                    type.name = program.symbols[found->second].type.name;
-                type.symbol = found->second;
             }
+        };
+        const std::function<void(IrType&)> retype = [&](IrType& type) {
+            if (map.contains(type.symbol) && type.name == program.symbols[type.symbol].type.name)
+                type.name = program.symbols[map.at(type.symbol)].type.name;
+            moved(type.symbol);
             for (auto& argument : type.arguments) retype(argument);
         };
-        const std::function<void(IrNode&)> walk = [&](IrNode& node) {
+        each_program_node(program, [&](IrNode& node) {
             retype(node.type);
             for (auto& argument : node.type_arguments) retype(argument);
-            if (const auto found = map.find(node.symbol); found != map.end()) {
-                node.symbol = found->second;
-                ++edits;
-            }
-            for (auto* region : {&node.operands, &node.body, &node.alternative})
-                for (auto& child : *region) walk(child);
-        };
-        for (auto& body : program.bodies)
-            if (!library_declaration(program, body.owner))
-                for (auto& node : body.instructions) walk(node);
+            moved(node.symbol);
+        });
         for (SymbolId id = 0; id < program.symbols.size(); ++id) {
             auto& item = program.symbols[id];
             if (library_declaration(program, id)) continue;
             retype(item.type);
-            if (const auto found = map.find(item.base); found != map.end()) {
-                item.base = found->second;
-                ++edits;
-            }
+            moved(item.base);
+            moved(item.overrides);
+            for_each_attribute_symbol(item.attributes, [&](SymbolId& target) { moved(target); });
         }
-        check(edits > 0, "the forge repointed a type, a target or a base");
+        check(edits > 0, "the forge repointed a type, a target, a base or an override");
     };
     const auto lower = [&](const std::string& file) {
         return lower_sources({fs::canonical(directory / file)}, {directory}, library);
@@ -5287,9 +5369,13 @@ NEURA_TEST(nir, a_program_names_no_type_or_constructor_tagged_internal) {
             fail(item.name + ": the untagged program was refused: " + error.what());
         }
         if (item.expected.empty()) continue;
-        repoint(program, item.remap);
-        repoint(artifact, item.remap);
-        check(verify_ir(program).empty(), item.name + ": the forge is valid NeuraIR");
+        for (auto* forged : {&program, &artifact}) {
+            if (!item.remap.empty()) repoint(*forged, item.remap);
+            if (item.edit) item.edit(*forged);
+        }
+        const auto structural = verify_ir(program);
+        check(structural.empty(),
+              item.name + ": the forge is valid NeuraIR" + (structural.empty() ? "" : ": " + structural.front().message));
         const auto issues = verify_library_visibility(program);
         check(!issues.empty() && issues.front().message.find(item.expected) != std::string::npos,
               item.name + ": " + (issues.empty() ? std::string("accepted") : issues.front().message));

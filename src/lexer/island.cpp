@@ -1,5 +1,9 @@
 #include "island.hpp"
 
+#include <algorithm>
+#include <iterator>
+#include <string_view>
+
 namespace neura::island {
 namespace {
 
@@ -46,6 +50,16 @@ std::optional<std::size_t> html_introducer(const std::vector<Token>& tokens, std
     return std::nullopt;
 }
 
+// The words that may stand before a declaration's `let`, `const` or `last`,
+// in any order (docs/lang/CoreLanguage.md, Modifiers).
+constexpr std::string_view modifier_words[] = {"export", "static", "override", "sealed",
+                                               "synchronized", "extension", "mut", "proof"};
+
+bool modifier_word(const Token& token) {
+    return (token.kind == TokenKind::Keyword || token.kind == TokenKind::Identifier) &&
+           std::ranges::find(modifier_words, token.text) != std::end(modifier_words);
+}
+
 std::size_t declaration_offset(const std::vector<Token>& tokens, std::size_t introducer) {
     auto index = introducer;
     if (index > 0 && tokens[index - 1].kind == TokenKind::Keyword && tokens[index - 1].text == "new")
@@ -55,8 +69,7 @@ std::size_t declaration_offset(const std::vector<Token>& tokens, std::size_t int
             const auto& token = tokens[--index];
             if ((token.kind == TokenKind::Keyword && (token.text == "let" || token.text == "const")) ||
                 (token.kind == TokenKind::Identifier && token.text == "last")) {
-                if (index > 0 && tokens[index - 1].kind == TokenKind::Keyword && tokens[index - 1].text == "export")
-                    --index;
+                while (index > 0 && modifier_word(tokens[index - 1])) --index;
                 return tokens[index].span.offset;
             }
             if (token.kind == TokenKind::Symbol &&
@@ -412,6 +425,30 @@ bool html_void_element(std::string_view name) {
     return false;
 }
 
+namespace {
+
+// Whether `text` starts with `let`, `last` or `const`, after any modifier
+// words.
+bool starts_declaration(std::string_view text) {
+    const auto word_at = [&](std::string_view word) {
+        return text.starts_with(word) && (text.size() == word.size() || !name_char(text[word.size()]));
+    };
+    // A line that starts with `export` started a declaration before the
+    // other modifiers existed, and still does.
+    if (word_at("export")) return true;
+    for (;;) {
+        if (word_at("let") || word_at("last") || word_at("const")) return true;
+        const auto modifier = std::ranges::find_if(modifier_words, word_at);
+        if (modifier == std::end(modifier_words)) return false;
+        text.remove_prefix(modifier->size());
+        const auto next = text.find_first_not_of(" \t");
+        if (next == std::string_view::npos || next == 0) return false;
+        text.remove_prefix(next);
+    }
+}
+
+} // namespace
+
 std::size_t recover(std::string_view source, std::size_t open, std::size_t declaration) {
     const auto line_break = declaration == 0 ? std::string_view::npos : source.find_last_of("\r\n", declaration - 1);
     const auto first_line = line_break == std::string_view::npos ? 0 : line_break + 1;
@@ -424,11 +461,7 @@ std::size_t recover(std::string_view source, std::size_t open, std::size_t decla
         if (content == std::string_view::npos) break;
         if (content - line <= indent) {
             const auto text = source.substr(content);
-            if (text.starts_with('}')) return line;
-            for (const std::string_view word : {"let", "last", "const", "export"}) {
-                if (text.starts_with(word) && (text.size() == word.size() || !name_char(text[word.size()])))
-                    return line;
-            }
+            if (text.starts_with('}') || starts_declaration(text)) return line;
         }
         end = source.find_first_of("\r\n", content);
     }

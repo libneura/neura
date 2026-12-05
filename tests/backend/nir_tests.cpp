@@ -4908,6 +4908,401 @@ export let Main = module : program.Entry (
     fs::remove_all(directory);
 }
 
+// A standard library member tagged `#Internal`, on itself or on an enclosing
+// declaration, is not for programs, even when it is exported and reached
+// through a value. Forged on the base's `Std.Ui.View.descriptor`: a read added
+// over a local and over a parameter, and a call of `Component.current_view`
+// repointed to `render_now`. Each is refused by the rule, by a build and
+// through an imported artifact. The generated `Std.Ui.Internal.Build` calls
+// of an HTML factory are accepted.
+NEURA_TEST(nir, a_program_uses_no_member_tagged_internal) {
+    const auto directory = fs::temp_directory_path() / "neura-nir-internal-tag";
+    fs::remove_all(directory);
+    fs::create_directories(directory);
+    const auto library = fs::canonical(environment.source_dir / "stdlib");
+    std::ofstream(directory / "lib.nra") << R"nra(let ui = import:Std.Ui;
+
+export let Lib = module (
+    export let describe = func(view: ui.View) -> string {
+        let shown: string = "plain ";
+        return shown .. view.to_string();
+    };
+
+    export let current = func(top: ui.Component) -> bool => top.current_view() == nil;
+);
+)nra";
+    const std::string main_text = R"nra(let console = import:Std.Io.Console;
+let program = import:Std.Program;
+let ui = import:Std.Ui;
+let lib = import:LIB;
+
+let labelled = html(label: string) {
+    <p title={label}>{label}</p>
+};
+
+export let Main = module : program.Entry (
+    export let.override main = func(args: string[]) -> program.ExitCode {
+        let view: ui.View = labelled("n");
+        let shown: string = "plain";
+        console.print_line(shown);
+        console.print_line(lib.describe(view));
+        let state = new ui.State<int32>(0);
+        let top = ui.component<int32>(state, new func(value: int32) -> ui.View => labelled("n"));
+        console.print_line((top.current_view() == nil).to_string() .. " " .. lib.current(top).to_string());
+        return program.ExitCode.Ok;
+    };
+);
+)nra";
+    const auto with_import = [&](const std::string& path) {
+        auto text = main_text;
+        text.replace(text.find("LIB"), 3, path);
+        return text;
+    };
+    std::ofstream(directory / "main.nra") << with_import("Lib");
+    std::ofstream(directory / "imports.nra") << with_import("\"lib.nir\".Lib");
+    const auto member = [](const IrProgram& program, std::string_view owner, std::string_view name) {
+        for (SymbolId id = 0; id < program.symbols.size(); ++id) {
+            const auto& item = program.symbols[id];
+            if (item.name == name && library_declaration(program, id) && item.owner < program.symbols.size() &&
+                program.symbols[item.owner].name == owner)
+                return id;
+        }
+        return no_symbol;
+    };
+    const auto program_body = [](IrProgram& program, std::string_view name, const auto& edit) {
+        bool edited = false;
+        for (auto& body : program.bodies) {
+            if (library_declaration(program, body.owner) || program.symbols[body.owner].name != name) continue;
+            std::function<void(IrNode&)> walk = [&](IrNode& node) {
+                for (auto& operand : node.operands) {
+                    if (edit(operand)) edited = true;
+                    else walk(operand);
+                }
+                for (auto* region : {&node.body, &node.alternative})
+                    for (auto& child : *region) walk(child);
+            };
+            for (auto& node : body.instructions) walk(node);
+        }
+        return edited;
+    };
+    // `shown` becomes `view.descriptor`, in the function `in`, where `view`
+    // is a local (main) or a parameter (describe).
+    const auto read_descriptor = [&](IrProgram& program, std::string_view in) {
+        const auto descriptor = member(program, "View", "descriptor");
+        check(descriptor != no_symbol, "View.descriptor is in the program");
+        std::optional<IrNode> view;
+        program_body(program, in, [&](IrNode& node) {
+            if (!view && node.op == IrOp::Load && program.symbols[node.symbol].name == "view") view = node;
+            return false;
+        });
+        check(view.has_value(), "the function reads view");
+        return program_body(program, in, [&](IrNode& node) {
+            if (node.op != IrOp::Load || program.symbols[node.symbol].name != "shown") return false;
+            IrNode read{};
+            read.op = IrOp::Field;
+            read.symbol = descriptor;
+            read.type = program.symbols[descriptor].type;
+            read.span = node.span;
+            read.operands = {*view};
+            node = std::move(read);
+            return true;
+        });
+    };
+    const auto render_now = [&](IrProgram& program, std::string_view in) {
+        const auto current = member(program, "Component", "current_view");
+        const auto render = member(program, "Component", "render_now");
+        check(current != no_symbol && render != no_symbol, "the Component methods are in the program");
+        return program_body(program, in, [&](IrNode& node) {
+            if (node.symbol != current) return false;
+            node.symbol = render;
+            return true;
+        });
+    };
+    const auto honest = lower_sources({fs::canonical(directory / "main.nra")}, {directory}, library);
+    check(verify_ir(honest).empty(), "the honest program is valid NeuraIR");
+    check(verify_library_visibility(honest).empty(), "the honest program passes the visibility rule");
+    const auto honest_artifact = lower_sources({fs::canonical(directory / "lib.nra")}, {directory}, library);
+    try {
+        backend::build(read_nir(write_nir(honest), "honest.nir"));
+        write_bytes(directory / "lib.nir", write_nir(honest_artifact));
+        backend::build(lower_sources({fs::canonical(directory / "imports.nra")}, {directory}, library));
+    } catch (const Diagnostic& error) {
+        fail(std::string("the honest program was refused: ") + error.what());
+    }
+    struct Forge {
+        std::string name;
+        std::string target;
+        std::function<bool(IrProgram&)> program;
+        std::function<bool(IrProgram&)> artifact;
+    };
+    const std::vector<Forge> forges{
+        {"a read through a local", "'Ui.View.descriptor'", [&](IrProgram& p) { return read_descriptor(p, "main"); },
+         [&](IrProgram& p) { return read_descriptor(p, "describe"); }},
+        {"a read through a parameter", "'Ui.View.descriptor'",
+         [&](IrProgram& p) { return read_descriptor(p, "describe"); },
+         [&](IrProgram& p) { return read_descriptor(p, "describe"); }},
+        {"a repointed call", "'Ui.Component.render_now'", [&](IrProgram& p) { return render_now(p, "main"); },
+         [&](IrProgram& p) { return render_now(p, "current"); }},
+    };
+    const std::string rule = "a program uses the #Internal-tagged ";
+    for (const auto& forge : forges) {
+        const auto expected = rule + forge.target;
+        {
+            auto program = honest;
+            check(forge.program(program), forge.name + ": forged in the program");
+            check(verify_ir(program).empty(), forge.name + ": the forge is valid NeuraIR");
+            const auto issues = verify_library_visibility(program);
+            check(!issues.empty() && issues.front().message.find(expected) != std::string::npos,
+                  forge.name + ": " + (issues.empty() ? std::string("accepted") : issues.front().message));
+            try {
+                backend::build(read_nir(write_nir(program), "forged.nir"));
+                fail(forge.name + ": the forged .nir was built");
+            } catch (const Diagnostic& error) {
+                check_equal(std::string(error.code()), std::string("E0899"), error.what());
+                check(std::string(error.what()).find(expected) != std::string::npos, error.what());
+            }
+        }
+        if (forge.artifact) {
+            auto artifact = honest_artifact;
+            check(forge.artifact(artifact), forge.name + ": forged in the artifact");
+            write_bytes(directory / "lib.nir", write_nir(artifact));
+            try {
+                backend::build(lower_sources({fs::canonical(directory / "imports.nra")}, {directory}, library));
+                fail(forge.name + ": a program importing the forged artifact was built");
+            } catch (const Diagnostic& error) {
+                check(std::string(error.what()).find(expected) != std::string::npos, error.what());
+            }
+        }
+    }
+    fs::remove_all(directory);
+}
+
+// A class tagged `#Internal`, or a tagged constructor, is the library's alone.
+// In a copy of the library with a tagged class and classes with tagged
+// constructors, honest programs are forged by repointing an untagged twin to
+// the tagged declaration: a type test and a cast of the tagged class, `new`,
+// `super.init`, an `=> set` constructor, and a class without a constructor
+// over a tagged base constructor, directly and with a program class between.
+// Each is refused by the rule, by a build and through an imported artifact. A
+// program that holds a value of the tagged class in a local and in a generic
+// parameter, and one that constructs a library class without a constructor
+// over a tagged base constructor, build by every route.
+NEURA_TEST(nir, a_program_names_no_type_or_constructor_tagged_internal) {
+    const auto stamp = std::to_string(std::chrono::steady_clock::now().time_since_epoch().count());
+    const auto library = fs::temp_directory_path() / ("neura-nir-tagged-lib-" + stamp);
+    const auto directory = fs::temp_directory_path() / ("neura-nir-tagged-" + stamp);
+    fs::remove_all(library);
+    fs::remove_all(directory);
+    fs::create_directories(library / "std" / "zz");
+    fs::create_directories(directory);
+    fs::copy(environment.source_dir / "stdlib" / "std", library / "std",
+             fs::copy_options::recursive | fs::copy_options::skip_existing);
+    std::ofstream(library / "std" / "zz" / "kinds.nra", std::ios::binary) << R"nra(export let Kinds = module (
+    export let Plain = class (
+        export let init = func {};
+    );
+
+    .Internal
+    export let Secret = class (
+        export let init = func {};
+    );
+
+    export let any_secret = func -> class => new Secret();
+    export let make_secret = func -> Secret => new Secret();
+);
+)nra";
+    std::ofstream(library / "std" / "zz" / "based.nra", std::ios::binary) << R"nra(export let Based = module (
+    export let Base = class (
+        let n: int;
+
+        .Internal
+        export let init = func(n: int) => set;
+
+        export let value = func -> int => n;
+    );
+
+    export let Open = class (
+        let n: int;
+
+        export let init = func(n: int) => set;
+
+        export let value = func -> int => n;
+    );
+
+    export let Hid0 = class (
+        .Internal
+        export let init = func {};
+
+        export let value = func -> int => 7;
+    );
+
+    export let Pub0 = class (
+        export let init = func {};
+
+        export let value = func -> int => 7;
+    );
+
+    export let HidMid = class:Hid0 (
+        export let more = func -> int => 8;
+    );
+);
+)nra";
+    struct Case {
+        std::string name;
+        std::string declarations;
+        std::string run;
+        std::vector<std::pair<std::string, std::string>> remap;
+        std::string expected;
+    };
+    const std::vector<std::pair<std::string, std::string>> to_secret{{"Kinds.Plain", "Kinds.Secret"}};
+    const std::vector<std::pair<std::string, std::string>> to_base{
+        {"Based.Open", "Based.Base"}, {"Open.init", "Base.init"}, {"Open.value", "Base.value"}};
+    const std::vector<std::pair<std::string, std::string>> to_hid0{
+        {"Based.Pub0", "Based.Hid0"}, {"Pub0.init", "Hid0.init"}, {"Pub0.value", "Hid0.value"}};
+    const std::string named = "#Internal-tagged ";
+    const std::string used = "a program uses the #Internal-tagged ";
+    const std::string implicit = "a program class without a constructor runs the #Internal-tagged ";
+    const std::vector<Case> cases{
+        {"a type test", "",
+         "let v = kinds.any_secret();\n        if (v is p: kinds.Plain) { return 1; }\n        return 0;",
+         to_secret, named + "'Kinds.Secret'"},
+        {"a cast", "", "let v = kinds.any_secret();\n        let p = v as kinds.Plain;\n        return 0;",
+         to_secret, named + "'Kinds.Secret'"},
+        {"new", "", "return new based.Open(5).value();", to_base, used + "'Based.Base.init'"},
+        {"super.init",
+         "export let D = class:based.Open (\n        export let init = func(n: int) {\n            super.init(n);\n"
+         "        };\n    );\n",
+         "return new D(5).value();", to_base, used + "'Based.Base.init'"},
+        {"an => set constructor",
+         "export let D = class:based.Pub0 (\n        let k: int;\n\n        export let init = func(k: int) => set;\n"
+         "    );\n",
+         "return new D(3).value();", to_hid0, used + "'Based.Hid0.init'"},
+        {"a class without a constructor",
+         "export let D = class:based.Pub0 (\n        export let extra = func -> int => 1;\n    );\n",
+         "return new D().value();", to_hid0, implicit + "'Based.Hid0.init'"},
+        {"a program class between",
+         "export let M = class:based.Pub0 (\n        export let extra = func -> int => 1;\n    );\n\n"
+         "    export let D = class:M (\n        export let init = func {\n            super.init();\n        };\n"
+         "    );\n",
+         "return new D().value();", to_hid0, implicit + "'Based.Hid0.init'"},
+        {"a held value", "export let hold = func<T>(item: T) -> T => item;\n",
+         "let secret = kinds.make_secret();\n        let held = hold(secret);\n"
+         "        return held == secret ? 1 : 0;",
+         {}, ""},
+        {"a library class between",
+         "export let D = class:based.HidMid (\n        export let init = func {\n            super.init();\n"
+         "        };\n    );\n\n    export let E = class:based.HidMid (\n"
+         "        export let extra = func -> int => 1;\n    );\n",
+         "return new based.HidMid().value() + new D().value() + new E().more();", {}, ""},
+    };
+    const auto module_text = [](const Case& item) {
+        return "let based = import:Std.Zz.Based;\nlet kinds = import:Std.Zz.Kinds;\n\nexport let Lib = module (\n    " +
+               item.declarations + (item.declarations.empty() ? "" : "\n    ") +
+               "export let run = func -> int {\n        " + item.run + "\n    };\n);\n";
+    };
+    const auto program_text = [](const std::string& import) {
+        return "let console = import:Std.Io.Console;\nlet program = import:Std.Program;\nlet lib = import:" + import +
+               ";\n\nexport let Main = module : program.Entry (\n"
+               "    export let.override main = func(args: string[]) -> program.ExitCode {\n"
+               "        console.print_line(lib.run().to_string());\n        return program.ExitCode.Ok;\n    };\n);\n";
+    };
+    std::ofstream(directory / "main.nra") << program_text("Lib");
+    std::ofstream(directory / "imports.nra") << program_text("\"lib.nir\".Lib");
+    const auto find = [](const IrProgram& program, const std::string& qualified) {
+        const auto dot = qualified.find('.');
+        for (SymbolId id = 0; id < program.symbols.size(); ++id) {
+            const auto& item = program.symbols[id];
+            if (item.name == qualified.substr(dot + 1) && library_declaration(program, id) &&
+                item.owner < program.symbols.size() && program.symbols[item.owner].name == qualified.substr(0, dot))
+                return id;
+        }
+        return no_symbol;
+    };
+    // Every type, target and base of the program's own code that names the
+    // first declaration of a pair now names the second.
+    const auto repoint = [&](IrProgram& program, const std::vector<std::pair<std::string, std::string>>& pairs) {
+        std::map<SymbolId, SymbolId> map;
+        for (const auto& [from, to] : pairs) {
+            const auto source = find(program, from), target = find(program, to);
+            check(source != no_symbol && target != no_symbol, from + " and " + to + " are in the program");
+            map[source] = target;
+        }
+        std::size_t edits = 0;
+        const std::function<void(IrType&)> retype = [&](IrType& type) {
+            if (const auto found = map.find(type.symbol); found != map.end()) {
+                ++edits;
+                if (type.name == program.symbols[type.symbol].type.name)
+                    type.name = program.symbols[found->second].type.name;
+                type.symbol = found->second;
+            }
+            for (auto& argument : type.arguments) retype(argument);
+        };
+        const std::function<void(IrNode&)> walk = [&](IrNode& node) {
+            retype(node.type);
+            for (auto& argument : node.type_arguments) retype(argument);
+            if (const auto found = map.find(node.symbol); found != map.end()) {
+                node.symbol = found->second;
+                ++edits;
+            }
+            for (auto* region : {&node.operands, &node.body, &node.alternative})
+                for (auto& child : *region) walk(child);
+        };
+        for (auto& body : program.bodies)
+            if (!library_declaration(program, body.owner))
+                for (auto& node : body.instructions) walk(node);
+        for (SymbolId id = 0; id < program.symbols.size(); ++id) {
+            auto& item = program.symbols[id];
+            if (library_declaration(program, id)) continue;
+            retype(item.type);
+            if (const auto found = map.find(item.base); found != map.end()) {
+                item.base = found->second;
+                ++edits;
+            }
+        }
+        check(edits > 0, "the forge repointed a type, a target or a base");
+    };
+    const auto lower = [&](const std::string& file) {
+        return lower_sources({fs::canonical(directory / file)}, {directory}, library);
+    };
+    const auto refused = [&](const std::string& what, const std::string& expected, const auto& action) {
+        try {
+            action();
+            fail(what + " was built");
+        } catch (const Diagnostic& error) {
+            check_equal(std::string(error.code()), std::string("E0899"), what + ": " + error.what());
+            check(std::string(error.what()).find(expected) != std::string::npos, what + ": " + error.what());
+        }
+    };
+    for (const auto& item : cases) {
+        std::ofstream(directory / "lib.nra", std::ios::trunc) << module_text(item);
+        auto program = lower("main.nra");
+        auto artifact = lower("lib.nra");
+        check(verify_ir(program).empty(), item.name + ": the untagged program is valid NeuraIR");
+        check(verify_library_visibility(program).empty(), item.name + ": the untagged program passes the rule");
+        try {
+            backend::build(read_nir(write_nir(program), "honest.nir"));
+            write_bytes(directory / "lib.nir", write_nir(artifact));
+            backend::build(lower("imports.nra"));
+        } catch (const Diagnostic& error) {
+            fail(item.name + ": the untagged program was refused: " + error.what());
+        }
+        if (item.expected.empty()) continue;
+        repoint(program, item.remap);
+        repoint(artifact, item.remap);
+        check(verify_ir(program).empty(), item.name + ": the forge is valid NeuraIR");
+        const auto issues = verify_library_visibility(program);
+        check(!issues.empty() && issues.front().message.find(item.expected) != std::string::npos,
+              item.name + ": " + (issues.empty() ? std::string("accepted") : issues.front().message));
+        refused(item.name + ": the forged .nir", item.expected,
+                [&] { backend::build(read_nir(write_nir(program), "forged.nir")); });
+        write_bytes(directory / "lib.nir", write_nir(artifact));
+        refused(item.name + ": a program importing the forged artifact", item.expected,
+                [&] { backend::build(lower("imports.nra")); });
+    }
+    fs::remove_all(library);
+    fs::remove_all(directory);
+}
+
 // Control reaches the base's constructor before it can leave a derived
 // constructor: nothing in the statement that runs it, or in the reference
 // preparations before it, returns or yields. A forged return in a base

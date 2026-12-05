@@ -130,7 +130,16 @@ namespace {
 
 class VisibilityCheck {
 public:
-    explicit VisibilityCheck(const IrProgram& program) : program_(program), visibility_(program) {}
+    explicit VisibilityCheck(const IrProgram& program) : program_(program), visibility_(program) {
+        for (const auto& instance : program.instances) instances_.emplace(instance.instance, &instance);
+        for (SymbolId id = 0; id < program.symbols.size(); ++id) {
+            const auto& item = program.symbols[id];
+            if (item.kind != SymbolKind::Function || item.name != "init" || !valid(item.owner) ||
+                symbol(item.owner).kind != SymbolKind::Class)
+                continue;
+            constructors_[item.owner].push_back(id);
+        }
+    }
 
     std::vector<VerificationIssue> run() {
         for (const auto& body : program_.bodies) {
@@ -152,6 +161,9 @@ private:
     const IrProgram& program_;
     LibraryVisibility visibility_;
     std::vector<VerificationIssue> issues_;
+    std::unordered_map<SymbolId, const IrInstance*> instances_;
+    // The constructors each class declares itself.
+    std::unordered_map<SymbolId, std::vector<SymbolId>> constructors_;
     // The identity locals of the enclosing scope blocks.
     std::vector<SymbolId> scopes_;
 
@@ -171,9 +183,13 @@ private:
         return file == no_symbol ? std::string() : symbol(file).library_path;
     }
 
+
     void report(const Span& span, SymbolId target, std::string_view what) {
-        issues_.push_back({span, std::string(what) + " library-internal '" + qualified(target) + "' of " +
-                                     library_file(target) + " outside the standard library"});
+        // A declaration that only its tag makes internal to the library.
+        const bool tagged = !visibility_.internal(target);
+        issues_.push_back({span, std::string(what) + (tagged ? " #Internal-tagged '" : " library-internal '") +
+                                     qualified(target) + "' of " + library_file(target) +
+                                     " outside the standard library"});
     }
 
     // For a rule about a library declaration that may be visible (a base
@@ -195,7 +211,8 @@ private:
 
     // The library-internal declaration `type` mentions, or no_symbol.
     SymbolId internal_in(const IrType& type) const {
-        if ((type.kind == TypeKind::Object || type.kind == TypeKind::Enum) && visibility_.internal(type.symbol))
+        if ((type.kind == TypeKind::Object || type.kind == TypeKind::Enum) &&
+            (visibility_.internal(type.symbol) || tagged_type(type.symbol)))
             return type.symbol;
         for (const auto& argument : type.arguments)
             if (const auto found = internal_in(argument); found != no_symbol) return found;
@@ -252,12 +269,47 @@ private:
 
     // ---- the rule --------------------------------------------------------
 
+    // A standard library declaration tagged `#Internal`, or inside one that
+    // is: the declarations that reflection leaves out (reflect.cpp).
+    bool tagged_internal(SymbolId id) const {
+        if (!library_declaration(program_, id)) return false;
+        for (auto scope = id; valid(scope) && symbol(scope).kind != SymbolKind::File; scope = symbol(scope).owner) {
+            if (has_tag(symbol(scope), TagId::Internal)) return true;
+            if (symbol(scope).owner == scope) break;
+        }
+        return false;
+    }
+
+    // A class, interface or enum that tagged_internal accepts, or an instance
+    // of a generic one or with such a type argument.
+    bool tagged_type(SymbolId id, std::size_t depth = 0) const {
+        if (!valid(id) || depth > 64) return false;
+        if (tagged_internal(id)) return true;
+        const auto found = instances_.find(id);
+        if (found == instances_.end()) return false;
+        if (tagged_type(found->second->generic, depth + 1)) return true;
+        return std::ranges::any_of(found->second->arguments,
+                                   [&](const IrType& part) { return tagged_in(part, depth + 1); });
+    }
+
+    bool tagged_in(const IrType& type, std::size_t depth) const {
+        if ((type.kind == TypeKind::Object || type.kind == TypeKind::Enum) && tagged_type(type.symbol, depth))
+            return true;
+        return std::ranges::any_of(type.arguments, [&](const IrType& part) { return tagged_in(part, depth + 1); });
+    }
+
     void check_target(const IrNode& node) {
         const auto target = node.symbol;
         if (!valid(target)) return;
         const auto kind = symbol(target).kind;
         if (kind == SymbolKind::Local || kind == SymbolKind::Parameter) return;
         if (generated(node)) return;
+        // A declaration tagged `#Internal`, by any operation that names it,
+        // the constructor an allocation or a base initialization runs included.
+        if (tagged_internal(target)) {
+            report_library(node.span, target, "a program uses the #Internal-tagged");
+            return;
+        }
         // A member reached through a value: as source, only its own export.
         const bool through_value = !node.operands.empty() && node.operands.front().type.kind != TypeKind::Module;
         if (member(target) && through_value && node.op != IrOp::Allocate && node.op != IrOp::BaseInitialize) {
@@ -541,6 +593,23 @@ private:
     // A program class may extend a library class only as source can: not a
     // #Final or #Sealed one (E0912, E0913). Its constructors run the base's
     // as verify_ir requires of every derived class.
+    // A class without a constructor has an implicit one, which runs its
+    // direct base's own constructor: a program class uses that constructor,
+    // so it is not tagged `#Internal`. A base without a constructor of its
+    // own makes the same use of the one above it.
+    void check_implicit_constructor(SymbolId cls) {
+        const auto base = symbol(cls).base;
+        if (!valid(base) || constructors_.contains(cls)) return;
+        const auto found = constructors_.find(base);
+        if (found == constructors_.end()) return;
+        for (const auto constructor : found->second)
+            if (tagged_internal(constructor)) {
+                report_library(symbol(cls).span, constructor,
+                               "a program class without a constructor runs the #Internal-tagged");
+                return;
+            }
+    }
+
     void check_library_base(SymbolId cls, SymbolId base) {
         if (has_tag(symbol(base), TagId::Final) || has_tag(symbol(base), TagId::Sealed))
             report_library(symbol(cls).span, base, "a program class extends the library's final or sealed");
@@ -572,7 +641,8 @@ private:
         const auto& item = symbol(id);
         const auto& span = item.span;
         const auto named = [&](SymbolId target) {
-            if (valid(target) && visibility_.internal(target)) report(span, target, "a program declaration names the");
+            if (valid(target) && (visibility_.internal(target) || tagged_internal(target)))
+                report(span, target, "a program declaration names the");
         };
         const auto stated = [&](const IrType& type, std::string_view what) {
             if (const auto found = internal_in(type); found != no_symbol) report(span, found, what);
@@ -580,6 +650,7 @@ private:
         named(item.base);
         if (item.kind == SymbolKind::Class && valid(item.base) && library_declaration(program_, item.base))
             check_library_base(id, item.base);
+        if (item.kind == SymbolKind::Class) check_implicit_constructor(id);
         if (valid(item.overrides) && library_declaration(program_, item.overrides) &&
             !(member(item.overrides) ? symbol(item.overrides).exported : !visibility_.internal(item.overrides)))
             report(span, item.overrides, "a program declaration overrides the");

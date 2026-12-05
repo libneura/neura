@@ -64,7 +64,7 @@ set(status_deadlock 134)
 set(stderr_deadlock "trap: deadlock: all tasks are parked\nwait chain: task 0 \\(parked: join of task 1\\) -> task 1 \\(parked: guard 2 \\(held by task 2\\)\\) -> task 2 \\(parked: guard 1 \\(held by task 1\\)\\)\n")
 # A trap inside a synchronized method ends the run, naming the task.
 set(status_trap 136)
-set(stderr_trap "trap: source arithmetic failure \\(trap reason 1\\): \\(task 3 spawned at trap.nra:26:25 by task 0\\)[^\n]* at trap.nra:13:16\n$")
+set(stderr_trap "trap: source arithmetic failure \\(trap reason 1\\): \\(task 3 spawned at trap.nra:25:25 by task 0\\)[^\n]* at trap.nra:12:16\n$")
 
 set(quanta 1 2 3 7 64 1024)
 foreach(name IN LISTS fixtures)
@@ -139,11 +139,11 @@ if(NOT must_stdout STREQUAL recorded)
 endif()
 
 # A program without tasks: the methods stay plain, so the run takes the same
-# steps and cells with and without the tag, and the image has no guard.
+# steps and cells with and without the word, and the image has no guard.
 file(READ "${programs}/plain.nra" plain_source)
-string(REPLACE ".Synchronized\n" "// untagged\n" untagged_source "${plain_source}")
+string(REPLACE "synchronized let Account" "let Account" untagged_source "${plain_source}")
 if(untagged_source STREQUAL plain_source)
-    message(FATAL_ERROR "plain: no .Synchronized tag to remove")
+    message(FATAL_ERROR "plain: no 'synchronized' to remove")
 endif()
 file(WRITE "${TEST_DIR}/untagged.nra" "${untagged_source}")
 must("plain" build "${programs}/plain.nra" -o plain.nvr)
@@ -236,14 +236,14 @@ string(REPLACE "lib.double(lib.double(value))" "lib.triple(value)" untagged_app 
 file(WRITE "${TEST_DIR}/untagged-app.nra" "${untagged_app}")
 reject("library" "untagged-app.nra:5:1: error\\[E0917\\]: .Pure function 'quadruple' is not pure: it reaches 'triple', which is declared in a prebuilt module without .Pure" untagged-app.nra)
 
-# Without #Synchronized the spawn is rejected, naming the member that keeps
+# Without 'synchronized' the spawn is rejected, naming the member that keeps
 # the class from being shared; a state access through another instance does
 # too.
 file(READ "${programs}/counter.nra" counter_source)
-string(REPLACE "    export let total = func -> int64 => count;" "    export let total = func -> int64 => count;\n\n    .Synchronized\n    export let peek = func -> int64 => count;" with_peek "${counter_source}")
-string(REPLACE ".Synchronized\nlet Tally" "let Tally" unsynchronized "${with_peek}")
-string(REPLACE "    export let add = func" "    .Synchronized\n    export let add = func" unsynchronized "${unsynchronized}")
-string(REPLACE "    .Synchronized\n    export let peek" "    export let peek" unsynchronized "${unsynchronized}")
+string(REPLACE "    export let total = func -> int64 => count;" "    export let total = func -> int64 => count;\n\n    export synchronized let peek = func -> int64 => count;" with_peek "${counter_source}")
+string(REPLACE "synchronized let Tally" "let Tally" unsynchronized "${with_peek}")
+string(REPLACE "    export let add = func" "    export synchronized let add = func" unsynchronized "${unsynchronized}")
+string(REPLACE "    export synchronized let peek" "    export let peek" unsynchronized "${unsynchronized}")
 file(WRITE "${TEST_DIR}/unsynchronized.nra" "${unsynchronized}")
 reject("unsynchronized" "unsynchronized.nra:[0-9]+:[0-9]+: error\\[E0602\\]: a value of type Tally is not transferable" unsynchronized.nra)
 neura(rendered check unsynchronized.nra)

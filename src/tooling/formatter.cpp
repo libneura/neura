@@ -2,6 +2,7 @@
 
 #include "lexer/island.hpp"
 #include "lexer/lexer.hpp"
+#include "lexer/modifier_words.hpp"
 #include "parser/html_template.hpp"
 #include "parser/syntax.hpp"
 #include "util/line_endings.hpp"
@@ -1297,17 +1298,13 @@ void write(const fs::path& file, const std::string& original, const std::string&
 #endif
 }
 
-// A declaration's modifiers in the canonical order (docs/lang/CoreLanguage.md,
-// Modifiers). The parser accepts them in any order; the formatter writes them
-// in this one.
-constexpr std::string_view modifier_order[] = {"export", "static", "override", "sealed",
-                                               "synchronized", "extension", "mut", "proof"};
-
+// A declaration's modifier's place in the canonical order
+// (lexer/modifier_words.hpp). The parser accepts the modifiers in any order;
+// the formatter writes them in that one.
 std::optional<std::size_t> modifier_rank(const Token& token) {
     if (token.kind != TokenKind::Keyword && token.kind != TokenKind::Identifier) return std::nullopt;
-    const auto found = std::ranges::find(modifier_order, token.text);
-    if (found == std::end(modifier_order)) return std::nullopt;
-    return static_cast<std::size_t>(found - std::begin(modifier_order));
+    if (!neura::modifier_word(token.text)) return std::nullopt;
+    return neura::modifier_rank(token.text);
 }
 
 bool introducer(const Token& token) {

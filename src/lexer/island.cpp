@@ -1,4 +1,5 @@
 #include "island.hpp"
+#include "lexer/modifier_words.hpp"
 
 #include <algorithm>
 #include <iterator>
@@ -50,14 +51,11 @@ std::optional<std::size_t> html_introducer(const std::vector<Token>& tokens, std
     return std::nullopt;
 }
 
-// The words that may stand before a declaration's `let`, `const` or `last`,
-// in any order (docs/lang/CoreLanguage.md, Modifiers).
-constexpr std::string_view modifier_words[] = {"export", "static", "override", "sealed",
-                                               "synchronized", "extension", "mut", "proof"};
-
+// A word that may stand before a declaration's `let`, `const` or `last`
+// (lexer/modifier_words.hpp).
 bool modifier_word(const Token& token) {
     return (token.kind == TokenKind::Keyword || token.kind == TokenKind::Identifier) &&
-           std::ranges::find(modifier_words, token.text) != std::end(modifier_words);
+           neura::modifier_word(token.text);
 }
 
 std::size_t declaration_offset(const std::vector<Token>& tokens, std::size_t introducer) {

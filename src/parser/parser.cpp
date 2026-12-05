@@ -1,6 +1,7 @@
 #include "syntax.hpp"
 #include "util/language_limits.hpp"
 #include "util/source_map.hpp"
+#include "lexer/modifier_words.hpp"
 #include "html_template.hpp"
 #include "nesting.hpp"
 
@@ -834,23 +835,18 @@ private:
                next_keyword(offset, "const") || at_last_declaration(offset) || at_modified_declaration(offset);
     }
 
-    // A declaration's prefix modifiers (docs/lang/CoreLanguage.md, Modifiers):
-    // `export`, `static` and `override` are keywords; `sealed`,
-    // `synchronized`, `extension` and `mut` are reserved words, and `proof`
-    // is a word only before a declaration's introducer.
-    static constexpr std::array<std::string_view, 8> modifier_order{
-        "export", "static", "override", "sealed", "synchronized", "extension", "mut", "proof"};
-
-    static std::size_t modifier_rank(std::string_view word) {
-        return static_cast<std::size_t>(std::ranges::find(modifier_order, word) - modifier_order.begin());
+    // A declaration's prefix modifier (lexer/modifier_words.hpp): `export`,
+    // `static` and `override` are keywords; `sealed`, `synchronized`,
+    // `extension` and `mut` are reserved words, and `proof` is a word only
+    // before a declaration's introducer.
+    static bool modifier_token(const Token& token) {
+        if (token.kind == TokenKind::Keyword)
+            return token.text == "export" || token.text == "static" || token.text == "override";
+        return token.kind == TokenKind::Identifier && neura::modifier_word(token.text);
     }
 
     bool modifier_word(std::size_t offset) const {
-        if (cursor_ + offset >= tokens_.size()) return false;
-        const auto& token = tokens_[cursor_ + offset];
-        if (token.kind == TokenKind::Keyword)
-            return token.text == "export" || token.text == "static" || token.text == "override";
-        return token.kind == TokenKind::Identifier && modifier_rank(token.text) < modifier_order.size();
+        return cursor_ + offset < tokens_.size() && modifier_token(tokens_[cursor_ + offset]);
     }
 
     // Modifiers, at least one, then `let`, `const` or a `last` declaration.
@@ -926,10 +922,7 @@ private:
         auto at = first;
         while (at < tokens_.size()) {
             const auto& token = tokens_[at];
-            const bool modifier = (token.kind == TokenKind::Keyword &&
-                                   (token.text == "export" || token.text == "static" || token.text == "override")) ||
-                                  (token.kind == TokenKind::Identifier && modifier_rank(token.text) < modifier_order.size());
-            if (!modifier || modifier_rank(token.text) > modifier_rank(word)) break;
+            if (!modifier_token(token) || modifier_rank(token.text) > modifier_rank(word)) break;
             ++at;
         }
         // The tag, or the group, with the blanks after it up to the next

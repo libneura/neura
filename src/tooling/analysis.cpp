@@ -1,6 +1,7 @@
 #include "analysis.hpp"
 
 #include "cli/source_loader.hpp"
+#include "lexer/modifier_words.hpp"
 #include "cli/module_path.hpp"
 #include "neura-ir/attributes.hpp"
 #include "neura-ir/float.hpp"
@@ -26,13 +27,8 @@ namespace fs = std::filesystem;
 namespace {
 constexpr std::size_t none = static_cast<std::size_t>(-1);
 // The words that may stand before a declaration's `let`, `const` or `last`
-// (docs/lang/CoreLanguage.md, Modifiers).
-bool modifier_word(std::string_view word) {
-    for (const std::string_view modifier : {"export", "static", "override", "sealed", "synchronized", "extension",
-                                            "mut", "proof"})
-        if (word == modifier) return true;
-    return false;
-}
+// (lexer/modifier_words.hpp).
+using neura::modifier_word;
 
 // Whether `words` ends with `override`, perhaps among other modifiers, and then
 // `let` or `const`: the place of an overriding member's name.

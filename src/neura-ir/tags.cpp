@@ -924,10 +924,16 @@ void finish_tags(const IrProgram& program, SymbolId first, std::size_t mark,
             if (item.kind != SymbolKind::Function) continue;
             if (valid(program, item.overrides)) {
                 const auto& overridden = program.symbols[item.overrides];
+                // An implementation of an interface's requirement is linked
+                // to it as an override is to its base method.
+                const std::string verb = valid(program, overridden.owner) &&
+                                                 program.symbols[overridden.owner].kind == SymbolKind::Interface
+                                             ? "implements"
+                                             : "overrides";
                 if (has_tag(overridden, TagId::Final)) {
-                    auto error = Diagnostic(declared->name, "method " + in_quotes(item.name) +
-                                                                " overrides a final method")
-                        .with_code("E0913").label("overrides a final method");
+                    auto error = Diagnostic(declared->name, "method " + in_quotes(item.name) + " " + verb +
+                                                                " a final method")
+                        .with_code("E0913").label(verb + " a final method");
                     if (const auto tag = tag_span(overridden, TagId::Final))
                         error.label(*tag, in_quotes(overridden.name) + " is marked .Final here");
                     error.help("give the method another name, or remove .Final from the base method");
@@ -936,7 +942,7 @@ void finish_tags(const IrProgram& program, SymbolId first, std::size_t mark,
                 if (has_tag(overridden, TagId::Deprecated) && !inside_tagged(program, id, TagId::Deprecated)) {
                     const auto as_of = tag_text(overridden, TagId::Deprecated, "as_of").value_or("");
                     const auto reason = tag_text(overridden, TagId::Deprecated, "reason").value_or("");
-                    std::string message = "method " + in_quotes(item.name) + " overrides a deprecated method";
+                    std::string message = "method " + in_quotes(item.name) + " " + verb + " a deprecated method";
                     if (!as_of.empty()) message += ", deprecated since " + as_of;
                     if (!reason.empty()) message += ": " + reason;
                     auto warning =
@@ -945,7 +951,7 @@ void finish_tags(const IrProgram& program, SymbolId first, std::size_t mark,
                         warning.label(*tag, in_quotes(overridden.name) + " is marked deprecated here");
                     const auto instead = tag_text(overridden, TagId::Deprecated, "use_instead");
                     if (instead && !instead->empty())
-                        warning.help("override " + in_quotes(*instead) + " instead");
+                        warning.help((verb == "implements" ? "implement " : "override ") + in_quotes(*instead) + " instead");
                     report_scoped_warning(program, id, std::move(warning));
                 }
             }

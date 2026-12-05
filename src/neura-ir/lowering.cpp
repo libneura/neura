@@ -2475,39 +2475,46 @@ void Lowering::check_override(SymbolId id, const Declaration& decl) {
     }
     if (inherited != no_symbol && symbol(owner).kind == SymbolKind::Class &&
         (decl.name == "init" || decl.name == "deinit")) inherited = no_symbol;
-    if (decl.override_member && inherited == no_symbol) {
-        for (const auto& view : nominal_views(program_, symbol(owner).type)) {
-            if (view.symbol != owner && symbol(view.symbol).kind == SymbolKind::Interface) {
-                const auto requirement = own_member(view.symbol, decl.name);
-                if (requirement != no_symbol && !static_member(requirement)) {
-                    // An implementation of an interface's requirement
-                    // replaces no inherited member, so it takes no
-                    // `override` (docs/lang/Polymorphism.md, Interfaces).
-                    auto error = Diagnostic(decl.override_word.value_or(decl.span),
-                                            "'" + decl.name + "' overrides nothing").with_code("E0591")
-                        .label("'" + decl.name + "' implements '" + symbol(view.symbol).name + "." + decl.name +
-                               "' and replaces no inherited member");
-                    if (user_source(symbol(requirement).span.file))
-                        error.label(name_span(requirement), "required here");
-                    error.note("'override' marks a member that replaces a member of a base class or module");
-                    if (decl.override_removal)
-                        error.suggest("remove 'override'", *decl.override_removal, "",
-                                      Applicability::MachineApplicable);
-                    // Lowering goes on, so that one round of 'check --fix'
-                    // finds every such member.
-                    report_retired_form(std::move(error));
-                    if (!symbol(id).exported) throw Diagnostic(decl.span, "an override must be exported")
-                        .with_code("E0502");
-                    resolve(requirement);
-                    check_parameter_names(id, requirement);
-                    symbol(id).overrides = requirement;
-                    return;
-                }
+    if (inherited == no_symbol) {
+        // A member that implements an interface's requirement is linked to
+        // it, written with or without `override`: the link carries the
+        // requirement's `.Final`, deprecation and parameter names to the
+        // implementation (docs/lang/Polymorphism.md, Interfaces).
+        const bool candidate = decl.override_member ||
+                               (!decl.static_member && symbol(id).kind == SymbolKind::Function);
+        for (const auto& view : candidate ? nominal_views(program_, symbol(owner).type) : std::vector<IrType>{}) {
+            if (view.symbol == owner || symbol(view.symbol).kind != SymbolKind::Interface) continue;
+            const auto requirement = own_member(view.symbol, decl.name);
+            if (requirement == no_symbol || static_member(requirement)) continue;
+            if (!decl.override_member && symbol(requirement).kind != SymbolKind::Function) continue;
+            if (decl.override_member) {
+                // The requirement replaces no inherited member, so the
+                // implementation takes no `override`.
+                auto error = Diagnostic(decl.override_word.value_or(decl.span),
+                                        "'" + decl.name + "' overrides nothing").with_code("E0591")
+                    .label("'" + decl.name + "' implements '" + symbol(view.symbol).name + "." + decl.name +
+                           "' and replaces no inherited member");
+                if (user_source(symbol(requirement).span.file))
+                    error.label(name_span(requirement), "required here");
+                error.note("'override' marks a member that replaces a member of a base class or module");
+                if (decl.override_removal)
+                    error.suggest("remove 'override'", *decl.override_removal, "",
+                                  Applicability::MachineApplicable);
+                // Lowering goes on, so that one round of 'check --fix'
+                // finds every such member.
+                report_retired_form(std::move(error));
+                if (!symbol(id).exported) throw Diagnostic(decl.span, "an override must be exported")
+                    .with_code("E0502");
             }
+            resolve(requirement);
+            check_parameter_names(id, requirement);
+            symbol(id).overrides = requirement;
+            return;
         }
-        throw Diagnostic(decl.span, "no inherited member named '" + decl.name + "'").with_code("E0502");
+        if (decl.override_member)
+            throw Diagnostic(decl.span, "no inherited member named '" + decl.name + "'").with_code("E0502");
+        return;
     }
-    if (inherited == no_symbol) return;
     if (!decl.override_member) {
         auto error = Diagnostic(decl.span, "inherited member '" + decl.name + "' requires 'override'").with_code("E0502")
             .label("replaces the inherited '" + decl.name + "'")

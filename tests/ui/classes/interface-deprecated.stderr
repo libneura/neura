@@ -1,0 +1,10 @@
+warning[W0001]: method 'area' implements a deprecated method
+ --> $DIR/interface-deprecated.nra:7:16
+  |
+3 |     .Deprecated(use_instead: "measure")
+  |     ----------------------------------- 'area' is marked deprecated here
+...
+7 |     export let area = func() -> int => 4;
+  |                ^^^^
+  |
+  = help: implement 'measure' instead

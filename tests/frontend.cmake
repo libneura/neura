@@ -1317,6 +1317,10 @@ endif()
 check_rejection(tag-final-sealed ".Final\nsealed let C = class ();" "3:1" "'sealed' conflicts with .Final")
 # The retired 'law.invariant' (E0273); its fix gives 'invariant law', which
 # is deferred (E1421), so it has no UI test with a fixed source.
+# A '.Final' interface method implemented with 'override': E0913 at the name
+# and E0591 at the word, both reported (the fixed source still has E0913).
+check_rejection(interface-final-word "let Shape = interface (\n    .Final\n    let area = func() -> int;\n);\nlet Square = class implements Shape (\n    export override let area = func() -> int => 4;\n);" "7:25" "error\\[E0913\\]: method 'area' implements a final method")
+check_rejection(interface-final-word-override "let Shape = interface (\n    .Final\n    let area = func() -> int;\n);\nlet Square = class implements Shape (\n    export override let area = func() -> int => 4;\n);" "7:12" "error\\[E0591\\]: 'area' overrides nothing")
 check_rejection(retired-law-invariant "let C = class (\n    let Ready = law.invariant (\n        holds: true;\n    );\n);" "3:17" "error\\[E0273\\]: the dot modifier 'law.invariant' is retired; write 'invariant law'")
 check_rejection(tag-hot-cold ".Hot\n.Cold\nlet f = func() -> int32 {\n    return 1;\n};" "3:1" ".Cold conflicts with .Hot")
 check_rejection(tag-discard-name ".Stable\nlet _ = 3;" "2:1" "tags cannot apply to '_'")

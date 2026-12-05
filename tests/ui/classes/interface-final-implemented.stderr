@@ -1,0 +1,12 @@
+error[E0913]: method 'area' implements a final method
+ --> $DIR/interface-final-implemented.nra:7:16
+  |
+3 |     .Final
+  |     ------ 'area' is marked .Final here
+...
+7 |     export let area = func() -> int => 4;
+  |                ^^^^ implements a final method
+  |
+  = help: give the method another name, or remove .Final from the base method
+
+For more information about this error, try `neura explain E0913`.

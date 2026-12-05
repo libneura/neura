@@ -1292,7 +1292,7 @@ private:
                 // The word sets the attribute that the tag of the same name
                 // set (Tags.md): it is read as that tag, with the word's span.
                 result.tags.push_back(TagSyntax{word.span, word.span, word.text == "sealed" ? "Sealed" : "Synchronized",
-                                                {}});
+                                                {}, true});
             } else if (word.text == "mut") {
                 record(Diagnostic(word.span, "'mut' does not apply to this declaration").with_code("E0274")
                            .label("'mut' modifies no declaration yet"));

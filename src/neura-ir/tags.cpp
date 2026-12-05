@@ -59,13 +59,15 @@ constexpr std::pair<TagId, TagId> conflicts[] = {
 
 std::string in_quotes(std::string_view name) { return "'" + std::string(name) + "'"; }
 
-// How a diagnostic names a tag: the words `sealed` and `synchronized` stand
-// for the tags Sealed and Synchronized (CoreLanguage.md, Modifiers); every
-// other tag is named with its '.'.
-std::string written_tag(std::string_view name) {
-    if (name == "Sealed") return "'sealed'";
-    if (name == "Synchronized") return "'synchronized'";
-    return "." + std::string(name);
+// How a diagnostic names a tag, as it was written: the words `sealed` and
+// `synchronized` set the tags Sealed and Synchronized (CoreLanguage.md,
+// Modifiers) and are named as words; a tag written with its '.', the
+// retired `.Sealed` included, is named with it.
+std::string written_tag(const TagSyntax& tag) {
+    if (!tag.word) return "." + tag.name;
+    std::string word = tag.name;
+    word.front() = static_cast<char>(word.front() - 'A' + 'a');
+    return "'" + word + "'";
 }
 
 // The declarations being resolved or lowered, innermost last (TagScope).
@@ -735,16 +737,16 @@ void attach_tags(IrProgram& program, SymbolId id, TagTarget target, const std::v
             throw error;
         }
         if (!(info->targets & bit(target))) {
-            throw Diagnostic(tag.name_span, written_tag(tag.name) + " does not apply to " +
+            throw Diagnostic(tag.name_span, written_tag(tag) + " does not apply to " +
                                                 article(tag_target_name(target)))
-                .with_code("E0901").label(written_tag(tag.name) + " applies to " + describe_tag_targets(info->targets))
+                .with_code("E0901").label(written_tag(tag) + " applies to " + describe_tag_targets(info->targets))
                 .label(declaration, "this is " + article(tag_target_name(target)));
         }
         auto arguments = bind_arguments(*info, tag);
         if (!info->repeats) {
             for (const auto& earlier : accepted) {
                 if (earlier.info == info)
-                    throw Diagnostic(tag.span, written_tag(tag.name) + " is given twice").with_code("E0906")
+                    throw Diagnostic(tag.span, written_tag(tag) + " is given twice").with_code("E0906")
                         .label("given again here").label(earlier.syntax->span, "first given here")
                         .help("remove one of them");
             }
@@ -753,9 +755,9 @@ void attach_tags(IrProgram& program, SymbolId id, TagTarget target, const std::v
             for (const auto& [a, b] : conflicts) {
                 if ((earlier.info->id == a && info->id == b) || (earlier.info->id == b && info->id == a))
                     throw Diagnostic(tag.span,
-                                     written_tag(tag.name) + " conflicts with " + written_tag(earlier.info->name))
-                        .with_code("E0907").label(written_tag(tag.name) + " given here")
-                        .label(earlier.syntax->span, written_tag(earlier.info->name) + " given here")
+                                     written_tag(tag) + " conflicts with " + written_tag(*earlier.syntax))
+                        .with_code("E0907").label(written_tag(tag) + " given here")
+                        .label(earlier.syntax->span, written_tag(*earlier.syntax) + " given here")
                         .help("keep one of them");
             }
             const bool opposite = (earlier.info->id == TagId::Allow && info->id == TagId::Deny) ||
@@ -764,19 +766,19 @@ void attach_tags(IrProgram& program, SymbolId id, TagTarget target, const std::v
             for (const auto& mine : arguments) {
                 for (const auto& theirs : earlier.arguments) {
                     if (mine.value.text != theirs.value.text) continue;
-                    throw Diagnostic(tag.span, written_tag(tag.name) + " conflicts with " +
-                                                   written_tag(earlier.info->name) + " for warning " + mine.value.text)
-                        .with_code("E0907").label(written_tag(tag.name) + " given here")
-                        .label(earlier.syntax->span, written_tag(earlier.info->name) + " given here")
+                    throw Diagnostic(tag.span, written_tag(tag) + " conflicts with " +
+                                                   written_tag(*earlier.syntax) + " for warning " + mine.value.text)
+                        .with_code("E0907").label(written_tag(tag) + " given here")
+                        .label(earlier.syntax->span, written_tag(*earlier.syntax) + " given here")
                         .help("keep one of them");
                 }
             }
         }
         if (info->status == TagStatus::Reserved) {
             throw Diagnostic(tag.span,
-                             written_tag(tag.name) + " is reserved: the compiler does not do what it promises yet")
+                             written_tag(tag) + " is reserved: the compiler does not do what it promises yet")
                 .with_code("E0908").label("reserved tag")
-                .note(written_tag(tag.name) + ": " + std::string(info->meaning))
+                .note(written_tag(tag) + ": " + std::string(info->meaning))
                 .help(std::string(info->alternative))
                 .note("reserved tags are rejected so that no program relies on a promise the compiler does not keep");
         }

@@ -58,6 +58,9 @@ struct TagSyntax {
     Span name_span;
     std::string name;
     std::vector<TagArgumentSyntax> arguments;
+    // Read from the modifier word `sealed` or `synchronized`, not written
+    // as a tag: a diagnostic names it as written.
+    bool word{};
 };
 
 struct Expr;

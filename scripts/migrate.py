@@ -734,7 +734,9 @@ def main() -> int:
         report.refused = {line for line in report.refused if not any(f" {name} " in line for name in planned)}
 
     if not options.dry_run:
-        areas = sorted({str(Path(path).parent) for path in report.changed if path.startswith("tests/ui/")})
+        # An area is a directory tests/ui/<area>; a file of a test's
+        # `<name>.files` directory belongs to the area of its test.
+        areas = sorted({str(Path(*Path(path).parts[:3])) for path in report.changed if path.startswith("tests/ui/")})
         for area in areas:
             subprocess.run([sys.executable, str(ROOT / "scripts" / "ui-test.py"), "--neura", str(neura), "--bless",
                             area], cwd=ROOT, check=False, capture_output=True)

@@ -1,0 +1,8 @@
+// An `=> set` constructor calls its direct base's constructor with no arguments (E0507).
+let shapes = import:Acme.Shapes;
+
+let Mine = class:shapes.Closed (
+    export let w: int32;
+
+    export let init = func(w: int32) => set;
+);

@@ -428,6 +428,8 @@ IrNode Lowering::copy(const Expr& expr, Context& context) {
         throw error;
     }
     const auto record = type.symbol;
+    // The copy is a new record: its class is held to what `new` holds it to.
+    check_constructed(record, expr.span, context, nullptr);
     std::vector<SymbolId> fields;
     for (SymbolId id = 0; id < program_.symbols.size(); ++id) {
         if (symbol(id).kind == SymbolKind::Field && symbol(id).owner == record) fields.push_back(id);

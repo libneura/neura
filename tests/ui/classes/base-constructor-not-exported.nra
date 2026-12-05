@@ -1,0 +1,9 @@
+// A derived class uses its direct base's constructor as `new` does: one that is not exported is used only
+// inside its own class (E0507). The library is acme/shapes.nra (in base-constructor-not-exported.files).
+let shapes = import:Acme.Shapes;
+
+let Mine = class:shapes.Closed (
+    export let init = func() {
+        super.init();
+    };
+);

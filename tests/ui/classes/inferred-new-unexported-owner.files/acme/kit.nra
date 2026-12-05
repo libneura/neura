@@ -1,0 +1,14 @@
+let Kit = module (
+    let Hidden = class (
+        export let v: int32 = 10;
+    );
+
+    let Inner = module (
+        export let Deep = class (
+            export let v: int32 = 11;
+        );
+    );
+
+    export let take_hidden = func(h: Hidden) -> int32 => h.v;
+    export let take_deep = func(d: Inner.Deep) -> int32 => d.v;
+);

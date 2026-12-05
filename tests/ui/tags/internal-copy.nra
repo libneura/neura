@@ -1,0 +1,9 @@
+// `new with` constructs a record of its source's class, so an .Internal record is copied only inside its
+// library (E0911).
+let kit = import:Acme.Kit;
+
+let run = func -> int32 {
+    last pair = kit.give_pair();
+    last changed = new with(pair) { a: 40 };
+    return kit.take_pair(changed);
+};

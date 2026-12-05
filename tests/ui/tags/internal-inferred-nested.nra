@@ -1,0 +1,4 @@
+// The inner `new` constructs the .Internal class that the outer constructor's parameter expects (E0911).
+let kit = import:Acme.Kit;
+
+let total: int32 = kit.take_outer(new(new));

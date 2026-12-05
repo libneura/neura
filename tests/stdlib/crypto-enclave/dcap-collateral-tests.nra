@@ -95,6 +95,12 @@ let DcapCollateralTests = module (
         last given = new dcap.Quote(quote.platform, quote.certification_type, quote.to_bytes(), quote.report_body(),
             qe_report, quote.certification_data());
         let _ = test.assert_ok(configured.verify(given, pck, root, time()));
+        // Original bytes that do not parse are an error.
+        let truncated = quote.to_bytes();
+        truncated.remove_at(truncated.length - 1);
+        last broken = new dcap.Quote(quote.platform, quote.certification_type, truncated, quote.report_body(),
+            quote.qe_report(), quote.certification_data());
+        let _ = test.assert_err(configured.verify(broken, pck, root, time()));
     };
 
     export let test_requires_both_crls_and_exact_signed_metadata = func {

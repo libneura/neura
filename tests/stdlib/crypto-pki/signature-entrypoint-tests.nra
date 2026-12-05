@@ -97,6 +97,10 @@ let SignatureEntrypointTests = module (
         key[0] = key[0] ^ 1;
         test.assert(good.verify_signature() == signature.SignatureCheck.Valid);
         test.assert(csr.verify_signature(good) == signature.SignatureCheck.Valid);
+        // An encoding that does not parse is `Invalid`.
+        good.der_bytes.remove_at(good.der_bytes.length - 1);
+        test.assert(good.verify_signature() == signature.SignatureCheck.Invalid);
+        test.assert(csr.verify_signature(good) == signature.SignatureCheck.Invalid);
     };
 
     // The library verifier reads the key and the signature algorithm from their encodings: changed bytes of the
@@ -115,6 +119,11 @@ let SignatureEntrypointTests = module (
         parameters[parameters.length - 1] = parameters[parameters.length - 1] ^ 1;
         test.assert(verifier.verify_signature(leaf.signature_algorithm, trust.public_key, leaf.tbs_bytes, leaf.signature)
             == signature.SignatureCheck.Valid);
+        // A key encoding that does not parse is `Invalid`.
+        last spki = trust.public_key.der_bytes;
+        spki.remove_at(spki.length - 1);
+        test.assert(verifier.verify_signature(leaf.signature_algorithm, trust.public_key, leaf.tbs_bytes, leaf.signature)
+            == signature.SignatureCheck.Invalid);
     };
 
     export let test_default_ocsp_verifier = func {

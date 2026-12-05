@@ -160,6 +160,9 @@ let TransparencyTests = module (
         last list = test.assert_some(final.sct_list);
         list[list.length - 1] = list[list.length - 1] ^ 1;
         test.assert_equal_string(hex.encode(sct.encoded), hex.encode(test.assert_ok(transparency.scts_of(final))[0].encoded));
+        // An SCT encoding that does not parse is an error.
+        sct.encoded.remove_at(sct.encoded.length - 1);
+        let _ = test.assert_err(transparency.verify_sct(sct, entry, final, Optional<certificate.Certificate>.Some(ca), key, v));
     };
 
     export let test_merkle_proofs = func {

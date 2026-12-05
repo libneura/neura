@@ -2489,13 +2489,28 @@ void Lowering::check_override(SymbolId id, const Declaration& decl) {
             if (!decl.override_member && symbol(requirement).kind != SymbolKind::Function) continue;
             if (decl.override_member) {
                 // The requirement replaces no inherited member, so the
-                // implementation takes no `override`.
+                // implementation takes no `override`. The label names every
+                // interface that requires the member, as when two give it a
+                // default (E0504).
+                std::vector<SymbolId> required;
+                for (const auto& other : nominal_views(program_, symbol(owner).type)) {
+                    if (other.symbol == owner || symbol(other.symbol).kind != SymbolKind::Interface) continue;
+                    const auto found = own_member(other.symbol, decl.name);
+                    if (found != no_symbol && !static_member(found) &&
+                        std::ranges::find(required, found) == required.end())
+                        required.push_back(found);
+                }
+                std::string names;
+                for (std::size_t i = 0; i < required.size(); ++i) {
+                    if (i > 0) names += i + 1 == required.size() ? " and " : ", ";
+                    names += "'" + symbol(symbol(required[i]).owner).name + "." + decl.name + "'";
+                }
                 auto error = Diagnostic(decl.override_word.value_or(decl.span),
                                         "'" + decl.name + "' overrides nothing").with_code("E0591")
-                    .label("'" + decl.name + "' implements '" + symbol(view.symbol).name + "." + decl.name +
-                           "' and replaces no inherited member");
-                if (user_source(symbol(requirement).span.file))
-                    error.label(name_span(requirement), "required here");
+                    .label("'" + decl.name + "' implements " + names + (required.size() > 1 ? "," : "") +
+                           " and replaces no inherited member");
+                for (const auto found : required)
+                    if (user_source(symbol(found).span.file)) error.label(name_span(found), "required here");
                 error.note("'override' marks a member that replaces a member of a base class or module");
                 if (decl.override_removal)
                     error.suggest("remove 'override'", *decl.override_removal, "",
@@ -2616,8 +2631,12 @@ void Lowering::check_interfaces(SymbolId id) {
             if (!shadowed) ++defaults;
         }
         if (defaults > 1) {
-            throw Diagnostic(symbol(id).span, "multiple interface defaults for '" + name + "' require an override")
-                .with_code("E0504");
+            const auto kind = is_class ? std::string("class") : std::string("interface");
+            throw Diagnostic(symbol(id).span, "more than one interface gives '" + name +
+                                                  "' a default; the " + kind + " must declare '" + name + "' itself")
+                .with_code("E0504")
+                .help("declare '" + name + "' in '" + symbol(id).name + "', without 'override': it implements the "
+                      "requirement and replaces no inherited member");
         }
         if (defaults == 0 && is_class) {
             throw Diagnostic(symbol(id).span, "class must declare interface method '" + name + "'").with_code("E0504");

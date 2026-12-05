@@ -657,7 +657,7 @@ let pick = func -> string {
 ```
 
 - Interface members are written with plain `let` (no `export`), as signatures or with default bodies. The implementing class **must `export`** each member it supplies.
-- A class method with a matching signature beats an interface default. Two independent defaults for the same method require an explicit override in the class.
+- A class method with a matching signature beats an interface default. Independent inherited defaults for the same method require the class to declare that method itself, without `override`.
 - Interfaces work as types of bindings, parameters, results, collection elements, and bounds. Calls dispatch on the concrete class. `x is Interface` tests a reference.
 - Leaving a requirement bodyless in the class makes the class abstract.
 - For the module-level counterpart (a module that declares required functions and another module that implements them), see [modules.md](modules.md#module-interfaces-and-inheritance).

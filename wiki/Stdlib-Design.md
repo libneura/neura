@@ -54,7 +54,7 @@ These contracts support default key operations in hash collections. A type may s
 
 ### G4. Interfaces
 
-Interfaces can be generic, inherit other interfaces, and declare required and default methods. A class can implement several interfaces. Multiple bounds are expressible on a type parameter. Inherited default conflicts require an explicit override. Interface values use the existing class dispatch machinery and can hold `nil`.
+Interfaces can be generic, inherit other interfaces, and declare required and default methods. A class can implement several interfaces. Multiple bounds are expressible on a type parameter. Independent inherited defaults for the same method require the class to declare that method itself, without `override`. Interface values use the existing class dispatch machinery and can hold `nil`.
 
 The standard collection and stream interface declarations are source work. Existing callback-based adapters can remain where a function type accurately describes a single operation.
 

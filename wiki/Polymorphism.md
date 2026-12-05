@@ -130,7 +130,7 @@ let Rank = class implements Comparable<Rank> (
 );
 ```
 
-Interfaces can be used in bindings, parameters, return types, and bounds. A call on an interface reference dispatches using the receiver's concrete class. Interface requirements with identical signatures are shared. A class method with a matching signature takes precedence over interface defaults. A more specific declaration takes precedence over its ancestor, and independent inherited defaults for the same method require an explicit override. A class must declare a method for each remaining requirement, and can leave that declaration bodyless to make the class abstract.
+Interfaces can be used in bindings, parameters, return types, and bounds. A call on an interface reference dispatches using the receiver's concrete class. Interface requirements with identical signatures are shared. A class method with a matching signature takes precedence over interface defaults. A more specific declaration takes precedence over its ancestor, and independent inherited defaults for the same method require the class to declare that method itself, without `override` ([E0504](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0504.md)). A class must declare a method for each remaining requirement, and can leave that declaration bodyless to make the class abstract.
 
 ### Interface properties
 

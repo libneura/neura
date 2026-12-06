@@ -72,6 +72,36 @@ export extension let shout = func(text: string) -> string => text;
 sealed let Kept = class ();
 """)
 
+    def test_import_statements(self):
+        # docs/lang/Modules.md, Imports: a list of names stays on one line
+        # when written so, and otherwise has one name per line and a
+        # trailing ','; `from` stays on the line of its '}'.
+        source = """import   Std.Io.Console ;
+import Std.Io.Console as   console;
+import *   from Std.Time.*;
+import {Clock as Watch,Zero} from Std.Time.Clock;
+import {
+Clock as Wall,
+Zero as Z
+}
+from Std.Time.Clock;
+import extensions from App.Words;
+import c( "m.h" , "libm.a" ) as m;
+import "lib.nir" . Helpers;
+"""
+        self.assertEqual(self.formatted(source), """import Std.Io.Console;
+import Std.Io.Console as console;
+import * from Std.Time.*;
+import { Clock as Watch, Zero } from Std.Time.Clock;
+import {
+    Clock as Wall,
+    Zero as Z,
+} from Std.Time.Clock;
+import extensions from App.Words;
+import c("m.h", "libm.a") as m;
+import "lib.nir".Helpers;
+""")
+
     def test_modifiers_split_by_a_comment_stay_in_place(self):
         source = "static // made at startup\nexport let made: int = 0;\n"
         formatted = self.formatted(source)

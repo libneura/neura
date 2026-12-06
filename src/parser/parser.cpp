@@ -2,6 +2,7 @@
 #include "util/language_limits.hpp"
 #include "util/source_map.hpp"
 #include "lexer/modifier_words.hpp"
+#include "lexer/reserved_words.hpp"
 #include "html_template.hpp"
 #include "nesting.hpp"
 
@@ -267,7 +268,7 @@ private:
         // ';' outside a for header ends it, even inside an unclosed
         // delimiter: stop there rather than skip the statements that follow.
         if (cursor_ > start && ((current().kind == TokenKind::Keyword && statement_keyword(current().text)) ||
-                               at_last_declaration())) return;
+                               at_last_declaration() || at_import_statement())) return;
         if (cursor_ > start && at(";")) {
             bool header = false;
             for (auto i = start; i < cursor_ && !header; ++i)
@@ -296,7 +297,8 @@ private:
                     return;
                 }
             } else if (depth == 0 && cursor_ > start &&
-                       ((token.kind == TokenKind::Keyword && statement_keyword(token.text)) || at_last_declaration())) {
+                       ((token.kind == TokenKind::Keyword && statement_keyword(token.text)) || at_last_declaration() ||
+                        at_import_statement())) {
                 return;
             }
             advance();
@@ -832,7 +834,14 @@ private:
 
     bool at_declaration(std::size_t offset = 0) const {
         return next_keyword(offset, "export") || next_keyword(offset, "static") || next_keyword(offset, "let") ||
-               next_keyword(offset, "const") || at_last_declaration(offset) || at_modified_declaration(offset);
+               next_keyword(offset, "const") || at_last_declaration(offset) || at_modified_declaration(offset) ||
+               at_import_statement(offset);
+    }
+
+    // An import statement begins with `import`; `import:` is the expression
+    // form (Modules.md, Imports).
+    bool at_import_statement(std::size_t offset = 0) const {
+        return next_keyword(offset, "import") && !next_is(offset + 1, ":");
     }
 
     // A declaration's prefix modifier (lexer/modifier_words.hpp): `export`,
@@ -1234,9 +1243,189 @@ private:
         declaration.derive = std::move(syntax);
     }
 
+    // A segment of an import's module path, or a name it binds: a reserved
+    // word is never one (E0284): a path names modules, and an item or an
+    // alias binds a name.
+    void import_name_not_reserved(const Token& name, const std::string& label, const std::string& help) {
+        if (!reserved_name(name.text)) return;
+        record(Diagnostic(name.span, "'" + name.text + "' is a reserved word").with_code("E0284")
+                   .label(label).help(help));
+    }
+    void import_segment_not_reserved(const Token& name) {
+        import_name_not_reserved(name, "a module path names modules", "a module is never named with a reserved word");
+    }
+    void import_alias_not_reserved(const Token& name) {
+        import_name_not_reserved(name, "an import alias is a name", "a reserved word names only a member; "
+                                                                    "choose another alias");
+    }
+
+    // `Name(.Name)*` of an import statement, optionally ending in `.*`, as
+    // an Import expression whose span is the path. `last` is the final
+    // segment's token.
+    Expr import_module_path(bool wildcard, const Token** last = nullptr) {
+        const auto start = cursor_;
+        const Token* segment = &identifier();
+        import_segment_not_reserved(*segment);
+        std::string name = segment->text;
+        while (match(".")) {
+            if (wildcard && at("*")) {
+                advance();
+                name += ".*";
+                segment = nullptr;
+                break;
+            }
+            segment = &identifier();
+            import_segment_not_reserved(*segment);
+            name += "." + segment->text;
+        }
+        if (last) *last = segment;
+        return make_expression(Expr::Kind::Import, span_from(start), std::move(name));
+    }
+
+    // `"path.nir"` and an optional `.Name` selector, as an Import expression.
+    Expr import_artifact_path(const Token** selector = nullptr) {
+        const auto start = cursor_;
+        const auto path = decode_string_literal(advance().text);
+        std::string name;
+        if (match(".")) {
+            const auto& selected = identifier();
+            name = selected.text;
+            if (selector) *selector = &selected;
+        }
+        auto result = make_expression(Expr::Kind::Import, span_from(start), std::move(name));
+        result.import_path = path;
+        return result;
+    }
+
+    // What `import * from` and `import { ... } from` import: a module path,
+    // with `.*` for every module under a prefix, or an artifact path.
+    Expr import_source() {
+        if (!at_contextual("from")) expected("'from'");
+        advance();
+        if (current().kind == TokenKind::String) return import_artifact_path();
+        return import_module_path(true);
+    }
+
+    // `as alias` after a module, an artifact or a C header; `_` binds nothing.
+    bool import_alias(Declaration& result) {
+        if (!match("as")) return false;
+        const auto& alias = identifier();
+        if (alias.text != "_") import_alias_not_reserved(alias);
+        result.name = alias.text;
+        result.name_span = alias.span;
+        return true;
+    }
+
+    // An import that binds nothing unless it says what: a C header, or an
+    // artifact without a selector (E0712, at the ';').
+    [[noreturn]] void import_needs_alias(const std::string& what) {
+        if (!at(";")) expected("'as' and the name the import binds");
+        throw Diagnostic(current().span, "this import needs 'as' to name what it binds").with_code("E0712")
+            .label("expected 'as' and a name before ';'")
+            .note(what + " has no name of its own to bind")
+            .help("write 'as' and a name, or 'as _' to bind nothing");
+    }
+
+    // An import statement (Modules.md, Imports):
+    //   import Std.Io.Console;              import Std.Io.Console as console;
+    //   import "lib/stats.nir" as stats;    import "lib/stats.nir".Helpers;
+    //   import c("m.h", "libm.a") as m;     import * from Std.Time.*;
+    //   import { Duration, Zero as Nothing } from Std.Time.Duration;
+    //   import extensions from App.Words;
+    // `c`, `from` and `extensions` are words only in these places, with one
+    // token of lookahead. The statement is the declaration that the
+    // expression form makes, so it lowers as that form does.
+    Declaration import_statement() {
+        const auto start = cursor_;
+        Declaration result{};
+        result.kind = Declaration::Kind::Binding;
+        result.documentation = current().documentation;
+        const auto& keyword = advance();
+        // A statement that binds no name is named `_`; its keyword stands
+        // for it where a tool shows the name.
+        result.name = "_";
+        result.name_span = keyword.span;
+        if (at("*")) {
+            advance();
+            result.import_form = Declaration::ImportForm::All;
+            result.promote_import = true;
+            result.initializer = import_source();
+        } else if (at("{")) {
+            advance();
+            result.import_form = Declaration::ImportForm::Items;
+            do {
+                if (at("}")) break;
+                Declaration::ImportItem item;
+                const auto& name = identifier();
+                item.name = item.alias = name.text;
+                item.name_span = item.alias_span = name.span;
+                if (match("as")) {
+                    const auto& alias = identifier();
+                    import_alias_not_reserved(alias);
+                    item.alias = alias.text;
+                    item.alias_span = alias.span;
+                } else {
+                    import_name_not_reserved(name, "this would bind '" + name.text + "' as a name",
+                                             "bind it under another name, as in '" + name.text +
+                                                 " as name', or reach it through the module's alias");
+                }
+                result.import_items.push_back(std::move(item));
+            } while (match(","));
+            if (result.import_items.empty()) expected("a name to import");
+            expect("}");
+            result.initializer = import_source();
+        } else if (at_contextual("extensions") && next_is_word(1, "from")) {
+            advance();
+            advance();
+            result.import_form = Declaration::ImportForm::Extensions;
+            result.extension_set = true;
+            result.initializer = import_module_path(false);
+        } else if (at_contextual("c") && next_is(1, "(")) {
+            // A C header and any number of static libraries or object
+            // files, all string literals.
+            const auto header = cursor_;
+            advance();
+            expect("(");
+            std::vector<std::string> paths;
+            do {
+                if (at(")") && !paths.empty()) break;
+                if (current().kind != TokenKind::String)
+                    throw Diagnostic(current().span, "expected a header or library path string").with_code("E0202");
+                paths.push_back(decode_string_literal(advance().text));
+            } while (match(","));
+            expect(")");
+            result.import_form = Declaration::ImportForm::Header;
+            auto value = make_expression(Expr::Kind::Import, span_from(header), "C." + c_module_name(paths[0]));
+            value.c_import = std::move(paths);
+            result.initializer = std::move(value);
+            if (!import_alias(result)) import_needs_alias("a C header");
+        } else if (current().kind == TokenKind::String) {
+            result.import_form = Declaration::ImportForm::Path;
+            const Token* selector = nullptr;
+            result.initializer = import_artifact_path(&selector);
+            if (!import_alias(result)) {
+                if (!selector) import_needs_alias("an artifact without a module selector");
+                result.name = selector->text;
+                result.name_span = selector->span;
+            }
+        } else {
+            result.import_form = Declaration::ImportForm::Module;
+            const Token* last = nullptr;
+            result.initializer = import_module_path(false, &last);
+            if (!import_alias(result)) {
+                result.name = last->text;
+                result.name_span = last->span;
+            }
+        }
+        expect(";");
+        result.span = span_from(start);
+        return result;
+    }
+
     Declaration declaration(std::optional<Declaration::Kind> owner = std::nullopt) {
         const nesting::Level level(current().span);
         const auto start = cursor_;
+        if (at_import_statement()) return import_statement();
         bool expression_body = false;
         Declaration result{};
         std::optional<Span> override_word;

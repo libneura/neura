@@ -1,0 +1,7 @@
+error[E0202]: expected an identifier
+ --> $DIR/import-wildcard-alias.nra:3:17
+  |
+3 | import Std.Time.*;
+  |                 ^ expected an identifier, found '*'
+
+For more information about this error, try `neura explain E0202`.

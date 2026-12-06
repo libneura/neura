@@ -1578,6 +1578,10 @@ if(BUILD_TESTING AND NEURA_SDK)
 
     add_test(NAME parser-if-initializers COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/expressions/if_initializers.py" "$<TARGET_FILE:neura>")
+    # Each import statement builds the image of the expression form it
+    # replaces (docs/lang/Modules.md, Imports).
+    add_test(NAME parser-import-statements COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/imports/statement-images.py" "$<TARGET_FILE:neura>")
 
     # Scoped tasks (docs/lang/Concurrency.md): conformance of the forms and
     # their checks, then compiled programs through every build route.

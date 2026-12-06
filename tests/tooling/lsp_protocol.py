@@ -461,6 +461,45 @@ class LanguageServerTests(unittest.TestCase):
                          {module.as_uri(), main.as_uri()})
         self.assertTrue(all(edit['newText'] == 'sum' for item in rename['documentChanges'] for edit in item['edits']))
 
+    def test_import_statements_in_definition_tokens_and_rename(self):
+        module = self.root / 'math.nra'
+        main = self.root / 'main.nra'
+        wildcard = self.root / 'wildcard.nra'
+        module_source = ('let Math = module (\n'
+                         '    export let add = func(a: int32, b: int32) -> int32 => a + b;\n'
+                         ');\n')
+        main_source = ('import Math;\n'
+                       'let compute = func -> int32 => Math.add(2, 3);\n')
+        wildcard_source = ('import * from Math;\n'
+                           'let compute = func -> int32 => add(4, 5);\n')
+        self.client.open(module, module_source)
+        self.client.open(main, main_source)
+        self.client.open(wildcard, wildcard_source)
+        names = [symbol['name'] for symbol in self.client.request('textDocument/documentSymbol', params(main))]
+        self.assertEqual(names, ['Math', 'compute'])
+        # `import * from Math;` binds no name: its words are keywords, not a declaration.
+        data = self.client.request('textDocument/semanticTokens/full', params(wildcard))['data']
+        line = column = 0
+        tokens = {}
+        for index in range(0, len(data), 5):
+            line += data[index]
+            column = data[index + 1] if data[index] else column + data[index + 1]
+            tokens[(line, column)] = (data[index + 2], data[index + 3], data[index + 4])
+        self.assertEqual(tokens[(0, 0)], (6, 14, 0))
+        self.assertEqual(tokens[(0, 9)], (4, 14, 0))
+        # On the segment that `import Math;` binds, the definition is the module's.
+        definition = self.client.request('textDocument/definition', params(main, 0, 8))
+        self.assertEqual(definition['uri'], module.as_uri())
+        definition = self.client.request('textDocument/definition', params(main, 1, 32))
+        self.assertEqual((definition['uri'], definition['range']['start']), (main.as_uri(), {'line': 0, 'character': 7}))
+        # Renaming the binding keeps the path and names the binding with 'as'.
+        rename = self.client.request('textDocument/rename', {**params(main, 1, 32), 'newName': 'm'})
+        edits = {item['textDocument']['uri']: item['edits'] for item in rename['documentChanges']}
+        self.assertEqual(set(edits), {main.as_uri()})
+        self.assertIn({'range': {'start': {'line': 0, 'character': 11}, 'end': {'line': 0, 'character': 11}},
+                       'newText': ' as m'}, edits[main.as_uri()])
+        self.assertEqual(sorted(edit['newText'] for edit in edits[main.as_uri()]), [' as m', 'm'])
+
     def test_record_field_rename_pins_each_derived_wire_name(self):
         path = self.root / 'model.nra'
         source = ('let json = import:Std.Encoding.Json;\n'

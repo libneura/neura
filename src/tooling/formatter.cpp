@@ -113,6 +113,9 @@ struct Hints {
     std::set<std::size_t> comma_lists;
     // The '}' that ends a do-while body, which `while` follows on its line.
     std::set<std::size_t> do_closes;
+    // The '}' that ends the names of an import statement, which `from`
+    // follows on its line (Modules.md, Imports).
+    std::set<std::size_t> import_closes;
     // The ':' before a declaration's base, written without spaces, as in
     // `class:Base (` and `interface<T>:Iterable<T> (`.
     std::set<std::size_t> base_colons;
@@ -369,7 +372,30 @@ private:
         return result;
     }
 
+    // `import { A, B as C } from M;`: its names are a list, kept on one
+    // line when written so, and otherwise one per line with a trailing ','.
+    void import_items(const Declaration& value) {
+        const Token* open = nullptr;
+        const Token* close = nullptr;
+        const Token* last = nullptr;
+        in_span(value.span, [&](const Token& token) {
+            if (close) return;
+            if (!open && token.text == "{") open = &token;
+            else if (open && token.text == "}") close = &token;
+            else if (open) last = &token;
+        });
+        if (!open || !close) return;
+        hints_.comma_lists.insert(open->span.offset);
+        hints_.import_closes.insert(close->span.offset);
+        const auto text = source_.substr(open->span.offset, close->span.offset - open->span.offset);
+        if (text.find_first_of("\r\n") == std::string_view::npos)
+            hints_.inline_braces.insert(open->span.offset);
+        else if (last && last->text != ",")
+            hints_.trailing_commas.insert(close->span.offset);
+    }
+
     void declaration(const Declaration& value, bool inline_tags = false) {
+        if (value.import_form == Declaration::ImportForm::Items) import_items(value);
         if (value.named_payload) {
             bool found = false;
             in_span(value.span, [&](const Token& token) {
@@ -1089,6 +1115,7 @@ std::string render(std::string_view source, const std::vector<Token>& tokens, co
         // Tokens that never begin a wrapped line: they join the line before.
         const bool joins = text == "{" || text == ";" || text == "," || text == ")" || text == "]" || text == "}" ||
                            (before == "}" && (text == "else" || text == "or" || text == "while")) ||
+                           (before == "}" && previous && hints.import_closes.contains(previous->offset)) ||
                            hints.deferred_calls.contains(item.offset);
         bool continuation = false;
         // A wrapped line that begins after `=` or `=>`, or with `or`, holds a
@@ -1221,6 +1248,7 @@ std::string render(std::string_view source, const std::vector<Token>& tokens, co
             const bool next_is_member = next == "." && !hints.tag_sigils.contains(items[i + 1].offset);
             if (text == "}" && !hints.proposition_closes.contains(item.offset) && next != ";" && next != "," && next != ")" && next != "]" && !next_is_member &&
                 next != "(" && next != "}" && next != "else" && !(next == "while" && do_close) && next != "or" && next != "callback" &&
+                !hints.import_closes.contains(item.offset) &&
                 next != "=>" && next != "+" && next != "-" && next != "*" && next != "/" && next != "==" && next != "?" && next != ":" &&
                 !(i + 1 < items.size() && hints.guards.contains(items[i + 1].offset))) out.line();
         } else {

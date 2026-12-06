@@ -956,7 +956,12 @@ void AnalysisSession::index_syntax(EditorDocument &doc) {
             if (tag.name == "Immutable")
                 mods |= modifier("readonly");
         }
-        const auto selected = d.name_span ? *d.name_span : named_span(doc, d.span, d.name);
+        auto selected = d.name_span ? *d.name_span : named_span(doc, d.span, d.name);
+        // An import statement that binds no name writes none: its `_` is
+        // selected as an empty span at the keyword, which is not a token.
+        if (d.import_form == Declaration::ImportForm::All || d.import_form == Declaration::ImportForm::Items ||
+            d.import_form == Declaration::ImportForm::Extensions)
+            selected.length = 0;
         const auto id = add(d.name, selected, d.span, scope, parent, kind, type, mods, signature(d, doc.source),
                             d.type ? syntax_type(*d.type) : "", &d);
         for (const auto &generic : d.generics)
@@ -1552,6 +1557,30 @@ Json AnalysisSession::semantic_tokens(const EditorDocument &doc) const {
         if (type >= 0)
             put(t.span, type, 0, 0);
     }
+    // The words of an import statement (Modules.md, Imports): `from`, and
+    // `extensions` and `c` where they begin its source.
+    std::function<void(const Declaration &)> import_words = [&](const Declaration &d) {
+        for (const auto &member : d.members) import_words(member);
+        if (d.import_form == Declaration::ImportForm::None) return;
+        const auto end = d.span.offset + d.span.length;
+        for (auto it = std::lower_bound(doc.tokens.begin(), doc.tokens.end(), d.span.offset,
+                                        [](const Token &token, std::size_t offset) { return token.span.offset < offset; });
+             it != doc.tokens.end() && it->span.offset < end; ++it) {
+            if (it->kind != TokenKind::Identifier) continue;
+            const auto next = std::next(it);
+            const bool word = (it->text == "from" && d.import_form != Declaration::ImportForm::Module) ||
+                              (it->text == "extensions" && d.import_form == Declaration::ImportForm::Extensions &&
+                               next != doc.tokens.end() && next->text == "from") ||
+                              (it->text == "c" && d.import_form == Declaration::ImportForm::Header &&
+                               next != doc.tokens.end() && next->text == "(");
+            if (word) {
+                put(it->span, 14, 0, 0);
+                if (it->text != "from") break;
+            }
+        }
+    };
+    for (const auto &statement : doc.syntax.statements)
+        if (statement.declaration) import_words(*statement.declaration);
     for (const auto &s : symbols)
         if (s.file == doc.path) {
             if (s.name == "value" && s.declaration == nullptr && s.selection.length != s.name.size())
@@ -1866,11 +1895,38 @@ Json AnalysisSession::completion(const EditorDocument &doc, std::size_t offset, 
     const auto qualified = doc.source.substr(qualified_start, offset - qualified_start);
     auto import_at = qualified_start ? doc.source.find_last_not_of(" \t\r\n", qualified_start - 1) : std::string::npos;
     bool importing = false;
+    // The word that ends at `end` (exclusive), if it is `word` as a whole.
+    const auto word_before = [&](std::size_t end, std::string_view word) {
+        return end >= word.size() && doc.source.substr(end - word.size(), word.size()) == word &&
+               (end == word.size() || !identifier(doc.source[end - word.size() - 1]));
+    };
     if (import_at != std::string::npos && doc.source[import_at] == ':') {
         auto word_end = import_at;
         while (word_end && std::isspace(static_cast<unsigned char>(doc.source[word_end - 1]))) --word_end;
-        importing = word_end >= 6 && doc.source.substr(word_end - 6, 6) == "import" &&
-                    (word_end == 6 || !identifier(doc.source[word_end - 7]));
+        importing = word_before(word_end, "import");
+    } else if (import_at != std::string::npos && import_at + 1 < qualified_start) {
+        // An import statement: the path after `import`, or after `from` in
+        // `import * from`, `import { ... } from` and `import extensions from`
+        // (Modules.md, Imports).
+        if (word_before(import_at + 1, "import")) {
+            importing = true;
+        } else if (word_before(import_at + 1, "from")) {
+            auto before = doc.source.find_last_not_of(" \t\r\n", import_at - 4);
+            if (before != std::string::npos && doc.source[before] == '}') {
+                const auto open = doc.source.rfind('{', before);
+                before = open == std::string::npos || open == 0 ? std::string::npos
+                                                                : doc.source.find_last_not_of(" \t\r\n", open - 1);
+                importing = before != std::string::npos && word_before(before + 1, "import");
+            } else if (before != std::string::npos && doc.source[before] == '*') {
+                const auto keyword = before == 0 ? std::string::npos
+                                                 : doc.source.find_last_not_of(" \t\r\n", before - 1);
+                importing = keyword != std::string::npos && word_before(keyword + 1, "import");
+            } else if (before != std::string::npos && word_before(before + 1, "extensions")) {
+                const auto keyword = before < 10 ? std::string::npos
+                                                 : doc.source.find_last_not_of(" \t\r\n", before - 10);
+                importing = keyword != std::string::npos && word_before(keyword + 1, "import");
+            }
+        }
     }
     const auto pascal = [](std::string_view text) {
         std::string name;

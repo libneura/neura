@@ -51,6 +51,16 @@ class EditorRegressionTests(unittest.TestCase):
         self.assertEqual(self.labels('let io = import:Std.Io.Con<cursor>'), {'Console'})
         self.assertNotIn('Internal', self.labels('let io = import:Std.Core.<cursor>'))
 
+    def test_std_import_paths_in_import_statements(self):
+        self.assertIn('Std', self.labels('import <cursor>'))
+        self.assertIn('Console', self.labels('import Std.Io.<cursor>'))
+        self.assertEqual(self.labels('import Std.Io.Con<cursor>'), {'Console'})
+        self.assertIn('Duration', self.labels('import * from Std.Time.<cursor>'))
+        self.assertIn('Duration', self.labels('import { of_days } from Std.Time.<cursor>'))
+        self.assertIn('Console', self.labels('import extensions from Std.Io.<cursor>'))
+        self.assertNotIn('Internal', self.labels('import Std.Core.<cursor>'))
+        self.assertNotIn('Console', self.labels('let from = 1;\nlet x = from Std.Io.<cursor>'))
+
     def test_if_initializer_completion_obeys_scope_in_an_incomplete_program(self):
         source = """let run = func -> int32 {
     if (let only_outer = true; only_outer) {

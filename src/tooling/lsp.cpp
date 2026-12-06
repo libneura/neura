@@ -697,6 +697,25 @@ class Server {
         std::vector<DiagnosticEdit> schema_edits;
         std::optional<std::pair<std::string, std::string>> moved;
     };
+    // The import statement written without 'as' whose binding is the
+    // segment at `span`, in any document of the session.
+    const Declaration *implicit_import_at(const Span &span) const {
+        const auto document = session_.documents.find(span.file);
+        if (document == session_.documents.end()) return nullptr;
+        const Declaration *found = nullptr;
+        const std::function<void(const Declaration &)> visit = [&](const Declaration &declaration) {
+            if ((declaration.import_form == Declaration::ImportForm::Module ||
+                 declaration.import_form == Declaration::ImportForm::Path) &&
+                declaration.initializer && declaration.name_span && declaration.name_span->offset == span.offset &&
+                declaration.name_span->offset >= declaration.initializer->span.offset &&
+                declaration.name_span->offset < declaration.initializer->span.offset + declaration.initializer->span.length)
+                found = &declaration;
+            for (const auto &member : declaration.members) visit(member);
+        };
+        for (const auto &statement : document->second.syntax.statements)
+            if (statement.declaration) visit(*statement.declaration);
+        return found;
+    }
     RenamePlan plan_rename(EditorDocument &doc, std::size_t offset, const std::string &name) {
         const auto *found = session_.symbol_at(doc, offset);
         if (!found)
@@ -713,6 +732,24 @@ class Server {
         auto references = all_references(selected, true, &plan.schema_edits, name);
         plan.edits = plan.schema_edits;
         for (const auto& span : references) plan.edits.push_back({span, name});
+        // An import statement without 'as' binds its path's last segment
+        // (Modules.md, Imports). Renaming what it binds writes 'as' and the
+        // new name after the path; renaming the module it imports keeps the
+        // binding's name with 'as'.
+        for (auto& edit : std::vector<DiagnosticEdit>(plan.edits)) {
+            const auto* import = implicit_import_at(edit.span);
+            if (!import) continue;
+            const auto& path = import->initializer->span;
+            const Span after{path.file, path.line, path.column + path.length, path.offset + path.length, 0};
+            if (selected.declaration == import) {
+                std::erase_if(plan.edits, [&](const DiagnosticEdit& item) {
+                    return item.span.file == edit.span.file && item.span.offset == edit.span.offset;
+                });
+                plan.edits.push_back({after, " as " + name});
+            } else {
+                plan.edits.push_back({after, " as " + import->name});
+            }
+        }
         std::sort(plan.edits.begin(), plan.edits.end(), [](const auto& a, const auto& b) {
             return std::tie(a.span.file, a.span.offset) > std::tie(b.span.file, b.span.offset);
         });
@@ -1162,6 +1199,16 @@ class Server {
                         if (candidate.compiler_id == of->value.items.front().symbol)
                             return session_.location(candidate.selection);
             }
+            // `import A.B;` binds the last segment of its path, which also
+            // names the module: there, the definition is the module's.
+            if (symbol && symbol->declaration && symbol->selection.file == doc->path &&
+                offset >= symbol->selection.offset && offset <= symbol->selection.offset + symbol->selection.length &&
+                implicit_import_at(symbol->selection) == symbol->declaration)
+                for (const auto &reference : session_.references)
+                    if (reference.span.file == symbol->selection.file &&
+                        reference.span.offset == symbol->selection.offset &&
+                        reference.symbol < session_.symbols.size() && &session_.symbols[reference.symbol] != symbol)
+                        return session_.location(session_.symbols[reference.symbol].selection);
             return symbol ? session_.location(symbol->selection) : Json{};
         }
         if (method == "textDocument/typeDefinition") {

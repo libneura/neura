@@ -246,6 +246,12 @@ public:
 
 private:
     enum class Resolution { Pending, Resolving, Resolved };
+    struct PromotedName {
+        std::string name;
+        SymbolId module = no_symbol;
+        std::string member;
+        const Declaration::ImportItem* item = nullptr;
+    };
     struct Entry {
         const Declaration* declaration = nullptr;
         Names names;
@@ -253,6 +259,12 @@ private:
         std::optional<IrNode> initializer;
         const Statement* destructure = nullptr;
         std::vector<SymbolId> promoted_modules{};
+        // `import { A, B as C } from M;` (Modules.md, Imports): each name it
+        // binds, with the module and the export the name reaches.
+        std::vector<PromotedName> promoted_names{};
+        // `import extensions from M;`: the modules whose extension sets the
+        // file or module enables, each with the statement's span.
+        std::vector<std::pair<SymbolId, Span>> extension_modules{};
         SymbolId static_scope = no_symbol;
         SymbolId singleton_instance = no_symbol;
         std::vector<SymbolId> overloads{};
@@ -413,6 +425,8 @@ private:
     SymbolId resolve_import(const Expr& expr);
     SymbolId resolve_import_target(const ResolvedImport& import, const Span& span) const;
     void prepare_promotions(const Declaration& decl, SymbolId owner);
+    void check_import_items(const Declaration& decl, SymbolId owner);
+    Diagnostic misplaced_import(const Declaration& decl, std::string_view where) const;
     void resolve(SymbolId id);
     void resolve_binding(SymbolId id, const Declaration& decl);
     void resolve_generics(SymbolId id, const Declaration& decl, Context& context);
@@ -926,6 +940,7 @@ std::vector<std::string> Lowering::visible_names(const Context& context) const {
                 for (const auto& [name, id] : entries_[module].names)
                     if (symbol(id).exported) add_name(name);
             }
+            for (const auto& selected : entries_[scope].promoted_names) add_name(selected.name);
         }
     }
     return result;
@@ -1100,7 +1115,24 @@ Declaration named_factory(const Declaration& binding, const Expr& expression, bo
     return factory;
 }
 
+// An import statement stands at file level or directly in a module body
+// (Modules.md, Imports): not in a class, interface, record or singleton
+// body, nor in a block.
+Diagnostic Lowering::misplaced_import(const Declaration& decl, std::string_view where) const {
+    return Diagnostic(decl.span, "an import statement cannot stand in " + std::string(where)).with_code("E0704")
+        .label("import statement here")
+        .help("move it to the top of the file, or into a module body; an import binds a name for the whole file "
+              "or module");
+}
+
 SymbolId Lowering::declare(const Declaration& decl, SymbolId owner, SymbolKind kind) {
+    if (decl.import_form != Declaration::ImportForm::None && symbol(owner).kind != SymbolKind::Module &&
+        symbol(owner).kind != SymbolKind::File)
+        throw misplaced_import(decl, symbol(owner).kind == SymbolKind::Interface ? "an interface body"
+                                     : entries_[owner].declaration && entries_[owner].declaration->record
+                                         ? "a record body"
+                                     : entries_[owner].declaration && entries_[owner].declaration->singleton
+                                         ? "a singleton body" : "a class body");
     if (decl.kind == DeclKind::Law || decl.kind == DeclKind::LawProof) {
         const auto& syntax = *decl.law;
         if (syntax.override_word || decl.override_member)
@@ -1360,7 +1392,7 @@ void Lowering::prepare_promotions(const Declaration& decl, SymbolId owner) {
         if (decl.type || decl.exported || !decl.initializer || decl.initializer->kind != ExprKind::Import)
             throw Diagnostic(decl.span, "let.promote requires an unannotated import alias").with_code("E0704");
         const auto& expr = *decl.initializer;
-        if (expr.text.ends_with(".*") && (!decl.promote_import || decl.name != "_"))
+        if (expr.text.ends_with(".*") && ((!decl.promote_import && decl.import_items.empty()) || decl.name != "_"))
             throw Diagnostic(expr.span, "wildcard imports require 'let.promote _'").with_code("E0704");
         const auto source = std::ranges::find(*files_, expr.span.file, &ParsedFile::file);
         if (source == files_->end()) throw Diagnostic(expr.span, "cannot locate importing file").with_code("E0899");
@@ -1370,7 +1402,15 @@ void Lowering::prepare_promotions(const Declaration& decl, SymbolId owner) {
             found = true;
             const auto target = resolve_import_target(import, expr.span);
             check_tagged_use(program_, target, expr.span, owner);
+            // `import extensions from M;` enables the set and binds nothing,
+            // as the `let.extensions` alias beside it did not.
+            if (decl.import_form == Declaration::ImportForm::Extensions) {
+                entries_[owner].extension_modules.emplace_back(target, decl.span);
+                continue;
+            }
             if (decl.promote_import) entries_[owner].promoted_modules.push_back(target);
+            for (const auto& item : decl.import_items)
+                entries_[owner].promoted_names.push_back({item.alias, target, item.name, &item});
             if (decl.name == "_") {
                 const auto dependency = add(SymbolKind::Import, "$import", decl.span, owner);
                 symbol(dependency).type = symbol(target).type;
@@ -1383,6 +1423,37 @@ void Lowering::prepare_promotions(const Declaration& decl, SymbolId owner) {
         for (const auto& child : decl.members) {
             if (!child.cast_target) prepare_promotions(child, id);
         }
+    }
+}
+
+// `import { A, B as C } from M;`: every listed name is an export of M, or of
+// one of the modules under a `.*` prefix (E0711).
+void Lowering::check_import_items(const Declaration& decl, SymbolId owner) {
+    for (const auto& item : decl.import_items) {
+        std::vector<SymbolId> modules;
+        for (const auto& selected : entries_[owner].promoted_names)
+            if (selected.item == &item) modules.push_back(selected.module);
+        bool exported = false;
+        bool hidden = false;
+        std::vector<std::string> names;
+        for (const auto module : modules) {
+            if (entries_[module].resolution == Resolution::Pending && entries_[module].declaration &&
+                entries_[module].declaration->base)
+                resolve(module);
+            exported = exported || member(module, item.name, true) != no_symbol;
+            hidden = hidden || own_member(module, item.name) != no_symbol;
+            for (const auto& [name, id] : entries_[module].names)
+                if (symbol(id).exported && name.find('$') == std::string::npos) names.push_back(name);
+        }
+        if (exported) continue;
+        const auto& expr = *decl.initializer;
+        const auto from = expr.import_path ? "\"" + *expr.import_path + "\"" + (expr.text.empty() ? "" : "." + expr.text)
+                                           : expr.text;
+        auto error = Diagnostic(item.name_span, "'" + item.name + "' is not exported by " + from).with_code("E0711")
+            .label(hidden ? "a member that is not exported" : "no export of this name");
+        suggest_name(error, item.name_span, item.name, names, "an export");
+        error.help("list only names that the module exports, or import the module and reach the member through it");
+        throw error;
     }
 }
 
@@ -1453,11 +1524,20 @@ SymbolId Lowering::find_unrecorded(std::string_view name, const Context& context
         SymbolId source = no_symbol;
         // Resolving a module can grow the symbol table and invalidate the entries.
         const auto promoted = entries_[scope].promoted_modules;
-        for (auto module : promoted) {
+        // The names `import { ... } from M;` binds, then every export of the
+        // modules `import * from M;` promotes; a name two modules give is
+        // ambiguous either way.
+        std::vector<std::pair<SymbolId, std::string>> sources;
+        for (const auto& selected : entries_[scope].promoted_names)
+            if (selected.name == name) sources.emplace_back(selected.module, selected.member);
+        for (auto module : promoted) sources.emplace_back(module, std::string(name));
+        for (const auto& [module, exported] : sources) {
             if (entries_[module].resolution == Resolution::Pending && entries_[module].declaration->base)
                 resolve(module);
-            const auto candidate = member(module, name, true);
-            if (candidate == no_symbol || module == source) continue;
+            const auto candidate = member(module, exported, true);
+            // A module seen again gives the same member; a listed name that
+            // reaches another member of it is a second meaning.
+            if (candidate == no_symbol || (module == source && candidate == result)) continue;
             if (result != no_symbol)
                 throw Diagnostic(span, "ambiguous promoted name '" + std::string(name) + "'").with_code("E0307");
             result = candidate;
@@ -5134,6 +5214,8 @@ IrNode Lowering::statement(const Statement& stmt, Context& context) {
     switch (stmt.kind) {
     case StmtKind::Binding: {
         const auto& declaration = *stmt.declaration;
+        if (declaration.import_form != Declaration::ImportForm::None)
+            throw misplaced_import(declaration, "a block");
         if (declaration.kind != DeclKind::Binding || declaration.exported ||
             declaration.override_member || declaration.promote_import || declaration.static_member) {
             throw Diagnostic(declaration.span, "expected a local value binding").with_code("E0431");
@@ -6345,6 +6427,17 @@ IrProgram Lowering::run(const std::vector<ParsedFile>& files, LinkedImports link
             if (stmt.kind == StmtKind::Binding) prepare_promotions(*stmt.declaration, file_ids_[i]);
         }
     }
+    // The names `import { ... } from M;` lists, once every import is known
+    // and before any use of one is lowered (E0711).
+    const std::function<void(const Declaration&, SymbolId)> check_items = [&](const Declaration& decl, SymbolId owner) {
+        if (!decl.import_items.empty()) check_import_items(decl, owner);
+        if (decl.kind != DeclKind::Module || decl.members.empty()) return;
+        if (const auto id = own_member(owner, decl.name); id != no_symbol && symbol(id).kind == SymbolKind::Module)
+            for (const auto& member : decl.members) check_items(member, id);
+    };
+    for (std::size_t i = 0; i < files.size(); ++i)
+        for (const auto& stmt : files[i].statements)
+            if (stmt.kind == StmtKind::Binding) check_items(*stmt.declaration, file_ids_[i]);
     for (const auto id : derivations_) expand_derivation(id);
     for (std::size_t i = 0; i < files.size(); ++i) {
         const auto id = file_ids_[i];

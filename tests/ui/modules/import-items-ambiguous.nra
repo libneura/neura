@@ -1,0 +1,6 @@
+// A name that two listed exports bind, or a listed export and a promoted
+// one, is ambiguous where it is used (E0307), as two promoted modules'
+// exports of one name are.
+import { of_days as span, of_hours as span } from Std.Time.Duration;
+
+let day = func -> int64 => span(1).to_nanos();

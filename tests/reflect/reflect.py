@@ -136,6 +136,9 @@ def public_aliases():
             continue
         text = file.read_text(encoding='utf-8')
         imports = dict(re.findall(r'^let (\w+) = import:([\w.]+);', text, re.M))
+        # An import statement binds its alias, or its path's last segment.
+        for path, alias in re.findall(r'^import ([\w.]+)(?: as (\w+))?;', text, re.M):
+            imports[alias or path.rsplit('.', 1)[-1]] = path
         for alias, binding, name in re.findall(r'^\s+export let (\w+) = (\w+)\.(\w+);', text, re.M):
             if binding in imports:
                 result.setdefault((imports[binding], name), (module_name(path), alias))

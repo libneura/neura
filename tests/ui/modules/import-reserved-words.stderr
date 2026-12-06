@@ -1,0 +1,25 @@
+error[E0284]: 'scope' is a reserved word
+ --> $DIR/import-reserved-words.nra:4:32
+  |
+4 | import Std.Concurrent.Scope as scope;
+  |                                ^^^^^ an import alias is a name
+  |
+  = help: a reserved word names only a member; choose another alias
+
+error[E0284]: 'loop' is a reserved word
+ --> $DIR/import-reserved-words.nra:5:12
+  |
+5 | import Std.loop.Tools;
+  |            ^^^^ a module path names modules
+  |
+  = help: a module is never named with a reserved word
+
+error[E0284]: 'select' is a reserved word
+ --> $DIR/import-reserved-words.nra:6:10
+  |
+6 | import { select, with as copy } from App.Tools;
+  |          ^^^^^^ this would bind 'select' as a name
+  |
+  = help: bind it under another name, as in 'select as name', or reach it through the module's alias
+
+For more information about this error, try `neura explain E0284`.

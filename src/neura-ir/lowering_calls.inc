@@ -1023,6 +1023,23 @@ std::vector<std::pair<SymbolId, SymbolId>> Lowering::enabled_extension_sets(cons
             resolve(alias);
             if (symbol(alias).type.kind == TypeKind::Module) result.emplace_back(symbol(alias).type.symbol, alias);
         }
+        // `import extensions from M;` names its set by the alias that an
+        // import of M beside it binds, or else by the module.
+        const auto statements = entries_[scope].extension_modules;
+        for (const auto& [module, at] : statements) {
+            auto alias = module;
+            for (const auto& [name, id] : names) {
+                const auto* declaration = id < entries_.size() ? entries_[id].declaration : nullptr;
+                if (!declaration || !declaration->initializer || declaration->initializer->kind != ExprKind::Import)
+                    continue;
+                resolve(id);
+                if (symbol(id).kind == SymbolKind::Import && symbol(id).type.symbol == module) {
+                    alias = id;
+                    break;
+                }
+            }
+            result.emplace_back(module, alias);
+        }
     }
     return result;
 }

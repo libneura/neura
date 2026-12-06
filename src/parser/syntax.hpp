@@ -502,6 +502,22 @@ struct Declaration {
     // written modifier or with `last` (CoreLanguage.md, Modifiers).
     std::optional<Span> override_place{};
     bool promote_import{};
+    // An import statement (Modules.md, Imports) and the form it is written
+    // in. The parser makes of it the declaration that the expression form
+    // `let alias = import:...;` makes: an alias, `_`, a promotion of every
+    // export (`import * from M;`, as `let.promote _`) or an extension set
+    // (`import extensions from M;`, with `extension_set` and the name `_`).
+    // `import { A, B as C } from M;` is a `_` import with `import_items`.
+    enum class ImportForm { None, Module, Path, Header, All, Items, Extensions };
+    struct ImportItem {
+        std::string name;
+        Span name_span;
+        // The name it binds: `name`, or the one after `as`.
+        std::string alias;
+        Span alias_span;
+    };
+    ImportForm import_form{ImportForm::None};
+    std::vector<ImportItem> import_items{};
     bool static_member{};
     bool singleton{};
     bool has_body{};

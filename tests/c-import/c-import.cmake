@@ -57,6 +57,27 @@ foreach(name IN ITEMS c-import qsort nullability umbrella)
     endif()
 endforeach()
 
+# The import statement of a C header builds the image of the expression
+# form it replaces (Modules.md, Imports; tests/imports/statement-images.py
+# has the other rows).
+file(READ "${tests}/c-import.nra" program)
+set(expression_form "let mathops = import:c(\"mathops.h\", \"libmathops.a\");")
+set(statement_form "import c(\"mathops.h\", \"libmathops.a\") as mathops;")
+string(REPLACE "${statement_form}" "${expression_form}" expression_program "${program}")
+string(REPLACE "${expression_form}" "${statement_form}" statement_program "${program}")
+if(expression_program STREQUAL statement_program)
+    message(FATAL_ERROR "c-import.nra imports mathops.h in neither form")
+endif()
+file(WRITE "${TEST_DIR}/expression-form.nra" "${expression_program}")
+file(WRITE "${TEST_DIR}/statement-form.nra" "${statement_program}")
+expect_ok(expression build --no-source-map expression-form.nra -o expression-form.nvr)
+expect_ok(statement build --no-source-map statement-form.nra -o statement-form.nvr)
+execute_process(COMMAND "${CMAKE_COMMAND}" -E compare_files "${TEST_DIR}/expression-form.nvr"
+                "${TEST_DIR}/statement-form.nvr" RESULT_VARIABLE different)
+if(NOT different STREQUAL "0")
+    message(FATAL_ERROR "the import statement of mathops.h builds another image than 'import:c(...)'")
+endif()
+
 # A repeated build reproduces the image, the image round-trips through
 # assembly, and a .nir build carries the native library.
 expect_ok(again build c-import.nra -o again.nvr)

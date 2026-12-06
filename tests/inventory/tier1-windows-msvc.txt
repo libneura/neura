@@ -218,6 +218,7 @@ parser-css-stylesheets
 parser-dot-tags
 parser-html-templates
 parser-if-initializers
+parser-import-statements
 platform-console
 platform-dirs
 platform-dynlib

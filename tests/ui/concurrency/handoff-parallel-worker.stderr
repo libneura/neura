@@ -7,9 +7,9 @@ error[E0601]: the worker of a parallel map must compute in isolation: it reaches
  16 |     parallel.map<accepted.AcceptedConnection, bool>(connections, served, parallel.limits(10...
     |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ this call must be task-safe
     |                                                                  ------ calls 'served'
-   ::: $ROOT/stdlib/std/net/tcp-stream.nra:235:9
+   ::: $ROOT/stdlib/std/net/tcp-stream.nra:270:9
     |
-235 |         handoff.claim(handoff.KindTcp, connection.id, connection.label)?;
+270 |         handoff.claim(handoff.KindTcp, connection.id, connection.label)?;
     |         --------------------------------------------------------------- calls 'claim'
    ::: $ROOT/stdlib/std/net/internal/handoff.nra:37:92
     |

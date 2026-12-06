@@ -47,6 +47,7 @@ export let TcpStream = module (
     /// and cancellable (version 4); a cancel with nothing written answers the error Cancelled.
     let write_socket = func(socket: int64, data: uint8[list], timeout_nanos: int64) -> WriteOutcome
         host("neura.net.write", 4);
+
     /// @brief Requests that the provider release the socket handle.
     let close_socket = func(socket: int64) -> DoneOutcome host("neura.net.close", 1);
     /// @brief Half-closes or shuts down a connected stream (0 read, 1 write, 2 both).

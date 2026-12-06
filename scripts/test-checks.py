@@ -395,9 +395,13 @@ let selected = Choice
     .Ready;
 """
     highlighted = site_docs.highlight("neura", source)
-    sigils = re.findall(r'<span class="k">([#.][^<]*)</span>', highlighted)
+    sigils = re.findall(r'<span class="t">([#.][^<]*)</span>', highlighted)
     same("site: dot and hash tags versus continued member access", repr(sigils),
          repr(["#Note", ".[Final", ".Likely", "#Unlikely", ".Note"]))
+    same("site: a continued member access marks the dot's name as a type, and an operator as one",
+         repr(('.<span class="ty">Ready</span>;' in highlighted, '<span class="o">-&gt;</span>' in highlighted,
+               '<span class="f">read</span> <span class="o">=</span> <span class="k">func</span>' in highlighted)),
+         repr((True, True, True)))
 
     api = load_script("update-stdlib-wiki-api")
     mixed = ['    .Hidden;', '    .Since("0.3.1")', '    /// A public function.',

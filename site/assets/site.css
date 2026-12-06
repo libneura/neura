@@ -35,23 +35,23 @@
 }
 
 :root {
-  /* The colors of a Nissl stain: a violet-black ground, a pale reading color, and an ink that is pink and blue
-     dithered together. The plates in assets/plates/ are printed in the same four (artwork/site/plates.py). */
-  --ground: #09070e;
-  --pale: #e8e0ee;
-  --ink: #d94c8a;
-  --blue: #4a5ee0;
+  /* A glazed statue's colors: a navy ground, a white reading color, a cream ink, and a brighter blue. The plates
+     in assets/plates/ are drawn in blues and cream to match (artwork/site/plates.py). */
+  --ground: #060b4f;
+  --pale: #f2f3f8;
+  --ink: #f4d884;
+  --blue: #3250d6;
 
   /* Tones mixed from those. Blue is too dark for text, so it marks places and edges only. */
-  --raised: #121017;
-  --rule: #2d2a32;
-  --quiet: #98929d;
+  --raised: #0c1466;
+  --rule: #212f8c;
+  --quiet: #c3c8e6;
 
   /* The closing poster's panel, which the light theme prints in its dark blue. */
   --poster-ground: var(--ground);
   --poster-text: var(--pale);
   --poster-accent: var(--ink);
-  --shadow: rgb(0 0 0 / 0.45);
+  --shadow: rgb(3 6 50 / 0.5);
   /* The logo's color: the reading color on the dark page, the logo's own slate on the light one. */
   --logo-color: var(--pale);
 
@@ -120,33 +120,51 @@ body {
   overflow-x: clip;
 }
 
-/* The front page is the printed sheet: paper grain, and a thin frame of ink around the viewport. */
+/* The front page is a sheet laid on a field: the canvas is the dark ground, and the field around it is the
+   statue blue, where the dither field (assets/dither-field.css) drifts in small squares behind the canvas. */
 body.front {
-  background: var(--ground) url("grain.png");
+  --field: #0a1580;
+  background: var(--field) url("grit.png");
+  --dh-bg: var(--field);
+  --dh-fg: var(--pale);
+  --dh-muted: var(--quiet);
+  --dh-accent: #3a58e0;
+  --dh-on-accent: var(--ground);
+  --dh-faint: var(--rule);
+  --dh-well: var(--raised);
+  --dh-raised: var(--raised);
+  --dh-edge: var(--rule);
 }
 
-body.front::before,
-body.front::after {
-  content: "";
+/* The dither field fills the window behind everything, without the fade at its edges. */
+.dh-dither.page-field {
   position: fixed;
-  z-index: 30;
-  pointer-events: none;
+  inset: 0;
+  z-index: -1;
+  min-height: 0;
+  /* Its own layer, so scrolling the page moves the content over it without painting the field again. */
+  will-change: transform;
+  contain: strict;
 }
 
-/* Mobile browser bars change the visible height while scrolling. Keep the side rails tall enough for the
-   largest viewport, and anchor the bottom rule separately so it does not wait for a full frame to resize. */
-body.front::before {
-  inset: 0 0 auto;
-  height: 100vh;
-  height: 100lvh;
-  border: 3px solid var(--ink);
-  border-bottom: 0;
+.page-field .dh-dither-art {
+  -webkit-mask-image: none;
+  mask-image: none;
 }
 
-body.front::after {
-  inset: auto 0 0;
-  height: 3px;
-  background: var(--ink);
+.front .masthead,
+.front main {
+  width: var(--canvas);
+  margin-inline: auto;
+}
+
+.front main {
+  padding-bottom: 7rem;
+  background: var(--ground);
+}
+
+.front .poster {
+  margin-top: 0;
 }
 
 ::selection {
@@ -355,15 +373,33 @@ figcaption,
   display: none;
 }
 
-/* The masthead is the same height on every page. On the front page a band of dither, the same counted marks as
-   the plates, opens the canvas below it. */
+/* The masthead is the same height on every page. On the front page a band opens the canvas below it, and the
+   same band tops the poster at the foot of every page: a signal bus, a wire with a pin every six rem, under three
+   rows of dither that thin toward it and one sparse row beneath. Each element that shows it sets its two colours,
+   --band-wire and --band-dot, and the band is then drawn from them. */
+.front .hero,
+.poster {
+  --band-wire: var(--ink);
+  --band-dot: var(--blue);
+  --band:
+    linear-gradient(90deg, var(--band-wire) 6px, transparent 0) 0 9px / 6rem 6px repeat-x,
+    linear-gradient(var(--band-wire), var(--band-wire)) 0 11px / 100% 2px no-repeat,
+    conic-gradient(at 2px 2px, transparent 75%, var(--band-dot) 0) 0 0 / 3px 3px repeat-x,
+    conic-gradient(at 2px 2px, transparent 75%, var(--band-dot) 0) 1px 3px / 4px 3px repeat-x,
+    conic-gradient(at 2px 2px, transparent 75%, var(--band-dot) 0) 2px 6px / 7px 3px repeat-x,
+    conic-gradient(at 2px 2px, transparent 75%, var(--band-dot) 0) 5px 15px / 11px 3px repeat-x;
+}
+
+.poster {
+  --band-wire: var(--poster-accent);
+}
 .front .masthead {
   border-bottom: 0;
 }
 
 .front .hero {
   padding-top: 18px;
-  background: url("band.png") left top / 1440px 18px repeat-x;
+  background: var(--band);
 }
 
 /* On documentation pages the masthead stays at the top while the page scrolls. */
@@ -379,38 +415,177 @@ figcaption,
 
 /* ------------------------------------------------------------------- hero */
 
+/* The title is the front page's picture. Wires come in from the left and a small circuit leaves on the right, each
+   drawn in an SVG whose edge meets the word, so the art crops at the outside on a narrow screen and never covers
+   it. Behind the word, a halo of dither in three densities, the same counted squares as the plates. */
 .hero {
+  --hero-wire: var(--ink);
+  --hero-dot: var(--blue);
   width: var(--canvas);
   margin: 0 auto;
   padding-bottom: 5rem;
-}
-
-.hero-plate img {
-  width: 100%;
 }
 
 figcaption {
   color: var(--quiet);
 }
 
-.hero-body {
+.hero-title {
+  position: relative;
   display: grid;
-  grid-template-columns: repeat(12, 1fr);
-  column-gap: var(--gap);
-  align-items: start;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: stretch;
+  padding-block: clamp(3rem, 7vw, 6rem);
+}
+
+.hero-halo,
+.hero-title::before,
+.hero-title::after {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  --halo: ellipse 44% 50% at 50% 50%;
+}
+
+/* Squares of two pixels, densest at the centre and sparser in two rings outward. Each ring is its own element,
+   since a mask would also clip the pseudo-elements of the element it is on. */
+.hero-halo {
+  background: conic-gradient(at 2px 2px, transparent 75%, var(--hero-dot) 0) 0 0 / 3px 3px;
+  -webkit-mask: radial-gradient(var(--halo), #000 38%, transparent 38%);
+  mask: radial-gradient(var(--halo), #000 38%, transparent 38%);
+}
+
+.hero-title::before,
+.hero-title::after {
+  content: "";
+}
+
+.hero-side,
+.hero h1 {
+  z-index: 1;
+}
+
+.hero-title::before {
+  background: conic-gradient(at 2px 2px, transparent 75%, var(--hero-dot) 0) 0 0 / 4px 4px;
+  -webkit-mask: radial-gradient(var(--halo), transparent 38%, #000 38% 68%, transparent 68%);
+  mask: radial-gradient(var(--halo), transparent 38%, #000 38% 68%, transparent 68%);
+}
+
+.hero-title::after {
+  background: conic-gradient(at 2px 2px, transparent 75%, var(--hero-dot) 0) 0 0 / 6px 6px;
+  -webkit-mask: radial-gradient(var(--halo), transparent 68%, #000 68% 100%, transparent 100%);
+  mask: radial-gradient(var(--halo), transparent 68%, #000 68% 100%, transparent 100%);
+}
+
+.hero-side {
+  position: relative;
+  overflow: hidden;
+}
+
+.hero-art {
+  position: absolute;
+  top: 50%;
+  height: 165%;
+  width: auto;
+  aspect-ratio: 2;
+  translate: 0 -50%;
+  overflow: visible;
+}
+
+.hero-art.in {
+  right: -0.25rem;
+}
+
+.hero-art.out {
+  left: -0.25rem;
+}
+
+.hero-art .wire {
+  fill: none;
+  stroke: var(--hero-wire);
+  stroke-width: 2;
+  vector-effect: non-scaling-stroke;
+}
+
+.hero-art .wire.thin {
+  stroke-width: 1;
+  opacity: 0.6;
+}
+
+.hero-art .pin,
+.hero-art .node {
+  fill: var(--hero-wire);
+}
+
+.hero-art .node {
+  stroke: var(--ground);
+  stroke-width: 3;
+}
+
+.hero-art text {
+  fill: var(--quiet);
+  font-family: var(--mono);
+  font-size: 15px;
+  letter-spacing: 0.04em;
+}
+
+/* assets/hero-circuit.js moves the blips, in along a wire on the left, through the word, and out through the
+   circuit on the right. It lights each wire a blip runs along and each node it reaches, which then fade back. */
+.hero-art .blip {
+  fill: var(--pale);
+}
+
+.hero-art .wire {
+  transition: stroke 0.9s ease-out, opacity 0.9s ease-out;
+}
+
+.hero-art .node {
+  transition: fill 0.7s ease-out, stroke-width 0.7s ease-out;
+}
+
+.hero-art .wire.lit {
+  stroke: var(--pale);
+  opacity: 1;
+  transition: none;
+}
+
+.hero-art .node.lit {
+  fill: var(--pale);
+  stroke-width: 0;
+  transition: none;
+}
+
+.hero h1 {
+  position: relative;
+  margin: 0;
+  padding-inline: clamp(0.5rem, 2vw, 2rem);
+  font-size: clamp(6rem, 21vw, 19rem);
+  line-height: 0.78;
+  letter-spacing: -0.01em;
+  text-align: center;
+}
+
+/* A measuring rule under the title: a tick every half rem, a longer one every two and a half. */
+.hero-rule {
+  width: var(--grid);
+  height: 14px;
+  margin: 0 auto;
+  border-top: 1px solid var(--rule);
+  background:
+    linear-gradient(90deg, var(--quiet) 1px, transparent 1px) 0 0 / 2.5rem 13px,
+    linear-gradient(90deg, var(--rule) 1px, transparent 1px) 0 0 / 0.5rem 6px repeat-x;
+  background-repeat: repeat-x;
+}
+
+.hero-body {
   width: var(--grid);
   margin: 3rem auto 0;
 }
 
-.hero h1 {
-  grid-column: 1 / span 5;
-  font-size: clamp(5rem, 15vw, 11.5rem);
-  line-height: 0.8;
-}
-
 .hero-copy {
-  grid-column: 7 / span 6;
-  padding-top: 0.6rem;
+  max-width: 46rem;
+  margin-inline: auto;
+  text-align: center;
 }
 
 .hero-copy > p:first-child {
@@ -422,6 +597,7 @@ figcaption {
 .hero-copy .actions {
   display: flex;
   flex-wrap: wrap;
+  justify-content: center;
   align-items: center;
   gap: 0.75rem 1.75rem;
   margin-top: 2.25rem;
@@ -556,18 +732,85 @@ button.button {
   cursor: pointer;
 }
 
-/* Marks in code: keywords in ink, comments quiet, strings and numbers between pale and ink. */
-.k {
-  color: var(--ink);
+/* Cards that hold code take the Dracula theme (https://draculatheme.com/spec), dark in both of the site's themes.
+   Each card redefines the page's colors inside itself, so everything in it (the
+   listing's name, line numbers, the copy button) takes the theme too. */
+:root {
+  --dracula-bg: #282a36;
+  --dracula-bar: #21222c;
+  --dracula-edge: #44475a;
+  --dracula-fg: #f8f8f2;
+  --dracula-comment: #6272a4;
+  --dracula-selection: #44475a;
+  --dracula-red: #ff5555;
+  --dracula-orange: #ffb86c;
+  --dracula-yellow: #f1fa8c;
+  --dracula-green: #50fa7b;
+  --dracula-cyan: #8be9fd;
+  --dracula-purple: #bd93f9;
+  --dracula-pink: #ff79c6;
+}
+
+.listing,
+.prose pre,
+.code-frame,
+pre.numbered {
+  --ground: var(--dracula-bar);
+  --raised: var(--dracula-bg);
+  --rule: var(--dracula-edge);
+  --pale: var(--dracula-fg);
+  --quiet: var(--dracula-comment);
+  --ink: var(--dracula-pink);
+  --blue: var(--dracula-purple);
+  color: var(--pale);
+  color-scheme: dark;
+}
+
+.listing-name {
+  background: var(--dracula-bar);
+}
+
+.listing ::selection,
+.prose pre ::selection,
+pre.numbered ::selection {
+  background: var(--dracula-selection);
+  color: inherit;
+}
+
+/* Marks in code, as Dracula colors them (scripts/site_docs.py, `highlight`): keywords and operators pink, types
+   cyan, called names green, strings yellow, numbers and constants purple, tags green, comments in the comment
+   color. */
+.k,
+.kc,
+.o {
+  color: var(--dracula-pink);
+}
+
+.ty {
+  color: var(--dracula-cyan);
+}
+
+.f {
+  color: var(--dracula-green);
+}
+
+.s {
+  color: var(--dracula-yellow);
+}
+
+.n,
+.b {
+  color: var(--dracula-purple);
+}
+
+.t {
+  color: var(--dracula-green);
+  font-style: italic;
 }
 
 .c {
-  color: var(--quiet);
-}
-
-.s,
-.n {
-  color: color-mix(in srgb, var(--pale) 55%, var(--blue));
+  color: var(--dracula-comment);
+  font-style: italic;
 }
 
 /* ------------------------------------------------------ the closing poster */
@@ -577,7 +820,7 @@ button.button {
   width: var(--canvas);
   margin: 8rem auto 0;
   padding-top: 18px;
-  background: url("band.png") left top / 1440px 18px repeat-x, var(--poster-ground);
+  background: var(--band), var(--poster-ground);
   color: var(--poster-text);
   overflow: hidden;
 }
@@ -1737,38 +1980,26 @@ pre.numbered .line:target > a {
 /* ------------------------------------------------------------ light theme */
 
 /* On the light front page the field outside the canvas is the dark gritty blue, and the canvas is paper, as a
-   sheet laid on a blueprint table. The frame of ink and the paper grain are left out. */
+   sheet laid on a blueprint table. */
 @media (prefers-color-scheme: light) {
   body.front {
-    background: #161bb4 url("grit-light.png");
+    --field: #161bb4;
+    background: var(--field) url("grit-light.png");
+    --dh-accent: #4f63ff;
   }
 
-  body.front::before,
-  body.front::after {
-    display: none;
+  /* The light theme's blue is a grey; the halo takes a pale tint of the ink instead. */
+  .hero {
+    --hero-dot: color-mix(in srgb, var(--ink) 30%, var(--ground));
   }
 
-  .front .masthead,
-  .front main {
-    width: var(--canvas);
-    margin-inline: auto;
-  }
-
+  /* The bands' dots take a tint of their wire, where the blue would be grey. */
   .front .hero {
-    background-image: url("band-light.png");
+    --band-dot: color-mix(in srgb, var(--ink) 35%, var(--ground));
   }
 
-  .front main {
-    padding-bottom: 7rem;
-    background: var(--ground);
-  }
-
-  .front .poster {
-    margin-top: 0;
-    background-image: url("band-light.png");
-    background-position: left top;
-    background-size: 1440px 18px;
-    background-repeat: repeat-x;
+  .poster {
+    --band-dot: color-mix(in srgb, var(--poster-accent) 40%, var(--poster-ground));
   }
 }
 

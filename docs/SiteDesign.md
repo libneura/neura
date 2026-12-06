@@ -4,15 +4,15 @@ This page records the visual decisions behind the [Neura website](https://kayyo3
 
 ## The idea
 
-The site looks like an illustrated research journal crossed with an early computer archive, seen after dark. Its palette comes from the Nissl stain, cresyl violet, which colors the cell body of every neuron in a slice so that the tissue reads as a field of violet points on black. The site splits that violet into the two inks it is mixed from, a pink and a blue, and lets the eye mix them back: every plate counts its marks out in both, side by side, in an ordered dither.
+The site looks like an illustrated research journal crossed with an early computer archive, seen after dark. Its palette is a glazed statue's: a deep navy ground, white reading text, and a cream ink, with a brighter blue as the second hue. Every plate counts its marks out in two blues, side by side, in an ordered dither, with cream for its light.
 
 Three decisions follow from that, and every page keeps them:
 
-- **A dark ground, a pale reading color, and an ink of two hues.** Pink is the ink of text and controls; blue appears only inside plates and as a marker, dithered against the pink.
+- **A dark ground, a pale reading color, and a cream ink.** Cream is the ink of links, controls, and the art around the title; blue appears inside plates, in the dither, and as a marker, never as text.
 - **Three voices of type.** Tall narrow headlines, wide reading text, and condensed capitals for labels.
 - **Plates made of counted marks.** Every illustration is built from dots, lines, or square pixels, with one way of counting per plate, and finished with a visible ordered dither.
 
-The site has two registers. The front page is the printed sheet: paper grain, a frame of ink around the viewport, bands of dither at its edges, plates across the canvas, and a closing poster. The documentation is the reference room: the same colors and typefaces, without grain, frame, or bands, set for reading and for finding things quickly. Both hold large areas of near black and spend the ink in a few decisive places: the primary action, the current place in the navigation, the plates, and the poster.
+The site has two registers. The front page is the printed sheet laid on a table: a centred canvas on a field of slowly moving dither, a band at its top, the title drawn into a circuit, plates across the canvas, and a closing poster. The documentation is the reference room: the same colors and typefaces, without the field or the band, set for reading and for finding things quickly. Both hold large areas of near black and spend the ink in a few decisive places: the primary action, the current place in the navigation, the plates, and the poster.
 
 ## Colors
 
@@ -20,22 +20,23 @@ The colors are custom properties at the top of [`site/assets/site.css`](../site/
 
 | Property | Value | Role | Contrast |
 | --- | --- | --- | --- |
-| `--ground` | `#09070e` | The page, and the darkest tone of every plate. | |
-| `--pale` | `#e8e0ee` | Reading text, headlines, the logo, and the highlights of a plate. | 15.6 to 1 on the ground |
-| `--ink` | `#d94c8a` | The frame, the primary action, links, code keywords, and the plates. | 5.1 to 1 on the ground |
-| `--blue` | `#4a5ee0` | The plates, dithered with the ink; the current section of a page, and the edge of a quotation. Never text. | 3.8 to 1 on the ground |
-| `--raised` | `#121017` | Code listings, the search box, and its results. | |
-| `--rule` | `#2d2a32` | Fine dividing lines. Never text. | |
-| `--quiet` | `#98929d` | Labels, captions, and secondary text. | 6.6 to 1 on the ground |
-| `--wordmark` | `#1a171f` | The wordmark behind the closing poster's links. | |
+| `--ground` | `#060b4f` | The page and the canvas. | |
+| `--pale` | `#f2f3f8` | Reading text, headlines, the logo, and the blips of the opening's circuit. | 16.2 to 1 on the ground |
+| `--ink` | `#f4d884` | The primary action, links, the band, and the wires and nodes around the title. | 12.8 to 1 on the ground |
+| `--blue` | `#3250d6` | The dots of the band and of the halo behind the title; the current section of a page, and the edge of a quotation. Never text. | 2.8 to 1 on the ground |
+| `--raised` | `#0c1466` | The search box and its results. | |
+| `--rule` | `#212f8c` | Fine dividing lines. Never text. | |
+| `--quiet` | `#c3c8e6` | Labels, captions, and secondary text. | 10.9 to 1 on the ground |
 
-A button is ground on ink, at 5.1 to 1. Strings and numbers in code mix the reading color with blue. The site has one color scheme. A page declares `color-scheme: dark`, and nothing responds to the reader's light or dark preference.
+The field around the front page's canvas is `#0a1580`, set as `--field` on `body.front`. The plates are drawn in `#0a1580` (`GROUND`), `#2846d6` (`INK`), `#4c65cc` (`BLUE`), and cream `#f4d884` (`PALE`). The wordmark behind the closing poster's links is the poster's ground with 8 % of its text color mixed in.
+
+A button on the front page's opening is ground on pale; the masthead's one filled action is ground on ink. Dark is the default: a page declares `color-scheme: dark`, and a reader who asks for a light theme gets [the light theme](#the-light-theme). Code has its own colors, described [below](#code).
 
 Add no other hue. A new tone is a mixture of these, and text in it reaches 4.5 to 1 against what is behind it.
 
 ### The light theme
 
-A reader whose system or browser asks for a light theme gets a blueprint instead of the stain: paper `#f2f1ee`, dark blue text `#0f1460` (14.4 to 1), a blue ink `#1f29c9` for links and controls (8.4 to 1), the logo's own slate `#768092` as the second hue and the logo's color, and quiet text `#4a5170` (6.9 to 1). The plates have light versions in `site/assets/plates/light/`, drawn by the same script with a dark gritty blue `#161bb4` as their darkest tone and the ink dithered between slate and a bright blue `#4f63ff`; each page offers them with `<picture>` and `prefers-color-scheme`. On the front page the field around the canvas is that blue, broken by an ordered dither (`grit-light.png`), the canvas is paper, and the closing poster is the blue panel. The custom properties are redefined in one `@media (prefers-color-scheme: light)` block at the top of the stylesheet, and the front page's light rules sit at its end. There is no switch on the page: the site follows the reader's setting.
+A reader whose system or browser asks for a light theme gets a blueprint instead of the stain: paper `#f2f1ee`, dark blue text `#0f1460` (14.4 to 1), a blue ink `#1f29c9` for links and controls (8.4 to 1), the logo's own slate `#768092` as the second hue and the logo's color, and quiet text `#4a5170` (6.9 to 1). The plates have light versions in `site/assets/plates/light/`, drawn by the same script with a dark gritty blue `#161bb4` as their darkest tone and the ink dithered between slate and a bright blue `#4f63ff`; each page offers them with `<picture>` and `prefers-color-scheme`. On the front page the field around the canvas is that blue, under the same moving dither in `#4f63ff`, the canvas is paper, and the closing poster is the blue panel. The art around the title is drawn in the blue ink, and the dots of the band and the halo are the ink at 30 to 35 % on paper, because the light theme's second hue is a grey. The custom properties are redefined in one `@media (prefers-color-scheme: light)` block at the top of the stylesheet, and the front page's light rules sit at its end. There is no switch on the page: the site follows the reader's setting.
 
 ## Type
 
@@ -52,7 +53,7 @@ Big Shoulders is by The Big Shoulders Project Authors, Work Sans by The Work San
 
 Work Sans ships in one weight. Reading text has no bold: emphasis comes from the label voice or from the ink color.
 
-Scale changes in jumps. A label is 13 px beside a headline of 46 px or more. The front page names the project, "Neura", at up to 11.5 rem, and has no slogan: its words are the README's. The wordmark of the closing poster is set as wide as the reading grid: "NEURA" is 2.083 em wide in Big Shoulders Regular, and the rule `font-size: calc(var(--grid) / 2.083)` sets it across the grid. The divisor is a property of the word and the face.
+Scale changes in jumps. A label is 13 px beside a headline of 46 px or more. The front page names the project, "Neura", at up to 19 rem, centred, and has no slogan: its words are the README's. The wordmark of the closing poster is set as wide as the reading grid: "NEURA" is 2.083 em wide in Big Shoulders Regular, and the rule `font-size: calc(var(--grid) / 2.083)` sets it across the grid. The divisor is a property of the word and the face.
 
 In the documentation, the page title and its sections are set in the display face, and smaller headings in the reading face, so that a long reference keeps a calm hierarchy.
 
@@ -63,7 +64,7 @@ The front page nests two widths, both custom properties: `--canvas`, 1440 px, wh
 | Part | Composition |
 | --- | --- |
 | Masthead | Four quiet links, the logo on the centre axis, and four more links, the last of them the one filled action. Both groups keep the same gap and lean on the logo, so the row balances around the middle of the page. A fine rule closes it. Below 72 rem the links fold into a `<details>` menu beside the logo. The masthead is the partial `site/partials/masthead.html`, shared by every page. |
-| Opening | A plate across the whole canvas, then the name in five columns beside the README's opening paragraph and the actions in six. |
+| Opening | Described [below](#the-opening): the name at the centre of the canvas with its art, a measuring rule across the grid, then the README's opening paragraph and the actions, centred under it in up to 46 rem. |
 | Spreads | Twelve columns: a plate in six, and a section of the README in the other six, alternating sides. Below 54 rem they become one column, because twelve columns and their gaps are wider than a phone. |
 | Closing poster | Described [below](#the-closing-poster). |
 
@@ -92,7 +93,7 @@ A plate is an illustration. The plates are PNG files in [`site/assets/plates/`](
 
 - **One subject and one second layer.** The subject is recognizable at the width of a phone. The second layer is thinner and more regular: a circuit, a reticle, a row of ticks, a dimension line. The subject says something about the text beside it.
 - **A deliberate crop.** Enlarge the subject until part of it leaves the frame, or bring it in from a corner.
-- **One treatment, then the dither.** Tone is counted out in marks of ink and pale on the ground, or of ground and pale on ink. A plate uses one of `halftone`, `lines`, `stipple`, and `bitmap`. When it is saved, `finish` replaces its ink, cell by cell of an 8 by 8 Bayer matrix, with pink or blue, blue growing toward the upper right with a slow wander, and lets the ink sink into the ground in the same ordered pattern away from the plate's light. The cells are three or four pixels, so the dither stays visible at the size a page shows the plate. Shapes that must stay sharp, such as letters and graduations, are laid over the marks.
+- **One treatment, then the dither.** Tone is counted out in marks of ink and pale on the ground, or of ground and pale on ink. A plate uses one of `halftone`, `lines`, `stipple`, and `bitmap`. When it is saved, `finish` replaces its ink, cell by cell of an 8 by 8 Bayer matrix, with one of the plate's two blues, the brighter growing toward the upper right with a slow wander, and lets the ink sink into the ground in the same ordered pattern away from the plate's light. The cells are three or four pixels, so the dither stays visible at the size a page shows the plate. Shapes that must stay sharp, such as letters and graduations, are laid over the marks.
 - **Two kinds of edge.** A plate either ends at a clean rectangle, like a page tipped into a book, or has no ground of its own and is printed on the page.
 - **Original or owned sources.** Subjects are drawn in code, or come from the project's own artwork in [`artwork/`](../artwork/). A photograph or drawing from elsewhere needs a license that permits it, and a note of its origin here.
 - **A family of motifs.** The eye, the stained neuron, and the lattice of a circuit return at different sizes. Add a new motif only when none of these can carry the subject.
@@ -101,8 +102,7 @@ A plate is an illustration. The plates are PNG files in [`site/assets/plates/`](
 
 | File | Subject and second layer | Treatment | Used |
 | --- | --- | --- | --- |
-| `neuron-hero.png` | A stained neuron in a lit field, its branches running on as pale wires into a layered circuit that glows out of the dark. | Dot screen on ink | Front page, opening |
-| `neuron-slide.png` | The same, cropped closer. | Dot screen on ink | Front page, beside compilation and execution, and the opening on a phone; Reading Room, compiler and circuits |
+| `neuron-slide.png` | A stained neuron in a lit field, its branches running on as pale wires into a layered circuit that glows out of the dark. | Dot screen on ink | Front page, beside compilation and execution; Reading Room, compiler and circuits |
 | `type-tree.png` | Three lines of metal type, with the syntax tree of the statement. | Dot screen | Front page, beside the documentation; Reading Room, language |
 | `caliper.png` | A vernier caliper closed on one node, with a dimension line. | Engraved lines | Reading Room, toolchain |
 | `tape.png` | Two tape reels, with a tick for each record. | Bitmap | Reading Room, runtime |
@@ -121,7 +121,7 @@ The eye plates are made from [`artwork/logo-source.png`](../artwork/logo-source.
 The script needs Python 3 with Pillow and pycairo. They are tools for drawing, and the site's build does not use them.
 
 ```sh
-python3 artwork/site/plates.py                  # every plate, the logo, and the grain
+python3 artwork/site/plates.py                  # every plate, the logo, and the grit
 python3 artwork/site/plates.py caliper tape     # the named ones
 ```
 
@@ -139,7 +139,7 @@ The logo is the project's own drawing, [`artwork/logo.png`](../artwork/logo.png)
 
 ## The closing poster
 
-The front page ends in a poster across the full canvas, opened by a band of dither. It takes one motif, the eye, and shows it far larger than anywhere else, in pink and blue dots with pale light on the lashes. The upper part keeps its detail, and the dots thin out toward the bottom of the image, where the dark of the panel takes over. Behind the links, the wordmark is set in `--wordmark` across the grid, barely lighter than the ground. The links stay sharp and pale in front of it. The first column holds the logo; four narrow groups of links follow, and a last row holds the license and the link to this documentation.
+The front page ends in a poster across the full canvas, opened by [the band](#the-band). It takes one motif, the eye, and shows it far larger than anywhere else, in blue dots with cream light on the lashes. The upper part keeps its detail, and the dots thin out toward the bottom of the image, where the dark of the panel takes over. Behind the links, the wordmark is set in `--wordmark` across the grid, barely lighter than the ground. The links stay sharp and pale in front of it. The first column holds the logo; four narrow groups of links follow, and a last row holds the license and the link to this documentation.
 
 On a phone the image is cropped to the iris and the sweep of the lashes.
 
@@ -149,7 +149,7 @@ On a phone the image is cropped to the iris and the sweep of the lashes.
 - A link in text is underlined in ink, and turns ink when pointed at.
 - Keyboard focus is a 2 px outline, in ink on the ground and in the ground color on the poster.
 - Selected text is ground on ink.
-- The site has no animation. Smooth scrolling to a section applies only when the reader has not asked for reduced motion.
+- Motion belongs to the front page and is slow: the field's dither drifts, signals run through the opening's circuit, and the wheel scrolls the page with an eased glide. A reader who asks for reduced motion gets none of it: the field is still, the circuit is still, and the wheel scrolls natively. Smooth scrolling to a section follows the same preference. The documentation has no animation.
 
 ## Labels and numbers
 
@@ -159,6 +159,41 @@ A label names a category that the reader uses: a section of the navigation, or t
 
 The site writes no slogans. Its words about Neura are the repository's documents, included or rendered when the site is built; the site's own words are names: of links, sections, and controls. The [rules for content](Site.md#rules-for-content) decide what the site may say.
 
-## Bands of dither
+## The front page's field
 
-`band.png`, drawn by `plates.py band`, is a strip of ordered dither, pink into blue along its length and thinning to nothing toward its top edge. The front page repeats it across the top of the opening plate, below the masthead, and across the top of the closing poster, so that the page's own rules are made of the same counted marks as its plates. The documentation keeps plain rules.
+Outside the canvas, the front page shows a field of slow clouds of tone, counted out in small squares by a 4 by 4 Bayer matrix: the same ordered dither as the plates, moving. It is the "Dither field" design from designs.here, kept as published: its stylesheet [`site/assets/dither-field.css`](../site/assets/dither-field.css) unchanged, and its script [`site/assets/dither-field.js`](../site/assets/dither-field.js) changed only in its shader, which draws squares a fifth of the design's size and clouds five times as many. Its colors are the `--dh-*` custom properties, set on `body.front` from the palette. A WebGL canvas fixed behind the page draws it, on a layer of its own so that scrolling does not paint it again. Without WebGL the field is plain `--field`, over the grit of `grit.png` and `grit-light.png`.
+
+## The opening
+
+The name is the opening's picture. It is set at up to 19 rem in the display face, centred on the canvas, and the art is drawn into it from both sides, inline in [`site/index.html`](../site/index.html) so that it takes the theme's colors:
+
+- **In from the left**, eight square-cornered wires, each starting at a square pin, converge on the N.
+- **Out of the last letter**, a small circuit: three layers of five, four, and two nodes, joined in full, ending in two output wires.
+- **Behind the name**, a halo of two-pixel squares in three rings, densest at the centre. Each ring is its own element, because a mask would also clip the pseudo-elements of the element it is on.
+- **Under it**, a measuring rule across the grid, a tick every half rem and a longer one every 2.5 rem.
+
+Each drawing meets the word at its inner edge and is cropped at its outer one, so on a phone the art is cut by the screen and never covers the name.
+
+[`site/assets/hero-circuit.js`](../site/assets/hero-circuit.js) sends signals through the art. Each blip lives for one journey: it starts at the pin of a wire chosen at random, runs along it into the N, passes behind the name for as long as crossing it would take, comes out of the last letter, chooses a node at random in each layer of the circuit, and leaves along an output wire. Each wire it runs along and each node it reaches lights in the reading color and fades back. Up to twelve are alive at once, launched at random intervals. The circuit's wires carry `data-from` and `data-to`, and its nodes `data-node`, which the script follows; change the drawing and those together. The script runs only while the opening is on screen.
+
+## Code
+
+Listings, code blocks, and the cards that hold a prompt are always dark, in the colors of the [Dracula theme](https://draculatheme.com/spec), in both of the site's themes: background `#282a36`, a bar of `#21222c` for a listing's name, and text `#f8f8f2` (13.4 to 1). Inside a card the stylesheet redefines the site's custom properties from the `--dracula-*` ones, so the card's rules and selection follow.
+
+[`scripts/site_docs.py`](../scripts/site_docs.py) highlights Neura code with one class for each kind of token, and the stylesheet colors them as Dracula does:
+
+| Class | Tokens | Color |
+| --- | --- | --- |
+| `k`, `kc`, `o` | Declaration keywords such as `let`, `func`, `override`; control keywords; operators | Pink `#ff79c6` |
+| `ty` | Primitive types and capitalized names | Cyan `#8be9fd` |
+| `f` | A name that is called, or bound to a `func` | Green `#50fa7b` |
+| `t` | Tags | Green, italic |
+| `s` | Strings | Yellow `#f1fa8c` |
+| `n`, `b` | Numbers, and `true`, `false`, `nil` | Purple `#bd93f9` |
+| `c` | Comments | `#6272a4`, italic |
+
+Other names stay in the text color. Comments keep Dracula's color at 3.0 to 1, below the 4.5 to 1 the rest of the site keeps, for fidelity to the theme.
+
+## The band
+
+The front page's canvas opens with a band below the masthead, and the same band tops the closing poster on every page: a signal bus, drawn by the stylesheet. A 2 px wire in ink runs across, with a square pin every 6 rem, under three rows of two-pixel squares in `--blue` that thin toward it, and one sparse row beneath. Each element that shows the band sets its two colors, `--band-wire` and `--band-dot`; the poster's wire is `--poster-accent`, and in the light theme the dots are a tint of the wire. The documentation keeps plain rules.

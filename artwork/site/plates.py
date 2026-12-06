@@ -51,8 +51,8 @@ EYE = ROOT / "artwork" / "logo-source.png"
 # dark plates go to site/assets/plates/, the light ones to plates/light/.
 THEMES = {
     # A Nissl stain: violet-black, with ink dithered between pink and blue.
-    "dark": {"GROUND": (0x09, 0x07, 0x0E), "INK": (0xD9, 0x4C, 0x8A), "BLUE": (0x4A, 0x5E, 0xE0),
-             "PALE": (0xE8, 0xE0, 0xEE)},
+    "dark": {"GROUND": (0x0A, 0x15, 0x80), "INK": (0x28, 0x46, 0xD6), "BLUE": (0x4C, 0x65, 0xCC),
+             "PALE": (0xF4, 0xD8, 0x84)},
     # A blueprint: a dark gritty blue, with ink dithered between the logo's slate and a bright blue, on paper.
     "light": {"GROUND": (0x16, 0x1B, 0xB4), "INK": (0x76, 0x80, 0x92), "BLUE": (0x4F, 0x63, 0xFF),
               "PALE": (0xF2, 0xF1, 0xEE)},
@@ -1075,7 +1075,7 @@ def cores(name: str = "cores") -> None:
 
 
 # ----------------------------------------------------------------------------
-# The logo, the tab icon, and the paper grain. They are not plates, but they are made here so that every image of
+# The logo, the tab icon, and the grit under the front page's field. They are not plates, but they are made here so that every image of
 # the site comes from this script.
 
 
@@ -1114,30 +1114,6 @@ def logo() -> None:
     print("site/assets/logo-mask.png, icon.png")
 
 
-def band() -> None:
-    """A strip of ordered dither: pink into blue along its length, thinning to nothing toward its top edge.
-
-    The stylesheet repeats it along the edges the front page draws between its parts, so that the page's own
-    rules are made of the same counted marks as its plates.
-    """
-    width, height, cell = 1440, 18, 3
-    image = Image.new("RGBA", (width, height), (0, 0, 0, 0))
-    pixels = image.load()
-    for y in range(height):
-        density = smooth(0.0, 1.0, (y + 0.5) / height) ** 1.6
-        for x in range(width):
-            row = BAYER[(y // cell) % 8]
-            threshold = row[(x // cell) % 8]
-            if threshold >= density:
-                continue
-            blue = 0.5 + 0.5 * math.sin(x / width * TAU)
-            other = BAYER[(y // cell + 3) % 8][(x // cell + 5) % 8]
-            pixels[x, y] = (BLUE if other < blue else INK) + (255,)
-    name = "band.png" if THEME == "dark" else f"band-{THEME}.png"
-    image.save(ASSETS / name, optimize=True)
-    print(f"site/assets/{name}  {(ASSETS / name).stat().st_size // 1024} KB")
-
-
 def grit() -> None:
     """A tile of the light theme's outer field: the dark blue, broken by an ordered dither of brighter blue."""
     size, cell = 64, 2
@@ -1157,29 +1133,11 @@ def grit() -> None:
     print(f"site/assets/{name}")
 
 
-def grain() -> None:
-    """A tile of faint paper grain: sparse pale and dark specks on nothing."""
-    size = 240
-    rng = random.Random(3)
-    image = Image.new("RGBA", (size, size), (0, 0, 0, 0))
-    pixels = image.load()
-    for _ in range(size * size // 7):
-        x, y = rng.randrange(size), rng.randrange(size)
-        if rng.random() < 0.62:
-            pixels[x, y] = PALE + (rng.randrange(5, 15),)
-        else:
-            pixels[x, y] = (0, 0, 0, rng.randrange(14, 40))
-    image.save(ASSETS / "grain.png", optimize=True)
-    print(f"site/assets/grain.png  {(ASSETS / 'grain.png').stat().st_size // 1024} KB")
-
-
 # ----------------------------------------------------------------------------
 
 
 PLATES = {
     "neuron-slide": lambda: slide("neuron-slide", 720, 480, (250, 300), 0.74, 5, (505, 690, 60, 420), (300, 210), 6.0),
-    "neuron-hero": lambda: slide("neuron-hero", 2160, 780, (640, 470), 1.5, 5, (1330, 2040, 110, 670), (760, 330), 9.0,
-                                 layers=(8, 6, 4, 2)),
     "neuron-engraving": neuron_engraving,
     "eye-scan": eye_scan,
     "eye-iris": eye_iris,
@@ -1191,12 +1149,10 @@ PLATES = {
     "catalogue": catalogue,
     "cores": cores,
     "logo": logo,
-    "band": band,
     "grit": grit,
-    "grain": grain,
 }
-# What the light theme needs: every plate, and its own band and grit. The logo, its icon, and the grain serve both.
-LIGHT = [name for name in PLATES if name not in ("logo", "grain")]
+# What the light theme needs: every plate, and its own grit. The logo and its icon serve both.
+LIGHT = [name for name in PLATES if name != "logo"]
 
 
 def use_theme(theme: str) -> None:

@@ -18,6 +18,9 @@ The site renders the repository's `wiki/` directory, not the separately hosted G
 | [`site/assets/site.css`](../site/assets/site.css) | The one stylesheet, used by every page. |
 | [`site/assets/docs.js`](../site/assets/docs.js) | The documentation's search box, the highlight of the current section, and the copy buttons on code. |
 | [`site/assets/copy-prompt.js`](../site/assets/copy-prompt.js) | The front page's "Copy Neura Language Skill" button above the prompt that the page includes from the README's section [Write Neura with an AI agent](../README.md#write-neura-with-an-ai-agent). |
+| [`site/assets/dither-field.css`](../site/assets/dither-field.css), [`site/assets/dither-field.js`](../site/assets/dither-field.js) | The moving field of dither behind the front page, drawn with WebGL. |
+| [`site/assets/hero-circuit.js`](../site/assets/hero-circuit.js) | The signals that run through the art around the title on the front page. |
+| [`site/assets/smooth-scroll.js`](../site/assets/smooth-scroll.js) | The front page's eased scrolling with the mouse wheel. |
 | [`site/assets/fonts/`](../site/assets/fonts/) | The font files and their licenses. |
 | [`site/assets/plates/`](../site/assets/plates/) | The illustrations, drawn by [`artwork/site/plates.py`](../artwork/site/plates.py). |
 | [`scripts/build-site.py`](../scripts/build-site.py) | Builds the site into a directory, checks it, and serves a preview. |
@@ -107,7 +110,7 @@ Because the site has no templates, the build replaces two kinds of comment in a 
 - **A listing that names its source shows that file.** The text of `<pre data-source="examples/hello-world/hello-world.nra">` equals the file at that path, apart from white space at either end. Elements inside the listing, such as the `<span>` that colors a keyword, do not count as text.
 - **No published file or directory name starts with `.`.** The deployment leaves such files out, so the source view publishes `.github/` as `_github/`.
 
-The check reads `href`, `src`, `srcset`, and `poster` attributes, `<style>` elements, and CSS files. It does not run scripts, so it cannot see a request that a script makes; a reviewer checks any script by reading it. `assets/docs.js` requests only `assets/search.json`, and `assets/copy-prompt.js` requests nothing.
+The check reads `href`, `src`, `srcset`, and `poster` attributes, `<style>` elements, and CSS files. It does not run scripts, so it cannot see a request that a script makes; a reviewer checks any script by reading it. `assets/docs.js` requests only `assets/search.json`; `assets/copy-prompt.js`, `assets/dither-field.js`, `assets/hero-circuit.js`, and `assets/smooth-scroll.js` request nothing.
 
 ## Rules for content
 
@@ -123,7 +126,7 @@ A reviewer checks these. The build does not.
 
 ### Images and fonts
 
-Every image of the site comes from [`artwork/site/plates.py`](../artwork/site/plates.py): the plates and the paper grain are drawn there, and the logo and the tab icon are made there from the project's logo, [`artwork/logo.png`](../artwork/logo.png). [The design of the website](SiteDesign.md#plates) lists them, states the rules they follow, and shows how to draw one. The script needs Pillow and pycairo, which the build does not; its output is committed.
+Every image of the site comes from [`artwork/site/plates.py`](../artwork/site/plates.py): the plates and the grit under the front page's field are drawn there, and the logo and the tab icon are made there from the project's logo, [`artwork/logo.png`](../artwork/logo.png). [The design of the website](SiteDesign.md#plates) lists them, states the rules they follow, and shows how to draw one. The script needs Pillow and pycairo, which the build does not; its output is committed.
 
 The fonts in `site/assets/fonts/` are under the SIL Open Font License, and each family's license text is published beside it. [The design of the website](SiteDesign.md#type) names the files and what each is for.
 

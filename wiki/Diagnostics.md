@@ -105,6 +105,7 @@ Errors about declarations, scopes, and name resolution.
 | [E0280](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0280.md) | retired 'return ... unless' guard |
 | [E0281](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0281.md) | retired bare 'do' loop |
 | [E0282](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0282.md) | retired 'using' binding without 'const' |
+| [E0283](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0283.md) | retired 'new with' |
 | [E0284](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0284.md) | reserved word used as a name |
 | [E0289](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0289.md) | block arm of an if expression |
 | [E0291](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0291.md) | retired 'is not' |

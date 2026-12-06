@@ -200,6 +200,10 @@ A return that happens only when a condition is false is written `return unless (
 
 A `using` statement binds its resource with `const`: `using (const name = value) { ... }` ([using](CoreLanguage.md#using)), and an annotation, `using (const name: Type = value)`, which the form had not accepted, gives the value an expected type. `let` or `last` there is E0220, with a fix that writes `const`. The form without the word is retired, as [E0282](../diagnostics/E0282.md); `neura check --fix` writes `const ` before the name, and a program builds the same image with either spelling.
 
+## `with` copies
+
+A copy of a record is written `with(source) { field: value, ... }` ([Copy construction](Types.md#copy-construction)), without `new`. The spelling with `new` is retired, as [E0283](../diagnostics/E0283.md); `neura check --fix` removes `new`, and a program builds the same image with either spelling.
+
 ## `loop`
 
 A loop that repeats until a `break`, a `return` or a trap is written `loop { ... }` ([Loops](CoreLanguage.md#loops)), and a `while` after its block begins a statement of its own. `do` begins only the post-test loop `do { ... } while (c);`: a `do` block that no `while` follows is retired, as [E0281](../diagnostics/E0281.md); `neura check --fix` writes `loop` for the word, and a program builds the same image with either spelling. `loop` was reserved before it had a form.

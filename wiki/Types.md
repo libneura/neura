@@ -648,7 +648,7 @@ let text = a.to_string();
 
 #### Copy construction
 
-`new with(source) { field: value, ... }` copies a record with some fields replaced. Its type is the type of `source`, which must be a record type ([E0572](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0572.md)); the form is never target-typed. The copy constructs a record of that type, so the type is held to what `new` holds it to ([E0911](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0911.md), [E0525](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0525.md)). Each replacement names a field of that record once ([E0305](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0305.md), [E0303](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0303.md)) with a value assignable to it ([E0403](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0403.md)). The braces are required and may be empty: `new with(user) { }` is a record `===` to `user` and not `==` to it. `new with` always begins a copy, and `with` is an ordinary name everywhere else.
+`with(source) { field: value, ... }` copies a record with some fields replaced. Its type is the type of `source`, which must be a record type ([E0572](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0572.md)); the form is never target-typed. The copy constructs a record of that type, so the type is held to what `new` holds it to ([E0911](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0911.md), [E0525](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0525.md)). Each replacement names a field of that record once ([E0305](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0305.md), [E0303](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0303.md)) with a value assignable to it ([E0403](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0403.md)). The braces are required and may be empty: `with(user) { }` is a record `===` to `user` and not `==` to it. `with` is a reserved word: before `(` or a name it always begins a copy, and it names only a member. The spelling with `new`, `new with(source) { ... }`, is retired: it is [E0283](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0283.md), and `neura check --fix` removes `new`.
 
 The source is evaluated once. A nil source traps as a field read through nil does, before any replacement runs, even when every field is replaced. The replacements are then evaluated in written order, the fields without a replacement are read from the source, and the generated constructor receives the values in declaration order. The copy is exactly one allocation, made by the constructor; nothing is cloned, so the copy shares every child with its source.
 
@@ -656,8 +656,8 @@ The source is evaluated once. A nil source traps as a field read through nil doe
 ```neura
 let User = record (id: int64, name: string, active: bool);
 let user = new User(7, "Ada", true);
-let renamed = new with(user) { name: "Grace" };
-let unchanged = new with(user) { };
+let renamed = with(user) { name: "Grace" };
+let unchanged = with(user) { };
 ```
 
 ## Enums

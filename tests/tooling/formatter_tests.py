@@ -334,12 +334,13 @@ let reference=func(value:&int)->&int=>value;'''
         formatted = self.formatted('let a="\\u{1F600}\\xC3\\xA9\\0\\\'";let c=\'\\u{e9}\';')
         self.assertIn('let a = "\\u{1F600}\\xC3\\xA9\\0\\\'";', formatted)
         self.assertIn("let c = '\\u{e9}';", formatted)
-        # docs/design/Expressions030.md, Return forms: a guard keeps its line,
-        # also after a '}'; a returned 'if' expression stays on one line.
-        formatted = self.formatted('let f=func(x:int)->int{return 1 unless x>9;return match(x){_=>1,} unless x>2;'
+        # docs/lang/CoreLanguage.md, Return forms: a guarded return keeps its
+        # value on the guard's line, a 'match' too; a returned 'if'
+        # expression stays on one line.
+        formatted = self.formatted('let f=func(x:int)->int{return unless(x>9)1;return unless(x>2)match(x){_=>1,};'
                                    'return if(x>0)1 else  2;};')
-        self.assertIn('    return 1 unless x > 9;', formatted)
-        self.assertIn('    } unless x > 2;', formatted)
+        self.assertIn('    return unless (x > 9) 1;', formatted)
+        self.assertIn('    return unless (x > 2) match (x) {', formatted)
         self.assertIn('    return if (x > 0) 1 else 2;\n', formatted)
 
     def test_negation_spacing(self):

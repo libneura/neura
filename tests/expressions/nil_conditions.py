@@ -54,7 +54,7 @@ let read = func(val: Item) -> int {
         ("let _ = !(true && [7]);", False),
         ("if ([item] && true) {}", False),
         ("if (false || [item]) {}", False),
-        ("return true unless [item];", False),
+        ("return unless ([item]) true;", False),
     ):
         line = "    " + marked
         start = line.index("[")

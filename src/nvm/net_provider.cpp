@@ -828,6 +828,101 @@ void add_net_services(const Adder& add, const OverlapAdder& overlap, StandardSer
         return operation;
     };
 
+    // neura.net.write version 4, as on POSIX: version 3 with a timeout,
+    // answering [count, code] ([length, 0], [N, 12] at the timeout, [N, 15]
+    // for a cancel after N > 0 bytes), or error 15, 1 or the send's error. A
+    // send is made in non-blocking mode, so the count is what the socket took.
+    const HostSignature write_bounded_signature{"neura.net.write", 4, {int64(), byte_list(), int64()},
+                                                tuple({int32(), uint32()}), uint32()};
+    const auto write_answer = [](std::size_t count, std::uint32_t code) {
+        return HostCompletion::ok(tuple_value({int32_value(static_cast<std::int32_t>(count)), scalar(code)}));
+    };
+    const FunctionService::Handler write_bounded_now = [=](const HostRequest& request) {
+        if (!granted->net) return denied();
+        auto* stream = lookup(request.arguments.at(0), false);
+        const auto& bytes = request.arguments.at(1).bytes;
+        const auto timeout = as_int64(request.arguments.at(2));
+        if (stream == nullptr || bytes.size() > INT32_MAX || timeout < 0) return fail(host_error::invalid_input);
+        using Clock = std::chrono::steady_clock;
+        const auto started = Clock::now();
+        const auto budget = std::chrono::duration_cast<Clock::duration>(std::chrono::nanoseconds(timeout));
+        const auto deadline = started + std::min(budget, Clock::time_point::max() - started);
+        std::size_t sent = 0;
+        while (sent < bytes.size()) {
+            if (timeout == 0) {
+                const int count =
+                    ::send(stream->descriptor, bytes.data() + sent, static_cast<int>(bytes.size() - sent), 0);
+                if (count >= 0) {
+                    sent += static_cast<std::size_t>(count);
+                } else if (::WSAGetLastError() != WSAEINTR) {
+                    return wsa_failure();
+                }
+                continue;
+            }
+            const int ready = wait_for(stream->descriptor, platform::poll_out, deadline, true);
+            if (ready == 0) return write_answer(sent, host_error::timed_out);
+            if (ready < 0) return wsa_failure();
+            const auto result = without_blocking(stream->descriptor, [&] {
+                return static_cast<long long>(::send(stream->descriptor, bytes.data() + sent,
+                                                     static_cast<int>(bytes.size() - sent), 0));
+            });
+            if (result.result >= 0) {
+                sent += static_cast<std::size_t>(result.result);
+            } else if (result.error != WSAEINTR && result.error != WSAEWOULDBLOCK) {
+                return fail(host_error::from_wsa(result.error));
+            }
+        }
+        return write_answer(sent, 0);
+    };
+    const auto begin_write_bounded = [=](const HostRequest& request) -> std::variant<HostCompletion, PendingOperation> {
+        if (!granted->net) return denied();
+        const auto id = as_int64(request.arguments.at(0));
+        auto* stream = lookup(request.arguments.at(0), false);
+        const auto& bytes = request.arguments.at(1).bytes;
+        const auto timeout = as_int64(request.arguments.at(2));
+        if (stream == nullptr || bytes.size() > INT32_MAX || timeout < 0) return fail(host_error::invalid_input);
+        if (bytes.empty()) return write_answer(0, 0);
+        const auto held = std::make_shared<const HeldSocket>(stream->descriptor);
+        const auto data = std::make_shared<const std::string>(bytes);
+        const auto sent = std::make_shared<std::size_t>(0);
+        const auto write_more = [=](bool cancelled) -> std::optional<HostCompletion> {
+            const auto found = sockets->sockets.find(id);
+            if (found == sockets->sockets.end() || found->second.listener) return fail(host_error::not_found);
+            const auto bound = *sent + std::min(data->size() - *sent, write_bytes_per_check);
+            while (*sent < bound && ready_now(held->socket, platform::poll_out)) {
+                const auto result = without_blocking(held->socket, [&] {
+                    return static_cast<long long>(::send(held->socket, data->data() + *sent,
+                                                         static_cast<int>(bound - *sent), 0));
+                });
+                if (result.result >= 0) {
+                    *sent += static_cast<std::size_t>(result.result);
+                } else if (result.error == WSAEINTR) {
+                    continue;
+                } else if (result.error == WSAEWOULDBLOCK) {
+                    break;
+                } else {
+                    return fail(host_error::from_wsa(result.error));
+                }
+            }
+            if (*sent == data->size()) return write_answer(*sent, 0);
+            if (cancelled) return *sent > 0 ? write_answer(*sent, host_error::cancelled) : cancelled_answer();
+            return std::nullopt;
+        };
+        if (auto done = write_more(false)) return *done;
+        PendingOperation operation;
+        operation.wait_source = PosixWait{{}, [=] {
+            return sockets->sockets.contains(id)
+                ? PosixWait::Interest{wait_descriptor(held->socket), PosixWait::Events::Write}
+                : PosixWait::Interest{};
+        }};
+        operation.attempt = write_more;
+        if (timeout > 0) {
+            operation.deadline = deadline_after(request.now, timeout);
+            operation.expire = [=] { return write_answer(*sent, host_error::timed_out); };
+        }
+        return operation;
+    };
+
     // The same names and versions as on POSIX. A cancellable service must be
     // on the list in trace.cpp (cancellable_table), which the POSIX backend
     // test host.cancellable_services_are_classified checks; a service
@@ -838,6 +933,7 @@ void add_net_services(const Adder& add, const OverlapAdder& overlap, StandardSer
     overlap(read_now_signature, read_now, begin_read);
     overlap(write_now_signature, write_now, begin_write);
     overlap(write_all_signature, write_all_now, begin_write_all);
+    overlap(write_bounded_signature, write_bounded_now, begin_write_bounded);
 
     add(signature("neura.net.close", {int64()}, void_type()), [=](const HostRequest& request) {
         if (!granted->net) return denied();
@@ -1684,12 +1780,109 @@ void add_net_services(const Adder& add, const OverlapAdder& overlap, StandardSer
         return operation;
     };
 
+    // neura.net.write version 4, which Std.Net.TcpStream's write and
+    // Std.Net.TcpPending's start_write use: version 3 with a timeout. One
+    // request writes every byte; timeout_nanos 0 waits without limit, and
+    // otherwise bounds the whole request. It answers [count, code]: [length, 0]
+    // once the socket has taken everything, [N, 12] when the timeout passed
+    // after the socket took N bytes (N may be 0), [N, 15] when a cancel reached
+    // it after N > 0 bytes; error 15 for a cancel with nothing taken, 1 once
+    // its stream is closed, or the error of a failed send. Without tasks the
+    // request blocks the run, bounded by the timeout on the host's steady
+    // clock; overlapping, its deadline is on the run's task clock.
+    const HostSignature write_bounded_signature{"neura.net.write", 4, {int64(), byte_list(), int64()},
+                                                tuple({int32(), uint32()}), uint32()};
+    const auto write_answer = [](std::size_t count, std::uint32_t code) {
+        return HostCompletion::ok(tuple_value({int32_value(static_cast<std::int32_t>(count)), scalar(code)}));
+    };
+    const FunctionService::Handler write_bounded_now = [=](const HostRequest& request) {
+        if (!granted->net) return denied();
+        auto* stream = lookup(request.arguments.at(0), false);
+        const auto& bytes = request.arguments.at(1).bytes;
+        const auto timeout = as_int64(request.arguments.at(2));
+        if (stream == nullptr || bytes.size() > INT32_MAX || timeout < 0) return fail(host_error::invalid_input);
+#ifdef MSG_NOSIGNAL
+        constexpr int flags = MSG_NOSIGNAL;
+#else
+        constexpr int flags = 0;
+#endif
+        using Clock = std::chrono::steady_clock;
+        const auto started = Clock::now();
+        const auto budget = std::chrono::duration_cast<Clock::duration>(std::chrono::nanoseconds(timeout));
+        const auto deadline = started + std::min(budget, Clock::time_point::max() - started);
+        std::size_t sent = 0;
+        while (sent < bytes.size()) {
+            if (timeout > 0) {
+                const int ready = wait_for(stream->descriptor, POLLOUT, deadline, true);
+                if (ready == 0) return write_answer(sent, host_error::timed_out);
+                if (ready < 0) return errno_failure();
+            }
+            const auto count = timeout > 0
+                ? send_without_waiting(stream->descriptor, bytes.data() + sent, bytes.size() - sent, flags)
+                : ::send(stream->descriptor, bytes.data() + sent, bytes.size() - sent, flags);
+            if (count >= 0) {
+                sent += static_cast<std::size_t>(count);
+            } else if (!retry_send(errno) && !(timeout > 0 && (errno == EAGAIN || errno == EWOULDBLOCK))) {
+                return errno_failure();
+            }
+        }
+        return write_answer(sent, 0);
+    };
+    const auto begin_write_bounded = [=](const HostRequest& request) -> std::variant<HostCompletion, PendingOperation> {
+        if (!granted->net) return denied();
+        const auto id = as_int64(request.arguments.at(0));
+        auto* stream = lookup(request.arguments.at(0), false);
+        const auto& bytes = request.arguments.at(1).bytes;
+        const auto timeout = as_int64(request.arguments.at(2));
+        if (stream == nullptr || bytes.size() > INT32_MAX || timeout < 0) return fail(host_error::invalid_input);
+        if (bytes.empty()) return write_answer(0, 0);
+        const auto held = hold(id, stream->descriptor);
+        if (!held) return errno_failure();
+        const auto data = std::make_shared<const std::string>(bytes);
+        const auto sent = std::make_shared<std::size_t>(0);
+#ifdef MSG_NOSIGNAL
+        constexpr int flags = MSG_NOSIGNAL;
+#else
+        constexpr int flags = 0;
+#endif
+        const auto write_more = [=](bool cancelled) -> std::optional<HostCompletion> {
+            const auto found = sockets->sockets.find(id);
+            if (found == sockets->sockets.end() || found->second.listener) return fail(host_error::not_found);
+            const auto bound = *sent + std::min(data->size() - *sent, write_bytes_per_check);
+            while (*sent < bound && ready_now(held->fd, POLLOUT)) {
+                const auto count = send_without_waiting(held->fd, data->data() + *sent, bound - *sent, flags);
+                if (count >= 0) {
+                    *sent += static_cast<std::size_t>(count);
+                } else if (retry_send(errno)) {
+                    continue;
+                } else if (errno == EAGAIN || errno == EWOULDBLOCK) {
+                    break;
+                } else {
+                    return errno_failure();
+                }
+            }
+            if (*sent == data->size()) return write_answer(*sent, 0);
+            if (cancelled) return *sent > 0 ? write_answer(*sent, host_error::cancelled) : cancelled_answer();
+            return std::nullopt;
+        };
+        if (auto done = write_more(false)) return *done;
+        PendingOperation operation;
+        operation.wait_source = held_interest(held, PosixWait::Events::Write);
+        operation.attempt = write_more;
+        if (timeout > 0) {
+            operation.deadline = deadline_after(request.now, timeout);
+            operation.expire = [=] { return write_answer(*sent, host_error::timed_out); };
+        }
+        return operation;
+    };
+
     overlap(connect_now_signature, connect_now, begin_connect);
     overlap(accept_now_signature, accept_now(false), begin_accept(false));
     overlap(accept_peer_signature, accept_now(true), begin_accept(true));
     overlap(read_now_signature, read_now, begin_read);
     overlap(write_now_signature, write_now, begin_write);
     overlap(write_all_signature, write_all_now, begin_write_all);
+    overlap(write_bounded_signature, write_bounded_now, begin_write_bounded);
 
     add(signature("neura.net.close", {int64()}, void_type()), [=](const HostRequest& request) {
         if (!granted->net) return denied();

@@ -160,6 +160,10 @@ struct Replay {
 // recorded.
 enum class CancelledAnswer { Own, Earlier, NotCancellable };
 CancelledAnswer cancelled_answer(std::string_view import, std::uint32_t version);
+// Whether `completion` is a cancelled answer of a cancellable service: error
+// 15, or, from neura.net.write version 4, an ok [N, 15] (a cancel after N
+// bytes), which a replay holds to the same rule.
+bool answers_cancelled(std::string_view import, std::uint32_t version, const HostCompletion& completion);
 // The services on the own and earlier lists, by name and version.
 std::vector<std::pair<std::string_view, std::uint32_t>> cancellable_services(CancelledAnswer list);
 

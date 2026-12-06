@@ -129,6 +129,12 @@ import "lib.nir".Helpers;
         self.assertIn("return if (c) // why\n", formatted)
         self.assertIn("else 2;", formatted)
 
+    def test_loop(self):
+        # docs/lang/CoreLanguage.md, Loops: `loop` is spaced as `while` is,
+        # and a `while` after its block begins a statement of its own.
+        self.assertEqual(self.formatted("let f=func()->void{loop{break;}while(false){}};\n"),
+                         "let f = func() -> void {\n    loop {\n        break;\n    }\n    while (false) {}\n};\n")
+
     def test_returned_if_expression_layout(self):
         # A returned 'if' expression's 'else' that begins a line at the column
         # of its 'return' stays at the statement's indent, also after a '}'

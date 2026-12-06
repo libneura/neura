@@ -673,7 +673,9 @@ private:
             const auto index = index_at(value.keyword.offset + value.keyword.length);
             if (index < tokens_.size() && tokens_[index].text == "(") hints_.scope_parens.insert(tokens_[index].span.offset);
         }
-        if (value.kind == Statement::Kind::Do) {
+        // A `do` block's '}' keeps its `while`; a `loop` (its keyword set)
+        // has none.
+        if (value.kind == Statement::Kind::Do && value.keyword.length == 0) {
             const auto [open, close] = delimited(value.span.offset, "{", "}");
             if (close) hints_.do_closes.insert(close->span.offset);
         }

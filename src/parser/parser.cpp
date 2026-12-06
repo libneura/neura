@@ -2574,6 +2574,13 @@ private:
             result.kind = Statement::Kind::While;
             result.expressions.push_back(condition("while"));
             result.body = block();
+        } else if (at_contextual("loop") && next_is(1, "{")) {
+            // `loop { ... }` repeats its block until a `break`, a `return`
+            // or a trap: the node a bare `do { ... }` builds, with the word
+            // as its keyword. A `while` after its block begins a statement.
+            result.kind = Statement::Kind::Do;
+            result.keyword = advance().span;
+            result.body = block();
         } else if (match("do")) {
             result.kind = Statement::Kind::Do;
             result.body = block();

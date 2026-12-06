@@ -1,0 +1,27 @@
+// `loop { ... }` repeats its block until a `break`, a `return` or a trap
+// (CoreLanguage.md, Loops): a `while` after its block begins a statement of
+// its own, and a comment or a line break may stand after the word.
+let count = func(n: int) -> int {
+    let i = 0;
+    loop {
+        i += 1;
+        if (i >= n) {
+            break;
+        }
+    }
+    while (false) {}
+    loop // until it returns
+    {
+        return i;
+    }
+};
+let first = func(items: int[]) -> int {
+    let i = 0;
+    loop
+    {
+        if (items[i] > 0) {
+            return items[i];
+        }
+        i += 1;
+    }
+};

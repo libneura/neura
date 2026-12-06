@@ -238,6 +238,7 @@ Errors about inheritance, interfaces, construction, destruction, field accessors
 | [E0522](E0522.md) | setter on a field named value |
 | [E0523](E0523.md) | accessor on a primitive reference field |
 | [E0524](E0524.md) | reference to a field with accessors |
+| [E0525](E0525.md) | target-typed new of a class that cannot be named |
 | [E0530](E0530.md) | anonymous class field initializer that never runs |
 | [E0531](E0531.md) | anonymous class uses an enclosing type parameter |
 | [E0532](E0532.md) | unexported field in a fields-only anonymous class |

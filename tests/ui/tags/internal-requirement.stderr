@@ -1,0 +1,14 @@
+error[E0911]: method 'weigh' is internal to its library
+  --> $DIR/internal-requirement.nra:6:16
+   |
+ 6 |     export let weigh = func -> int32 => 40;
+   |                ^^^^^ used outside the library that declares it
+  ::: $DIR/acme/kit.nra:13:9
+   |
+13 |         .Internal
+   |         --------- 'weigh' is marked internal here
+   |
+   = note: an .Internal declaration is usable only from files in '$DIR/acme' and its subdirectories
+   = note: an interface with an .Internal requirement is implemented only inside its library
+
+For more information about this error, try `neura explain E0911`.

@@ -35,6 +35,7 @@ export let RawSocket = module (
         let open_now: bool = true;
 
         /// @brief Use `open`; the ID comes from the library.
+        .Internal
         export let init = func(opened: int64, address_family: AddressFamily, protocol_number: int) {
             id = opened;
             family = address_family;

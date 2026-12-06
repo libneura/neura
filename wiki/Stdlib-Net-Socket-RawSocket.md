@@ -24,23 +24,23 @@ The following public declarations are taken from the module source; each links t
   Ipv4 or Ipv6.
 - **RawSocket.RawSocket** · [`export last protocol: int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/raw-socket.nra#L31)
   The IP protocol number, 0 through 255.
-- **RawSocket.RawSocket** · [`export let init = func(opened: int64, address_family: AddressFamily, protocol_number: int)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/raw-socket.nra#L38)
+- **RawSocket.RawSocket** · [`export let init = func(opened: int64, address_family: AddressFamily, protocol_number: int)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/raw-socket.nra#L39)
   Use `open`; the ID comes from the library.
-- **RawSocket.RawSocket** · [`export let local_address = func -> Result<ips.IpAddr>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/raw-socket.nra#L46)
+- **RawSocket.RawSocket** · [`export let local_address = func -> Result<ips.IpAddr>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/raw-socket.nra#L47)
   The local address reported by the host. Tagged `.NoDiscard`.
-- **RawSocket.RawSocket** · [`export let send_to = func(data: uint8[list], target: ips.IpAddr) -> Result<int>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/raw-socket.nra#L58)
+- **RawSocket.RawSocket** · [`export let send_to = func(data: uint8[list], target: ips.IpAddr) -> Result<int>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/raw-socket.nra#L59)
   Sends one IP payload to `target`, which must be of the socket's family (else the call traps with "invalid argument: address family"). Tagged `.NoDiscard`.
-- **RawSocket.RawSocket** · [`export let receive_from = func(max: int) -> Result<Datagram<ips.IpAddr>>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/raw-socket.nra#L72)
+- **RawSocket.RawSocket** · [`export let receive_from = func(max: int) -> Result<Datagram<ips.IpAddr>>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/raw-socket.nra#L73)
   One payload of at most `max` bytes and its sender, waiting up to the read timeout. Tagged `.NoDiscard`.
-- **RawSocket.RawSocket** · [`export let read_timeout = func -> Duration`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/raw-socket.nra#L83)
+- **RawSocket.RawSocket** · [`export let read_timeout = func -> Duration`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/raw-socket.nra#L84)
   The longest a receive waits; zero waits without limit.
-- **RawSocket.RawSocket** · [`export let set_read_timeout = func(timeout: Duration)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/raw-socket.nra#L86)
+- **RawSocket.RawSocket** · [`export let set_read_timeout = func(timeout: Duration)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/raw-socket.nra#L87)
   Sets the read timeout. A negative timeout traps with "invalid argument: negative timeout".
-- **RawSocket.RawSocket** · [`export let close = func -> Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/raw-socket.nra#L91)
+- **RawSocket.RawSocket** · [`export let close = func -> Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/raw-socket.nra#L92)
   Releases the socket. Closing again returns Ok.
-- **RawSocket.RawSocket** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/raw-socket.nra#L101)
+- **RawSocket.RawSocket** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/raw-socket.nra#L102)
   Text such as "RawSocket(Ipv4, protocol 1)".
-- **RawSocket** · [`export let open = func(family: AddressFamily, protocol: int) -> Result<RawSocket>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/raw-socket.nra#L108)
+- **RawSocket** · [`export let open = func(family: AddressFamily, protocol: int) -> Result<RawSocket>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/raw-socket.nra#L109)
   A raw socket for `family` (Ipv4 or Ipv6; Unix traps with "invalid argument: address family") and IP protocol number `protocol` (0 through 255, else "invalid argument: protocol"). Tagged `.NoDiscard`.
 <!-- END SOURCE API -->
 

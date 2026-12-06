@@ -1,0 +1,4 @@
+// A class without a constructor uses its direct base's at the base in its header (E0507).
+let shapes = import:Acme.Shapes;
+
+let Mine = class:shapes.Closed ();

@@ -30,6 +30,7 @@ export let UnixListener = module (
         let open_now: bool = true;
 
         /// @brief Use `bind`; the ID comes from the library.
+        .Internal
         export let init = func(opened: int64, address: UnixAddr) {
             id = opened;
             bound = address;

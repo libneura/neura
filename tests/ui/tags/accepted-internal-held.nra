@@ -1,0 +1,13 @@
+// What a program may do with a value of an .Internal class: hold it in a binding whose type is inferred,
+// pass it through its own generic function, hand it back to the library, read an exported member through
+// it, also in a lambda whose parameter type is inferred, and call a library function whose default
+// argument is of an .Internal type. None of these names or constructs the class.
+let kit = import:Acme.Kit;
+
+let same = func<T>(value: T) -> T => value;
+
+let run = func -> int32 {
+    last held = kit.give();
+    last passed = same(held);
+    return kit.take(passed) + passed.read() + kit.visit(func(s) => s.v) + kit.take_mode();
+};

@@ -20,17 +20,17 @@ The following public declarations are taken from the module source; each links t
 
 - **UnixSeqPacketListener** · [`export let UnixSeqPacketListener = class implements Listener<UnixAddr, UnixSeqPacketSocket>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/unix-seq-packet-listener.nra#L24)
   A listening Unix-domain sequenced-packet socket. Tagged `.Final`, `.NoDiscard(reason: "a listener must be closed")`, `.NotThreadSafe`.
-- **UnixSeqPacketListener.UnixSeqPacketListener** · [`export let init = func(opened: int64, address: UnixAddr)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/unix-seq-packet-listener.nra#L33)
+- **UnixSeqPacketListener.UnixSeqPacketListener** · [`export let init = func(opened: int64, address: UnixAddr)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/unix-seq-packet-listener.nra#L34)
   Use `bind`; the ID comes from the library.
-- **UnixSeqPacketListener.UnixSeqPacketListener** · [`export let address = func -> UnixAddr`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/unix-seq-packet-listener.nra#L39)
+- **UnixSeqPacketListener.UnixSeqPacketListener** · [`export let address = func -> UnixAddr`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/unix-seq-packet-listener.nra#L40)
   The bound address.
-- **UnixSeqPacketListener.UnixSeqPacketListener** · [`export let accept = func -> Result<UnixSeqPacketSocket>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/unix-seq-packet-listener.nra#L44)
+- **UnixSeqPacketListener.UnixSeqPacketListener** · [`export let accept = func -> Result<UnixSeqPacketSocket>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/unix-seq-packet-listener.nra#L45)
   Waits for the next connection; its local address is this listener's, and its peer is the address the peer bound, or `None` for an unnamed peer (the usual case). Tagged `.NoDiscard`.
-- **UnixSeqPacketListener.UnixSeqPacketListener** · [`export let close = func -> Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/unix-seq-packet-listener.nra#L54)
+- **UnixSeqPacketListener.UnixSeqPacketListener** · [`export let close = func -> Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/unix-seq-packet-listener.nra#L55)
   Releases the listener. Closing again returns Ok.
-- **UnixSeqPacketListener.UnixSeqPacketListener** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/unix-seq-packet-listener.nra#L65)
+- **UnixSeqPacketListener.UnixSeqPacketListener** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/unix-seq-packet-listener.nra#L66)
   Text such as "UnixSeqPacketListener(@bus)".
-- **UnixSeqPacketListener** · [`export let bind = func(address: UnixAddr) -> Result<UnixSeqPacketListener>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/unix-seq-packet-listener.nra#L80)
+- **UnixSeqPacketListener** · [`export let bind = func(address: UnixAddr) -> Result<UnixSeqPacketListener>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/unix-seq-packet-listener.nra#L81)
   Listens on `address` (`neura.net.unix.seqpacket.listen`). Fails with Unsupported off Linux. Tagged `.NoDiscard`.
 <!-- END SOURCE API -->
 

@@ -1,0 +1,4 @@
+// A `new` that is an element of a typed list constructs the list's element class (E0911).
+let kit = import:Acme.Kit;
+
+let count: int32 = kit.take_list(new([new, new]));

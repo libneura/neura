@@ -35,6 +35,7 @@ export let UdpSocket = module (
         let open_now: bool = true;
 
         /// @brief Use `bind`; the ID comes from the library.
+        .Internal
         export let init = func(opened: int64, address: SocketAddr) {
             id = opened;
             bound = address;

@@ -35,6 +35,7 @@ export let UnixDatagram = module (
         let open_now: bool = true;
 
         /// @brief Use `bind` or `unbound`; the ID comes from the library.
+        .Internal
         export let init = func(opened: int64, address: Optional<UnixAddr>) {
             id = opened;
             bound = address;

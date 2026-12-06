@@ -1,0 +1,17 @@
+error[E0525]: this 'new' would construct 'Hidden', which cannot be named here
+  --> $DIR/inferred-new-shadowed-alias.nra:6:36
+   |
+ 6 | let total: int32 = kit.take_hidden(new);
+   |                                    ^^^ 'Hidden' is not exported
+  ::: $DIR/acme/kit.nra:2:9
+   |
+ 2 |     let Hidden = class (
+   |         ------ 'Hidden' is declared here without 'export'
+...
+14 |     export let take_hidden = func(h: Hidden) -> int32 => h.v;
+   |                                   - parameter 'h' is declared here
+   |
+   = note: 'new' without a class constructs only a class whose name could be written in its place
+   = help: get a value of 'Hidden' from the library that declares it
+
+For more information about this error, try `neura explain E0525`.

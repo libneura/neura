@@ -1,0 +1,11 @@
+error[E0507]: the constructor of base class 'Closed' is not exported
+ --> $DIR/base-constructor-not-exported-set.nra:7:41
+  |
+7 |     export let init = func(w: int32) => set;
+  |                                         ^^^ a class outside 'Closed' cannot run this constructor
+ ::: $DIR/acme/shapes.nra:5:13
+  |
+5 |         let init = func() {
+  |             ---- the constructor is declared here without 'export'
+
+For more information about this error, try `neura explain E0507`.

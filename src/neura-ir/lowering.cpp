@@ -31,6 +31,7 @@
 #include "event_guard.hpp"
 #include "static_initialization.hpp"
 #include "tags.hpp"
+#include "visibility.hpp"
 #include "parser/html_template.hpp"
 #include "parser/syntax.hpp"
 #include "lexer/lexer.hpp"
@@ -514,6 +515,10 @@ private:
     IrType parameter_type(const Parameter& parameter, const Context& context);
     IrNode pack_argument(const Expr& expr, const IrType& argument, Context& context, bool native = false);
     IrNode allocate(const Expr& expr, Context& context, const IrType* target = nullptr);
+    SymbolId unnameable(SymbolId id, SymbolId scope) const;
+    bool aliased(SymbolId cls, SymbolId scope) const;
+    void check_constructed(SymbolId cls, const Span& span, const Context& context, const ExpectedOrigin* origin);
+    void check_base_constructor(SymbolId constructor, const Span& span, SymbolId scope) const;
     IrNode binary(const Expr& expr, Context& context, const IrType* expected);
     IrNode comparison_chain(const Expr& expr, Context& context);
     IrNode conditional(const Expr& expr, Context& context, const IrType* expected, bool call_argument, ValueUse use);
@@ -3271,8 +3276,10 @@ IrNode Lowering::call(const Expr& expr, Context& context, const IrType* expected
             throw Diagnostic(expr.span, "super.init takes no type arguments").with_code("E0417");
         if (target == no_symbol)
             require_implicit_constructor(callee.operands.front().type.symbol, expr.span);
-        else
+        else {
+            check_base_constructor(target, expr.span, lexical_owner(context));
             check_tagged_use(program_, target, expr.span, lexical_owner(context));
+        }
         result.op = IrOp::BaseInitialize;
         result.operands = std::move(callee.operands);
         result.symbol = select_overload(target, expr, 1, {}, context, result);
@@ -6065,8 +6072,10 @@ void Lowering::check_constructor_shorthand(SymbolId id, const Declaration& decl)
             // The constructor uses its direct base's: a constructor further up
             // is used by the implicit constructor of the class between.
             const auto inherited = require_implicit_constructor(owner, *decl.set_shorthand);
-            if (inherited != no_symbol && symbol(inherited).owner == symbol(owner).base)
+            if (inherited != no_symbol && symbol(inherited).owner == symbol(owner).base) {
+                check_base_constructor(inherited, *decl.set_shorthand, owner);
                 check_tagged_use(program_, inherited, *decl.set_shorthand, owner);
+            }
         } catch (Diagnostic& error) {
             // Only a missing zero-argument base constructor (E0506) is helped
             // by an explicit super.init; an internal one (E0911) is not.
@@ -6138,7 +6147,20 @@ void Lowering::check_implicit_base_use(SymbolId id, const Declaration& decl) {
     const auto inherited = own_member(base, "init");
     if (inherited == no_symbol) return;
     resolve(inherited);
+    check_base_constructor(inherited, decl.base->span, id);
     check_tagged_use(program_, inherited, decl.base->span, id);
+}
+
+// A derived class uses its direct base's constructor as `new` does: one that
+// is not exported is used only inside its own class.
+void Lowering::check_base_constructor(SymbolId constructor, const Span& span, SymbolId scope) const {
+    const auto base = symbol(constructor).owner;
+    if (symbol(constructor).exported || inside(scope, base)) return;
+    auto error = Diagnostic(span, "the constructor of base class '" + symbol(base).name + "' is not exported")
+        .with_code("E0507")
+        .label("a class outside '" + symbol(base).name + "' cannot run this constructor");
+    error.label(name_span(constructor), "the constructor is declared here without 'export'");
+    throw error;
 }
 
 void Lowering::lower_declaration(SymbolId id) {
@@ -6892,7 +6914,106 @@ IrNode Lowering::construct(const Expr& expr, Context& context, const IrType* exp
         }
         return construct_structural(expr, context, *expected, origin->initializes ? body : nullptr);
     }
+    check_constructed(expected->symbol, expr.span, context, origin ? &*origin : nullptr);
     return allocate(expr, context, expected);
+}
+
+// The declaration that keeps code in `scope` from writing the name of `id`:
+// the first one on its owner chain that is not exported to that scope, or the
+// file when it is a module of the standard library that only the library
+// imports (E0702). no_symbol when the name can be written. Only the module a
+// file is named after is reached from another file.
+SymbolId Lowering::unnameable(SymbolId id, SymbolId scope) const {
+    const auto file = source_file(program_, id);
+    for (auto item = id; item != no_symbol && item != file; item = symbol(item).owner) {
+        const auto& entry = symbol(item);
+        if (is_static_scope(entry)) continue;
+        if (entry.owner == file) {
+            if (entry.kind != SymbolKind::Module && !inside(scope, file)) return item;
+        } else if (!entry.exported && !inside(scope, entry.owner)) {
+            return item;
+        }
+    }
+    if (file != no_symbol && internal_library_path(symbol(file).library_path)) {
+        const auto user = source_file(program_, scope);
+        if (user == no_symbol || symbol(user).library_path.empty()) return file;
+    }
+    return no_symbol;
+}
+
+// Whether code in `scope` can write a name for `cls` through an alias, as in
+// `export let Headers = header_maps.Headers;`. The alias counts when it is
+// declared where the class itself can be named, in the class's library when
+// the class is `.Internal`: a binding of the program's own names nothing for
+// it. A binding that is not resolved yet counts when it names a declaration
+// called as the class is: this asks without resolving anything, so a member
+// `other.Name` of that spelling is taken for the class until it is resolved.
+bool Lowering::aliased(SymbolId cls, SymbolId scope) const {
+    const bool tagged = has_tag(symbol(cls), TagId::Internal);
+    for (SymbolId id = 0; id < program_.symbols.size() && id < entries_.size(); ++id) {
+        if (id == cls) continue;
+        const auto& item = symbol(id);
+        const auto* declaration = entries_[id].declaration;
+        if (entries_[id].resolution == Resolution::Resolved) {
+            if (item.kind != SymbolKind::Alias || item.type.kind != TypeKind::Object || item.type.symbol != cls)
+                continue;
+        } else if (entries_[id].resolution != Resolution::Pending || !declaration || declaration->type ||
+                   !declaration->initializer ||
+                   (declaration->initializer->kind != ExprKind::Member &&
+                    declaration->initializer->kind != ExprKind::Name) ||
+                   declaration->initializer->text != symbol(cls).name) {
+            continue;
+        }
+        if (unnameable(cls, item.owner) != no_symbol) continue;
+        if (tagged && !inside_library_of(program_, cls, item.owner)) continue;
+        if (entries_[id].resolution == Resolution::Pending && declaration->initializer->kind == ExprKind::Name) {
+            // The nearest declaration of that name around the binding is the one it names.
+            auto named = no_symbol;
+            for (auto at = item.owner; at != no_symbol && named == no_symbol; at = symbol(at).owner)
+                named = member(at, symbol(cls).name, false);
+            if (named != no_symbol && named != cls) continue;
+        }
+        if (unnameable(id, scope) == no_symbol) return true;
+    }
+    return false;
+}
+
+// A `new` that writes no class constructs the class its place expects, and a
+// `new with` the record of its source. The class is then held to what its
+// written name is held to: its tags, its export, and the module that declares
+// it.
+void Lowering::check_constructed(SymbolId cls, const Span& span, const Context& context,
+                                 const ExpectedOrigin* origin) {
+    const auto scope = lexical_owner(context);
+    const auto expected_here = [&](Diagnostic& error) {
+        if (origin && !origin->span.file.empty()) error.label(origin->span, origin->text);
+    };
+    try {
+        check_tagged_use(program_, cls, span, scope);
+    } catch (Diagnostic& error) {
+        // An alias that the class's library exports names it for a program.
+        if (aliased(cls, scope)) return;
+        expected_here(error);
+        throw;
+    }
+    const auto hidden = unnameable(cls, scope);
+    if (hidden == no_symbol || aliased(cls, scope)) return;
+    const auto name = "'" + symbol(cls).name + "'";
+    auto error = Diagnostic(span, "this 'new' would construct " + name + ", which cannot be named here")
+        .with_code("E0525");
+    if (symbol(hidden).kind == SymbolKind::File) {
+        error.label(name + " belongs to a module that only the standard library imports");
+    } else if (hidden == cls) {
+        error.label(name + " is not exported");
+        error.label(name_span(cls), name + " is declared here without 'export'");
+    } else {
+        error.label(name + " is declared in '" + symbol(hidden).name + "', which is not exported");
+        error.label(name_span(hidden), "'" + symbol(hidden).name + "' is declared here without 'export'");
+    }
+    expected_here(error);
+    error.note("'new' without a class constructs only a class whose name could be written in its place");
+    error.help("get a value of " + name + " from the library that declares it");
+    throw error;
 }
 
 // `new([1, 2, 3])`, `new(0 .. count)`, `new int[list](...)`, and `new` alone:

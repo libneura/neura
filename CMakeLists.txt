@@ -1833,10 +1833,11 @@ if(BUILD_TESTING AND NEURA_SDK)
             --work "${CMAKE_CURRENT_BINARY_DIR}/grpc-go-interop")
         set_tests_properties(stdlib-net-rpc-grpc-go-interop PROPERTIES TIMEOUT 900 SKIP_RETURN_CODE 77)
     endif()
-    # Started TCP writes over loopback (Std.Net.TcpPending) in every tier setting, recorded and replayed: 70 runs
-    # that each write 4 MiB. The programs build and check that data with the hex and concatenation kernels, in
-    # about 135,000 steps a run at tier 0 (200,000 for the continue mode, 670,000 for compute, which spins); the
-    # limit and the Windows weight come from a shard that took over a minute a run when each byte was a step.
+    # Started TCP writes over loopback (Std.Net.TcpPending) in every tier setting, recorded and replayed: 19 programs
+    # and modes, most of which write 4 MiB, each run live and replayed in five settings, 190 runs. The programs
+    # build and check that data with the hex and concatenation kernels, in about 135,000 steps a run at tier 0
+    # (200,000 for the continue mode, 670,000 for compute, which spins); the limit and the Windows weight come from a
+    # shard that took over a minute a run when each byte was a step.
     add_test(NAME stdlib-net-tcp-started COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/stdlib/net/tcp-started.py" --neura "$<TARGET_FILE:neura>")
     set_tests_properties(stdlib-net-tcp-started PROPERTIES TIMEOUT 1800)
@@ -2795,8 +2796,10 @@ if(BUILD_TESTING AND NEURA_SDK)
                 --openssl "${NEURA_SERVER_TEST_OPENSSL}")
             # Its cases end within half a second of a deadline, which a client that shares its
             # processor with other tests cannot keep: beside four busy processes on a macOS x86-64
-            # runner one ended 534 ms late. It runs with no other test beside it.
-            set_tests_properties(stdlib-net-rpc-deadline PROPERTIES TIMEOUT 300 RUN_SERIAL TRUE)
+            # runner one ended 534 ms late. It runs with no other test beside it. Its limit leaves room for
+            # tcp-send's retry in both tiers, each a second live run with four times the deadline (60 s at tier 0,
+            # 24 s at tier 2) besides its replay: 300 s and two times 60 s plus a replay of as long, 540 s, rounded.
+            set_tests_properties(stdlib-net-rpc-deadline PROPERTIES TIMEOUT 600 RUN_SERIAL TRUE)
         endif()
     endif()
     file(GLOB stdlib_areas LIST_DIRECTORIES true CONFIGURE_DEPENDS

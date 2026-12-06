@@ -1,0 +1,82 @@
+// The first part of a plain TCP write with the shortest write timeout, in an
+// image without tasks, so that the blocking form of neura.net.write version 4
+// answers it (tcp-started.py runs it in every tier setting, recorded and
+// replayed, checks that its trace is not a task image's, and compares its N
+// with the overlapping form's in started-write.nra's first-part mode). With a
+// 1 ns timeout, a 4-byte write succeeds, since the first send is made before
+// the clock is compared; 4 MiB to a peer that never reads ends TimedOut after
+// the first part, of at most 256 KiB (N printed).
+let console = import:Std.Io.Console;
+let duration = import:Std.Time.Duration;
+let errors = import:Std.Core.Error;
+let hex = import:Std.Encoding.Hex;
+let int32 = import:Std.Core.Int32;
+let program = import:Std.Program;
+let result = import:Std.Core.Result;
+let strings = import:Std.Text.Strings;
+let tcp_listener = import:Std.Net.TcpListener;
+let tcp_stream = import:Std.Net.TcpStream;
+let.promote _ = import:Std.Core.Unit;
+
+const Size = 4194304;
+
+// The outcome's error message, or "Ok".
+let text_of = func(outcome: result.Result<Unit>) -> string => match (outcome) {
+    result.Result.Ok(_) => "Ok",
+    result.Result.Err(failure) => errors.message(failure),
+};
+
+// The N of "stream write timed out after N bytes", or -1 when the outcome is not a timeout.
+let timed_out_after = func(outcome: result.Result<Unit>) -> int {
+    match (outcome) {
+        result.Result.Err(errors.Error.Io { kind, message, path: _ }) => {
+            last start = strings.index_of(message, "timed out after ");
+            last end = strings.index_of(message, " bytes");
+            if (kind == errors.IoErrorKind.TimedOut && start >= 0 && end > start + 16) {
+                match (int32.parse(strings.slice(message, start + 16, end))) {
+                    result.Result.Ok(count) => {
+                        return count;
+                    },
+                    _ => {},
+                }
+            }
+        },
+        _ => {},
+    }
+    return 0 - 1;
+};
+
+// A connected pair: the client, and the accepted peer, which never reads.
+let connected = func(listener: tcp_listener.TcpListener) -> [tcp_stream.TcpStream, tcp_stream.TcpStream] {
+    last client = result.expect<tcp_stream.TcpStream>(tcp_stream.connect("127.0.0.1", listener.local_port,
+        duration.of_seconds(5)), "connect");
+    last peer = result.expect<tcp_stream.TcpStream>(listener.accept(), "accept");
+    client.set_write_timeout(duration.of_nanos(1));
+    return [client, peer];
+};
+
+export let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let listener = result.expect<tcp_listener.TcpListener>(tcp_listener.bind("127.0.0.1", 0), "bind");
+        const [small, small_peer] = connected(listener);
+        console.print_line("four bytes with a 1 ns write timeout: " .. text_of(small.write(strings.to_bytes("ping"))));
+        let _ = small.close();
+        let _ = small_peer.close();
+        // As hex text doubled until it is long enough, which keeps the work in the built-in concatenation and hex
+        // kernels.
+        let text = "78";
+        while (text.byte_length < 2 * Size) {
+            text = text .. text;
+        }
+        last data = result.expect<uint8[list]>(hex.decode(text), "data");
+        const [client, peer] = connected(listener);
+        last outcome = client.write(data);
+        last count = timed_out_after(outcome);
+        console.print_line(count >= 0 ? "write: TimedOut after " .. count.to_string() .. " bytes of " .. Size.to_string()
+            : "write: " .. text_of(outcome));
+        let _ = client.close();
+        let _ = peer.close();
+        let _ = listener.close();
+        return program.ExitCode.Ok;
+    };
+);

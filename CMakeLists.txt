@@ -2789,7 +2789,10 @@ if(BUILD_TESTING AND NEURA_SDK)
                 "${CMAKE_CURRENT_SOURCE_DIR}/tests/stdlib/net-rpc/deadline/deadline.py"
                 --neura "$<TARGET_FILE:neura>" --source "${CMAKE_CURRENT_SOURCE_DIR}"
                 --openssl "${NEURA_SERVER_TEST_OPENSSL}")
-            set_tests_properties(stdlib-net-rpc-deadline PROPERTIES TIMEOUT 300)
+            # Its cases end within half a second of a deadline, which a client that shares its
+            # processor with other tests cannot keep: beside four busy processes on a macOS x86-64
+            # runner one ended 534 ms late. It runs with no other test beside it.
+            set_tests_properties(stdlib-net-rpc-deadline PROPERTIES TIMEOUT 300 RUN_SERIAL TRUE)
         endif()
     endif()
     file(GLOB stdlib_areas LIST_DIRECTORIES true CONFIGURE_DEPENDS

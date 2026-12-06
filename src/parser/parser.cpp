@@ -2581,12 +2581,15 @@ private:
             result.kind = Statement::Kind::Do;
             result.keyword = advance().span;
             result.body = block();
-        } else if (match("do")) {
+        } else if (at("do")) {
+            const auto word = advance().span;
             result.kind = Statement::Kind::Do;
             result.body = block();
             if (match("while")) {
                 result.expressions.push_back(condition("do"));
                 expect(";");
+            } else {
+                retired_bare_do(word);
             }
         } else if (match("for")) {
             result = for_statement();
@@ -3571,6 +3574,16 @@ private:
         if (!at("is") || cursor_ + 3 >= tokens_.size()) return false;
         if (tokens_[cursor_ + 1].kind == TokenKind::Identifier) return next_is(2, ":");
         return next_is_keyword(1, "not") && tokens_[cursor_ + 2].kind == TokenKind::Identifier && next_is(3, ":");
+    }
+
+    // The retired bare `do { ... }` loop (E0281): a `do` block that no
+    // `while` follows. The fix writes `loop` in place of the word alone, so a
+    // comment after it stays.
+    void retired_bare_do(const Span& word) {
+        record(Diagnostic(word, "a 'do' block without 'while' is retired; write 'loop { ... }'").with_code("E0281")
+                   .label("write 'loop' here")
+                   .note("'do' begins only the loop 'do { ... } while (c);', which tests its condition after the block")
+                   .suggest("replace 'do' with 'loop'", word, "loop", Applicability::MachineApplicable));
     }
 
     // The retired prefix word `not` (E0277). The fix writes '!' in place of

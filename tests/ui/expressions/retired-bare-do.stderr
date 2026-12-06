@@ -1,0 +1,37 @@
+error[E0281]: a 'do' block without 'while' is retired; write 'loop { ... }'
+ --> $DIR/retired-bare-do.nra:6:5
+  |
+6 |     do {
+  |     ^^ write 'loop' here
+  |
+  = note: 'do' begins only the loop 'do { ... } while (c);', which tests its condition after the block
+help: replace 'do' with 'loop'
+  |
+6 |     loop {
+  |     ~~~~
+
+error[E0281]: a 'do' block without 'while' is retired; write 'loop { ... }'
+  --> $DIR/retired-bare-do.nra:12:5
+   |
+12 |     do // until it returns
+   |     ^^ write 'loop' here
+   |
+   = note: 'do' begins only the loop 'do { ... } while (c);', which tests its condition after the block
+help: replace 'do' with 'loop'
+   |
+12 |     loop // until it returns
+   |     ~~~~
+
+error[E0281]: a 'do' block without 'while' is retired; write 'loop { ... }'
+  --> $DIR/retired-bare-do.nra:22:5
+   |
+22 |     do { // once, then it leaves
+   |     ^^ write 'loop' here
+   |
+   = note: 'do' begins only the loop 'do { ... } while (c);', which tests its condition after the block
+help: replace 'do' with 'loop'
+   |
+22 |     loop { // once, then it leaves
+   |     ~~~~
+
+For more information about this error, try `neura explain E0281`.

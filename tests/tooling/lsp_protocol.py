@@ -639,14 +639,14 @@ class LanguageServerTests(unittest.TestCase):
         path = self.root / 'users.nra'
         source = ('let User = record (id: int, name: string);\n'
                   'let make = func() -> User => new User(id: 1, name: "a");\n'
-                  'let copy = func(u: User) -> User => new with(u) { name: u.name };\n')
+                  'let copy = func(u: User) -> User => with(u) { name: u.name };\n')
         self.client.open(path, source)
-        definition = self.client.request('textDocument/definition', params(path, 2, 51))
+        definition = self.client.request('textDocument/definition', params(path, 2, 47))
         self.assertEqual(definition['range']['start'], {'line': 0, 'character': 28})
         rename = self.client.request('textDocument/rename', {**params(path, 0, 29), 'newName': 'label'})
         starts = sorted((edit['range']['start']['line'], edit['range']['start']['character'])
                         for item in rename['documentChanges'] for edit in item['edits'])
-        self.assertEqual(starts, [(0, 28), (1, 45), (2, 50), (2, 58)])
+        self.assertEqual(starts, [(0, 28), (1, 45), (2, 46), (2, 54)])
 
     def test_record_hover_and_copy_completion(self):
         # Hover lists a record's generated members; completion in a copy's
@@ -654,17 +654,17 @@ class LanguageServerTests(unittest.TestCase):
         # copy at the end of the buffer (edge case 57).
         path = self.root / 'records.nra'
         self.client.open(path, 'let User = record (id: int, name: string);\n'
-                               'let copy = func(u: User) -> User => new with(u) { id: 2, };\n')
+                               'let copy = func(u: User) -> User => with(u) { id: 2, };\n')
         hover = self.client.request('textDocument/hover', params(path, 0, 5))['contents']['value']
         self.assertIn('record User (id: int, name: string)', hover)
         self.assertIn('export let init = func(id: int, name: string) => set;', hover)
         self.assertIn('export let hash_code = func() -> uint32;', hover)
-        items = self.client.request('textDocument/completion', params(path, 1, 57))['items']
+        items = self.client.request('textDocument/completion', params(path, 1, 53))['items']
         self.assertEqual([item['label'] for item in items], ['name:'])
         unfinished = self.root / 'unfinished.nra'
         self.client.open(unfinished, 'let User = record (id: int, name: string);\n'
-                                     'let copy = func(u: User) -> User => new with(u) {')
-        items = self.client.request('textDocument/completion', params(unfinished, 1, 50))['items']
+                                     'let copy = func(u: User) -> User => with(u) {')
+        items = self.client.request('textDocument/completion', params(unfinished, 1, 46))['items']
         self.assertEqual([item['label'] for item in items], ['id:', 'name:'])
         reports = [n['params']['diagnostics'] for n in self.client.notifications
                    if n['method'] == 'textDocument/publishDiagnostics' and n['params']['uri'] == unfinished.as_uri()]

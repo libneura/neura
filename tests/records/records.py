@@ -38,7 +38,7 @@ export let Main = module : program.Entry (
         console.print_line(segment.to_string());
         console.print_line(segment.hash_code().to_string());
         console.print_line((segment === same).to_string() + " " + (segment == same).to_string());
-        let moved = new with(segment) {{ label: "t", start: new shapes.Point(0, 0) }};
+        let moved = with(segment) {{ label: "t", start: new shapes.Point(0, 0) }};
         console.print_line(moved.to_string() + " " + (moved.end == segment.end).to_string());
         return program.ExitCode.Ok;
     }};

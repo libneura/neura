@@ -2674,7 +2674,7 @@ NEURA_TEST(nir, a_generator_in_a_library_file_is_paired_by_its_declaration_and_n
         "\n"
         "    export let guarded = func(value: int) -> Result<int> {\n"
         "        defer keep(value);\n"
-        "        using (guard = new Guard()) {\n"
+        "        using (const guard = new Guard()) {\n"
         "            return Result<int>.Ok(value + guard.closes);\n"
         "        }\n"
         "    };\n"

@@ -883,7 +883,7 @@ class LanguageServerTests(unittest.TestCase):
                   '    }\n'
                   '};\n'
                   'let used = func() -> Result<int> {\n'
-                  '    using (source = new Resource()) {\n'
+                  '    using (const source = new Resource()) {\n'
                   '        let again = source;\n'
                   '    }\n'
                   '    return Result<int>.Ok(1);\n'
@@ -895,9 +895,9 @@ class LanguageServerTests(unittest.TestCase):
         self.assertIn('squares(count: int32) -> Sequence<int32>', hover(7, 5))
         self.assertIn('squares(count: int32) -> Sequence<int32>', hover(19, 30))
         self.assertIn('square: int32', hover(10, 15))
-        self.assertIn('source: Resource', hover(14, 12))
+        self.assertIn('source: Resource', hover(14, 18))
         self.assertIn('source: Resource', hover(15, 22))
-        for (line, character), expected in (((9, 13), [(9, 12), (10, 14)]), ((14, 12), [(14, 11), (15, 20)]),
+        for (line, character), expected in (((9, 13), [(9, 12), (10, 14)]), ((14, 18), [(14, 17), (15, 20)]),
                                             ((7, 5), [(7, 4), (19, 29)])):
             rename = self.client.request('textDocument/rename', {**params(path, line, character), 'newName': 'other'})
             self.assertEqual(sorted((edit['range']['start']['line'], edit['range']['start']['character'])

@@ -208,7 +208,7 @@ let kind = func(v: class) -> int => match.is (v) {
 
     def test_defer_using_generators_and_yield(self):
         # docs/design/Lifetime030.md, Tooling: `defer` and one space before
-        # its call, joined when split; `using (name = value) {` with one
+        # its call, joined when split; `using (const name = value) {` with one
         # space before `(`, while a call `using(x)` keeps none; `iterator(`
         # and `iterator<T>(` with none; `yield` and one space.
         source = """let squares=iterator<T>(items:T[list])->T{
@@ -219,7 +219,7 @@ yield(item);
 let run=func(log:Log)->Result<int>{
 defer
 log.end();
-using(source=open()){
+using(const source=open()){
 using(source);
 }
 return Result<int>.Ok(0);

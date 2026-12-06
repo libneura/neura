@@ -563,7 +563,7 @@ let alive = func(weak: WeakPointer<Node>) -> string {
 };
 
 let scoped = func(owner: SharedPointer<Node>) -> Result<Unit> {
-    using (copy = owner.clone()) {
+    using (const copy = owner.clone()) {
         console.println("scoped {}", copy.read().value);
     }
     return Result<Unit>.Ok(Unit.Value);

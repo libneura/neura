@@ -1,10 +1,10 @@
-error[E0264]: a block arm of 'return if' is not available yet
+error[E0279]: 'return if' with '->' arms is retired; write 'return if (c) a else b;'
  --> $DIR/return-if-block-arm.nra:4:29
   |
 4 |     return if (c) -> 1 else { 2 };
-  |                             ^ expected '->' and a value
+  |                             ^ expected a value
   |
-  = note: arms written as blocks that yield a value need the lifetime milestone's 'yield'; they are specified and pending
-  = help: write each arm as '-> value', as in 'return if (c) -> a; else -> b;'
+  = note: a block arm of an 'if' expression is not available yet: arms written as blocks that yield a value need the lifetime milestone's 'yield'
+  = help: an 'if' expression has two arms, as in 'return if (c) a else b;'
 
-For more information about this error, try `neura explain E0264`.
+For more information about this error, try `neura explain E0279`.

@@ -1368,6 +1368,10 @@ def main() -> int:
     }
     diagnostics("a reserved code with an explain page", {**reserved, "src/lexer.cpp": None}, None)
     diagnostics("a reserved code that an active diagnostic uses", reserved, "E0101 is reserved but is declared active or emitted")
+    retired = {**reserved, "src/util/diagnostic_codes.def": DIAGNOSTIC_FILES["src/util/diagnostic_codes.def"]
+                                                           .replace("NEURA_DIAGNOSTIC", "NEURA_RETIRED_DIAGNOSTIC")}
+    diagnostics("a retired code with its page", {**retired, "src/lexer.cpp": None}, None)
+    diagnostics("a retired code that a diagnostic still uses", retired, "E0101 is retired but is declared active or emitted")
     examples("a run without expected output", {"docs/A.md": block("run")}, "must be followed by a ```text block")
     examples("a run followed by another kind of block", {"docs/A.md": block("run") + "\n```sh\nls\n```\n"},
              "must be followed by a ```text block")

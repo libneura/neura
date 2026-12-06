@@ -3055,6 +3055,106 @@ private:
         return true;
     }
 
+    // The retired conditional operator `c ? a : b` (E0278). The fix writes
+    // `if (` before the condition (`if ` when the condition is already in
+    // parentheses), `)` for the '?' and `else` for the ':', and puts an arm
+    // that begins with '{' (a braced range) in parentheses, so that it is not
+    // a block arm. The ternary and the `if` expression are both the loosest
+    // form, so no operand's extent changes. A comment stays where it is.
+    void retired_conditional(const Expr& test, const Span& question, const Expr& when_true, const Span& colon,
+                             const Expr& when_false) {
+        auto error = Diagnostic(question, "the conditional operator is retired; write 'if (c) a else b'")
+                         .with_code("E0278").label("retired conditional operator");
+        const auto file = SourceMap::global().find(question.file);
+        if (!file) {
+            record(error);
+            return;
+        }
+        const auto& text = file->text();
+        const auto range = [&](std::size_t from, std::size_t to) {
+            return source_span(question.file, from, to - from).value_or(question);
+        };
+        const auto point = [&](std::size_t offset) { return range(offset, offset); };
+        const auto blank = [](char c) { return c == ' ' || c == '\t'; };
+        std::vector<DiagnosticEdit> edits;
+        const bool grouped = test.grouped && text.compare(test.span.offset, 1, "(") == 0;
+        edits.push_back({point(test.span.offset), grouped ? "if " : "if ("});
+        const auto close = grouped ? std::string() : std::string(")");
+        const auto test_end = test.span.offset + test.span.length;
+        bool same_line = true;
+        for (auto i = test_end; i < question.offset; ++i)
+            if (!blank(text[i])) same_line = false;
+        if (same_line) {
+            const auto after = question.offset + question.length;
+            const bool spaced = after >= text.size() || blank(text[after]) || text[after] == '\n' || text[after] == '\r';
+            edits.push_back({range(test_end, after), close + (spaced ? "" : " ")});
+        } else {
+            if (!close.empty()) edits.push_back({point(test_end), close});
+            auto end = question.offset + question.length;
+            while (end < text.size() && blank(text[end])) ++end;
+            if (text.compare(end, 2, "//") == 0 || text.compare(end, 1, "\n") == 0 || text.compare(end, 2, "\r\n") == 0)
+                end = question.offset + question.length;
+            edits.push_back({range(question.offset, end), ""});
+        }
+        const bool space_before = colon.offset > 0 && !blank(text[colon.offset - 1]) && text[colon.offset - 1] != '\n';
+        const bool space_after = colon.offset + 1 < text.size() && !blank(text[colon.offset + 1]) &&
+                                 text[colon.offset + 1] != '\n' && text[colon.offset + 1] != '\r';
+        edits.push_back({colon, std::string(space_before ? " " : "") + "else" + (space_after ? " " : "")});
+        for (const auto* arm : {&when_true, &when_false}) {
+            if (text.compare(arm->span.offset, 1, "{") != 0) continue;
+            edits.push_back({point(arm->span.offset), "("});
+            edits.push_back({point(arm->span.offset + arm->span.length), ")"});
+        }
+        std::ranges::sort(edits, {}, [](const DiagnosticEdit& edit) { return edit.span.offset; });
+        record(error.suggest("write an 'if' expression", std::move(edits), Applicability::MachineApplicable));
+    }
+
+    // A conditional used as a whole statement, `c ? f() : g();`, cannot
+    // become an `if` expression, since `if` at the start of a statement
+    // begins a statement: E0278's fix writes `if (c) { f(); } else { g(); }`
+    // instead, and none when a comment or another conditional lies in the
+    // statement.
+    void retired_conditional_statement(const Expr& expr) {
+        if (expr.kind != Expr::Kind::Conditional || !at(";") || errors_.empty() || stopped_) return;
+        auto& last = errors_.back();
+        const auto& test = expr.operands[0];
+        if (last.code() != "E0278" || last.span.offset < test.span.offset + test.span.length ||
+            last.span.offset >= expr.operands[1].span.offset)
+            return;
+        const auto semicolon = current().span;
+        const auto whole = source_span(expr.span.file, expr.span.offset,
+                                       semicolon.offset + semicolon.length - expr.span.offset);
+        const auto written = whole ? source_text(*whole) : std::nullopt;
+        auto condition = source_text(test.span);
+        const auto first = source_text(expr.operands[1].span);
+        const auto second = source_text(expr.operands[2].span);
+        auto error = Diagnostic(last.span, last.what()).with_code("E0278").label("retired conditional operator")
+                         .note("a conditional used as a statement becomes an 'if' statement");
+        // A conditional nested in this one would leave, once fixed, an arm
+        // that begins with 'if' and so a statement in its block: the
+        // statement gets no fix, and neither do the conditionals inside it.
+        const auto inside = [&](const Diagnostic& other) {
+            return &other != &last && other.code() == "E0278" && other.span.file == expr.span.file &&
+                   other.span.offset >= expr.span.offset && other.span.offset < semicolon.offset;
+        };
+        const auto arm_if = [](const Expr& arm) { return arm.kind == Expr::Kind::Conditional && !arm.grouped; };
+        const bool nested = arm_if(expr.operands[1]) || arm_if(expr.operands[2]) ||
+                            std::ranges::any_of(errors_, inside);
+        if (nested)
+            for (auto& other : errors_)
+                if (inside(other))
+                    other = Diagnostic(other.span, other.what()).with_code("E0278").label("retired conditional operator")
+                                .note("it is inside a conditional used as a statement, which is written by hand");
+        if (!written || !condition || !first || !second || nested || written->find("//") != std::string::npos) {
+            last = error.help("write an 'if' statement, as in 'if (c) { f(); } else { g(); }'");
+            return;
+        }
+        if (test.grouped && condition->size() >= 2) condition = condition->substr(1, condition->size() - 2);
+        last = error.suggest("write an 'if' statement", *whole,
+                             "if (" + *condition + ") { " + *first + "; } else { " + *second + "; }",
+                             Applicability::MachineApplicable);
+    }
+
     // `if (c) a else b` (CoreLanguage.md, Conditional values): the
     // Conditional the ternary builds. It stands wherever an expression does
     // but at the start of a statement, where `if` begins an `if` statement.
@@ -3098,42 +3198,105 @@ private:
         return expression(1, true, branch_keyword);
     }
 
-    // docs/lang/CoreLanguage.md, Return forms. `return if (c1) -> v1;
-    // else if (c2) -> v2; else -> v3` returns the value of the conditional
-    // `c1 ? v1 : c2 ? v2 : v3`: the result is that Conditional, nested for
-    // `else if`, each spanning from its `if`. The `;` after a non-final arm
-    // is optional. The current token is `if`.
-    Expr return_if() {
+    // docs/lang/CoreLanguage.md, Return forms. `return if (c) a else b;`
+    // returns the value of an `if` expression. The retired `return if (c1)
+    // -> v1; else if (c2) -> v2; else -> v3;` (E0279) is read to the same
+    // Conditional, nested for `else if`, each spanning from its `if`; the
+    // `;` after a non-final arm is optional. The current token is `if`.
+    // The old form's arrows and the ';' between its arms, for E0279.
+    struct RetiredReturnIf {
+        std::vector<Span> arrows;
+        std::vector<Span> semicolons;
+    };
+
+    Expr return_if(RetiredReturnIf* retired = nullptr) {
         const nesting::Level level(current().span);
         const auto start = cursor_;
+        RetiredReturnIf own;
+        const bool outermost = retired == nullptr;
+        if (outermost) retired = &own;
+        // An old form that no 'if' expression holds as written (no final
+        // 'else', a block arm, an arm without '->') is E0279 without a fix.
         const auto malformed = [&](const std::string& message, const std::string& label) {
-            return Diagnostic(current().span, message).with_code("E0264").label(label)
-                .help("write each arm as '-> value', as in 'return if (c) -> a; else -> b;'");
+            return Diagnostic(current().span, "'return if' with '->' arms is retired; write 'return if (c) a else b;'")
+                .with_code("E0279").label(label).note(message)
+                .help("an 'if' expression has two arms, as in 'return if (c) a else b;'");
         };
         const auto arm_value = [&] {
             if (at("{"))
-                throw malformed("a block arm of 'return if' is not available yet", "expected '->' and a value")
-                    .note("arms written as blocks that yield a value need the lifetime milestone's 'yield'; "
-                          "they are specified and pending");
-            if (!at("->")) throw malformed("expected '->' before the value of a 'return if' arm", "expected '->'");
-            advance();
+                throw malformed("a block arm of an 'if' expression is not available yet: arms written as blocks "
+                                "that yield a value need the lifetime milestone's 'yield'", "expected a value");
+            if (!at("->"))
+                throw malformed("an arm of the retired form begins with '->', and this one does not", "expected '->'");
+            retired->arrows.push_back(advance().span);
             return expression();
         };
         advance();
         auto test = condition("if");
         // `return if (c) a else b;` returns the value of an `if` expression.
-        if (!at("->")) return if_expression_arms(start, std::move(test), {});
+        if (!at("->")) {
+            auto value = if_expression_arms(start, std::move(test), {});
+            if (outermost) retired_return_if(own);
+            return value;
+        }
         auto when_true = arm_value();
-        match(";");
+        if (at(";")) retired->semicolons.push_back(advance().span);
         if (!at("else"))
-            throw malformed("a 'return if' needs a final 'else'", "expected 'else -> value'");
+            throw malformed("an 'if' expression needs a final 'else'", "expected 'else'");
         advance();
-        auto when_false = at("if") && next_is(1, "(") ? return_if() : arm_value();
+        auto when_false = at("if") && next_is(1, "(") ? return_if(retired) : arm_value();
         auto conditional = make_expression(Expr::Kind::Conditional, span_from(start));
         conditional.operands.push_back(std::move(test));
         conditional.operands.push_back(std::move(when_true));
         conditional.operands.push_back(std::move(when_false));
+        if (outermost) retired_return_if(own);
         return conditional;
+    }
+
+    // `return if (c) -> a; else -> b;` is E0279: the fix removes each `->`
+    // and each `;` between arms, `return if (c) a else b;`. A comment stays
+    // where it is: an arrow followed by one goes with the blanks before it.
+    void retired_return_if(const RetiredReturnIf& retired) {
+        if (retired.arrows.empty()) return;
+        const auto& first = retired.arrows.front();
+        auto error = Diagnostic(first, "'return if' with '->' arms is retired; write 'return if (c) a else b;'")
+                         .with_code("E0279").label("retired '->' arm");
+        const auto file = SourceMap::global().find(first.file);
+        if (!file) {
+            record(error);
+            return;
+        }
+        const auto& text = file->text();
+        const auto range = [&](std::size_t from, std::size_t to) {
+            return source_span(first.file, from, to - from).value_or(first);
+        };
+        const auto blank = [](char c) { return c == ' ' || c == '\t'; };
+        const auto line_end = [&](std::size_t at) {
+            return at >= text.size() || text[at] == '\n' || text[at] == '\r' || text.compare(at, 2, "//") == 0;
+        };
+        std::vector<DiagnosticEdit> edits;
+        for (const auto& arrow : retired.arrows) {
+            auto from = arrow.offset;
+            auto to = arrow.offset + arrow.length;
+            auto after = to;
+            while (after < text.size() && blank(text[after])) ++after;
+            if (line_end(after)) {
+                // `(c) -> // why` keeps the comment one blank after `(c)`.
+                while (from > 0 && blank(text[from - 1])) --from;
+                const bool comment = after < text.size() && text.compare(after, 2, "//") == 0;
+                edits.push_back({range(from, after), comment ? " " : ""});
+                continue;
+            }
+            const bool blank_before = arrow.offset > 0 && (blank(text[arrow.offset - 1]) || text[arrow.offset - 1] == '\n');
+            edits.push_back({range(from, after), blank_before ? "" : " "});
+        }
+        for (const auto& semicolon : retired.semicolons) {
+            const auto after = semicolon.offset + semicolon.length;
+            const bool spaced = after < text.size() && (blank(text[after]) || text[after] == '\n' || text[after] == '\r');
+            edits.push_back({semicolon, spaced ? "" : " "});
+        }
+        std::ranges::sort(edits, {}, [](const DiagnosticEdit& edit) { return edit.span.offset; });
+        record(error.suggest("write an 'if' expression", std::move(edits), Applicability::MachineApplicable));
     }
 
     Statement simple_statement() {
@@ -3173,6 +3336,7 @@ private:
         } else {
             result.kind = Statement::Kind::Expression;
             result.expressions.push_back(expression());
+            retired_conditional_statement(result.expressions.front());
             if (concatenation_statement(result)) return result;
             if (at("=") || at("+=") || at("-=") || at("*=") || at("/=") || at("%=") ||
                 at("&=") || at("^=") || at("|=") || at("<<=") || at(">>=")) {
@@ -3268,6 +3432,7 @@ private:
         }
         if (minimum_precedence == 1 && at("?")) {
             const auto after = tokens_[cursor_ + 1];
+            const auto question = current().span;
             nesting::wrap(current().span);
             advance();
             auto when_true = expression(1, false);
@@ -3288,8 +3453,10 @@ private:
                     throw;
                 }
             }
+            const auto colon = current().span;
             expect(":");
             auto when_false = expression(1, range_step, branch_keyword);
+            retired_conditional(left, question, when_true, colon, when_false);
             auto conditional = make_expression(Expr::Kind::Conditional, span_from(start));
             conditional.operands.push_back(std::move(left));
             conditional.operands.push_back(std::move(when_true));

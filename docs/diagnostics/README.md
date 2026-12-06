@@ -97,7 +97,10 @@ Errors about declarations, scopes, and name resolution.
 | [E0274](E0274.md) | modifier written twice or in a combination that does not apply |
 | [E0275](E0275.md) | retired import expression |
 | [E0277](E0277.md) | retired 'not' operator |
+| [E0278](E0278.md) | retired conditional operator |
+| [E0279](E0279.md) | retired 'return if' arrows |
 | [E0284](E0284.md) | reserved word used as a name |
+| [E0289](E0289.md) | block arm of an if expression |
 | [E0291](E0291.md) | retired 'is not' |
 | [E0294](E0294.md) | retired modifier tag |
 | [E0301](E0301.md) | duplicate local binding |

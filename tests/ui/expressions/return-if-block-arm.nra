@@ -1,5 +1,5 @@
-// A block arm of `return if` waits for the lifetime milestone's `yield`
-// (docs/design/Expressions030.md, Return forms, edge case 49): E0264 at `{`.
+// A block arm of the retired `return if` waits for the lifetime milestone's
+// `yield`: E0279 without a fix, at `{`.
 let pick = func(c: bool) -> int {
     return if (c) -> 1 else { 2 };
 };

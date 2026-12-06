@@ -141,9 +141,11 @@ def moved_markers(old: str, new: str, shift: LineShift) -> bool:
     expected: list[str] = []
     width = 0
     position = 0
+    # The text after the gutter's '|' begins with the blank before the quoted
+    # text, so a marker's index there is the 1-based column it marks.
     for match in MARKERS.finditer(old):
-        start = shift.column(match.start() + 1)
-        end = shift.column(match.end() + 1)
+        start = shift.column(match.start())
+        end = shift.column(match.end())
         if start is None or end is None or end <= start:
             return False
         between = old[position:match.start()]
@@ -152,11 +154,11 @@ def moved_markers(old: str, new: str, shift: LineShift) -> bool:
             # of the previous run.
             expected.append(between)
             width += len(between)
-        if start - 1 < width:
+        if start < width:
             return False
-        expected.append(" " * (start - 1 - width))
+        expected.append(" " * (start - width))
         expected.append(match.group(0)[0] * (end - start))
-        width = end - 1
+        width = end
         position = match.end()
     expected.append(old[position:])
     return "".join(expected).rstrip() == new.rstrip()

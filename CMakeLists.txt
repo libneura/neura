@@ -2790,8 +2790,10 @@ if(BUILD_TESTING AND NEURA_SDK)
                 --openssl "${NEURA_SERVER_TEST_OPENSSL}")
             # Its cases end within half a second of a deadline, which a client that shares its
             # processor with other tests cannot keep: beside four busy processes on a macOS x86-64
-            # runner one ended 534 ms late. It runs with no other test beside it.
-            set_tests_properties(stdlib-net-rpc-deadline PROPERTIES TIMEOUT 300 RUN_SERIAL TRUE)
+            # runner one ended 534 ms late. It runs with no other test beside it. Its limit leaves room for
+            # tcp-send's retry in both tiers, each a second live run with four times the deadline (60 s at tier 0,
+            # 24 s at tier 2) besides its replay: 300 s and two times 60 s plus a replay of as long, 540 s, rounded.
+            set_tests_properties(stdlib-net-rpc-deadline PROPERTIES TIMEOUT 600 RUN_SERIAL TRUE)
         endif()
     endif()
     file(GLOB stdlib_areas LIST_DIRECTORIES true CONFIGURE_DEPENDS

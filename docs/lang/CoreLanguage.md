@@ -1013,7 +1013,7 @@ true
 
 ### Return forms
 
-`return if (c) a else b;` returns the value of an [`if` expression](#conditional-values), and `return value unless guard;` returns unless the guard holds ([design](../design/Expressions030.md#return-forms), implemented, proposed).
+`return if (c) a else b;` returns the value of an [`if` expression](#conditional-values), and `return unless (guard) value;` returns the value unless the guard holds ([design](../design/Expressions030.md#return-forms), implemented, proposed).
 
 <!-- example: run -->
 ```neura
@@ -1046,9 +1046,10 @@ Positive Zero Negative anonymous Ada
 | Rule | Detail |
 | --- | --- |
 | `return if (c1) v1 else if (c2) v2 else v3;` | It returns the value of the `if` expression: the conditions are evaluated in order until one holds, and only the selected value is evaluated and returned. Each arm is checked against the function's result type, which is the expression's type, so arms of two classes that share an interface the function returns are accepted. An arm that leaves the function itself, such as one with postfix `?`, leaves from inside the arm. An `else` that begins a line may stand at the statement's indent. |
-| `return v unless g;` | The `bool` guard is evaluated first; when it is true nothing happens, otherwise `v` is evaluated and returned. It is `if (!(g)) { return v; }`. The guard covers the whole value, including a `return if` or a `return match`. |
-| `unless` is a guard only after a complete return value. | It is a [reserved word](#reserved-words), so it names only a member. A bare `return;` takes no guard. |
+| `return unless (g) v;` | The `bool` guard is evaluated first; when it is true nothing happens, otherwise `v` is evaluated and returned. It is `if (!(g)) { return v; }`. The value is read after the guard's `)`, so `return unless (g) (v);` returns `(v)`, and it may be a `return`'s whole value such as an `if` or a `match` expression. In a `void` function the value is omitted: `return unless (done);`. |
+| `unless` after `return` always begins a guard. | It is a [reserved word](#reserved-words), so it names only a member, and `return unless g;` without the parentheses is an error. |
 | A guarded return can fall through. | It does not end a function that returns a value (`E0405`); a `return if` with its final `else` always returns. |
+| `return v unless g;` is retired. | It is [E0280](../diagnostics/E0280.md), and `neura check --fix` writes `return unless (g) v;`, moving the value and the guard as they are written; with a comment between them it has no fix. |
 | `return if (c) -> a; else -> b;` is retired. | It is [E0279](../diagnostics/E0279.md), and `neura check --fix` removes each `->` and each `;` between the arms. An old form that no `if` expression holds as written (no final `else`, a block arm) is `E0279` without a fix. |
 
 ### Comparison chains

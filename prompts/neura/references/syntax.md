@@ -235,6 +235,7 @@ let walk = func(limit: int32, names: string[list]) -> int32 {
 - Three-part `for`: the initializer may declare a binding visible in the loop only; `for (;;)` loops forever. The step cannot contain `break`, `continue`, or `return`.
 - For-each evaluates the source once. It accepts an array, a list, or any `Std.Collections.Iterable<T>` (every standard collection). The element binding cannot destructure: write `for (let entry in map) { entry[0] ... }` for a map's `[K, V]` tuples.
 - Appending to or removing from a list while a for-each visits it traps (reason 5), even through another alias. Assigning elements by index is fine.
+- `return unless (guard) value;` returns `value` when `guard` is false; the guard is evaluated first, and a `void` function writes `return unless (guard);`. The old `return value unless guard;` is `E0280`, whose fix moves the guard first.
 - `if (cond) a else b` is an expression wherever an expression stands but at the start of a statement; it evaluates only the chosen arm, and `else if` nests to the right. `return if (c) a else b;` returns its value. The conditional operator `cond ? a : b` and `return if (c) -> a; else -> b;` are retired (E0278, E0279).
 
 ## Operators

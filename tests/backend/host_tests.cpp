@@ -7,6 +7,7 @@
 #include "cli/source_loader.hpp"
 #include "fixtures.hpp"
 #include "nvm/app_services.hpp"
+#include "nvm/driver.hpp"
 #include "nvm/dtls_internal.hpp"
 #include "nvm/tls_internal.hpp"
 #include "nvm/generation_internal.hpp"
@@ -38,6 +39,7 @@
 #include <arpa/inet.h>
 #include <netinet/in.h>
 #include <poll.h>
+#include <sys/ioctl.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
@@ -2390,6 +2392,179 @@ NEURA_TEST(host, bounded_write_ends_at_its_timeout_with_the_count_taken) {
         expect_ok(host.call("neura.net.close", {client}), "close");
         ::close(peer);
     }
+    ::close(listener);
+}
+
+// neura.net.write version 4 answers a send that fails after it sent N > 0
+// bytes with [N, code], the error's code, so that the library knows how much
+// the peer may hold: an 8 MiB write with a long timeout, waiting for room, to
+// a peer that never reads and then closes with the data unread, which resets
+// the connection. In the blocking form with a timeout and without one, and
+// in the overlapping form. Every platform: 0 < N < length, a code other than
+// 0, 12 and 15, and the bytes the peer held unread when it closed are at
+// most N. Linux only: the code is 11 (ConnectionReset), since Linux resets a
+// connection closed with unread data and reports ECONNRESET or EPIPE.
+NEURA_TEST(host, bounded_write_failure_after_bytes_answers_the_count) {
+    const int listener = ::socket(AF_INET, SOCK_STREAM, 0);
+    check(listener >= 0, "listener");
+    sockaddr_in address{};
+    address.sin_family = AF_INET;
+    address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    check(::bind(listener, reinterpret_cast<sockaddr*>(&address), sizeof address) == 0, "bind");
+    check(::listen(listener, 4) == 0, "listen");
+    socklen_t length = sizeof address;
+    check(::getsockname(listener, reinterpret_cast<sockaddr*>(&address), &length) == 0, "port");
+    Host host(everything());
+    const auto connect = [&] {
+        const auto client =
+            host.call("neura.net.connect", {text("127.0.0.1"), i32(ntohs(address.sin_port)), i64(5'000'000'000)});
+        expect_ok(client, "connect");
+        const int peer = ::accept(listener, nullptr, nullptr);
+        check(peer >= 0, "accept");
+        return std::pair{client.value, peer};
+    };
+    const std::string data(8 << 20, 'r');
+    // Waits until the bytes the peer holds unread stop growing (the writer is then waiting for room), and closes
+    // it with them unread; returns how many it held. `abortive` sets a zero linger first, which resets the
+    // connection on every platform; without it a close with unread data resets it on Linux.
+    const auto close_unread = [](int peer, bool abortive) {
+        int held = -1;
+        for (int same = 0; same < 5;) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(40));
+            int now = 0;
+            check(::ioctl(peer, FIONREAD, &now) == 0, "FIONREAD");
+            same = now == held ? same + 1 : 0;
+            held = now;
+        }
+        if (abortive) {
+            const linger reset{1, 0};
+            check(::setsockopt(peer, SOL_SOCKET, SO_LINGER, &reset, sizeof reset) == 0, "SO_LINGER");
+        }
+        ::close(peer);
+        return held;
+    };
+    const auto check_answer = [&](const HostCompletion& answer, int held, const std::string& what) {
+        expect_ok(answer, what + ": a failure after some bytes answers ok, [count, code]");
+        check_equal(answer.value.elements.size(), std::size_t{2}, what + ": [count, code]");
+        const auto count = as_i32(answer.value.elements.at(0));
+        const auto code = answer.value.elements.at(1).bits;
+        check(code != 0 && code != host_error::timed_out && code != host_error::cancelled,
+              what + ": the failed send's code, not 0, 12 or 15: " + std::to_string(code));
+#ifdef __linux__
+        check_equal(code, std::uint64_t{host_error::connection_reset}, what + " (Linux only): code 11");
+#endif
+        check(count > 0 && count < static_cast<std::int32_t>(data.size()),
+              what + ": 0 < N < length, N " + std::to_string(count));
+        check(held > 0 && held <= count,
+              what + ": the peer held 0 < unread <= N, unread " + std::to_string(held) + ", N " + std::to_string(count));
+    };
+
+    // The blocking form, with a 30 s timeout and without a limit; the peer closes from another thread while the
+    // write waits for room.
+    for (const std::int64_t timeout : {std::int64_t{30'000'000'000}, std::int64_t{0}}) {
+        const auto [client, peer] = connect();
+        int held = 0;
+        std::thread closer([&, peer = peer, timeout] { held = close_unread(peer, timeout == 0); });
+        const auto answer = host.call("neura.net.write", {client, bytes(data), i64(timeout)}, 4);
+        closer.join();
+        check_answer(answer, held, "the blocking write with timeout " + std::to_string(timeout));
+        expect_ok(host.call("neura.net.close", {client}), "close");
+    }
+
+    // The overlapping form: attempted until the socket is full, then the peer closes, and the next attempts
+    // answer.
+    auto* service = host.registry.find("neura.net.write", 4);
+    {
+        const auto [client, peer] = connect();
+        auto started =
+            service->begin(nvm::HostRequest{0, 0, {client, bytes(data), i64(30'000'000'000)}, nullptr, 1000});
+        auto& operation = std::get<nvm::PendingOperation>(started);
+        for (;;) {
+            const auto interest = std::get<nvm::PosixWait>(operation.wait_source).current();
+            pollfd writable{static_cast<int>(interest.descriptor), POLLOUT, 0};
+            if (::poll(&writable, 1, 100) == 0) break;
+            check(!operation.attempt(false), "a write to a peer that never reads does not finish");
+        }
+        const int held = close_unread(peer, false);
+        std::optional<HostCompletion> answer;
+        for (int tries = 0; tries < 100 && !answer; ++tries) {
+            const auto interest = std::get<nvm::PosixWait>(operation.wait_source).current();
+            pollfd writable{static_cast<int>(interest.descriptor), POLLOUT, 0};
+            static_cast<void>(::poll(&writable, 1, 100));
+            answer = operation.attempt(false);
+        }
+        check(answer.has_value(), "the overlapping write answers after the reset");
+        check_answer(*answer, held, "the overlapping write");
+        expect_ok(host.call("neura.net.close", {client}), "close");
+    }
+    ::close(listener);
+}
+
+// Both forms of neura.net.write version 4 stop at the deadline in the same
+// way: each sends its first part, of at most 256 KiB, before it first
+// compares the clock, and every later part only before the deadline. With a
+// 1 ns timeout, 4 MiB to a peer that never reads therefore ends after the
+// first part in the blocking form and in the overlapping one, which the
+// driver (PendingRequests) expires at its first check without another part,
+// although the socket has room. Every platform: each N is at most 256 KiB.
+// Linux only: the two N are equal and above 0.
+NEURA_TEST(host, bounded_write_forms_stop_at_the_deadline_alike) {
+    const int listener = ::socket(AF_INET, SOCK_STREAM, 0);
+    check(listener >= 0, "listener");
+    sockaddr_in address{};
+    address.sin_family = AF_INET;
+    address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    check(::bind(listener, reinterpret_cast<sockaddr*>(&address), sizeof address) == 0, "bind");
+    check(::listen(listener, 4) == 0, "listen");
+    socklen_t length = sizeof address;
+    check(::getsockname(listener, reinterpret_cast<sockaddr*>(&address), &length) == 0, "port");
+    Host host(everything());
+    const auto connect = [&] {
+        const auto client =
+            host.call("neura.net.connect", {text("127.0.0.1"), i32(ntohs(address.sin_port)), i64(5'000'000'000)});
+        expect_ok(client, "connect");
+        const int peer = ::accept(listener, nullptr, nullptr);
+        check(peer >= 0, "accept");
+        return std::pair{client.value, peer};
+    };
+    const std::string data(4 << 20, 'd');
+    constexpr auto part = static_cast<std::int32_t>(nvm::write_bytes_per_check);
+    const auto timed_out_count = [&](const HostCompletion& answer, const std::string& what) {
+        expect_ok(answer, what);
+        check_equal(answer.value.elements.at(1).bits, std::uint64_t{host_error::timed_out}, what + ": code 12");
+        const auto count = as_i32(answer.value.elements.at(0));
+        check(count >= 0 && count <= part, what + ": 0 <= N <= 256 KiB, N " + std::to_string(count));
+        return count;
+    };
+
+    std::int32_t blocking = 0;
+    {
+        const auto [client, peer] = connect();
+        blocking = timed_out_count(host.call("neura.net.write", {client, bytes(data), i64(1)}, 4), "the blocking form");
+        expect_ok(host.call("neura.net.close", {client}), "close");
+        ::close(peer);
+    }
+    std::int32_t overlapping = 0;
+    {
+        const auto [client, peer] = connect();
+        nvm::SteadyTaskClock clock;
+        nvm::PendingRequests pending(clock);
+        auto* service = host.registry.find("neura.net.write", 4);
+        auto started = service->begin(nvm::HostRequest{1, 0, {client, bytes(data), i64(1)}, nullptr, clock.now()});
+        check(std::holds_alternative<nvm::PendingOperation>(started), "4 MiB is not taken at the start");
+        check(std::get<nvm::PendingOperation>(started).expire_without_attempt, "the write expires without an attempt");
+        pending.add(1, std::move(started), true);
+        std::vector<nvm::PendingRequests::Done> done;
+        for (int tries = 0; tries < 100 && done.empty(); ++tries) done = pending.wait(std::nullopt);
+        check_equal(done.size(), std::size_t{1}, "the overlapping write answers");
+        overlapping = timed_out_count(done.at(0).completion, "the overlapping form");
+        expect_ok(host.call("neura.net.close", {client}), "close");
+        ::close(peer);
+    }
+#ifdef __linux__
+    check(blocking > 0, "Linux only: the blocking form's first send took a part");
+    check_equal(overlapping, blocking, "Linux only: the overlapping form's N is the blocking form's");
+#endif
     ::close(listener);
 }
 

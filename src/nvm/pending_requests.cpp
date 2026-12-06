@@ -869,7 +869,8 @@ void PendingRequests::check(int timeout_ms, std::optional<std::uint64_t> only) {
         const bool woken = operation.wake_at && std::chrono::steady_clock::now() >= entry.wake_floor &&
                            operation.wake_at(*now) <= *now;
         if (!check.ready && !due && !woken) continue;
-        auto answer = operation.attempt(false);
+        auto answer = due && operation.expire_without_attempt ? std::optional(operation.expire())
+                                                               : operation.attempt(false);
         if (!answer && due) answer = operation.expire();
         if (answer) {
             entry.answer = std::move(*answer);

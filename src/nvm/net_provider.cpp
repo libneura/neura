@@ -830,8 +830,10 @@ void add_net_services(const Adder& add, const OverlapAdder& overlap, StandardSer
 
     // neura.net.write version 4, as on POSIX: version 3 with a timeout,
     // answering [count, code] ([length, 0], [N, 12] at the timeout, [N, 15]
-    // for a cancel after N > 0 bytes), or error 15, 1 or the send's error. A
-    // send is made in non-blocking mode, so the count is what the socket took.
+    // for a cancel after N > 0 bytes, [N, code] for a failed send after
+    // N > 0 bytes), or error 15, 1 or the failed send's error with nothing
+    // taken. Every send is made in non-blocking mode, so the count is what
+    // the socket took.
     const HostSignature write_bounded_signature{"neura.net.write", 4, {int64(), byte_list(), int64()},
                                                 tuple({int32(), uint32()}), uint32()};
     const auto write_answer = [](std::size_t count, std::uint32_t code) {
@@ -848,25 +850,24 @@ void add_net_services(const Adder& add, const OverlapAdder& overlap, StandardSer
         const auto budget = std::chrono::duration_cast<Clock::duration>(std::chrono::nanoseconds(timeout));
         const auto deadline = started + std::min(budget, Clock::time_point::max() - started);
         std::size_t sent = 0;
+        // A failure after some bytes answers [count, code], as on POSIX; with
+        // none, the error.
+        const auto failed = [&](std::uint32_t code) { return sent > 0 ? write_answer(sent, code) : fail(code); };
         while (sent < bytes.size()) {
-            if (timeout == 0) {
-                const int count =
-                    ::send(stream->descriptor, bytes.data() + sent, static_cast<int>(bytes.size() - sent), 0);
-                if (count >= 0) {
-                    sent += static_cast<std::size_t>(count);
-                } else if (::WSAGetLastError() != WSAEINTR) {
-                    return wsa_failure();
-                }
-                continue;
-            }
             // At most write_bytes_per_check in one send: a non-blocking send
             // may take the whole buffer it is given while any room is left.
-            // The wait for room follows a send that found none, as in the
-            // overlapping form, so a write the socket takes at once never
-            // ends at its timeout, however short. Each send after the first
-            // is made only before the deadline, so the timeout bounds the
-            // whole write also while the socket keeps taking parts.
-            if (sent > 0 && Clock::now() >= deadline) return write_answer(sent, host_error::timed_out);
+            // Every send is non-blocking, with a timeout or without, so that
+            // its count is what the socket took even when a later one fails
+            // (a blocking send that fails part way reports no count). The
+            // first send is made before the clock is read, so a write of at
+            // most write_bytes_per_check that the socket takes at once never
+            // ends at its timeout, however short. A send that took nothing is
+            // followed by a wait for room, which ends at the deadline when
+            // there is a timeout. Each send after one that took bytes is made
+            // only before the deadline, as in the overlapping form, so the
+            // timeout bounds the whole write also while the socket keeps
+            // taking parts.
+            if (timeout > 0 && sent > 0 && Clock::now() >= deadline) return write_answer(sent, host_error::timed_out);
             const auto result = without_blocking(stream->descriptor, [&] {
                 return static_cast<long long>(::send(stream->descriptor, bytes.data() + sent,
                                                      static_cast<int>(std::min(bytes.size() - sent,
@@ -877,10 +878,10 @@ void add_net_services(const Adder& add, const OverlapAdder& overlap, StandardSer
                 continue;
             }
             if (result.error == WSAEINTR) continue;
-            if (result.error != WSAEWOULDBLOCK) return fail(host_error::from_wsa(result.error));
-            const int ready = wait_for(stream->descriptor, platform::poll_out, deadline, true);
+            if (result.error != WSAEWOULDBLOCK) return failed(host_error::from_wsa(result.error));
+            const int ready = wait_for(stream->descriptor, platform::poll_out, deadline, timeout > 0);
             if (ready == 0) return write_answer(sent, host_error::timed_out);
-            if (ready < 0) return wsa_failure();
+            if (ready < 0) return failed(host_error::from_wsa(::WSAGetLastError()));
         }
         return write_answer(sent, 0);
     };
@@ -911,7 +912,9 @@ void add_net_services(const Adder& add, const OverlapAdder& overlap, StandardSer
                 } else if (result.error == WSAEWOULDBLOCK) {
                     break;
                 } else {
-                    return fail(host_error::from_wsa(result.error));
+                    // After some bytes, [count, code], as in the blocking form.
+                    const auto code = host_error::from_wsa(result.error);
+                    return *sent > 0 ? write_answer(*sent, code) : fail(code);
                 }
             }
             if (*sent == data->size()) return write_answer(*sent, 0);
@@ -928,7 +931,15 @@ void add_net_services(const Adder& add, const OverlapAdder& overlap, StandardSer
         operation.attempt = write_more;
         if (timeout > 0) {
             operation.deadline = deadline_after(request.now, timeout);
-            operation.expire = [=] { return write_answer(*sent, host_error::timed_out); };
+            // As on POSIX: the first part was sent above, and once the
+            // deadline is due the driver expires the write without sending
+            // another part.
+            operation.expire_without_attempt = true;
+            operation.expire = [=] {
+                const auto found = sockets->sockets.find(id);
+                if (found == sockets->sockets.end() || found->second.listener) return fail(host_error::not_found);
+                return write_answer(*sent, host_error::timed_out);
+            };
         }
         return operation;
     };
@@ -1796,10 +1807,12 @@ void add_net_services(const Adder& add, const OverlapAdder& overlap, StandardSer
     // otherwise bounds the whole request. It answers [count, code]: [length, 0]
     // once the socket has taken everything, [N, 12] when the timeout passed
     // after the socket took N bytes (N may be 0), [N, 15] when a cancel reached
-    // it after N > 0 bytes; error 15 for a cancel with nothing taken, 1 once
-    // its stream is closed, or the error of a failed send. Without tasks the
-    // request blocks the run, bounded by the timeout on the host's steady
-    // clock; overlapping, its deadline is on the run's task clock.
+    // it after N > 0 bytes, [N, code] when a send failed with `code` after
+    // N > 0 bytes; error 15 for a cancel with nothing taken, 1 once its stream
+    // is closed, or the error of a send that failed with nothing taken.
+    // Without tasks the request blocks the run, bounded by the timeout on the
+    // host's steady clock; overlapping, its deadline is on the run's task
+    // clock.
     const HostSignature write_bounded_signature{"neura.net.write", 4, {int64(), byte_list(), int64()},
                                                 tuple({int32(), uint32()}), uint32()};
     const auto write_answer = [](std::size_t count, std::uint32_t code) {
@@ -1821,30 +1834,35 @@ void add_net_services(const Adder& add, const OverlapAdder& overlap, StandardSer
         const auto budget = std::chrono::duration_cast<Clock::duration>(std::chrono::nanoseconds(timeout));
         const auto deadline = started + std::min(budget, Clock::time_point::max() - started);
         std::size_t sent = 0;
+        // A failure after some bytes answers [count, code], so that the
+        // library knows how much the peer may hold; with none, the error.
+        const auto failed = [&](std::uint32_t code) { return sent > 0 ? write_answer(sent, code) : fail(code); };
         while (sent < bytes.size()) {
-            // With a timeout, at most write_bytes_per_check in one send, so
-            // that a send cannot take more than the socket holds at once, and
-            // made without waiting. The wait for room follows a send that
-            // found none, as in the overlapping form, so a write the socket
-            // takes at once never ends at its timeout, however short. Each
-            // send after the first is made only before the deadline, so the
+            // At most write_bytes_per_check in one send, so that a send cannot
+            // take more than the socket holds at once, made without waiting,
+            // so that its count is what the socket took even when it fails
+            // part way (a blocking send can drop that count). The first send
+            // is made before the clock is read, so a write of at most
+            // write_bytes_per_check that the socket takes at once never ends
+            // at its timeout, however short. A send that took nothing is
+            // followed by a wait for room, which ends at the deadline when
+            // there is a timeout. Each send after one that took bytes is made
+            // only before the deadline, as in the overlapping form, so the
             // timeout bounds the whole write also while the socket keeps
             // taking parts.
             if (timeout > 0 && sent > 0 && Clock::now() >= deadline) return write_answer(sent, host_error::timed_out);
-            const auto count = timeout > 0
-                ? send_without_waiting(stream->descriptor, bytes.data() + sent,
-                                       std::min(bytes.size() - sent, write_bytes_per_check), flags)
-                : ::send(stream->descriptor, bytes.data() + sent, bytes.size() - sent, flags);
+            const auto count = send_without_waiting(stream->descriptor, bytes.data() + sent,
+                                                    std::min(bytes.size() - sent, write_bytes_per_check), flags);
             if (count >= 0) {
                 sent += static_cast<std::size_t>(count);
                 continue;
             }
             const int error = errno;
             if (retry_send(error)) continue;
-            if (timeout == 0 || (error != EAGAIN && error != EWOULDBLOCK)) return fail(host_error::from_errno(error));
-            const int ready = wait_for(stream->descriptor, POLLOUT, deadline, true);
+            if (error != EAGAIN && error != EWOULDBLOCK) return failed(host_error::from_errno(error));
+            const int ready = wait_for(stream->descriptor, POLLOUT, deadline, timeout > 0);
             if (ready == 0) return write_answer(sent, host_error::timed_out);
-            if (ready < 0) return errno_failure();
+            if (ready < 0) return failed(host_error::from_errno(errno));
         }
         return write_answer(sent, 0);
     };
@@ -1878,7 +1896,9 @@ void add_net_services(const Adder& add, const OverlapAdder& overlap, StandardSer
                 } else if (errno == EAGAIN || errno == EWOULDBLOCK) {
                     break;
                 } else {
-                    return errno_failure();
+                    // After some bytes, [count, code], as in the blocking form.
+                    const auto code = host_error::from_errno(errno);
+                    return *sent > 0 ? write_answer(*sent, code) : fail(code);
                 }
             }
             if (*sent == data->size()) return write_answer(*sent, 0);
@@ -1891,7 +1911,15 @@ void add_net_services(const Adder& add, const OverlapAdder& overlap, StandardSer
         operation.attempt = write_more;
         if (timeout > 0) {
             operation.deadline = deadline_after(request.now, timeout);
-            operation.expire = [=] { return write_answer(*sent, host_error::timed_out); };
+            // The first part was sent above, before any clock was compared.
+            // A later part is sent only before the deadline: once it is due
+            // the driver expires the write without attempting it again.
+            operation.expire_without_attempt = true;
+            operation.expire = [=] {
+                const auto found = sockets->sockets.find(id);
+                if (found == sockets->sockets.end() || found->second.listener) return fail(host_error::not_found);
+                return write_answer(*sent, host_error::timed_out);
+            };
         }
         return operation;
     };

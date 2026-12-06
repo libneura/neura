@@ -156,6 +156,13 @@ struct PendingOperation {
     // The completion when the deadline passes before the operation finishes.
     // Required when there is a deadline.
     std::function<HostCompletion()> expire{};
+    // Off by default: at a check where the deadline is due, the driver first
+    // attempts the operation and expires it only when that attempt does not
+    // finish, so a read that is ready at its deadline still returns its data.
+    // On, the driver expires it at once, without that attempt: for an
+    // operation whose every attempt makes progress that the deadline bounds,
+    // such as the next part of a whole write (neura.net.write version 4).
+    bool expire_without_attempt = false;
     // Optional, unset by default. Given the task clock's reading, the reading
     // at which attempt(false) must run again although the wait source is not
     // ready, or no_deadline for none. The provider recomputes it on every

@@ -141,6 +141,11 @@ struct Hints {
     // The first token of an `if` expression's first arm, after the
     // condition's ')': spaced like an operand after a keyword.
     std::set<std::size_t> if_arms;
+    // The `else` of an arm of a returned `if` expression, `return if (c) a
+    // else b;`, that begins a line at the column of its `return`: it stays
+    // at the statement's indent, where the retired `else -> b;` stood. One
+    // written further in is a wrapped line, as any other.
+    std::set<std::size_t> return_elses;
     // The first token of a `defer` statement's call, which never begins a
     // wrapped line: `defer` and its call are joined when split.
     std::set<std::size_t> deferred_calls;
@@ -271,11 +276,13 @@ private:
                 hints_.tight_braces.insert(tokens_[first].span.offset);
             }
         }
-        // `if (c) a else b`: the first arm follows the condition's ')'.
-        if (value.kind == Expr::Kind::Conditional && value.operands.size() == 3) {
-            const auto first = index_at(value.span.offset);
-            if (first < tokens_.size() && tokens_[first].text == "if")
-                hints_.if_arms.insert(value.operands[1].span.offset);
+        // `if (c) a else b`: the first arm follows the condition's ')',
+        // also when the arm is in parentheses.
+        if (spelled_if(value)) {
+            const auto& test = value.operands[0];
+            auto close = index_at(test.span.offset + test.span.length);
+            while (close < tokens_.size() && tokens_[close].text != ")") ++close;
+            if (close + 1 < tokens_.size()) hints_.if_arms.insert(tokens_[close + 1].span.offset);
         }
         if (value.type) type(*value.type);
         types(value.type_arguments);
@@ -622,7 +629,29 @@ private:
         for (const auto& element : value.elements) pattern(element);
     }
 
+    // Whether `value` is a conditional written `if (c) a else b`.
+    bool spelled_if(const Expr& value) const {
+        if (value.kind != Expr::Kind::Conditional || value.operands.size() != 3) return false;
+        auto first = index_at(value.span.offset);
+        while (value.grouped && first < tokens_.size() && tokens_[first].text == "(") ++first;
+        return first < tokens_.size() && tokens_[first].text == "if";
+    }
+
     void statement(const Statement& value, bool inline_tags = false) {
+        if (value.kind == Statement::Kind::Return && !value.expressions.empty()) {
+            const auto keyword = index_at(value.span.offset);
+            for (const Expr* arm = &value.expressions.front(); keyword < tokens_.size() &&
+                                                               tokens_[keyword].text == "return" && spelled_if(*arm) &&
+                                                               !arm->grouped; arm = &arm->operands[2]) {
+                const auto from = arm->operands[1].span.offset + arm->operands[1].span.length;
+                for (auto i = index_at(from); i > 0 && i < tokens_.size() && tokens_[i].span.offset <
+                                                                                 arm->operands[2].span.offset; ++i) {
+                    if (tokens_[i].text == "else" && tokens_[i].span.line != tokens_[i - 1].span.line &&
+                        tokens_[i].span.column == tokens_[keyword].span.column)
+                        hints_.return_elses.insert(tokens_[i].span.offset);
+                }
+            }
+        }
         if (value.kind == Statement::Kind::Yield && !value.expressions.empty())
             hints_.keyword_operands.insert(value.expressions.front().span.offset);
         if (value.kind == Statement::Kind::Defer && !value.expressions.empty())
@@ -1133,7 +1162,8 @@ std::string render(std::string_view source, const std::vector<Token>& tokens, co
         else if (hints.before.contains(item.offset)) { out.line(); structural = true; }
         // Tokens that never begin a wrapped line: they join the line before.
         const bool joins = text == "{" || text == ";" || text == "," || text == ")" || text == "]" || text == "}" ||
-                           (before == "}" && (text == "else" || text == "or" || text == "while")) ||
+                           (before == "}" && (text == "else" || text == "or" || text == "while") &&
+                            !(item.lines_before > 0 && hints.return_elses.contains(item.offset))) ||
                            (before == "}" && previous && hints.import_closes.contains(previous->offset)) ||
                            hints.deferred_calls.contains(item.offset);
         bool continuation = false;
@@ -1148,6 +1178,11 @@ std::string render(std::string_view source, const std::vector<Token>& tokens, co
         const bool own_line = closer && item.lines_before > 0 && !delimiters.empty() &&
                               !delimiters.back().multiline && delimiters.back().broken && !in_tags();
         if (own_line) {
+            out.line();
+        } else if (item.lines_before > 0 && hints.return_elses.contains(item.offset)) {
+            // `return if (c) a` then `else b` on a line of its own, at the
+            // statement's indent, as the retired `return if (c) -> a;` and
+            // `else -> b;` were written.
             out.line();
         } else if (item.lines_before > 0 && before == "," && !delimiters.empty() && delimiters.back().multiline &&
                    delimiters.back().packed) {

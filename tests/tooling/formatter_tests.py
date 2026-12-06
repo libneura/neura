@@ -129,6 +129,20 @@ import "lib.nir".Helpers;
         self.assertIn("return if (c) // why\n", formatted)
         self.assertIn("else 2;", formatted)
 
+    def test_returned_if_expression_layout(self):
+        # A returned 'if' expression's 'else' that begins a line at the column
+        # of its 'return' stays at the statement's indent, also after a '}'
+        # (where the retired 'else -> b;' stood); one written further in is a
+        # wrapped line. A parenthesised arm inside parentheses keeps its space.
+        source = ("let f = func(c: bool, d: bool) -> int {\n"
+                  "    return if (c) match (d) {\n        _ => 1,\n    }\n"
+                  "    else if (d) 3\n    else 4;\n};\n"
+                  "let g = func(c: bool) -> int {\n    return if (c) 1\n        else 2;\n};\n"
+                  "let h = func(c: bool, l: bool) -> bool => if (c) l else (if (c) (!l) else l);\n")
+        self.assertEqual(self.formatted(source), source)
+        self.assertEqual(self.formatted("let g=func(c:bool)->int{\n  return if(c)1\n  else 2;\n};\n"),
+                         "let g = func(c: bool) -> int {\n    return if (c) 1\n    else 2;\n};\n")
+
     def test_modifiers_split_by_a_comment_stay_in_place(self):
         source = "static // made at startup\nexport let made: int = 0;\n"
         formatted = self.formatted(source)

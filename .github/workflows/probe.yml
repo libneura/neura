@@ -83,9 +83,6 @@ jobs:
           trap 'kill $(jobs -p) 2>/dev/null || true' EXIT
           ctest --test-dir build -R '^(stdlib-net-rpc-deadline|backend-host)$' --repeat until-fail:6 -V 2>&1 | grep -E 'RETRY|PASS (tcp|tls)-send|FAIL|AssertionError|Test +#|tests passed|host tests passed|expected'
 
-      - name: The two tests beside eight busy processes, three times
+      - name: The two tests in a parallel run with heavy tests, three times
         if: ${{ !cancelled() }}
-        run: |
-          for n in 1 2 3 4 5 6 7 8; do (while :; do :; done) & done
-          trap 'kill $(jobs -p) 2>/dev/null || true' EXIT
-          ctest --test-dir build -R '^(stdlib-net-rpc-deadline|backend-host)$' --repeat until-fail:3 -V 2>&1 | grep -E 'RETRY|PASS (tcp|tls)-send|FAIL|AssertionError|Test +#|tests passed|host tests passed|expected'
+        run: ctest --test-dir build --parallel "$(sysctl -n hw.ncpu)" -R '^(stdlib-net-rpc-deadline|backend-host|stdlib-big-integer|stdlib-big-decimal|stdlib-array-list|stdlib-crypto-hash|stdlib-crypto-kdf|stdlib-bit-set)$' --repeat until-fail:3 -V 2>&1 | grep -E 'RETRY|PASS (tcp|tls)-send|FAIL|AssertionError|Test +#|tests passed|host tests passed|expected'

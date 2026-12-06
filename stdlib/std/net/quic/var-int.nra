@@ -54,7 +54,7 @@ export let VarInt = module (
         if (!(length == 1 or 2 or 4 or 8) || length < encoded_length(value)) {
             trap_with_message("invalid argument: varint length");
         }
-        last prefix: uint64 = length == 1 ? 0 : length == 2 ? 1 : length == 4 ? 2 : 3;
+        last prefix: uint64 = if (length == 1) 0 else if (length == 2) 1 else if (length == 4) 2 else 3;
         last tagged = value | (prefix << ((length * 8 - 2) as uint64));
         let shift = (length - 1) * 8;
         while (shift >= 0) {

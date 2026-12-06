@@ -105,7 +105,7 @@ export let CrLite = module (
                 result = !result;
                 state.next_layer();
             }
-            return inverted ? !result : result;
+            return if (inverted) !result else result;
         };
 
         export override let equals = func(other: class) -> bool {
@@ -286,7 +286,7 @@ export let CrLite = module (
             if (code < 1 || code > 3) {
                 return fail<FilterCascade>(at, "unknown hash algorithm");
             }
-            last which = code == 1 ? CascadeHash.MurmurHash3 : (code == 2 ? CascadeHash.Sha256Low32 : CascadeHash.Sha256Counter);
+            last which = if (code == 1) CascadeHash.MurmurHash3 else (if (code == 2) CascadeHash.Sha256Low32 else CascadeHash.Sha256Counter);
             if (layers.length == 0) {
                 algorithm = which;
             } else if (which != algorithm) {
@@ -376,6 +376,6 @@ export let CrLite = module (
             }
             return Decision.NotCovered unless covered;
         }
-        return read_cascade.has(key_from(read_certificate, read_issuer)) ? Decision.Revoked : Decision.NotRevoked;
+        return if (read_cascade.has(key_from(read_certificate, read_issuer))) Decision.Revoked else Decision.NotRevoked;
     };
 );

@@ -279,7 +279,7 @@ export let BiscuitWire = module (
     };
 
     let verify_signature = func(block: SignatureBlock, key: keys.PublicKey, previous: uint8[list]) -> bool {
-        last payload = block.version == 0 ? legacy_payload(block) : tagged_payload(block, previous);
+        last payload = if (block.version == 0) legacy_payload(block) else tagged_payload(block, previous);
         if (!key.verify(payload, block.signature)) {
             return false;
         }
@@ -395,7 +395,7 @@ export let BiscuitWire = module (
                 values.append(item);
             }
         }
-        last kind = field.tag == 58 ? expr.Kind.Set : (field.tag == 74 ? expr.Kind.Array : expr.Kind.Map);
+        last kind = if (field.tag == 58) expr.Kind.Set else (if (field.tag == 74) expr.Kind.Array else expr.Kind.Map);
         return Result<expr.Term>.Ok(new expr.Term(kind, values, keys));
     };
 
@@ -414,7 +414,7 @@ export let BiscuitWire = module (
                 return invalid<expr.Term>("invalid variable symbol");
             }
             last text = symbol(field.scalar, custom, defaults)?;
-            last kind = field.tag == 8 ? expr.Kind.Variable : expr.Kind.Text;
+            last kind = if (field.tag == 8) expr.Kind.Variable else expr.Kind.Text;
             return Result<expr.Term>.Ok(new expr.Term(kind, text));
         }
         if (field.tag == 16) {
@@ -430,7 +430,7 @@ export let BiscuitWire = module (
             if (field.scalar > 1) {
                 return invalid<expr.Term>("invalid boolean term");
             }
-            return Result<expr.Term>.Ok(new expr.Term(expr.Kind.Boolean, field.scalar == 0 ? "false" : "true"));
+            return Result<expr.Term>.Ok(new expr.Term(expr.Kind.Boolean, if (field.scalar == 0) "false" else "true"));
         }
         if (field.tag != 58 && version < 6) {
             return unsupported<expr.Term>("null, arrays and maps require Biscuit Datalog v3.3");
@@ -519,7 +519,7 @@ export let BiscuitWire = module (
             if (!externals.valid_name(name)) {
                 return invalid<expr.Operation>("invalid Biscuit external function name");
             }
-            last operation = field.tag == 18 ? expr.OperationKind.Unary : expr.OperationKind.Binary;
+            last operation = if (field.tag == 18) expr.OperationKind.Unary else expr.OperationKind.Binary;
             return Result<expr.Operation>.Ok(new expr.Operation(operation, code.scalar as int, name));
         }
         if (descriptor.has(16)) {
@@ -792,7 +792,7 @@ export let BiscuitWire = module (
                     decoded = block_data(block.data, custom, defaults, scope_keys, false)?;
                 },
             }
-            last identifier = stable_ids ? keys.stable_identifier(signer_algorithm, block.signature)? : block.signature;
+            last identifier = if (stable_ids) keys.stable_identifier(signer_algorithm, block.signature)? else block.signature;
             decoded.revocation = hex.encode(identifier);
             blocks.append(decoded);
             last_block = block;
@@ -881,7 +881,7 @@ export let BiscuitWire = module (
                 write_scalar(out, 4, uint64s.parse(value.text)?);
             },
             expr.Kind.Boolean => {
-                write_scalar(out, 6, value.text == "false" ? 0 : 1);
+                write_scalar(out, 6, if (value.text == "false") 0 else 1);
             },
             expr.Kind.Bytes => {
                 write_bytes(out, 5, hex.decode(value.text)?);
@@ -916,7 +916,7 @@ export let BiscuitWire = module (
                 for (let child in value.items) {
                     write_bytes(content, 1, encode_term(child, custom, defaults, version)?);
                 }
-                write_bytes(out, value.kind == expr.Kind.Set ? 7 : 9, content);
+                write_bytes(out, if (value.kind == expr.Kind.Set) 7 else 9, content);
             },
         }
         return Result<uint8[list]>.Ok(out);
@@ -961,7 +961,7 @@ export let BiscuitWire = module (
                     if (op.external_name != "") {
                         write_scalar(descriptor, 2, intern(op.external_name, custom, defaults)?);
                     }
-                    write_bytes(content, unary ? 2 : 3, descriptor);
+                    write_bytes(content, if (unary) 2 else 3, descriptor);
                 },
             }
             write_bytes(out, field, content);
@@ -1019,7 +1019,7 @@ export let BiscuitWire = module (
         last defaults = default_symbols();
         last start = custom.length;
         last key_start = public_keys.length;
-        last initial_version: uint64 = external ? 5 : 3;
+        last initial_version: uint64 = if (external) 5 else 3;
         let version: uint64[list] = new([initial_version]);
         let content: uint8[list] = new;
         for (let fact in block.facts) {
@@ -1112,7 +1112,7 @@ export let BiscuitWire = module (
             write_bytes(out, 3, blocks[i]);
         }
         let end: uint8[list] = new;
-        write_bytes(end, is_sealed ? 2 : 1, proof);
+        write_bytes(end, if (is_sealed) 2 else 1, proof);
         write_bytes(out, 4, end);
         words.wipe(end);
         if (out.length > MaxBytes) {

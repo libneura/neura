@@ -51,7 +51,7 @@ export let Wire = module (
             return StreamType.ClientBidirectional;
         }
         return if (low == 1) -> StreamType.ServerBidirectional
-            else -> low == 2 ? StreamType.ClientUnidirectional : StreamType.ServerUnidirectional;
+            else -> if (low == 2) StreamType.ClientUnidirectional else StreamType.ServerUnidirectional;
     };
 
     /// @brief Whether the stream ID names a bidirectional stream.
@@ -228,7 +228,7 @@ export let Wire = module (
     export let read_stream_header = func(reader: WireReader, bidirectional: bool) -> Result<int64> {
         last start = reader.offset;
         last kind = reader.read_varint()?;
-        if (kind != (bidirectional ? BidiSignal : UniStreamType)) {
+        if (kind != (if (bidirectional) BidiSignal else UniStreamType)) {
             return syntax<int64>("not a WebTransport stream: type " .. kind.to_string(), start);
         }
         last at = reader.offset;

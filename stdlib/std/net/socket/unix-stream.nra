@@ -99,7 +99,7 @@ export let UnixStream = module (
         .NoDiscard
         export let shutdown = func(how: Shutdown) -> Result<Unit> {
             return Result<Unit>.Err(bytes.closed("socket", label)) unless open_now;
-            last code = how == Shutdown.Read ? 0 : how == Shutdown.Write ? 1 : 2;
+            last code = if (how == Shutdown.Read) 0 else if (how == Shutdown.Write) 1 else 2;
             return match (host.shutdown(id, code)) {
                 host.DoneOutcome.Ok => bytes.ok(),
                 host.DoneOutcome.Error(failure) => Result<Unit>.Err(host_error.io(failure, "shutdown failed", label)),

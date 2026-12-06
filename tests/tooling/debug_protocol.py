@@ -392,7 +392,7 @@ let App = module:program.Entry (
         let items: any[list] = new([truth, empty]);
         let checkpoint = counter;
         counter += 1;
-        return counter == checkpoint + 1 ? program.ExitCode.Ok : program.ExitCode.Failure;
+        return if (counter == checkpoint + 1) program.ExitCode.Ok else program.ExitCode.Failure;
     };
 );
 '''

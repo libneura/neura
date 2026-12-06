@@ -194,7 +194,7 @@ export let QuicConnection = module (
 
         /// @brief Text such as "QuicConnection(client, h3, 192.0.2.1:443)".
         export override let to_string = func -> string =>
-            "QuicConnection(" .. (client ? "client" : "server") .. ", " .. alpn .. ", " .. label .. ")";
+            "QuicConnection(" .. (if (client) "client" else "server") .. ", " .. alpn .. ", " .. label .. ")";
 
         let accept_within = func(nanos: int64) -> Result<QuicStream> {
             return match (host.accept_stream(id, nanos)) {
@@ -266,7 +266,7 @@ export let QuicConnection = module (
         return open_to(address, config, config.tls_config.server_name, ticket, early_bytes);
     } or func(host_name: string, port: int, config: QuicConfig, ticket: Optional<SessionTicket>,
         early_bytes: uint8[list]) -> Result<QuicConnection> {
-        last server_name = config.tls_config.server_name.byte_length > 0 ? config.tls_config.server_name : host_name;
+        last server_name = if (config.tls_config.server_name.byte_length > 0) config.tls_config.server_name else host_name;
         match (ips.parse(host_name)) {
             Result.Ok(ip) => {
                 return open_to(new SocketAddr(ip, port), config, server_name, ticket, early_bytes);
@@ -324,7 +324,7 @@ export let QuicConnection = module (
             return 0;
         }
         last share = total / count;
-        return share >= floor ? share : floor;
+        return if (share >= floor) share else floor;
     };
 
     /// @brief A connection to one numeric address, verifying `server_name`, within the handshake timeout.

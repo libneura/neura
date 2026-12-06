@@ -120,7 +120,7 @@ let picked: uint16 = select_width(1u16);
 let inferred = identity(1u16);
 let inferred_width: uint16 = inferred;
 let choose = func(ready: bool) -> uint16 {
-    let choice = ready ? 1 : 2u16;
+    let choice = if (ready) 1 else 2u16;
     return choice;
 };
 let unchanged_character: byte = '1';

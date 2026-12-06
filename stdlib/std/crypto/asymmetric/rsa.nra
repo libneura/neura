@@ -236,7 +236,7 @@ export let Rsa = module (
         }
         last product = mp.mul_full(p, q);
         for (let i = 0; i < product.length; i++) {
-            if (product[i] != (i < n.length ? n[i] : 0)) {
+            if (product[i] != (if (i < n.length) n[i] else 0)) {
                 return false;
             }
         }
@@ -303,8 +303,8 @@ export let Rsa = module (
         }
         last public_key = new RsaPublicKey(modulus, exponent);
         last crt = exponent_p.length > 0 && exponent_q.length > 0 && coefficient.length > 0;
-        last parts = crt ? given(public_key, prime_p, prime_q, exponent_p, exponent_q, coefficient)
-            : complete(public_key, private_exponent, prime_p, prime_q);
+        last parts = if (crt) given(public_key, prime_p, prime_q, exponent_p, exponent_q, coefficient)
+            else complete(public_key, private_exponent, prime_p, prime_q);
         if (parts.length == 0 || !self_check(new rsa_core.PrivateCore(public_key.core, parts[0], parts[1], parts[2],
             parts[3], parts[4]))) {
             return Result<RsaPrivateKey>.Err(error.custom("crypto.invalid_key", "inconsistent RSA private key"));
@@ -318,7 +318,7 @@ export let Rsa = module (
 
     /// @brief The Miller-Rabin rounds of FIPS 186-5 Table B.1 (error probability 2^-112 and below) for primes
     /// of a modulus of `bits` bits.
-    let rounds = func(bits: int) -> int => bits <= 2048 ? 5 : 4;
+    let rounds = func(bits: int) -> int => if (bits <= 2048) 5 else 4;
 
     /// @brief The odd primes below 2000, by a sieve.
     let small_primes = func -> uint32[list] {
@@ -430,7 +430,7 @@ export let Rsa = module (
             w[0] = w[0] | 3;
             if (other.length > 0) {
                 // Step 5.5: reject |p - q| <= 2^(nlen/2 - 100).
-                last difference = mp.less(w, other) == 1 ? mp.plain_sub(other, w) : mp.plain_sub(w, other);
+                last difference = if (mp.less(w, other) == 1) mp.plain_sub(other, w) else mp.plain_sub(w, other);
                 if (mp.is_zero(difference) == 1
                     || mp.bit_length(mp.plain_sub(difference, mp.small(1, limbs))) <= half - 100) {
                     continue;

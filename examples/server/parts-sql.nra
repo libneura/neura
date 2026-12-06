@@ -221,7 +221,7 @@ let PartsSql = module:program.Entry (
                         return match (repository.delete(number)) {
                             Result.Err(problem) => Result<app.Response>.Err(problem),
                             Result.Ok(existed) => Result<app.Response>.Ok(
-                                existed ? app.empty(204) : app.json(404, "{\"error\":\"not found\"}")),
+                                if (existed) app.empty(204) else app.json(404, "{\"error\":\"not found\"}")),
                         };
                     }
                     return Result<app.Response>.Ok(app.json(405, "{\"error\":\"method\"}")
@@ -245,7 +245,7 @@ let PartsSql = module:program.Entry (
             }
             value = value * 10 + (digit - 48) as int64;
         }
-        return value > 0 ? Optional<int64>.Some(value) : Optional<int64>.None;
+        return if (value > 0) Optional<int64>.Some(value) else Optional<int64>.None;
     };
 
     /// @brief GET /parts.
@@ -286,7 +286,7 @@ let PartsSql = module:program.Entry (
         last note = text_member(members, "note");
         last quantity = match (json.member(members, "quantity")) {
             Optional.Some(value) => match (value) {
-                json.JsonValue.Number(digits) => digits == "0" ? Optional<int64>.Some(0) : parse_id(digits),
+                json.JsonValue.Number(digits) => if (digits == "0") Optional<int64>.Some(0) else parse_id(digits),
                 _ => Optional<int64>.None,
             },
             Optional.None => Optional<int64>.None,
@@ -313,9 +313,9 @@ let PartsSql = module:program.Entry (
     let create_part = func(repository: PartRepository, request: app.Request) -> Result<app.Response> {
         return match (body_of(request)) {
             Optional.None => Result<app.Response>.Ok(app.json(400, "{\"error\":\"expected code and quantity\"}")),
-            Optional.Some(fields) => fields[0] == ""
-                ? Result<app.Response>.Ok(app.json(400, "{\"error\":\"expected code and quantity\"}"))
-                : answer_part(repository.create(fields[0], fields[1], fields[2]), 201),
+            Optional.Some(fields) => if (fields[0] == "")
+                Result<app.Response>.Ok(app.json(400, "{\"error\":\"expected code and quantity\"}"))
+                else answer_part(repository.create(fields[0], fields[1], fields[2]), 201),
         };
     };
 
@@ -333,15 +333,15 @@ let PartsSql = module:program.Entry (
         return match (outcome) {
             Result.Ok(part) => Result<app.Response>.Ok(app.json(status, json.write(part.to_json()))),
             Result.Err(problem) => match (sql.kind_of(problem)) {
-                Optional.Some(kind) => kind == sql.ErrorKind.NotFound
-                    ? Result<app.Response>.Ok(app.json(404, "{\"error\":\"not found\"}"))
-                    : (kind == sql.ErrorKind.ConstraintViolation
-                    ? Result<app.Response>.Ok(app.json(409, "{\"error\":\"conflict\"}"))
-                    : Result<app.Response>.Err(problem)),
+                Optional.Some(kind) => if (kind == sql.ErrorKind.NotFound)
+                    Result<app.Response>.Ok(app.json(404, "{\"error\":\"not found\"}"))
+                    else (if (kind == sql.ErrorKind.ConstraintViolation)
+                    Result<app.Response>.Ok(app.json(409, "{\"error\":\"conflict\"}"))
+                    else Result<app.Response>.Err(problem)),
                 Optional.None => match (problem) {
-                    errors.Error.Custom(detail) => detail.code() == "parts.not_found"
-                        ? Result<app.Response>.Ok(app.json(404, "{\"error\":\"not found\"}"))
-                        : Result<app.Response>.Err(problem),
+                    errors.Error.Custom(detail) => if (detail.code() == "parts.not_found")
+                        Result<app.Response>.Ok(app.json(404, "{\"error\":\"not found\"}"))
+                        else Result<app.Response>.Err(problem),
                     _ => Result<app.Response>.Err(problem),
                 },
             },

@@ -5,6 +5,6 @@ import Std.Program as program;
 
 export let Main = module : program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
-        return counter.run(3) == 0 ? program.ExitCode.Ok : program.ExitCode.Failure;
+        return if (counter.run(3) == 0) program.ExitCode.Ok else program.ExitCode.Failure;
     };
 );

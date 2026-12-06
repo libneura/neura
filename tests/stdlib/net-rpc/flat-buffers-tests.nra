@@ -213,7 +213,7 @@ let FlatBuffersTests = module (
             for (let change in changes) {
                 last damaged: uint8[list] = new;
                 for (let i = 0; i < reference.length; i++) {
-                    damaged.append(i == at ? change : reference[i]);
+                    damaged.append(if (i == at) change else reference[i]);
                 }
                 walk(damaged);
             }

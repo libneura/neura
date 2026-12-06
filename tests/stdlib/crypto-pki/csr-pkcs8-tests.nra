@@ -56,7 +56,7 @@ let CsrPkcs8Tests = module (
                 Optional.Some(names) => {
                     let text = "";
                     for (let n in names) {
-                        text += (text.byte_length > 0 ? "|" : "") + n.to_string();
+                        text += (if (text.byte_length > 0) "|" else "") + n.to_string();
                     }
                     test.assert_equal_string(csr_field(name, "subject_alt_names"), text);
                 },

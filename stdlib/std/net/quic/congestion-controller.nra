@@ -45,8 +45,8 @@ export let CongestionController = module (
     .Pure
     export let initial_window = func(max_datagram_size: int64) -> int64 {
         last ten = 10 * max_datagram_size;
-        last floor = 2 * max_datagram_size > 14720 ? 2 * max_datagram_size : 14720;
-        return ten < floor ? ten : floor;
+        last floor = if (2 * max_datagram_size > 14720) 2 * max_datagram_size else 14720;
+        return if (ten < floor) ten else floor;
     };
 
     /// @brief The minimum window: 2 * size (RFC 9002 section 7.2).
@@ -81,5 +81,5 @@ export let CongestionController = module (
 
     /// @brief `window` capped at `MaxWindow`.
     .Pure
-    export let capped = func(window: int64) -> int64 => window > MaxWindow ? MaxWindow : window;
+    export let capped = func(window: int64) -> int64 => if (window > MaxWindow) MaxWindow else window;
 );

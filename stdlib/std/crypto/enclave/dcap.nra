@@ -43,8 +43,8 @@ export let Dcap = module (
     .Since("0.3.0")
     export let Platform = enum (Sgx, Tdx);
 
-    let body_size = func(tee: Platform) -> int => tee == Platform.Sgx ? SgxReportLength : TdxReportLength;
-    let measurement_size = func(tee: Platform) -> int => tee == Platform.Sgx ? 32 : 48;
+    let body_size = func(tee: Platform) -> int => if (tee == Platform.Sgx) SgxReportLength else TdxReportLength;
+    let measurement_size = func(tee: Platform) -> int => if (tee == Platform.Sgx) 32 else 48;
 
     let fail = func<T>(code: string, text: string) -> Result<T> => Result<T>.Err(error.custom(code, text));
     let malformed = func<T>(text: string) -> Result<T> => fail<T>("crypto.malformed_dcap", text);
@@ -112,14 +112,14 @@ export let Dcap = module (
         /// @see [Std.Crypto.Enclave.Dcap](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-Dcap)
         .[NoDiscard, Since("0.3.0")]
         export let measurement = func -> uint8[list] {
-            last offset = platform == Platform.Sgx ? 64 : 136;
+            last offset = if (platform == Platform.Sgx) 64 else 136;
             return words.slice(body, offset, offset + measurement_size(platform));
         };
 
         /// @brief Whether the application's report indicates debug mode.
         /// @see [Std.Crypto.Enclave.Dcap](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-Dcap)
         .[NoDiscard, Since("0.3.0")]
-        export let debug = func -> bool => platform == Platform.Sgx ? (body[48] & 2) != 0 : (body[120] & 1) != 0;
+        export let debug = func -> bool => if (platform == Platform.Sgx) (body[48] & 2) != 0 else (body[120] & 1) != 0;
 
         /// @brief Whether the original encodings are equal.
         /// @see [Std.Crypto.Enclave.Dcap](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-Dcap)
@@ -240,7 +240,7 @@ export let Dcap = module (
     export let parse = func(quote: uint8[list]) -> Result<Quote> => Result<Quote>.Ok((read_quote(quote)?).quote);
 
     let read_pem_chain = func(data: uint8[list]) -> Result<uint8[list][list]> {
-        last end = data[data.length - 1] == 0 ? data.length - 1 : data.length;
+        last end = if (data[data.length - 1] == 0) data.length - 1 else data.length;
         for (let i = 0; i < end; i++) {
             if (data[i] == 0 || data[i] > 127) {
                 return malformed<uint8[list][list]>("invalid character in DCAP certificate chain");

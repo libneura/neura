@@ -80,10 +80,10 @@ export let Framing = module (
         };
         return match (decoded) {
             Result.Ok(bytes) => Result<uint8[list]>.Ok(bytes),
-            Result.Err(problem) => Result<uint8[list]>.Err(is_output_limit(problem)
-                ? status.error(status.Code.ResourceExhausted, "decompressed message exceeds the limit of "
+            Result.Err(problem) => Result<uint8[list]>.Err(if (is_output_limit(problem))
+                status.error(status.Code.ResourceExhausted, "decompressed message exceeds the limit of "
                     .. max_size.to_string())
-                : status.error(status.Code.Internal, "invalid " .. compression_name(compression) .. " message: "
+                else status.error(status.Code.Internal, "invalid " .. compression_name(compression) .. " message: "
                     .. problem.to_string())),
         };
     };
@@ -164,7 +164,7 @@ export let Framing = module (
     .NoDiscard
     export let encode_message = func(payload: uint8[list], compressed: bool) -> uint8[list] {
         last out: uint8[list] = new;
-        append_frame(out, compressed ? CompressedFlag : 0, payload);
+        append_frame(out, if (compressed) CompressedFlag else 0, payload);
         return out;
     };
 

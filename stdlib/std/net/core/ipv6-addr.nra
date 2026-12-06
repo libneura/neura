@@ -58,7 +58,7 @@ export let Ipv6Addr = module (
         export let octets = func -> uint8[list] {
             last bytes: uint8[list] = new;
             for (let i = 0; i < 16; i++) {
-                last word = i < 8 ? high : low;
+                last word = if (i < 8) high else low;
                 last shift = (56 - (i % 8) * 8) as uint64;
                 bytes.append(((word >> shift) & 255) as uint8);
             }
@@ -113,9 +113,9 @@ export let Ipv6Addr = module (
         .Pure
         export let compare_to = func(other: Ipv6Addr) -> Ordering {
             if (high != other.high) {
-                return high < other.high ? Ordering.Less : Ordering.Greater;
+                return if (high < other.high) Ordering.Less else Ordering.Greater;
             }
-            return if (low != other.low) -> low < other.low ? Ordering.Less : Ordering.Greater
+            return if (low != other.low) -> if (low < other.low) Ordering.Less else Ordering.Greater
                 else -> compare_text(zone, other.zone);
         };
 
@@ -179,7 +179,7 @@ export let Ipv6Addr = module (
 
         /// @brief Group `index` (0 is the most significant) as an int.
         let group = func(index: int) -> int {
-            last word = index < 4 ? high : low;
+            last word = if (index < 4) high else low;
             last shift = (48 - (index % 4) * 16) as uint64;
             return ((word >> shift) & 65535) as int;
         };
@@ -257,7 +257,7 @@ export let Ipv6Addr = module (
                     Result.Ok(address) => address.bits,
                     Result.Err(_) => 0,
                 };
-                last groups = compressed ? tail : head;
+                last groups = if (compressed) tail else head;
                 groups.append((bits >> 16) as int);
                 groups.append((bits & 65535) as int);
                 i = end;
@@ -376,14 +376,14 @@ export let Ipv6Addr = module (
 
     /// @brief Compares two strings by their bytes, unsigned; a proper prefix orders first.
     let compare_text = func(a: string, b: string) -> Ordering {
-        last shorter = a.byte_length < b.byte_length ? a.byte_length : b.byte_length;
+        last shorter = if (a.byte_length < b.byte_length) a.byte_length else b.byte_length;
         for (let i = 0; i < shorter; i++) {
             if (a.byte_at(i) != b.byte_at(i)) {
-                return a.byte_at(i) < b.byte_at(i) ? Ordering.Less : Ordering.Greater;
+                return if (a.byte_at(i) < b.byte_at(i)) Ordering.Less else Ordering.Greater;
             }
         }
         return if (a.byte_length == b.byte_length) -> Ordering.Equal
-            else -> a.byte_length < b.byte_length ? Ordering.Less : Ordering.Greater;
+            else -> if (a.byte_length < b.byte_length) Ordering.Less else Ordering.Greater;
     };
 
     /// @brief Decodes one ASCII hex digit, or returns -1.

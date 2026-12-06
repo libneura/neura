@@ -81,7 +81,7 @@ export let AesGcmSiv = module (
         let derive = func(nonce: uint8[list]) -> uint8[list][list] {
             let auth: uint8[list] = new;
             let enc: uint8[list] = new;
-            last blocks = key_length == 16 ? 4 : 6;
+            last blocks = if (key_length == 16) 4 else 6;
             for (let i in 0 .. blocks) {
                 let input: uint8[list] = new;
                 words.append32_le(input, i as uint32);

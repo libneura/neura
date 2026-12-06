@@ -81,7 +81,7 @@ let CloseableTests = module (
         for (let i = 0; i < 4; i++) {
             let body_ok = i % 2 == 0;
             let failing = i >= 2;
-            let outcome = body_ok ? result.Result<int>.Ok(5) : result.Result<int>.Err(body_failure());
+            let outcome = if (body_ok) result.Result<int>.Ok(5) else result.Result<int>.Err(body_failure());
             let resource = new Resource(failing);
             test.assert_equal_string(described(closeable.release<int>(new Resource(failing), outcome)),
                 described(used(resource, body_ok)));

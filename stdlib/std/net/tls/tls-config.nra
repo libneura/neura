@@ -92,7 +92,7 @@ export let TlsConfig = module (
         /// @brief True when this side presents a certificate as a client (mutual TLS) or requires one as a server.
         .Pure
         export let is_mutual = func -> bool =>
-            role == TlsRole.Client ? certificate_file.byte_length > 0 : client_ca_file.byte_length > 0;
+            if (role == TlsRole.Client) certificate_file.byte_length > 0 else client_ca_file.byte_length > 0;
 
         /// @brief True when both TLS 1.2 and 1.3 are allowed, the range the host's basic TLS service negotiates.
         .Pure
@@ -123,7 +123,7 @@ export let TlsConfig = module (
             h = hashing.combine(h, certificate_file.hash_code());
             h = hashing.combine(h, key_file.hash_code());
             h = hashing.combine(h, client_ca_file.hash_code());
-            return hashing.combine(h, kernel_offload ? 1 : 0);
+            return hashing.combine(h, if (kernel_offload) 1 else 0);
         };
 
         /// @brief Text such as "TlsConfig(Client, Tls12..Tls13, alpn h2,http/1.1, sni example.com)". File

@@ -9,7 +9,7 @@ let nested = func() -> Result<Result<int>> => Result<Result<int>>.Ok(Result<int>
 let add = func(a: int, b: int) -> int => a + b;
 let forms = func(ok: bool, text: string) -> Result<int> {
     let a = parse(text)? + 1;
-    let b = ok ? parse(text)? : parse(text)?;
+    let b = if (ok) parse(text)? else parse(text)?;
     let c = nested()? ?;
     let d = (nested()?)?;
     let e = !check()?;

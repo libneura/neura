@@ -63,7 +63,7 @@ let flow = func(flag: bool, kind: Kind, items: int64[]) -> Result<Unit> {
     do {
         count += 1;
     } while (count < size);
-    let chosen = flag ? owner : make();
+    let chosen = if (flag) owner else make();
     let _ = take(chosen);
     return Result<Unit>.Ok(Unit.Value);
 };

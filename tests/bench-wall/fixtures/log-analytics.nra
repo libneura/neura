@@ -115,7 +115,7 @@ export let LogAnalytics = module:program.Entry (
         };
     );
 
-    let two_digits = func(value: int) -> string => value < 10 ? "0" + value.to_string() : value.to_string();
+    let two_digits = func(value: int) -> string => if (value < 10) "0" + value.to_string() else value.to_string();
 
     let generate_batch = func(random: Random, first, count: int) -> string {
         last lines: string[list] = new;

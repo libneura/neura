@@ -130,7 +130,7 @@ C names are kept; a name that is a Neura keyword or built-in type name gets a tr
 let compare = func(arguments: values.ForeignValue[list]) -> values.ForeignValue {
     let left = values.as_segment(arguments[0]).reinterpret(4).get_int32(0);
     let right = values.as_segment(arguments[1]).reinterpret(4).get_int32(0);
-    return values.ForeignValue.Int32((left < right) ? -1 : (left > right) ? 1 : 0);
+    return values.ForeignValue.Int32(if (left < right) -1 else if (left > right) 1 else 0);
 };
 let stub = linker.upcall_stub(compare, descriptors.of(layouts.Int32, layouts.Address, layouts.Address), arena);
 qsort.invoke(numbers, 5, 4, stub);

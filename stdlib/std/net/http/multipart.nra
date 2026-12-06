@@ -225,7 +225,7 @@ export let Multipart = module (
                 if (state == Preamble || state == InBody) {
                     last at = find_delimiter(pos);
                     last found = at >= 0;
-                    last end = found ? at : -at - 1;
+                    last end = if (found) at else -at - 1;
                     if (state == InBody && end > pos) {
                         events.append(MultipartEvent.Data(copy_range(buffer, pos, end)));
                     }
@@ -291,7 +291,7 @@ export let Multipart = module (
                         },
                         Result.Err(e) => {
                             last status = wire.rejection_status(e);
-                            return fail(status == 431 ? 413 : 400, "part header: " .. errors.message(e));
+                            return fail(if (status == 431) 413 else 400, "part header: " .. errors.message(e));
                         },
                     }
                     pos = end;
@@ -408,7 +408,7 @@ export let Multipart = module (
     .[NoDiscard, Pure, ThreadSafe]
     export let boundary_of = func(content_type: string) -> Result<string> {
         last semicolon = strings.index_of(content_type, ";");
-        last media = http_headers.trim_value(semicolon < 0 ? content_type : content_type.slice(0, semicolon));
+        last media = http_headers.trim_value(if (semicolon < 0) content_type else content_type.slice(0, semicolon));
         last slash = strings.index_of(media, "/");
         if (slash < 0 || !strings.equals_ignore_ascii_case(media.slice(0, slash), "multipart")
             || !http_headers.is_token(media.slice(slash + 1, media.byte_length))) {
@@ -426,7 +426,7 @@ export let Multipart = module (
             }
         }
         if (count != 1) {
-            last problem = count == 0 ? "no boundary parameter" : "more than one boundary parameter";
+            last problem = if (count == 0) "no boundary parameter" else "more than one boundary parameter";
             return Result<string>.Err(wire.rejection(400, problem));
         }
         return Result<string>.Err(wire.rejection(400, "invalid boundary")) unless is_boundary(boundary);
@@ -613,7 +613,7 @@ export let Multipart = module (
     /// @brief The offset of the first ";" (the media or disposition type has no quotes), or the length.
     let type_end = func(value: string) -> int {
         last at = strings.index_of(value, ";");
-        return at < 0 ? value.byte_length : at;
+        return if (at < 0) value.byte_length else at;
     };
 
     /// @brief The offset of the first byte at or after `k` that is not SP or HTAB.

@@ -193,7 +193,7 @@ export let Hpack = module (
             last fields: [string, string][list] = new;
             // A string longer than this cannot be part of an accepted list, and its entry would empty any table
             // this decoder allows.
-            last string_limit = list_limit > advertised ? list_limit : advertised;
+            last string_limit = if (list_limit > advertised) list_limit else advertised;
             let at = 0;
             let started = false;
             let list_size: int64 = 0;
@@ -267,7 +267,7 @@ export let Hpack = module (
                     // A literal (section 6.2): with incremental indexing (01, 6-bit prefix), or without indexing
                     // (0000) or never indexed (0001), both with a 4-bit prefix.
                     indexing = (first & 64) != 0;
-                    match (read_integer(block, at, indexing ? 6 : 4)) {
+                    match (read_integer(block, at, if (indexing) 6 else 4)) {
                         IntegerRead.Malformed(reason) => {
                             return Result<[string, string][list]>.Err(malformed(reason));
                         },
@@ -509,7 +509,7 @@ export let Hpack = module (
                     write_integer(out, 128, 7, full_index);
                     continue;
                 }
-                write_integer(out, sensitive ? 16 : 0, 4, name_index);
+                write_integer(out, if (sensitive) 16 else 0, 4, name_index);
                 if (name_index == 0) {
                     write_string(out, name);
                 }

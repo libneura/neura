@@ -88,8 +88,8 @@ export let UnixSeqPacketSocket = module (
                     "a sequenced-packet record cannot be empty", label));
             }
             return match (host.write(id, data)) {
-                host.CountOutcome.Ok(count) => count == data.length ? bytes.ok()
-                    : Result<Unit>.Err(bytes.no_progress("record send failed", label)),
+                host.CountOutcome.Ok(count) => if (count == data.length) bytes.ok()
+                    else Result<Unit>.Err(bytes.no_progress("record send failed", label)),
                 host.CountOutcome.Error(code) => Result<Unit>.Err(host_error.io(code, "record send failed", label)),
             };
         };

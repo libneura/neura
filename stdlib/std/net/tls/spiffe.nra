@@ -99,7 +99,7 @@ export let Spiffe = module (
         }
         last rest = text.slice(9, text.byte_length);
         last slash = strings.index_of(rest, "/");
-        last domain_end = slash < 0 ? rest.byte_length : slash;
+        last domain_end = if (slash < 0) rest.byte_length else slash;
         check_trust_domain(rest.slice(0, domain_end), 9)?;
         check_path(rest.slice(domain_end, rest.byte_length), 9 + domain_end)?;
         return Result<SpiffeId>.Ok(new SpiffeId(Seal.Token, rest.slice(0, domain_end),
@@ -308,7 +308,7 @@ export let Spiffe = module (
                                     last translated: [string, json.JsonValue][list] = new;
                                     for (let field in fields) {
                                         // Convert the SPIFFE usage after selection for the RFC 7517 verifier.
-                                        translated.append(field[0] == "use" ? ["use", json.JsonValue.Text("sig")] : field);
+                                        translated.append(if (field[0] == "use") ["use", json.JsonValue.Text("sig")] else field);
                                     }
                                     matching.append(json.write(json.JsonValue.Object(translated)));
                                 },
@@ -344,7 +344,7 @@ export let Spiffe = module (
 
     let verify_signature = func(token: string, algorithm: string, key: string) -> Result<uint8[list]> {
         if (algorithm == "ES256" || algorithm == "ES384" || algorithm == "ES512") {
-            last curve = algorithm == "ES256" ? ecdsa.Curve.P256 : algorithm == "ES384" ? ecdsa.Curve.P384 : ecdsa.Curve.P521;
+            last curve = if (algorithm == "ES256") ecdsa.Curve.P256 else if (algorithm == "ES384") ecdsa.Curve.P384 else ecdsa.Curve.P521;
             return jws.verify<jwk.EcKey>(token, jwk.parse_ec(key, curve)?);
         }
         if (algorithm == "ML-DSA-44" || algorithm == "ML-DSA-65" || algorithm == "ML-DSA-87") {
@@ -380,10 +380,10 @@ export let Spiffe = module (
             },
             Optional.None => {},
         }
-        last variant = algorithm == "ML-DSA-44" ? mldsa.ParameterSet.MlDsa44
-            : algorithm == "ML-DSA-65" ? mldsa.ParameterSet.MlDsa65 : mldsa.ParameterSet.MlDsa87;
-        last policy_algorithm = algorithm == "ML-DSA-44" ? algorithms.Algorithm.MlDsa44
-            : algorithm == "ML-DSA-65" ? algorithms.Algorithm.MlDsa65 : algorithms.Algorithm.MlDsa87;
+        last variant = if (algorithm == "ML-DSA-44") mldsa.ParameterSet.MlDsa44
+            else if (algorithm == "ML-DSA-65") mldsa.ParameterSet.MlDsa65 else mldsa.ParameterSet.MlDsa87;
+        last policy_algorithm = if (algorithm == "ML-DSA-44") algorithms.Algorithm.MlDsa44
+            else if (algorithm == "ML-DSA-65") algorithms.Algorithm.MlDsa65 else algorithms.Algorithm.MlDsa87;
         if (!policy.allows(policy_algorithm)) {
             return jose.fail<uint8[list]>("spiffe.bundle", "the crypto policy denies this algorithm");
         }
@@ -436,7 +436,7 @@ export let Spiffe = module (
             last segment = path.slice(start, end);
             if (segment.byte_length == 0) {
                 return fail_bool(ParseErrorKind.Syntax, base + start - 1,
-                    end == path.byte_length ? "a SPIFFE ID path has no trailing /" : "a path segment is empty");
+                    if (end == path.byte_length) "a SPIFFE ID path has no trailing /" else "a path segment is empty");
             }
             if (segment == "." || segment == "..") {
                 return fail_bool(ParseErrorKind.Syntax, base + start, "a path segment is . or ..");

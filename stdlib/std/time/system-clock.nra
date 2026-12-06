@@ -54,7 +54,7 @@ export let SystemClock = module (
         /// nanoseconds. Fails with Cancelled when the task's scope is cancelled first.
         export let sleep = func(span: Duration) -> result.Result<Unit> {
             last nanos = span.to_nanos();
-            return match (sleep_for(nanos < 0 ? 0 : nanos)) {
+            return match (sleep_for(if (nanos < 0) 0 else nanos)) {
                 DoneOutcome.Ok => result.Result<Unit>.Ok(Unit.Value),
                 DoneOutcome.Error(code) => result.Result<Unit>.Err(host_error.io(code, "sleep failed", "")),
             };

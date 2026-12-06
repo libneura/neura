@@ -8,6 +8,6 @@ import Std.Program as program;
 export let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         last settings = new h2.H2Settings(16384, 100, 65535, 1000, 4194304);
-        return settings.connection_buffer == 4194304 ? program.ExitCode.Ok : program.ExitCode.Failure;
+        return if (settings.connection_buffer == 4194304) program.ExitCode.Ok else program.ExitCode.Failure;
     };
 );

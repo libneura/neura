@@ -145,7 +145,7 @@ export let Ocsp = module (
         export override let hash_code = func -> uint32 => cert_id.hash_code() ^ this_update.hash_code();
 
         export override let to_string = func -> string {
-            last word = status == CertStatus.Good ? "good" : (status == CertStatus.Revoked ? "revoked" : "unknown");
+            last word = if (status == CertStatus.Good) "good" else (if (status == CertStatus.Revoked) "revoked" else "unknown");
             return "SingleResponse(" .. word .. ", " .. this_update.to_string() .. ")";
         };
     );

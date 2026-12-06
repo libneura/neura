@@ -166,7 +166,7 @@ let CongestionTests = module (
         test.assert_equal_int64(4370, cc.window());
         // A loss halves the window but not below MIN_CWND * MSS.
         cc.on_packets_lost(1200, 5 * Ms, 20 * Ms);
-        test.assert_equal_int64(expected / 2 > 2400 ? expected / 2 : 2400, cc.window());
+        test.assert_equal_int64(if (expected / 2 > 2400) expected / 2 else 2400, cc.window());
         // The congestion timeout sets one MSS.
         cc.on_persistent_congestion();
         test.assert_equal_int64(1200, cc.window());

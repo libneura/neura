@@ -311,8 +311,8 @@ export let Hpke = module (
     /// product. An all-zero X25519 or X448 result, or a public key that is not a point, is an empty list.
     let diffie_hellman = func(kem: Kem, private_bytes: uint8[list], public_bytes: uint8[list]) -> uint8[list] {
         if (is_montgomery(kem)) {
-            last shared = kem == Kem.DhKemX25519HkdfSha256 ? montgomery.x25519(private_bytes, public_bytes)
-                : montgomery.x448(private_bytes, public_bytes);
+            last shared = if (kem == Kem.DhKemX25519HkdfSha256) montgomery.x25519(private_bytes, public_bytes)
+                else montgomery.x448(private_bytes, public_bytes);
             return if (constant_time.ct_eq(shared, words.zeros(shared.length))) -> new else -> shared;
         }
         last curve = new weierstrass.Curve(curve_of(kem));
@@ -346,7 +346,7 @@ export let Hpke = module (
             return new(kem, labeled_expand(kdf, suite_id, dkp_prk, "sk", new, private_key_length(kem)));
         }
         last curve = new weierstrass.Curve(curve_of(kem));
-        last bitmask: uint8 = kem == Kem.DhKemP521HkdfSha512 ? 1 : 255;
+        last bitmask: uint8 = if (kem == Kem.DhKemP521HkdfSha512) 1 else 255;
         for (let counter in 0 .. 256) {
             let bytes = labeled_expand(kdf, suite_id, dkp_prk, "candidate", new([counter as uint8]),
                 private_key_length(kem));
@@ -793,8 +793,8 @@ export let Hpke = module (
             last info_hash = labeled_extract(kdf, id, new, "info_hash", info);
             last context = concat(new([new([mode_byte]), psk_id_hash, info_hash]));
             last secret = labeled_extract(kdf, id, shared_secret, "secret", psk);
-            last key = n_k(aead) > 0 ? labeled_expand(kdf, id, secret, "key", context, n_k(aead)) : new;
-            last base_nonce = n_k(aead) > 0 ? labeled_expand(kdf, id, secret, "base_nonce", context, 12) : new;
+            last key = if (n_k(aead) > 0) labeled_expand(kdf, id, secret, "key", context, n_k(aead)) else new;
+            last base_nonce = if (n_k(aead) > 0) labeled_expand(kdf, id, secret, "base_nonce", context, 12) else new;
             last exporter = labeled_expand(kdf, id, secret, "exp", context, n_h(kdf));
             words.wipe(secret);
             return new(id, kdf, aead, key, base_nonce, exporter);
@@ -809,8 +809,8 @@ export let Hpke = module (
             if (auth != (sender.length == 1)) {
                 trap_with_message("invalid argument: an HPKE sender key is needed exactly in the auth modes");
             }
-            last outcome = auth ? dhkem.auth_encapsulate_with(public_key, sender[0], ephemeral)
-                : dhkem.encapsulate_with(public_key, ephemeral);
+            last outcome = if (auth) dhkem.auth_encapsulate_with(public_key, sender[0], ephemeral)
+                else dhkem.encapsulate_with(public_key, ephemeral);
             match (outcome) {
                 Result.Ok(encapsulation) => {
                     last keys = schedule(mode, encapsulation.shared_secret.expose(), info, psk, psk_id);
@@ -866,7 +866,7 @@ export let Hpke = module (
             if (auth != (sender.length == 1)) {
                 trap_with_message("invalid argument: an HPKE sender key is needed exactly in the auth modes");
             }
-            last outcome = auth ? dhkem.auth_decapsulate(private_key, enc, sender[0]) : dhkem.decapsulate(private_key, enc);
+            last outcome = if (auth) dhkem.auth_decapsulate(private_key, enc, sender[0]) else dhkem.decapsulate(private_key, enc);
             match (outcome) {
                 Result.Ok(shared) => {
                     return Result<ReceiverContext>.Ok(new ReceiverContext(schedule(mode, shared.expose(), info, psk, psk_id)));

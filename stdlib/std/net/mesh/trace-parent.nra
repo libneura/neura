@@ -95,7 +95,7 @@ export let TraceParent = module (
         /// with the parent id.
         .NoDiscard
         export let child_sampled = func(span_id: uint8[list], sample: bool) -> TraceParent =>
-            new TraceParent(0, trace_id, span_id, (flags & RandomTraceIdFlag) + (sample ? SampledFlag : 0));
+            new TraceParent(0, trace_id, span_id, (flags & RandomTraceIdFlag) + (if (sample) SampledFlag else 0));
 
         /// @brief Equal when the version, both ids and the flags are.
         export override let equals = func(other: class) -> bool {
@@ -178,7 +178,7 @@ export let TraceParent = module (
     export let start = func(random: Random, sample: bool) -> TraceParent {
         last trace = random_id(random, TraceIdBytes);
         last parent = random_id(random, ParentIdBytes);
-        return new TraceParent(0, trace, parent, RandomTraceIdFlag + (sample ? SampledFlag : 0));
+        return new TraceParent(0, trace, parent, RandomTraceIdFlag + (if (sample) SampledFlag else 0));
     };
 
     /// @brief A parse error at `offset`.
@@ -190,7 +190,7 @@ export let TraceParent = module (
     let is_hex = func(b: uint8) -> bool => (b >= 48 && b <= 57) || (b >= 97 && b <= 102);
 
     /// @brief The value of a lowercase hex digit.
-    let hex_value = func(b: uint8) -> int => b <= 57 ? (b as int) - 48 : (b as int) - 87;
+    let hex_value = func(b: uint8) -> int => if (b <= 57) (b as int) - 48 else (b as int) - 87;
 
     /// @brief `count` bytes from lowercase hex at `start`, or a shorter list when a digit is not lowercase hex.
     let read_hex = func(text: string, start: int, count: int) -> uint8[list] {

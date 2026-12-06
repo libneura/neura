@@ -116,7 +116,7 @@ export let JsonBridge = module (
         if (type.kind == kinds.TypeKind.Enum) {
             last chosen = type.variants[value.variant_index()];
             if (optional_type(type)) {
-                return chosen.name == "Some" ? encode_value(value.element(0), open) : JsonValue.Null;
+                return if (chosen.name == "Some") encode_value(value.element(0), open) else JsonValue.Null;
             }
             last members: [string, JsonValue][list] = new;
             members.append(["variant", JsonValue.Text(attributes.variant_serial_name(chosen))]);
@@ -196,17 +196,17 @@ export let JsonBridge = module (
             return Result<model.Variant>.Ok(model.wrap(nil as class));
         }
         return match (value) {
-            JsonValue.Boolean(flag) => type.kind == kinds.TypeKind.Bool
-                ? Result<model.Variant>.Ok(model.variant_of(flag))
-                : failure("reflect.json.type", path, "expected " .. type.name),
+            JsonValue.Boolean(flag) => if (type.kind == kinds.TypeKind.Bool)
+                Result<model.Variant>.Ok(model.variant_of(flag))
+                else failure("reflect.json.type", path, "expected " .. type.name),
             JsonValue.Number(text) => decode_number(text, type, path),
-            JsonValue.Text(text) => type.kind == kinds.TypeKind.String
-                ? Result<model.Variant>.Ok(model.variant_of(text))
-                : failure("reflect.json.type", path, "expected " .. type.name),
+            JsonValue.Text(text) => if (type.kind == kinds.TypeKind.String)
+                Result<model.Variant>.Ok(model.variant_of(text))
+                else failure("reflect.json.type", path, "expected " .. type.name),
             JsonValue.Array(items) => decode_array(items, type, path),
-            JsonValue.Object(members) => type.kind == kinds.TypeKind.Enum
-                ? decode_enum(members, type, path)
-                : decode_object(members, type, path),
+            JsonValue.Object(members) => if (type.kind == kinds.TypeKind.Enum)
+                decode_enum(members, type, path)
+                else decode_object(members, type, path),
             JsonValue.Null => failure("reflect.json.type", path, "null is not a " .. type.name),
         };
     };
@@ -289,7 +289,7 @@ export let JsonBridge = module (
     let decode_all = func(items: JsonValue[list], types: int[list], path: string) -> Result<model.Variant[list]> {
         last values: model.Variant[list] = new;
         for (let i in 0 .. items.length) {
-            last element_type = types.length == 1 ? types[0] : types[i];
+            last element_type = if (types.length == 1) types[0] else types[i];
             match (decode_value(items[i], path .. "[" .. i.to_string() .. "]", declared(element_type))) {
                 Result.Ok(item) => {
                     values.append(item);
@@ -372,7 +372,7 @@ export let JsonBridge = module (
     };
 
     // The descriptor of a declared type, or nil for `any`.
-    let declared = func(ordinal: int) -> model.TypeDescriptor => ordinal < 0 ? nil : model.descriptor_of(ordinal);
+    let declared = func(ordinal: int) -> model.TypeDescriptor => if (ordinal < 0) nil else model.descriptor_of(ordinal);
 
     // Whether decoding can give the field a value: encoding wrote it as it is.
     let readable = func(field: model.FieldInfo) -> bool {

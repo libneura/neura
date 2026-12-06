@@ -553,8 +553,8 @@ let H2SessionTests = module (
                 return match (waited) {
                     Result.Ok(_) => "settings",
                     Result.Err(problem) => match (problem) {
-                        errors.Error.Io { kind, message: _, path: _ } => kind == errors.IoErrorKind.TimedOut
-                            ? "timed out" : "io",
+                        errors.Error.Io { kind, message: _, path: _ } => if (kind == errors.IoErrorKind.TimedOut)
+                            "timed out" else "io",
                         _ => "other",
                     },
                 };

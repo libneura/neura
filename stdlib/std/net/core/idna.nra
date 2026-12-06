@@ -356,9 +356,9 @@ export let Idna = module (
         let has_an = false;
         for (let i = 0; i < count; i++) {
             last kind = mapping.bidi_class(scalars[i]);
-            last allowed = rtl
-                ? (kind == BidiR or BidiAL or BidiAN or BidiEN or BidiES or BidiCS or BidiET or BidiON or BidiBN or BidiNSM)
-                : (kind == BidiL or BidiEN or BidiES or BidiCS or BidiET or BidiON or BidiBN or BidiNSM);
+            last allowed = if (rtl)
+                (kind == BidiR or BidiAL or BidiAN or BidiEN or BidiES or BidiCS or BidiET or BidiON or BidiBN or BidiNSM)
+                else (kind == BidiL or BidiEN or BidiES or BidiCS or BidiET or BidiON or BidiBN or BidiNSM);
             if (!allowed) {
                 return invalid(offset, "U+" .. hex4(scalars[i]) .. " has a bidirectional class this label cannot hold");
             }
@@ -366,7 +366,7 @@ export let Idna = module (
             has_an = has_an || kind == BidiAN;
         }
         last end = mapping.bidi_class(scalars[last_strong]);
-        last end_allowed = rtl ? (end == BidiR or BidiAL or BidiEN or BidiAN) : (end == BidiL or BidiEN);
+        last end_allowed = if (rtl) (end == BidiR or BidiAL or BidiEN or BidiAN) else (end == BidiL or BidiEN);
         if (!end_allowed) {
             return invalid(offset, "a label in a right-to-left name ends with a scalar of the wrong direction");
         }

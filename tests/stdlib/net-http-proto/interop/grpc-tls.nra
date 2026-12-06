@@ -55,7 +55,7 @@ let call = func(address: string, ca: string) -> result.Result<int> {
 
 export let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
-        last outcome = args[0] == "server" ? serve(args[1], args[2]) : call(args[1], args[2]);
+        last outcome = if (args[0] == "server") serve(args[1], args[2]) else call(args[1], args[2]);
         match (outcome) {
             result.Result.Ok(_) => {
                 return program.ExitCode.Ok;

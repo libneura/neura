@@ -243,7 +243,7 @@ export let Csr = module (
                 printable = false;
             }
         }
-        last value = printable ? writer.printable_string(password) : writer.utf8_string(password);
+        last value = if (printable) writer.printable_string(password) else writer.utf8_string(password);
         return new Attribute(oid_module.of(oids.ChallengePassword), new([value]));
     };
 

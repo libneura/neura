@@ -329,7 +329,7 @@ export let HostsFile = module (
     /// @brief The line up to its first `#`.
     let strip_comment = func(line: string) -> string {
         last hash = strings.index_of(line, "#");
-        return hash < 0 ? line : line.slice(0, hash);
+        return if (hash < 0) line else line.slice(0, hash);
     };
 
     /// @brief The fields of a line separated by spaces, tabs and carriage returns.

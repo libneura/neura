@@ -49,7 +49,7 @@ let main = func() -> int {
     let rows: int[list][list] = new([new([1, 2]), new([3]), new]);
     let arrays: int[list][list] = new([new([1, 2]), new([3])]);
     let array: int[] = [1, 2, 3];
-    let picked: int[list] = true ? new([1]) : new;
+    let picked: int[list] = if (true) new([1]) else new;
     let bag = new Bag();
     return literal.length + empty.length + from_range.length + stepped.length + typed.length +
         typed_range.length + typed_empty.length + rows.length + arrays.length + array.length +

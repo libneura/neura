@@ -74,9 +74,9 @@ export let TlsStream = module (
         last overlapped: bool;
 
         let write_failure = func -> Error => host_error.io(write_error,
-            host_error.kind_of(write_error) == IoErrorKind.Unsupported
-            ? "TLS operation is unavailable in this runtime"
-            : "TLS write failed", label);
+            if (host_error.kind_of(write_error) == IoErrorKind.Unsupported)
+            "TLS operation is unavailable in this runtime"
+            else "TLS write failed", label);
 
         /// @brief Use `TlsConnector` or `TlsAcceptor`; the handle comes from the library.
         export let init = func(opened: socket.Handle, dialed: Optional<SocketAddr>, selected: string) {
@@ -101,14 +101,14 @@ export let TlsStream = module (
         export let read = func(max: int) -> Result<uint8[list]> {
             bytes.check_maximum(max);
             return Result<uint8[list]>.Err(bytes.closed("stream", label)) unless open_now;
-            last outcome = overlapped
-                ? tls_read_overlapped(id, max, timeout_nanos == 0 ? DefaultReadNanos : timeout_nanos)
-                : host.tls_read(id, max, timeout_nanos);
+            last outcome = if (overlapped)
+                tls_read_overlapped(id, max, if (timeout_nanos == 0) DefaultReadNanos else timeout_nanos)
+                else host.tls_read(id, max, timeout_nanos);
             return match (outcome) {
                 host.BytesOutcome.Ok(chunk) => Result<uint8[list]>.Ok(chunk),
-                host.BytesOutcome.Error(code) => Result<uint8[list]>.Err(host_error.io(code, host_error.kind_of(code) == IoErrorKind.Unsupported
-                    ? "TLS operation is unavailable in this runtime"
-                    : "TLS read failed", label)),
+                host.BytesOutcome.Error(code) => Result<uint8[list]>.Err(host_error.io(code, if (host_error.kind_of(code) == IoErrorKind.Unsupported)
+                    "TLS operation is unavailable in this runtime"
+                    else "TLS read failed", label)),
             };
         };
 
@@ -119,15 +119,15 @@ export let TlsStream = module (
             return Result<Unit>.Err(write_failure()) unless write_error == 0;
             let remaining = data;
             while (remaining.length > 0) {
-                last outcome = overlapped
-                    ? tls_write_overlapped(id, remaining, write_timeout_nanos)
-                    : tls_write_bounded(id, remaining, write_timeout_nanos);
+                last outcome = if (overlapped)
+                    tls_write_overlapped(id, remaining, write_timeout_nanos)
+                    else tls_write_bounded(id, remaining, write_timeout_nanos);
                 match (outcome) {
                     host.CountOutcome.Ok(count) => {
                         if (count <= 0) {
                             return Result<Unit>.Err(bytes.no_progress("TLS write failed", label));
                         }
-                        remaining = bytes.copy_range(remaining, count < remaining.length ? count : remaining.length,
+                        remaining = bytes.copy_range(remaining, if (count < remaining.length) count else remaining.length,
                             remaining.length);
                     },
                     host.CountOutcome.Error(code) => {
@@ -210,9 +210,9 @@ export let TlsStream = module (
                 return Result<Unit>.Err(host_error.io(13 as uint32, "TLS read shutdown is unsupported", label));
             }
             if (!write_closed) {
-                last outcome = overlapped
-                    ? tls_shutdown_overlapped(id, write_timeout_nanos)
-                    : tls_shutdown_write(id, write_timeout_nanos);
+                last outcome = if (overlapped)
+                    tls_shutdown_overlapped(id, write_timeout_nanos)
+                    else tls_shutdown_write(id, write_timeout_nanos);
                 match (outcome) {
                     host.DoneOutcome.Ok => {
                         write_closed = true;
@@ -243,9 +243,9 @@ export let TlsStream = module (
             open_now = false;
             return match (host.tls_close(id)) {
                 host.DoneOutcome.Ok => bytes.ok(),
-                host.DoneOutcome.Error(code) => Result<Unit>.Err(host_error.io(code, host_error.kind_of(code) == IoErrorKind.Unsupported
-                    ? "TLS operation is unavailable in this runtime"
-                    : "TLS close failed", label)),
+                host.DoneOutcome.Error(code) => Result<Unit>.Err(host_error.io(code, if (host_error.kind_of(code) == IoErrorKind.Unsupported)
+                    "TLS operation is unavailable in this runtime"
+                    else "TLS close failed", label)),
             };
         };
 
@@ -255,7 +255,7 @@ export let TlsStream = module (
                 Optional.Some(address) => "to " .. address.to_string(),
                 Optional.None => "accepted on " .. label,
             };
-            return "TlsStream(" .. side .. (alpn.byte_length > 0 ? ", alpn " .. alpn : "") .. ")";
+            return "TlsStream(" .. side .. (if (alpn.byte_length > 0) ", alpn " .. alpn else "") .. ")";
         };
     );
 
@@ -294,9 +294,9 @@ export let TlsStream = module (
                 // The host closes the socket once the handshake has it; a failure before that, such as an
                 // unreadable key, leaves it to this close, whose answer is then of no interest.
                 let _ = host.close(connection.id);
-                return Result<TlsStream>.Err(host_error.io(code, host_error.kind_of(code) == IoErrorKind.Unsupported
-                    ? "TLS operation is unavailable in this runtime"
-                    : "TLS handshake failed", connection.label));
+                return Result<TlsStream>.Err(host_error.io(code, if (host_error.kind_of(code) == IoErrorKind.Unsupported)
+                    "TLS operation is unavailable in this runtime"
+                    else "TLS handshake failed", connection.label));
             },
         }
     };

@@ -181,7 +181,7 @@ export let Status = module (
             }
         }
         last decoded = string.from_utf8(out);
-        return decoded[0] ? decoded[1] : text;
+        return if (decoded[0]) decoded[1] else text;
     };
 
     /// @brief A call's final status: a code, a message, and optional serialized `google.rpc.Status` details.
@@ -232,7 +232,7 @@ export let Status = module (
 
         /// @brief `NAME: message`.
         export override let to_string = func -> string =>
-            message.byte_length == 0 ? name(code) : name(code) .. ": " .. message;
+            if (message.byte_length == 0) name(code) else name(code) .. ": " .. message;
     );
 
     /// @brief A status without details.
@@ -274,8 +274,8 @@ export let Status = module (
         };
         match (code_text) {
             Optional.None => {
-                return of(from_http(http_status), message.byte_length > 0 ? message
-                    : "missing grpc-status (HTTP status " .. http_status.to_string() .. ")");
+                return of(from_http(http_status), if (message.byte_length > 0) message
+                    else "missing grpc-status (HTTP status " .. http_status.to_string() .. ")");
             },
             Optional.Some(text) => {
                 last code = parse_code(text);
@@ -283,7 +283,7 @@ export let Status = module (
                     return of(code, message);
                 }
                 last details: uint8[list] = match (trailers.get_binary(DetailsHeader)) {
-                    Result.Ok(parts) => parts.length == 1 ? parts[0] : new,
+                    Result.Ok(parts) => if (parts.length == 1) parts[0] else new,
                     Result.Err(e) => new,
                 };
                 return if (details.length > 0 && !details_agree(details, number(code))) -> of(code, message)
@@ -351,8 +351,8 @@ export let Status = module (
     /// otherwise UNKNOWN with the error's message (statuscodes.md: an application failure without a status).
     .NoDiscard
     export let of_error = func(problem: errors.Error) -> RpcStatus => match (problem) {
-        errors.Error.Custom(detail) => detail is RpcFailure ? (detail as RpcFailure).status
-            : of(Code.Unknown, errors.message(problem)),
+        errors.Error.Custom(detail) => if (detail is RpcFailure) (detail as RpcFailure).status
+            else of(Code.Unknown, errors.message(problem)),
         errors.Error.Context { message, cause } => of_error(cause.cause),
         _ => of(Code.Unknown, errors.message(problem)),
     };

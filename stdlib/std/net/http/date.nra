@@ -81,7 +81,7 @@ export let Date = module (
 
     /// @brief The number of names in `table`.
     .[Pure, ThreadSafe]
-    let table_size = func(table: int) -> int => table == MonthNames ? 12 : 7;
+    let table_size = func(table: int) -> int => if (table == MonthNames) 12 else 7;
 
     /// @brief Name `index` of `table`.
     .[Pure, ThreadSafe]
@@ -136,7 +136,7 @@ export let Date = module (
         export let error = func -> Error => problem;
 
         /// @brief The byte at the cursor, or -1 at the end.
-        export let peek = func -> int => pos < text.byte_length ? text.byte_at(pos) as int : -1;
+        export let peek = func -> int => if (pos < text.byte_length) text.byte_at(pos) as int else -1;
 
         /// @brief Records a failure unless one is recorded already.
         export let fail = func(kind: ParseErrorKind, offset: int, message: string) {
@@ -410,7 +410,7 @@ export let Date = module (
     };
 
     /// @brief `value` (0 through 99) as two digits.
-    let two_digits = func(value: int) -> string => value < 10 ? "0" .. value.to_string() : value.to_string();
+    let two_digits = func(value: int) -> string => if (value < 10) "0" .. value.to_string() else value.to_string();
 
     /// @brief `value` (0 through 9999) as four digits.
     let four_digits = func(value: int) -> string {

@@ -14,7 +14,7 @@ import * from Std.Core.Cell;
 
 export let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
-        console.print_line(registry.find_name("StringBuilder.Seal") == nil ? "no StringBuilder.Seal" : "StringBuilder.Seal");
+        console.print_line(if (registry.find_name("StringBuilder.Seal") == nil) "no StringBuilder.Seal" else "StringBuilder.Seal");
         last real = builders.create();
         last other = builders.create();
         last link = cells.of<builders.StringBuilder>(other);

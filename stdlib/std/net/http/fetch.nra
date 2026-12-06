@@ -171,10 +171,10 @@ export let Fetch = module (
         .NoDiscard
         export let send = func -> result.Result<Response> {
             last nanos = timeout.to_nanos();
-            return match (fetch(method, url, flatten(pairs), body, nanos < 0 ? 0 : nanos, mode_code(credentials))) {
-                FetchOutcome.Ok(answer) => answer[3] == ""
-                    ? result.Result<Response>.Ok(new Response(answer[0] as int, pair_up(answer[1]), answer[2]))
-                    : result.Result<Response>.Err(host_error.io(14, "the origin is outside the http_client grant",
+            return match (fetch(method, url, flatten(pairs), body, if (nanos < 0) 0 else nanos, mode_code(credentials))) {
+                FetchOutcome.Ok(answer) => if (answer[3] == "")
+                    result.Result<Response>.Ok(new Response(answer[0] as int, pair_up(answer[1]), answer[2]))
+                    else result.Result<Response>.Err(host_error.io(14, "the origin is outside the http_client grant",
                         answer[3])),
                 FetchOutcome.Error(code) => result.Result<Response>.Err(error_of(code, method .. " " .. url)),
             };

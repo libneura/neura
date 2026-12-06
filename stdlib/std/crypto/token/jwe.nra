@@ -103,8 +103,8 @@ export let Jwe = module (
         WrapAlgorithm.A256Kw => 32,
     };
 
-    let iv_length = func(enc: ContentEncryption) -> int => cbc_mode(enc) ? 16 : 12;
-    let tag_length = func(enc: ContentEncryption) -> int => cbc_mode(enc) ? cek_length(enc) / 2 : 16;
+    let iv_length = func(enc: ContentEncryption) -> int => if (cbc_mode(enc)) 16 else 12;
+    let tag_length = func(enc: ContentEncryption) -> int => if (cbc_mode(enc)) cek_length(enc) / 2 else 16;
 
     let require_encryption = func(enc: ContentEncryption) {
         crypto_policy.require(match (enc) {
@@ -519,7 +519,7 @@ export let Jwe = module (
             }
             last result = open_and_inflate(encryption, cek, fields);
             words.wipe(cek);
-            return accepted ? result : auth_error<uint8[list]>();
+            return if (accepted) result else auth_error<uint8[list]>();
         };
 
         /// @brief A fixed placeholder for the key.
@@ -543,7 +543,7 @@ export let Jwe = module (
     };
 
     let ecdh_id = func(alg: EcdhAlgorithm, enc: ContentEncryption) -> string =>
-        alg == EcdhAlgorithm.Es ? content_name(enc) : ecdh_name(alg);
+        if (alg == EcdhAlgorithm.Es) content_name(enc) else ecdh_name(alg);
 
     let require_ecdh = func(curve: ecdsa.Curve, alg: EcdhAlgorithm, enc: ContentEncryption) {
         if (curve == ecdsa.Curve.Secp256k1) {
@@ -666,7 +666,7 @@ export let Jwe = module (
             }
         };
 
-        let wrapped_length = func -> int => algorithm == EcdhAlgorithm.Es ? 0 : cek_length(encryption) + 8;
+        let wrapped_length = func -> int => if (algorithm == EcdhAlgorithm.Es) 0 else cek_length(encryption) + 8;
 
         let open_fields = func(fields: OpenFields, parameters: jwe_ecdh.Parameters) -> Result<uint8[list]> {
             let agreed = jwe_ecdh.derive(key, parameters.public_key, ecdh_id(algorithm, encryption),
@@ -827,7 +827,7 @@ export let Jwe = module (
         last header_part = jose.encode(protected);
         // RFC 7516 section 5.1, step 13: compress before encrypting when the header asks for it.
         last zipped = zip_requested(protected);
-        last content = zipped ? core.compress_raw(plaintext) : plaintext;
+        last content = if (zipped) core.compress_raw(plaintext) else plaintext;
         last sealed_bytes = seal_content(enc, cek, iv, content, words.utf8(header_part));
         if (zipped) {
             words.wipe(content);
@@ -865,8 +865,8 @@ export let Jwe = module (
 
     let decode_encrypted_key = func(part: string, expected_length: int) -> Result<uint8[list]> {
         if (expected_length == 0) {
-            return part == "" ? Result<uint8[list]>.Ok(new)
-                : jose.fail<uint8[list]>(InvalidJwe, "a direct JWE must have an empty encrypted-key segment");
+            return if (part == "") Result<uint8[list]>.Ok(new)
+                else jose.fail<uint8[list]>(InvalidJwe, "a direct JWE must have an empty encrypted-key segment");
         }
         // RFC 7516 section 11.5 requires one failure for an invalid encrypted key.
         return match (decode_part(part, "invalid encrypted key")) {
@@ -1112,9 +1112,9 @@ export let Jwe = module (
         words.wipe(opened);
         return match (inflated) {
             Result.Ok(bytes) => Result<uint8[list]>.Ok(bytes),
-            Result.Err(problem) => jose.fail<uint8[list]>(InvalidJwe, is_output_limit(problem)
-                ? "decompressed JWE plaintext exceeds " .. MaxDecompressedSize.to_string() .. " bytes"
-                : "invalid compressed JWE plaintext"),
+            Result.Err(problem) => jose.fail<uint8[list]>(InvalidJwe, if (is_output_limit(problem))
+                "decompressed JWE plaintext exceeds " .. MaxDecompressedSize.to_string() .. " bytes"
+                else "invalid compressed JWE plaintext"),
         };
     };
 
@@ -1133,7 +1133,7 @@ export let Jwe = module (
         ecdh_cek_input_length(key) + iv_length(key.encryption);
 
     let ecdh_cek_input_length = func(key: EcdhEncryptionKey) -> int =>
-        key.algorithm == EcdhAlgorithm.Es ? 0 : cek_length(key.encryption);
+        if (key.algorithm == EcdhAlgorithm.Es) 0 else cek_length(key.encryption);
 
     let check_ephemeral = func(key: EcdhEncryptionKey, ephemeral: ecdsa.EcPrivateKey, cek, iv: uint8[list]) {
         if (ephemeral.is_wiped()) {

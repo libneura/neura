@@ -8,7 +8,7 @@ import * from Std.Core.Result;
 export let Bool = module implements Ordered<bool>, Parseable<bool> (
     /// @brief 1 for true, 0 for false.
     .[Inline, Pure, ThreadSafe]
-    export let to_int = func(v: bool) -> int => v ? 1 : 0;
+    export let to_int = func(v: bool) -> int => if (v) 1 else 0;
 
     /// @brief Returns true when exactly one operand is true.
     .[Inline, Pure, ThreadSafe]

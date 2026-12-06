@@ -48,7 +48,7 @@ let nested = func(value: class) -> string {
 };
 
 let unchanged = func(shape: Shape, c: bool) -> bool {
-    if (c ? shape is Circle : false) {
+    if (if (c) shape is Circle else false) {
         return check(flag: shape is Circle, scale: 1);
     }
     return false;

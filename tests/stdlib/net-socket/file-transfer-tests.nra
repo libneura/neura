@@ -55,7 +55,7 @@ let FileTransfer = module (
                 last part = test.assert_ok<uint8[list]>(peer.read(150010 - received));
                 test.assert(part.length > 0);
                 for (let byte in part) {
-                    last at = received < 150000 ? 1000 + received : 199990 + received - 150000;
+                    last at = if (received < 150000) 1000 + received else 199990 + received - 150000;
                     test.assert_equal<uint8>((at % 251) as uint8, byte);
                     received++;
                 }

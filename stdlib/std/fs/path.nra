@@ -261,7 +261,7 @@ export let Path = module (
     /// more components starts with `./`, so that its text does not begin with a drive root.
     let assemble = func(root: string, parts: string[list]) -> string {
         if (parts.length == 0) {
-            return root == "" ? "." : root;
+            return if (root == "") "." else root;
         }
         let result = root;
         if (root == "" && parts.length > 1 && parts[0].byte_length == 2 && starts_with_drive(parts[0])) {

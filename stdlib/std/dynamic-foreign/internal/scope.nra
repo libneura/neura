@@ -61,7 +61,7 @@ export let Scope = module (
         };
 
         /// @brief Names the scope and whether it is open.
-        export override let to_string = func -> string => "Scope(" .. (open_now ? "open" : "closed") .. ")";
+        export override let to_string = func -> string => "Scope(" .. (if (open_now) "open" else "closed") .. ")";
     );
 
     /// @brief The single global scope of the run.

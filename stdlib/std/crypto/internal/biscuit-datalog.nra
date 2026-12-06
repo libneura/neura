@@ -392,12 +392,12 @@ export let BiscuitDatalog = module (
             func(bindings: [string, expr.Term][list], origins: uint32) -> Result<bool> {
                 found[0] = true;
                 last condition = evaluate(query, bindings, budget, registry)?;
-                return Result<bool>.Ok(kind == CheckKind.All ? !condition : condition);
+                return Result<bool>.Ok(if (kind == CheckKind.All) !condition else condition);
             }, budget)?;
         if (kind == CheckKind.All) {
             return Result<bool>.Ok(found[0] && !stopped);
         }
-        return Result<bool>.Ok(kind == CheckKind.Reject ? !stopped : stopped);
+        return Result<bool>.Ok(if (kind == CheckKind.Reject) !stopped else stopped);
     };
 
     let matches = func(queries: Query[list], kind: CheckKind, facts: Fact[list], index: int, inherited: uint32,

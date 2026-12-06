@@ -102,7 +102,7 @@ export let ProtoWire = module (
     .NoDiscard
     export let unzigzag64 = func(encoded: uint64) -> int64 {
         last half = (encoded / 2) as int64;
-        return encoded % 2 == 0 ? half : -half - 1;
+        return if (encoded % 2 == 0) half else -half - 1;
     };
 
     /// @brief The zigzag encoding of a 32-bit signed value.
@@ -171,7 +171,7 @@ export let ProtoWire = module (
         export let write_sint32 = func(field: int, value: int32) => write_uint64(field, zigzag32(value) as uint64);
 
         /// @brief Writes a `bool` field as 0 or 1.
-        export let write_bool = func(field: int, value: bool) => write_uint64(field, value ? 1 : 0);
+        export let write_bool = func(field: int, value: bool) => write_uint64(field, if (value) 1 else 0);
 
         /// @brief Writes an enum field by its number.
         export let write_enum = func(field: int, value: int32) => write_int32(field, value);

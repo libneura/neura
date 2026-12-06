@@ -100,8 +100,8 @@ export let DnsTransport = module (
             }
             let bytes = messages.encode(response)?;
             last limit = match (wire_query.edns) {
-                Optional.Some(extra) => extra.udp_payload_size < messages.MaxUdpSize ? messages.MaxUdpSize
-                    : extra.udp_payload_size,
+                Optional.Some(extra) => if (extra.udp_payload_size < messages.MaxUdpSize) messages.MaxUdpSize
+                    else extra.udp_payload_size,
                 Optional.None => messages.MaxUdpSize,
             };
             if (!stream && bytes.length > limit) {

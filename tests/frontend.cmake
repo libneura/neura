@@ -1055,7 +1055,7 @@ let Named = interface ( let name = func() -> string; );
 let thing: class = new Point();
 let tested = thing is class;
 let back = thing as class;
-let pick = func(c: bool, a: Point, b: class) -> class => c ? a as class : b;
+let pick = func(c: bool, a: Point, b: class) -> class => if (c) a as class else b;
 let empty: class () = new;
 let derived: class : Point implements Named ( export let name = func() -> string => "d"; ) = new;
 let named: class implements Named ( export let name = func() -> string => "n"; ) = new;

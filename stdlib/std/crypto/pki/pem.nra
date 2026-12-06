@@ -192,7 +192,7 @@ export let Pem = module (
             }
         }
         if (count != 1) {
-            return fail<uint8[list]>(0, count == 0 ? ("no PEM block labelled " .. label) : ("more than one PEM block labelled " .. label));
+            return fail<uint8[list]>(0, if (count == 0) ("no PEM block labelled " .. label) else ("more than one PEM block labelled " .. label));
         }
         return Result<uint8[list]>.Ok(found);
     };
@@ -207,7 +207,7 @@ export let Pem = module (
         last text = builders.create();
         text.append_line("-----BEGIN " .. label .. "-----");
         for (let i = 0; i < body.byte_length; i += 64) {
-            last stop = i + 64 < body.byte_length ? i + 64 : body.byte_length;
+            last stop = if (i + 64 < body.byte_length) i + 64 else body.byte_length;
             text.append_line(body.slice(i, stop));
         }
         text.append_line("-----END " .. label .. "-----");

@@ -46,8 +46,8 @@ export let Acme = module (
 
     /// @brief The wire name of a challenge type: "http-01", "dns-01" or "tls-alpn-01".
     .Pure
-    export let type_name = func(challenge: ChallengeType) -> string => challenge == ChallengeType.Http01 ? "http-01"
-        : challenge == ChallengeType.Dns01 ? "dns-01" : "tls-alpn-01";
+    export let type_name = func(challenge: ChallengeType) -> string => if (challenge == ChallengeType.Http01) "http-01"
+        else if (challenge == ChallengeType.Dns01) "dns-01" else "tls-alpn-01";
 
     /// @brief The RFC 7638 thumbprint of an RSA public key given as the base64url `n` and `e` members:
     /// base64url(SHA-256 of `{"e":..,"kty":"RSA","n":..}`).
@@ -150,7 +150,7 @@ export let Acme = module (
         if (request.method == "POST") {
             fields.set("Content-Length", content.length.to_string());
         }
-        let target = parsed.path == "" ? "/" : parsed.path;
+        let target = if (parsed.path == "") "/" else parsed.path;
         match (parsed.query) {
             Optional.Some(query) => {
                 target ..= "?" .. query;
@@ -275,7 +275,7 @@ export let Acme = module (
             signing_key: AccountSigner = nil, account: string = "") {
             directory_url = directory;
             account_thumbprint = thumbprint;
-            transport = https == nil ? new HttpsTransport() : https;
+            transport = if (https == nil) new HttpsTransport() else https;
             signer = signing_key;
             account_url = account;
         };
@@ -531,7 +531,7 @@ export let Acme = module (
 
     let get_header = func(response: http.Response, name: string) -> string {
         last values = response.headers.get_all(name);
-        return values.length == 1 ? values[0] : "";
+        return if (values.length == 1) values[0] else "";
     };
 
     let response_text = func(response: http.Response) -> Result<string> => strings.from_bytes(response.body());

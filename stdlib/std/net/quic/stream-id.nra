@@ -30,20 +30,20 @@ export let StreamId = module (
     export let type_of = func(id: int64) -> StreamType {
         check(id);
         last bits = id % 4;
-        return bits == 0 ? StreamType.ClientBidirectional : bits == 1 ? StreamType.ServerBidirectional
-            : bits == 2 ? StreamType.ClientUnidirectional : StreamType.ServerUnidirectional;
+        return if (bits == 0) StreamType.ClientBidirectional else if (bits == 1) StreamType.ServerBidirectional
+            else if (bits == 2) StreamType.ClientUnidirectional else StreamType.ServerUnidirectional;
     };
 
     /// @brief The two low bits of a type (0 through 3).
     .Pure
-    export let type_bits = func(kind: StreamType) -> int64 => kind == StreamType.ClientBidirectional ? 0
-        : kind == StreamType.ServerBidirectional ? 1 : kind == StreamType.ClientUnidirectional ? 2 : 3;
+    export let type_bits = func(kind: StreamType) -> int64 => if (kind == StreamType.ClientBidirectional) 0
+        else if (kind == StreamType.ServerBidirectional) 1 else if (kind == StreamType.ClientUnidirectional) 2 else 3;
 
     /// @brief The type of streams that `client` (true) or the server opens in the given direction.
     .Pure
-    export let type_for = func(client: bool, bidirectional: bool) -> StreamType => client
-        ? (bidirectional ? StreamType.ClientBidirectional : StreamType.ClientUnidirectional)
-        : (bidirectional ? StreamType.ServerBidirectional : StreamType.ServerUnidirectional);
+    export let type_for = func(client: bool, bidirectional: bool) -> StreamType => if (client)
+        (if (bidirectional) StreamType.ClientBidirectional else StreamType.ClientUnidirectional)
+        else (if (bidirectional) StreamType.ServerBidirectional else StreamType.ServerUnidirectional);
 
     /// @brief True when the client opened the stream (bit 0x01 clear).
     .Pure
@@ -117,11 +117,11 @@ export let StreamId = module (
         /// reached (the endpoint would then send STREAMS_BLOCKED).
         .NoDiscard
         export let open = func(bidirectional: bool) -> Result<int64> {
-            last opened = bidirectional ? bidirectional_opened : unidirectional_opened;
-            last limit = bidirectional ? bidirectional_limit : unidirectional_limit;
+            last opened = if (bidirectional) bidirectional_opened else unidirectional_opened;
+            last limit = if (bidirectional) bidirectional_limit else unidirectional_limit;
             if (opened >= limit) {
                 return Result<int64>.Err(errors.custom("quic.stream_limit", "the peer allows "
-                    .. limit.to_string() .. (bidirectional ? " bidirectional" : " unidirectional") .. " streams"));
+                    .. limit.to_string() .. (if (bidirectional) " bidirectional" else " unidirectional") .. " streams"));
             }
             if (bidirectional) {
                 bidirectional_opened++;
@@ -146,10 +146,10 @@ export let StreamId = module (
         /// @brief The number of streams opened in the direction.
         .Pure
         export let opened = func(bidirectional: bool) -> int64 =>
-            bidirectional ? bidirectional_opened : unidirectional_opened;
+            if (bidirectional) bidirectional_opened else unidirectional_opened;
 
         /// @brief Text such as "StreamIdAllocator(client, 3/100 bidirectional, 0/3 unidirectional)".
-        export override let to_string = func -> string => "StreamIdAllocator(" .. (client ? "client" : "server") .. ", "
+        export override let to_string = func -> string => "StreamIdAllocator(" .. (if (client) "client" else "server") .. ", "
             .. bidirectional_opened.to_string() .. "/" .. bidirectional_limit.to_string() .. " bidirectional, "
             .. unidirectional_opened.to_string() .. "/" .. unidirectional_limit.to_string() .. " unidirectional)";
     );
@@ -188,13 +188,13 @@ export let StreamId = module (
             }
             last bidirectional = is_bidirectional(id);
             last index = index_of(id);
-            last limit = bidirectional ? bidirectional_limit : unidirectional_limit;
+            last limit = if (bidirectional) bidirectional_limit else unidirectional_limit;
             if (index >= limit) {
                 return Result<int64[list]>.Err(errors.custom("quic.stream_limit",
                     "stream " .. id.to_string() .. " exceeds the limit of " .. limit.to_string() .. " streams"));
             }
             let opened: int64[list] = new;
-            last count = bidirectional ? bidirectional_count : unidirectional_count;
+            last count = if (bidirectional) bidirectional_count else unidirectional_count;
             let next = count;
             while (next <= index) {
                 opened.append(nth(type_of(id), next));

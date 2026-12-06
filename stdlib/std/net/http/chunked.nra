@@ -283,7 +283,7 @@ export let Chunked = module (
         last out: uint8[list] = new;
         let start = 0;
         while (start < data.length) {
-            last end = start + chunk_size < data.length ? start + chunk_size : data.length;
+            last end = if (start + chunk_size < data.length) start + chunk_size else data.length;
             last piece: uint8[list] = new;
             for (let i = start; i < end; i++) {
                 piece.append(data[i]);

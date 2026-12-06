@@ -72,8 +72,8 @@ export let Main = module:program.Entry (
         const [client, peer] = connected(listener);
         last outcome = client.write(data);
         last count = timed_out_after(outcome);
-        console.print_line(count >= 0 ? "write: TimedOut after " .. count.to_string() .. " bytes of " .. Size.to_string()
-            : "write: " .. text_of(outcome));
+        console.print_line(if (count >= 0) "write: TimedOut after " .. count.to_string() .. " bytes of " .. Size.to_string()
+            else "write: " .. text_of(outcome));
         let _ = client.close();
         let _ = peer.close();
         let _ = listener.close();

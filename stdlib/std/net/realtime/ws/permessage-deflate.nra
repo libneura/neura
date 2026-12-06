@@ -246,7 +246,7 @@ export let PermessageDeflate = module (
         last n = compressed.length;
         last tail = n >= 4 && compressed[n - 4] == 0 && compressed[n - 3] == 0 && compressed[n - 2] == 255
             && compressed[n - 1] == 255;
-        last keep = tail ? n - 4 : n;
+        last keep = if (tail) n - 4 else n;
         last out: uint8[list] = new;
         for (let i = 0; i < keep; i++) {
             out.append(compressed[i]);
@@ -294,11 +294,11 @@ export let PermessageDeflate = module (
                 Role.Client => true,
                 Role.Server => false,
             };
-            last own_bits = client ? agreed.client_max_window_bits : agreed.server_max_window_bits;
-            deflater = new core.Deflater(own_bits >= 8 ? own_bits : 15);
+            last own_bits = if (client) agreed.client_max_window_bits else agreed.server_max_window_bits;
+            deflater = new core.Deflater(if (own_bits >= 8) own_bits else 15);
             inflater = new core.Inflater(core.MaxWindowBits);
-            fresh_compress = client ? agreed.client_no_context_takeover : agreed.server_no_context_takeover;
-            fresh_decompress = client ? agreed.server_no_context_takeover : agreed.client_no_context_takeover;
+            fresh_compress = if (client) agreed.client_no_context_takeover else agreed.server_no_context_takeover;
+            fresh_decompress = if (client) agreed.server_no_context_takeover else agreed.client_no_context_takeover;
         };
 
         /// @brief The payload of a compressed message: DEFLATE of the message with a sync flush, tail stripped
@@ -393,8 +393,8 @@ export let PermessageDeflate = module (
     /// @brief The value 8 to 15 written without leading zeros, or 0 for anything else.
     let window_bits = func(value: Optional<string>) -> int => match (value) {
         Optional.None => 0,
-        Optional.Some(text) => text == "8" or "9" or "10" or "11" or "12" or "13" or "14" or "15"
-            ? parse_small(text) : 0,
+        Optional.Some(text) => if (text == "8" or "9" or "10" or "11" or "12" or "13" or "14" or "15")
+            parse_small(text) else 0,
     };
 
     /// @brief The decimal value of one or two ASCII digits.

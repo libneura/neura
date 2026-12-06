@@ -65,7 +65,7 @@ export let Extensions = module (
 
         /// @brief "Extension(<oid>[, critical], <n> bytes)".
         export override let to_string = func -> string {
-            last mark = critical ? ", critical" : "";
+            last mark = if (critical) ", critical" else "";
             return $"Extension({oid.dotted}{mark}, {value.length} bytes)";
         };
     );
@@ -114,7 +114,7 @@ export let Extensions = module (
                 "keyAgreement", "keyCertSign", "cRLSign", "encipherOnly", "decipherOnly"];
             for (let i in 0 .. 9) {
                 if (bits.bit(i)) {
-                    names += (names.byte_length > 0 ? ", " : "") + labels[i];
+                    names += (if (names.byte_length > 0) ", " else "") + labels[i];
                 }
             }
             return "KeyUsage(" .. names .. ")";
@@ -363,7 +363,7 @@ export let Extensions = module (
     let oid_list = func(items: Oid[list]) -> string {
         let text = "";
         for (let item in items) {
-            text += (text.byte_length > 0 ? ", " : "") + item.dotted;
+            text += (if (text.byte_length > 0) ", " else "") + item.dotted;
         }
         return text;
     };
@@ -692,7 +692,7 @@ export let Extensions = module (
             }
             v = v * 256 + (b as int);
         }
-        return Result<int>.Ok(v > 1000001 ? 1000001 : v);
+        return Result<int>.Ok(if (v > 1000001) 1000001 else v);
     };
 
     /// @brief inhibitAnyPolicy: SkipCerts INTEGER (0..MAX).

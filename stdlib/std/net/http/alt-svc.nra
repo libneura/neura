@@ -74,7 +74,7 @@ export let AltSvc = module (
             }
             for (let i = 0; i < parameter_names.length; i++) {
                 last value = parameter_values[i];
-                text ..= "; " .. parameter_names[i] .. "=" .. (header_map.is_token(value) ? value : cc.quote(value));
+                text ..= "; " .. parameter_names[i] .. "=" .. (if (header_map.is_token(value)) value else cc.quote(value));
             }
             return text;
         };
@@ -271,7 +271,7 @@ export let AltSvc = module (
             }
             last name = strings.to_ascii_lower(parameter.slice(0, at));
             last raw = parameter.slice(at + 1, parameter.byte_length);
-            last parsed = header_map.is_token(raw) ? Optional<string>.Some(raw) : unquote(raw);
+            last parsed = if (header_map.is_token(raw)) Optional<string>.Some(raw) else unquote(raw);
             let value = "";
             match (parsed) {
                 Optional.Some(v) => {
@@ -373,7 +373,7 @@ export let AltSvc = module (
             }
             value = value * 10 + ((b - 48) as int);
         }
-        return value >= 1 && value <= 65535 ? value : -1;
+        return if (value >= 1 && value <= 65535) value else -1;
     };
 
     /// @brief The value of a hex digit (either case), or -1.

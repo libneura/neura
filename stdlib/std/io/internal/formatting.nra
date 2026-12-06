@@ -413,7 +413,7 @@ export let Formatting = module (
                 body = body.slice(1, body.byte_length);
             }
             if (special && presentation != 0) {
-                body = body == "NaN" ? "nan" : "inf";
+                body = if (body == "NaN") "nan" else "inf";
             }
             if (presentation == 70 || presentation == 69 || presentation == 71 || presentation == 65) {
                 body = strings.to_ascii_upper(body);
@@ -529,7 +529,7 @@ export let Formatting = module (
     /// @brief Pads by scalar width, inserting implicit numeric zeros after the sign and radix prefix.
     let pad = func(body: string, prefix: string, numeric: bool, spec: Spec) -> string {
         if (spec.width == 0) {
-            return prefix == "" ? body : prefix + body;
+            return if (prefix == "") body else prefix + body;
         }
         last missing = spec.width - prefix.byte_length - strings.scalar_count(body);
         if (missing <= 0) {
@@ -590,8 +590,8 @@ export let Formatting = module (
         } else if (precision > places) {
             digits += strings.repeat("0", precision - places);
         }
-        last point = alternate || digits != "" ? "." : "";
-        last sign = exponent >= 0 ? "+" : "";
+        last point = if (alternate || digits != "") "." else "";
+        last sign = if (exponent >= 0) "+" else "";
         return leading.to_string() .. point .. digits .. "p" .. sign .. exponent.to_string();
     };
 

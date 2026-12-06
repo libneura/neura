@@ -160,7 +160,7 @@ let H2ReviewTests = module (
             last stream = ((data[at + 5] as int) << 24) | ((data[at + 6] as int) << 16) | ((data[at + 7] as int) << 8)
                 | (data[at + 8] as int);
             let word = 0;
-            last base = at + 9 + ((data[at + 3] as int) == 7 ? 4 : 0);
+            last base = at + 9 + (if ((data[at + 3] as int) == 7) 4 else 0);
             if (base + 4 <= data.length && length >= 4) {
                 word = ((data[base] as int) << 24) | ((data[base + 1] as int) << 16) | ((data[base + 2] as int) << 8)
                     | (data[base + 3] as int);
@@ -368,7 +368,7 @@ let H2ReviewTests = module (
     let respond = func(block: uint8[list], body: uint8[list], method: string) -> string {
         last first: uint8[list] = new;
         frame(first, 4, 0, 0, new);
-        frame(first, 1, body.length == 0 ? 5 : 4, 1, block);
+        frame(first, 1, if (body.length == 0) 5 else 4, 1, block);
         if (body.length > 0) {
             frame(first, 0, 1, 1, body);
         }
@@ -453,7 +453,7 @@ let H2ReviewTests = module (
             },
         }
         return match (test.assert_ok<h2.StreamEvent>(stream.next())) {
-            h2.StreamEvent.Data(piece) => piece.length == 16384 ? "" : "data of " .. piece.length.to_string(),
+            h2.StreamEvent.Data(piece) => if (piece.length == 16384) "" else "data of " .. piece.length.to_string(),
             _ => "no data",
         };
     };
@@ -557,8 +557,8 @@ let H2ReviewTests = module (
         return match (h2.serve_connection(new Gone(one(script), reset_at_end, 2), ok_handler, new h2.H2Settings())) {
             Result.Ok(_) => "ok",
             Result.Err(problem) => match (problem) {
-                errors.Error.Io { kind, message: _, path: _ } => kind == errors.IoErrorKind.ConnectionReset ? "reset"
-                    : "other",
+                errors.Error.Io { kind, message: _, path: _ } => if (kind == errors.IoErrorKind.ConnectionReset) "reset"
+                    else "other",
                 _ => code_name(problem),
             },
         };

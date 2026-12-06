@@ -350,18 +350,18 @@ export let PrivateKeyInfo = module (
         if (!gcm_mode && !(cipher == oids.Aes128Cbc || cipher == oids.Aes192Cbc || cipher == oids.Aes256Cbc)) {
             trap_with_message("invalid argument: unsupported PBES2 cipher");
         }
-        if (iv.length != (gcm_mode ? 12 : 16)) {
+        if (iv.length != (if (gcm_mode) 12 else 16)) {
             trap_with_message("invalid argument: PBES2 IV or nonce has the wrong length");
         }
         last key = must_derive(prf, password, salt, iterations, aes_key_size(cipher));
         last plain = info.encode();
-        last data = gcm_mode ? new gcm.AesGcm(key).seal(iv, plain.expose(), new) : cbc.encrypt(key, iv, plain.expose());
+        last data = if (gcm_mode) new gcm.AesGcm(key).seal(iv, plain.expose(), new) else cbc.encrypt(key, iv, plain.expose());
         plain.wipe();
         last kdf = writer.sequence(new([writer.oid(oid_module.of(oids.Pbkdf2)), writer.sequence(new([
             writer.octet_string(salt), writer.integer(iterations as int64),
             writer.sequence(new([writer.oid(oid_module.of(prf)), writer.null()]))]))]));
-        last parameters = gcm_mode ? writer.sequence(new([writer.octet_string(iv), writer.integer(16)]))
-            : writer.octet_string(iv);
+        last parameters = if (gcm_mode) writer.sequence(new([writer.octet_string(iv), writer.integer(16)]))
+            else writer.octet_string(iv);
         last scheme = writer.sequence(new([writer.oid(oid_module.of(cipher)), parameters]));
         last encoded = writer.sequence(new([writer.sequence(new([writer.oid(oid_module.of(oids.Pbes2)),
             writer.sequence(new([kdf, scheme]))])), writer.octet_string(data)]));

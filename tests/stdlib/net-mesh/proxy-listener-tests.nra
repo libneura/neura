@@ -38,7 +38,7 @@ let ProxyListenerTests = module (
 
         export let take = func(n: int) -> uint8[list] {
             last out: uint8[list] = new;
-            let count = greedy ? inbound.length - position : (n < chunk ? n : chunk);
+            let count = if (greedy) inbound.length - position else (if (n < chunk) n else chunk);
             while (count > 0 && position < inbound.length) {
                 out.append(inbound[position]);
                 position++;

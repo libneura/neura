@@ -78,15 +78,15 @@ help: replace 'is not' with '!is'
    |     ----
 
 error[E0277]: the operator 'not' is retired; write '!'
-  --> $DIR/accepted-negation.nra:14:52
+  --> $DIR/accepted-negation.nra:14:55
    |
-14 | let fourth = func(a: bool, b: bool) -> bool => a ? not b : b;
-   |                                                    ^^^ write '!' here
+14 | let fourth = func(a: bool, b: bool) -> bool => if (a) not b else b;
+   |                                                       ^^^ write '!' here
    |
 help: replace 'not' with '!'
    |
-14 | let fourth = func(a: bool, b: bool) -> bool => a ? !b : b;
-   |                                                    ~
+14 | let fourth = func(a: bool, b: bool) -> bool => if (a) !b else b;
+   |                                                       ~
 
 Some errors have detailed explanations: E0277, E0291.
 For more information about an error, try `neura explain E0277`.

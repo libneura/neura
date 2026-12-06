@@ -132,11 +132,11 @@ export let SocketOptions = module (
             let first = true;
             for (let pair in pairs) {
                 let [number, value] = pair;
-                text ..= (first ? " " : ", ") .. name_of(number) .. "=" .. value.to_string();
+                text ..= (if (first) " " else ", ") .. name_of(number) .. "=" .. value.to_string();
                 first = false;
             }
             if (multipath) {
-                text ..= (first ? " " : ", ") .. "multipath";
+                text ..= (if (first) " " else ", ") .. "multipath";
             }
             return text .. ")";
         };
@@ -336,7 +336,7 @@ export let SocketOptions = module (
     };
 
     /// @brief 1 for true, 0 for false.
-    let flag = func(enabled: bool) -> int64 => enabled ? 1 : 0;
+    let flag = func(enabled: bool) -> int64 => if (enabled) 1 else 0;
 
     /// @brief A `socket.options` failure.
     let invalid = func(text: string) -> Result<SocketOptions> =>

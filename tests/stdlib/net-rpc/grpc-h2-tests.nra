@@ -525,7 +525,7 @@ let GrpcH2Tests = module (
         // Another error between them starts the count again.
         last mixed = new serving.AcceptBackoff();
         for (let i = 0; i < 150; i++) {
-            test.assert(mixed.next_pause(i % 50 == 49 ? limit : other) > 0);
+            test.assert(mixed.next_pause(if (i % 50 == 49) limit else other) > 0);
         }
     };
 

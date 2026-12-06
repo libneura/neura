@@ -12,7 +12,7 @@ import Std.Reflect.Dynamic.Variant as variants;
 
 export let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
-        console.print_line(registry.find_name("Random.Seal") == nil ? "no Random.Seal" : "Random.Seal");
+        console.print_line(if (registry.find_name("Random.Seal") == nil) "no Random.Seal" else "Random.Seal");
         last real = variants.of(random.seeded(1));
         last zero: uint64 = 0;
         last parts: variants.Variant[list] = new([variants.of(zero), variants.of(zero), variants.of(zero),

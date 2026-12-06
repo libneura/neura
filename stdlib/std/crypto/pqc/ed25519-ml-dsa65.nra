@@ -210,7 +210,7 @@ export let Ed25519MlDsa65 = module (
             if (context.length > 255) {
                 trap_with_message("invalid argument: composite signature context must be at most 255 bytes");
             }
-            let rnd = (random == nil ? entropy.os_bytes(32)? : random.fill(32));
+            let rnd = (if (random == nil) entropy.os_bytes(32)? else random.fill(32));
             last signature = sign_with(message, context, rnd);
             words.wipe(rnd);
             return Result<uint8[list]>.Ok(signature);

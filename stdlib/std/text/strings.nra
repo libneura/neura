@@ -192,7 +192,7 @@ export let Strings = module (
     export let join = func(parts: string[list], separator: string) -> string {
         last count = parts.length;
         if (count <= 1) {
-            return count == 1 ? parts[0] : "";
+            return if (count == 1) parts[0] else "";
         }
         last bytes: uint8[list] = new;
         last has_separator = separator.byte_length > 0;

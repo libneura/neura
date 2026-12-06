@@ -409,7 +409,7 @@ export let Wire = module (
         last start = first_line(lines);
         last line = lines[start];
         last first_space = index_of_byte(line, 32, 0);
-        last second_space = first_space < 0 ? -1 : index_of_byte(line, 32, first_space + 1);
+        last second_space = if (first_space < 0) -1 else index_of_byte(line, 32, first_space + 1);
         if (first_space <= 0 || second_space <= first_space + 1 || index_of_byte(line, 32, second_space + 1) >= 0) {
             return fail<RequestHead>(400, "malformed request-line");
         }
@@ -501,7 +501,7 @@ export let Wire = module (
             status = status * 10 + ((b - 48) as int);
         }
         return fail<ResponseHead>(400, "status-code outside 100 through 599") unless http_status.is_valid(status);
-        last reason = line.byte_length > space + 4 ? line.slice(space + 5, line.byte_length) : "";
+        last reason = if (line.byte_length > space + 4) line.slice(space + 5, line.byte_length) else "";
         return fail<ResponseHead>(400, "control character in reason-phrase") unless http_headers.is_valid_value(reason);
         last fields = fields_from_lines(lines, start + 1, lines.length - 1, limits, true)?;
         if (fields.contains("Transfer-Encoding")) {
@@ -566,7 +566,7 @@ export let Wire = module (
         }
         if (head.headers.contains("Transfer-Encoding")) {
             last chunked = chunked_last(head.headers, false)?;
-            return Result<BodyFraming>.Ok(chunked ? BodyFraming.Chunked : BodyFraming.UntilClose);
+            return Result<BodyFraming>.Ok(if (chunked) BodyFraming.Chunked else BodyFraming.UntilClose);
         }
         if (head.headers.contains("Content-Length")) {
             last n = content_length(head.headers)?;
@@ -621,7 +621,7 @@ export let Wire = module (
         out.append(" ");
         out.append(head.status.to_string());
         out.append(" ");
-        out.append(head.reason.byte_length > 0 ? head.reason : http_status.reason_phrase(head.status));
+        out.append(if (head.reason.byte_length > 0) head.reason else http_status.reason_phrase(head.status));
         out.append("\r\n");
         write_fields(out, head.headers);
         return strings.to_bytes(out.to_string());
@@ -751,7 +751,7 @@ export let Wire = module (
                 last more = http_headers.trim_value(line);
                 return fail<http_headers.Headers>(400, "invalid field value") unless http_headers.is_valid_value(more);
                 last at = values.length - 1;
-                values[at] = values[at].byte_length == 0 ? more : values[at] .. " " .. more;
+                values[at] = if (values[at].byte_length == 0) more else values[at] .. " " .. more;
                 continue;
             }
             last colon = index_of_byte(line, 58, 0);
@@ -789,7 +789,7 @@ export let Wire = module (
         let last_chunked = false;
         for (let coding in codings) {
             last semicolon = index_of_byte(coding, 59, 0);
-            last name = http_headers.trim_value(semicolon < 0 ? coding : coding.slice(0, semicolon));
+            last name = http_headers.trim_value(if (semicolon < 0) coding else coding.slice(0, semicolon));
             last_chunked = strings.equals_ignore_ascii_case(name, "chunked");
             if (last_chunked) {
                 if (semicolon >= 0) {

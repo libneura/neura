@@ -1245,7 +1245,7 @@ export let Ui = module (
                 return false;
             }
             if (resynchronizing) {
-                last current = target == nil ? 0 : target.generation();
+                last current = if (target == nil) 0 else target.generation();
                 resynchronized.append(new QueuedEvent(listener, current, false, deliver, 0, target));
                 return true;
             }
@@ -1267,7 +1267,7 @@ export let Ui = module (
                 queue.append(new QueuedEvent(0, 0, false, new func() {}, dropped));
                 dropped = 0;
             }
-            last generation = target == nil ? 0 : target.generation();
+            last generation = if (target == nil) 0 else target.generation();
             queue.append(new QueuedEvent(listener, generation, coalesce, deliver, 0, target));
             return true;
         };

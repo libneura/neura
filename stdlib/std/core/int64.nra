@@ -22,7 +22,7 @@ export let Int64 = module implements Additive<int64>, Multiplicative<int64>, Ord
 
     /// @brief Traps (reason 1) for Min, from the negation.
     .[Pure, ThreadSafe]
-    export let abs = func(v: int64) -> int64 => v < 0 ? -v : v;
+    export let abs = func(v: int64) -> int64 => if (v < 0) -v else v;
 
     /// @brief Returns minus one, zero, or one according to the sign of the value.
     .[Pure, ThreadSafe]
@@ -35,11 +35,11 @@ export let Int64 = module implements Additive<int64>, Multiplicative<int64>, Ord
 
     /// @brief Returns the smaller of the two operands.
     .[Pure, ThreadSafe]
-    export let min = func(a: int64, b: int64) -> int64 => b < a ? b : a;
+    export let min = func(a: int64, b: int64) -> int64 => if (b < a) b else a;
 
     /// @brief Returns the larger of the two operands.
     .[Pure, ThreadSafe]
-    export let max = func(a: int64, b: int64) -> int64 => b > a ? b : a;
+    export let max = func(a: int64, b: int64) -> int64 => if (b > a) b else a;
 
     /// @brief Traps with "invalid argument: low exceeds high".
     .[Pure, ThreadSafe]

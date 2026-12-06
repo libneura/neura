@@ -200,7 +200,7 @@ export let StubResolver = module (
                     best_length = route.suffix.label_count();
                 }
             }
-            return best >= 0 ? routes[best].servers : servers;
+            return if (best >= 0) routes[best].servers else servers;
         };
 
         /// @brief The candidate names for `name` after search-list expansion.
@@ -349,7 +349,7 @@ export let StubResolver = module (
                 return Optional<Answer>.None;
             }
             last text = question.name.to_string();
-            last found = question.qtype == messages.TypeA ? hosts.lookup_v4(text) : hosts.lookup_v6(text);
+            last found = if (question.qtype == messages.TypeA) hosts.lookup_v4(text) else hosts.lookup_v6(text);
             if (found.length == 0) {
                 return Optional<Answer>.None;
             }
@@ -440,10 +440,10 @@ export let StubResolver = module (
             if (upstreams.length == 0) {
                 return Result<messages.Message>.Err(errors.custom("dns.no_servers", "no name servers configured"));
             }
-            last start = config.rotate ? rotation % upstreams.length : 0;
+            last start = if (config.rotate) rotation % upstreams.length else 0;
             rotation++;
             let last_error = errors.custom("dns.no_response", "no server answered");
-            last rounds = config.attempts < 1 ? 1 : config.attempts;
+            last rounds = if (config.attempts < 1) 1 else config.attempts;
             for (let round = 0; round < rounds; round++) {
                 for (let k = 0; k < upstreams.length; k++) {
                     last upstream = upstreams[(start + k) % upstreams.length];

@@ -49,7 +49,7 @@ export let Reconcile = module (
             last fields: [string, json.JsonValue][list] = new();
             last integer = func(v: uint64) -> json.JsonValue => json.JsonValue.Number(v.to_string());
             last anchor = func(v: uint32) -> json.JsonValue =>
-                (v == 0) ? json.JsonValue.Null : integer(v as uint64);
+                if (v == 0) json.JsonValue.Null else integer(v as uint64);
             last op_name = match (kind) {
                 OpKind.Remove => "remove",
                 OpKind.Element => "element",
@@ -84,7 +84,7 @@ export let Reconcile = module (
                 },
                 OpKind.Attribute => {
                     fields.append(["name", json.JsonValue.Text(name)]);
-                    fields.append(["value", present ? json.JsonValue.Text(value) : json.JsonValue.Null]);
+                    fields.append(["value", if (present) json.JsonValue.Text(value) else json.JsonValue.Null]);
                 },
                 OpKind.Variable => {
                     fields.append(["name", json.JsonValue.Text(name)]);
@@ -99,13 +99,13 @@ export let Reconcile = module (
                 },
                 OpKind.Handler => {
                     fields.append(["event", json.JsonValue.Text(name)]);
-                    fields.append(["handler", present ? integer(handler) : json.JsonValue.Null]);
+                    fields.append(["handler", if (present) integer(handler) else json.JsonValue.Null]);
                     fields.append(["preventDefault", json.JsonValue.Boolean(prevent_default)]);
                     fields.append(["stopPropagation", json.JsonValue.Boolean(stop_propagation)]);
                 },
                 OpKind.Property => {
                     fields.append(["name", json.JsonValue.Text(name)]);
-                    fields.append(["value", boolean ? json.JsonValue.Boolean(flag) : json.JsonValue.Text(value)]);
+                    fields.append(["value", if (boolean) json.JsonValue.Boolean(flag) else json.JsonValue.Text(value)]);
                 },
                 OpKind.Remove => {},
             }
@@ -904,7 +904,7 @@ export let Reconcile = module (
                 place += 1;
                 if (!in_order) {
                     last position = positions.get(node.key);
-                    at = optional.is_some<int>(position) ? optional.expect<int>(position, "position") : -1;
+                    at = if (optional.is_some<int>(position)) optional.expect<int>(position, "position") else -1;
                 }
                 if (at >= 0) {
                     last candidate = old[at];
@@ -969,7 +969,7 @@ export let Reconcile = module (
                 }
                 j += 1;
             }
-            let k = (tails.length == 0) ? -1 : tails[tails.length - 1];
+            let k = if (tails.length == 0) -1 else tails[tails.length - 1];
             while (k >= 0) {
                 fresh[k].state = 1;
                 k = links[k];
@@ -1024,7 +1024,7 @@ export let Reconcile = module (
                 if (node.state != 1) {
                     last anchor = anchors[i];
                     last operation = new Operation(
-                        (node.state == 2) ? OpKind.Move : (node.element ? OpKind.Element : OpKind.Text), node.id);
+                        if (node.state == 2) OpKind.Move else (if (node.element) OpKind.Element else OpKind.Text), node.id);
                     operation.parent = parent;
                     operation.before = anchor;
                     if (node.state == 0) {
@@ -1311,7 +1311,7 @@ export let Reconcile = module (
                 OpKind.Element => {
                     put_u32(out, operation.parent);
                     put_u32(out, operation.before);
-                    put_u8(out, operation.svg ? 1 : 0);
+                    put_u8(out, if (operation.svg) 1 else 0);
                     put_text(out, operation.name);
                 },
                 OpKind.Text => {
@@ -1328,14 +1328,14 @@ export let Reconcile = module (
                 },
                 OpKind.Attribute => {
                     put_text(out, operation.name);
-                    put_u8(out, operation.present ? 1 : 0);
+                    put_u8(out, if (operation.present) 1 else 0);
                     if (operation.present) {
                         put_text(out, operation.value);
                     }
                 },
                 OpKind.Variable => {
                     put_text(out, operation.name);
-                    put_u8(out, operation.present ? 1 : 0);
+                    put_u8(out, if (operation.present) 1 else 0);
                     if (operation.present) {
                         put_u64(out, operation.number.to_bits());
                         put_text(out, operation.unit);
@@ -1343,14 +1343,14 @@ export let Reconcile = module (
                 },
                 OpKind.Handler => {
                     put_text(out, operation.name);
-                    put_u64(out, operation.present ? operation.handler : 0);
-                    put_u8(out, (operation.prevent_default ? 1 : 0) | (operation.stop_propagation ? 2 : 0));
+                    put_u64(out, if (operation.present) operation.handler else 0);
+                    put_u8(out, (if (operation.prevent_default) 1 else 0) | (if (operation.stop_propagation) 2 else 0));
                 },
                 OpKind.Property => {
                     put_text(out, operation.name);
-                    put_u8(out, operation.boolean ? 1 : 0);
+                    put_u8(out, if (operation.boolean) 1 else 0);
                     if (operation.boolean) {
-                        put_u8(out, operation.flag ? 1 : 0);
+                        put_u8(out, if (operation.flag) 1 else 0);
                     } else {
                         put_text(out, operation.value);
                     }

@@ -24,7 +24,7 @@ let HandoffTests = module (
             },
             result.Result.Err(failure) => {
                 return match (failure) {
-                    errors.Error.Custom(detail) => detail.code() == accepted.AdoptedCode ? 0 : 100,
+                    errors.Error.Custom(detail) => if (detail.code() == accepted.AdoptedCode) 0 else 100,
                     _ => 100,
                 };
             },

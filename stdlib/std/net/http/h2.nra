@@ -540,12 +540,12 @@ export let H2 = module (
             return Result<H2Connection>.Err(error.custom("h2.authority", "empty host"));
         }
         last port = optional.value_or<int>(normalized.port, 443);
-        last name = config.server_name.byte_length == 0 ? target : config.server_name;
+        last name = if (config.server_name.byte_length == 0) target else config.server_name;
         last clock = system_clock.create();
         last start = (clock.monotonic()?).to_nanos();
         last opened = connect_tls(target, port, budget, name, protocols, config.ca_file,
-            config.min_version == tls_config.TlsVersion.Tls12 ? 12 : 13,
-            config.max_version == tls_config.TlsVersion.Tls12 ? 12 : 13,
+            if (config.min_version == tls_config.TlsVersion.Tls12) 12 else 13,
+            if (config.max_version == tls_config.TlsVersion.Tls12) 12 else 13,
             config.certificate_file, config.key_file, config.kernel_offload);
         match (opened) {
             host.TlsOutcome.Error(code) => {
@@ -811,8 +811,8 @@ export let H2 = module (
         if (windows > wanted) {
             wanted = windows;
         }
-        return wanted < 65535 ? 65535 : wanted > (session.MaxConnectionBuffer as int64)
-            ? session.MaxConnectionBuffer : wanted as int;
+        return if (wanted < 65535) 65535 else if (wanted > (session.MaxConnectionBuffer as int64))
+            session.MaxConnectionBuffer else wanted as int;
     };
 
     /// @brief The hard cap of `H2Settings.connection_buffer`, 64 MiB.
@@ -837,9 +837,9 @@ export let H2 = module (
         /// @brief Up to 16,384 bytes, or `None` once the peer closed its side.
         export let receive = func -> Result<Optional<uint8[list]>> {
             last chunk = stream.read(16384)?;
-            return chunk.length == 0
-                ? Result<Optional<uint8[list]>>.Ok(Optional<uint8[list]>.None)
-                : Result<Optional<uint8[list]>>.Ok(Optional<uint8[list]>.Some(chunk));
+            return if (chunk.length == 0)
+                Result<Optional<uint8[list]>>.Ok(Optional<uint8[list]>.None)
+                else Result<Optional<uint8[list]>>.Ok(Optional<uint8[list]>.Some(chunk));
         };
 
         /// @brief Writes every byte.
@@ -892,7 +892,7 @@ export let H2 = module (
         /// own timeout; a negative timeout traps with "invalid argument: negative timeout".
         .Since("0.3.1")
         export let set_read_timeout = func(timeout: duration.Duration) {
-            wait = timeout.is_zero() ? Optional<duration.Duration>.None : Optional<duration.Duration>.Some(checked_wait(timeout));
+            wait = if (timeout.is_zero()) Optional<duration.Duration>.None else Optional<duration.Duration>.Some(checked_wait(timeout));
         };
 
         /// @brief Ends the waits that `next` and `send` make for this stream `budget` from now, on the monotonic
@@ -906,7 +906,7 @@ export let H2 = module (
         export let set_deadline = func(budget: duration.Duration) {
             deadline = deadline_after(budget);
             if (!optional.is_some<duration.Duration>(deadline)) {
-                set_read_timeout(budget.is_zero() ? duration.of_nanos(1) : budget);
+                set_read_timeout(if (budget.is_zero()) duration.of_nanos(1) else budget);
             }
         };
 
@@ -1133,7 +1133,7 @@ export let H2 = module (
             -> H2Stream {
             last stream = new H2Stream(Seal.Value, connection, opened, until);
             if (!optional.is_some<duration.Duration>(until)) {
-                stream.set_read_timeout(budget.is_zero() ? duration.of_nanos(1) : budget);
+                stream.set_read_timeout(if (budget.is_zero()) duration.of_nanos(1) else budget);
             }
             return stream;
         };
@@ -1260,7 +1260,7 @@ export let H2 = module (
             if (!optional.is_some<methods.HttpMethod>(method)) {
                 return Result<http.Response>.Err(error.custom("h2.method", "invalid method " .. request.method));
             }
-            last target = (parsed.path.byte_length == 0 ? "/" : parsed.path) .. match (parsed.query) {
+            last target = (if (parsed.path.byte_length == 0) "/" else parsed.path) .. match (parsed.query) {
                 Optional.Some(text) => "?" .. text,
                 Optional.None => "",
             };
@@ -1290,8 +1290,8 @@ export let H2 = module (
     export let connect_cleartext = func(host: string, port: int, timeout: duration.Duration, settings: H2Settings)
         -> Result<H2Client> {
         last stream = tcp.connect(host, port, timeout)?;
-        last authority = host.byte_length > 0 && strings.index_of(host, ":") >= 0
-            ? "[" .. host .. "]:" .. port.to_string() : host .. ":" .. port.to_string();
+        last authority = if (host.byte_length > 0 && strings.index_of(host, ":") >= 0)
+            "[" .. host .. "]:" .. port.to_string() else host .. ":" .. port.to_string();
         return client_over(new TcpTransport(stream), authority, "http", settings);
     }
     /// @brief As the other form, with `authority` as `host`, `host:port`, or an IPv6 address in brackets with an
@@ -1349,7 +1349,7 @@ export let H2 = module (
             }
             value = value * 10 + ((b - '0') as int);
         }
-        return value > 65535 ? Optional<int>.None : Optional<int>.Some(value);
+        return if (value > 65535) Optional<int>.None else Optional<int>.Some(value);
     };
 
     /// @brief A TLS client connection to `authority` with ALPN h2 and system trust, within a thirty-second
@@ -1379,10 +1379,10 @@ export let H2 = module (
         last normalized = parsed.normalize()?;
         last target = normalized.decoded_host()?;
         last port = optional.value_or<int>(normalized.port, 443);
-        last name = config.server_name.byte_length == 0 ? target : config.server_name;
+        last name = if (config.server_name.byte_length == 0) target else config.server_name;
         match (connect_tls(target, port, budget, name, protocols, config.ca_file,
-            config.min_version == tls_config.TlsVersion.Tls12 ? 12 : 13,
-            config.max_version == tls_config.TlsVersion.Tls12 ? 12 : 13, config.certificate_file, config.key_file,
+            if (config.min_version == tls_config.TlsVersion.Tls12) 12 else 13,
+            if (config.max_version == tls_config.TlsVersion.Tls12) 12 else 13, config.certificate_file, config.key_file,
             config.kernel_offload)) {
             host.TlsOutcome.Error(code) => {
                 return Result<H2Client>.Err(host_error.io(code, "HTTP/2 TLS connect failed", authority));
@@ -1446,7 +1446,7 @@ export let H2 = module (
         match (connection.start()) {
             Result.Ok(_) => {},
             Result.Err(problem) => {
-                return timed_out(problem) ? quiet_end(connection) : Result<bool>.Err(connection.end_after(problem));
+                return if (timed_out(problem)) quiet_end(connection) else Result<bool>.Err(connection.end_after(problem));
             },
         }
         while (!connection.peer_settings_received) {
@@ -1575,7 +1575,7 @@ export let H2 = module (
                 Optional.Some(wait) => {
                     limit = match (limit) {
                         Optional.Some(other) => Optional<duration.Duration>.Some(
-                            other.to_nanos() < wait.to_nanos() ? other : wait),
+                            if (other.to_nanos() < wait.to_nanos()) other else wait),
                         Optional.None => Optional<duration.Duration>.Some(wait),
                     };
                 },
@@ -1589,7 +1589,7 @@ export let H2 = module (
                     }
                     limit = match (limit) {
                         Optional.Some(other) => Optional<duration.Duration>.Some(
-                            other.to_nanos() < left.to_nanos() ? other : left),
+                            if (other.to_nanos() < left.to_nanos()) other else left),
                         Optional.None => Optional<duration.Duration>.Some(left),
                     };
                 },
@@ -1605,12 +1605,12 @@ export let H2 = module (
         export let before_write = func {
             match (stream_deadline) {
                 Optional.Some(at) => {
-                    match (optional.is_some<duration.Duration>(saved_write) ? saved_write : write_timeout_of(wire)) {
+                    match (if (optional.is_some<duration.Duration>(saved_write)) saved_write else write_timeout_of(wire)) {
                         Optional.Some(own) => {
                             last left = left_until(at);
                             let timeout = own;
                             if (own.is_zero() || left.to_nanos() < own.to_nanos()) {
-                                timeout = left.to_nanos() < 1000000 ? duration.of_millis(1) : left;
+                                timeout = if (left.to_nanos() < 1000000) duration.of_millis(1) else left;
                             }
                             set_write_timeout_of(wire, timeout);
                         },
@@ -1679,8 +1679,8 @@ export let H2 = module (
         return match (system_clock.create().monotonic()) {
             // A budget past the int64 range from now (such as grpc-timeout's largest, 99,999,999 hours) is the
             // latest reading there is.
-            Result.Ok(now) => Optional<duration.Duration>.Some(checked.to_nanos() > 9223372036854775807 - now.to_nanos()
-                ? duration.of_nanos(9223372036854775807) : now.plus(checked)),
+            Result.Ok(now) => Optional<duration.Duration>.Some(if (checked.to_nanos() > 9223372036854775807 - now.to_nanos())
+                duration.of_nanos(9223372036854775807) else now.plus(checked)),
             Result.Err(_) => Optional<duration.Duration>.None,
         };
     };
@@ -1705,7 +1705,7 @@ export let H2 = module (
             tcp_wire.stream.read_timeout = timeout;
         } else if (transport is tls_wire: tls_stream.TlsStream) {
             // Zero means 30 seconds to a TLS stream; the largest timeout is no limit to the provider.
-            tls_wire.set_read_timeout(timeout.is_zero() ? duration.of_nanos(9223372036854775807) : timeout);
+            tls_wire.set_read_timeout(if (timeout.is_zero()) duration.of_nanos(9223372036854775807) else timeout);
         }
     };
 
@@ -1717,8 +1717,8 @@ export let H2 = module (
         return ended(connection) unless !connection.closed;
         return match (connection.pump()) {
             Result.Ok(more) => Result<bool>.Ok(more),
-            Result.Err(problem) => connection.closed && connection.peer_ended ? Result<bool>.Ok(false)
-                : timed_out(problem) ? quiet_end(connection) : Result<bool>.Err(connection.end_after(problem)),
+            Result.Err(problem) => if (connection.closed && connection.peer_ended) Result<bool>.Ok(false)
+                else if (timed_out(problem)) quiet_end(connection) else Result<bool>.Err(connection.end_after(problem)),
         };
     };
 
@@ -1832,7 +1832,7 @@ export let H2 = module (
             Result.Err(problem) => {
                 if (connection.closed) {
                     // The client gone in order ends serving with `Ok` (`ended`); any other failure with the error.
-                    return connection.peer_ended ? bytes.ok() : Result<Unit>.Err(problem);
+                    return if (connection.peer_ended) bytes.ok() else Result<Unit>.Err(problem);
                 }
                 // The peer reset the stream, or the response could not be sent (such as a header list past the
                 // peer's limit): the stream ends here, with RST_STREAM unless the peer already reset it.
@@ -1882,7 +1882,7 @@ export let H2 = module (
 
         /// @brief As `H2Stream.set_read_timeout`, for the reads that `receive` and the sends do.
         export let set_read_timeout = func(timeout: duration.Duration) {
-            wait = timeout.is_zero() ? Optional<duration.Duration>.None : Optional<duration.Duration>.Some(checked_wait(timeout));
+            wait = if (timeout.is_zero()) Optional<duration.Duration>.None else Optional<duration.Duration>.Some(checked_wait(timeout));
         };
 
         /// @brief As `H2Stream.set_deadline`, for `receive`, `send`, `send_headers` and `send_trailers`: once the
@@ -1891,7 +1891,7 @@ export let H2 = module (
         export let set_deadline = func(budget: duration.Duration) {
             deadline = deadline_after(budget);
             if (!optional.is_some<duration.Duration>(deadline)) {
-                set_read_timeout(budget.is_zero() ? duration.of_nanos(1) : budget);
+                set_read_timeout(if (budget.is_zero()) duration.of_nanos(1) else budget);
             }
         };
 
@@ -2067,7 +2067,7 @@ export let H2 = module (
                 return Result<bool>.Ok(false);
             }
             return match (outcome) {
-                Result.Err(problem) => closed_by_client(problem) ? Result<bool>.Ok(false) : Result<bool>.Err(problem),
+                Result.Err(problem) => if (closed_by_client(problem)) Result<bool>.Ok(false) else Result<bool>.Err(problem),
                 Result.Ok(_) => Result<bool>.Ok(false),
             };
         }

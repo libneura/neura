@@ -141,7 +141,7 @@ export let FlatBuffersWire = module (
 
         /// @brief Adds a `bool` field unless it equals `default_value`.
         export let add_bool = func(slot: int, value: bool, default_value: bool) =>
-            add_bits(slot, value ? 1 : 0, default_value ? 1 : 0, 1);
+            add_bits(slot, if (value) 1 else 0, if (default_value) 1 else 0, 1);
 
         /// @brief Adds an `int8` field unless it equals `default_value`.
         export let add_int8 = func(slot: int, value: int8, default_value: int8) =>
@@ -206,7 +206,7 @@ export let FlatBuffersWire = module (
                 used--;
             }
             for (let i = used - 1; i >= 0; i--) {
-                place(fields[i] == 0 ? 0 : (table - fields[i]) as uint64, 2);
+                place(if (fields[i] == 0) 0 else (table - fields[i]) as uint64, 2);
             }
             place((table - table_start) as uint64, 2);
             place(((used + 2) * 2) as uint64, 2);
@@ -691,7 +691,7 @@ export let FlatBuffersWire = module (
     };
 
     /// @brief A position for an error message, inside 0 to the buffer size.
-    let clamp = func(at: int64, size: int64) -> int => (at < 0 ? 0 : at > size ? size : at) as int;
+    let clamp = func(at: int64, size: int64) -> int => (if (at < 0) 0 else if (at > size) size else at) as int;
 
     /// @brief A Parse error of kind Syntax.
     let failure = func(at: int, message: string) -> errors.Error =>

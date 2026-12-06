@@ -125,7 +125,7 @@ export let Duration = module (
             if (seconds > 0 || nanos > 0) {
                 text ..= seconds.to_string() .. trimmed_fraction(nanos) .. "S";
             }
-            return total < 0 ? "-" .. text : text;
+            return if (total < 0) "-" .. text else text;
         };
     );
 
@@ -177,7 +177,7 @@ export let Duration = module (
         }
         scan.expect(80, "'P'");
         // The magnitude may reach 2^63 only for a negative duration.
-        last limit: uint64 = negative ? 9223372036854775808 : 9223372036854775807;
+        last limit: uint64 = if (negative) 9223372036854775808 else 9223372036854775807;
         last state = new Accumulator(limit);
         let has_days = false;
         if (scan.peek_digit()) {

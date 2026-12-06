@@ -133,7 +133,7 @@ export let Message = module (
         /// @brief The TTL field of the OPT record.
         .NoDiscard
         export let ttl_field = func -> int64 =>
-            (extended_rcode as int64) * 16777216 + (version as int64) * 65536 + (dnssec_ok ? 32768 : 0);
+            (extended_rcode as int64) * 16777216 + (version as int64) * 65536 + (if (dnssec_ok) 32768 else 0);
 
         /// @brief Equal when every field and option is.
         export override let equals = func(other: class) -> bool {
@@ -328,9 +328,9 @@ export let Message = module (
                 trap_with_message("invalid argument: opcode or rcode");
             }
             let word = opcode * 2048 + rcode;
-            word = word + (is_response ? 32768 : 0) + (authoritative ? 1024 : 0) + (truncated ? 512 : 0);
-            word = word + (recursion_desired ? 256 : 0) + (recursion_available ? 128 : 0) + (z ? 64 : 0);
-            return word + (authentic_data ? 32 : 0) + (checking_disabled ? 16 : 0);
+            word = word + (if (is_response) 32768 else 0) + (if (authoritative) 1024 else 0) + (if (truncated) 512 else 0);
+            word = word + (if (recursion_desired) 256 else 0) + (if (recursion_available) 128 else 0) + (if (z) 64 else 0);
+            return word + (if (authentic_data) 32 else 0) + (if (checking_disabled) 16 else 0);
         };
 
         /// @brief Sets every flag from a 16-bit flags word.
@@ -426,7 +426,7 @@ export let Message = module (
         last writer = new wire.WireWriter();
         last header = message.header;
         last has_opt = is_some<Edns>(message.edns);
-        last additional_total = message.additionals.length + (has_opt ? 1 : 0);
+        last additional_total = message.additionals.length + (if (has_opt) 1 else 0);
         if (message.questions.length > 65535 || message.answers.length > 65535 || message.authorities.length > 65535
             || additional_total > 65535) {
             return Result<uint8[list]>.Err(errors.custom("dns.too_large", "a section has more than 65535 entries"));
@@ -583,7 +583,7 @@ export let Message = module (
 
     /// @brief "IN" for class 1, otherwise "CLASSn" (RFC 3597 section 5).
     .NoDiscard
-    export let class_name = func(rclass: int) -> string => rclass == ClassIn ? "IN" : "CLASS" .. rclass.to_string();
+    export let class_name = func(rclass: int) -> string => if (rclass == ClassIn) "IN" else "CLASS" .. rclass.to_string();
 
     /// @brief The master-file-like text of record data; unknown data as `\# length hex` (RFC 3597 section 5).
     .NoDiscard

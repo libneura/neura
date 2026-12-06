@@ -55,12 +55,12 @@ export let Message = module (
         last list: frames.Frame[list] = new;
         let start = 0;
         do {
-            last end = data.length - start > max_fragment ? start + max_fragment : data.length;
+            last end = if (data.length - start > max_fragment) start + max_fragment else data.length;
             last piece: uint8[list] = new;
             for (let i = start; i < end; i++) {
                 piece.append(data[i]);
             }
-            last code = start == 0 ? first_code : frames.Continuation;
+            last code = if (start == 0) first_code else frames.Continuation;
             list.append(new frames.Frame(end == data.length, compressed && start == 0, false, false, code, piece));
             start = end;
         } while (start < data.length);
@@ -171,7 +171,7 @@ export let Message = module (
 
         /// @brief Whether a message is open and how many bytes it holds.
         export override let to_string = func -> string =>
-            "MessageAssembler(" .. (open_code >= 0 ? "open, " .. pending.length.to_string() .. " bytes" : "idle") .. ")";
+            "MessageAssembler(" .. (if (open_code >= 0) "open, " .. pending.length.to_string() .. " bytes" else "idle") .. ")";
 
         /// @brief Drops the open message and returns the failure.
         let fail = func(status: int, message: string) -> Result<Optional<Message>> {

@@ -111,7 +111,7 @@ export let CapnProtoWire = module (
             last at = start * 8 + bit / 8;
             last mask = (1 as uint64) << ((bit % 8) as uint64);
             last old = (message[at] as uint64);
-            write(message, at, value != default_value ? old | mask : old & (255 - mask), 1);
+            write(message, at, if (value != default_value) old | mask else old & (255 - mask), 1);
         };
 
         /// @brief Sets the `Int8` at byte `offset`.
@@ -328,15 +328,15 @@ export let CapnProtoWire = module (
             if (offset < 0 || (offset as int64) * (width as int64) + (width as int64) > (data_words as int64) * 8) {
                 trap_with_message("invalid argument: offset");
             }
-            last mask = width == 8 ? 18446744073709551615 : ((1 as uint64) << ((width * 8) as uint64)) - 1;
+            last mask = if (width == 8) 18446744073709551615 else ((1 as uint64) << ((width * 8) as uint64)) - 1;
             write(message, start * 8 + offset * width, (bits ^ default_bits) & mask, width);
         };
 
         /// @brief A list of scalars of `width` bytes.
         let scalar_list = func(index: int, values: uint64[list], width: int) {
-            last code = width == 1 ? 2 : width == 2 ? 3 : width == 4 ? 4 : 5;
+            last code = if (width == 1) 2 else if (width == 2) 3 else if (width == 4) 4 else 5;
             last first = new_list(message, pointer(index), code, values.length);
-            last mask = width == 8 ? 18446744073709551615 : ((1 as uint64) << ((width * 8) as uint64)) - 1;
+            last mask = if (width == 8) 18446744073709551615 else ((1 as uint64) << ((width * 8) as uint64)) - 1;
             for (let i = 0; i < values.length; i++) {
                 write(message, first * 8 + i * width, values[i] & mask, width);
             }
@@ -472,7 +472,7 @@ export let CapnProtoWire = module (
             last double = ((raw >> 2) & 1) == 1;
             last pad = ((raw >> 3) & 536870911) as int64;
             last pad_segment = (raw >> 32) as int64;
-            if (pad_segment >= (sizes.length as int64) || pad + (double ? 2 : 1) > (sizes[pad_segment as int] as int64)) {
+            if (pad_segment >= (sizes.length as int64) || pad + (if (double) 2 else 1) > (sizes[pad_segment as int] as int64)) {
                 return Result<int64[list]>.Err(failure(byte_of(segment, word), "far pointer outside its segment"));
             }
             last landing = bits(byte_of(pad_segment as int, pad as int), 8);
@@ -512,7 +512,7 @@ export let CapnProtoWire = module (
 
         /// @brief Takes `words` from the traversal limit.
         export let charge = func(words: int64, at: int) -> Result<int> {
-            budget = budget - (words < 1 ? 1 : words);
+            budget = budget - (if (words < 1) 1 else words);
             return if (budget < 0) -> Result<int>.Err(failure(at, "the message exceeds the traversal limit"))
                 else -> Result<int>.Ok(0);
         };
@@ -811,7 +811,7 @@ export let CapnProtoWire = module (
 
         /// @brief The bits of element `index` of `width` bytes.
         let element = func(index: int, width: int) -> Result<uint64> {
-            check(index, width == 1 ? 2 : width == 2 ? 3 : width == 4 ? 4 : 5)?;
+            check(index, if (width == 1) 2 else if (width == 2) 3 else if (width == 4) 4 else 5)?;
             return Result<uint64>.Ok(message.bits(message.byte_of(segment, start) + index * width, width));
         };
     );
@@ -862,7 +862,7 @@ export let CapnProtoWire = module (
         if (code != 7) {
             last words = (size * (element_bits(code) as int64) + 63) / 64;
             message.within(place, target, words, at)?;
-            message.charge(element_bits(code) == 0 ? size : words, at)?;
+            message.charge(if (element_bits(code) == 0) size else words, at)?;
             return Result<Optional<CapnpList>>.Ok(Optional<CapnpList>.Some(
                 new CapnpList(message, place as int, target as int, size as int, code, 0, 0, depth + 1)));
         }
@@ -877,7 +877,7 @@ export let CapnProtoWire = module (
         if (count > 536870911 || count * (words + pointers) > size) {
             return Result<Optional<CapnpList>>.Err(failure(message.byte_of(place as int, target as int), "a composite list's elements do not fit"));
         }
-        message.charge(words + pointers == 0 ? count : size, at)?;
+        message.charge(if (words + pointers == 0) count else size, at)?;
         return Result<Optional<CapnpList>>.Ok(Optional<CapnpList>.Some(
             new CapnpList(message, place as int, (target as int) + 1, count as int, 7, words as int, pointers as int, depth + 1)));
     };
@@ -955,7 +955,7 @@ export let CapnProtoWire = module (
     /// @brief The signed 30-bit offset of a struct or list pointer.
     let offset_of = func(raw: uint64) -> int64 {
         last field = ((raw >> 2) & 1073741823) as int64;
-        return field >= 536870912 ? field - 1073741824 : field;
+        return if (field >= 536870912) field - 1073741824 else field;
     };
 
     /// @brief The little-endian unsigned value of `width` bytes at `at`, which the caller has bounds-checked.

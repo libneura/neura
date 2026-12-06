@@ -94,7 +94,7 @@ export let AlgorithmVerifier = module (
         export override let to_string = func -> string => "AlgorithmVerifier";
     );
 
-    let checked = func(valid: bool) -> SignatureCheck => valid ? SignatureCheck.Valid : SignatureCheck.Invalid;
+    let checked = func(valid: bool) -> SignatureCheck => if (valid) SignatureCheck.Valid else SignatureCheck.Invalid;
 
     let rsa_allowed = func(key: SubjectPublicKeyInfo) -> bool =>
         key.key_bits() >= 2048 || crypto_policy.allows(Algorithm.Rsa1024);
@@ -205,7 +205,7 @@ export let AlgorithmVerifier = module (
     let verify_ed = func(algorithm: AlgorithmIdentifier, key: SubjectPublicKeyInfo, signed: uint8[list],
         signature: uint8[list]) -> SignatureCheck {
         last is_25519 = algorithm.oid.matches(oids.Ed25519);
-        if (!crypto_policy.allows(is_25519 ? Algorithm.Ed25519 : Algorithm.Ed448)) {
+        if (!crypto_policy.allows(if (is_25519) Algorithm.Ed25519 else Algorithm.Ed448)) {
             return SignatureCheck.UnsupportedAlgorithm;
         }
         if (algorithm.has_parameters() || !key.algorithm.oid.equals(algorithm.oid)) {

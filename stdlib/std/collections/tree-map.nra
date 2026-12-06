@@ -852,7 +852,7 @@ export let TreeMap = module (
 
         /// @brief Names the iterator and whether entries remain.
         export override let to_string = func -> string =>
-            "TreeMapIterator(" .. (upcoming == nil ? "exhausted" : "pending") .. ")";
+            "TreeMapIterator(" .. (if (upcoming == nil) "exhausted" else "pending") .. ")";
     );
 
     /// @brief A fail-fast traversal over ascending keys without building entry tuples.
@@ -891,7 +891,7 @@ export let TreeMap = module (
 
         /// @brief Names the iterator and whether keys remain.
         export override let to_string = func -> string =>
-            "TreeKeyIterator(" .. (upcoming == nil ? "exhausted" : "pending") .. ")";
+            "TreeKeyIterator(" .. (if (upcoming == nil) "exhausted" else "pending") .. ")";
     );
 
     /// @brief An empty map ordered by `comparator`, which must define a total order.

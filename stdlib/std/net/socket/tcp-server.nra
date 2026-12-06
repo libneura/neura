@@ -92,8 +92,8 @@ export let TcpServer = module (
     let bind_with_settings = func(address: SocketAddr, options: SocketOptions) -> host.IdOutcome {
         last numbers = support.numbers(options);
         last values = support.values(options);
-        return options.multipath ? mptcp_listen_options(address.host_text(), address.port, numbers, values)
-            : host.listen_with_options(address.host_text(), address.port, numbers, values);
+        return if (options.multipath) mptcp_listen_options(address.host_text(), address.port, numbers, values)
+            else host.listen_with_options(address.host_text(), address.port, numbers, values);
     };
 
     /// @brief Listens on `address` with no options. Port 0 asks the host for a free port.
@@ -109,9 +109,9 @@ export let TcpServer = module (
         last text = address.to_string();
         last has_settings = options.settings().length > 0;
         last at_bind = support.needs_bind_time(options);
-        last outcome = at_bind ? bind_with_settings(address, options)
-            : options.multipath ? host.mptcp_listen(address.host_text(), address.port)
-            : host.listen(address.host_text(), address.port);
+        last outcome = if (at_bind) bind_with_settings(address, options)
+            else if (options.multipath) host.mptcp_listen(address.host_text(), address.port)
+            else host.listen(address.host_text(), address.port);
         let id: int64 = 0;
         match (outcome) {
             host.IdOutcome.Ok(opened) => {
@@ -151,6 +151,6 @@ export let TcpServer = module (
             ips.IpAddr.V4(v4) => v4.is_unspecified(),
             ips.IpAddr.V6(v6) => v6.is_unspecified(),
         };
-        return unspecified ? Optional<SocketAddr>.None : Optional<SocketAddr>.Some(bound);
+        return if (unspecified) Optional<SocketAddr>.None else Optional<SocketAddr>.Some(bound);
     };
 );

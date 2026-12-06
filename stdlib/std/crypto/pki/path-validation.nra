@@ -343,9 +343,9 @@ export let PathValidation = module (
         check_anchor(anchor, options)?;
         // Section 6.1.2.
         let tree = new policy_tree.PolicyTree();
-        let explicit_policy = options.initial_explicit_policy ? 0 : n + 1;
-        let inhibit_any = options.initial_any_policy_inhibit ? 0 : n + 1;
-        let policy_mapping = options.initial_policy_mapping_inhibit ? 0 : n + 1;
+        let explicit_policy = if (options.initial_explicit_policy) 0 else n + 1;
+        let inhibit_any = if (options.initial_any_policy_inhibit) 0 else n + 1;
+        let policy_mapping = if (options.initial_policy_mapping_inhibit) 0 else n + 1;
         let max_path_length = n;
         match (anchor.basic_constraints) {
             Optional.Some(b) => {
@@ -447,9 +447,9 @@ export let PathValidation = module (
             }
             // 6.1.4 (h), (i), (j).
             if (!cert.is_self_issued()) {
-                explicit_policy = explicit_policy > 0 ? explicit_policy - 1 : 0;
-                policy_mapping = policy_mapping > 0 ? policy_mapping - 1 : 0;
-                inhibit_any = inhibit_any > 0 ? inhibit_any - 1 : 0;
+                explicit_policy = if (explicit_policy > 0) explicit_policy - 1 else 0;
+                policy_mapping = if (policy_mapping > 0) policy_mapping - 1 else 0;
+                inhibit_any = if (inhibit_any > 0) inhibit_any - 1 else 0;
             }
             match (cert.policy_constraints) {
                 Optional.Some(pc) => {

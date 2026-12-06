@@ -57,7 +57,7 @@ export let Timeout = module (
         last total = nanos as uint64;
         for (let unit_char in ["n", "u", "m", "S", "M", "H"]) {
             last unit = unit_nanos(unit_char.byte_at(0));
-            last count = total % unit == 0 ? total / unit : total / unit + 1;
+            last count = if (total % unit == 0) total / unit else total / unit + 1;
             if (count <= (MaxValue as uint64)) {
                 return count.to_string() .. unit_char;
             }

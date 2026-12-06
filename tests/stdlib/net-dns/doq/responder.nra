@@ -123,7 +123,7 @@ let answer = func(mode: string, connection: connections.QuicConnection, stream: 
 export let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         let mode = args[2];
-        let alpn = args.length > 3 ? args[3] : "doq";
+        let alpn = if (args.length > 3) args[3] else "doq";
         let any = new socket_addr.SocketAddr(ip.IpAddr.V4(ipv4.localhost()), 0);
         let endpoint = result.expect<endpoints.QuicEndpoint>(endpoints.bind(any, server_config(args[0], args[1], alpn)),
             "bind");

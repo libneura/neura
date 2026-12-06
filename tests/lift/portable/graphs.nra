@@ -8,7 +8,7 @@ export let Main = module : program.Entry (
     // Narrow types keep the multipliers and dividers, and so the checked-in image, small.
     let mix = func(a: int16, b: int16) -> int16 {
         let x = a * b - a / (b | 1) + a % (b | 1);
-        return x > 100 ? x - b : x + a;
+        return if (x > 100) x - b else x + a;
     };
 
     let narrow = func(a: int8, b: int8) -> int8 => a * b + a / (b | 1) - a % (b | 1);
@@ -26,7 +26,7 @@ export let Main = module : program.Entry (
     let total = func(values: int[list]) -> int {
         let sum = 0;
         for (let value in values) {
-            sum = sum + (value > 3 ? value : -value);
+            sum = sum + (if (value > 3) value else -value);
         }
         return sum;
     };
@@ -46,9 +46,9 @@ export let Main = module : program.Entry (
         }
         let names: string[list] = new;
         names.append("left");
-        names.append(args.length > 0 ? args[0] : "right");
-        let check = acc + small + u + total(values) + (f > 0.0 ? 1 : 0) +
-                    (names[0] == names[1] ? 1 : 0);
+        names.append(if (args.length > 0) args[0] else "right");
+        let check = acc + small + u + total(values) + (if (f > 0.0) 1 else 0) +
+                    (if (names[0] == names[1]) 1 else 0);
         return program.ExitCode.Status(check % 200);
     };
 );

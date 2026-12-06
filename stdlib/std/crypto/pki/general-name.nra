@@ -200,7 +200,7 @@ export let GeneralName = module (
             if (e.constructed) {
                 return fail<GeneralName>(e.offset, "IA5String name must be primitive");
             }
-            last kind = n == 1 ? GeneralNameKind.Rfc822Name : (n == 2 ? GeneralNameKind.DnsName : GeneralNameKind.Uri);
+            last kind = if (n == 1) GeneralNameKind.Rfc822Name else (if (n == 2) GeneralNameKind.DnsName else GeneralNameKind.Uri);
             return Result<GeneralName>.Ok(new GeneralName(kind, e.string_content(der.TagIa5String)?, e.content(),
                 none_name, none_oid, e.encoded()));
         }
@@ -237,7 +237,7 @@ export let GeneralName = module (
             return Result<GeneralName>.Ok(new GeneralName(GeneralNameKind.OtherName, "", value.content(), none_name,
                 Optional<Oid>.Some(type), e.encoded()));
         }
-        last kind = n == 3 ? GeneralNameKind.X400Address : GeneralNameKind.EdiPartyName;
+        last kind = if (n == 3) GeneralNameKind.X400Address else GeneralNameKind.EdiPartyName;
         return Result<GeneralName>.Ok(new GeneralName(kind, "", e.content(), none_name, none_oid, e.encoded()));
     };
 

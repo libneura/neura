@@ -36,9 +36,9 @@ export let Handoff = module (
     .NoDiscard
     export let claim = func(kind: int, id: int64, label: string) -> Result<Unit> => match (adopt_host(kind, id)) {
         host.DoneOutcome.Ok => bytes.ok(),
-        host.DoneOutcome.Error(code) => Result<Unit>.Err(code == 17
-            ? custom(AdoptedCode, "the connection was already adopted")
-            : code == 4 ? bytes.closed("connection", label) : host_error.io(code, "adopt failed", label)),
+        host.DoneOutcome.Error(code) => Result<Unit>.Err(if (code == 17)
+            custom(AdoptedCode, "the connection was already adopted")
+            else if (code == 4) bytes.closed("connection", label) else host_error.io(code, "adopt failed", label)),
     };
 
     /// @brief The protocol IDs as one string: each ID's byte length in decimal, a colon, then the ID, so that an
@@ -74,9 +74,9 @@ export let Handoff = module (
     .NoDiscard
     export let check_limit = func(kind: int, listener: int64, limit: int, label: string) -> Result<Unit> =>
         match (pending(kind, listener)) {
-            host.CountOutcome.Ok(count) => count < limit
-                ? bytes.ok()
-                : Result<Unit>.Err(custom(LimitCode, "the listener has " .. count.to_string()
+            host.CountOutcome.Ok(count) => if (count < limit)
+                bytes.ok()
+                else Result<Unit>.Err(custom(LimitCode, "the listener has " .. count.to_string()
                     .. " accepted connections that no task has adopted, its limit")),
             host.CountOutcome.Error(code) => Result<Unit>.Err(host_error.io(code, "accept failed", label)),
         };

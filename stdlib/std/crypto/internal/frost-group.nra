@@ -46,8 +46,8 @@ export let FrostGroup = module (
             policy.require(Algorithm.Frost);
             suite = selected;
             big_endian = suite == Suite.P256Sha256 || suite == Suite.Secp256k1Sha256;
-            scalar_length = suite == Suite.Ed448Shake256 ? 57 : 32;
-            element_length = big_endian ? 33 : scalar_length;
+            scalar_length = if (suite == Suite.Ed448Shake256) 57 else 32;
+            element_length = if (big_endian) 33 else scalar_length;
             match (suite) {
                 Suite.Ristretto255Sha512 => {
                     policy.require(Algorithm.Sha512);
@@ -138,7 +138,7 @@ export let FrostGroup = module (
         export let signature_equation = func(z: uint32[list], r: Point, c: uint32[list], pk: Point) -> bool {
             let left = multiply_base(z);
             let right = add(r, multiply(c, pk));
-            last doublings = suite == Suite.Ed25519Sha512 ? 3 : (suite == Suite.Ed448Shake256 ? 2 : 0);
+            last doublings = if (suite == Suite.Ed25519Sha512) 3 else (if (suite == Suite.Ed448Shake256) 2 else 0);
             for (let i = 0; i < doublings; i++) {
                 left = add(left, left);
                 right = add(right, right);
@@ -203,7 +203,7 @@ export let FrostGroup = module (
         };
 
         export let scalar_unchecked = func(bytes: uint8[list]) -> uint32[list] =>
-            big_endian ? mp.from_bytes_be(bytes, limbs) : mp.from_bytes_le(bytes, limbs);
+            if (big_endian) mp.from_bytes_be(bytes, limbs) else mp.from_bytes_le(bytes, limbs);
 
         export let scalar_canonical = func(bytes: uint8[list]) -> Optional<uint32[list]> {
             if (bytes.length != scalar_length || (suite == Suite.Ed448Shake256 && bytes[56] != 0)) {
@@ -217,10 +217,10 @@ export let FrostGroup = module (
         };
 
         export let scalar_bytes = func(s: uint32[list]) -> uint8[list] =>
-            big_endian ? mp.to_bytes_be(s, scalar_length) : mp.to_bytes_le(s, scalar_length);
+            if (big_endian) mp.to_bytes_be(s, scalar_length) else mp.to_bytes_le(s, scalar_length);
 
         export let scalar_reduce = func(bytes: uint8[list]) -> uint32[list] =>
-            big_endian ? order.reduce_bytes_be(bytes) : order.reduce_bytes_le(bytes);
+            if (big_endian) order.reduce_bytes_be(bytes) else order.reduce_bytes_le(bytes);
 
         export let scalar_add = func(a: uint32[list], b: uint32[list]) -> uint32[list] => order.add(a, b);
         export let scalar_subtract = func(a: uint32[list], b: uint32[list]) -> uint32[list] => order.sub(a, b);

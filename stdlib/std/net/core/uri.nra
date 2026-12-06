@@ -461,7 +461,7 @@ export let Uri = module (
             last pair = percent.encode(key, percent.EncodeSet.QueryComponent) .. "="
                 .. percent.encode(value, percent.EncodeSet.QueryComponent);
             last current = optional.value_or<string>(query_text, "");
-            query_text = optional.Optional<string>.Some(current.byte_length == 0 ? pair : current .. "&" .. pair);
+            query_text = optional.Optional<string>.Some(if (current.byte_length == 0) pair else current .. "&" .. pair);
         };
 
         /// @brief Removes the query.
@@ -735,9 +735,9 @@ export let Uri = module (
     let kind_of_host = func(h: string) -> HostKind {
         if (h.byte_length > 1 && h.byte_at(0) == 91) {
             last first = h.byte_at(1);
-            return first == 118 or 86 ? HostKind.IpFuture : HostKind.Ipv6;
+            return if (first == 118 or 86) HostKind.IpFuture else HostKind.Ipv6;
         }
-        return is_ipv4(h) ? HostKind.Ipv4 : HostKind.RegName;
+        return if (is_ipv4(h)) HostKind.Ipv4 else HostKind.RegName;
     };
 
     /// @brief The host without IP-literal brackets.
@@ -810,7 +810,7 @@ export let Uri = module (
     /// @brief The output with its last segment and the `/` before it removed (section 5.2.4 step 2C).
     let drop_last_segment = func(output: string) -> string {
         last at = strings.last_index_of(output, "/");
-        return at < 0 ? "" : output.slice(0, at);
+        return if (at < 0) "" else output.slice(0, at);
     };
 
     /// @brief Merges a relative-path reference with the base path (section 5.2.3).
@@ -819,7 +819,7 @@ export let Uri = module (
             return "/" .. reference_path;
         }
         last at = strings.last_index_of(base.path, "/");
-        return at < 0 ? reference_path : base.path.slice(0, at + 1) .. reference_path;
+        return if (at < 0) reference_path else base.path.slice(0, at + 1) .. reference_path;
     };
 
     /// @brief Keeps a path without authority from starting with `//`.
@@ -871,7 +871,7 @@ export let Uri = module (
                 output.append(text.byte_at(i + 2));
                 i += 3;
             } else {
-                output.append(b >= 65 && b <= 90 ? b + 32 : b);
+                output.append(if (b >= 65 && b <= 90) b + 32 else b);
                 i++;
             }
         }

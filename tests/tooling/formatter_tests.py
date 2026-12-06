@@ -142,7 +142,7 @@ import "lib.nir".Helpers;
         source = '''let read=func(pet:Pet)->string=>pet  ?.  owner?.name??"x";
 let run=func(text:string)->Result<int>{
 let x=parse(text) ? ;
-let y=ready?1:2;
+let y=if (ready) 1 else 2;
 return Result<int>.Ok(x+y);
 };
 let area=func(shape:Shape)->int=>match(shape){
@@ -158,7 +158,7 @@ _=>0,
         expected = '''let read = func(pet: Pet) -> string => pet?.owner?.name ?? "x";
 let run = func(text: string) -> Result<int> {
     let x = parse(text)?;
-    let y = ready ? 1 : 2;
+    let y = if (ready) 1 else 2;
     return Result<int>.Ok(x + y);
 };
 let area = func(shape: Shape) -> int => match (shape) {
@@ -330,7 +330,7 @@ let g=func(a:bool)->bool=>![a][0];"""
     def test_narrowing_colon_spacing(self):
         # docs/design/Expressions030.md, Tooling: `x is y: T`, and `?:` unchanged.
         source = """let Shape=class();let Circle=class:Shape(export let radius:int=1;);
-let f=func(s:Shape,c:bool)->int{if(s is   c2 :Circle&&c2.radius>0){return c2.radius;}if(s !is c3:Circle){return 0;}if(c?s is Circle:c){return 1;}return 2;};"""
+let f=func(s:Shape,c:bool)->int{if(s is   c2 :Circle&&c2.radius>0){return c2.radius;}if(s !is c3:Circle){return 0;}if(if (c) s is Circle else c){return 1;}return 2;};"""
         formatted = self.formatted(source)
         self.assertIn('    if (s is c2: Circle && c2.radius > 0) {\n', formatted)
         self.assertIn('    if (s !is c3: Circle) {\n', formatted)
@@ -518,7 +518,7 @@ a,   b: float64, // after a group
         # copied byte for byte. Labels are never added, removed or reordered.
         source = '''let schedule=func(job:string,retries:int=-3,urgent:bool=false,ratio:float64=-0.5)->string=>job;
 let first=schedule(urgent : true,job:"backup");
-let second=schedule("x",retries:ok?1:2);
+let second=schedule("x",retries:if (ok) 1 else 2);
 let text=$"{ job }:{retries:>4}  {{x}} {$"{a}"}";
 let name=nameof( schedule );
 let lengths=transform(names,func(word)=>word.byte_length);

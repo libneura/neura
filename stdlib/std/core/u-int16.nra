@@ -21,15 +21,15 @@ export let UInt16 = module implements Additive<uint16>, Multiplicative<uint16>, 
 
     /// @brief Returns zero for zero and one for every other value.
     .[Pure, ThreadSafe]
-    export let sign = func(v: uint16) -> int => v == 0 ? 0 : 1;
+    export let sign = func(v: uint16) -> int => if (v == 0) 0 else 1;
 
     /// @brief Returns the smaller of the two operands.
     .[Pure, ThreadSafe]
-    export let min = func(a: uint16, b: uint16) -> uint16 => b < a ? b : a;
+    export let min = func(a: uint16, b: uint16) -> uint16 => if (b < a) b else a;
 
     /// @brief Returns the larger of the two operands.
     .[Pure, ThreadSafe]
-    export let max = func(a: uint16, b: uint16) -> uint16 => b > a ? b : a;
+    export let max = func(a: uint16, b: uint16) -> uint16 => if (b > a) b else a;
 
     /// @brief Traps with "invalid argument: low exceeds high".
     .[Pure, ThreadSafe]

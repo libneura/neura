@@ -93,8 +93,8 @@ export let RsaPss = module (
         .NoDiscard
         export let try_sign = func(message: uint8[list]) -> Result<uint8[list]> {
             key.core.require_live();
-            last salt: Result<uint8[list]> = has_generator ? Result<uint8[list]>.Ok(generator.fill(salt_length))
-                : entropy.os_bytes(salt_length);
+            last salt: Result<uint8[list]> = if (has_generator) Result<uint8[list]>.Ok(generator.fill(salt_length))
+                else entropy.os_bytes(salt_length);
             match (salt) {
                 Result.Ok(bytes) => {
                     return sign_with_salt(message, bytes);

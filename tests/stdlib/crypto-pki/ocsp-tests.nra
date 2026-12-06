@@ -85,7 +85,7 @@ let OcspTests = module (
             last request = test.assert_ok(ocsp.parse_request(bytes));
             test.assert_equal_string(rows[i + 7], request.cert_ids.length.to_string());
             last first = request.cert_ids[0];
-            test.assert_equal_string(rows[i + 2] == "sha1" ? "1.3.14.3.2.26" : "2.16.840.1.101.3.4.2.1", first.hash_algorithm.dotted);
+            test.assert_equal_string(if (rows[i + 2] == "sha1") "1.3.14.3.2.26" else "2.16.840.1.101.3.4.2.1", first.hash_algorithm.dotted);
             test.assert_equal_string(rows[i + 3], hex.encode(first.issuer_name_hash));
             test.assert_equal_string(rows[i + 4], hex.encode(first.issuer_key_hash));
             test.assert_equal_string(trimmed(decode(rows[i + 5])), trimmed(first.serial));
@@ -132,7 +132,7 @@ let OcspTests = module (
             test.assert_equal_string(rows[i + 3], basic.produced_at.epoch_seconds.to_string());
             let singles = "";
             for (let s in basic.responses) {
-                last status = s.status == ocsp.CertStatus.Good ? "good" : (s.status == ocsp.CertStatus.Revoked ? "revoked" : "unknown");
+                last status = if (s.status == ocsp.CertStatus.Good) "good" else (if (s.status == ocsp.CertStatus.Revoked) "revoked" else "unknown");
                 let next = "";
                 match (s.next_update) {
                     Optional.Some(t) => {
@@ -147,8 +147,8 @@ let OcspTests = module (
                     },
                     Optional.None => {},
                 }
-                last reason = s.revocation_reason == 1 ? "key_compromise" : (s.revocation_reason < 0 ? "" : s.revocation_reason.to_string());
-                singles += (singles.byte_length > 0 ? "|" : "") + trimmed(s.cert_id.serial) + ";" + status + ";"
+                last reason = if (s.revocation_reason == 1) "key_compromise" else (if (s.revocation_reason < 0) "" else s.revocation_reason.to_string());
+                singles += (if (singles.byte_length > 0) "|" else "") + trimmed(s.cert_id.serial) + ";" + status + ";"
                     + s.this_update.epoch_seconds.to_string() + ";" + next + ";" + revoked + ";" + reason;
             }
             test.assert_equal_string(rows[i + 4], singles);

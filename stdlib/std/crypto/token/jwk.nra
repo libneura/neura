@@ -222,7 +222,7 @@ export let Jwk = module (
         /// @see [Std.Crypto.Token.Jwk](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Jwk)
         .Since("0.3.0")
         export let init = func(key: rsa.RsaPublicKey, alg: RsaAlgorithm) {
-            crypto_policy.require(is_pss(alg) ? Algorithm.RsaPss : Algorithm.RsaPkcs1v15);
+            crypto_policy.require(if (is_pss(alg)) Algorithm.RsaPss else Algorithm.RsaPkcs1v15);
             crypto_policy.require(rsa_hash(alg));
             if (key.bits() < 2048) {
                 trap_with_message("invalid argument: JWS RSA key must have at least 2048 bits");
@@ -455,7 +455,7 @@ export let Jwk = module (
             },
             _ => {},
         }
-        return jose.fail<Unit>(InvalidKey, required == "sign" ? "key_ops must authorize signing" : "key_ops must authorize verification");
+        return jose.fail<Unit>(InvalidKey, if (required == "sign") "key_ops must authorize signing" else "key_ops must authorize verification");
     };
 
     let read_hmac = func(text: string, alg: HmacAlgorithm, operation: string) -> Result<uint8[list]> {
@@ -498,7 +498,7 @@ export let Jwk = module (
     export let parse_rsa = func(text: string, alg: RsaAlgorithm) -> Result<RsaKey> {
         last object = jose.parse_object(text, InvalidKey)?;
         metadata(object, "RSA", rsa_name(alg))?;
-        if (!crypto_policy.allows(is_pss(alg) ? Algorithm.RsaPss : Algorithm.RsaPkcs1v15)
+        if (!crypto_policy.allows(if (is_pss(alg)) Algorithm.RsaPss else Algorithm.RsaPkcs1v15)
             || !crypto_policy.allows(rsa_hash(alg))) {
             return jose.fail<RsaKey>(InvalidKey, "the crypto policy denies this algorithm");
         }

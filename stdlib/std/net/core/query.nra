@@ -371,7 +371,7 @@ export let Query = module (
     /// @brief Decodes raw[start, end) and moves error offsets into `raw`.
     let decode_at = func(raw: string, start: int, end: int, mode: QueryMode) -> Result<string> {
         last part = raw.slice(start, end);
-        last decoded = mode == QueryMode.Form ? percent.decode_form(part) : percent.decode(part);
+        last decoded = if (mode == QueryMode.Form) percent.decode_form(part) else percent.decode(part);
         return match (decoded) {
             Result.Ok(text) => Result<string>.Ok(text),
             Result.Err(e) => Result<string>.Err(shift(e, start)),
@@ -387,7 +387,7 @@ export let Query = module (
 
     /// @brief One pair's raw text in the mode.
     let encode_pair = func(this_key: string, this_value: optional.Optional<string>, mode: QueryMode) -> string {
-        last set = mode == QueryMode.Form ? percent.EncodeSet.Form : percent.EncodeSet.QueryComponent;
+        last set = if (mode == QueryMode.Form) percent.EncodeSet.Form else percent.EncodeSet.QueryComponent;
         last key_text = percent.encode(this_key, set);
         return match (this_value) {
             optional.Optional.Some(v) => key_text .. "=" .. percent.encode(v, set),

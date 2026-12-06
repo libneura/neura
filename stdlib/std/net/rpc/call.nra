@@ -267,7 +267,7 @@ export let Call = module (
         for (let message in messages) {
             match (framing.compress(compression, message)) {
                 Result.Ok(packed) => {
-                    framing.append_frame(body, is_identity(compression) ? 0 : framing.CompressedFlag, packed);
+                    framing.append_frame(body, if (is_identity(compression)) 0 else framing.CompressedFlag, packed);
                 },
                 Result.Err(_) => {
                     // Compression of bytes in memory does not fail; keep the message uncompressed if it did.
@@ -387,11 +387,11 @@ export let Call = module (
         last content_type = optional.value_or<string>(wire.header("content-type"), "");
         if (wire.http_status != 200 || !is_grpc_content_type(content_type)) {
             last mapped = statuses.of(statuses.from_http(wire.http_status), "HTTP status " .. wire.http_status.to_string()
-                .. (is_grpc_content_type(content_type) ? "" : ", content type '" .. content_type .. "'"));
+                .. (if (is_grpc_content_type(content_type)) "" else ", content type '" .. content_type .. "'"));
             return Result<RpcResponse>.Ok(status_response(mapped));
         }
         last trailers_only = wire.trailers.length == 0 && optional.is_some<string>(wire.header(statuses.StatusHeader));
-        last trailer_source = trailers_only ? wire.headers : wire.trailers;
+        last trailer_source = if (trailers_only) wire.headers else wire.trailers;
         last trailer_metadata = meta.from_entries(trailer_source);
         // grpc-message must not be thrown away (PROTOCOL-HTTP2.md), even when from_entries drops its value.
         if (!trailer_metadata.contains(statuses.MessageHeader)) {
@@ -418,7 +418,7 @@ export let Call = module (
                 messages.append(framing.message_of(frame, compression, max_message_size)?);
             }
         }
-        return Result<RpcResponse>.Ok(new RpcResponse(trailers_only ? meta.empty() : custom_metadata(wire.headers),
+        return Result<RpcResponse>.Ok(new RpcResponse(if (trailers_only) meta.empty() else custom_metadata(wire.headers),
             messages, final_status, custom_metadata(trailer_source)));
     };
 

@@ -448,7 +448,7 @@ export let Cache = module (
                     Optional.Some(margin) => life - age >= margin,
                     Optional.None => true,
                 };
-                return enough ? Lookup.Fresh(stored) : Lookup.Stale(stored);
+                return if (enough) Lookup.Fresh(stored) else Lookup.Stale(stored);
             }
             last forbidden = response.must_revalidate()
                 || (shared && (response.proxy_revalidate() || response.has("s-maxage")));
@@ -456,7 +456,7 @@ export let Cache = module (
                 Optional.Some(limit) => !forbidden && age - life <= limit,
                 Optional.None => false,
             };
-            return tolerated ? Lookup.Fresh(stored) : Lookup.Stale(stored);
+            return if (tolerated) Lookup.Fresh(stored) else Lookup.Stale(stored);
         };
 
         /// @brief `lookup` at the clock's current time; the clock's error, if any, is returned.
@@ -507,7 +507,7 @@ export let Cache = module (
 
         /// @brief The kind of cache, the number of entries and the capacity.
         export override let to_string = func -> string =>
-            "ResponseCache{" .. (shared ? "shared" : "private") .. ", " .. entries.length.to_string() .. "/"
+            "ResponseCache{" .. (if (shared) "shared" else "private") .. ", " .. entries.length.to_string() .. "/"
             .. capacity.to_string() .. "}";
 
         /// @brief The index of the entry for `method` and `uri`, or -1.
@@ -580,5 +580,5 @@ export let Cache = module (
     let saturate = func(value: int64) -> int64 => clamp(value, Infinity);
 
     /// @brief The larger of two values.
-    let maximum = func(a: int64, b: int64) -> int64 => a > b ? a : b;
+    let maximum = func(a: int64, b: int64) -> int64 => if (a > b) a else b;
 );

@@ -90,7 +90,7 @@ export let Program = module (
 
         /// @brief Converts the presence flag to Found or Missing, preserving an empty value.
         let lookup_of = func(found: [bool, string]) -> Lookup =>
-            found[0] ? Lookup.Found(found[1]) : Lookup.Missing;
+            if (found[0]) Lookup.Found(found[1]) else Lookup.Missing;
     );
 
     /// @brief Provides explicit termination of the current run.

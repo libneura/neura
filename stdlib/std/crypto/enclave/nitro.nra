@@ -210,7 +210,7 @@ export let Nitro = module (
             data = bytes;
         };
 
-        export let peek = func -> int => position < data.length ? data[position] as int : -1;
+        export let peek = func -> int => if (position < data.length) data[position] as int else -1;
 
         export let take_marker = func(marker: int) -> bool {
             if (peek() != marker) {
@@ -284,8 +284,8 @@ export let Nitro = module (
             return Result<Optional<uint8[list]>>.Ok(Optional<uint8[list]>.Some(bytes));
         };
 
-        export let finish = func -> Result<Unit> => position == data.length ? Result<Unit>.Ok(Unit.Value)
-            : malformed<Unit>("trailing Nitro CBOR data");
+        export let finish = func -> Result<Unit> => if (position == data.length) Result<Unit>.Ok(Unit.Value)
+            else malformed<Unit>("trailing Nitro CBOR data");
 
         export override let to_string = func -> string => "Nitro.Reader";
     );
@@ -359,7 +359,7 @@ export let Nitro = module (
         let reader = new Reader(bytes);
         // AWS emits a break-terminated map when it cannot know all claims before writing the payload.
         last indefinite = reader.take_marker(191);
-        last count = indefinite ? 9 : reader.count(5, 9)?;
+        last count = if (indefinite) 9 else reader.count(5, 9)?;
         let payload = new Payload();
         let names: string[list] = new;
         for (let i = 0; i < count; i++) {

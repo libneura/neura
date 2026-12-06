@@ -35,7 +35,7 @@ export let ArrayDeque = module (
         /// @brief Returns the element at zero-based `index` in constant time. An invalid index causes a bounds trap.
         export let get = func(index: int) -> T {
             last split = front.length;
-            return (index < split) ? front[split - 1 - index] : back[index - split];
+            return if (index < split) front[split - 1 - index] else back[index - split];
         };
 
         /// @brief Inserts `value` at the front.

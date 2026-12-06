@@ -225,7 +225,7 @@ export let Blake3 = module (
             }
         };
 
-        let start_flag = func -> int => blocks_done == 0 ? ChunkStart : 0;
+        let start_flag = func -> int => if (blocks_done == 0) ChunkStart else 0;
 
         let chunk_node = func -> Node =>
             new Node(chunk_cv, block_words(chunk_block), chunk_counter, chunk_block.length, flags | start_flag() | ChunkEnd);

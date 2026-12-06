@@ -204,7 +204,7 @@ export let ExpressionInterpreter = module:program.Entry (
         export override let evaluate = func(env: Environment) -> int64 {
             last a = left.evaluate(env);
             last b = right.evaluate(env);
-            return a < b ? 1 : 0;
+            return if (a < b) 1 else 0;
         };
     );
 
@@ -216,7 +216,7 @@ export let ExpressionInterpreter = module:program.Entry (
         export override let evaluate = func(env: Environment) -> int64 {
             last a = left.evaluate(env);
             last b = right.evaluate(env);
-            return a > b ? 1 : 0;
+            return if (a > b) 1 else 0;
         };
     );
 
@@ -228,7 +228,7 @@ export let ExpressionInterpreter = module:program.Entry (
         export override let evaluate = func(env: Environment) -> int64 {
             last a = left.evaluate(env);
             last b = right.evaluate(env);
-            return a == b ? 1 : 0;
+            return if (a == b) 1 else 0;
         };
     );
 
@@ -267,7 +267,7 @@ export let ExpressionInterpreter = module:program.Entry (
         export override let evaluate = func(env: Environment) -> int64 {
             last a = arguments[0].evaluate(env);
             last b = arguments[1].evaluate(env);
-            return a < b ? a : b;
+            return if (a < b) a else b;
         };
     );
 
@@ -279,7 +279,7 @@ export let ExpressionInterpreter = module:program.Entry (
         export override let evaluate = func(env: Environment) -> int64 {
             last a = arguments[0].evaluate(env);
             last b = arguments[1].evaluate(env);
-            return a > b ? a : b;
+            return if (a > b) a else b;
         };
     );
 
@@ -523,7 +523,7 @@ export let ExpressionInterpreter = module:program.Entry (
 
     // Appends a random expression whose nesting is at most depth.
     let generate = func(random: Random, out: builders.StringBuilder, depth: int) {
-        last choice = depth == 0 ? random.next(2) : random.next(10);
+        last choice = if (depth == 0) random.next(2) else random.next(10);
         if (choice == 0) {
             out.append_int(random.next(1000) as int64);
         } else if (choice == 1) {
@@ -536,7 +536,7 @@ export let ExpressionInterpreter = module:program.Entry (
             generate(random, out, depth - 1);
             out.append(")");
         } else if (choice == 4) {
-            out.append(random.next(2) == 0 ? "min(" : "max(");
+            out.append(if (random.next(2) == 0) "min(" else "max(");
             generate(random, out, depth - 1);
             out.append(", ");
             generate(random, out, depth - 1);
@@ -544,7 +544,7 @@ export let ExpressionInterpreter = module:program.Entry (
         } else if (choice == 5) {
             out.append("if(");
             generate(random, out, depth - 1);
-            out.append(random.next(2) == 0 ? " < " : " == ");
+            out.append(if (random.next(2) == 0) " < " else " == ");
             generate(random, out, depth - 1);
             out.append(", ");
             generate(random, out, depth - 1);

@@ -450,7 +450,7 @@ export let DcapCollateral = module (
         -> Result<string> {
         last fields = object(value)?;
         last tdx = tee_svns.length == 16;
-        if (text(fields, "id")? != (tdx ? "TDX" : "SGX") || integer(fields, "version", 3)? != 3
+        if (text(fields, "id")? != (if (tdx) "TDX" else "SGX") || integer(fields, "version", 3)? != 3
             || integer(fields, "tcbType", 0)? != 0
             || !constant_time.ct_eq(hex_value(fields, "fmspc", 6)?, pck.fmspc)
             || !constant_time.ct_eq(hex_value(fields, "pceId", 2)?, pck.pce_id)) {
@@ -469,7 +469,7 @@ export let DcapCollateral = module (
             if (tdx) {
                 // For a versioned TDX module, the first two TEE SVNs select that module below.
                 tdx_svns = parse_component_svns(array(requirements, "tdxtcbcomponents", 16)?)?;
-                last first = tee_svns[1] == 0 ? 0 : 2;
+                last first = if (tee_svns[1] == 0) 0 else 2;
                 tdx_matches = meets_svns(tee_svns, tdx_svns, first);
             }
             last key = sort_key(sgx_svns, tdx_svns, pce_svn);
@@ -533,7 +533,7 @@ export let DcapCollateral = module (
     let qe_tcb = func(value: json.JsonValue, report: uint8[list], tee: dcap.Platform, at: instant.Instant)
         -> Result<string> {
         last fields = object(value)?;
-        last expected_id = tee == dcap.Platform.Tdx ? "TD_QE" : "QE";
+        last expected_id = if (tee == dcap.Platform.Tdx) "TD_QE" else "QE";
         if (text(fields, "id")? != expected_id || integer(fields, "version", 2)? != 2) {
             return failure<string>("unsupported Intel QE identity");
         }

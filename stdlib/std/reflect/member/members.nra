@@ -36,7 +36,7 @@ export let Members = module (
 
     /// @brief The visibility of a field.
     .Since("0.3.0")
-    export let visibility = func(field: FieldInfo) -> Visibility => field.exported ? Visibility.Exported : Visibility.Private;
+    export let visibility = func(field: FieldInfo) -> Visibility => if (field.exported) Visibility.Exported else Visibility.Private;
 
     /// @brief The flags of a field.
     .Since("0.3.0")

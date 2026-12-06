@@ -31,7 +31,7 @@ export let Event = module (
 
         /// @brief Names the subscription and whether it is attached.
         export override let to_string = func -> string =>
-            "Subscription(" .. (attached ? "attached" : "detached") .. ")";
+            "Subscription(" .. (if (attached) "attached" else "detached") .. ")";
     );
 
     /// @brief One handler and its token.

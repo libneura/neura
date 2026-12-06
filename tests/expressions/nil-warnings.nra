@@ -183,7 +183,7 @@ let Resource = class implements closeable.Closeable (
 );
 
 let resource = func(present: bool) -> Resource {
-    return present ? new : nil;
+    return if (present) new else nil;
 };
 
 let using_constructor = func() -> result.Result<bool> {

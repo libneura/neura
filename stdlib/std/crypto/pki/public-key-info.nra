@@ -98,10 +98,10 @@ export let PublicKeyInfo = module (
         export let policy_algorithm = func -> Optional<Algorithm> {
             match (key_algorithm) {
                 KeyAlgorithm.Rsa => {
-                    return Optional<Algorithm>.Some(modulus_bits(rsa_modulus) < 2048 ? Algorithm.Rsa1024 : Algorithm.RsaPkcs1v15);
+                    return Optional<Algorithm>.Some(if (modulus_bits(rsa_modulus) < 2048) Algorithm.Rsa1024 else Algorithm.RsaPkcs1v15);
                 },
                 KeyAlgorithm.RsaPss => {
-                    return Optional<Algorithm>.Some(modulus_bits(rsa_modulus) < 2048 ? Algorithm.Rsa1024 : Algorithm.RsaPss);
+                    return Optional<Algorithm>.Some(if (modulus_bits(rsa_modulus) < 2048) Algorithm.Rsa1024 else Algorithm.RsaPss);
                 },
                 KeyAlgorithm.Ec => {
                     if (parameter_set == "P-256") {
@@ -177,7 +177,7 @@ export let PublicKeyInfo = module (
 
         /// @brief "SubjectPublicKeyInfo(<algorithm>[ <parameter set>], <n> key bytes)".
         export override let to_string = func -> string {
-            last set = parameter_set.byte_length > 0 ? (" " .. parameter_set) : "";
+            last set = if (parameter_set.byte_length > 0) (" " .. parameter_set) else "";
             return $"SubjectPublicKeyInfo({oids.name_of(algorithm.oid.dotted)}{set}, {key.length} key bytes)";
         };
     );

@@ -29,7 +29,7 @@ export let UnicodeNameLookup = module (
             return special_name(point, special);
         }
         if (point < 32 || (point >= 127 && point <= 159)) {
-            return entry(names.Controls, names.ControlOffsets, point < 32 ? point : point - 95);
+            return entry(names.Controls, names.ControlOffsets, if (point < 32) point else point - 95);
         }
         return stored_name(point);
     };
@@ -66,7 +66,7 @@ export let UnicodeNameLookup = module (
         }
         for (let i in 0 .. 65) {
             if (entry(names.Controls, names.ControlOffsets, i) == key) {
-                return i < 32 ? i : i + 95;
+                return if (i < 32) i else i + 95;
             }
         }
         return stored(key);
@@ -308,7 +308,7 @@ export let UnicodeNameLookup = module (
         let value = 0;
         for (let i in start .. key.byte_length) {
             last byte = key.byte_at(i) as int;
-            value = (value << 4) | (byte <= 57 ? byte - 48 : byte - 55);
+            value = (value << 4) | (if (byte <= 57) byte - 48 else byte - 55);
         }
         if (value > 1114111) {
             return -1;
@@ -317,7 +317,7 @@ export let UnicodeNameLookup = module (
         if (special < 0) {
             return -1;
         }
-        return java_name(value as uint32) == key || special_name(value, special) == key ? value : -1;
+        return if (java_name(value as uint32) == key || special_name(value, special) == key) value else -1;
     };
 
     /// @brief The code point of a Hangul syllable name, or -1.
@@ -397,7 +397,7 @@ export let UnicodeNameLookup = module (
         while (i < text.byte_length) {
             last byte = text.byte_at(i);
             if (byte < 128) {
-                bytes.append(byte >= 97 && byte <= 122 ? byte - 32 : byte);
+                bytes.append(if (byte >= 97 && byte <= 122) byte - 32 else byte);
                 i += 1;
                 continue;
             }
@@ -462,7 +462,7 @@ export let UnicodeNameLookup = module (
     /// @brief Byte-wise order of two strings.
     .Pure
     let before = func(left: string, right: string) -> bool {
-        last count = left.byte_length < right.byte_length ? left.byte_length : right.byte_length;
+        last count = if (left.byte_length < right.byte_length) left.byte_length else right.byte_length;
         for (let i in 0 .. count) {
             if (left.byte_at(i) != right.byte_at(i)) {
                 return left.byte_at(i) < right.byte_at(i);

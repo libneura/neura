@@ -76,8 +76,8 @@ export let Main = module:program.Entry (
                     },
                     _ => {},
                 }
-                console.print_line("cancelled write: " .. kind .. ", " .. (errors.message(failure).contains(
-                    "cancelled after") ? "reports the bytes sent" : errors.message(failure)));
+                console.print_line("cancelled write: " .. kind .. ", " .. (if (errors.message(failure).contains(
+                    "cancelled after")) "reports the bytes sent" else errors.message(failure)));
             },
         }
         let _ = client.close();

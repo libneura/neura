@@ -98,7 +98,7 @@ export let MemorySegment = module (
             new(native.sign_extend(load(offset, 8), 8), 0, scopes.global());
 
         /// @brief Writes a C `_Bool` as 0 or 1.
-        export let set_bool = func(offset: int64, value: bool) => store(offset, value ? 1 : 0, 1);
+        export let set_bool = func(offset: int64, value: bool) => store(offset, if (value) 1 else 0, 1);
         /// @brief Writes a signed byte.
         export let set_int8 = func(offset: int64, value: int8) => store(offset, native.signed_bits(value as int64), 1);
         /// @brief Writes an unsigned byte.

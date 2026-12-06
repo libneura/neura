@@ -84,7 +84,7 @@ export let Ipv4Addr = module (
         .Pure
         export let compare_to = func(other: Ipv4Addr) -> Ordering {
             return if (bits == other.bits) -> Ordering.Equal
-                else -> bits < other.bits ? Ordering.Less : Ordering.Greater;
+                else -> if (bits < other.bits) Ordering.Less else Ordering.Greater;
         };
 
         /// @brief Tests whether another address is an `Ipv4Addr` with the same value.

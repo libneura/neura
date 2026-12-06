@@ -417,7 +417,7 @@ export let CacheControl = module (
                         if (first_bad < 0) {
                             first_bad = element_start;
                         }
-                        last raw_start = text.byte_at(name_end) == 61 ? name_end + 1 : name_end;
+                        last raw_start = if (text.byte_at(name_end) == 61) name_end + 1 else name_end;
                         last raw = headers.trim_value(text.slice(raw_start, rest_end));
                         list.append_directive(new Directive(name, Optional<string>.Some(raw)));
                     },

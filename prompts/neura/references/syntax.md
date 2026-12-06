@@ -644,7 +644,7 @@ let Rank = class implements Comparable<Rank>, Labeled (
     export let name = func -> string => title;        // must be exported
 );
 
-let best = func<T: Comparable<T>>(a: T, b: T) -> T => a.compare_to(b) >= 0 ? a : b;
+let best = func<T: Comparable<T>>(a: T, b: T) -> T => if (a.compare_to(b) >= 0) a else b;
 
 let pick = func -> string {
     let low: Rank = new;

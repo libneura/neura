@@ -81,12 +81,12 @@ export let Scalars = module (
     /// @brief a through z become A through Z; every other value is returned as is.
     .[Pure, ThreadSafe]
     export let to_ascii_upper = func(scalar: uint32) -> uint32 =>
-        scalar >= 97 && scalar <= 122 ? scalar - 32 : scalar;
+        if (scalar >= 97 && scalar <= 122) scalar - 32 else scalar;
 
     /// @brief A through Z become a through z; every other value is returned as is.
     .[Pure, ThreadSafe]
     export let to_ascii_lower = func(scalar: uint32) -> uint32 =>
-        scalar >= 65 && scalar <= 90 ? scalar + 32 : scalar;
+        if (scalar >= 65 && scalar <= 90) scalar + 32 else scalar;
 
     /// @brief The digit's value in the radix, letters in either case, or -1 when the scalar is not a digit of
     /// the radix.
@@ -103,7 +103,7 @@ export let Scalars = module (
         } else if (scalar >= 65 && scalar <= 90) {
             value = (scalar - 55) as int;
         }
-        return value < radix ? value : -1;
+        return if (value < radix) value else -1;
     };
 
     /// @brief The lowercase digit for a value from 0 through radix - 1. A radix outside 2 through 36 traps as

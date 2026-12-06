@@ -22,7 +22,7 @@ let Limit = class (
 );
 
 let compare = func(label: string, counted: string, built: string) -> void {
-    console.print_line(label + ":" + counted + (counted == built ? "" : " MISMATCH" + built));
+    console.print_line(label + ":" + counted + (if (counted == built) "" else " MISMATCH" + built));
 };
 
 let first_square_above = func(limit: int) -> int {

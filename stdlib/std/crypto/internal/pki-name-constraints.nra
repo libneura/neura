@@ -64,7 +64,7 @@ export let PkiNameConstraints = module (
                     Optional.Some(n) => {
                         match (base.directory) {
                             Optional.Some(b) => {
-                                return n.starts_with(b) ? 1 : 0;
+                                return if (n.starts_with(b)) 1 else 0;
                             },
                             Optional.None => {
                                 return -1;
@@ -88,7 +88,7 @@ export let PkiNameConstraints = module (
         let out: uint8[list] = new;
         for (let i = 0; i < text.byte_length; i++) {
             last c = text.byte_at(i);
-            out.append(c >= 65 && c <= 90 ? c + 32 : c);
+            out.append(if (c >= 65 && c <= 90) c + 32 else c);
         }
         return utf8.decode_lossy(out);
     };
@@ -196,13 +196,13 @@ export let PkiNameConstraints = module (
         last c_at = last_at(constraint);
         if (c_at >= 0) {
             last c_host = lower(constraint.slice(c_at + 1, constraint.byte_length));
-            return local == constraint.slice(0, c_at) && host == c_host ? 1 : 0;
+            return if (local == constraint.slice(0, c_at) && host == c_host) 1 else 0;
         }
         last c = lower(constraint);
         if (c.byte_length > 0 && c.byte_at(0) == 46) {
-            return ends_with(host, c) ? 1 : 0;
+            return if (ends_with(host, c)) 1 else 0;
         }
-        return host == c ? 1 : 0;
+        return if (host == c) 1 else 0;
     };
 
     /// @brief URI: the constraint applies to the host of the URI's authority; ".host" covers subdomains only.
@@ -242,8 +242,8 @@ export let PkiNameConstraints = module (
             return -1;
         }
         if (constraint.byte_length > 0 && constraint.byte_at(0) == 46) {
-            return ends_with(host, constraint) ? 1 : 0;
+            return if (ends_with(host, constraint)) 1 else 0;
         }
-        return host == constraint ? 1 : 0;
+        return if (host == constraint) 1 else 0;
     };
 );

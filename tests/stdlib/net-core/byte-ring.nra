@@ -94,7 +94,7 @@ let ByteRingTests = module (
         test.assert_equal_int64(2, views.length as int64);
         last sink: uint8[list] = new;
         last written = test.assert_ok<int>(io.write_gather(views, func(slice: io.IoSlice) -> Result<int> {
-            last taken = slice.length() < 3 ? slice.length() : 3;
+            last taken = if (slice.length() < 3) slice.length() else 3;
             slice.slice(0, taken).append_to(sink);
             return Result<int>.Ok(taken);
         }));

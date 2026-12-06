@@ -92,7 +92,7 @@ let H2ProtocolTests = module (
             last stream = ((data[at + 5] as int) << 24) | ((data[at + 6] as int) << 16) | ((data[at + 7] as int) << 8)
                 | (data[at + 8] as int);
             let word = 0;
-            last base = at + 9 + ((data[at + 3] as int) == 7 ? 4 : 0);
+            last base = at + 9 + (if ((data[at + 3] as int) == 7) 4 else 0);
             if (base + 4 <= data.length && length >= 4) {
                 word = ((data[base] as int) << 24) | ((data[base + 1] as int) << 16) | ((data[base + 2] as int) << 8)
                     | (data[base + 3] as int);

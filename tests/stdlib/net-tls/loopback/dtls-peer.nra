@@ -80,7 +80,7 @@ export let DtlsPeer = module:program.Entry (
         console.print_line($"ADDRESS {(wire.local_address()?).to_string()}");
         last builder = config.builder();
         builder.set_versions(config.TlsVersion.Tls13, config.TlsVersion.Tls13);
-        builder.set_handshake_timeout(args[6] == "timeout" ? duration.of_millis(250) : duration.of_seconds(8));
+        builder.set_handshake_timeout(if (args[6] == "timeout") duration.of_millis(250) else duration.of_seconds(8));
         if (args[2].byte_length > 0) {
             builder.set_certificate(args[2], args[3]);
         }
@@ -153,7 +153,7 @@ export let DtlsPeer = module:program.Entry (
             }
             last attempted = stream.receive();
             wire.set_read_timeout(duration.of_seconds(5));
-            last expected = idle ? errors.IoErrorKind.TimedOut : errors.IoErrorKind.ConnectionReset;
+            last expected = if (idle) errors.IoErrorKind.TimedOut else errors.IoErrorKind.ConnectionReset;
             match (attempted) {
                 result.Result.Err(errors.Error.Io { kind, message, path }) => {
                     if (kind != expected) {
@@ -218,8 +218,8 @@ export let DtlsPeer = module:program.Entry (
             }
         } else {
             for (let index in 0 .. 2) {
-                last ping = index == 0 ? "ping-one" : "ping-two";
-                last pong = index == 0 ? "pong-one" : "pong-two";
+                last ping = if (index == 0) "ping-one" else "ping-two";
+                last pong = if (index == 0) "pong-one" else "pong-two";
                 if (server) {
                     expect_message(stream, ping)?;
                     stream.send(strings.to_bytes(wire_text(pong)))?;

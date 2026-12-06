@@ -99,7 +99,7 @@ export let UnicodeScript = module (
     /// above 0x10FFFF.
     .[Pure, ThreadSafe]
     export let of = func(code_point: uint32) -> UnicodeScript =>
-        variant(code_point > 1114111 ? 167 : lookup.range_value(Table, code_point));
+        variant(if (code_point > 1114111) 167 else lookup.range_value(Table, code_point));
 
     /// @brief The Unicode long name, such as `Old_Italic`.
     .[Pure, ThreadSafe]
@@ -116,8 +116,8 @@ export let UnicodeScript = module (
     .[Pure, ThreadSafe]
     export let for_name = func(text: string) -> Optional<UnicodeScript> {
         last index = lookup.find_loose(LooseNames, LooseOffsets, text);
-        return index < 0 ? Optional<UnicodeScript>.None
-            : Optional<UnicodeScript>.Some(variant(lookup.word(LooseVariants, index * 2, 2) as int));
+        return if (index < 0) Optional<UnicodeScript>.None
+            else Optional<UnicodeScript>.Some(variant(lookup.word(LooseVariants, index * 2, 2) as int));
     };
 
     /// @brief Every variant in declaration order.

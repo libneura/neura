@@ -204,11 +204,11 @@ export let Baggage = module (
             let count = 0;
             for (let e in members) {
                 last member = e.to_header();
-                last added = (count > 0 ? 1 : 0) + member.byte_length;
+                last added = (if (count > 0) 1 else 0) + member.byte_length;
                 if (count == MaxMembers || text.byte_length + added > MaxBytes) {
                     break;
                 }
-                text ..= (count > 0 ? "," : "") .. member;
+                text ..= (if (count > 0) "," else "") .. member;
                 count++;
             }
             return text;
@@ -281,7 +281,7 @@ export let Baggage = module (
                 for (let i = 1; i < parts.length; i++) {
                     last prop = parts[i];
                     last peq = strings.index_of(prop, "=");
-                    last pkey = trim_ows(peq < 0 ? prop : prop.slice(0, peq));
+                    last pkey = trim_ows(if (peq < 0) prop else prop.slice(0, peq));
                     return fail(start, "a property key of '" .. key .. "' is not a token") unless headers.is_token(pkey);
                     if (peq < 0) {
                         props.append(new Property(pkey, Optional<string>.None));
@@ -339,7 +339,7 @@ export let Baggage = module (
     };
 
     /// @brief The ASCII code of an uppercase hex digit for 0 to 15.
-    let upper_hex = func(value: uint8) -> uint8 => value < 10 ? value + 48 : value + 55;
+    let upper_hex = func(value: uint8) -> uint8 => if (value < 10) value + 48 else value + 55;
 
     /// @brief `text` without leading and trailing spaces and tabs.
     let trim_ows = func(text: string) -> string {

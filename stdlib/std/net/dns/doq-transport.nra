@@ -111,8 +111,8 @@ export let DoqTransport = module (
                     }
                 },
                 quic.ConnectionOutcome.Error(code) => {
-                    return failure(code, code == 12 ? "the handshake did not complete within 5 s"
-                        : code == 2 ? "the CA bundle, or the server's certificate or name, was refused" : "connecting");
+                    return failure(code, if (code == 12) "the handshake did not complete within 5 s"
+                        else if (code == 2) "the CA bundle, or the server's certificate or name, was refused" else "connecting");
                 },
             }
             let [outcome, close_code] = exchange_on(id, payload);
@@ -150,14 +150,14 @@ export let DoqTransport = module (
                     }
                 },
                 quic.WriteOutcome.Error(code) => {
-                    return [on_connection(code, code == 12 ? "the query was not sent within 0.5 s" : "sending the query"),
+                    return [on_connection(code, if (code == 12) "the query was not sent within 0.5 s" else "sending the query"),
                         NoError];
                 },
             }
             return match (quic.stream_fill(connection, stream, ReplyLimit, ReplyNanos, true)) {
                 quic.ReadOutcome.Ok(read) => judge(read),
-                quic.ReadOutcome.Error(code) => [on_connection(code, code == 12 ? "no reply within 5 s"
-                    : "reading the reply"), NoError],
+                quic.ReadOutcome.Error(code) => [on_connection(code, if (code == 12) "no reply within 5 s"
+                    else "reading the reply"), NoError],
             };
         };
 
@@ -199,7 +199,7 @@ export let DoqTransport = module (
                     return [failure_of(errors.IoErrorKind.Other, "reading the reply: the host answered error code "
                         .. code.to_string()), NoError];
                 }
-                return [failure(code as uint32, code == 12 ? "no complete reply within 5 s" : "reading the reply"),
+                return [failure(code as uint32, if (code == 12) "no complete reply within 5 s" else "reading the reply"),
                     NoError];
             }
             return [ended(ending, code), NoError];
@@ -208,14 +208,14 @@ export let DoqTransport = module (
         /// @brief A failure with the kind `code` stands for, except that a stream the provider cannot open (code
         /// 17, at the server's stream limit) is `ConnectionReset`.
         let failure = func(code: uint32, step: string) -> Result<uint8[list]> {
-            last kind = code == 17 ? 11 : code;
+            last kind = if (code == 17) 11 else code;
             return Result<uint8[list]>.Err(host_error.io(kind, "DoQ exchange failed: " .. step, server.to_string()));
         };
 
         /// @brief The failure of a call on the open connection: code 1 is a connection the provider no longer
         /// holds, `Closed`, as `Std.Net.Quic` reports it.
         let on_connection = func(code: uint32, step: string) -> Result<uint8[list]> =>
-            code == 1 ? failure_of(errors.IoErrorKind.Closed, step .. ": the connection is closed") : failure(code, step);
+            if (code == 1) failure_of(errors.IoErrorKind.Closed, step .. ": the connection is closed") else failure(code, step);
 
         /// @brief A failure of `kind`, which no host code stands for here.
         let failure_of = func(kind: errors.IoErrorKind, step: string) -> Result<uint8[list]> =>

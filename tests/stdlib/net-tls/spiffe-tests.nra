@@ -177,7 +177,7 @@ let SpiffeTests = module (
         last token = vectors.Jwt;
         last signature_start = strings.last_index_of(token, ".") + 1;
         // Change only the first base64url digit of the signature.
-        last digit = token.byte_at(signature_start) == 65 ? "B" : "A";
+        last digit = if (token.byte_at(signature_start) == 65) "B" else "A";
         last tampered = token.slice(0, signature_start) .. digit .. token.slice(signature_start + 1, token.byte_length);
         last invalid_signature = test.assert_err<spiffe.SpiffeId>(
             spiffe.verify_jwt_svid(tampered, vectors.Jwks, "test-audience", "example.test", clock));

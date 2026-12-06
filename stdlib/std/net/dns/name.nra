@@ -285,7 +285,7 @@ export let Name = module (
         Result<DnsName>.Err(errors.Error.Parse { kind: kind, offset: at, message: text });
 
     /// @brief An ASCII letter lowered.
-    let lower_byte = func(b: uint8) -> uint8 => (b >= 65 && b <= 90) ? b + 32 : b;
+    let lower_byte = func(b: uint8) -> uint8 => if (b >= 65 && b <= 90) b + 32 else b;
 
     /// @brief A copy with ASCII letters lowered.
     let lower_bytes = func(bytes: uint8[list]) -> uint8[list] {

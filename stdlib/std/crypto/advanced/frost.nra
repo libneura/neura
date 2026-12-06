@@ -964,7 +964,7 @@ export let Frost = module (
             return deal_generated(suite, g, threshold, participants, generator.fill(threshold * width), width);
         };
 
-    let dealer_random_width = func(g: core.Group) -> int => g.scalar_length == 57 ? 114 : 64;
+    let dealer_random_width = func(g: core.Group) -> int => if (g.scalar_length == 57) 114 else 64;
 
     let deal_generated = func(suite: Suite, g: core.Group, threshold: int, participants: int,
         randomness: uint8[list], width: int) -> Result<DealerPackage> {

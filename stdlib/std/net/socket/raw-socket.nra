@@ -113,7 +113,7 @@ export let RawSocket = module (
         if (protocol < 0 || protocol > 255) {
             trap_with_message("invalid argument: protocol");
         }
-        last code = family == AddressFamily.Ipv4 ? 4 : 6;
+        last code = if (family == AddressFamily.Ipv4) 4 else 6;
         return match (host.raw_open(code, protocol)) {
             host.IdOutcome.Ok(id) => Result<RawSocket>.Ok(new RawSocket(id, family, protocol)),
             host.IdOutcome.Error(failure) => Result<RawSocket>.Err(

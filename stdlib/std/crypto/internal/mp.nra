@@ -43,7 +43,7 @@ export let Mp = module (
     export let resize = func(a: uint32[list], n: int) -> uint32[list] {
         let out: uint32[list] = new;
         for (let i = 0; i < n; i++) {
-            out.append(i < a.length ? a[i] : 0);
+            out.append(if (i < a.length) a[i] else 0);
         }
         for (let i = n; i < a.length; i++) {
             if (a[i] != 0) {
@@ -119,7 +119,7 @@ export let Mp = module (
     export let to_bytes_be = func(a: uint32[list], length: int) -> uint8[list] {
         let out: uint8[list] = new;
         for (let i = length - 1; i >= 0; i--) {
-            out.append(i / 4 < a.length ? ((a[i / 4] >> ((i % 4) * 8)) & 255) as uint8 : 0);
+            out.append(if (i / 4 < a.length) ((a[i / 4] >> ((i % 4) * 8)) & 255) as uint8 else 0);
         }
         return out;
     };
@@ -128,7 +128,7 @@ export let Mp = module (
     export let to_bytes_le = func(a: uint32[list], length: int) -> uint8[list] {
         let out: uint8[list] = new;
         for (let i = 0; i < length; i++) {
-            out.append(i / 4 < a.length ? ((a[i / 4] >> ((i % 4) * 8)) & 255) as uint8 : 0);
+            out.append(if (i / 4 < a.length) ((a[i / 4] >> ((i % 4) * 8)) & 255) as uint8 else 0);
         }
         return out;
     };
@@ -234,7 +234,7 @@ export let Mp = module (
 
     /// @brief Bit `index` of the number (0 is the least significant), 0 beyond its length.
     export let bit = func(a: uint32[list], index: int) -> uint32 =>
-        index / 32 < a.length ? (a[index / 32] >> (index % 32)) & 1 : 0;
+        if (index / 32 < a.length) (a[index / 32] >> (index % 32)) & 1 else 0;
 
     /// @brief The position of the highest one bit plus one; 0 for zero. Not branch-free: for public values.
     export let bit_length = func(a: uint32[list]) -> int {
@@ -552,7 +552,7 @@ export let Mp = module (
                     acc = sqr(acc);
                 }
                 if (((exponent >> i) & 1) == 1) {
-                    acc = started ? mul(acc, base) : base;
+                    acc = if (started) mul(acc, base) else base;
                     started = true;
                 }
             }

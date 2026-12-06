@@ -21,8 +21,8 @@ let JsonCodec = module:program.Entry (
         let n = result.value_or<int>(int32s.parse(args[0]), 0);
         let matched = 0;
         for (let i = 0; i < n; i++) {
-            last note = i % 3 == 0 ? Optional<string>.None : Optional<string>.Some("n" + i.to_string());
-            last user = new User(i as int64, "user", i % 2 == 0 ? Mode.Fast : Mode.Slow, note);
+            last note = if (i % 3 == 0) Optional<string>.None else Optional<string>.Some("n" + i.to_string());
+            last user = new User(i as int64, "user", if (i % 2 == 0) Mode.Fast else Mode.Slow, note);
             match (UserJson.encode(user)) {
                 Result.Ok(text) => {
                     match (UserJson.decode(text)) {

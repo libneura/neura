@@ -22,7 +22,7 @@ export let Int8 = module implements Additive<int8>, Multiplicative<int8>, Ordere
 
     /// @brief Traps (reason 1) for Min, from the negation.
     .[Pure, ThreadSafe]
-    export let abs = func(v: int8) -> int8 => v < 0 ? -v : v;
+    export let abs = func(v: int8) -> int8 => if (v < 0) -v else v;
 
     /// @brief Returns minus one, zero, or one according to the sign of the value.
     .[Pure, ThreadSafe]
@@ -35,11 +35,11 @@ export let Int8 = module implements Additive<int8>, Multiplicative<int8>, Ordere
 
     /// @brief Returns the smaller of the two operands.
     .[Pure, ThreadSafe]
-    export let min = func(a: int8, b: int8) -> int8 => b < a ? b : a;
+    export let min = func(a: int8, b: int8) -> int8 => if (b < a) b else a;
 
     /// @brief Returns the larger of the two operands.
     .[Pure, ThreadSafe]
-    export let max = func(a: int8, b: int8) -> int8 => b > a ? b : a;
+    export let max = func(a: int8, b: int8) -> int8 => if (b > a) b else a;
 
     /// @brief Traps with "invalid argument: low exceeds high".
     .[Pure, ThreadSafe]

@@ -80,7 +80,7 @@ let make = func -> SharedPointer<Holder> {
 
 let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
-        let mode = args.length != 0 ? args[0] : "plain";
+        let mode = if (args.length != 0) args[0] else "plain";
         let kept = chain(300);
         let extra: int64 = 0;
         if (mode == "churn" || mode == "mixed") {

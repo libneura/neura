@@ -281,11 +281,11 @@ export let Handshake = module (
         let joined = "";
         for (let header in headers) {
             if (strings.equals_ignore_ascii_case(header.name, name)) {
-                joined = found ? joined .. ", " .. header.value : header.value;
+                joined = if (found) joined .. ", " .. header.value else header.value;
                 found = true;
             }
         }
-        return found ? Optional<string>.Some(joined) : Optional<string>.None;
+        return if (found) Optional<string>.Some(joined) else Optional<string>.None;
     };
 
     /// @brief The trimmed, non-empty elements of a comma-separated header value.
@@ -418,7 +418,7 @@ export let Handshake = module (
         last names: string[list] = new;
         for (let element in split_list(value)) {
             last semicolon = strings.index_of(element, ";");
-            last name = semicolon < 0 ? element : strings.trim(element.slice(0, semicolon));
+            last name = if (semicolon < 0) element else strings.trim(element.slice(0, semicolon));
             names.append(name);
         }
         return names;
@@ -500,7 +500,7 @@ export let Handshake = module (
             }
             status = status * 10 + ((digit - 48) as int);
         }
-        last reason = parts.length == 3 ? parts[2] : "";
+        last reason = if (parts.length == 3) parts[2] else "";
         last headers: Header[list] = new;
         for (let i = 1; i < lines.length; i++) {
             match (parse_header_line(lines[i])) {

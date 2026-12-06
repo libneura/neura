@@ -245,7 +245,7 @@ export let PkiPolicyTree = module (
             return out;
         };
 
-        export override let to_string = func -> string => is_null ? "PolicyTree(NULL)" : $"PolicyTree({nodes.length} nodes)";
+        export override let to_string = func -> string => if (is_null) "PolicyTree(NULL)" else $"PolicyTree({nodes.length} nodes)";
     );
 
     let contains = func(items: string[list], value: string) -> bool {

@@ -98,7 +98,7 @@ export let Session = module (
 
         /// @brief The authority, path and origin.
         export override let to_string = func -> string =>
-            "SessionRequest(" .. authority .. path .. (origin.byte_length > 0 ? ", origin " .. origin : "") .. ")";
+            "SessionRequest(" .. authority .. path .. (if (origin.byte_length > 0) ", origin " .. origin else "") .. ")";
     );
 
     /// @brief The request fields that open a session (draft section 3.2). An empty origin is left out.
@@ -198,7 +198,7 @@ export let Session = module (
         .NoDiscard
         export let open_stream = func(bidirectional: bool) -> Result<int64> {
             last stream = quic_open_stream(connection, bidirectional)?;
-            last header = bidirectional ? wire.bidi_stream_header(session_id) : wire.uni_stream_header(session_id);
+            last header = if (bidirectional) wire.bidi_stream_header(session_id) else wire.uni_stream_header(session_id);
             quic_stream_write(connection, stream, header, false)?;
             return Result<int64>.Ok(stream);
         };
@@ -264,7 +264,7 @@ export let Session = module (
 
         /// @brief The session ID and role.
         export override let to_string = func -> string =>
-            "WebTransportSession(" .. session_id.to_string() .. ", " .. (is_client ? "client" : "server") .. ")";
+            "WebTransportSession(" .. session_id.to_string() .. ", " .. (if (is_client) "client" else "server") .. ")";
     );
 
     /// @brief Opens a QUIC connection to `authority`, waits for the server's settings to allow WebTransport, and

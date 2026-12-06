@@ -1,13 +1,13 @@
 error[E0450]: a list is constructed with 'new', and this list literal is not
- --> $DIR/conditional.nra:3:19
+ --> $DIR/conditional.nra:3:22
   |
-3 |     return flag ? [1] : [];
-  |                   ^^^ the expected type is int32[list]
+3 |     return if (flag) [1] else [];
+  |                      ^^^ the expected type is int32[list]
   |
   = note: a bare literal or range is an array; a list needs 'new'
 help: construct the list with 'new'
   |
-3 |     return flag ? new([1]) : [];
-  |                   ++++   +
+3 |     return if (flag) new([1]) else [];
+  |                      ++++   +
 
 For more information about this error, try `neura explain E0450`.

@@ -44,7 +44,7 @@ let Main = module:program.Entry (
         describe("generic", wrap<int>(9));
         let rows: int[list][list] = new([new([1]), new([2, 3]), new]);
         console.print_line(rows.length.to_string() + " " + rows[1].length.to_string() + " " + rows[2].length.to_string());
-        let picked: int[list] = args.length > 100 ? new([1]) : new([2, 2]);
+        let picked: int[list] = if (args.length > 100) new([1]) else new([2, 2]);
         describe("conditional", picked);
         let array: int[] = [1, 2, 3];
         console.print_line(array.length.to_string());

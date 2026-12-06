@@ -33,9 +33,9 @@ let use = func(count: int, ok: bool, label: Label) {
         // a comment between the label and the value
         c:
         3);
-    let conditional = one(value: ok ? 1 : 2);
+    let conditional = one(value: if (ok) 1 else 2);
     let stepped = pick(flag: true, r: new(0 .. 10 : 2));
-    let positional = one(ok ? count : 2);
+    let positional = one(if (ok) count else 2);
     let same = tally(count: count);
     let point = new Point(y: 2, x: 1);
     let chosen = mixed(b: "x", a: 1);

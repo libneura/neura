@@ -33,10 +33,10 @@ export let HybridKem768 = module (
     let invalid = func<T>(code: string, text: string) -> Result<T> => Result<T>.Err(error.custom(code, text));
 
     export let expand = func(seed: uint8[list], x_wing: bool) -> uint8[list] {
-        if (seed.length != (x_wing ? ScalarLength : ExpandedSeedLength)) {
+        if (seed.length != (if (x_wing) ScalarLength else ExpandedSeedLength)) {
             trap_with_message("invalid argument: wrong hybrid KEM seed length");
         }
-        return x_wing ? sha3.shake256(seed, ExpandedSeedLength) : words.copy(seed);
+        return if (x_wing) sha3.shake256(seed, ExpandedSeedLength) else words.copy(seed);
     };
 
     let ml_private = func(kem: ml_kem.MlKem, expanded: uint8[list]) -> ml_kem.MlKemPrivateKey {

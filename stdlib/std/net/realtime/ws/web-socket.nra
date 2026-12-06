@@ -93,7 +93,7 @@ export let WebSocket = module (
         /// @brief The three limits, and permessage-deflate when it is on.
         export override let to_string = func -> string =>
             "WebSocketOptions(frame " .. max_frame_size.to_string() .. ", message " .. max_message_size.to_string()
-            .. ", fragment " .. max_fragment_size.to_string() .. (permessage_deflate ? ", permessage-deflate" : "")
+            .. ", fragment " .. max_fragment_size.to_string() .. (if (permessage_deflate) ", permessage-deflate" else "")
             .. ")";
     );
 
@@ -217,7 +217,7 @@ export let WebSocket = module (
             assembler = assembler_for(limits, codec);
             // RSV1 marks a compressed message once permessage-deflate is agreed (RFC 7692 section 6).
             decoder = new frames.FrameDecoder(endpoint, limits.max_frame_size,
-                is_some<permessage.DeflateParams>(deflate_params) ? 4 : 0);
+                if (is_some<permessage.DeflateParams>(deflate_params)) 4 else 0);
             decoder.push(leftover);
         };
 
@@ -360,8 +360,8 @@ export let WebSocket = module (
                             state = ReadyState.Closed;
                             let _ = transport.close();
                         }
-                        return close_status.status_of(problem) == close_status.AbnormalClosure
-                            ? Result<Unit>.Ok(Unit.Value) : Result<Unit>.Err(problem);
+                        return if (close_status.status_of(problem) == close_status.AbnormalClosure)
+                            Result<Unit>.Ok(Unit.Value) else Result<Unit>.Err(problem);
                     },
                     Result.Ok(_) => {},
                 }

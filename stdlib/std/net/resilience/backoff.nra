@@ -57,9 +57,9 @@ export let Backoff = module (
             }
             let c = base;
             for (let i = 1; i < attempt && c < cap; i++) {
-                c = c > cap / 2 ? cap : c * 2;
+                c = if (c > cap / 2) cap else c * 2;
             }
-            return durations.of_nanos(c < cap ? c : cap);
+            return durations.of_nanos(if (c < cap) c else cap);
         };
 
         /// @brief The delay before retry `attempt`, drawing one random value for `Full` and `Equal` jitter.

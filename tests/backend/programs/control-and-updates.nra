@@ -86,7 +86,7 @@ let Main = module:program.Entry (
 
     let verify_selection_and_equality = func {
         let value = 0;
-        let result: int = true ? false ? 17 : ++value : 1 / 0;
+        let result: int = if (true) if (false) 17 else ++value else 1 / 0;
         test.assert_equal_int32(1, result);
         test.assert_equal_int32(1, value);
         test.assert([1, 2] === [1, 2]);

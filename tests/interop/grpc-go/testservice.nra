@@ -152,7 +152,7 @@ let unary_call = func(request: calls.RpcRequest) -> result.Result<calls.RpcRespo
             statuses.of_error(failure(ask)), trailers));
     }
     last messages: uint8[list][list] = new;
-    messages.append(response_of(ask.sizes.length > 0 ? ask.sizes[0] : 0));
+    messages.append(response_of(if (ask.sizes.length > 0) ask.sizes[0] else 0));
     return result.Result<calls.RpcResponse>.Ok(new calls.RpcResponse(headers, messages, statuses.ok(), trailers));
 };
 
@@ -225,8 +225,8 @@ let make_server = func() -> grpc.GrpcServer {
 
 // The client side.
 
-let check = func(ok: bool, what: string) -> result.Result<unit.Unit> => ok ? result.Result<unit.Unit>.Ok(unit.Unit.Value)
-    : result.Result<unit.Unit>.Err(errors.custom("interop.check", what));
+let check = func(ok: bool, what: string) -> result.Result<unit.Unit> => if (ok) result.Result<unit.Unit>.Ok(unit.Unit.Value)
+    else result.Result<unit.Unit>.Err(errors.custom("interop.check", what));
 
 let none = func -> optional.Optional<duration.Duration> => optional.Optional<duration.Duration>.None;
 
@@ -385,8 +385,8 @@ let run_case = func(channel: grpc.GrpcChannel, name: string) -> result.Result<un
         return check(streamed.length == 1 && streamed[0].length == 3, "the streaming trailing metadata");
     }
     if (name == "status_code_and_message" || name == "special_status_message") {
-        last text = name == "status_code_and_message" ? "test status message"
-            : "\t\ntest with whitespace\r\nand Unicode BMP \u{263A} and non-BMP \u{1F608}\t\n";
+        last text = if (name == "status_code_and_message") "test status message"
+            else "\t\ntest with whitespace\r\nand Unicode BMP \u{263A} and non-BMP \u{1F608}\t\n";
         last failed = channel.unary(method("UnaryCall"), simple_request(0, 0, 2, text), meta.empty(), none());
         check(code_of(failed) == 2, "the unary code")?;
         match (failed) {

@@ -34,7 +34,7 @@ export let RsaBlindSignature = module (
         variant == Variant.PssRandomized || variant == Variant.PssZeroRandomized;
 
     let salt_size = func(variant: Variant) -> int =>
-        variant == Variant.PssRandomized || variant == Variant.PssDeterministic ? 48 : 0;
+        if (variant == Variant.PssRandomized || variant == Variant.PssDeterministic) 48 else 0;
 
     /// @brief A blinded request and its private, one-use unblinding state.
     /// @see [Std.Crypto.Advanced.RsaBlindSignature](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Advanced-RsaBlindSignature)
@@ -141,7 +141,7 @@ export let RsaBlindSignature = module (
         /// @see [Std.Crypto.Advanced.RsaBlindSignature](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Advanced-RsaBlindSignature)
         .[NoDiscard, Since("0.3.0")]
         export let prepare_with_prefix = func(message: uint8[list], prefix: uint8[list]) -> uint8[list] {
-            if (prefix.length != (modifies_message(suite) ? 32 : 0)) {
+            if (prefix.length != (if (modifies_message(suite)) 32 else 0)) {
                 trap_with_message("invalid argument: wrong RSA blind message prefix length");
             }
             return words.concat(prefix, message);

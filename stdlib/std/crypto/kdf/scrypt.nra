@@ -86,7 +86,7 @@ export let Scrypt = module (
             }
             salsa20.core8(t, 0, scratch);
             // Even blocks go to the first half, odd blocks to the second.
-            last target = (i % 2 == 0 ? i / 2 : r + i / 2) * 16;
+            last target = (if (i % 2 == 0) i / 2 else r + i / 2) * 16;
             for (let k in 0 .. 16) {
                 y[target + k] = t[k];
             }

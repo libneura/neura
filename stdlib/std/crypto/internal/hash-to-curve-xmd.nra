@@ -47,7 +47,7 @@ export let HashToCurveXmd = module (
             block.update(domain);
             previous = block.finish();
             last needed = length - out.length;
-            last take = needed < width ? needed : width;
+            last take = if (needed < width) needed else width;
             for (let j = 0; j < take; j++) {
                 out.append(previous[j]);
             }

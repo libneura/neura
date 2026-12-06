@@ -370,7 +370,7 @@ export let Client = module (
     .[NoDiscard, Pure]
     export let is_event_stream = func(content_type: string) -> bool {
         last semicolon = strings.index_of(content_type, ";");
-        last media = semicolon < 0 ? content_type : content_type.slice(0, semicolon);
+        last media = if (semicolon < 0) content_type else content_type.slice(0, semicolon);
         return strings.equals_ignore_ascii_case(strings.trim(media), EventStreamType);
     };
 

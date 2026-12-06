@@ -111,7 +111,7 @@ export let BiscuitAuthorizer = module (
 
         let letter = func(at: int) -> bool {
             last first = source.byte_at(at);
-            return first < 128 ? alpha(first) : characters.is_letter(strings.code_point_at(source, at));
+            return if (first < 128) alpha(first) else characters.is_letter(strings.code_point_at(source, at));
         };
 
         let name_part = func(at: int) -> bool {
@@ -269,7 +269,7 @@ export let BiscuitAuthorizer = module (
             }
             offset += 6;
             last seconds = (hours * 3600 + minutes * 60) as int64;
-            return Result<int64>.Ok(positive ? seconds : -seconds);
+            return Result<int64>.Ok(if (positive) seconds else -seconds);
         };
 
         let integer_term = func -> Result<expr.Term> {
@@ -580,7 +580,7 @@ export let BiscuitAuthorizer = module (
                 }
                 if (method == "length" || method == "type") {
                     expect(")")?;
-                    add_operation(out, new expr.Operation(expr.OperationKind.Unary, method == "length" ? 2 : 3))?;
+                    add_operation(out, new expr.Operation(expr.OperationKind.Unary, if (method == "length") 2 else 3))?;
                     continue;
                 }
 

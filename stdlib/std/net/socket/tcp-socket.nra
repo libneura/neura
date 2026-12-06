@@ -128,7 +128,7 @@ export let TcpSocket = module (
         .NoDiscard
         export let shutdown = func(how: Shutdown) -> Result<Unit> {
             return Result<Unit>.Err(bytes.closed("socket", label)) unless open_now;
-            last code = how == Shutdown.Read ? 0 : how == Shutdown.Write ? 1 : 2;
+            last code = if (how == Shutdown.Read) 0 else if (how == Shutdown.Write) 1 else 2;
             return match (host.shutdown(id, code)) {
                 host.DoneOutcome.Ok => bytes.ok(),
                 host.DoneOutcome.Error(failure) => Result<Unit>.Err(host_error.io(failure, "shutdown failed", label)),
@@ -218,8 +218,8 @@ export let TcpSocket = module (
             let deadline: int64 = 0;
             while (written < data.length) {
                 // A short write must not repeatedly copy a large list across the host boundary.
-                last limit = data.length - written > 65536 ? written + 65536 : data.length;
-                last part = written == 0 && limit == data.length ? data : bytes.copy_range(data, written, limit);
+                last limit = if (data.length - written > 65536) written + 65536 else data.length;
+                last part = if (written == 0 && limit == data.length) data else bytes.copy_range(data, written, limit);
                 match (host.send_zerocopy(id, part, deadline)) {
                     host.TransferOutcome.Ok(sent) => {
                         if (sent[0] <= 0 || sent[0] > part.length) {
@@ -268,8 +268,8 @@ export let TcpSocket = module (
         support.check_kind(options, SocketKind.TcpStream);
         last nanos = support.timeout_nanos(timeout);
         last text = address.to_string();
-        last outcome = options.multipath ? host.mptcp_connect(address.host_text(), address.port, nanos)
-            : host.connect(address.host_text(), address.port, nanos);
+        last outcome = if (options.multipath) host.mptcp_connect(address.host_text(), address.port, nanos)
+            else host.connect(address.host_text(), address.port, nanos);
         let id: int64 = 0;
         match (outcome) {
             host.IdOutcome.Ok(opened) => {

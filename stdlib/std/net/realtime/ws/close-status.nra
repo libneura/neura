@@ -85,7 +85,7 @@ export let CloseStatus = module (
 
         /// @brief `code reason`, or the code alone.
         export override let to_string = func -> string =>
-            reason.byte_length == 0 ? code.to_string() : code.to_string() .. " " .. reason;
+            if (reason.byte_length == 0) code.to_string() else code.to_string() .. " " .. reason;
     );
 
     /// @brief The error detail of a WebSocket failure: the status the connection closes with and a message.
@@ -134,7 +134,7 @@ export let CloseStatus = module (
     /// error.
     .NoDiscard
     export let status_of = func(problem: errors.Error) -> int => match (problem) {
-        errors.Error.Custom(detail) => detail is ProtocolFailure ? (detail as ProtocolFailure).status : InternalError,
+        errors.Error.Custom(detail) => if (detail is ProtocolFailure) (detail as ProtocolFailure).status else InternalError,
         _ => InternalError,
     };
 

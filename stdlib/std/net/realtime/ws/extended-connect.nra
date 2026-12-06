@@ -50,7 +50,7 @@ export let ExtendedConnect = module (
         last list: handshake.Header[list] = new;
         list.append(new handshake.Header(":method", "CONNECT"));
         list.append(new handshake.Header(":protocol", ProtocolToken));
-        list.append(new handshake.Header(":scheme", secure ? "https" : "http"));
+        list.append(new handshake.Header(":scheme", if (secure) "https" else "http"));
         list.append(new handshake.Header(":path", path));
         list.append(new handshake.Header(":authority", authority));
         if (protocols.length > 0) {
@@ -171,8 +171,8 @@ export let ExtendedConnect = module (
     .[NoDiscard, Since("0.3.1")]
     export let connect_http2 = func(secure: bool, authority: string, path: string, protocols: string[list],
         random: Random, options: ws.WebSocketOptions) -> Result<ws.WebSocket> {
-        last client = secure ? h2.connect_client(authority, new h2.H2Settings())?
-            : h2.connect_cleartext(authority, duration.of_seconds(30), new h2.H2Settings())?;
+        last client = if (secure) h2.connect_client(authority, new h2.H2Settings())?
+            else h2.connect_cleartext(authority, duration.of_seconds(30), new h2.H2Settings())?;
         match (open_on(client, path, protocols, random, options, true)) {
             Result.Ok(socket) => {
                 return Result<ws.WebSocket>.Ok(socket);
@@ -212,7 +212,7 @@ export let ExtendedConnect = module (
                 }
                 match (validate_response(protocols, "", received)) {
                     Result.Ok(acceptance) => {
-                        last transport = owns ? new h2.H2StreamTransport(stream, client) : new h2.H2StreamTransport(stream);
+                        last transport = if (owns) new h2.H2StreamTransport(stream, client) else new h2.H2StreamTransport(stream);
                         return Result<ws.WebSocket>.Ok(ws.over_upgraded(transport, frames.Role.Client, random, options,
                             acceptance.protocol));
                     },

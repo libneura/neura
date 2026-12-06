@@ -57,7 +57,7 @@ export let Oprf = module (
 
     let valid_input = func(input: uint8[list]) -> bool => input.length < 65535;
 
-    let valid_info = func(mode: Mode, info: uint8[list]) -> bool => mode == Mode.Partial ? valid_input(info) : info.length == 0;
+    let valid_info = func(mode: Mode, info: uint8[list]) -> bool => if (mode == Mode.Partial) valid_input(info) else info.length == 0;
 
     let valid_batch = func(count: int) -> bool => count > 0 && count <= 65536;
 
@@ -392,7 +392,7 @@ export let Oprf = module (
                     return fail<uint8[list][list]>("base OPRF responses have no proof");
                 }
             } else {
-                last valid = mode == Mode.Verifiable ? (proof_valid(group, mode, proof_key, elements, evaluated, proof)?) : (proof_valid(group, mode, proof_key, evaluated, elements, proof)?);
+                last valid = if (mode == Mode.Verifiable) (proof_valid(group, mode, proof_key, elements, evaluated, proof)?) else (proof_valid(group, mode, proof_key, evaluated, elements, proof)?);
                 return fail<uint8[list][list]>("the OPRF proof is invalid") unless valid;
             }
             let outputs: uint8[list][list] = new;
@@ -627,7 +627,7 @@ export let Oprf = module (
         let evaluate_points = func(group: groups.Group, blinded: class [list], info, proof_nonce: uint8[list]) -> Result<Evaluation> {
             last scalar = review_info(group, info)?;
             defer wipe_scalar(scalar);
-            last multiplier = mode == Mode.Partial ? group.scalar_invert(scalar) : scalar;
+            last multiplier = if (mode == Mode.Partial) group.scalar_invert(scalar) else scalar;
             let evaluated: class [list] = new;
             let encoded: uint8[list][list] = new;
             for (let point in blinded) {
@@ -646,7 +646,7 @@ export let Oprf = module (
             }
             last nonce = nonzero_scalar(group, proof_nonce);
             defer wipe_scalar(nonce);
-            last proof = mode == Mode.Verifiable ? (prove(group, mode, scalar, nonce, public_point, blinded, evaluated)?) : (prove(group, mode, scalar, nonce, group.multiply_base(scalar), evaluated, blinded)?);
+            last proof = if (mode == Mode.Verifiable) (prove(group, mode, scalar, nonce, public_point, blinded, evaluated)?) else (prove(group, mode, scalar, nonce, group.multiply_base(scalar), evaluated, blinded)?);
             return Result<Evaluation>.Ok(new Evaluation(encoded, proof));
         };
 
@@ -703,7 +703,7 @@ export let Oprf = module (
                 return fail<uint8[list]>("the input mapped to the identity");
             }
             last scalar = review_info(group, info)?;
-            last multiplier = mode == Mode.Partial ? group.scalar_invert(scalar) : scalar;
+            last multiplier = if (mode == Mode.Partial) group.scalar_invert(scalar) else scalar;
             last output = finish(group, mode, input, info, group.multiply(multiplier, point));
             wipe_scalar(scalar);
             if (mode == Mode.Partial) {

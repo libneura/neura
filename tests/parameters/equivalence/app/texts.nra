@@ -17,12 +17,12 @@ let Texts = module (
     export extension let label = func(box: Box) -> string => "extension label";
     export extension let secret = func(box: Box) -> string => "extension secret";
     export extension let concat = func(text: string, other: string) -> string => "extension concat";
-    export extension let describe = func(box: Box = nil) -> string => box == nil ? "nil box" : "a box";
+    export extension let describe = func(box: Box = nil) -> string => if (box == nil) "nil box" else "a box";
     export extension let bump = func(value: &int, by: int) {
         value += by;
     };
     export extension let count = func<T>(items: T[list]) -> int => items.length;
     export let Light = enum (Red, Green);
-    export extension let next = func(light: Light) -> Light => light == Light.Red ? Light.Green : Light.Red;
+    export extension let next = func(light: Light) -> Light => if (light == Light.Red) Light.Green else Light.Red;
     export extension let flipped = func(flag: bool) -> bool => !flag;
 );

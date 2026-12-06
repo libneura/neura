@@ -360,7 +360,7 @@ export let HostName = module (
         let out: uint8[list] = new;
         for (let i = 0; i < text.byte_length; i++) {
             last c = text.byte_at(i);
-            out.append(c >= 65 && c <= 90 ? c + 32 : c);
+            out.append(if (c >= 65 && c <= 90) c + 32 else c);
         }
         return utf8.decode_lossy(out);
     };

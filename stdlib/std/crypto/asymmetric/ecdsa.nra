@@ -486,7 +486,7 @@ export let Ecdsa = module (
             if ((der[start] & 128) != 0 || (der[start] == 0 && field[0] > 1 && der[start + 1] < 128)) {
                 return fail;
             }
-            last skip = der[start] == 0 ? 1 : 0;
+            last skip = if (der[start] == 0) 1 else 0;
             match (g.scalar_in_range(words.slice(der, start + skip, end))) {
                 Optional.None => {
                     return fail;

@@ -83,9 +83,9 @@ let H2OverlapClient = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         scope (test) {
             let _ = spawn heartbeat();
-            last outcome = (args[0] == "cancel-connect" || args[0] == "cancel-close")
-                ? cancel_operation(args[0], args[1], args[2])
-                : exercise(args[0], args[1], args[2], channels.open<int>(1)[0]);
+            last outcome = if (args[0] == "cancel-connect" || args[0] == "cancel-close")
+                cancel_operation(args[0], args[1], args[2])
+                else exercise(args[0], args[1], args[2], channels.open<int>(1)[0]);
             test.cancel();
             match (outcome) {
                 result.Result.Err(errors.Error.Io { kind, message: _, path: _ }) => {

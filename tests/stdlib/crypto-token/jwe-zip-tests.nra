@@ -55,7 +55,7 @@ let JweZipTests = module (
         // A changed tag or ciphertext fails authentication; nothing is inflated.
         let segments = strings.split(node_token(), ".");
         last tag = segments[4];
-        segments[4] = (strings.starts_with(tag, "A") ? "B" : "A") + strings.slice_from(tag, 1);
+        segments[4] = (if (strings.starts_with(tag, "A")) "B" else "A") + strings.slice_from(tag, 1);
         test.assert_equal_string("crypto.authentication_failed",
             code(test.assert_err(jwe.open(key(), strings.join(segments, ".")))));
         // Another zip value is refused before decryption.

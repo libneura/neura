@@ -85,7 +85,7 @@ export let UdpSocket = module (
         .Since("0.3.1")
         export let set_receive_coalescing = func(enabled: bool) -> Result<Unit> {
             return Result<Unit>.Err(bytes.closed("socket", bound.to_string())) unless open_now;
-            return match (host.set_option(id, 14, enabled ? 1 : 0)) {
+            return match (host.set_option(id, 14, if (enabled) 1 else 0)) {
                 host.DoneOutcome.Ok => bytes.ok(),
                 host.DoneOutcome.Error(code) => Result<Unit>.Err(
                     host_error.io(code, "setting receive coalescing failed", bound.to_string())),
@@ -137,9 +137,9 @@ export let UdpSocket = module (
         support.check_kind(options, SocketKind.Udp);
         last text = address.to_string();
         last at_bind = support.needs_bind_time(options);
-        last outcome = at_bind ? host.udp_bind_with_options(address.host_text(), address.port,
+        last outcome = if (at_bind) host.udp_bind_with_options(address.host_text(), address.port,
             support.numbers(options), support.values(options))
-            : host.udp_bind(address.host_text(), address.port);
+            else host.udp_bind(address.host_text(), address.port);
         let id: int64 = 0;
         match (outcome) {
             host.IdOutcome.Ok(opened) => {

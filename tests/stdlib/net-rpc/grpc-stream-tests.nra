@@ -540,8 +540,8 @@ let GrpcStreamTests = module (
         export let receive = func -> result.Result<optional.Optional<uint8[list]>> {
             last got = inner.receive();
             return match (got) {
-                result.Result.Ok(chunk) => optional.is_some<uint8[list]>(chunk) ? got
-                    : result.Result<optional.Optional<uint8[list]>>.Err(errors.Error.Io {
+                result.Result.Ok(chunk) => if (optional.is_some<uint8[list]>(chunk)) got
+                    else result.Result<optional.Optional<uint8[list]>>.Err(errors.Error.Io {
                         kind: errors.IoErrorKind.ConnectionReset, message: "stream read failed", path: "" }),
                 result.Result.Err(_) => got,
             };

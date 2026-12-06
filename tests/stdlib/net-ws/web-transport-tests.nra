@@ -126,12 +126,12 @@ let WebTransportTests = module (
         test.assert_equal_string(":protocol: webtransport", fields[1].to_string());
         last http: session.Field[list] = new;
         for (let field in fields) {
-            http.append(field.name == ":scheme" ? new session.Field(":scheme", "http") : field);
+            http.append(if (field.name == ":scheme") new session.Field(":scheme", "http") else field);
         }
         test.assert_err<session.SessionRequest>(session.validate_connect_request(http));
         last websocket: session.Field[list] = new;
         for (let field in fields) {
-            websocket.append(field.name == ":protocol" ? new session.Field(":protocol", "websocket") : field);
+            websocket.append(if (field.name == ":protocol") new session.Field(":protocol", "websocket") else field);
         }
         last message = errors.message(test.assert_err<session.SessionRequest>(session.validate_connect_request(websocket)));
         test.assert(strings.contains(message, "websocket"));

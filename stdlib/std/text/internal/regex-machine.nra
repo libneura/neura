@@ -71,7 +71,7 @@ export let RegexMachine = module (
         compiler.emit(Inst.Save(1));
         compiler.emit(Inst.Match);
         last program = new Program();
-        program.options = (ignore_case ? 1 : 0) | (multi_line ? 2 : 0) | (dot_all ? 4 : 0);
+        program.options = (if (ignore_case) 1 else 0) | (if (multi_line) 2 else 0) | (if (dot_all) 4 else 0);
         program.insts = compiler.insts;
         program.slot_count = compiler.next_slot;
         let k = 0;

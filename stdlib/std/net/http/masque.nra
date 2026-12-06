@@ -283,7 +283,7 @@ export let Masque = module (
         last address = target.slice(0, slash);
         return false unless is_valid_host(address);
         last length = small_number(target.slice(slash + 1, target.byte_length), 3);
-        last limit = strings.contains(address, ":") ? 128 : 32;
+        last limit = if (strings.contains(address, ":")) 128 else 32;
         return length >= 0 && length <= limit;
     };
 

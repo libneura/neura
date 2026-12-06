@@ -45,7 +45,7 @@ export let Ff1 = module (
                 size *= numeral_radix as int64;
                 length++;
             }
-            min_length = length < 2 ? 2 : length;
+            min_length = if (length < 2) 2 else length;
             cipher = new(key);
         };
 
@@ -141,9 +141,9 @@ export let Ff1 = module (
             words.append32_be(p, tweak.length as uint32);
             last zeros = ((-(tweak.length + byte_count + 1)) % 16 + 16) % 16;
             for (let step in 0 .. 10) {
-                last i = forward ? step : 9 - step;
+                last i = if (forward) step else 9 - step;
                 // Encryption feeds B into the round function; decryption feeds A.
-                last fed = forward ? b : a;
+                last fed = if (forward) b else a;
                 let q = words.copy(tweak);
                 for (let k in 0 .. zeros) {
                     q.append(0);
@@ -151,8 +151,8 @@ export let Ff1 = module (
                 q.append(i as uint8);
                 words.append_all(q, bytes_of(number(fed), byte_count));
                 last y = round_value(p, q, d);
-                last m = i % 2 == 0 ? u : v;
-                last modulus = m == u ? modulus_u : modulus_v;
+                last m = if (i % 2 == 0) u else v;
+                last modulus = if (m == u) modulus_u else modulus_v;
                 if (forward) {
                     last c = number(a).add(y).floor_mod(modulus);
                     a = b;
@@ -229,7 +229,7 @@ export let Ff1 = module (
         let end = bytes.length;
         while (end > 0) {
             let limb: uint32 = 0;
-            last start = end >= 4 ? end - 4 : 0;
+            last start = if (end >= 4) end - 4 else 0;
             for (let i in start .. end) {
                 limb = (limb << 8) | (bytes[i] as uint32);
             }

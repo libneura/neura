@@ -1212,7 +1212,7 @@ export let Http = module (
         /// @brief Dispatches; `strip_head` removes a HEAD answer's body.
         let answer = func(request: Request, strip_head: bool) -> Response {
             last head = request.method == "HEAD";
-            last lookup = head ? "GET" : request.method;
+            last lookup = if (head) "GET" else request.method;
             last segments = split_path(request.path);
             last candidates = trees_for(request.host());
             let inner: services.Service<Request, Response> = new FixedService(404, "not_found", "no route matches", "");
@@ -1242,7 +1242,7 @@ export let Http = module (
             last outcome = service.call(request);
             match (outcome) {
                 Result.Ok(response) => {
-                    return head && strip_head ? response.without_body() : response;
+                    return if (head && strip_head) response.without_body() else response;
                 },
                 Result.Err(problem) => {
                     report_failure(request.request_id, problem);
@@ -1890,7 +1890,7 @@ export let Http = module (
             }
         }
         const [valid, decoded] = string.from_utf8(out);
-        return valid ? decoded : text;
+        return if (valid) decoded else text;
     };
 
     /// @brief The value of a hex digit, or -1.
@@ -2027,10 +2027,10 @@ export let Http = module (
     let host_without_port = func(value: string) -> string {
         if (strings.starts_with(value, "[")) {
             last close = strings.index_of(value, "]");
-            return close < 0 ? value : value.slice(0, close + 1);
+            return if (close < 0) value else value.slice(0, close + 1);
         }
         last colon = strings.index_of(value, ":");
-        return colon < 0 ? value : value.slice(0, colon);
+        return if (colon < 0) value else value.slice(0, colon);
     };
 
     /// @brief The Allow value for `found` methods in the fixed order.

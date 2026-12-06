@@ -163,8 +163,8 @@ export let Sql = module (
     .NoDiscard
     export let kind_of = func(problem: errors.Error) -> Optional<ErrorKind> {
         return match (errors.root_cause(problem)) {
-            errors.Error.Custom(detail) => detail is SqlError
-                ? Optional<ErrorKind>.Some((detail as SqlError).kind) : Optional<ErrorKind>.None,
+            errors.Error.Custom(detail) => if (detail is SqlError)
+                Optional<ErrorKind>.Some((detail as SqlError).kind) else Optional<ErrorKind>.None,
             _ => Optional<ErrorKind>.None,
         };
     };
@@ -300,22 +300,22 @@ export let Sql = module (
         /// @brief The Bool payload, or None for another kind.
         .NoDiscard
         export let as_bool = func -> Optional<bool> =>
-            kind == ValueKind.Bool ? Optional<bool>.Some(integer == 1) : Optional<bool>.None;
+            if (kind == ValueKind.Bool) Optional<bool>.Some(integer == 1) else Optional<bool>.None;
 
         /// @brief The Int payload, or None for another kind.
         .NoDiscard
         export let as_int64 = func -> Optional<int64> =>
-            kind == ValueKind.Int ? Optional<int64>.Some(integer) : Optional<int64>.None;
+            if (kind == ValueKind.Int) Optional<int64>.Some(integer) else Optional<int64>.None;
 
         /// @brief The Float payload, or None for another kind.
         .NoDiscard
         export let as_float64 = func -> Optional<float64> =>
-            kind == ValueKind.Float ? Optional<float64>.Some(real) : Optional<float64>.None;
+            if (kind == ValueKind.Float) Optional<float64>.Some(real) else Optional<float64>.None;
 
         /// @brief The Text payload, or None for another kind.
         .NoDiscard
         export let as_text = func -> Optional<string> =>
-            kind == ValueKind.Text ? Optional<string>.Some(characters) : Optional<string>.None;
+            if (kind == ValueKind.Text) Optional<string>.Some(characters) else Optional<string>.None;
 
         /// @brief A copy of the Bytes payload, or None for another kind.
         .NoDiscard
@@ -385,7 +385,7 @@ export let Sql = module (
         .Pure
         export override let to_string = func -> string => match (kind) {
             ValueKind.Null => "NULL",
-            ValueKind.Bool => integer == 1 ? "true" : "false",
+            ValueKind.Bool => if (integer == 1) "true" else "false",
             ValueKind.Int => integer.to_string(),
             ValueKind.Float => real.to_string(),
             ValueKind.Text => "'" .. doubled_quotes(characters) .. "'",
@@ -399,7 +399,7 @@ export let Sql = module (
 
     /// @brief A Boolean.
     .NoDiscard
-    export let bool_value = func(value: bool) -> Value => new Value(ValueKind.Bool, value ? 1 : 0, 0.0, "", new);
+    export let bool_value = func(value: bool) -> Value => new Value(ValueKind.Bool, if (value) 1 else 0, 0.0, "", new);
 
     /// @brief A 64-bit integer.
     .NoDiscard
@@ -448,18 +448,18 @@ export let Sql = module (
     let value_of = func(argument: variadic.Argument, position: int) -> Result<Value> => match (argument) {
         variadic.Argument.Text(text) => Result<Value>.Ok(text_value(text)),
         variadic.Argument.Signed(number) => Result<Value>.Ok(int_value(number)),
-        variadic.Argument.Unsigned(number) => number > 9223372036854775807
-            ? Result<Value>.Err(failure(ErrorKind.InvalidInput, "parameter",
+        variadic.Argument.Unsigned(number) => if (number > 9223372036854775807)
+            Result<Value>.Err(failure(ErrorKind.InvalidInput, "parameter",
                 "$" .. position.to_string() .. " is above the int64 range"))
-            : Result<Value>.Ok(int_value(number as int64)),
+            else Result<Value>.Ok(int_value(number as int64)),
         variadic.Argument.Floating16(number) => Result<Value>.Ok(float_value(number as float64)),
         variadic.Argument.BFloating16(number) => Result<Value>.Ok(float_value(number as float64)),
         variadic.Argument.Floating32(number) => Result<Value>.Ok(float_value(number as float64)),
         variadic.Argument.Floating(number) => Result<Value>.Ok(float_value(number)),
         variadic.Argument.Boolean(flag) => Result<Value>.Ok(bool_value(flag)),
-        variadic.Argument.Object(item) => item is Value
-            ? Result<Value>.Ok(item as Value)
-            : Result<Value>.Err(failure(ErrorKind.InvalidInput, "parameter",
+        variadic.Argument.Object(item) => if (item is Value)
+            Result<Value>.Ok(item as Value)
+            else Result<Value>.Err(failure(ErrorKind.InvalidInput, "parameter",
                 "$" .. position.to_string() .. " is an object that is not an sql.Value")),
     };
 
@@ -639,7 +639,7 @@ export let Sql = module (
         export override let to_string = func -> string {
             let out = "";
             for (let i in 0 .. names.length) {
-                out = out + (i == 0 ? "" : ", ") + names[i];
+                out = out + (if (i == 0) "" else ", ") + names[i];
             }
             return out;
         };
@@ -725,10 +725,10 @@ export let Sql = module (
                 Result.Err(problem) => Result<Optional<int32>>.Err(problem),
                 Result.Ok(found) => match (found) {
                     Optional.None => Result<Optional<int32>>.Ok(Optional<int32>.None),
-                    Optional.Some(number) => number < -2147483648 || number > 2147483647
-                        ? Result<Optional<int32>>.Err(failure(ErrorKind.InvalidInput, "row",
+                    Optional.Some(number) => if (number < -2147483648 || number > 2147483647)
+                        Result<Optional<int32>>.Err(failure(ErrorKind.InvalidInput, "row",
                             "column " .. name .. " holds " .. number.to_string() .. ", outside the int32 range"))
-                        : Result<Optional<int32>>.Ok(Optional<int32>.Some(number as int32)),
+                        else Result<Optional<int32>>.Ok(Optional<int32>.Some(number as int32)),
                 },
             };
         };
@@ -745,9 +745,9 @@ export let Sql = module (
                 Result.Ok(cell) => match (cell.kind) {
                     ValueKind.Null => Result<Optional<bool>>.Ok(Optional<bool>.None),
                     ValueKind.Bool => Result<Optional<bool>>.Ok(cell.as_bool()),
-                    ValueKind.Int => cell.wire_integer() == 0 || cell.wire_integer() == 1
-                        ? Result<Optional<bool>>.Ok(Optional<bool>.Some(cell.wire_integer() == 1))
-                        : Result<Optional<bool>>.Err(mismatch(name, cell, "bool")),
+                    ValueKind.Int => if (cell.wire_integer() == 0 || cell.wire_integer() == 1)
+                        Result<Optional<bool>>.Ok(Optional<bool>.Some(cell.wire_integer() == 1))
+                        else Result<Optional<bool>>.Err(mismatch(name, cell, "bool")),
                     _ => Result<Optional<bool>>.Err(mismatch(name, cell, "bool")),
                 },
             };
@@ -766,9 +766,9 @@ export let Sql = module (
                 Result.Ok(cell) => match (cell.kind) {
                     ValueKind.Null => Result<Optional<float64>>.Ok(Optional<float64>.None),
                     ValueKind.Float => Result<Optional<float64>>.Ok(cell.as_float64()),
-                    ValueKind.Int => cell.wire_integer() >= -9007199254740992 && cell.wire_integer() <= 9007199254740992
-                        ? Result<Optional<float64>>.Ok(Optional<float64>.Some(cell.wire_integer() as float64))
-                        : Result<Optional<float64>>.Err(mismatch(name, cell, "float64")),
+                    ValueKind.Int => if (cell.wire_integer() >= -9007199254740992 && cell.wire_integer() <= 9007199254740992)
+                        Result<Optional<float64>>.Ok(Optional<float64>.Some(cell.wire_integer() as float64))
+                        else Result<Optional<float64>>.Err(mismatch(name, cell, "float64")),
                     _ => Result<Optional<float64>>.Err(mismatch(name, cell, "float64")),
                 },
             };
@@ -841,7 +841,7 @@ export let Sql = module (
         export override let to_string = func -> string {
             let out = "Row(";
             for (let i in 0 .. cells.length) {
-                out ..= (i == 0 ? "" : ", ") .. header.names[i] .. "=" .. cells[i].to_string();
+                out ..= (if (i == 0) "" else ", ") .. header.names[i] .. "=" .. cells[i].to_string();
             }
             return out .. ")";
         };
@@ -887,9 +887,9 @@ export let Sql = module (
     /// @brief The first row, or NotFound.
     let first_row = func(rows: Result<Row[list]>) -> Result<Row> => match (rows) {
         Result.Err(problem) => Result<Row>.Err(problem),
-        Result.Ok(list) => list.length == 0
-            ? Result<Row>.Err(failure(ErrorKind.NotFound, "query_one", "the query returned no row"))
-            : Result<Row>.Ok(list[0]),
+        Result.Ok(list) => if (list.length == 0)
+            Result<Row>.Err(failure(ErrorKind.NotFound, "query_one", "the query returned no row"))
+            else Result<Row>.Ok(list[0]),
     };
 
     /// @brief The page as an immutable list.
@@ -1149,7 +1149,7 @@ export let Sql = module (
         /// @brief The pool and state, such as "Connection(main, open)"; never the URL or a password.
         .Pure
         export override let to_string = func -> string =>
-            "Connection(" .. pool_name .. (open_now ? ", open)" : ", closed)");
+            "Connection(" .. pool_name .. (if (open_now) ", open)" else ", closed)");
     );
 
     /// @brief A transaction. It ends by `commit` or by `close`: `close` without a commit rolls back; after a
@@ -1275,7 +1275,7 @@ export let Sql = module (
         /// @brief The pool and state, such as "Transaction(main, active)".
         .Pure
         export override let to_string = func -> string =>
-            "Transaction(" .. pool_name .. (active ? ", active)" : ", ended)");
+            "Transaction(" .. pool_name .. (if (active) ", active)" else ", ended)");
     );
 
     /// @brief Runs `body` in a transaction of its own connection: commits when it returns Ok, rolls back when
@@ -1376,6 +1376,6 @@ export let Sql = module (
         /// @brief The columns and state, such as "Cursor(id, name; open)".
         .Pure
         export override let to_string = func -> string =>
-            "Cursor(" .. columns.to_string() .. (open_now ? "; open)" : "; closed)");
+            "Cursor(" .. columns.to_string() .. (if (open_now) "; open)" else "; closed)");
     );
 );

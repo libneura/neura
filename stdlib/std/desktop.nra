@@ -406,11 +406,11 @@ export let Desktop = module (
             }
             return match (answers.receive()) {
                 channels.Received.Value(answer) => match (answer) {
-                    Answer.Reply(code, packed) => code == 0
-                        ? Result<uint8[list]>.Ok(unpack(packed))
-                        : Result<uint8[list]>.Err(code == EndedCode
-                        ? failure(code, "the window host closed the channel")
-                        : failure(code, service .. " failed")),
+                    Answer.Reply(code, packed) => if (code == 0)
+                        Result<uint8[list]>.Ok(unpack(packed))
+                        else Result<uint8[list]>.Err(if (code == EndedCode)
+                        failure(code, "the window host closed the channel")
+                        else failure(code, service .. " failed")),
                 },
                 channels.Received.Cancelled => Result<uint8[list]>.Err(failure(15, service .. " cancelled")),
                 channels.Received.Closed => Result<uint8[list]>.Err(failure(EndedCode, "the window host closed the channel")),
@@ -424,7 +424,7 @@ export let Desktop = module (
         /// @brief The status given to `quit`, or 0.
         export let exit_status = func -> int {
             last status = quit_status.load();
-            return status < 0 ? 0 : status as int;
+            return if (status < 0) 0 else status as int;
         };
 
         export override let to_string = func -> string => "Host";

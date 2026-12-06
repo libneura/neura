@@ -30,7 +30,7 @@ let run = func(certificate: string, key: string, mode: string) -> result.Result<
     builder.set_handshake_timeout(duration.of_seconds(10));
     last listener = acceptors.bind(socket_addr.parse("127.0.0.1:0")?, builder.build_server()?)?;
     console.print_line(listener.address().to_string());
-    last stream = mode == "adopt" ? streams.adopt(listener.accept_handle()?)? : listener.accept()?;
+    last stream = if (mode == "adopt") streams.adopt(listener.accept_handle()?)? else listener.accept()?;
     stream.set_write_timeout(duration.of_nanos(1));
     match (stream.shutdown(stream_socket.Shutdown.Write)) {
         result.Result.Ok(_) => {

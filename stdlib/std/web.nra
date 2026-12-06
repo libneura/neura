@@ -103,7 +103,7 @@ export let Web = module (
 
         /// @brief `Mounted(` the selector and the browser's handle `)`.
         export override let to_string = func -> string =>
-            "Mounted(" .. selector .. ", " .. provider.to_string() .. (open ? ")" : ", closed)");
+            "Mounted(" .. selector .. ", " .. provider.to_string() .. (if (open) ")" else ", closed)");
     );
 
     // The most event records one wait takes from the browser; below the root's queue limit, so the root never
@@ -152,8 +152,8 @@ export let Web = module (
 
         /// @brief `RaceResult(` what the race saw `)`.
         export override let to_string = func -> string =>
-            "RaceResult(" .. (posted ? "posted" : "") .. (completed ? " completed " .. ticket.to_string() : "")
-            .. (failed ? " failed" : "") .. ")";
+            "RaceResult(" .. (if (posted) "posted" else "") .. (if (completed) " completed " .. ticket.to_string() else "")
+            .. (if (failed) " failed" else "") .. ")";
     );
 
     /// @brief The `ui.Host` of a browser page. Each instance serves the roots it opened; `mount` makes one per root.

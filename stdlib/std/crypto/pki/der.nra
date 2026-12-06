@@ -328,7 +328,7 @@ export let Der = module (
             }
             let bytes: uint8[list] = new;
             if (kind == TagBmpString || kind == TagUniversalString) {
-                last width = kind == TagBmpString ? 2 : 4;
+                last width = if (kind == TagBmpString) 2 else 4;
                 if (length % width != 0) {
                     return fail<string>(at, "string length is not a multiple of its character width");
                 }
@@ -371,9 +371,9 @@ export let Der = module (
             }
             last at = content_offset();
             last utc = tag_number == TagUtcTime;
-            last wanted = utc ? 13 : 15;
+            last wanted = if (utc) 13 else 15;
             if (length != wanted) {
-                return fail<instant.Instant>(at, utc ? "UTCTime must be YYMMDDHHMMSSZ" : "GeneralizedTime must be YYYYMMDDHHMMSSZ");
+                return fail<instant.Instant>(at, if (utc) "UTCTime must be YYMMDDHHMMSSZ" else "GeneralizedTime must be YYYYMMDDHHMMSSZ");
             }
             for (let i = 0; i < wanted - 1; i++) {
                 last c = data[at + i];
@@ -388,7 +388,7 @@ export let Der = module (
             let p = at;
             if (utc) {
                 last yy = digits2(p) as int64;
-                year = yy >= 50 ? 1900 + yy : 2000 + yy;
+                year = if (yy >= 50) 1900 + yy else 2000 + yy;
                 p += 2;
             } else {
                 year = (digits2(p) * 100 + digits2(p + 2)) as int64;
@@ -451,7 +451,7 @@ export let Der = module (
 
         /// @brief "Element(class <c>, tag <n>, <length> bytes at <offset>)".
         export override let to_string = func -> string {
-            last form = constructed ? " constructed" : "";
+            last form = if (constructed) " constructed" else "";
             return $"Element(class {tag_class}, tag {tag_number}{form}, {length} bytes at {offset})";
         };
     );
@@ -692,12 +692,12 @@ export let Der = module (
 
     /// @brief Compares data[a0, a1) with data[b0, b1) as octet strings, the shorter padded with zeros.
     let compare_ranges = func(data: uint8[list], a0: int, a1: int, b0: int, b1: int) -> int {
-        last n = a1 - a0 > b1 - b0 ? a1 - a0 : b1 - b0;
+        last n = if (a1 - a0 > b1 - b0) a1 - a0 else b1 - b0;
         for (let i = 0; i < n; i++) {
-            last x = a0 + i < a1 ? data[a0 + i] as int : 0;
-            last y = b0 + i < b1 ? data[b0 + i] as int : 0;
+            last x = if (a0 + i < a1) data[a0 + i] as int else 0;
+            last y = if (b0 + i < b1) data[b0 + i] as int else 0;
             if (x != y) {
-                return x < y ? -1 : 1;
+                return if (x < y) -1 else 1;
             }
         }
         return 0;

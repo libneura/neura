@@ -294,7 +294,7 @@ export let Paseto = module (
 
     let encode = func(header: string, body: uint8[list], footer: uint8[list]) -> string {
         last token = header .. jose.encode(body);
-        return footer.length == 0 ? token : (token .. "." .. jose.encode(footer));
+        return if (footer.length == 0) token else (token .. "." .. jose.encode(footer));
     };
 
     let decode = func(token: string, purpose: string) -> Result<[uint8[list], uint8[list]]> {

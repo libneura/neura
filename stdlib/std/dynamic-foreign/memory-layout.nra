@@ -197,7 +197,7 @@ export let MemoryLayout = module (
                 Shape.Struct => "[" .. joined(parts, "") .. "]",
                 Shape.Union => "[" .. joined(parts, "|") .. "]",
             };
-            return (label == "") ? text : text .. "(" .. label .. ")";
+            return if (label == "") text else text .. "(" .. label .. ")";
         };
     );
 

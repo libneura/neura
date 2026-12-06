@@ -78,7 +78,7 @@ export let Linker = module (
             if (index == 0) {
                 carrier = Carrier.Bool;
             } else if (index == 1) {
-                carrier = native.char_signed() ? Carrier.Int8 : Carrier.UInt8;
+                carrier = if (native.char_signed()) Carrier.Int8 else Carrier.UInt8;
             } else if (index == 6) {
                 carrier = Carrier.Float32;
             } else if (index == 7) {
@@ -101,11 +101,11 @@ export let Linker = module (
 
     /// @brief The signed carrier of a size in bytes.
     let signed_of = func(size: int64) -> Carrier =>
-        (size == 1) ? Carrier.Int8 : (size == 2) ? Carrier.Int16 : (size == 4) ? Carrier.Int32 : Carrier.Int64;
+        if (size == 1) Carrier.Int8 else if (size == 2) Carrier.Int16 else if (size == 4) Carrier.Int32 else Carrier.Int64;
 
     /// @brief The unsigned carrier of a size in bytes.
     let unsigned_of = func(size: int64) -> Carrier =>
-        (size == 1) ? Carrier.UInt8 : (size == 2) ? Carrier.UInt16 : (size == 4) ? Carrier.UInt32 : Carrier.UInt64;
+        if (size == 1) Carrier.UInt8 else if (size == 2) Carrier.UInt16 else if (size == 4) Carrier.UInt32 else Carrier.UInt64;
 
     /// @brief The single linker (Java's Linker.nativeLinker).
     let shared: Linker = nil;

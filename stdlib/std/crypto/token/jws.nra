@@ -118,7 +118,7 @@ export let Jws = module (
     };
 
     let detached_payload_bytes = func(base64_payload: bool, payload: uint8[list]) -> uint8[list] =>
-        base64_payload ? words.utf8(jose.encode(payload)) : payload;
+        if (base64_payload) words.utf8(jose.encode(payload)) else payload;
 
     /// @brief Authenticates externally supplied bytes using a compact JWS with an empty payload segment.
     /// The compact token is limited to 1 MiB. The protected RFC 7797 b64 option requires crit containing only b64.
@@ -245,9 +245,9 @@ export let Jws = module (
                     }
                 }
                 last signing = words.utf8(payload);
-                last bytes = envelope.selected.base64_payload
-                    ? jose.decode(payload, InvalidFormat, "the payload must be base64url")?
-                    : signing;
+                last bytes = if (envelope.selected.base64_payload)
+                    jose.decode(payload, InvalidFormat, "the payload must be base64url")?
+                    else signing;
                 authenticate(envelope.selected, signing, key)?;
                 return Result<uint8[list]>.Ok(bytes);
             },
@@ -307,7 +307,7 @@ export let Jws = module (
 
     let check_rsa_key = func(key: rsa.RsaPrivateKey, algorithm: jwk.RsaAlgorithm) {
         key.core.require_live();
-        crypto_policy.require(jwk.is_pss(algorithm) ? Algorithm.RsaPss : Algorithm.RsaPkcs1v15);
+        crypto_policy.require(if (jwk.is_pss(algorithm)) Algorithm.RsaPss else Algorithm.RsaPkcs1v15);
         crypto_policy.require(jwk.rsa_hash(algorithm));
         if (key.public_key.bits() < 2048) {
             trap_with_message("invalid argument: JWS RSA key must have at least 2048 bits");
@@ -322,9 +322,9 @@ export let Jws = module (
         }
         last digest = asym_hash.digest(jwk.rsa_hash(algorithm), words.utf8(input));
         last public = key.core.public_core;
-        let encoded = jwk.is_pss(algorithm)
-            ? rsa_core.pss_encode(jwk.rsa_hash(algorithm), digest, salt, public.bits - 1)
-            : rsa_core.pkcs1v15_encode(jwk.rsa_hash(algorithm), digest, public.k);
+        let encoded = if (jwk.is_pss(algorithm))
+            rsa_core.pss_encode(jwk.rsa_hash(algorithm), digest, salt, public.bits - 1)
+            else rsa_core.pkcs1v15_encode(jwk.rsa_hash(algorithm), digest, public.k);
         last representative = rsa_core.os2ip_below(public, encoded);
         words.wipe(encoded);
         if (representative.length == 0) {

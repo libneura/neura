@@ -14,7 +14,7 @@ let width = func(value: byte) -> string => "byte"
 let join = func(values: byte[], separator: byte = ' ') -> string {
     let text = "";
     for (let value: byte in values) {
-        text = text + (separator == ' ' ? " " : ",") + value.to_string();
+        text = text + (if (separator == ' ') " " else ",") + value.to_string();
     }
     return text;
 };

@@ -458,7 +458,7 @@ export let ModelHost = module (
             let line = "";
             if (logging) {
                 line = "commit " .. batch.sequence.to_string() .. " on root " .. root.to_string() .. ": "
-                    .. batch.rendered.length.to_string() .. (batch.rendered.length == 1 ? " render" : " renders");
+                    .. batch.rendered.length.to_string() .. (if (batch.rendered.length == 1) " render" else " renders");
             }
             if (fail_next) {
                 fail_next = false;

@@ -43,9 +43,9 @@ export let ForeignCall = module (
         export let frame = func -> CallFrame => new CallFrame(instance);
 
         export override let to_string = func -> string {
-            let text = (returns_void ? "void" : result.to_string()) .. " " .. name .. "(";
+            let text = (if (returns_void) "void" else result.to_string()) .. " " .. name .. "(";
             for (let i in 0 .. parameters.length) {
-                text ..= (i == 0 ? "" : ", ") .. parameters[i].to_string();
+                text ..= (if (i == 0) "" else ", ") .. parameters[i].to_string();
             }
             return text .. ")";
         };
@@ -129,13 +129,13 @@ export let ForeignCall = module (
         last size = abi.size_of(type, on);
         last signed = is_signed(type);
         if (size == 1) {
-            return signed ? value_layouts.Int8 : value_layouts.UInt8;
+            return if (signed) value_layouts.Int8 else value_layouts.UInt8;
         }
         if (size == 2) {
-            return signed ? value_layouts.Int16 : value_layouts.UInt16;
+            return if (signed) value_layouts.Int16 else value_layouts.UInt16;
         }
-        return if (size == 4) -> signed ? value_layouts.Int32 : value_layouts.UInt32;
-        else -> signed ? value_layouts.Int64 : value_layouts.UInt64;
+        return if (size == 4) -> if (signed) value_layouts.Int32 else value_layouts.UInt32;
+        else -> if (signed) value_layouts.Int64 else value_layouts.UInt64;
     };
 
     let is_signed = func(type: abi.CType) -> bool =>
@@ -148,8 +148,8 @@ export let ForeignCall = module (
         for (let type in symbol.parameters) {
             layouts.append(value_layout(type, symbol.target));
         }
-        last result = symbol.returns_void ? Optional<memory_layouts.MemoryLayout>.None
-            : Optional<memory_layouts.MemoryLayout>.Some(value_layout(symbol.result, symbol.target));
+        last result = if (symbol.returns_void) Optional<memory_layouts.MemoryLayout>.None
+            else Optional<memory_layouts.MemoryLayout>.Some(value_layout(symbol.result, symbol.target));
         return new descriptors.FunctionDescriptor(result, layouts);
     };
 

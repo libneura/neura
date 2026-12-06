@@ -165,7 +165,7 @@ export let Wire = module (
                 labels.append(label);
                 at = at + 1 + head;
             }
-            position = resume >= 0 ? resume : at;
+            position = if (resume >= 0) resume else at;
             return names.from_labels(labels);
         };
 

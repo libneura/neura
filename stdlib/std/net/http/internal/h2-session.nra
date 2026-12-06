@@ -118,7 +118,7 @@ export let H2Session = module (
         last names: string[] = ["NO_ERROR", "PROTOCOL_ERROR", "INTERNAL_ERROR", "FLOW_CONTROL_ERROR",
             "SETTINGS_TIMEOUT", "STREAM_CLOSED", "FRAME_SIZE_ERROR", "REFUSED_STREAM", "CANCEL", "COMPRESSION_ERROR",
             "CONNECT_ERROR", "ENHANCE_YOUR_CALM", "INADEQUATE_SECURITY", "HTTP_1_1_REQUIRED"];
-        return code >= 0 && code < names.length ? names[code] : "UNKNOWN_ERROR";
+        return if (code >= 0 && code < names.length) names[code] else "UNKNOWN_ERROR";
     };
 
     /// @brief What a session advertises and enforces.
@@ -352,7 +352,7 @@ export let H2Session = module (
             limits = advertised;
             decoder = new hpack.Decoder(4096);
             encoder = new hpack.Encoder();
-            next_local = is_server ? 2 : 1;
+            next_local = if (is_server) 2 else 1;
         };
 
         /// @brief Sends the preface (a client) or checks the client's (a server), then SETTINGS and the connection
@@ -480,10 +480,10 @@ export let H2Session = module (
             let at = 0;
             let first = true;
             while (first || at < encoded.length) {
-                last end = at + peer_max_frame < encoded.length ? at + peer_max_frame : encoded.length;
+                last end = if (at + peer_max_frame < encoded.length) at + peer_max_frame else encoded.length;
                 last piece = bytes.copy_range(encoded, at, end);
-                last flags = (end == encoded.length ? 4 : 0) | (first && end_stream ? 1 : 0);
-                append_frame(out, first ? Headers : Continuation, flags, stream.id, piece);
+                last flags = (if (end == encoded.length) 4 else 0) | (if (first && end_stream) 1 else 0);
+                append_frame(out, if (first) Headers else Continuation, flags, stream.id, piece);
                 at = end;
                 first = false;
             }
@@ -538,7 +538,7 @@ export let H2Session = module (
                 at += size;
                 last last_piece = end_stream && at == data.length;
                 last out: uint8[list] = new;
-                append_frame(out, Data, last_piece ? 1 : 0, stream.id, piece);
+                append_frame(out, Data, if (last_piece) 1 else 0, stream.id, piece);
                 transmit(out)?;
                 progress(room);
                 send_window -= room;
@@ -692,7 +692,7 @@ export let H2Session = module (
                                     last last_id = (((frame.payload[0] & 127) as int) << 24)
                                         | ((frame.payload[1] as int) << 16) | ((frame.payload[2] as int) << 8)
                                         | (frame.payload[3] as int);
-                                    goaway_last = goaway_last < 0 || last_id < goaway_last ? last_id : goaway_last;
+                                    goaway_last = if (goaway_last < 0 || last_id < goaway_last) last_id else goaway_last;
                                 }
                             },
                         }
@@ -705,12 +705,12 @@ export let H2Session = module (
         };
 
         /// @brief How many reset streams the session remembers: `RecentResets`, or four times its stream limit.
-        let record_limit = func -> int => limits.max_streams * 4 > RecentResets ? limits.max_streams * 4 : RecentResets;
+        let record_limit = func -> int => if (limits.max_streams * 4 > RecentResets) limits.max_streams * 4 else RecentResets;
 
         /// @brief Records a stream this end reset, forgetting the oldest beyond `record_limit()`.
         let remember_reset = func(id: int, allowance: int64) {
             recent_resets.append(id);
-            reset_allowance.append(allowance > 0 ? allowance : 0);
+            reset_allowance.append(if (allowance > 0) allowance else 0);
             if (recent_resets.length > record_limit()) {
                 last kept_ids: int[list] = new;
                 last kept_allowances: int64[list] = new;
@@ -746,7 +746,7 @@ export let H2Session = module (
         };
 
         /// @brief "H2Session(client|server, N streams)".
-        export override let to_string = func -> string => "H2Session(" .. (server ? "server" : "client") .. ", "
+        export override let to_string = func -> string => "H2Session(" .. (if (server) "server" else "client") .. ", "
             .. streams.length.to_string() .. " streams)";
 
         /// @brief Reads more bytes into the input; false at the end of the peer's data.
@@ -774,7 +774,7 @@ export let H2Session = module (
                     }
                     // A read that timed out or was cancelled consumed nothing: it fails the operation that waited,
                     // and the connection stays usable.
-                    return Result<bool>.Err(is_wait_failure(problem) ? problem : abort(InternalError, problem));
+                    return Result<bool>.Err(if (is_wait_failure(problem)) problem else abort(InternalError, problem));
                 },
             }
             match (received) {
@@ -891,7 +891,7 @@ export let H2Session = module (
                 }
                 last last_id = (((frame.payload[0] & 127) as int) << 24) | ((frame.payload[1] as int) << 16)
                     | ((frame.payload[2] as int) << 8) | (frame.payload[3] as int);
-                goaway_last = goaway_last < 0 || last_id < goaway_last ? last_id : goaway_last;
+                goaway_last = if (goaway_last < 0 || last_id < goaway_last) last_id else goaway_last;
                 for (let stream in streams) {
                     if (!server && stream.id > goaway_last && !stream.complete()) {
                         stream.failure = Optional<Error>.Some(
@@ -940,7 +940,7 @@ export let H2Session = module (
             if (recently_reset(frame.stream)) {
                 // Late DATA on a stream this end reset (section 5.1): discarded, and a control frame only past the
                 // window the peer had when the stream was reset.
-                return past_allowance(frame.stream, length) ? count_control() : bytes.ok();
+                return if (past_allowance(frame.stream, length)) count_control() else bytes.ok();
             }
             match (find(frame.stream)) {
                 Optional.None => {
@@ -1131,7 +1131,7 @@ export let H2Session = module (
             }
             // A new stream: only a client opens one, with an odd identifier above every earlier one.
             if (!server || id % 2 == 0 || id <= highest_peer) {
-                return Result<Unit>.Err(fail_connection(id <= highest_peer ? StreamClosed : ProtocolError,
+                return Result<Unit>.Err(fail_connection(if (id <= highest_peer) StreamClosed else ProtocolError,
                     "HEADERS on a stream that cannot be opened"));
             }
             highest_peer = id;
@@ -1387,7 +1387,7 @@ export let H2Session = module (
                     stream.reset_by_peer = true;
                     stream.reset_code = code;
                     if (!stream.complete()) {
-                        stream.failure = Optional<Error>.Some(custom(code == RefusedStream ? NotProcessedCode : ResetCode,
+                        stream.failure = Optional<Error>.Some(custom(if (code == RefusedStream) NotProcessedCode else ResetCode,
                             "the peer reset the stream with " .. error_name(code)));
                     }
                     stream.state = StreamState.Closed;
@@ -1420,13 +1420,13 @@ export let H2Session = module (
         };
 
         /// @brief The receive window of a new stream.
-        let granted_window = func -> int64 => !settings_acked && (limits.stream_window as int64) < InitialWindow
-            ? InitialWindow : limits.stream_window as int64;
+        let granted_window = func -> int64 => if (!settings_acked && (limits.stream_window as int64) < InitialWindow)
+            InitialWindow else limits.stream_window as int64;
 
         /// @brief Whether stream `id` was never opened, by either end.
         let idle = func(id: int) -> bool {
             last peer_opens = (id % 2 == 1) == server;
-            return peer_opens ? id > highest_peer : id >= next_local;
+            return if (peer_opens) id > highest_peer else id >= next_local;
         };
 
         /// @brief The frame's payload without its padding (section 6.1).
@@ -1455,19 +1455,19 @@ export let H2Session = module (
 
         let close_local = func(stream: Stream) {
             ended_a_stream();
-            stream.state = stream.state == StreamState.HalfClosedRemote ? StreamState.Closed : StreamState.HalfClosedLocal;
+            stream.state = if (stream.state == StreamState.HalfClosedRemote) StreamState.Closed else StreamState.HalfClosedLocal;
         };
 
         let end_remote = func(stream: Stream) {
             ended_a_stream();
             stream.ended = true;
-            stream.state = stream.state == StreamState.HalfClosedLocal ? StreamState.Closed : StreamState.HalfClosedRemote;
+            stream.state = if (stream.state == StreamState.HalfClosedLocal) StreamState.Closed else StreamState.HalfClosedRemote;
         };
 
         let fail_if_reset = func(stream: Stream) -> Result<Unit> => match (stream.failure) {
             Optional.Some(problem) => Result<Unit>.Err(problem),
-            Optional.None => stream.reset_by_peer
-                ? Result<Unit>.Err(custom(ResetCode, "the peer reset the stream")) : bytes.ok(),
+            Optional.None => if (stream.reset_by_peer)
+                Result<Unit>.Err(custom(ResetCode, "the peer reset the stream")) else bytes.ok(),
         };
     );
 
@@ -1569,9 +1569,9 @@ export let H2Session = module (
             if (method == "CONNECT") {
                 return "CONNECT is not supported";
             }
-            return scheme && path ? "" : "no :scheme or :path";
+            return if (scheme && path) "" else "no :scheme or :path";
         }
-        return status ? "" : "no :status";
+        return if (status) "" else "no :status";
     };
 
     /// @brief Whether `name` is a token (RFC 9110 section 5.6.2).

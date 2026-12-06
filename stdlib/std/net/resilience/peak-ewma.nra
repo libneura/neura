@@ -85,7 +85,7 @@ export let PeakEwma = module (
                 last now = now_nanos()?;
                 last cost_a = cost_at(a, now);
                 last cost_b = cost_at(b, now);
-                index = cost_b < cost_a ? b : a;
+                index = if (cost_b < cost_a) b else a;
             }
             waiting[index] = waiting[index] + 1;
             return Result<balancers.Selection<Endpoint>>.Ok(new balancers.Selection<Endpoint>(index, endpoints[index]));
@@ -132,7 +132,7 @@ export let PeakEwma = module (
             if (sample > estimates[index]) {
                 estimates[index] = sample;
             } else {
-                last elapsed = now > stamps[index] ? now - stamps[index] : 0 as int64;
+                last elapsed = if (now > stamps[index]) now - stamps[index] else 0 as int64;
                 last weight = maths.exp(-(elapsed as float64) / tau);
                 estimates[index] = estimates[index] * weight + sample * (1.0 - weight);
             }

@@ -86,7 +86,7 @@ let IoSliceTests = module (
         last writer = func(slice: io.IoSlice) -> Result<int> {
             test.assert(slice.length() > 0);
             last limit = calls.length % 3 + 1;
-            last taken = slice.length() < limit ? slice.length() : limit;
+            last taken = if (slice.length() < limit) slice.length() else limit;
             slice.slice(0, taken).append_to(sink);
             calls.append(taken);
             return Result<int>.Ok(taken);

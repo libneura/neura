@@ -98,7 +98,7 @@ export let HealthServer = module (
             watched.append(service);
             senders.append(to);
             last current = check(service);
-            let _ = to.try_send(current < 0 ? health.ServingStatus.ServiceUnknown : health.of_number(current as int64));
+            let _ = to.try_send(if (current < 0) health.ServingStatus.ServiceUnknown else health.of_number(current as int64));
             return id;
         };
 

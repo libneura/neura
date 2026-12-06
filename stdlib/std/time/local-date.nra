@@ -173,5 +173,5 @@ export let LocalDate = module (
     };
 
     /// @brief Converts an unequal comparison to Less or Greater.
-    let order = func(less: bool) -> Ordering => less ? Ordering.Less : Ordering.Greater;
+    let order = func(less: bool) -> Ordering => if (less) Ordering.Less else Ordering.Greater;
 );

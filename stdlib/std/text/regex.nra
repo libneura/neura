@@ -51,7 +51,7 @@ export let Regex = module (
         /// @brief Encodes the enabled flags as a bit mask.
         .Pure
         export override let hash_code = func -> uint32 =>
-            (ignore_ascii_case ? 1 : 0) | (multi_line ? 2 : 0) | (dot_all ? 4 : 0);
+            (if (ignore_ascii_case) 1 else 0) | (if (multi_line) 2 else 0) | (if (dot_all) 4 else 0);
 
         /// @brief Formats the flags as a RegexFlags description.
         .Pure
@@ -265,7 +265,7 @@ export let Regex = module (
         export override let to_string = func -> string => pattern;
 
         /// @brief Returns the option bits or -1 for an uninitialized program.
-        let compile_options = func -> int => program == nil ? -1 : program.options;
+        let compile_options = func -> int => if (program == nil) -1 else program.options;
 
         /// @brief Searches from a validated byte offset and wraps any matching capture offsets.
         let match_at = func(input: string, offset: int) -> RegexMatch {

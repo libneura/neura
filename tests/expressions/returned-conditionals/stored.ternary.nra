@@ -11,18 +11,18 @@ let note = func(text: string, value: int) -> int {
 
 let sign = func(n: int) -> string {
     let text = "";
-    text = n < 0 ? "negative" : n == 0 ? "zero" : "positive " + note("big", n).to_string();
+    text = if (n < 0) "negative" else if (n == 0) "zero" else "positive " + note("big", n).to_string();
     return text + "!";
 };
 
 let bump = func(start: int, again: bool) -> int {
-    let value = start > 0 ? note("start", start) : 0;
-    value = again ? value + note("again", 1) : 0;
+    let value = if (start > 0) note("start", start) else 0;
+    value = if (again) value + note("again", 1) else 0;
     return value;
 };
 
 let clamp = func(n: int) -> int {
-    n = n > 10 ? note("high", 10) : n < 0 ? note("low", 0) : n;
+    n = if (n > 10) note("high", 10) else if (n < 0) note("low", 0) else n;
     return n;
 };
 
@@ -36,7 +36,7 @@ export let Main = module : program.Entry (
         console.print_line((clamp(12) + clamp(-3) + clamp(5)).to_string());
         let total = 0;
         for (let i = 0; i < 4; i++) {
-            total = i % 2 == 0 ? total + note("even", i) : total - 1;
+            total = if (i % 2 == 0) total + note("even", i) else total - 1;
         }
         console.print_line(total.to_string());
         return program.ExitCode.Ok;

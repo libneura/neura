@@ -137,7 +137,7 @@ export let UnicodeBlock = module (
     /// @brief The block of a code point; NoBlock outside every block and above 0x10FFFF.
     .[Pure, ThreadSafe]
     export let of = func(code_point: uint32) -> UnicodeBlock =>
-        variant(code_point > 1114111 ? 0 : lookup.range_value(Table, code_point));
+        variant(if (code_point > 1114111) 0 else lookup.range_value(Table, code_point));
 
     /// @brief The name in Blocks.txt, such as `Latin-1 Supplement`; `No_Block` for NoBlock.
     .[Pure, ThreadSafe]
@@ -172,8 +172,8 @@ export let UnicodeBlock = module (
     .[Pure, ThreadSafe]
     export let for_name = func(text: string) -> Optional<UnicodeBlock> {
         last index = lookup.find_loose(LooseNames, LooseOffsets, text);
-        return index < 0 ? Optional<UnicodeBlock>.None
-            : Optional<UnicodeBlock>.Some(variant(lookup.word(LooseVariants, index * 2, 2) as int));
+        return if (index < 0) Optional<UnicodeBlock>.None
+            else Optional<UnicodeBlock>.Some(variant(lookup.word(LooseVariants, index * 2, 2) as int));
     };
 
     /// @brief Every variant in declaration order.

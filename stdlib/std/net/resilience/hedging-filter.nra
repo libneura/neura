@@ -89,7 +89,7 @@ export let HedgingFilter = module (
             }
             last delay = window.percentile(percentile);
             return match (delay) {
-                optional.Optional.Some(value) => value.to_nanos() > 0 ? delay : optional.Optional<durations.Duration>.None,
+                optional.Optional.Some(value) => if (value.to_nanos() > 0) delay else optional.Optional<durations.Duration>.None,
                 optional.Optional.None => delay,
             };
         };
@@ -166,7 +166,7 @@ export let HedgingFilter = module (
                             return settle(start, outcome);
                         }
                         last other = first.join();
-                        return settle(start, is_ok(other) ? other : outcome);
+                        return settle(start, if (is_ok(other)) other else outcome);
                     },
                 }
             }

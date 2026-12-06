@@ -7,7 +7,7 @@ let FileLifetime = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         // The first member occupies one slot. The second can fill all
         // 1,024 provider slots only if the first member's file was closed.
-        let count = args[0] == "open" ? 1 : 1024;
+        let count = if (args[0] == "open") 1 else 1024;
         let index = 0;
         while (index < count) {
             match (file.open(path.of("data.txt"), file.OpenMode.Read)) {

@@ -65,7 +65,7 @@ export let RetryBudget = module (
             }
             last hundredths = balance % 100;
             return "RetryBudget(" .. percent.to_string() .. " percent, balance " .. (balance / 100).to_string() .. "."
-                .. (hundredths < 10 ? "0" : "") .. hundredths.to_string() .. ")";
+                .. (if (hundredths < 10) "0" else "") .. hundredths.to_string() .. ")";
         };
     );
 

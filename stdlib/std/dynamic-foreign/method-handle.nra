@@ -78,16 +78,16 @@ export let MethodHandle = module (
                 }
                 match (args[i]) {
                     Argument.Signed(v) => {
-                        layouts.append((v >= -2147483648 && v <= 2147483647) ? Int32 : Int64);
+                        layouts.append(if (v >= -2147483648 && v <= 2147483647) Int32 else Int64);
                         promoted.append(args[i]);
                     },
                     Argument.Unsigned(v) => {
-                        layouts.append((v <= 2147483647) ? Int32 : UInt64);
+                        layouts.append(if (v <= 2147483647) Int32 else UInt64);
                         promoted.append(args[i]);
                     },
                     Argument.Boolean(v) => {
                         layouts.append(Int32);
-                        promoted.append(Argument.Signed(v ? 1 : 0));
+                        promoted.append(Argument.Signed(if (v) 1 else 0));
                     },
                     Argument.Floating32(v) => {
                         layouts.append(Float64);

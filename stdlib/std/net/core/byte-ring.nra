@@ -55,7 +55,7 @@ export let ByteRing = module (
         /// @brief Copies as many bytes from the front of the view as fit and returns that count.
         export let write_slice = func(slice: slices.IoSlice) -> int {
             last space = storage.length - used;
-            last taken = slice.length() < space ? slice.length() : space;
+            last taken = if (slice.length() < space) slice.length() else space;
             let tail = (head + used) % storage.length;
             for (let i = 0; i < taken; i++) {
                 storage[tail] = slice.byte_at(i);
@@ -82,7 +82,7 @@ export let ByteRing = module (
                 trap_with_message("ByteRing.peek: negative count");
             }
             last bytes: uint8[list] = new;
-            last wanted = max < used ? max : used;
+            last wanted = if (max < used) max else used;
             let index = head;
             for (let i = 0; i < wanted; i++) {
                 bytes.append(storage[index]);
@@ -100,7 +100,7 @@ export let ByteRing = module (
             if (count < 0) {
                 trap_with_message("ByteRing.skip: negative count");
             }
-            last skipped = count < used ? count : used;
+            last skipped = if (count < used) count else used;
             advance(skipped);
             return skipped;
         };

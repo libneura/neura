@@ -43,20 +43,20 @@ export let Fs = module (
                 return false;
             }
             return kind == metadata.kind && size == metadata.size &&
-                (modified == nil ? metadata.modified == nil : modified === metadata.modified);
+                (if (modified == nil) metadata.modified == nil else modified === metadata.modified);
         };
 
         /// @brief Combines the hashes of the kind, size, and modification time.
         .Pure
         export override let hash_code = func -> uint32 =>
             hashing.combine(hashing.combine(kind.hash_code(), size.hash_code()),
-                modified == nil ? 0 : modified.hash_code());
+                if (modified == nil) 0 else modified.hash_code());
 
         /// @brief Formats the metadata as Kind(size, modified), with nil for an absent timestamp.
         .Pure
         export override let to_string = func -> string =>
             kind.to_string() .. "(" .. size.to_string() .. ", " ..
-            (modified == nil ? "nil" : modified.to_string()) .. ")";
+            (if (modified == nil) "nil" else modified.to_string()) .. ")";
     );
 
     /// @brief Carries the provider's entry kind, byte size and timestamp fields, or an error code.

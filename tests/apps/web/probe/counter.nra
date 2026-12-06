@@ -108,7 +108,7 @@ export let Counter = module (
                     }
                     at += 35;
                 }
-                return count == 0 ? -1 : count;
+                return if (count == 0) -1 else count;
             },
             host.BytesOutcome.Error(code) => {
                 console.print_line("events: error " + code.to_string());

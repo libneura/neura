@@ -3383,7 +3383,7 @@ NEURA_TEST(nir, payload_names_are_written_when_the_version_can_carry_them) {
     const auto with_law = directory / "hidden.nra";
     std::ofstream(with_law) << R"(let HiddenNames = module (
     let Mode = enum (Slow { speed: int }, Fast);
-    let pick = func(fast: bool) -> Mode => fast ? Mode.Fast : Mode.Slow { speed: 3 };
+    let pick = func(fast: bool) -> Mode => if (fast) Mode.Fast else Mode.Slow { speed: 3 };
     export let DoubleInversion = law (
         for flag: bool;
         claim: { (!(!flag)) == flag : bool };

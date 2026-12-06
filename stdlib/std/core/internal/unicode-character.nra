@@ -23,18 +23,18 @@ export let UnicodeCharacter = module (
     /// @brief The General_Category ordinal.
     .[Pure, ThreadSafe]
     export let category = func(code_point: uint32) -> int =>
-        code_point > MaxCodePoint ? Unassigned : lookup.range_value(data.Category, code_point);
+        if (code_point > MaxCodePoint) Unassigned else lookup.range_value(data.Category, code_point);
 
     /// @brief The Bidi_Class ordinal, with the UCD default for unassigned code points; Undefined above
     /// 0x10FFFF.
     .[Pure, ThreadSafe]
     export let bidi_class = func(code_point: uint32) -> int =>
-        code_point > MaxCodePoint ? UndefinedBidi : lookup.range_value(data.Bidi, code_point);
+        if (code_point > MaxCodePoint) UndefinedBidi else lookup.range_value(data.Bidi, code_point);
 
     /// @brief The Bidi_Class ordinal of a defined code point, Undefined otherwise (Java's getDirectionality).
     .[Pure, ThreadSafe]
     export let directionality = func(code_point: uint32) -> int =>
-        category(code_point) == Unassigned ? UndefinedBidi : lookup.range_value(data.Bidi, code_point);
+        if (category(code_point) == Unassigned) UndefinedBidi else lookup.range_value(data.Bidi, code_point);
 
     /// @brief Membership in a boundary table; false above 0x10FFFF.
     .[Pure, ThreadSafe]
@@ -120,7 +120,7 @@ export let UnicodeCharacter = module (
     /// @brief The index into NumericIntegers plus one, or 0 when the code point has no Numeric_Value.
     .[Pure, ThreadSafe]
     export let numeric_index = func(code_point: uint32) -> int =>
-        code_point > MaxCodePoint ? 0 : lookup.range_value(data.Numeric, code_point);
+        if (code_point > MaxCodePoint) 0 else lookup.range_value(data.Numeric, code_point);
 
     /// @brief The value 10 through 35 of a Latin letter in ASCII or fullwidth form, or -1.
     .[Pure, ThreadSafe]
@@ -179,7 +179,7 @@ export let UnicodeCharacter = module (
         if (value < 0 && category(code_point) == 8) {
             value = numeric_value(code_point);
         }
-        return value >= 0 && value < radix ? value : -1;
+        return if (value >= 0 && value < radix) value else -1;
     };
 
     /// @brief The lowercase ASCII digit of a value below the radix.
@@ -189,7 +189,7 @@ export let UnicodeCharacter = module (
         if (value < 0 || value >= radix) {
             trap_with_message("invalid argument: digit out of range");
         }
-        return value < 10 ? (value + 48) as uint32 : (value + 87) as uint32;
+        return if (value < 10) (value + 48) as uint32 else (value + 87) as uint32;
     };
 
     /// @brief The simple case mapping selected by `which`: 0 uppercase, 1 lowercase, 2 titlecase. Code points

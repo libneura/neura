@@ -27,7 +27,7 @@ export let Codec = module (
         }
         last encoded: uint8[list] = new;
         encoded.append(1);
-        put_u16(encoded, (variadic_index < 0) ? 65535 : variadic_index);
+        put_u16(encoded, if (variadic_index < 0) 65535 else variadic_index);
         put_u16(encoded, layouts.length);
         match (descriptor.return_layout()) {
             Optional.Some(layout) => {
@@ -46,7 +46,7 @@ export let Codec = module (
     /// @brief The number of bytes a value of `layout` occupies in a packed argument or result list.
     .Pure
     export let packed_size = func(layout: MemoryLayout) -> int64 =>
-        (layout.shape() == Shape.Struct) ? layout.byte_size() : carrier_size(layout.carrier());
+        if (layout.shape() == Shape.Struct) layout.byte_size() else carrier_size(layout.carrier());
 
     /// @brief Appends a little-endian uint16.
     let put_u16 = func(bytes: uint8[list], value: int) {
@@ -167,16 +167,16 @@ export let Codec = module (
     export let convert = func(arg: Argument, layout: MemoryLayout) -> ForeignValue {
         if (layout.shape() == Shape.Struct) {
             return match (arg) {
-                Argument.Object(object) => (object is MemorySegment)
-                    ? ForeignValue.Struct(object as MemorySegment) : unfit(layout),
+                Argument.Object(object) => if (object is MemorySegment)
+                    ForeignValue.Struct(object as MemorySegment) else unfit(layout),
                 _ => unfit(layout),
             };
         }
         let carrier = layout.carrier();
         if (carrier == Carrier.Address) {
             return match (arg) {
-                Argument.Object(object) => (object == nil) ? ForeignValue.Address(null_segment())
-                    : (object is MemorySegment) ? ForeignValue.Address(object as MemorySegment) : unfit(layout),
+                Argument.Object(object) => if (object == nil) ForeignValue.Address(null_segment())
+                    else if (object is MemorySegment) ForeignValue.Address(object as MemorySegment) else unfit(layout),
                 _ => unfit(layout),
             };
         }
@@ -188,10 +188,10 @@ export let Codec = module (
         }
         if (carrier == Carrier.Float32 || carrier == Carrier.Float64) {
             return match (arg) {
-                Argument.Floating32(v) => (carrier == Carrier.Float32) ? ForeignValue.Float32(v)
-                    : ForeignValue.Float64(v as float64),
-                Argument.Floating(v) => (carrier == Carrier.Float32) ? ForeignValue.Float32(v as float32)
-                    : ForeignValue.Float64(v),
+                Argument.Floating32(v) => if (carrier == Carrier.Float32) ForeignValue.Float32(v)
+                    else ForeignValue.Float64(v as float64),
+                Argument.Floating(v) => if (carrier == Carrier.Float32) ForeignValue.Float32(v as float32)
+                    else ForeignValue.Float64(v),
                 _ => unfit(layout),
             };
         }
@@ -208,14 +208,14 @@ export let Codec = module (
             carrier == Carrier.UInt64)) {
             return unfit(layout);
         }
-        return (value < 0) ? fitted(value, carrier, layout) : integer_unsigned(value as uint64, carrier, layout);
+        return if (value < 0) fitted(value, carrier, layout) else integer_unsigned(value as uint64, carrier, layout);
     };
 
     /// @brief A negative argument as a signed carrier, when it fits.
     let fitted = func(value: int64, carrier: Carrier, layout: MemoryLayout) -> ForeignValue => match (carrier) {
-        Carrier.Int8 => (value >= -128) ? ForeignValue.Int8(value as int8) : unfit(layout),
-        Carrier.Int16 => (value >= -32768) ? ForeignValue.Int16(value as int16) : unfit(layout),
-        Carrier.Int32 => (value >= -2147483648) ? ForeignValue.Int32(value as int32) : unfit(layout),
+        Carrier.Int8 => if (value >= -128) ForeignValue.Int8(value as int8) else unfit(layout),
+        Carrier.Int16 => if (value >= -32768) ForeignValue.Int16(value as int16) else unfit(layout),
+        Carrier.Int32 => if (value >= -2147483648) ForeignValue.Int32(value as int32) else unfit(layout),
         Carrier.Int64 => ForeignValue.Int64(value),
         _ => unfit(layout),
     };
@@ -223,13 +223,13 @@ export let Codec = module (
     /// @brief A non-negative argument as the integer carrier, when it fits.
     let integer_unsigned = func(value: uint64, carrier: Carrier, layout: MemoryLayout) -> ForeignValue =>
         match (carrier) {
-            Carrier.Int8 => (value <= 127) ? ForeignValue.Int8(value as int8) : unfit(layout),
-            Carrier.UInt8 => (value <= 255) ? ForeignValue.UInt8(value as uint8) : unfit(layout),
-            Carrier.Int16 => (value <= 32767) ? ForeignValue.Int16(value as int16) : unfit(layout),
-            Carrier.UInt16 => (value <= 65535) ? ForeignValue.UInt16(value as uint16) : unfit(layout),
-            Carrier.Int32 => (value <= 2147483647) ? ForeignValue.Int32(value as int32) : unfit(layout),
-            Carrier.UInt32 => (value <= 4294967295) ? ForeignValue.UInt32(value as uint32) : unfit(layout),
-            Carrier.Int64 => (value <= 9223372036854775807) ? ForeignValue.Int64(value as int64) : unfit(layout),
+            Carrier.Int8 => if (value <= 127) ForeignValue.Int8(value as int8) else unfit(layout),
+            Carrier.UInt8 => if (value <= 255) ForeignValue.UInt8(value as uint8) else unfit(layout),
+            Carrier.Int16 => if (value <= 32767) ForeignValue.Int16(value as int16) else unfit(layout),
+            Carrier.UInt16 => if (value <= 65535) ForeignValue.UInt16(value as uint16) else unfit(layout),
+            Carrier.Int32 => if (value <= 2147483647) ForeignValue.Int32(value as int32) else unfit(layout),
+            Carrier.UInt32 => if (value <= 4294967295) ForeignValue.UInt32(value as uint32) else unfit(layout),
+            Carrier.Int64 => if (value <= 9223372036854775807) ForeignValue.Int64(value as int64) else unfit(layout),
             Carrier.UInt64 => ForeignValue.UInt64(value),
             _ => unfit(layout),
         };
@@ -264,7 +264,7 @@ export let Codec = module (
                 if (carrier != Carrier.Bool) {
                     wrong(value, layout);
                 }
-                native.put(bytes, v ? 1 : 0, size);
+                native.put(bytes, if (v) 1 else 0, size);
             },
             ForeignValue.Int8(v) => {
                 if (carrier != Carrier.Int8) {

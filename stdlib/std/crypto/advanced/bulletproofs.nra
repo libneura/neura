@@ -364,7 +364,7 @@ export let Bulletproofs = module (
             let weight = one();
             for (let j = 0; j < rounds; j++) {
                 last bit = (i >> (rounds - 1 - j)) & 1;
-                last factor = bit == 1 ? challenges[j] : inverses[j];
+                last factor = if (bit == 1) challenges[j] else inverses[j];
                 weight = group.scalar_multiply(weight, factor);
             }
             weights.append(weight);

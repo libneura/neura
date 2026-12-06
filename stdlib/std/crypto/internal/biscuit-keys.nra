@@ -27,10 +27,10 @@ export let BiscuitKeys = module (
     };
 
     export let wire_id = func(kind: SignatureAlgorithm) -> uint32 =>
-        kind == SignatureAlgorithm.Ed25519 ? 0 : 1;
+        if (kind == SignatureAlgorithm.Ed25519) 0 else 1;
 
     export let name = func(kind: SignatureAlgorithm) -> string =>
-        kind == SignatureAlgorithm.Ed25519 ? "ed25519" : "secp256r1";
+        if (kind == SignatureAlgorithm.Ed25519) "ed25519" else "secp256r1";
 
     // Normalize only the revocation identifier. Signature transcripts use the original wire bytes.
     export let stable_identifier = func(kind: SignatureAlgorithm, signature: uint8[list]) -> Result<uint8[list]> {

@@ -3752,6 +3752,7 @@ private:
         if (narrowing && at_narrowing()) {
             // `x is y: T` (docs/design/Expressions030.md, Narrowing).
             std::optional<Span> negation;
+            std::optional<Span> is_word;
             bool spelled_not = false;
             if (at_negated_is()) {
                 negation = negated_is();
@@ -3761,12 +3762,15 @@ private:
                 if (at("not")) {
                     negation = advance().span;
                     spelled_not = true;
-                    retired_is_not(word, *negation);
+                    is_word = word;
                 }
             }
             const auto name = advance();
             advance();
             auto target = type();
+            // E0291 is reported once the type is read, so that a missing
+            // type keeps its own error and the fix never leaves one.
+            if (is_word) retired_is_not(*is_word, *negation);
             auto test = make_expression(Expr::Kind::TypeTest, span_from(start));
             test.type = std::move(target);
             test.binding = name.text;
@@ -3778,6 +3782,7 @@ private:
         while (at("as") || at("is") || at_negated_is()) {
             // `x !is T` is `!(x is T)`, and so is the retired `x is not T`.
             std::optional<Span> negation;
+            std::optional<Span> is_word;
             bool spelled_not = false;
             bool test = true;
             if (at_negated_is()) {
@@ -3789,10 +3794,11 @@ private:
                 if (test && at("not")) {
                     negation = advance().span;
                     spelled_not = true;
-                    retired_is_not(word.span, *negation);
+                    is_word = word.span;
                 }
             }
             auto target = type();
+            if (is_word) retired_is_not(*is_word, *negation);
             auto conversion = make_expression(test ? Expr::Kind::TypeTest : Expr::Kind::Cast, span_from(start));
             conversion.type = std::move(target);
             conversion.operands.push_back(std::move(result));

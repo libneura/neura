@@ -115,6 +115,19 @@ import "lib.nir".Helpers;
         formatted = self.formatted("let a = x\n    !is T;\n")
         self.assertIn("!is T;", formatted)
 
+    def test_bang_spacing(self):
+        # docs/lang/CoreLanguage.md, Negation: `!` touches its operand, a
+        # group, a doubled `!` and an indexed list literal included, as the
+        # retired `not` cases did before the rewrite.
+        source = """let Shape=class();let Circle=class:Shape();
+let f=func(a:bool,b:bool,s:Shape)->bool=>! a||! (a&&b)||! !b||!a||s !is   Circle;
+let g=func(a:bool)->bool=>! [a][0];
+let h=func(x:bool)->bool=>!(x)&&!![x][0];"""
+        formatted = self.formatted(source)
+        self.assertIn('=> !a || !(a && b) || !!b || !a || s !is Circle;', formatted)
+        self.assertIn('=> ![a][0];', formatted)
+        self.assertIn('=> !(x) && !![x][0];', formatted)
+
     def test_if_expressions(self):
         # docs/lang/CoreLanguage.md, Conditional values: an 'if' expression
         # is spaced as an 'if' statement's head, its first arm follows the

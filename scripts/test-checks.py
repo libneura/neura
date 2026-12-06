@@ -864,6 +864,15 @@ def expectation_shift() -> None:
     same("expectation shift: the start of a deletion that can slide", str(slid.position(1, 9)), "(1, 9)")
     same("expectation shift: inside a deletion that can slide", str(slid.position(1, 10)), "None")
     same("expectation shift: after a deletion that can slide", str(slid.position(1, 13)), "(1, 9)")
+    # A marker's column is its place after the gutter: a caret run that
+    # began at a deleted `new ` now begins at `with` (the old reading, one
+    # column further, took it as inside the edit), and one that did not
+    # move with the edit is still refused.
+    line = module.LineShift("let s = new with(u) {};", "let s = with(u) {};")
+    same("expectation shift: a marker that began at a deleted word",
+         str(module.moved_markers("         ^^^^^^^^^^^^^", "         ^^^^^^^^^", line)), "True")
+    same("expectation shift: a marker that did not follow the edit",
+         str(module.moved_markers("         ^^^^^^^^^^^^^", "     ^^^^^^^^^", line)), "False")
     # Columns count bytes, as the lexer does.
     wide = module.SourceShift("let é = not x;\n", "let é = !x;\n")
     same("expectation shift: columns in bytes", str(wide.position(1, 14)), "(1, 11)")

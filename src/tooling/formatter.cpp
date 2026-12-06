@@ -84,9 +84,6 @@ std::vector<Item> with_trivia(std::string_view source, const std::vector<Token>&
 struct Hints {
     std::set<std::size_t> tag_sigils;
     std::set<std::size_t> bodies;
-    // The word `unless` of a return guard (docs/design/Expressions030.md),
-    // which stays on the line of a '}' before it.
-    std::set<std::size_t> guards;
     std::set<std::size_t> inline_braces;
     // Braced propositions can be followed by a motive delimiter or a proof.
     std::set<std::size_t> proposition_closes;
@@ -680,7 +677,6 @@ private:
             if (close) hints_.do_closes.insert(close->span.offset);
         }
         if (value.kind == Statement::Kind::If && value.keyword.length != 0) {
-            hints_.guards.insert(value.keyword.offset);
             // `return unless (c) v;`: the guard's '(' is spaced as an `if`'s
             // is, and so is a value after its ')', as in `unless (c) (v)`.
             // The retired `return v unless g;` keeps its layout.
@@ -1318,8 +1314,7 @@ std::string render(std::string_view source, const std::vector<Token>& tokens, co
             if (text == "}" && !hints.proposition_closes.contains(item.offset) && next != ";" && next != "," && next != ")" && next != "]" && !next_is_member &&
                 next != "(" && next != "}" && next != "else" && !(next == "while" && do_close) && next != "or" && next != "callback" &&
                 !hints.import_closes.contains(item.offset) &&
-                next != "=>" && next != "+" && next != "-" && next != "*" && next != "/" && next != "==" && next != "?" && next != ":" &&
-                !(i + 1 < items.size() && hints.guards.contains(items[i + 1].offset))) out.line();
+                next != "=>" && next != "+" && next != "-" && next != "*" && next != "/" && next != "==" && next != "?" && next != ":") out.line();
         } else {
             // Retain the lexical distinction between a binary operator and
             // a unary operator, and between adjacent operator tokens.

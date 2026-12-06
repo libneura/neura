@@ -194,7 +194,7 @@ A conditional value is written `if (c) a else b` ([Conditional values](CoreLangu
 
 ## `return unless`
 
-A return that happens only when a condition is false is written `return unless (g) v;` ([Return forms](CoreLanguage.md#return-forms)): the guard first, in parentheses, then the value, which a `void` function omits (`return unless (done);`, new in 0.3.1). The guard after the value, `return v unless g;`, is retired, as [E0280](../diagnostics/E0280.md); `neura check --fix` writes the new form, and a program builds the same image with either spelling. After `return`, `unless` begins a guard; directly before the `;` it is reported as the reserved name it is ([E0284](../diagnostics/E0284.md)).
+A return that happens only when a condition is false is written `return unless (g) v;` ([Return forms](CoreLanguage.md#return-forms)): the guard first, in parentheses, then the value, which a `void` function omits (`return unless (done);`, new in 0.3.1). The guard after the value, `return v unless g;`, is retired, as [E0280](../diagnostics/E0280.md); `neura check --fix` writes the new form, and a program builds the same image with either spelling. After `return`, `unless` begins a guard; directly before the `;` it is read as a name, so a binding called `unless` is reported where it is declared ([E0284](../diagnostics/E0284.md)).
 
 ## `using (const ...)`
 

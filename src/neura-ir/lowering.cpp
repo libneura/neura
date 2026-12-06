@@ -3504,6 +3504,7 @@ IrNode Lowering::number(const Expr& expr, const IrType* expected, const Span* si
         magnitude > limit || (negative && !signed_integer && (!suffixed || magnitude != 0))) {
         auto error = Diagnostic(diagnostic_span, "integer literal is outside the range of " + name).with_code("E0424");
         if (expr.character) error.note("a character literal is the integer " + expr.text);
+        if (expr.byte_literal) error.note("a byte literal is the byte " + expr.text);
         throw error;
     }
     if (negative && !signed_integer) result.text = expr.text;
@@ -4582,6 +4583,18 @@ IrNode Lowering::value(const Expr& expr, Context& context, const IrType* expecte
     if (expected && call_argument && !assignable(result.type, *expected)) {
         if (const auto method = cast_method(result.type, *expected, context); method != no_symbol)
             return cast_call(method, std::move(result), *expected, expr.span);
+    }
+    if (expected && expr.byte_literal && expected->kind == TypeKind::Integer && !assignable(result.type, *expected)) {
+        // A byte literal is a `byte` whatever the context; another integer
+        // type takes it through `as` (docs/lang/CoreLanguage.md, Byte
+        // literals).
+        try {
+            require_type(result.type, *expected, expr.span, origin ? &*origin : nullptr);
+        } catch (Diagnostic& error) {
+            if (const auto text = source_text(expr.span))
+                error.help("a byte literal is a 'byte'; convert it with 'as': " + *text + " as " + expected->name);
+            throw;
+        }
     }
     if (expected) require_type(result.type, *expected, expr.span, origin ? &*origin : nullptr);
     return result;

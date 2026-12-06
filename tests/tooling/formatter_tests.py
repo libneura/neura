@@ -166,6 +166,19 @@ let h=func(x:bool)->bool=>!(x)&&!![x][0];"""
         self.assertEqual(self.formatted("let f=func()->void{loop{break;}while(false){}};\n"),
                          "let f = func() -> void {\n    loop {\n        break;\n    }\n    while (false) {}\n};\n")
 
+    def test_byte_literal(self):
+        # docs/lang/CoreLanguage.md, Byte literals: a byte literal is one
+        # token, spaced as a number is, also where a comment or a line break
+        # follows it, in an interpolated string's hole and in a template.
+        self.assertEqual(self.formatted("let a=b'}';// c\nlet q=$\"{b'}'}{b'\\''}\";\n"
+                                        "let v=[b'{',\n  b'\"'];\nlet t=b'a'.to_string();\nlet n=-(b'A' as int32);\n"),
+                         "let a = b'}'; // c\nlet q = $\"{b'}'}{b'\\''}\";\nlet v = [b'{',\n    b'\"'];\n"
+                         "let t = b'a'.to_string();\nlet n = -(b'A' as int32);\n")
+        source = ("import Std.Ui as ui;\nlet view = html() {\n    <p title={b'}'.to_string()}>{b'\"'.to_string()}</p>\n"
+                  "    @if (b'{' == 123 // a comment\n        && true) {\n        <p>{b'}' // a comment\n"
+                  "            .to_string()}</p>\n    }\n};\n")
+        self.assertEqual(self.formatted(source), source)
+
     def test_returned_if_expression_layout(self):
         # A returned 'if' expression's 'else' that begins a line at the column
         # of its 'return' stays at the statement's indent, also after a '}'

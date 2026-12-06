@@ -175,6 +175,10 @@ struct Expr {
     // as a character literal, whose text is its value in decimal; its type
     // without an expected integer type is `byte`.
     bool character{};
+    // docs/lang/CoreLanguage.md, Byte literals. An Integer written as a byte
+    // literal, b'A', whose text is its value in decimal and whose
+    // literal_type is `byte`, whatever the context.
+    bool byte_literal{};
     // docs/design/Expressions030.md, Ranges with `..=` and String chains. A
     // Range holds two or more bounds and then, when `step_colon` is set, the
     // step written after that colon. `range_operators` are the `..` and `..=`

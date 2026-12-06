@@ -832,7 +832,7 @@ private:
             std::uint32_t number = 0;
             const auto end = digits.data() + digits.size();
             const auto [next, error] = std::from_chars(digits.data(), end, number);
-            if (version.kind != TokenKind::Integer || is_character_literal(version) ||
+            if (version.kind != TokenKind::Integer || is_character_literal(version) || is_byte_literal(version) ||
                 (version.numeric_suffix && version.numeric_suffix->type != "uint32") ||
                 error != std::errc{} || next != end || number == 0) {
                 if (kernel)
@@ -1143,8 +1143,9 @@ private:
                     .label("write this tag argument without a suffix");
             result.kind = token.kind == TokenKind::Integer ? TagArgumentSyntax::Kind::Integer
                                                            : TagArgumentSyntax::Kind::Float;
-            result.text = is_character_literal(token) ? std::to_string(decode_character_literal(token.text))
-                                                      : numeric_literal_text(token);
+            result.text = is_character_literal(token) || is_byte_literal(token)
+                              ? std::to_string(decode_character_literal(token.text))
+                              : numeric_literal_text(token);
             advance();
             if (negative) result.text = "-" + result.text;
         } else if (!negative && (at("true") || at("false"))) {
@@ -4289,6 +4290,15 @@ private:
             auto result = token_expression(Expr::Kind::Integer);
             result.text = std::to_string(decode_character_literal(result.text));
             result.character = true;
+            return result;
+        }
+        if (is_byte_literal(token)) {
+            // A byte literal is a `byte` whatever the context, as `65u8` is
+            // (docs/lang/CoreLanguage.md, Byte literals).
+            auto result = token_expression(Expr::Kind::Integer);
+            result.text = std::to_string(decode_character_literal(result.text));
+            result.literal_type = "byte";
+            result.byte_literal = true;
             return result;
         }
         if (token.kind == TokenKind::Integer || token.kind == TokenKind::Float) {

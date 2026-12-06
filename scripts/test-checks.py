@@ -485,6 +485,11 @@ let letter = 'a';
     numbers = re.findall(r'<span class="n">([^<]*)</span>', highlighted)
     same("site: numeric separators, exponent and suffix", repr(numbers),
          repr(["1'200s32", "1.0'25e-1'0bf16"]))
+    # A byte literal is one string token with its `b`; a name that ends in
+    # `b`, or a `b` apart from the quote, is a name before a literal.
+    source = "let a = b'}'; // b'x'\nlet q = b'\\'', c = ab'A', d = b 'B';\n"
+    strings = re.findall(r'<span class="s">([^<]*)</span>', site_docs.highlight("neura", source))
+    same("site: a byte literal is one string with its b", repr(strings), repr(["b'}'", "b'\\''", "'A'", "'B'"]))
 
 
 def wiki(label: str, change, problem: str | None) -> None:

@@ -63,7 +63,7 @@ NEURA_NUMBER = rf"\b{NEURA_DIGITS}(?:\.{NEURA_DIGITS})?(?:[eE][+-]?{NEURA_DIGITS
 # A tag or group opener has its own mark. Dots are also used for member
 # access, so highlighting checks the preceding code token.
 NEURA_TOKEN = re.compile(
-    r'(?P<c>//[^\n]*|/\*.*?\*/)|(?P<s>"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\')'
+    r'(?P<c>//[^\n]*|/\*.*?\*/)|(?P<s>"(?:\\.|[^"\\\n])*"|(?:(?<![A-Za-z0-9_])b)?\'(?:\\.|[^\'\\\n])*\')'
     r"|(?P<t>#[ \t]*(?:\[[ \t]*)?[A-Za-z_][A-Za-z0-9_]*|\.[ \t]*(?:\[[ \t]*)?[A-Z][A-Za-z0-9_]*|[#.][ \t]*\[)"
     rf"|(?P<n>{NEURA_NUMBER})|(?P<w>\b[A-Za-z_][A-Za-z0-9_]*\b)"
     r"|(?P<o>->|=>|[=!<>]=|&&|\|\||[-+*/%=<>!&|^~?])|(?P<p>[^\s])",

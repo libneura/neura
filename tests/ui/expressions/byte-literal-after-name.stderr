@@ -1,0 +1,24 @@
+error[E0201]: expected ';'
+ --> $DIR/byte-literal-after-name.nra:5:15
+  |
+5 | let first = ab'A';
+  |               ^ expected ';' here
+  |
+help: add the missing ';'
+  |
+5 | let first = ab;'A';
+  |               +
+
+error[E0201]: expected ';'
+ --> $DIR/byte-literal-after-name.nra:7:15
+  |
+7 | let second = b 'A';
+  |               ^ expected ';' here
+  |                --- found ''A''
+  |
+help: add the missing ';'
+  |
+7 | let second = b; 'A';
+  |               +
+
+For more information about this error, try `neura explain E0201`.

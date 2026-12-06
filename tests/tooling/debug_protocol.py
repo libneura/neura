@@ -152,6 +152,10 @@ let App = module:program.Entry (
         self.assertEqual(self.client.request('evaluate', {'frameId': frame['id'], 'expression': "'A'"})['result'], '65')
         self.assertEqual(self.client.request('evaluate', {'frameId': frame['id'], 'expression': "counter < '\\x02' && '\\n' == 10"})['result'], 'true')
         self.client.request('evaluate', {'frameId': frame['id'], 'expression': "'ab'"}, success=False)
+        # So is a byte literal (docs/lang/CoreLanguage.md, Byte literals).
+        self.assertEqual(self.client.request('evaluate', {'frameId': frame['id'], 'expression': "b'A'"})['result'], '65')
+        self.assertEqual(self.client.request('evaluate', {'frameId': frame['id'], 'expression': "counter < b'\\x02' && b'\\n' == 10"})['result'], 'true')
+        self.client.request('evaluate', {'frameId': frame['id'], 'expression': "b'\\u{41}'"}, success=False)
         self.client.request('evaluate', {'frameId': frame['id'], 'expression': 'false && (counter = 9)'}, success=False)
         self.client.request('evaluate', {'frameId': frame['id'], 'expression': 'counter = 9'}, success=False)
         self.client.request('evaluate', {'frameId': frame['id'], 'expression': 'counter()'}, success=False)

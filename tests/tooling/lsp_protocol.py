@@ -1222,6 +1222,28 @@ class LanguageServerTests(unittest.TestCase):
         self.assertIn((7, 24, 1), keywords)   # the '!' of '!is'
         self.assertIn((7, 25, 2), keywords)   # its 'is'
 
+    def test_semantic_byte_literal_is_one_token(self):
+        # A byte literal is one token with its `b`, coloured as a number, as
+        # the character literal is; a comment or a line break may follow it.
+        path = self.root / 'bytes.nra'
+        source = ("let a = b'}'; // b'x'\n"
+                  "let q = $\"{b'\\''}\";\n"
+                  "let v = [b'{',\n"
+                  "    b'\"'];\n")
+        self.client.open(path, source)
+        data = self.client.request('textDocument/semanticTokens/full', params(path))['data']
+        line = column = 0
+        tokens = {}
+        for index in range(0, len(data), 5):
+            line += data[index]
+            column = data[index + 1] if data[index] else column + data[index + 1]
+            tokens[(line, column)] = (data[index + 2], data[index + 3])
+        self.assertEqual(tokens.get((0, 8)), (4, 18))    # b'}'
+        self.assertEqual(tokens.get((1, 11)), (5, 18))   # b'\'' in a hole
+        self.assertEqual(tokens.get((2, 9)), (4, 18))    # b'{'
+        self.assertEqual(tokens.get((3, 4)), (4, 18))    # b'"'
+        self.assertNotIn((0, 9), tokens)
+
 
 if __name__ == '__main__':
     unittest.main()

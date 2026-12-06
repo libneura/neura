@@ -1293,12 +1293,14 @@ InspectedValue Adapter::expression(std::string_view text, const FrameRef& select
                 if (!take(")")) throw std::runtime_error("expected ')'");
             } else {
                 space();
-                if (position < input.size() && input[position] == '\'') {
-                    // A character literal is the integer of its byte
-                    // (docs/design/Expressions030.md); the lexer checks it.
-                    // Through the closing quote; an escape's next byte never
-                    // closes it, so '\'' ends at its third quote.
-                    auto close = position + 1;
+                const bool byte = position + 1 < input.size() && input[position] == 'b' && input[position + 1] == '\'';
+                if (position < input.size() && (input[position] == '\'' || byte)) {
+                    // A character literal, or a byte literal b'A', is the
+                    // integer of its byte (docs/lang/CoreLanguage.md); the
+                    // lexer checks it. Through the closing quote; an
+                    // escape's next byte never closes it, so '\'' ends at
+                    // its third quote.
+                    auto close = position + (byte ? 2 : 1);
                     if (close < input.size() && input[close] == '\\') close += 2;
                     while (close < input.size() && input[close] != '\'') ++close;
                     const auto width = std::min(close + 1, input.size()) - position;
@@ -1308,7 +1310,7 @@ InspectedValue Adapter::expression(std::string_view text, const FrameRef& select
                         tokens = lex(literal, "<expression>");
                     } catch (const Diagnostic&) {
                     }
-                    if (tokens.size() != 2 || !is_character_literal(tokens.front()))
+                    if (tokens.size() != 2 || !(is_character_literal(tokens.front()) || is_byte_literal(tokens.front())))
                         throw std::runtime_error("invalid character literal");
                     position += width;
                     const auto value = decode_character_literal(literal);

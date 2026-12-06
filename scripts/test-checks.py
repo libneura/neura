@@ -955,6 +955,62 @@ def migration_images() -> None:
          "tests/a.nra:4: body file 'tests/a.nra' / function 'f': TIP negate : bool")
     same("migration listings: an expected site", str(module.explain(
         module.Listing(listing, tree), module.Listing(changed, tree), {}, {("tests/a.nra", 4)})), "([], 2)")
+    # One more import in a file renumbers the symbols after it. A symbol is
+    # named after its owners, an import without a name after its module, a
+    # class without a name after its shape and its place, and a descriptor
+    # global without its number, so only the new import is a difference.
+    def imports(split: bool) -> list[str]:
+        shift = 1 if split else 0
+        n = lambda number: number + shift
+        at = lambda line, column: f'at "/s/tree/tests/a.nra":{line + shift}:{column}'
+        return ['neura.ir\n', 'symbols {\n', '  %0 file "/s/tree/tests/a.nra" : void at "/s/tree/tests/a.nra":1:1\n',
+                f'  %1 import "words" : Words#{n(9)} owner=%0 at "/s/tree/tests/a.nra":1:1\n',
+                *([f'  %2 import "$import" : Words#{n(9)} owner=%0 at "/s/tree/tests/a.nra":2:1\n'] if split else []),
+                f'  %{n(2)} import "$import" : Text#{n(8)} owner=%0 {at(2, 1)}\n',
+                f'  %{n(3)} function "f" : void owner=%0 defined {at(3, 1)}\n',
+                f'  %{n(4)} class "class(x: int32)" : class(x: int32)#{n(4)} owner=%0 {at(4, 9)}\n',
+                f'  %{n(5)} class "class(y)@a.nra:{4 + shift}:30" : class(y)@a.nra:{4 + shift}:30#{n(5)} owner=%0 '
+                f'{at(4, 30)}\n',
+                f'  %{n(6)} global "$ui_descriptor{n(6)}" : string owner=%0 {at(5, 1)}\n',
+                f'  %{n(8)} module "Text" : Text#{n(8)} at "/s/tree/stdlib/t.nra":1:1\n',
+                f'  %{n(9)} module "Words" : Words#{n(9)} at "/s/tree/stdlib/w.nra":1:1\n', '}\n',
+                f'body %{n(3)} {{\n', f'  allocate : class(x: int32)#{n(4)} {at(4, 9)}\n',
+                f'  allocate : class(y)@a.nra:{4 + shift}:30#{n(5)} {at(4, 30)}\n',
+                f'  load %{n(6)} : string {at(5, 1)}\n', '}\n']
+    problems, _ = module.explain(module.Listing(imports(False), tree), module.Listing(imports(True), tree), {}, set())
+    same("migration listings: one more import in a file", "\n".join(problems),
+         "tests/a.nra:2: order of symbols: TIP file 'tests/a.nra' / import \"$import of module 'Words'\"\n"
+         "tests/a.nra:2: symbol file 'tests/a.nra' / import \"$import of module 'Words'\": TIP %{file 'tests/a.nra' / "
+         "import \"$import of module 'Words'\"} import \"$import\" : Words#{module 'Words'} owner=%{file 'tests/a.nra'}")
+    same("migration listings: one more import at an expected site", str(module.explain(
+        module.Listing(imports(False), tree), module.Listing(imports(True), tree), {}, {("tests/a.nra", 2)})),
+        "([], 2)")
+    same("migration listings: the second statement of an import written as two", str(sorted(module.split_imports(
+        "diff --git a/tests/a.nra b/tests/a.nra\n--- a/tests/a.nra\n+++ b/tests/a.nra\n@@ -1 +1,2 @@\n"
+        "-let.promote words = import:App.Words;\n+import App.Words as words;\n+import * from App.Words;\n"
+        "@@ -4 +5,2 @@\n-let text = import:Std.Text;\n+import Std.Text as text;\n+import * from App.Words;\n"
+        "@@ -9,0 +11 @@\n+import extensions from App.Words;\n"))), "[('tests/a.nra', 2)]")
+    # Two classes of one shape in one owner are told apart by their place, so
+    # a type that names the other one is a difference.
+    twins = lambda number: [
+        'neura.ir\n', 'symbols {\n', '  %0 file "/s/tree/tests/a.nra" : void at "/s/tree/tests/a.nra":1:1\n',
+        '  %1 function "f" : void owner=%0 defined at "/s/tree/tests/a.nra":2:1\n',
+        '  %2 class "class(x: int32)" : class(x: int32)#2 owner=%0 at "/s/tree/tests/a.nra":3:9\n',
+        '  %3 class "class(x: int32)" : class(x: int32)#3 owner=%0 at "/s/tree/tests/a.nra":4:9\n', '}\n',
+        'body %1 {\n', f'  allocate : class(x: int32)#{number} at "/s/tree/tests/a.nra":5:9\n', '}\n']
+    problems, _ = module.explain(module.Listing(twins(2), tree), module.Listing(twins(3), tree), {}, set())
+    same("migration listings: the other of two classes of one shape", "\n".join(problems),
+         "tests/a.nra:5: body file 'tests/a.nra' / function 'f': BASE allocate : class(x: int32)#{file 'tests/a.nra' / "
+         "class 'class(x: int32)'}\n"
+         "tests/a.nra:5: body file 'tests/a.nra' / function 'f': TIP allocate : class(x: int32)#{file 'tests/a.nra' / "
+         "class 'class(x: int32)' [1]}")
+    # A descriptor global's name counts the symbols before it; the name's
+    # length is in its record, so a count with one more digit still differs.
+    named = lambda count: image({b"NAME": struct.pack("<I", len(f"$ui_descriptor{count}")) +
+                                 f"$ui_descriptor{count}".encode()})
+    same("migration images: a descriptor global's number", str([
+        module.compare_digests(digests(named(12)), digests(named(13))),
+        module.compare_digests(digests(named(9)), digests(named(10)))]), "[[], ['NAME']]")
     # The order of the symbols and the tables after the bodies count too.
     swapped = listing[:3] + [listing[4], listing[3]] + listing[5:]
     problems, _ = module.explain(module.Listing(listing, tree), module.Listing(swapped, tree), {}, set())

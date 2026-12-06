@@ -56,13 +56,23 @@ order is. Quoted program text, such as a string literal, is never changed,
 even where it reads like a position. When two listings differ, the script explains the difference: it
 renames each symbol `%N` and type `Name#N` after its owners, kind and name
 (not its number, which an added symbol shifts), and compares each symbol
-and each body under that name. Every line that still differs is attributed
+and each body under that name. A class written without a name is named
+without its position there too, and is told from another of the same shape
+in the same owner by its place among them. Every line that still differs is attributed
 to the source line of its span (or of the nearest line above it in its body
 that has one), at TIP, or at BASE moved to TIP by the commit's diff. A
 category whose rewrite changes the lowered form names, with --expected, the
 TIP sites (`path:line` per line; `#` starts a comment) where a difference is
 expected: a difference attributed to a listed site is accepted, and any
 other is a failure. With no list, every difference is a failure.
+--expect-split-imports adds the sites of the import category itself: where
+the commit wrote `let.promote name = import:M;` as `import M as name;` and
+`import * from M;` (or `import extensions from M;`), the second statement is
+one more import symbol, and the script takes those lines from the diff. So
+that the added symbol does not rename the others, an import without a name
+of its own is named after the module it imports, and a descriptor global,
+which the compiler names after the number of symbols before it, is compared
+without that number, as the linker reads it.
 
 Sites. A site is a line of a `.nra` file that the commit changed, from `git
 diff BASE TIP`. A site is in an image when the declaration around it (the
@@ -94,7 +104,8 @@ Usage:
   check-migration-images.py BASE TIP --neura BIN [--neura-base BIN]
       [--jobs N] [--shard K/N] [--exact-source-map] [--ignore-section TAG]
       [--include-stdlib] [--scratch DIR] [--paths PREFIX...]
-      [--expected FILE] [--library-modules PREFIX...] [--no-library-program]
+      [--expected FILE] [--expect-split-imports] [--library-modules PREFIX...]
+      [--no-library-program]
 
 `--neura` is the compiler for TIP, and for BASE too unless --neura-base
 names another. `--shard K/N` checks every N-th program from the K-th
@@ -144,7 +155,20 @@ SYMBOL = re.compile(r'^  %(\d+) (\S+) (' + QUOTED + r')')
 OWNER = re.compile(r' owner=%(\d+)')
 BODY = re.compile(r'^body %(\d+) \{$')
 TABLE = re.compile(r'^([a-z_]+) \{$')
-REFERENCE = re.compile(r'(?<![\w%])%(\d+)|(?<=[\w>])#(\d+)')
+# A symbol's number: `%N`, and the `#N` that ends a type whose name is a
+# symbol's (ir_print.cpp, print_type). A type's name may end in any character:
+# a class written without a name is `class(a: int32)#N`.
+REFERENCE = re.compile(r'(?<![\w%])%(\d+)|(?<=\S)#(\d+)')
+# An import without a name of its own (a wildcard, a listed import, an
+# extension set): the module it imports follows its name.
+ANONYMOUS_IMPORT = "$import"
+IMPORT_TARGET = re.compile(r' : [\w.$]+#(\d+)')
+# A descriptor global is named after the number of symbols before it
+# (lowering_ui.inc); the linker reads the name without the number
+# (linker.cpp, ui_descriptor_name), and so does the comparison.
+DESCRIPTOR = re.compile(r'^\$ui_descriptor\d+$')
+DESCRIPTOR_QUOTED = re.compile(r'"\$ui_descriptor\d+"')
+DESCRIPTOR_BYTES = re.compile(rb'\$ui_descriptor\d+')
 
 
 class ImageError(Exception):
@@ -217,6 +241,11 @@ def image_digests(data: bytes, exact_source_map: bool, ignored: set[str]) -> dic
             continue
         if tag == "SMAP" and not exact_source_map:
             body = source_map_without_positions(body)
+        if tag == "NAME":
+            # A descriptor global's number is the count of symbols before it,
+            # which one more import raises. The name's length stays in the
+            # record, so a count with more digits is still a difference.
+            body = DESCRIPTOR_BYTES.sub(b"$ui_descriptor", body)
         result[tag] = digest(body)
     return result
 
@@ -312,6 +341,8 @@ class Listing:
         self.symbols: dict[int, str] = {}
         owners: dict[int, int] = {}
         described: dict[int, tuple[str, str]] = {}
+        # An anonymous import and the symbol it imports.
+        targets: dict[int, int] = {}
         self.bodies: dict[int, list[str]] = {}
         # The tables after the bodies (nil_results, non_nil_uses).
         self.tables: dict[str, list[str]] = {}
@@ -334,11 +365,23 @@ class Listing:
             symbol = SYMBOL.match(line)
             if symbol:
                 number = int(symbol.group(1))
+                # A class without a name is named after where it is written;
+                # the position is set aside here as it is in every line, and
+                # the class keeps its place among the owner's classes of the
+                # same shape.
+                text = ANONYMOUS.sub(r"@\1", strip_tree(unquote(symbol.group(3)), tree))
+                if symbol.group(2) == "global" and DESCRIPTOR.match(text):
+                    text = "$ui_descriptor"
+                    line = line[:symbol.start(3)] + DESCRIPTOR_QUOTED.sub('"$ui_descriptor"', symbol.group(3)) \
+                        + line[symbol.end():]
                 self.symbols[number] = line
-                described[number] = (symbol.group(2), strip_tree(unquote(symbol.group(3)), tree))
+                described[number] = (symbol.group(2), text)
                 owner = OWNER.search(line[symbol.end():])
                 if owner:
                     owners[number] = int(owner.group(1))
+                target = IMPORT_TARGET.match(line[symbol.end():])
+                if target and symbol.group(2) == "import" and text == ANONYMOUS_IMPORT:
+                    targets[number] = int(target.group(1))
                 continue
             body = BODY.match(line)
             if body:
@@ -350,10 +393,14 @@ class Listing:
                 table = named.group(1)
                 self.tables.setdefault(table, [])
         # A symbol's name: its owners' names, its kind and name, and its place
-        # among the symbols of the same owner, kind and name.
+        # among the symbols of the same owner, kind and name. An anonymous
+        # import is named after what it imports as well, so that one more
+        # import in a file does not rename the file's other imports.
         siblings: dict[tuple, int] = {}
         ordinal: dict[int, int] = {}
         for number in sorted(described):
+            if number in targets:
+                continue
             key = (owners.get(number), *described[number])
             ordinal[number] = siblings.get(key, 0)
             siblings[key] = ordinal[number] + 1
@@ -368,12 +415,22 @@ class Listing:
             while at is not None and at in described and at not in seen:
                 seen.add(at)
                 kind, text = described[at]
-                chain.append(f"{kind} {text!r}" + (f" [{ordinal[at]}]" if ordinal[at] else ""))
+                chain.append(f"{kind} {text!r}" + (f" [{ordinal[at]}]" if ordinal.get(at) else ""))
                 at = owners.get(at)
             self.names[number] = " / ".join(reversed(chain)) if chain else f"%{number}"
             return self.names[number]
 
-        for number in described:
+        for number in sorted(described):
+            if number not in targets:
+                name(number)
+        for number in sorted(targets):
+            kind, text = described[number]
+            imported = self.names.get(targets[number], f"%{targets[number]}")
+            described[number] = (kind, f"{text} of {imported}")
+            key = (owners.get(number), *described[number])
+            ordinal[number] = siblings.get(key, 0)
+            siblings[key] = ordinal[number] + 1
+        for number in sorted(targets):
             name(number)
 
     def canonical(self, line: str) -> str:
@@ -926,6 +983,40 @@ def compare_listings(base: dict[str, dict], tip: dict[str, dict], base_builds: d
     return differing, problems, counts
 
 
+IMPORT_AS = re.compile(r'^\s*import\s+([\w.]+|' + QUOTED + r')\s+as\s+\w+\s*;\s*$')
+IMPORT_FROM = re.compile(r'^\s*import\s+(?:\*|extensions)\s+from\s+([\w.]+|' + QUOTED + r')\s*;\s*$')
+
+
+def split_imports(text: str) -> set[tuple[str, int]]:
+    """The TIP lines of `git diff -U0` output that are the second statement of
+    an import written as two: `import * from M;` or `import extensions from
+    M;` directly below `import M as name;`, both added by the commit. The
+    first statement keeps the declaration the old form made, and the second
+    is one more import symbol."""
+    result = set()
+    path = None
+    line = 0
+    above = None
+    for raw in text.splitlines():
+        if raw.startswith("+++ "):
+            path = None if raw[4:] == "/dev/null" else raw[4:].removeprefix("b/")
+            continue
+        hunk = HUNK.match(raw)
+        if hunk:
+            line = int(hunk.group(3))
+            above = None
+            continue
+        if path is None or not raw.startswith("+"):
+            continue
+        named = IMPORT_AS.match(raw[1:])
+        second = IMPORT_FROM.match(raw[1:])
+        if second and above == second.group(1):
+            result.add((path, line))
+        above = named.group(1) if named else None
+        line += 1
+    return result
+
+
 def read_expected(path: Path | None) -> set[tuple[str, int]]:
     result = set()
     if path is None:
@@ -955,6 +1046,8 @@ def main() -> int:
     parser.add_argument("--scratch", type=Path)
     parser.add_argument("--paths", nargs="*", default=[])
     parser.add_argument("--expected", type=Path, help="TIP sites where a listing may differ, `path:line` per line")
+    parser.add_argument("--expect-split-imports", action="store_true",
+                        help="expect a difference at the second statement of each import the commit wrote as two")
     parser.add_argument("--library-modules", nargs="*", default=[],
                         help="keep only these module prefixes in the whole-library program")
     parser.add_argument("--no-library-program", action="store_true")
@@ -980,6 +1073,10 @@ def main() -> int:
     diff = subprocess.check_output(["git", "diff", "-U0", "--no-ext-diff", "--no-color", revisions["BASE"],
                                     revisions["TIP"], "--", "*.nra"], cwd=root, text=True)
     hunks = diff_hunks(diff)
+    if options.expect_split_imports:
+        splits = split_imports(diff)
+        expected |= splits
+        print(f"{len(splits)} imports written as two statements; a listing may differ at the second")
     sites = sites_of(hunks)
     maps = {path: LineMap(entries) for path, entries in hunks.items()}
     site_files = {path for path, _line in sites}

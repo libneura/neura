@@ -6,17 +6,17 @@
 // 1 ns timeout, a 4-byte write succeeds, since the first send is made before
 // the clock is compared; 4 MiB to a peer that never reads ends TimedOut after
 // the first part, of at most 256 KiB (N printed).
-let console = import:Std.Io.Console;
-let duration = import:Std.Time.Duration;
-let errors = import:Std.Core.Error;
-let hex = import:Std.Encoding.Hex;
-let int32 = import:Std.Core.Int32;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
-let strings = import:Std.Text.Strings;
-let tcp_listener = import:Std.Net.TcpListener;
-let tcp_stream = import:Std.Net.TcpStream;
-let.promote _ = import:Std.Core.Unit;
+import Std.Io.Console as console;
+import Std.Time.Duration as duration;
+import Std.Core.Error as errors;
+import Std.Encoding.Hex as hex;
+import Std.Core.Int32 as int32;
+import Std.Program as program;
+import Std.Core.Result as result;
+import Std.Text.Strings as strings;
+import Std.Net.TcpListener as tcp_listener;
+import Std.Net.TcpStream as tcp_stream;
+import * from Std.Core.Unit;
 
 const Size = 4194304;
 

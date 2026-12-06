@@ -8,8 +8,8 @@ request neura.net.connect 2 ["127.0.0.1", 41239, 5000000000] task 0 tick 0 cance
 ok 2
 request neura.net.accept 3 [1] task 0 tick 1 cancellable
 ok [3, "127.0.0.1", 47538]
-request neura.net.write 2 [3, "pingpong"] task 0 tick 2 cancellable
-ok 8
+request neura.net.write 4 [3, "pingpong", 0] task 0 tick 2 cancellable
+ok [8, 0]
 request neura.net.read 2 [2, 4, 0] task 0 tick 3 cancellable
 ok "pingpong"
 request neura.console.write_line 1 ["plain read: Other: stream read answered 8 bytes for at most 4 (127.0.0.1:41239)"] task 0 tick 4

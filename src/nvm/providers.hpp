@@ -83,8 +83,8 @@ bool retry_send(int error);
 inline constexpr std::size_t max_open_ids = 1024;
 // The most bytes one read request returns, whatever maximum it asks for.
 inline constexpr std::size_t max_read_bytes = std::size_t{1} << 20;
-// The most bytes one check of a started write (neura.net.write version 3)
-// sends. At the bound the check ends without an answer and the socket is
+// The most bytes one check of a whole write (neura.net.write versions 3 and
+// 4) sends. At the bound the check ends without an answer and the socket is
 // still writable, so the next check goes on at once, after the driver has
 // read its clock and checked the other tasks' requests.
 inline constexpr std::size_t write_bytes_per_check = std::size_t{256} << 10;
@@ -320,6 +320,8 @@ private:
 //                                                     (overlapping; version 2 cancellable)
 //   neura.net.write(int64 socket, uint8[list] bytes) -> int32 count
 //                                                     (overlapping; version 2 cancellable)
+//   neura.net.write(int64 socket, uint8[list] bytes, int64 timeout_nanos) -> [int32 count, uint32 code]
+//                                                     (version 4: overlapping, cancellable, every byte)
 //   neura.net.close(int64 socket) -> void
 //   neura.ffi.abi() -> [string triple, uint8[list] layouts]
 //   neura.ffi.arena.open() -> int64 arena

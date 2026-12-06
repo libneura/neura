@@ -426,18 +426,20 @@ Replay replay_tasks(const nvr::Image& image, const Trace& expected, std::span<co
                                                                                     : ", which the run did not do"));
                     }
                     const auto& entry = expected.entries[recorded.request];
-                    // Error 15 from a service on the own list means that a
-                    // cancel reached the operation, so it needs a cancel the
+                    // Error 15 from a service on the own list (or write
+                    // version 4's [N, 15]) means that a cancel reached the
+                    // operation, so it needs a cancel the
                     // run sent. On the earlier list it may also be the error
                     // that ended the stream, so a cancel the run sent to an
                     // earlier request on the same stream also explains it.
                     const auto list = cancelled_answer(entry.import, entry.version);
                     const bool stream_cancelled = list == CancelledAnswer::Earlier && !entry.arguments.empty() &&
                                                   cancelled_streams.contains(entry.arguments.front().bits);
-                    if (!entry.completion.success && !entry.completion.exit_status && entry.completion.value.bits == 15 &&
-                        !found->second.cancelled && list != CancelledAnswer::NotCancellable && !stream_cancelled) {
-                        return fail(name_of(recorded.request) + " is answered with error 15 (Cancelled) at tick " +
-                                    std::to_string(tick) + ", but the run never cancelled it");
+                    if (answers_cancelled(entry.import, entry.version, entry.completion) && !found->second.cancelled &&
+                        !stream_cancelled) {
+                        return fail(name_of(recorded.request) + " is answered with " +
+                                    (entry.completion.success ? "code 15 (Cancelled)" : "error 15 (Cancelled)") +
+                                    " at tick " + std::to_string(tick) + ", but the run never cancelled it");
                     }
                     if (entry.abandoned) {
                         return fail(what + " at tick " + std::to_string(tick) + " names an abandoned request");
@@ -546,6 +548,7 @@ constexpr Classified cancellable_table[] = {
     {"neura.net.unix.seqpacket.receive", 1, CancelledAnswer::Own},
     {"neura.net.write", 2, CancelledAnswer::Own},
     {"neura.net.write", 3, CancelledAnswer::Own},
+    {"neura.net.write", 4, CancelledAnswer::Own},
 };
 
 } // namespace
@@ -555,6 +558,14 @@ CancelledAnswer cancelled_answer(std::string_view import, std::uint32_t version)
         if (entry.name == import && entry.version == version) return entry.list;
     }
     return CancelledAnswer::NotCancellable;
+}
+
+bool answers_cancelled(std::string_view import, std::uint32_t version, const HostCompletion& completion) {
+    if (completion.exit_status || cancelled_answer(import, version) == CancelledAnswer::NotCancellable) return false;
+    if (!completion.success) return completion.value.bits == 15;
+    // neura.net.write version 4 answers a cancel after N bytes with [N, 15].
+    return import == "neura.net.write" && version == 4 && completion.value.elements.size() == 2 &&
+           completion.value.elements[1].bits == 15;
 }
 
 std::vector<std::pair<std::string_view, std::uint32_t>> cancellable_services(CancelledAnswer list) {
@@ -592,14 +603,14 @@ Replay replay(const nvr::Image& image, const Trace& expected, std::span<const st
             result.difference = replayer.difference;
             return result;
         }
-        // Error 15 from a cancellable service means that a cancel reached
-        // the operation or an earlier one on its stream, and nothing cancels
-        // a request of an image without tasks.
-        if (!completion->success && !completion->exit_status && completion->value.bits == 15 &&
-            cancelled_answer(expected.entries[index].import, expected.entries[index].version) !=
-                CancelledAnswer::NotCancellable) {
+        // Error 15 from a cancellable service, or write version 4's [N, 15],
+        // means that a cancel reached the operation or an earlier one on its
+        // stream, and nothing cancels a request of an image without tasks.
+        if (answers_cancelled(expected.entries[index].import, expected.entries[index].version, *completion)) {
             result.difference = "request " + std::to_string(index) + " (" + expected.entries[index].import +
-                                ") is answered with error 15 (Cancelled), but the run never cancelled it";
+                                ") is answered with " +
+                                (completion->success ? "code 15 (Cancelled)" : "error 15 (Cancelled)") +
+                                ", but the run never cancelled it";
             return result;
         }
         execution.complete(*completion);

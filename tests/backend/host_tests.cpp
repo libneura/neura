@@ -137,7 +137,7 @@ HostValue i64(std::int64_t value) { return HostValue{static_cast<std::uint64_t>(
 
 // The whole number CMake gives each test for a slower machine
 // (NEURA_TEST_TIMEOUT_SCALE; docs/ContinuousIntegration.md, "Time limits").
-std::int64_t timeout_scale() {
+[[maybe_unused]] std::int64_t timeout_scale() {
     const char* text = std::getenv("NEURA_TEST_TIMEOUT_SCALE");
     const auto value = text ? std::atoll(text) : 1;
     return value >= 1 ? static_cast<std::int64_t>(value) : 1;
@@ -2161,7 +2161,7 @@ NEURA_TEST(host, cancellable_services_are_classified) {
           "version 1 of an overlapping service is not cancellable");
 }
 
-// A started write (neura.net.write version 3) sends at most
+// A whole write (neura.net.write version 3; version 4 shares the bound) sends at most
 // write_bytes_per_check in one check, even to a peer that reads as fast as
 // it can, and then ends the check without an answer, so the driver reads its
 // clock and checks the other requests before the write goes on. The peer
@@ -2223,6 +2223,190 @@ NEURA_TEST(host, started_write_sends_a_bounded_share_in_each_check) {
     expect_ok(host.call("neura.net.close", {client.value}), "close");
     ::close(peer);
     ::close(listener);
+}
+
+// neura.net.write version 4 writes every byte within a timeout and answers
+// [count, code]. To a peer that never reads, an 8 MiB write ends at the
+// timeout with the count the socket took, in its blocking form (an image
+// without tasks) and in its overlapping one, where the deadline's expire
+// answers it; a cancel after some bytes answers [N, 15], and one with none
+// taken error 15. Timeout 0 waits without limit. Versions 2 and 3 stay.
+NEURA_TEST(host, bounded_write_ends_at_its_timeout_with_the_count_taken) {
+    const int listener = ::socket(AF_INET, SOCK_STREAM, 0);
+    check(listener >= 0, "listener");
+    sockaddr_in address{};
+    address.sin_family = AF_INET;
+    address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    check(::bind(listener, reinterpret_cast<sockaddr*>(&address), sizeof address) == 0, "bind");
+    check(::listen(listener, 4) == 0, "listen");
+    socklen_t length = sizeof address;
+    check(::getsockname(listener, reinterpret_cast<sockaddr*>(&address), &length) == 0, "port");
+    Host host(everything());
+    const auto connect = [&] {
+        const auto client =
+            host.call("neura.net.connect", {text("127.0.0.1"), i32(ntohs(address.sin_port)), i64(5'000'000'000)});
+        expect_ok(client, "connect");
+        const int peer = ::accept(listener, nullptr, nullptr);
+        check(peer >= 0, "accept");
+        return std::pair{client.value, peer};
+    };
+    const std::string data(8 << 20, 'w');
+    const auto count_of = [](const HostCompletion& answer) { return as_i32(answer.value.elements.at(0)); };
+    const auto code_of = [](const HostCompletion& answer) { return answer.value.elements.at(1).bits; };
+    // Every platform: 0 <= N <= length. Linux only: the socket took a part, 0 < N < length.
+    const auto check_count = [&](std::int32_t count, std::string_view what) {
+        check(count >= 0 && count <= static_cast<std::int32_t>(data.size()),
+              std::string(what) + ": 0 <= N <= length, N " + std::to_string(count));
+#ifdef __linux__
+        check(count > 0 && count < static_cast<std::int32_t>(data.size()),
+              std::string(what) + " (Linux only): 0 < N < length, N " + std::to_string(count));
+#endif
+    };
+    for (const std::uint32_t version : {2u, 3u, 4u}) {
+        auto* service = host.registry.find("neura.net.write", version);
+        check(service != nullptr && service->overlapping() && service->cancellable(),
+              "write version " + std::to_string(version) + " is registered, overlapping and cancellable");
+    }
+
+    // The blocking form: a peer that never reads.
+    {
+        const auto [client, peer] = connect();
+        const auto answer = host.call("neura.net.write", {client, bytes(data), i64(200'000'000)}, 4);
+        expect_ok(answer, "a timed-out write answers ok");
+        check_equal(answer.value.elements.size(), std::size_t{2}, "[count, code]");
+        check_equal(code_of(answer), std::uint64_t{host_error::timed_out}, "code 12 at the timeout");
+        check_count(count_of(answer), "the blocking write's count");
+        std::string received(1 << 20, '\0');
+        std::size_t total = 0;
+        ::shutdown(peer, SHUT_WR);
+        expect_ok(host.call("neura.net.close", {client}), "close");
+        for (;;) {
+            const auto got = ::recv(peer, received.data(), received.size(), 0);
+            if (got <= 0) break;
+            total += static_cast<std::size_t>(got);
+        }
+        check_equal(total, static_cast<std::size_t>(count_of(answer)), "the peer holds exactly the count");
+        ::close(peer);
+    }
+
+    // The blocking form without a limit, to a peer that reads everything.
+    {
+        const auto [client, peer] = connect();
+        std::size_t total = 0;
+        std::thread reader([&, peer = peer] {
+            std::string chunk(1 << 20, '\0');
+            while (total < data.size()) {
+                const auto got = ::recv(peer, chunk.data(), chunk.size(), 0);
+                if (got <= 0) break;
+                total += static_cast<std::size_t>(got);
+            }
+        });
+        const auto answer = host.call("neura.net.write", {client, bytes(data), i64(0)}, 4);
+        reader.join();
+        expect_ok(answer, "an unlimited write");
+        check_equal(count_of(answer), static_cast<std::int32_t>(data.size()), "every byte");
+        check_equal(code_of(answer), std::uint64_t{0}, "code 0");
+        check_equal(total, data.size(), "the peer read every byte");
+        expect_error(host.call("neura.net.write", {client, bytes("x"), i64(-1)}, 4), host_error::invalid_input,
+                     "a negative timeout");
+        expect_ok(host.call("neura.net.close", {client}), "close");
+        ::close(peer);
+    }
+
+    // The shortest timeout: a write the socket takes at once completes in both forms, since each sends before
+    // it looks at its deadline.
+    auto* service = host.registry.find("neura.net.write", 4);
+    {
+        const auto [client, peer] = connect();
+        const auto blocking = host.call("neura.net.write", {client, bytes("ping"), i64(1)}, 4);
+        expect_ok(blocking, "a blocking write of four bytes with a 1 ns timeout");
+        check_equal(count_of(blocking), std::int32_t{4}, "the blocking form took every byte");
+        check_equal(code_of(blocking), std::uint64_t{0}, "the blocking form answers code 0");
+        auto begun = service->begin(nvm::HostRequest{0, 0, {client, bytes("pong"), i64(1)}, nullptr, 1000});
+        check(std::holds_alternative<HostCompletion>(begun), "the overlapping form completes at its start");
+        const auto& overlapping = std::get<HostCompletion>(begun);
+        expect_ok(overlapping, "an overlapping write of four bytes with a 1 ns timeout");
+        check_equal(count_of(overlapping), std::int32_t{4}, "the overlapping form took every byte");
+        check_equal(code_of(overlapping), std::uint64_t{0}, "the overlapping form answers code 0");
+        expect_ok(host.call("neura.net.close", {client}), "close");
+        ::close(peer);
+    }
+    // The same timeout on a write the socket takes in parts: the blocking form makes its first send, of at most
+    // one check's 256 KiB, and ends at the deadline before a second, although the socket has room for more.
+    {
+        const auto [client, peer] = connect();
+        const auto blocking = host.call("neura.net.write", {client, bytes(data), i64(1)}, 4);
+        expect_ok(blocking, "a blocking write of the whole data with a 1 ns timeout");
+        check_equal(code_of(blocking), std::uint64_t{host_error::timed_out}, "code 12 after the first send");
+        check(count_of(blocking) >= 0 && count_of(blocking) <= 262144, "at most one send's part was taken");
+#ifdef __linux__
+        check(count_of(blocking) > 0, "Linux only: the first send took a part");
+#endif
+        expect_ok(host.call("neura.net.close", {client}), "close");
+        ::close(peer);
+    }
+
+    // The overlapping form: the deadline's expire answers the count taken; a cancel answers [N, 15] after
+    // some bytes and error 15 with none.
+    const auto attempt_until_full = [](nvm::PendingOperation& operation) {
+        for (;;) {
+            const auto interest = std::get<nvm::PosixWait>(operation.wait_source).current();
+            pollfd writable{static_cast<int>(interest.descriptor), POLLOUT, 0};
+            if (::poll(&writable, 1, 100) == 0) return;
+            check(!operation.attempt(false), "a write to a peer that never reads does not finish");
+        }
+    };
+    {
+        const auto [client, peer] = connect();
+        auto started = service->begin(nvm::HostRequest{0, 0, {client, bytes(data), i64(200'000'000)}, nullptr, 1000});
+        auto& operation = std::get<nvm::PendingOperation>(started);
+        check_equal(operation.deadline, std::int64_t{200'001'000}, "the deadline is the timeout after the start");
+        attempt_until_full(operation);
+        const auto answer = operation.expire();
+        expect_ok(answer, "the expired write");
+        check_equal(code_of(answer), std::uint64_t{host_error::timed_out}, "code 12 at the deadline");
+        check_count(count_of(answer), "the count taken before the deadline");
+        expect_ok(host.call("neura.net.close", {client}), "close");
+        ::close(peer);
+    }
+    {
+        const auto [client, peer] = connect();
+        auto started = service->begin(nvm::HostRequest{0, 0, {client, bytes(data), i64(0)}, nullptr, 0});
+        auto& operation = std::get<nvm::PendingOperation>(started);
+        check(!operation.expire, "no deadline without a timeout");
+        attempt_until_full(operation);
+        const auto answer = operation.attempt(true);
+        check(answer.has_value(), "a cancel answers");
+        expect_ok(*answer, "a cancel after some bytes");
+        check_equal(code_of(*answer), std::uint64_t{host_error::cancelled}, "code 15");
+        check(count_of(*answer) > 0 && count_of(*answer) <= static_cast<std::int32_t>(data.size()),
+              "a [N, 15] answer has 0 < N <= length");
+        // The socket is full: a second write takes nothing, and a cancel answers error 15.
+        auto second = service->begin(nvm::HostRequest{1, 0, {client, bytes("more"), i64(0)}, nullptr, 0});
+        auto& waiting = std::get<nvm::PendingOperation>(second);
+        const auto nothing = waiting.attempt(true);
+        check(nothing.has_value(), "a cancel answers the second write");
+        expect_error(*nothing, host_error::cancelled, "a cancel with nothing taken");
+        expect_ok(host.call("neura.net.close", {client}), "close");
+        ::close(peer);
+    }
+    ::close(listener);
+}
+
+// A replay holds write version 4's [N, 15] to the rule for error 15: only a
+// cancelled request answers it. [N, 12] and other services' tuples are not
+// cancelled answers.
+NEURA_TEST(host, bounded_write_cancelled_answer_is_a_cancel) {
+    const auto pair = [](std::uint32_t count, std::uint32_t code) {
+        return HostCompletion::ok(HostValue{0, {}, {i32(static_cast<std::int32_t>(count)), i32(static_cast<std::int32_t>(code))}});
+    };
+    check(nvm::answers_cancelled("neura.net.write", 4, pair(7, 15)), "[N, 15] is a cancel");
+    check(!nvm::answers_cancelled("neura.net.write", 4, pair(7, 12)), "[N, 12] is a timeout");
+    check(!nvm::answers_cancelled("neura.net.write", 4, pair(7, 0)), "[N, 0] is a completion");
+    check(nvm::answers_cancelled("neura.net.write", 4, HostCompletion::failed(i32(15))), "error 15");
+    check(nvm::answers_cancelled("neura.net.write", 2, HostCompletion::failed(i32(15))), "version 2's error 15");
+    check(!nvm::answers_cancelled("neura.net.write", 1, HostCompletion::failed(i32(15))), "version 1 is not cancellable");
+    check(!nvm::answers_cancelled("neura.net.accept", 3, pair(7, 15)), "accept's tuple is a value");
 }
 
 

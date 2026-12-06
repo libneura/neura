@@ -111,6 +111,13 @@
                 .label("expected 'const', a name and '=' here, " + found_text(current()))
                 .help("bind the resource to a name, which the block uses");
         } else {
+            // `using (name = value)` is retired (E0282): the fix writes
+            // `const ` before the name.
+            const auto name = current().span;
+            record(Diagnostic(name, "'using (name = value)' is retired; write 'using (const name = value)'")
+                       .with_code("E0282").label("write 'const' before the name")
+                       .suggest("write 'const'", Span{name.file, name.line, name.column, name.offset, 0}, "const ",
+                                Applicability::MachineApplicable));
             result.bindings.push_back(declared_name());
             expect("=");
             result.expressions.push_back(expression());

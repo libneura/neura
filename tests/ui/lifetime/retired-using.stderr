@@ -1,0 +1,23 @@
+error[E0282]: 'using (name = value)' is retired; write 'using (const name = value)'
+  --> $DIR/retired-using.nra:11:12
+   |
+11 |     using (source = new Resource()) {
+   |            ^^^^^^ write 'const' before the name
+   |
+help: write 'const'
+   |
+11 |     using (const source = new Resource()) {
+   |            ++++++
+
+error[E0282]: 'using (name = value)' is retired; write 'using (const name = value)'
+  --> $DIR/retired-using.nra:14:9
+   |
+14 |         other = new Resource()) {
+   |         ^^^^^ write 'const' before the name
+   |
+help: write 'const'
+   |
+14 |         const other = new Resource()) {
+   |         ++++++
+
+For more information about this error, try `neura explain E0282`.

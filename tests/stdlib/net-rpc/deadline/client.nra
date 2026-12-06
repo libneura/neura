@@ -14,9 +14,9 @@
 //   a unary call without a deadline and one with a deadline; prints the stream's write timeout after each, which a
 //   deadline only lowers while its call runs.
 // - tcp-send: as send, but the peer advertises the largest windows and stops reading the socket, so the write
-//   itself blocks: it sends 64 KiB messages until one fails, and prints how many went (not bounded: the plain TCP
-//   write has no timeout).
-// - tls-send: tcp-send over TLS, whose writes the deadline bounds; with CA, the peer's certificate authority.
+//   itself blocks: it sends 64 KiB messages until one fails, and prints how many went. The deadline ends the blocked
+//   plain TCP write through the stream's write timeout.
+// - tls-send: tcp-send over TLS; with CA, the peer's certificate authority.
 let calls = import:Std.Net.Rpc.Call;
 let config = import:Std.Net.Tls.TlsConfig;
 let connectors = import:Std.Net.Tls.TlsConnector;

@@ -404,9 +404,9 @@ export let Grpc = module (
         /// message once it has arrived; a second one is UNIMPLEMENTED at once. A call's status travels in the
         /// trailers, or in the headers of a Trailers-Only answer. A received `grpc-timeout` is the call's
         /// deadline on the monotonic clock (`H2ServerStream.set_deadline`): every wait of the call, for the
-        /// client's frames, for window to send, or for a TLS write, ends when it passes, and so does any send
-        /// after it (`ServerStream.ended_early` turns true); the call ends with DEADLINE_EXCEEDED. The handler's
-        /// own computation is not interrupted, nor is an h2c write to a client that stopped reading.
+        /// client's frames, for window to send, or for a write (TLS or h2c), ends when it passes, and so does any
+        /// send after it (`ServerStream.ended_early` turns true); the call ends with DEADLINE_EXCEEDED. The
+        /// handler's own computation is not interrupted.
         .[NoDiscard, Since("0.3.1")]
         export let serve_connection = func(transport: Transport<uint8[list], uint8[list]>, settings: h2.H2Settings)
             -> Result<Unit> => h2.serve_streams(transport, new bound(serve_stream), settings);
@@ -634,11 +634,10 @@ export let Grpc = module (
         /// `channel_over`) it is live on a stream of its own: each `send` writes a message as it goes and each
         /// `receive` reads the next response as it arrives, so the two interleave freely, as a ping-pong call needs.
         /// `timeout` is sent as `grpc-timeout` and is the call's deadline on the monotonic clock: every wait of the
-        /// call ends when it passes (a read, a wait for flow-control window, a TLS write), and the call ends with
-        /// DEADLINE_EXCEEDED; a TLS write it ended closes the connection, since part of a frame may have gone out. It
-        /// does not interrupt computation between waits, such as encoding a message, nor an h2c write blocked on a
-        /// server that stopped reading, since a TCP write has no timeout. Without the clock it bounds each read
-        /// instead. A call made in a task whose scope is cancelled, by `cancel` or by its deadline, ends with
+        /// call ends when it passes (a read, a wait for flow-control window, a write over TLS or h2c), and the call
+        /// ends with DEADLINE_EXCEEDED; a write it ended closes the connection, since part of a frame may have gone
+        /// out. It does not interrupt computation between waits, such as encoding a message. Without the clock it
+        /// bounds each read instead. A call made in a task whose scope is cancelled, by `cancel` or by its deadline, ends with
         /// CANCELLED, or with DEADLINE_EXCEEDED once the call's own timeout has passed on the clock: a caller who wants
         /// DEADLINE_EXCEEDED gives the call its own timeout. Either way the stream is reset; after a read or a wait for
         /// window the connection stays usable. Over another transport the call is whole-body: the messages are sent

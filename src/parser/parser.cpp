@@ -4197,11 +4197,14 @@ private:
             return result;
         }
         // `with(source) { name: value, ... }` (Types.md, Records): `with` is
-        // reserved, so before `(` or a name it begins a copy, and a source
-        // without its parentheses is the copy's error. Elsewhere it is read
-        // as the name it may not be (E0284).
-        if (at_contextual("with") && cursor_ + 1 < tokens_.size() &&
-            (next_is(1, "(") || tokens_[cursor_ + 1].kind == TokenKind::Identifier))
+        // reserved. `with (` begins a copy when the token after the matching
+        // `)` is `{`; `with` before a name begins a copy whose source lacks
+        // its parentheses, which is the copy's error. Elsewhere, as in the
+        // call `with(3)`, it is read as the name it may not be, and lowering
+        // reports E0284 with its rename.
+        if (at_contextual("with") && (copy_follows() ||
+                                      (cursor_ + 1 < tokens_.size() &&
+                                       tokens_[cursor_ + 1].kind == TokenKind::Identifier)))
             return copy_expression(start);
         if (match("new")) {
             if (at_html_factory()) return html_factory(start, true);
@@ -4336,6 +4339,23 @@ private:
         auto result = make_expression(Expr::Kind::Lambda, lambda->span, owned ? "new" : "");
         result.lambda = std::move(lambda);
         return result;
+    }
+
+    // At `with`: a `(` follows, and the token after its matching `)` is `{`
+    // or the end of the file, where a copy that lacks its braces reports
+    // them, as no call could be completed there either.
+    bool copy_follows() const {
+        if (!next_is(1, "(")) return false;
+        std::size_t depth = 0;
+        for (std::size_t index = 1; cursor_ + index < tokens_.size(); ++index) {
+            if (next_is(index, "(") || next_is(index, "[") || next_is(index, "{")) ++depth;
+            else if (next_is(index, ")") || next_is(index, "]") || next_is(index, "}")) {
+                if (depth == 0) return false;
+                if (--depth == 0)
+                    return next_is(index + 1, "{") || kind_at(index + 1, TokenKind::End);
+            } else if (tokens_[cursor_ + index].kind == TokenKind::End) return false;
+        }
+        return false;
     }
 
     // After `new` (ObjectLifecycle.md, Construction):

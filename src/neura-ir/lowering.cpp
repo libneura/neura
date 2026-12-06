@@ -4323,6 +4323,11 @@ IrNode Lowering::expression_node(const Expr& expr, Context& context, const IrTyp
             if (expr.text == "defer")
                 error.help("to defer a call, write 'defer f();' without parentheses around the call; "
                            "a callee in parentheses is bound to a name first");
+            // `with(source)` with no braces after it is not a copy
+            // (Types.md, Copy construction), so it reads as a call.
+            if (expr.text == "with")
+                error.help("a copy lists its replacements in braces after the source, which may be empty: "
+                           "'with(source) { }'");
             throw error;
         }
         if (symbol(id).kind == SymbolKind::Function &&

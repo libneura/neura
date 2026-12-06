@@ -1,9 +1,9 @@
-error[E0202]: expected '{' after 'with(...)'
- --> $DIR/no-braces.nra:4:22
+error[E0304]: unknown name 'with'
+ --> $DIR/no-braces.nra:4:12
   |
 4 | let copy = with(user);
-  |                      ^ expected '{', found ';'
+  |            ^^^^ not found in this scope
   |
-  = help: a copy lists its replacements in braces, which may be empty: 'with(source) { }'
+  = help: a copy lists its replacements in braces after the source, which may be empty: 'with(source) { }'
 
-For more information about this error, try `neura explain E0202`.
+For more information about this error, try `neura explain E0304`.

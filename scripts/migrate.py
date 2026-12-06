@@ -262,6 +262,17 @@ CATEGORIES = {
         # The name after 'using (', before which the fix writes 'const '.
         spelling=r"(?<=\busing \()\s*(?:\s*//[^\n]*\n)*\s*(?=[A-Za-z_]\w*\s*=)",
     ),
+    # The retired 'new with(source) { ... }' (E0283) becomes 'with(source)
+    # { ... }'. Its own tests keep 'new with', and so does the test whose
+    # subject is that 'new with' always begins a copy.
+    "with": Category(
+        codes=("E0283",),
+        skip=HISTORY + ("tests/ui/copies/retired-new-with*", "tests/ui/copies/class-named-with*",
+                        "docs/diagnostics/E0283.md", "docs/lang/Neura0.3.1.md"),
+        prose=r"`[^`\n]*\bnew\s+with\b[^`\n]*`",
+        # The word 'new' before 'with', and the blanks after it.
+        spelling=r"\bnew[ \t]*(?=(?://[^\n]*)?\s*\bwith\s*\()|[ \t]+new(?=\s*\n\s*with\s*\()",
+    ),
 }
 
 # Strings in tests that may hold Neura source, as (pattern, group, raw).

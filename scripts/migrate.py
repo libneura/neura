@@ -188,6 +188,30 @@ CATEGORIES = {
         # statement is written.
         spelling=r"\b(?:let|const)(?:\.(?:promote|extensions))?\s+\w+\s*=\s*import:[^;]*;",
     ),
+    # The retired prefix word 'not' (E0277) becomes '!'. The meaning tests
+    # of negation and narrowing are moved to the new spelling by hand
+    # (MIGRATION §1.5), and the page of the release keeps the old form.
+    "not": Category(
+        codes=("E0277",),
+        skip=HISTORY + ("tests/ui/expressions/narrowing-*", "tests/ui/expressions/accepted-negation*",
+                        "docs/diagnostics/E0277.md", "docs/lang/Neura0.3.1.md"),
+        prose=r"`[^`\n]*(?<![\w.])not\b[^`\n]*`",
+        # The word where an operand follows an operator, a '(' or 'return',
+        # so that English text in a test's strings and comments does not
+        # match.
+        spelling=r"(?:[(=!?|&>]|\breturn)[ \t]*\bnot\b",
+    ),
+    # The retired 'is not' of a type test (E0291) becomes '!is'. The same
+    # tests as for 'not' are moved by hand.
+    "is-not": Category(
+        codes=("E0291",),
+        skip=HISTORY + ("tests/ui/expressions/narrowing-*", "tests/ui/expressions/accepted-negation*",
+                        "docs/diagnostics/E0291.md", "docs/lang/Neura0.3.1.md"),
+        prose=r"`[^`\n]*\bis not\b[^`\n]*`",
+        # 'is not' before a type or a narrowing's name, not Python's
+        # 'is not None' or English.
+        spelling=r"\bis\s+not\s+(?!None\b)(?:[A-Z]\w*|\w+\s*:|(?:u?int\d*|string|bool|float\d*|byte)\b)",
+    ),
 }
 
 # Strings in tests that may hold Neura source, as (pattern, group, raw).
@@ -752,8 +776,20 @@ def main() -> int:
         # `<name>.files` directory belongs to the area of its test.
         areas = sorted({str(Path(*Path(path).parts[:3])) for path in report.changed if path.startswith("tests/ui/")})
         for area in areas:
+            # A skipped test keeps its retired form, and so its expectation:
+            # the compiler that writes the category reports the form, which
+            # the category's commit still accepts.
+            kept = {path: (ROOT / path).read_bytes() for path in tracked([area + "/"])
+                    if path.endswith((".stderr", ".fixed")) and skipped(category, path)}
             subprocess.run([sys.executable, str(ROOT / "scripts" / "ui-test.py"), "--neura", str(neura), "--bless",
                             area], cwd=ROOT, check=False, capture_output=True)
+            for path, data in kept.items():
+                (ROOT / path).write_bytes(data)
+            for path in tracked([area + "/"]):
+                fixed = (ROOT / path).with_suffix(".fixed")
+                if path.endswith(".nra") and skipped(category, path) and fixed.is_file() and \
+                        str(fixed.relative_to(ROOT)) not in kept:
+                    fixed.unlink()
         if areas:
             shift = subprocess.run([sys.executable, str(ROOT / "scripts" / "check-expectation-shift.py"), "HEAD",
                                     "--worktree", "--paths", *areas], cwd=ROOT, capture_output=True, text=True)

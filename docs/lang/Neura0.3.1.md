@@ -196,6 +196,10 @@ A conditional value is written `if (c) a else b` ([Conditional values](CoreLangu
 
 A return that happens only when a condition is false is written `return unless (g) v;` ([Return forms](CoreLanguage.md#return-forms)): the guard first, in parentheses, then the value, which a `void` function omits (`return unless (done);`, new in 0.3.1). The guard after the value, `return v unless g;`, is retired, as [E0280](../diagnostics/E0280.md); `neura check --fix` writes the new form, and a program builds the same image with either spelling. After `return`, `unless` always begins a guard.
 
+## `using (const ...)`
+
+A `using` statement binds its resource with `const`: `using (const name = value) { ... }` ([using](CoreLanguage.md#using)), and an annotation, `using (const name: Type = value)`, which the form had not accepted, gives the value an expected type. `let` or `last` there is E0220, with a fix that writes `const`. The form without the word is retired, as [E0282](../diagnostics/E0282.md); `neura check --fix` writes `const ` before the name, and a program builds the same image with either spelling.
+
 ## `loop`
 
 A loop that repeats until a `break`, a `return` or a trap is written `loop { ... }` ([Loops](CoreLanguage.md#loops)), and a `while` after its block begins a statement of its own. `do` begins only the post-test loop `do { ... } while (c);`: a `do` block that no `while` follows is retired, as [E0281](../diagnostics/E0281.md); `neura check --fix` writes `loop` for the word, and a program builds the same image with either spelling. `loop` was reserved before it had a form.
@@ -775,7 +779,7 @@ A public `ref_count()` is intentionally excluded from the initial API. Neura's g
 - `new(target)` creates the first owner claim. `clone()` on a SharedPointer, and a successful `upgrade()` on a WeakPointer, each add one.
 - `release()` ends one claim. A plain alias of a SharedPointer (`let b = a;`) is the same claim, not a new one, so releasing either releases both.
 - A second `release()` of the same claim traps with `invalid state: SharedPointer released twice`. Any other use of a released claim traps with `invalid state: released SharedPointer`.
-- `close()` ends the claim if it is still held and returns `Ok`; closing again does nothing, as `Std.Io.Closeable` requires. So `using (copy = shared.clone()) { ... }` ends the claim when the block is left, in a function whose result is a `Result` (E0473).
+- `close()` ends the claim if it is still held and returns `Ok`; closing again does nothing, as `Std.Io.Closeable` requires. So `using (const copy = shared.clone()) { ... }` ends the claim when the block is left, in a function whose result is a `Result` (E0473).
 - When the last claim ends and no `SoftPointer` keeps the target (section 2.7), the target *expires*: every WeakPointer to it returns `None`, and the pointer drops its reference so that collection can reclaim the target once nothing else holds it.
 - A claim that is never released keeps the target available for as long as anything can reach its group. Release claims that a weak reference should outlive.
 

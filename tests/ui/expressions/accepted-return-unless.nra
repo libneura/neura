@@ -1,0 +1,18 @@
+// `return unless (c) v;` returns `v` when `c` is false (CoreLanguage.md,
+// Return forms): the guard is evaluated first, a value after the ')' is
+// not a call of it, a comment and a line break may stand inside, and a
+// `void` function omits the value.
+let first = func(x: int) -> int {
+    return unless (x > 3) 1;
+    return unless (x > 4) (2);
+    return unless (x > 5) // until it is large
+        x * 2;
+    return unless (
+        x > 6 // the last guard
+    ) 3;
+    return 0;
+};
+let check = func(done: bool) -> void {
+    return unless (done);
+    return;
+};

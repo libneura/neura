@@ -129,6 +129,12 @@ import "lib.nir".Helpers;
         self.assertIn("return if (c) // why\n", formatted)
         self.assertIn("else 2;", formatted)
 
+    def test_return_unless(self):
+        # docs/lang/CoreLanguage.md, Return forms: the guard's '(' is spaced
+        # as an `if`'s is, and so is a value after its ')'.
+        self.assertEqual(self.formatted("let f=func(x:int)->int{return unless(x>3)1;return unless(x>4)(2);return 0;};\n"),
+                         "let f = func(x: int) -> int {\n    return unless (x > 3) 1;\n    return unless (x > 4) (2);\n    return 0;\n};\n")
+
     def test_loop(self):
         # docs/lang/CoreLanguage.md, Loops: `loop` is spaced as `while` is,
         # and a `while` after its block begins a statement of its own.

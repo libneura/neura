@@ -1643,7 +1643,8 @@ Json AnalysisSession::semantic_tokens(const EditorDocument &doc) const {
             declaration(*s.declaration);
         if (s.kind == Statement::Kind::Scope || s.kind == Statement::Kind::Select ||
             s.kind == Statement::Kind::Defer || s.kind == Statement::Kind::Using ||
-            s.kind == Statement::Kind::Yield || (s.kind == Statement::Kind::Do && s.keyword.length != 0))
+            s.kind == Statement::Kind::Yield || (s.kind == Statement::Kind::Do && s.keyword.length != 0) ||
+            (s.kind == Statement::Kind::If && s.keyword.length != 0))
             put(s.keyword, 14, 0, 2);
         if (s.binding_type)
             type(*s.binding_type);

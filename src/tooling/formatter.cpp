@@ -679,7 +679,20 @@ private:
             const auto [open, close] = delimited(value.span.offset, "{", "}");
             if (close) hints_.do_closes.insert(close->span.offset);
         }
-        if (value.kind == Statement::Kind::If && value.keyword.length != 0) hints_.guards.insert(value.keyword.offset);
+        if (value.kind == Statement::Kind::If && value.keyword.length != 0) {
+            hints_.guards.insert(value.keyword.offset);
+            // `return unless (c) v;`: the guard's '(' is spaced as an `if`'s
+            // is, and so is a value after its ')', as in `unless (c) (v)`.
+            // The retired `return v unless g;` keeps its layout.
+            const auto word = index_at(value.keyword.offset);
+            const auto index = word + 1;
+            if (word > 0 && tokens_[word - 1].text == "return" && index < tokens_.size() && tokens_[index].text == "(") {
+                hints_.control_parens.insert(tokens_[index].span.offset);
+                const auto [open, close] = delimited(tokens_[index].span.offset, "(", ")");
+                const auto after = close ? index_at(close->span.offset + 1) : tokens_.size();
+                if (after < tokens_.size() && tokens_[after].text != ";") hints_.if_arms.insert(tokens_[after].span.offset);
+            }
+        }
         if (value.declaration) declaration(*value.declaration, inline_tags);
         if (value.binding_type) type(*value.binding_type);
         for (const auto& item : value.expressions) expression(item);

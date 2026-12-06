@@ -3309,11 +3309,37 @@ private:
         record(error.suggest("write an 'if' expression", std::move(edits), Applicability::MachineApplicable));
     }
 
+    // The `if` a guarded return stands for: `if (!(guard)) { returned }`,
+    // whose keyword is the word `unless` and whose negation has no token.
+    Statement guarded_return(Statement returned, const Span& guard_word, Expr guard) {
+        auto negated = make_expression(Expr::Kind::Unary, guard.span, "!");
+        negated.implicit = true;
+        negated.operands.push_back(std::move(guard));
+        Statement guarded{};
+        guarded.kind = Statement::Kind::If;
+        guarded.keyword = guard_word;
+        guarded.expressions.push_back(std::move(negated));
+        guarded.body.push_back(std::move(returned));
+        return guarded;
+    }
+
     Statement simple_statement() {
         Statement result{};
         if (match("return")) {
             const auto start = cursor_ - 1;
             result.kind = Statement::Kind::Return;
+            // `return unless (c) v;` (CoreLanguage.md, Return forms) is
+            // `if (!(c)) { return v; }`: the guard is written and evaluated
+            // first. The value, which a `void` function omits, is read after
+            // the condition's ')', so `return unless (c) (v);` returns `(v)`.
+            // `unless` is reserved: after `return` it begins the guard.
+            if (at_contextual("unless")) {
+                const auto guard_word = advance().span;
+                auto guard = condition("unless");
+                if (!at(";")) result.expressions.push_back(expression());
+                result.span = span_from(start);
+                return guarded_return(std::move(result), guard_word, std::move(guard));
+            }
             if (at("if") && next_is(1, "(")) {
                 result.expressions.push_back(return_if());
             } else if (!at(";")) {
@@ -3326,15 +3352,7 @@ private:
                 result.span = span_from(start);
                 const auto guard_word = advance().span;
                 auto guard = expression();
-                auto negated = make_expression(Expr::Kind::Unary, guard.span, "!");
-                negated.implicit = true;
-                negated.operands.push_back(std::move(guard));
-                Statement guarded{};
-                guarded.kind = Statement::Kind::If;
-                guarded.keyword = guard_word;
-                guarded.expressions.push_back(std::move(negated));
-                guarded.body.push_back(std::move(result));
-                result = std::move(guarded);
+                result = guarded_return(std::move(result), guard_word, std::move(guard));
             }
         } else if (match("break")) {
             result.kind = Statement::Kind::Break;

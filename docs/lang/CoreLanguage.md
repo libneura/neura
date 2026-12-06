@@ -359,7 +359,7 @@ The declaration is a `let` that binds one name or destructures, under the ordina
 
 ### Nil conditions
 
-A class or interface reference used as a condition is true when it refers to an instance and false when it is `nil`. `if (value)` is `if (value != nil)`, and `if (!value)` or `if (not value)` is `if (value == nil)`. The same test applies in `while`, in the condition of `? :`, and to an operand of `!` or `not`, whose result is a `bool`.
+A class or interface reference used as a condition is true when it refers to an instance and false when it is `nil`. `if (value)` is `if (value != nil)`, and `if (!value)` is `if (value == nil)`. The same test applies in `while`, in the condition of `? :`, and to an operand of `!`, whose result is a `bool`.
 
 <!-- example: check -->
 ```neura
@@ -718,8 +718,8 @@ Arithmetic operands must have the same type. Remainder applies to integers. Bool
 
 1. member access, optional access `?.`, indexing, calls, the postfix `?`, and the primaries `nameof(...)` and `typeof(...)`
 2. postfix `++` and `--`
-3. prefix `++`, `--`, `!`, `not`, `-`, and `~`
-4. `as`, `is`, and `is not`
+3. prefix `++`, `--`, `!`, `-`, and `~`
+4. `as`, `is`, and `!is`
 5. `*`, `/`, `%`
 6. `+`, `-`
 7. `<<`, `>>`
@@ -750,7 +750,7 @@ let banner = func(name: string) -> string {
 
 Prefix and postfix increment and decrement require a mutable numeric binding, field, or element. They evaluate the destination once and add or subtract a one of its type. `++x` and `--x` yield the updated value. `x++` and `x--` yield the previous value. The usual arithmetic rules apply, including checked integer overflow. [Numbers](Numbers.md) specifies integer and floating-point arithmetic. `+` and `+=` also join strings, as a [string join](#string-chains).
 
-`not` is `!` spelled as a word ([design](../design/Expressions030.md#negation-words), implemented, proposed). It is a reserved word and a prefix operator at the level of `!`, with the same `bool` operand and the same result, so `not a && b` is `(not a) && b` and `not x == y` is `(not x) == y`; write `not (x == y)` for the other reading. `x is not T` is `!(x is T)`, with the type rules of `is`. Both build the same program as the `!` forms, and the formatter keeps the spelling that was written.
+`!` is the Boolean negation, a prefix operator on a `bool` or a class or interface reference, so `!a && b` is `(!a) && b` and `!x == y` is `(!x) == y`; write `!(x == y)` for the other reading. `x !is T` is `!(x is T)`, with the type rules of `is`: `!is` is one operator, the token `!` directly followed by `is`, with no space between (`x ! is T` is [E0201](../diagnostics/E0201.md)). The words `not` and `is not` that could be written for them are retired: `not x` is [E0277](../diagnostics/E0277.md) and `x is not T` is [E0291](../diagnostics/E0291.md), and `neura check --fix` writes `!x` and `x !is T`, which build the same program.
 
 <!-- example: check -->
 ```neura

@@ -89,7 +89,7 @@ Errors about declarations, scopes, and name resolution.
 | [E0263](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0263.md) | range or chain of the wrong shape |
 | [E0264](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0264.md) | malformed return if |
 | [E0265](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0265.md) | narrowing binding outside the condition of an if |
-| [E0266](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0266.md) | is not narrowing inside an && chain |
+| [E0266](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0266.md) | !is narrowing inside an && chain |
 | [E0267](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0267.md) | typeof without a value or a type |
 | [E0268](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0268.md) | invalid Unicode escape |
 | [E0269](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0269.md) | Unicode escape that is not a scalar value |
@@ -99,7 +99,9 @@ Errors about declarations, scopes, and name resolution.
 | [E0273](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0273.md) | retired dot modifier |
 | [E0274](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0274.md) | modifier written twice or in a combination that does not apply |
 | [E0275](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0275.md) | retired import expression |
+| [E0277](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0277.md) | retired 'not' operator |
 | [E0284](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0284.md) | reserved word used as a name |
+| [E0291](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0291.md) | retired 'is not' |
 | [E0294](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0294.md) | retired modifier tag |
 | [E0301](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0301.md) | duplicate local binding |
 | [E0302](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0302.md) | duplicate declaration |

@@ -66,8 +66,6 @@ if (let [valid, text] = string.from_utf8(bytes); valid) {
 
 A condition is a `bool`, or a class or interface reference. A reference is true when it refers to an instance and false when it is `nil`. `if (!val)` is the nil check: its body runs when `val` is `nil`, the same way `if (!pointer)` runs when `pointer` is `NULL` in C. `if (val)` runs only when `val` refers to an instance.
 
-`not` and `!` are the same operator on a reference. `if (not val)` and `if (!val)` are the same nil check, and `not val` and `!val` give the same `bool` wherever they appear.
-
 A nil condition narrows like a type test. Inside the body of `if (val)`, `val` is known to be non-nil. The same holds in the `else` body of `if (!val)` or `if (not val)`, and in the code after such an `if` when its body always leaves through `return`, `break`, `continue`, or a trap. Lowering records the proven use and its span in NeuraIR 1.16. A proven reference can use either ordinary member access or `?.` without a warning. Optimized builds can omit the separate receiver nil test after proving the use again in the final program. Pass `--no-nil-check-elision` to keep that test for comparison.
 
 <!-- example: check -->
@@ -90,7 +88,7 @@ Narrowing applies to a local, a parameter, or an immutable global binding that c
 
 A parameter without a nil default and a field or module binding with a written non-nil initializer promise a non-nil reference. An override or interface implementation inherits a literal `nil` default and callers may omit that argument through either static type. Other defaults must still be repeated. The umbrella class declares `equals(other: class = nil)`, so its overrides accept nil even without a written default. `nil-argument` warns if a value that may be nil is passed or stored in one of these declarations. The compiler also tracks assignments to locals and summarizes results of calls with a fixed implementation. A virtual or interface result is unknown unless the receiver’s static class is final or the method cannot be overridden. A value with an unknown nil state produces neither warning. [Nil warnings](CoreLanguage.md#nil-access-and-nil-argument-warnings) describes the declaration and coalescing rules.
 
-Numbers, strings, enums, and other values that cannot be `nil` are still not conditions. `and` and `or` still require `bool`. A reference becomes a `bool` through `!`, `not`, or a comparison, and that `bool` can then be combined with `and` or `or`.
+Numbers, strings, enums, and other values that cannot be `nil` are still not conditions. `and` and `or` still require `bool`. A reference becomes a `bool` through `!` or a comparison, and that `bool` can then be combined with `and` or `or`.
 
 `Error` is a payload enum and cannot be `nil`. The test applies to a reference, such as a missing log entry:
 
@@ -185,6 +183,10 @@ let greet = func {
 ```
 
 Each statement makes the declaration that the expression form `import:Path` made, so a program builds the same image with either. The expression form, with `let.promote` and `let.extensions`, is retired: `import:` is [E0275](../diagnostics/E0275.md), whose fix writes the statements, and `let.promote` or `let.extensions` without an import is [E0273](../diagnostics/E0273.md). A listed name the module does not export is [E0711](../diagnostics/E0711.md), and a C header or an artifact without a selector imported without `as` is [E0712](../diagnostics/E0712.md). An import statement in a class, interface, record or singleton body is [E0704](../diagnostics/E0704.md); the expression form was accepted there. `promote` is no longer a keyword.
+
+## `!` and `!is`
+
+The Boolean negation is `!`, and a negated type test is `x !is T`, which narrows as `if (x !is name: T)` the way `is not` did ([Expressions](CoreLanguage.md#expressions)). `!is` is one operator: `!` touches `is`. The words are retired: `not x` is [E0277](../diagnostics/E0277.md) and `x is not T` is [E0291](../diagnostics/E0291.md); `neura check --fix` writes `!x` and `x !is T`, and a program builds the same image with either spelling. The `not` of a law's proposition is not affected.
 
 ## Laws
 

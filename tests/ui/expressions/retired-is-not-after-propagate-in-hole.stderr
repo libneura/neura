@@ -1,0 +1,12 @@
+error[E0291]: 'is not' is retired; write '!is'
+  --> $DIR/retired-is-not-after-propagate-in-hole.nra:13:23
+   |
+13 |     let a = $"{get()? is not Circle}";
+   |                       ^^^^^^ write '!is' here
+   |
+help: replace 'is not' with '!is'
+   |
+13 |     let a = $"{get()? !is Circle}";
+   |                       ~~~
+
+For more information about this error, try `neura explain E0291`.

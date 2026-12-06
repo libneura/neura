@@ -940,6 +940,9 @@ private:
         std::vector<char> brackets;
         std::optional<Span> conditional;
         std::optional<Span> question;
+        // A '?' followed by '!': the conditional's unless 'is' follows, which
+        // makes `x? !is T` the negated type test of a propagated value.
+        std::optional<Span> bang;
         while (true) {
             while (peek() == ' ' || peek() == '\t') advance();
             if (line_end()) unterminated(literal);
@@ -959,7 +962,14 @@ private:
             // A top-level '?' is a conditional's when the next token can
             // begin an expression, and otherwise a postfix propagation,
             // which ends no hole (docs/design/Matching030.md).
-            if (question && !conditional && begins_expression(token)) conditional = question;
+            if (bang) {
+                if (!conditional && !(kind == TokenKind::Keyword && token.text == "is")) conditional = bang;
+                bang.reset();
+            }
+            if (question && !conditional && begins_expression(token)) {
+                if (kind == TokenKind::Symbol && token.text == "!") bang = question;
+                else conditional = question;
+            }
             question.reset();
             if (kind == TokenKind::Symbol && token.text == "?" && brackets.empty()) {
                 question = token.span;
@@ -985,6 +995,7 @@ private:
             at.length = offset_ - at.offset + 1;
             malformed_and_skip(at, "malformed interpolated string", "an empty hole");
         }
+        if (bang && !conditional) conditional = bang;
         if (conditional) {
             // The conditional runs to the hole's '}', past the ':' that ended
             // its expression.

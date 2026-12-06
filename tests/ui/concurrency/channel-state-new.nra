@@ -1,0 +1,6 @@
+// A program cannot make a channel identity of its own (E0407): only `open`
+// creates and registers one.
+let channels = import:Std.Concurrent.Channel;
+let run = func() {
+    let identity = new channels.State();
+};

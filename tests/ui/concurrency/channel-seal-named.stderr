@@ -1,0 +1,13 @@
+error[E0305]: unknown or inaccessible member 'Seal' of Channel
+  --> $DIR/channel-seal-named.nra:7:49
+   |
+ 7 |     let colours = new channels.Receiver<Colour>(channels.Seal.Token, incoming.select_handle());
+   |                                                 ^^^^^^^^^^^^^ 'Seal' is not exported
+  ::: $ROOT/stdlib/std/concurrent/channel.nra:20:9
+   |
+20 |     let Seal = enum (Token);
+   |         ---- 'Seal' is declared here without 'export'
+   |
+   = note: only exported members are visible outside the declaration that contains them
+
+For more information about this error, try `neura explain E0305`.

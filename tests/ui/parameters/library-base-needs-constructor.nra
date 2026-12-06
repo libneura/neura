@@ -1,0 +1,16 @@
+// A class with no constructor of its own may extend a library class only when
+// the library class's constructor takes no arguments; Stopwatch's needs a
+// clock.
+let program = import:Std.Program;
+let stopwatches = import:Std.Time.Stopwatch;
+
+let Timed = class : stopwatches.Stopwatch (
+    export let laps: int = 0;
+);
+
+export let Main = module : program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        last timed = new Timed();
+        return program.ExitCode.Ok;
+    };
+);

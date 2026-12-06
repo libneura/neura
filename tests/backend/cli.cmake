@@ -686,7 +686,7 @@ expect_failure("array-region stack limit" "stack limit exceeded" run --max-stack
 foreach(name IN ITEMS operators closures aggregates class-nil generic-closures generic-enums interfaces
                       stdlib-primitives control-and-updates ranges-and-variadics overloads primitive-references
                       last-bindings target-typed-new anonymous-classes inline-tuples inline-tuples-tasks inline-enums
-                      inline-enums-tasks array-regions)
+                      inline-enums-tasks array-regions library-base-constructors any-tests-in-generators)
     neura(emit "${TEST_DIR}" emit-ir "${tests}/programs/${name}.nra" -o "${TEST_DIR}/${name}.nir")
     if(NOT emit_status STREQUAL "0")
         message(FATAL_ERROR "${name}: emitting NIR failed with status ${emit_status}\n${emit_stderr}")

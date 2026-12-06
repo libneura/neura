@@ -911,19 +911,21 @@ let relay = func<T>(value: T) {
 ]=] "9:38" "a value of type Box is not transferable, so it cannot be a channel's element type")
 
 # open rejects such a channel, so a program reaches the check on a sent value only by building the end itself.
-check_rejection(send_of_a_class "${box_class}${channels_import}" [=[
-        let sender = new channels.Sender<Box>(new channels.State());
-        sender.send(new Box(1));
-]=] "11:9" "a value of type Box is not transferable, so it cannot be sent on a channel")
+# Only `open` makes a channel's ends, and it refuses Box, so a sending end of
+# Box comes in as a parameter.
+check_rejection(send_of_a_class "${box_class}${channels_import}let post = func(sender: channels.Sender<Box>) {
+    sender.send(new Box(1));
+};
+" [=[
+]=] "9:5" "a value of type Box is not transferable, so it cannot be sent on a channel")
 
-check_rejection(select_send_of_a_class "${box_class}${channels_import}" [=[
-        let [plain, receiver, closer] = channels.open<int>(1);
-        plain.send(1);
-        let sender = new channels.Sender<Box>(new channels.State());
-        select {
-            sender.send(new Box(2)) => { },
-        }
-]=] "14:25" "a value of type Box is not transferable, so it cannot be sent on a channel")
+check_rejection(select_send_of_a_class "${box_class}${channels_import}let post = func(sender: channels.Sender<Box>) {
+    select {
+        sender.send(new Box(2)) => { },
+    }
+};
+" [=[
+]=] "10:21" "a value of type Box is not transferable, so it cannot be sent on a channel")
 
 check_rejection(scope_handle_returned [=[
 import Std.Concurrent.Scope as scopes;

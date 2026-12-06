@@ -15,12 +15,16 @@ export let Channel = module (
     /// @brief What a receive that never waits reports.
     export let TryReceived = enum<T> (Value(T), Empty, Closed);
 
+    /// @brief Restricts the construction of a channel's identity and ends to open, so that every end has the
+    /// element type its channel was opened with.
+    let Seal = enum (Token);
+
     /// @brief The identity the scheduler keeps a channel's buffer and waiters under. The three ends of one
     /// channel share one State; the scheduler releases the channel when the State is collected.
     .Final
     export let State = class (
-        /// @brief Creates an identity that open has yet to register. Use open.
-        export let init = func {};
+        /// @brief Creates an identity that open has yet to register. Only open creates one.
+        export let init = func(seal: Seal) {};
 
         /// @brief Names the channel identity.
         export override let to_string = func -> string => "State";
@@ -31,8 +35,8 @@ export let Channel = module (
     export let Sender = class<T> (
         last state: State;
 
-        /// @brief Wraps a channel's identity. Use open, which returns the three ends of one channel.
-        export let init = func(shared: State) {
+        /// @brief Wraps a channel's identity. Only open creates an end, with the channel's element type.
+        export let init = func(seal: Seal, shared: State) {
             state = shared;
         };
 
@@ -70,8 +74,8 @@ export let Channel = module (
     export let Receiver = class<T> (
         last state: State;
 
-        /// @brief Wraps a channel's identity. Use open, which returns the three ends of one channel.
-        export let init = func(shared: State) {
+        /// @brief Wraps a channel's identity. Only open creates an end, with the channel's element type.
+        export let init = func(seal: Seal, shared: State) {
             state = shared;
         };
 
@@ -110,8 +114,8 @@ export let Channel = module (
     export let Closer = class<T> (
         last state: State;
 
-        /// @brief Wraps a channel's identity. Use open, which returns the three ends of one channel.
-        export let init = func(shared: State) {
+        /// @brief Wraps a channel's identity. Only open creates an end, with the channel's element type.
+        export let init = func(seal: Seal, shared: State) {
             state = shared;
         };
 
@@ -133,9 +137,9 @@ export let Channel = module (
         if (capacity < 0) {
             trap_with_message("invalid argument: capacity");
         }
-        last state: State = new;
+        last state: State = new(Seal.Token);
         raw_open<T>(state, capacity as int64);
-        return [new Sender<T>(state), new Receiver<T>(state), new Closer<T>(state)];
+        return [new Sender<T>(Seal.Token, state), new Receiver<T>(Seal.Token, state), new Closer<T>(Seal.Token, state)];
     };
 
     let raw_open = func<T>(state: State, capacity: int64) scheduler("channel.open");

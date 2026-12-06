@@ -316,7 +316,7 @@ import Std.Concurrent.Channel as channels;
 let [jobs, next_job, jobs_closer] = channels.open<Job>(64);
 ```
 
-`open<T>(capacity)` returns a `Sender<T>`, a `Receiver<T>`, and a `Closer<T>`. `T` must be transferable; the compiler rejects an element type that is not (`Result<int>`, for example, because `Std.Core.Error` is not transferable; section 5.1 gives the transferable form of an error). A coordinator keeps the closer and hands out the endpoints, so a worker that only receives cannot send or close. All three are transferable handles. A channel is charged to the heap budget when it is opened (section 10.3).
+`open<T>(capacity)` returns a `Sender<T>`, a `Receiver<T>`, and a `Closer<T>`. `T` must be transferable; the compiler rejects an element type that is not (`Result<int>`, for example, because `Std.Core.Error` is not transferable; section 5.1 gives the transferable form of an error). A coordinator keeps the closer and hands out the endpoints, so a worker that only receives cannot send or close. `open` is the only way to make an end or the `State` identity the three share: their constructors take a seal internal to the channel module, so a program cannot wrap a channel again as an end of another element type, and a value received always has the type the channel was opened with. All three are transferable handles. A channel is charged to the heap budget when it is opened (section 10.3).
 
 | Rule | Behavior |
 | --- | --- |
@@ -816,7 +816,7 @@ task 0  root  parked: join of task 1
     Main.main at dead.nra:18:32
     start Main.main at dead.nra:13:5
   task 1  spawned at dead.nra:16:27  parked: receive on channel 1 (0 of 1 queued, 0 senders waiting)
-      Channel.Receiver<int32>.receive at std/concurrent/channel.nra:80:53
+      Channel.Receiver<int32>.receive at std/concurrent/channel.nra:84:53
       wait_forever at dead.nra:6:19
       $closure662.$invoke at dead.nra:16:33
 ```

@@ -3,6 +3,7 @@
 #include "aggregate.hpp"
 #include "attributes.hpp"
 #include "host_binding.hpp"
+#include "scheduler_ops.hpp"
 #include "tags.hpp"
 
 #include <algorithm>
@@ -33,6 +34,24 @@ bool internal_library_path(std::string_view path) {
         if (path.substr(start, end - start) == "internal") return true;
         start = end + 1;
     }
+}
+
+ConstructorChains::ConstructorChains(const IrProgram& program) : program_(program) {
+    for (const auto& item : program.symbols) {
+        if (item.kind != SymbolKind::Function || item.name != "init" || !item.has_body ||
+            item.owner >= program.symbols.size() || program.symbols[item.owner].kind != SymbolKind::Class)
+            continue;
+        declared_[item.owner] |= item.parameters.empty();
+    }
+}
+
+SymbolId ConstructorChains::blocking(SymbolId cls) const {
+    std::size_t steps = 0;
+    for (auto scope = cls; scope < program_.symbols.size() && steps < 4096; scope = program_.symbols[scope].base, ++steps) {
+        if (program_.symbols[scope].kind != SymbolKind::Class) return no_symbol;
+        if (const auto found = declared_.find(scope); found != declared_.end()) return found->second ? no_symbol : scope;
+    }
+    return no_symbol;
 }
 
 bool library_declaration(const IrProgram& program, SymbolId id) {
@@ -99,7 +118,9 @@ bool LibraryVisibility::declared_internal(SymbolId id) const {
         if (item.kind == SymbolKind::Variant || item.kind == SymbolKind::Parameter ||
             item.kind == SymbolKind::Local || item.kind == SymbolKind::TypeParameter)
             continue;
-        if (!item.exported) return true;
+        // `.Internal` hides a declaration from programs as a missing export
+        // hides it from other modules.
+        if (!item.exported || has_tag(item, TagId::Internal)) return true;
     }
     return internal_library_path(path);
 }
@@ -111,13 +132,23 @@ namespace {
 
 class VisibilityCheck {
 public:
-    explicit VisibilityCheck(const IrProgram& program) : program_(program), visibility_(program) {}
+    explicit VisibilityCheck(const IrProgram& program) : program_(program), visibility_(program) {
+        for (SymbolId id = 0; id < program.symbols.size(); ++id) {
+            const auto& item = program.symbols[id];
+            if (item.kind != SymbolKind::Function || item.name != "init" || !valid(item.owner) ||
+                symbol(item.owner).kind != SymbolKind::Class)
+                continue;
+            constructors_[item.owner].push_back(id);
+        }
+    }
 
     std::vector<VerificationIssue> run() {
         for (const auto& body : program_.bodies) {
             if (library_declaration(program_, body.owner)) continue;
+            body_owner_ = body.owner;
             visit_region(body.instructions);
         }
+        body_owner_ = no_symbol;
         for (const auto& constant : program_.static_constants) {
             if (library_declaration(program_, constant.field)) continue;
             visit(constant.value);
@@ -133,6 +164,10 @@ private:
     const IrProgram& program_;
     LibraryVisibility visibility_;
     std::vector<VerificationIssue> issues_;
+    // The function whose body is being visited.
+    SymbolId body_owner_ = no_symbol;
+    // The constructors each class declares itself.
+    std::unordered_map<SymbolId, std::vector<SymbolId>> constructors_;
     // The identity locals of the enclosing scope blocks.
     std::vector<SymbolId> scopes_;
 
@@ -152,9 +187,19 @@ private:
         return file == no_symbol ? std::string() : symbol(file).library_path;
     }
 
+    // Whether the declaration, or one that contains it, carries `.Internal`.
+    bool carries_tag(SymbolId id) const {
+        for (auto scope = id; valid(scope) && symbol(scope).kind != SymbolKind::File; scope = symbol(scope).owner) {
+            if (has_tag(symbol(scope), TagId::Internal)) return true;
+            if (symbol(scope).owner == scope) break;
+        }
+        return false;
+    }
+
     void report(const Span& span, SymbolId target, std::string_view what) {
-        issues_.push_back({span, std::string(what) + " library-internal '" + qualified(target) + "' of " +
-                                     library_file(target) + " outside the standard library"});
+        issues_.push_back({span, std::string(what) + (carries_tag(target) ? " .Internal-tagged '" : " library-internal '") +
+                                     qualified(target) + "' of " + library_file(target) +
+                                     " outside the standard library"});
     }
 
     // For a rule about a library declaration that may be visible (a base
@@ -235,15 +280,24 @@ private:
 
     void check_target(const IrNode& node) {
         const auto target = node.symbol;
+        // A base initialization that names no constructor runs the direct
+        // base's own one, as a class without a constructor does.
+        if (node.op == IrOp::BaseInitialize && !valid(target) && valid(body_owner_))
+            if (const auto constructor = unnamed_base_constructor(symbol(body_owner_).owner); constructor != no_symbol)
+                report(node.span, constructor, "a base initialization that names no constructor runs the");
         if (!valid(target)) return;
         const auto kind = symbol(target).kind;
         if (kind == SymbolKind::Local || kind == SymbolKind::Parameter) return;
         if (generated(node)) return;
-        // A member reached through a value: as source, only its own export.
+        // A member reached through a value: as source, only its own export
+        // and its own `.Internal` tag. A constructor is named, not reached.
         const bool through_value = !node.operands.empty() && node.operands.front().type.kind != TypeKind::Module;
         if (member(target) && through_value && node.op != IrOp::Allocate && node.op != IrOp::BaseInitialize) {
-            if (library_declaration(program_, target) && !symbol(target).exported)
+            if (!library_declaration(program_, target)) return;
+            if (!symbol(target).exported)
                 report(node.span, target, "a member reached through a value is the unexported");
+            else if (has_tag(symbol(target), TagId::Internal))
+                report_library(node.span, target, "a member reached through a value is the .Internal-tagged");
             return;
         }
         if (visibility_.internal(target)) report(node.span, target, "a program names the");
@@ -442,6 +496,15 @@ private:
             break;
         }
         if (node.op == IrOp::Allocate) check_allocation(node);
+        // A scheduler result whose type the call states (a join, a take, a
+        // guard's state, a value passed through, the results of parallel
+        // items) comes only from the library's own bindings (source cannot
+        // declare one, E0710); a program body that makes one is E0899 here.
+        if (node.op == IrOp::SchedulerCall)
+            if (const auto operation = scheduler_operation(node.text);
+                operation && (operation->result == 'v' || operation->result == 'a'))
+                issues_.push_back({node.span, "a program body makes a scheduler result of the type it states ('" +
+                                                  node.text + "') outside the standard library"});
         if (node.op == IrOp::Store && !node.operands.empty()) check_store(node.operands.front());
         // A type argument a program could not write, unless an argument of
         // the same operation holds a value of a type that mentions it, from
@@ -510,41 +573,32 @@ private:
         if (scope) scopes_.pop_back();
     }
 
+    // The library-internal constructor of `cls`'s direct base that a base
+    // initialization naming no constructor runs, as the implicit constructor
+    // of a class without one does: the direct base's own constructor. A base
+    // without a constructor of its own makes the same use of the one above it
+    // (a program base in its declaration; a library base as the library).
+    SymbolId unnamed_base_constructor(SymbolId cls) const {
+        if (!valid(cls)) return no_symbol;
+        const auto found = constructors_.find(symbol(cls).base);
+        if (found == constructors_.end()) return no_symbol;
+        for (const auto constructor : found->second)
+            if (visibility_.internal(constructor)) return constructor;
+        return no_symbol;
+    }
+
+    void check_implicit_constructor(SymbolId cls) {
+        if (constructors_.contains(cls)) return;
+        if (const auto constructor = unnamed_base_constructor(cls); constructor != no_symbol)
+            report(symbol(cls).span, constructor, "a program class without a constructor runs the");
+    }
+
     // A program class may extend a library class only as source can: not a
-    // #Final or #Sealed one (E0912, E0913), and each of its constructors runs
-    // one of the base's when the base has any.
+    // `.Final` or `sealed` one (E0912, E0913). Its constructors run the base's
+    // as verify_ir requires of every derived class.
     void check_library_base(SymbolId cls, SymbolId base) {
-        const auto& parent = symbol(base);
-        if (has_tag(parent, TagId::Final) || has_tag(parent, TagId::Sealed)) {
+        if (has_tag(symbol(base), TagId::Final) || has_tag(symbol(base), TagId::Sealed))
             report_library(symbol(cls).span, base, "a program class extends the library's final or sealed");
-            return;
-        }
-        std::vector<SymbolId> inits;
-        bool base_constructed = false;
-        for (SymbolId id = 0; id < program_.symbols.size(); ++id) {
-            const auto& item = program_.symbols[id];
-            if (item.kind != SymbolKind::Function || item.name != "init") continue;
-            if (item.owner == base) base_constructed = true;
-            if (item.owner == cls) inits.push_back(id);
-        }
-        if (!base_constructed) return;
-        if (inits.empty())
-            report_library(symbol(cls).span, base, "a program class never runs a constructor of the library's");
-        // As E0506 requires in source: the base constructor runs as the
-        // first statement of each constructor, nested in nothing.
-        for (const auto init : inits) {
-            bool first = false;
-            for (const auto& body : program_.bodies) {
-                if (body.owner != init || body.instructions.empty()) continue;
-                auto statement = &body.instructions.front();
-                if (statement->op == IrOp::Discard && statement->operands.size() == 1)
-                    statement = &statement->operands.front();
-                first = statement->op == IrOp::BaseInitialize && valid(statement->symbol) &&
-                        symbol(statement->symbol).owner == base;
-            }
-            if (!first) report_library(symbol(init).span, base,
-                                       "a program constructor does not first run a constructor of the library's");
-        }
     }
 
     // Every type-bearing field of a program declaration (IrSymbol), and what
@@ -581,9 +635,13 @@ private:
         named(item.base);
         if (item.kind == SymbolKind::Class && valid(item.base) && library_declaration(program_, item.base))
             check_library_base(id, item.base);
+        if (item.kind == SymbolKind::Class) check_implicit_constructor(id);
         if (valid(item.overrides) && library_declaration(program_, item.overrides) &&
             !(member(item.overrides) ? symbol(item.overrides).exported : !visibility_.internal(item.overrides)))
             report(span, item.overrides, "a program declaration overrides the");
+        else if (valid(item.overrides) && library_declaration(program_, item.overrides) && member(item.overrides) &&
+                 has_tag(symbol(item.overrides), TagId::Internal))
+            report_library(span, item.overrides, "a program declaration overrides the .Internal-tagged");
         for (const auto& face : item.interfaces) stated(face, "a program declaration implements the");
         for_each_attribute_symbol(item.attributes, [&](SymbolId target) { named(target); });
         auto attributes = item.attributes;

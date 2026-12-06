@@ -1046,11 +1046,16 @@ void check_artifact_library(const fs::path& file, std::span<const std::uint8_t> 
     const Span site{path_name(file)};
     std::vector<ArtifactInput> artifacts;
     artifacts.push_back(parse_artifact(file, site, bytes, proof_fuel));
-    const auto named = std::ranges::any_of(artifacts.front().program.symbols, [](const IrSymbol& symbol) {
-        return symbol.kind == SymbolKind::File && !symbol.library_path.empty();
+    // The library files it names, its root class and its primitive reference
+    // layouts are compared with the installed library's and the compiler's
+    // own, as for an imported artifact. A file with none has nothing to compare.
+    const auto compared = std::ranges::any_of(artifacts.front().program.symbols, [](const IrSymbol& symbol) {
+        return (symbol.kind == SymbolKind::File && !symbol.library_path.empty()) ||
+               (symbol.kind == SymbolKind::Class && symbol.owner == no_symbol && symbol.name == "$class") ||
+               (symbol.kind == SymbolKind::Class && symbol.type.kind == TypeKind::Object &&
+                symbol.type.name.starts_with('&'));
     });
-    // A file that names no library file has nothing to vouch for.
-    if (!named) return;
+    if (!compared) return;
     const auto trusted = library.empty() ? fs::path{} : fs::canonical(library);
     link_artifacts({}, artifacts, trusted, proof_fuel);
 }

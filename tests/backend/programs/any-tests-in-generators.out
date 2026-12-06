@@ -1,0 +1,77 @@
+next
+bool true
+again true
+done
+next
+int8 -8
+done
+next
+int16 -16
+done
+next
+int32 32
+done
+next
+int64 -64
+done
+next
+uint8 8
+done
+next
+uint16 16
+done
+next
+uint32 32
+done
+next
+uint64 64
+done
+next
+float32 1.5
+done
+next
+float64 2.25
+done
+next
+string word
+again word
+done
+next
+nil
+done
+next
+shape 4
+done
+int 3
+twice 6
+an int 3
+long ab
+text ab
+not an int
+text c
+not an int
+not an int
+0
+10
+20
+0
+1
+101
+0
+0
+7
+107
+subject
+effect int 6
+subject
+effect again 6
+subject
+effect string y
+subject
+subject
+function int 6
+subject
+function again 6
+subject
+function other
+subject

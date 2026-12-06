@@ -1,0 +1,7 @@
+// A program cannot wrap a channel's identity again as a sending end of another
+// element type (E0407): only `open` makes an end.
+let channels = import:Std.Concurrent.Channel;
+let run = func() {
+    let [out, incoming, closer] = channels.open<uint32>(4);
+    let texts = new channels.Sender<string>(out.select_handle());
+};

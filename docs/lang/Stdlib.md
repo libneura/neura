@@ -1609,7 +1609,7 @@ The modules of `Std.Concurrent` are implemented. [Concurrency](Concurrency.md) s
 
 - Every handle except `Task<T>`, `Scope`, and `Pending<T>` is transferable ([Concurrency](Concurrency.md#51-transferable-types)). The compiler recognizes the handle classes by the trusted file that declares them.
 - The classes `Sender`, `Receiver`, `Task`, `Timer`, and `Pending` also export `select_handle()` and a `<member>_selected(code)` function. The `select` statement calls them; a program does not. They are tagged `#Hidden`, so `neura docs` and the API listings leave them out.
-- `Channel.State` is the identity the three ends of one channel share. A program does not construct one.
+- `Channel.State` is the identity the three ends of one channel share. Only `open` constructs it and the ends: their constructors take a seal internal to the module, as `Random`'s do, so a program cannot wrap one channel's identity as an end of another element type, or make a closer from a receiving end.
 - Tests: `stdlib-concurrent` for `Tasks` and `WorkerGroup`; the `concurrency-*` and `backend-concurrency` entries for the rest, `Pending` included (`concurrency-programs`, `concurrency-frontend`, `concurrency-schedules`, `concurrency-tiers-programs`) ([Concurrency](Concurrency.md#15-verification)).
 - Task safety of the library as a whole is in [section 5.8](#58-task-safety).
 

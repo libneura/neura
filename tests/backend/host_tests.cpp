@@ -2537,14 +2537,14 @@ NEURA_TEST(host, bounded_write_forms_stop_at_the_deadline_alike) {
         return count;
     };
 
-    std::int32_t blocking = 0;
+    [[maybe_unused]] std::int32_t blocking = 0;
     {
         const auto [client, peer] = connect();
         blocking = timed_out_count(host.call("neura.net.write", {client, bytes(data), i64(1)}, 4), "the blocking form");
         expect_ok(host.call("neura.net.close", {client}), "close");
         ::close(peer);
     }
-    std::int32_t overlapping = 0;
+    [[maybe_unused]] std::int32_t overlapping = 0;
     {
         const auto [client, peer] = connect();
         nvm::SteadyTaskClock clock;

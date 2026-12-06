@@ -859,11 +859,11 @@ void add_net_services(const Adder& add, const OverlapAdder& overlap, StandardSer
                 }
                 continue;
             }
-            const int ready = wait_for(stream->descriptor, platform::poll_out, deadline, true);
-            if (ready == 0) return write_answer(sent, host_error::timed_out);
-            if (ready < 0) return wsa_failure();
             // At most write_bytes_per_check in one send: a non-blocking send
             // may take the whole buffer it is given while any room is left.
+            // The wait for room follows a send that found none, as in the
+            // overlapping form, so a write the socket takes at once never
+            // ends at its timeout, however short.
             const auto result = without_blocking(stream->descriptor, [&] {
                 return static_cast<long long>(::send(stream->descriptor, bytes.data() + sent,
                                                      static_cast<int>(std::min(bytes.size() - sent,
@@ -871,9 +871,13 @@ void add_net_services(const Adder& add, const OverlapAdder& overlap, StandardSer
             });
             if (result.result >= 0) {
                 sent += static_cast<std::size_t>(result.result);
-            } else if (result.error != WSAEINTR && result.error != WSAEWOULDBLOCK) {
-                return fail(host_error::from_wsa(result.error));
+                continue;
             }
+            if (result.error == WSAEINTR) continue;
+            if (result.error != WSAEWOULDBLOCK) return fail(host_error::from_wsa(result.error));
+            const int ready = wait_for(stream->descriptor, platform::poll_out, deadline, true);
+            if (ready == 0) return write_answer(sent, host_error::timed_out);
+            if (ready < 0) return wsa_failure();
         }
         return write_answer(sent, 0);
     };
@@ -1815,22 +1819,25 @@ void add_net_services(const Adder& add, const OverlapAdder& overlap, StandardSer
         const auto deadline = started + std::min(budget, Clock::time_point::max() - started);
         std::size_t sent = 0;
         while (sent < bytes.size()) {
-            if (timeout > 0) {
-                const int ready = wait_for(stream->descriptor, POLLOUT, deadline, true);
-                if (ready == 0) return write_answer(sent, host_error::timed_out);
-                if (ready < 0) return errno_failure();
-            }
             // With a timeout, at most write_bytes_per_check in one send, so
-            // that a send cannot take more than the socket holds at once.
+            // that a send cannot take more than the socket holds at once, and
+            // made without waiting. The wait for room follows a send that
+            // found none, as in the overlapping form, so a write the socket
+            // takes at once never ends at its timeout, however short.
             const auto count = timeout > 0
                 ? send_without_waiting(stream->descriptor, bytes.data() + sent,
                                        std::min(bytes.size() - sent, write_bytes_per_check), flags)
                 : ::send(stream->descriptor, bytes.data() + sent, bytes.size() - sent, flags);
             if (count >= 0) {
                 sent += static_cast<std::size_t>(count);
-            } else if (!retry_send(errno) && !(timeout > 0 && (errno == EAGAIN || errno == EWOULDBLOCK))) {
-                return errno_failure();
+                continue;
             }
+            const int error = errno;
+            if (retry_send(error)) continue;
+            if (timeout == 0 || (error != EAGAIN && error != EWOULDBLOCK)) return fail(host_error::from_errno(error));
+            const int ready = wait_for(stream->descriptor, POLLOUT, deadline, true);
+            if (ready == 0) return write_answer(sent, host_error::timed_out);
+            if (ready < 0) return errno_failure();
         }
         return write_answer(sent, 0);
     };

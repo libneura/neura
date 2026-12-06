@@ -137,7 +137,7 @@ HostValue i64(std::int64_t value) { return HostValue{static_cast<std::uint64_t>(
 
 // The whole number CMake gives each test for a slower machine
 // (NEURA_TEST_TIMEOUT_SCALE; docs/ContinuousIntegration.md, "Time limits").
-std::int64_t timeout_scale() {
+[[maybe_unused]] std::int64_t timeout_scale() {
     const char* text = std::getenv("NEURA_TEST_TIMEOUT_SCALE");
     const auto value = text ? std::atoll(text) : 1;
     return value >= 1 ? static_cast<std::int64_t>(value) : 1;
@@ -2313,9 +2313,27 @@ NEURA_TEST(host, bounded_write_ends_at_its_timeout_with_the_count_taken) {
         ::close(peer);
     }
 
+    // The shortest timeout: a write the socket takes at once completes in both forms, since each sends before
+    // it looks at its deadline.
+    auto* service = host.registry.find("neura.net.write", 4);
+    {
+        const auto [client, peer] = connect();
+        const auto blocking = host.call("neura.net.write", {client, bytes("ping"), i64(1)}, 4);
+        expect_ok(blocking, "a blocking write of four bytes with a 1 ns timeout");
+        check_equal(count_of(blocking), std::int32_t{4}, "the blocking form took every byte");
+        check_equal(code_of(blocking), std::uint64_t{0}, "the blocking form answers code 0");
+        auto begun = service->begin(nvm::HostRequest{0, 0, {client, bytes("pong"), i64(1)}, nullptr, 1000});
+        check(std::holds_alternative<HostCompletion>(begun), "the overlapping form completes at its start");
+        const auto& overlapping = std::get<HostCompletion>(begun);
+        expect_ok(overlapping, "an overlapping write of four bytes with a 1 ns timeout");
+        check_equal(count_of(overlapping), std::int32_t{4}, "the overlapping form took every byte");
+        check_equal(code_of(overlapping), std::uint64_t{0}, "the overlapping form answers code 0");
+        expect_ok(host.call("neura.net.close", {client}), "close");
+        ::close(peer);
+    }
+
     // The overlapping form: the deadline's expire answers the count taken; a cancel answers [N, 15] after
     // some bytes and error 15 with none.
-    auto* service = host.registry.find("neura.net.write", 4);
     const auto attempt_until_full = [](nvm::PendingOperation& operation) {
         for (;;) {
             const auto interest = std::get<nvm::PosixWait>(operation.wait_source).current();

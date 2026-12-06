@@ -238,10 +238,11 @@ def thread_states(pid):
 # tcp-send's deadlines, tried in turn. The case is about a write that is blocked when the deadline passes, so the
 # client must fill the socket buffers first. Where tier 2 has no JIT a loaded machine can take longer than the first
 # deadline for that (a macOS x86-64 runner sent 7 messages in its 6 s); the deadline then passes while the client
-# computes, the next wait notices it (STARTED_LATE) and the client ends without any write having waited. That run
-# shows nothing about the limit, so the case runs again with a longer deadline, four times the last one each time: the
-# third is enough for a machine sixteen times slower than one that fills the buffers inside the first. A client that
-# ends in any other way, or that ends at the last deadline, fails the case.
+# computes, the next wait notices it (STARTED_LATE) and the client ends without any write having waited, on time or,
+# when that wait starts more than the granularity after the deadline, late. That run shows nothing about the limit,
+# so the case runs again with a longer deadline, four times the last one each time: the third is enough for a
+# machine sixteen times slower than one that fills the buffers inside the first. A client that ends in any other
+# way, or that ends at the last deadline, fails the case.
 TCP_SEND_DEADLINES_MS = (FLOOD_DEADLINE_MS["tier 2"], 4 * FLOOD_DEADLINE_MS["tier 2"], 16 * FLOOD_DEADLINE_MS["tier 2"])
 
 
@@ -254,8 +255,8 @@ def tcp_write_limit(args, image):
         if ended is None:
             return
         lines = ended.strip().split("\n")
-        computing = len(lines) == 2 and re.match(r"tcp-send: status 4, 0 messages, on time, \d+ sent$", lines[0]) \
-            and ended_by("tcp-send", lines[1], (STARTED_LATE,))
+        first = r"tcp-send: status 4, 0 messages, (on time|late \d+), \d+ sent$"
+        computing = len(lines) == 2 and re.match(first, lines[0]) and ended_by("tcp-send", lines[1], (STARTED_LATE,))
         if not computing or attempt + 1 == len(TCP_SEND_DEADLINES_MS):
             raise AssertionError(f"tcp-send ended, though the TCP write has no timeout: {ended!r}")
         print(f"RETRY tcp-send ({label}, {deadline} ms): the deadline passed before a write waited: {lines[0]}")

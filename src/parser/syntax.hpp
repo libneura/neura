@@ -228,7 +228,7 @@ struct Statement {
         // select { arms }. `keyword` is the contextual word.
         Select,
         // docs/design/Lifetime030.md. `defer call;`: the call is
-        // expressions[0]. `using (name = value) { body }`: `bindings` holds
+        // expressions[0]. `using (const name = value) { body }`: `bindings` holds
         // the name and expressions[0] the acquisition. `yield value;` in a
         // generator body: the value is expressions[0]. `keyword` is the
         // contextual word.

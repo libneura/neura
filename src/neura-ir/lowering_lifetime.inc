@@ -95,7 +95,7 @@ void Lowering::lower_defer(std::vector<IrNode>& instructions, const Statement& s
     instructions.push_back(std::move(cleanup));
 }
 
-// `using (name = acquisition) { body }` (docs/design/Lifetime030.md,
+// `using (const name = acquisition) { body }` (docs/design/Lifetime030.md,
 // `using`): a block that binds the resource, fails with the nil-reference
 // failure when it is nil, saves it in the token `$using<N>`, and registers
 // a Cleanup that closes the token at every exit of the block. On a return

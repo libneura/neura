@@ -186,7 +186,7 @@ std::vector<ReferenceFieldInitialization> reference_fields(const Declaration& de
 struct ClosureEnvironment;
 
 // Bool remains an inference hint for truth-test operands.
-enum class ValueUse { Ordinary, TruthOperand, NotOperand };
+enum class ValueUse { Ordinary, TruthOperand };
 
 struct Context {
     SymbolId owner;
@@ -4366,9 +4366,7 @@ IrNode Lowering::expression_node(const Expr& expr, Context& context, const IrTyp
             return number(child, expected, &expr.span);
         const bool logical = expr.text == "!";
         // The synthetic negation in a guarded return takes a bool guard.
-        const auto operand_use = expr.implicit ? ValueUse::Ordinary
-                               : expr.spelled_not && !expr.is_not ? ValueUse::NotOperand
-                                                                : ValueUse::TruthOperand;
+        const auto operand_use = expr.implicit ? ValueUse::Ordinary : ValueUse::TruthOperand;
         auto input = logical ? value(child, context, &bool_type, false, operand_use)
                              : value(child, context, expected);
         if (logical && class_reference(input.type)) return nil_test(std::move(input), expr.span, true);
@@ -4569,12 +4567,9 @@ IrNode Lowering::value(const Expr& expr, Context& context, const IrType* expecte
     }
     if (use != ValueUse::Ordinary) {
         if (!assignable(result.type, bool_type) && !class_reference(result.type)) {
-            auto error = Diagnostic(expr.span, "expected bool or a class or interface reference, got " +
-                                                   describe(result.type))
+            throw Diagnostic(expr.span, "expected bool or a class or interface reference, got " +
+                                            describe(result.type))
                 .with_code("E0403").label("expected bool or a class or interface reference");
-            if (use == ValueUse::NotOperand)
-                error.note("'not' requires a bool or a class or interface reference operand, as '!' does");
-            throw error;
         }
         return result;
     }

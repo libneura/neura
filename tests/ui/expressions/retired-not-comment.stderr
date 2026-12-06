@@ -1,0 +1,24 @@
+error[E0277]: the operator 'not' is retired; write '!'
+ --> $DIR/retired-not-comment.nra:9:38
+  |
+9 | let first = func(a: bool) -> bool => not // the flag
+  |                                      ^^^ write '!' here
+  |
+help: replace 'not' with '!'
+  |
+9 | let first = func(a: bool) -> bool => ! // the flag
+  |                                      ~
+
+error[E0291]: 'is not' is retired; write '!is'
+  --> $DIR/retired-not-comment.nra:11:50
+   |
+11 | let second = func(shape: Shape) -> bool => shape is not // the type
+   |                                                  ^^^^^^ write '!is' here
+   |
+help: replace 'is not' with '!is'
+   |
+11 | let second = func(shape: Shape) -> bool => shape !is // the type
+   |                                                  ~~~
+
+Some errors have detailed explanations: E0277, E0291.
+For more information about an error, try `neura explain E0277`.

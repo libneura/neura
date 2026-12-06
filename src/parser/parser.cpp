@@ -2483,7 +2483,7 @@ private:
         return error;
     }
 
-    // Each narrowing must be a conjunct root of the condition; `is not` only
+    // Each narrowing must be a conjunct root of the condition; `!is` only
     // the whole condition. Records the bound names on the statement.
     void check_narrowings(const Expr& condition, Statement& statement) const {
         std::vector<const Expr*> conjuncts;
@@ -2501,11 +2501,11 @@ private:
                        conjunct->operands.front().narrowing) {
                 const auto& test = conjunct->operands.front();
                 if (conjuncts.size() > 1)
-                    throw Diagnostic(*conjunct->operator_span, "an 'is not' narrowing inside an '&&' chain")
+                    throw Diagnostic(*conjunct->operator_span, "a '!is' narrowing inside an '&&' chain")
                         .with_code("E0266").label("'" + test.binding + "' would be bound when the chain is false")
                         .note("when the chain is false, any of its conjuncts may be the false one, so nothing "
                               "proves that the type test failed")
-                        .help("make 'x is not " + test.binding + ": T' the whole condition, or test with 'is' and "
+                        .help("make 'x !is " + test.binding + ": T' the whole condition, or test with 'is' and "
                               "bind in the true branch");
                 allowed.push_back(&test);
                 statement.negated_narrowing = true;
@@ -3354,6 +3354,31 @@ private:
         return next_is_keyword(1, "not") && tokens_[cursor_ + 2].kind == TokenKind::Identifier && next_is(3, ":");
     }
 
+    // The retired prefix word `not` (E0277). The fix writes '!' in place of
+    // the word and the blanks after it, so that a comment after the word
+    // stays.
+    void retired_not(const Span& word) {
+        auto replaced = word_and_blanks(word);
+        // Before a comment the blank stays: `! // why`.
+        if (const auto file = SourceMap::global().find(word.file);
+            file && file->text().compare(replaced.offset + replaced.length, 2, "//") == 0)
+            replaced = word;
+        record(Diagnostic(word, "the operator 'not' is retired; write '!'").with_code("E0277")
+                   .label("write '!' here")
+                   .suggest("replace 'not' with '!'", replaced, "!", Applicability::MachineApplicable));
+    }
+
+    // The retired `is not` of a type test (E0291). The fix writes '!is' in
+    // place of 'is' and removes 'not' with the blanks after it, so that a
+    // comment between the words stays.
+    void retired_is_not(const Span& is, const Span& word) {
+        record(Diagnostic(span_between(is, word), "'is not' is retired; write '!is'").with_code("E0291")
+                   .label("write '!is' here")
+                   .suggest("replace 'is not' with '!is'",
+                            std::vector<DiagnosticEdit>{{is, "!is"}, {word_and_blanks(word), ""}},
+                            Applicability::MachineApplicable));
+    }
+
     // The negation of a type test: `!is` (spelled as one operator) or the
     // retired `is not`, read to the same node.
     Expr negated_test(std::size_t start, Expr test, const Span& negation, bool spelled_not) {
@@ -3375,10 +3400,11 @@ private:
                 negation = negated_is();
             } else {
                 nesting::wrap(current().span);
-                advance();
+                const auto word = advance().span;
                 if (at("not")) {
                     negation = advance().span;
                     spelled_not = true;
+                    retired_is_not(word, *negation);
                 }
             }
             const auto name = advance();
@@ -3401,10 +3427,12 @@ private:
                 negation = negated_is();
             } else {
                 nesting::wrap(current().span);
-                test = advance().text == "is";
+                const auto& word = advance();
+                test = word.text == "is";
                 if (test && at("not")) {
                     negation = advance().span;
                     spelled_not = true;
+                    retired_is_not(word.span, *negation);
                 }
             }
             auto target = type();
@@ -3431,11 +3459,12 @@ private:
             return result;
         }
         if (at("!") || at("not") || at("-") || at("~")) {
-            // `not` is `!` spelled as a word (docs/design/Expressions030.md).
+            // The word `not` is retired for `!` (E0277), and read as `!`.
             const nesting::Level level(current().span);
             const auto& token = advance();
             const bool word = token.text == "not";
             const auto operator_span = token.span;
+            if (word) retired_not(operator_span);
             auto operand = unary(branch_keyword);
             auto result = make_expression(Expr::Kind::Unary, span_from(start), word ? std::string("!") : token.text);
             if (word) {

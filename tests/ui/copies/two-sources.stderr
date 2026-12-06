@@ -4,6 +4,6 @@ error[E0202]: expected ')' after the record to copy
 4 | let copy = new with(user, user) { };
   |                         ^ expected ')', found ','
   |
-  = help: a copy has one source: 'new with(source) { field: value }'
+  = help: a copy has one source: 'with(source) { field: value }'
 
 For more information about this error, try `neura explain E0202`.

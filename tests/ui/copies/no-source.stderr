@@ -4,6 +4,6 @@ error[E0202]: expected the record to copy
 4 | let copy = new with() { };
   |                     ^ expected an expression, found ')'
   |
-  = help: write the record to copy in the parentheses: 'new with(source) { }'
+  = help: write the record to copy in the parentheses: 'with(source) { }'
 
 For more information about this error, try `neura explain E0202`.

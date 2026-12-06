@@ -4139,6 +4139,9 @@ private:
             result.braced = true;
             return result;
         }
+        // `with(source) { name: value, ... }` (CoreLanguage.md, Records):
+        // `with` is reserved, so `with (` always begins a copy.
+        if (at_contextual("with") && next_is(1, "(")) return copy_expression(start);
         if (match("new")) {
             if (at_html_factory()) return html_factory(start, true);
             if (at_stylesheet()) {

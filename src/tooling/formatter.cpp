@@ -354,7 +354,7 @@ private:
         for (const auto& operand : value.operands) expression(operand);
     }
 
-    // `new with(source) { a: x }` stays on one line when it is written on one
+    // `with(source) { a: x }` stays on one line when it is written on one
     // line; written over several, it has one replacement per line and a
     // trailing comma (docs/design/Records030.md, Formatter).
     void copy(const Expr& value) {

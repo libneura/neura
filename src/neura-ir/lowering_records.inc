@@ -397,7 +397,7 @@ void Lowering::record_call_help(const Expr& initializer, Diagnostic& error) {
         error.help("a record's components are not grouped: write 'a: T, b: T'");
 }
 
-// `new with(source) { f: e, ... }` (Records030.md, Copy construction). The
+// `with(source) { f: e, ... }` (CoreLanguage.md, Records). The
 // copy is a scoped value: the source in a temporary; the read of its first
 // field, which traps as a field read through nil does before any
 // replacement runs and is the first field's value when it is not replaced;
@@ -417,7 +417,7 @@ IrNode Lowering::copy(const Expr& expr, Context& context) {
         else if (type.kind == TypeKind::Object && symbol(type.symbol).kind == SymbolKind::Interface)
             what = "the interface '" + describe(type) + "'";
         else what = "'" + describe(type) + "'";
-        auto error = Diagnostic(source_expr.span, "'new with' copies a record, and this is " + what)
+        auto error = Diagnostic(source_expr.span, "'with' copies a record, and this is " + what)
             .with_code("E0572")
             .label("not a value of a record type");
         if (type.kind == TypeKind::Object && type.symbol < program_.symbols.size() &&

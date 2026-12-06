@@ -141,6 +141,12 @@ import "lib.nir".Helpers;
         self.assertEqual(self.formatted("let f=func()->Result<int>{using(const a:Resource=open()){a.flush();}return r;};\n"),
                          "let f = func() -> Result<int> {\n    using (const a: Resource = open()) {\n        a.flush();\n    }\n    return r;\n};\n")
 
+    def test_with_copy(self):
+        # docs/lang/CoreLanguage.md, Records: `with(source) { ... }` is laid
+        # out as `new with` is.
+        self.assertEqual(self.formatted("let a=with(user){name:\"G\"};\nlet b=with(user){};\n"),
+                         "let a = with(user) { name: \"G\" };\nlet b = with(user) {};\n")
+
     def test_loop(self):
         # docs/lang/CoreLanguage.md, Loops: `loop` is spaced as `while` is,
         # and a `while` after its block begins a statement of its own.

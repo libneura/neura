@@ -108,7 +108,7 @@ struct Expr {
         // its two operands. `operand?` is a Propagate. `operator_span` is
         // the `?.`, `??` or `?` token.
         OptionalMember, Coalesce, Propagate,
-        // `new with(source) { name: value, ... }` (docs/design/Records030.md,
+        // `with(source) { name: value, ... }` (docs/design/Records030.md,
         // Copy construction): operand 0 is the source and each later operand
         // a replacement, whose field name is in `labels` and `label_spans`
         // ("" for the source). The span starts at `new`.

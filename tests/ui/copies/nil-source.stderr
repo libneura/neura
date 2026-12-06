@@ -1,4 +1,4 @@
-error[E0572]: 'new with' copies a record, and this is nil
+error[E0572]: 'with' copies a record, and this is nil
  --> $DIR/nil-source.nra:2:21
   |
 2 | let copy = new with(nil) { };

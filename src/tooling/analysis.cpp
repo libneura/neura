@@ -2350,7 +2350,7 @@ Json AnalysisSession::completion(const EditorDocument &doc, std::size_t offset, 
             }
         }
     }
-    // Inside the braces of a copy, `new with(source) { `, the fields of the
+    // Inside the braces of a copy, `with(source) { `, the fields of the
     // source's record that are not replaced yet, also while the copy is
     // unfinished (docs/design/Records030.md, Language server; edge case 57).
     if (!member && before != std::string::npos && (doc.source[before] == '{' || doc.source[before] == ',')) {
@@ -2375,7 +2375,7 @@ Json AnalysisSession::completion(const EditorDocument &doc, std::size_t offset, 
                        (doc.tokens[i - 2].text == "," || doc.tokens[i - 2].text == "{"))
                 written.insert(doc.tokens[i - 1].text);
         }
-        // The '(' that matches the ')' before the brace, after `new with`.
+        // The '(' that matches the ')' before the brace, after `with`.
         std::optional<std::size_t> open;
         if (brace && *brace > 0 && doc.tokens[*brace - 1].text == ")") {
             int nested = 0;
@@ -2384,7 +2384,7 @@ Json AnalysisSession::completion(const EditorDocument &doc, std::size_t offset, 
                 if (t.text == ")")
                     ++nested;
                 else if (t.text == "(" && nested-- == 0) {
-                    if (j >= 2 && doc.tokens[j - 1].text == "with" && doc.tokens[j - 2].text == "new")
+                    if (j >= 1 && doc.tokens[j - 1].text == "with")
                         open = j;
                     break;
                 }

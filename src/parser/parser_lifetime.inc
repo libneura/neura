@@ -49,10 +49,15 @@
         result.expressions.push_back(std::move(operand));
         return result;
     }
-    // `using` followed by `(`, an identifier and `=`, or by a balanced
-    // `(...)` that is directly followed by `{`, which no call is today.
+    // `using` followed by `(` and `const` (or the `let` or `last` written
+    // for it), by `(`, an identifier and `=`, or by a balanced `(...)` that
+    // is directly followed by `{`, which no call is today.
     bool at_using_statement() const {
         if (!at_contextual("using") || !next_is(1, "(")) return false;
+        if (next_is_keyword(2, "const") || next_is_keyword(2, "let")) return true;
+        if (cursor_ + 3 < tokens_.size() && tokens_[cursor_ + 2].kind == TokenKind::Identifier &&
+            tokens_[cursor_ + 2].text == "last" && tokens_[cursor_ + 3].kind == TokenKind::Identifier)
+            return true;
         if (cursor_ + 3 < tokens_.size() && tokens_[cursor_ + 2].kind == TokenKind::Identifier && next_is(3, "="))
             return true;
         std::size_t depth = 0;
@@ -83,7 +88,7 @@
         const auto nest = "nest a second 'using' for a second resource";
         expect("(");
         // `let` or `last` there is read as `const`, after the error.
-        const bool other_word = (at("let") || at("last")) && cursor_ + 1 < tokens_.size() &&
+        const bool other_word = (at("let") || at_contextual("last")) && cursor_ + 1 < tokens_.size() &&
                                 tokens_[cursor_ + 1].kind == TokenKind::Identifier;
         if (other_word)
             record(Diagnostic(current().span, "a 'using' binding is written with 'const'").with_code("E0220")

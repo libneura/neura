@@ -11,3 +11,8 @@ let work = func() -> Result<int> {
     }
     return Result<int>.Ok(0);
 };
+let later = func() -> Result<int> {
+    using (const source = new Resource()) {
+    }
+    return Result<int>.Ok(0);
+};

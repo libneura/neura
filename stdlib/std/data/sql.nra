@@ -22,8 +22,8 @@ import * from Std.Io.Closeable;
 /// InvalidInput, never narrowed.
 ///
 /// ```neura
-/// let sql = import:Std.Data.Sql;
-/// let.promote _ = import:Std.Core.Result;
+/// import Std.Data.Sql as sql;
+/// import * from Std.Core.Result;
 ///
 /// let count_parts = func(pool: sql.Pool, owner: string) -> Result<int64> {
 ///     return match (pool.query_one("SELECT count(*) AS n FROM parts WHERE owner = $1", owner)) {

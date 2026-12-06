@@ -887,7 +887,7 @@ export let Main = module:program.Entry (
 )";
     const auto probe = [&](const std::string& success, const std::string& extra = {}) {
         std::ofstream(library / "std" / "probe" / "starting.nra", std::ios::binary)
-            << "let started = import:Std.Concurrent.Internal.Started;\n"
+            << "import Std.Concurrent.Internal.Started as started;\n"
                "export let Starting = module (\n"
                "    export let Box = class (\n"
                "        export let init = func { };\n"

@@ -747,7 +747,7 @@ NEURA_TEST(vm, string_chains_allocate_once) {
         };
         const auto path = directory / (std::string(name) + ".nra");
         std::ofstream out(path);
-        out << "let program = import:Std.Program;\n\n"
+        out << "import Std.Program as program;\n\n"
             << "let two = func(a: string, b: string) -> string => " << chain({"a", "b"}) << ";\n"
             << "let four = func(a: string, b: string, c: string, d: string) -> string => "
             << chain({"a", "b", "c", "d"}) << ";\n"
@@ -1374,7 +1374,7 @@ struct ParallelProgram {
     static fs::path write(const std::string& name, const std::string& worker, const std::string& main_body) {
         const auto path = fs::temp_directory_path() / "neura-vm-tests" / (name + ".nra");
         fs::create_directories(path.parent_path());
-        std::ofstream(path) << "let program = import:Std.Program;\nlet parallel = import:Std.Concurrent.Parallel;\n\n"
+        std::ofstream(path) << "import Std.Program as program;\nimport Std.Concurrent.Parallel as parallel;\n\n"
                             << worker << "\nlet Main = module : program.Entry (\n"
                             << "    export override let main = func(args: string[]) -> program.ExitCode {\n"
                             << main_body << "        return program.ExitCode.Ok;\n    };\n);\n";

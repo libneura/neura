@@ -1113,7 +1113,7 @@ NEURA_TEST(nir, linking_coalesces_shared_definitions_and_preserves_metadata) {
         parsed.push_back(parse(lex(shared, "shared.nra")));
         return lower(parsed);
     };
-    auto first = make_unit("left.nra", "let shared = import:Shared; let x = new shared.Numeric();");
+    auto first = make_unit("left.nra", "import Shared as shared; let x = new shared.Numeric();");
     auto second = make_unit("right.nra", R"(
         import Shared as shared;
         let Alpha = class ();
@@ -2580,9 +2580,9 @@ NEURA_TEST(nir, a_generator_in_a_library_file_is_paired_by_its_declaration_and_n
     const auto library = directory / "library";
     fs::copy(environment.source_dir / "stdlib", library, fs::copy_options::recursive);
     std::ofstream(library / "std" / "core" / "countdown.nra") <<
-        "let closeable = import:Std.Io.Closeable;\n"
-        "let.promote _ = import:Std.Core.Result;\n"
-        "let.promote _ = import:Std.Core.Unit;\n"
+        "import Std.Io.Closeable as closeable;\n"
+        "import * from Std.Core.Result;\n"
+        "import * from Std.Core.Unit;\n"
         "\n"
         "export let Countdown = module (\n"
         "    export let down = iterator(count: int) -> int {\n"
@@ -4367,11 +4367,11 @@ NEURA_TEST(nir, reflection_describes_values_of_library_internal_types_by_what_is
 )";
     const auto write = [&](std::string_view name, std::string_view body) {
         const auto path = directory / name;
-        std::ofstream(path) << R"(let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let probe = import:Std.Zz.Probe;
-let types = import:Std.Reflect.Type.TypeDescriptor;
-let variants = import:Std.Reflect.Dynamic.Variant;
+        std::ofstream(path) << R"(import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Zz.Probe as probe;
+import Std.Reflect.Type.TypeDescriptor as types;
+import Std.Reflect.Dynamic.Variant as variants;
 
 export let Main = module : program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

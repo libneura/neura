@@ -338,7 +338,7 @@ void Lowering::expand_derivation(SymbolId id) {
     std::string imports;
     const auto printed_import = [&](std::string alias, std::string_view path) {
         while (!occupied.insert(alias).second) alias += "_";
-        imports += "    let " + alias + " = import:" + std::string(path) + ";\n";
+        imports += "    import " + std::string(path) + " as " + alias + ";\n";
         return alias;
     };
     display["CodecJsonModule"] = printed_import("codec_json", "Std.Encoding.Json");
@@ -356,7 +356,7 @@ void Lowering::expand_derivation(SymbolId id) {
             printed.replace(token.span.offset, token.span.length, alias->second);
     }
     for (const auto& [module, binding] : schema_imports)
-        imports += "    let " + binding.first + " = import:" + binding.second + ";\n";
+        imports += "    import " + binding.second + " as " + binding.first + ";\n";
     printed.insert(printed.find('\n') + 1, imports);
     if (decl.exported) printed.insert(0, "export ");
     DerivedCodec info{id, decl.span, syntax.close_brace, std::move(printed), {}};

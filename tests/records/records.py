@@ -26,9 +26,9 @@ export let Shapes = module (
 '''
 
 APP = '''
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let shapes = import:{source};
+import Std.Io.Console as console;
+import Std.Program as program;
+import {source} as shapes;
 
 export let Main = module : program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {{
@@ -172,9 +172,9 @@ export let Main = module : program.Entry (
         self.assertEqual(run('emit-ir', legacy, cwd=self.directory).returncode, 0)
 
         app = self.directory / 'app.nra'
-        app_text = """let palette = import:{source};
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+        app_text = """import {source} as palette;
+import Std.Io.Console as console;
+import Std.Program as program;
 let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {{
         let color = palette.Color.Rgb {{ blue: 4, red: 3 }};
@@ -270,9 +270,9 @@ export let Library = module (
 '''
 
 PROPERTIES_APP = '''
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let library = import:{source};
+import Std.Io.Console as console;
+import Std.Program as program;
+import {source} as library;
 
 let Local = class implements library.Named (
     export let name: string = "local";
@@ -338,9 +338,9 @@ export let Shapes = module (
 '''
 
 VIRTUAL_APP = '''
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let shapes = import:{source};
+import Std.Io.Console as console;
+import Std.Program as program;
+import {source} as shapes;
 
 let Ring = class : shapes.Circle (
     export override let label: string;
@@ -408,9 +408,9 @@ export let Numbers = module (
 '''
 
 STATIC_APP = '''
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let numbers = import:{source};
+import Std.Io.Console as console;
+import Std.Program as program;
+import {source} as numbers;
 
 let Money = class implements numbers.Additive<Money> (
     export last cents: int64;
@@ -477,9 +477,9 @@ export let Totals = module (
 );
 '''
         app = '''
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let totals = import:{source};
+import Std.Io.Console as console;
+import Std.Program as program;
+import {source} as totals;
 
 export let Main = module : program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {{

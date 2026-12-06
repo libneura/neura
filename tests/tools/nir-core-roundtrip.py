@@ -34,9 +34,9 @@ TYPES = {
     "bfloat16": "[1.5, 2.5, 0.25]",
 }
 
-PROGRAM = """let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let.promote _ = import:Std.Core.Arithmetic;
+PROGRAM = """import Std.Io.Console as console;
+import Std.Program as program;
+import * from Std.Core.Arithmetic;
 
 let sum = func<T: Additive<T>>(items: T[]) -> T {{
     let total = T.zero();

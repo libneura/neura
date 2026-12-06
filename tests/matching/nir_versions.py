@@ -135,7 +135,7 @@ def main():
         for hooked, width, words in ((False, 16, 64), (False, 17, 68), (True, 12, 60), (True, 13, 65)):
             source = scratch / 'width.nra'
             clause = 'let Item = class (| set: value;);' if hooked else ''
-            source.write_text('let program = import:Std.Program; ' + clause +
+            source.write_text('import Std.Program as program; ' + clause +
                               ' let take = func(x: [' + ', '.join(['any'] * width) + ']) {};'
                               ' let App = module:program.Entry (export override let main = func(args: string[])'
                               ' -> program.ExitCode => program.ExitCode.Ok;);')

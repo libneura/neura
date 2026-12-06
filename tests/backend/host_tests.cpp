@@ -1089,23 +1089,23 @@ import Std.Program as program;
 )";
     const bool time = fs::exists(environment.source_dir / "stdlib/std/time/duration.nra");
     if (time) {
-        imports += "let duration = import:Std.Time.Duration;\nlet tcp_stream = import:Std.Net.TcpStream;\n"
-                   "let tcp_listener = import:Std.Net.TcpListener;\n";
+        imports += "import Std.Time.Duration as duration;\nimport Std.Net.TcpStream as tcp_stream;\n"
+                   "import Std.Net.TcpListener as tcp_listener;\n";
         uses += "        tcp_stream.connect(\"x\", 1, duration.of_nanos(0));\n"
                 "        tcp_listener.bind(\"x\", 1);\n";
     }
     if (fs::exists(environment.source_dir / "stdlib/std/time/system-clock.nra")) {
-        imports += "let system_clock = import:Std.Time.SystemClock;\n";
+        imports += "import Std.Time.SystemClock as system_clock;\n";
         uses += "        let clock = system_clock.create();\n        clock.now();\n        clock.monotonic();\n"
                 "        clock.sleep(duration.of_nanos(0));\n";
     }
     if (fs::exists(environment.source_dir / "stdlib/std/dynamic-foreign/linker.nra")) {
-        imports += "let arenas = import:Std.DynamicForeign.Arena;\n"
-                   "let descriptors = import:Std.DynamicForeign.FunctionDescriptor;\n"
-                   "let layouts = import:Std.DynamicForeign.ValueLayout;\n"
-                   "let linkers = import:Std.DynamicForeign.Linker;\n"
-                   "let lookups = import:Std.DynamicForeign.SymbolLookup;\n"
-                   "let values_module = import:Std.DynamicForeign.ForeignValue;\n";
+        imports += "import Std.DynamicForeign.Arena as arenas;\n"
+                   "import Std.DynamicForeign.FunctionDescriptor as descriptors;\n"
+                   "import Std.DynamicForeign.ValueLayout as layouts;\n"
+                   "import Std.DynamicForeign.Linker as linkers;\n"
+                   "import Std.DynamicForeign.SymbolLookup as lookups;\n"
+                   "import Std.DynamicForeign.ForeignValue as values_module;\n";
         uses += "        let arena = arenas.of_confined();\n"
                 "        let segment = arena.allocate_utf8(\"x\");\n"
                 "        segment.get_utf8(0);\n"

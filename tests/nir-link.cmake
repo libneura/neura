@@ -232,9 +232,10 @@ let Texts = module (
 ]=])
 neura(emit-ir "${source}/texts.nra" -o "${artifacts}/texts.nir")
 file(WRITE "${artifacts}/texts-app.nra" [=[
-let.extensions texts = import:"texts.nir";
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import "texts.nir" as texts;
+import extensions from Texts;
+import Std.Io.Console as console;
+import Std.Program as program;
 let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line("ready".shout() + " " + texts.shout("set", marks: 2));

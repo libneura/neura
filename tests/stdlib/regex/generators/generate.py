@@ -102,7 +102,7 @@ def emit(lines, out_file, module, header, per):
         body += [l.replace('        check(', '        regex_check.check(') for l in chunk]
         body.append('    };')
         body.append('')
-    src = 'let regex_check = import:RegexCheck;\n\n' + header + 'let %s = module (\n' % module + '\n'.join(body).rstrip('\n') + '\n);\n'
+    src = 'import RegexCheck as regex_check;\n\n' + header + 'let %s = module (\n' % module + '\n'.join(body).rstrip('\n') + '\n);\n'
     open(out_file, 'w').write(src)
 
 COMMON = '''// Python ran each pattern with re.ASCII and the IGNORECASE, MULTILINE, and

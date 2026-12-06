@@ -42,7 +42,7 @@ CASES = {
         'let pair: [Named, int] = [batch[0], 1]; let [copy, n] = pair; '
         'if (copy.number() != 5 || count != 45) { return program.ExitCode.Failure; }', 0, ''),
     'destroyed-owner': (
-        'let failure = import:Std.Core.Failure; let S = class('
+        'import Std.Core.Failure as failure; let S = class('
         '| get: { failure.trap("unexpected getter"); return instance; }; | set: value;); '
         'let Owner = class (export let field: S = nil;);',
         'let owner: Owner = new; let alias = owner; destroy owner; let found = alias.field;',
@@ -63,7 +63,7 @@ CASES = {
                 'let a: S = nil; if (a == nil || a.id != 7) { return program.ExitCode.Failure; }', 0, ''),
     'nil-field': ('let S = class(| get: instance; export let id: int = 3;);',
                   'let a: S = nil; let value = a.id;', 139, 'nil'),
-    'argument-order': ('let failure = import:Std.Core.Failure; let S = class(| set: { failure.trap("first"); '
+    'argument-order': ('import Std.Core.Failure as failure; let S = class(| set: { failure.trap("first"); '
                        'return value; };); let take = func(a: S, b: int) {}; '
                        'let second = func -> int { failure.trap("second"); return 1; };',
                        'take(new S(), second());', 134, 'first'),
@@ -156,7 +156,7 @@ def linked_provider(work):
     original = nir.read_bytes()
     library.unlink()
     source = work / 'importer.nra'
-    source.write_text('let program = import:Std.Program; let lib = import:"library.nir"; '
+    source.write_text('import Std.Program as program; import "library.nir" as lib; '
                       'let log: int = 0; let Child = class:lib.Base('
                       '| get: { log = log * 2 + 1; return instance; }; '
                       '| set: { log = log * 2; return value; };);' +
@@ -193,7 +193,7 @@ def main():
             execute(work, FIXTURES / f'{name}.nra', expected)
         for name, (declarations, body, status, trap) in CASES.items():
             path = work / f'{name}.nra'
-            path.write_text('let program = import:Std.Program;\n' + declarations + '\n' + ENTRY.replace('BODY', body),
+            path.write_text('import Std.Program as program;\n' + declarations + '\n' + ENTRY.replace('BODY', body),
                             encoding='utf-8', newline='\n')
             execute(work, path, '', status, trap)
         linked_provider(work)
@@ -202,7 +202,7 @@ def main():
         for width in (32, 33):
             source = work / 'width.nra'
             annotation = ', '.join(['Session'] * width)
-            source.write_text('let program = import:Std.Program; let Session = class(| get: instance;); '
+            source.write_text('import Std.Program as program; let Session = class(| get: instance;); '
                               f'let use = func(value: [{annotation}]) {{}};\n' + ENTRY.replace('BODY', ''),
                               encoding='utf-8', newline='\n')
             args = ['build', source, '-o', work / 'width.nvr']

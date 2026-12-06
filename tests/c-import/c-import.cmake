@@ -204,7 +204,7 @@ foreach(word IN ITEMS record last virtual extension defer using scope spawn sele
     endif()
 endforeach()
 file(WRITE "${TEST_DIR}/reserved.nra"
-     "let r = import:c(\"reserved-names.h\");\nlet m = import:Std.DynamicForeign.MemorySegment;\n"
+     "import c(\"reserved-names.h\") as r;\nimport Std.DynamicForeign.MemorySegment as m;\n"
      "let first = func(s: r.span, at: m.MemorySegment) -> int32 => r.select_(s.last_, at);\n")
 neura(reserved_check check reserved.nra)
 if(NOT reserved_check_status STREQUAL "0" OR NOT reserved_check_stderr STREQUAL "")
@@ -212,7 +212,7 @@ if(NOT reserved_check_status STREQUAL "0" OR NOT reserved_check_stderr STREQUAL 
 endif()
 
 # Diagnostics.
-set(prefix "let program = import:Std.Program;\nlet m = import:c(\"mathops.h\", \"libmathops.a\");\n")
+set(prefix "import Std.Program as program;\nimport c(\"mathops.h\", \"libmathops.a\") as m;\n")
 set(body "export let Main = module:program.Entry (\n    export override let main = func(args: string[]) -> program.ExitCode {\n")
 set(tail "        return program.ExitCode.Ok;\n    };\n);\n")
 expect_error("${prefix}${body}        m.MATHOPS_TWICE(2);\n${tail}"
@@ -221,23 +221,23 @@ expect_error("${prefix}${body}        let flags = new m.mathops_flags();\n${tail
              "the C declaration 'mathops_flags' was not imported: it is bit-field ready")
 # A function declared in a header that the imported one includes is not part
 # of the import, and the error says where it is declared.
-expect_error("let program = import:Std.Program;\nlet n = import:c(\"nullability.h\");\n${body}        n.abs(1);\n${tail}"
+expect_error("import Std.Program as program;\nimport c(\"nullability.h\") as n;\n${body}        n.abs(1);\n${tail}"
              "the C declaration 'abs' was not imported: it is declared in nullability-inner.h, not in the imported header nullability.h")
 # An umbrella header imports the declarations of the underscore headers it
 # includes, and still not those of an include whose name has no underscore.
-expect_error("let program = import:Std.Program;\nlet u = import:c(\"umbrella.h\");\n${body}        u.atoi(\"1\");\n${tail}"
+expect_error("import Std.Program as program;\nimport c(\"umbrella.h\") as u;\n${body}        u.atoi(\"1\");\n${tail}"
              "the C declaration 'atoi' was not imported: it is declared in umbrella-plain.h, not in the imported header umbrella.h")
-expect_error("let missing = import:c(\"no-such-header.h\");\n" "cannot find C header 'no-such-header.h'")
-expect_error("let shared = import:c(\"mathops.h\", \"libmathops.so\");\n" "cannot find C library|links static libraries")
+expect_error("import c(\"no-such-header.h\") as missing;\n" "cannot find C header 'no-such-header.h'")
+expect_error("import c(\"mathops.h\", \"libmathops.so\") as shared;\n" "cannot find C library|links static libraries")
 file(COPY "${NATIVE_DIR}/libmathops.so" DESTINATION "${TEST_DIR}")
-expect_error("let shared = import:c(\"mathops.h\", \"libmathops.so\");\n"
+expect_error("import c(\"mathops.h\", \"libmathops.so\") as shared;\n"
              "a C import links static libraries \\(.a, .lib\\) and object files")
 if(NOT CMAKE_HOST_WIN32)
     execute_process(COMMAND "${C_COMPILER}" -c -fno-PIC -O1 mathops.c -o nopic.o WORKING_DIRECTORY "${TEST_DIR}"
                     RESULT_VARIABLE compiled)
     if(compiled STREQUAL "0")
         execute_process(COMMAND "${CMAKE_AR}" rcs libnopic.a nopic.o WORKING_DIRECTORY "${TEST_DIR}")
-        file(WRITE "${TEST_DIR}/nopic.nra" "let program = import:Std.Program;\nlet m = import:c(\"mathops.h\", \"libnopic.a\");\n${body}        m.add(1, 2);\n${tail}")
+        file(WRITE "${TEST_DIR}/nopic.nra" "import Std.Program as program;\nimport c(\"mathops.h\", \"libnopic.a\") as m;\n${body}        m.add(1, 2);\n${tail}")
         neura(nopic build nopic.nra -o nopic.nvr)
         if(nopic_status STREQUAL "0")
             message(STATUS "the toolchain linked a non-PIC archive into a shared object; no diagnostic to check")

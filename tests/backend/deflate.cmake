@@ -20,7 +20,7 @@ configure_file("${CMAKE_CURRENT_LIST_DIR}/deflate/harness.nra" "${library}/std/t
     COPYONLY)
 
 # The module stays internal: a program may not import it directly.
-file(WRITE "${TEST_DIR}/direct.nra" "let deflate = import:Std.Encoding.Internal.Deflate;\n")
+file(WRITE "${TEST_DIR}/direct.nra" "import Std.Encoding.Internal.Deflate as deflate;\n")
 execute_process(COMMAND "${tool}" check "${TEST_DIR}/direct.nra"
     RESULT_VARIABLE direct_result OUTPUT_VARIABLE direct_output ERROR_VARIABLE direct_output)
 if(direct_result EQUAL 0 OR NOT direct_output MATCHES "E0702")

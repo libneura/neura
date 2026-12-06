@@ -22,7 +22,7 @@ configure_file("${CMAKE_CURRENT_LIST_DIR}/hpack/harness.nra" "${library}/std/tes
 
 # The modules stay internal: a program may not import them directly.
 foreach(module Huffman Hpack)
-    file(WRITE "${TEST_DIR}/direct-${module}.nra" "let m = import:Std.Net.Http.Internal.${module};\n")
+    file(WRITE "${TEST_DIR}/direct-${module}.nra" "import Std.Net.Http.Internal.${module} as m;\n")
     execute_process(COMMAND "${tool}" check "${TEST_DIR}/direct-${module}.nra"
         RESULT_VARIABLE direct_result OUTPUT_VARIABLE direct_output ERROR_VARIABLE direct_output)
     if(direct_result EQUAL 0 OR NOT direct_output MATCHES "E0702")

@@ -148,7 +148,7 @@ check_rejection(old-parameter-syntax "let f = func(int value) {};" "2:18" "expec
 check_rejection(rest-position "let f = func(args: ..., last: int) {};" "2:23" "variadic parameter must be last")
 check_rejection(range-float "let values = 1.5 .. 4.5;" "2:14" "range requires integer bounds")
 check_rejection(type "let count: int32 = true;" "2:[1-9][0-9]*" "int32|bool|type")
-check_rejection(import "let missing = import:Missing.Module;" "2:[1-9][0-9]*" "Missing|import")
+check_rejection(import "import Missing.Module as missing;" "2:[1-9][0-9]*" "Missing|import")
 check_rejection(return [=[
 let compute = func() -> int32 {
     return true;
@@ -1151,12 +1151,12 @@ check_rejection(tag-reserved-checked "let C = class (\n    .Isolated\n    export
 # The checked tags (Tags.md): each rule's code at its span.
 check_rejection(tag-immutable-target "let C = class (\n    .Immutable\n    let x: int32 = 0;\n);" "3:6" ".Immutable does not apply to a field")
 check_rejection(tag-pure-global "let total: int32 = 0;\n.Pure\nlet f = func() -> int32 {\n    return total;\n};" "3:1" "error\\[E0917\\]: .Pure function 'f' is not pure: it reads the reassignable binding 'total'")
-check_rejection(tag-pure-host "let console = import:Std.Io.Console;\n.Pure\nlet f = func() {\n    console.print_line(\"x\");\n};" "3:1" "error\\[E0917\\]: .Pure function 'f' is not pure: it reaches '[a-z_]+', which makes the host request neura[.]console")
+check_rejection(tag-pure-host "import Std.Io.Console as console;\n.Pure\nlet f = func() {\n    console.print_line(\"x\");\n};" "3:1" "error\\[E0917\\]: .Pure function 'f' is not pure: it reaches '[a-z_]+', which makes the host request neura[.]console")
 check_rejection(tag-pure-closure ".Pure\nlet f = func(g: func(int32) -> int32) -> int32 {\n    return g(1);\n};" "2:1" "E0917.*calls a function value")
 # A kernel writes the list it receives for a writable view or a state, so a
 # #Pure function may pass it only a list it allocated (docs/lang/Tags.md).
-check_rejection(tag-pure-kernel-write "let sorting = import:Std.Collections.Sorting;\n.Pure\nlet f = func(items: int64[list]) -> int64 {\n    sorting.sort_ascending(items);\n    return items[0];\n};" "3:1" "E0917.*it reaches 'sort_ascending', which passes a list it did not allocate to the kernel neura[.]sort[.]i64, which writes it")
-check_rejection(tag-pure-kernel-state "let sha = import:Std.Digest.Sha256;\n.Pure\nlet feed = func(hasher: sha.Sha256, data: uint8[list]) -> int {\n    hasher.update(data);\n    return 0;\n};" "3:1" "E0917.*it reaches 'update', which passes a list it did not allocate to the kernel neura[.]digest[.]sha256_update")
+check_rejection(tag-pure-kernel-write "import Std.Collections.Sorting as sorting;\n.Pure\nlet f = func(items: int64[list]) -> int64 {\n    sorting.sort_ascending(items);\n    return items[0];\n};" "3:1" "E0917.*it reaches 'sort_ascending', which passes a list it did not allocate to the kernel neura[.]sort[.]i64, which writes it")
+check_rejection(tag-pure-kernel-state "import Std.Digest.Sha256 as sha;\n.Pure\nlet feed = func(hasher: sha.Sha256, data: uint8[list]) -> int {\n    hasher.update(data);\n    return 0;\n};" "3:1" "E0917.*it reaches 'update', which passes a list it did not allocate to the kernel neura[.]digest[.]sha256_update")
 # A callee that writes only its parameter's objects keeps a caller pure that
 # passes it objects of its own, and makes impure one that passes its own
 # parameter or a value stored into one of its objects.
@@ -1253,8 +1253,8 @@ check_rejection(tag-immutable-let ".Immutable\nlet P = class (\n    export let x
 check_rejection(tag-immutable-list ".Immutable\nlet P = class (\n    export const xs: int32[] = [1];\n);" "4:18" "error\\[E0919\\]")
 # Components030 case 26: a FrozenList of StringBuilder (E0580); case 29: a UI
 # state given to a spawned task (E0602).
-check_rejection(frozen-string-builder "let frozen = import:Std.Collections.Frozen;\nlet builder = import:Std.Core.StringBuilder;\nlet parts = frozen.empty<builder.StringBuilder>();" "4:26" "error\\[E0580\\]: type StringBuilder is not deeply immutable")
-check_rejection(spawned-ui-state "let ui = import:Std.Ui;\nlet read = func(state: ui.State<int32>) -> int32 => state.get();\nlet start = func() -> int32 {\n    let state = new ui.State<int32>(1);\n    scope {\n        let task = spawn read(state);\n        return task.join();\n    }\n};" "7:31" "error\\[E0602\\]")
+check_rejection(frozen-string-builder "import Std.Collections.Frozen as frozen;\nimport Std.Core.StringBuilder as builder;\nlet parts = frozen.empty<builder.StringBuilder>();" "4:26" "error\\[E0580\\]: type StringBuilder is not deeply immutable")
+check_rejection(spawned-ui-state "import Std.Ui as ui;\nlet read = func(state: ui.State<int32>) -> int32 => state.get();\nlet start = func() -> int32 {\n    let state = new ui.State<int32>(1);\n    scope {\n        let task = spawn read(state);\n        return task.join();\n    }\n};" "7:31" "error\\[E0602\\]")
 check_rejection(tag-immutable-base "let B = class (\n    export let x: int32 = 0;\n);\n.Immutable\nlet P = class:B ();" "5:1" "error\\[E0920\\]: .Immutable class 'P' extends 'B'")
 check_rejection(tag-synchronized-interface "let I = interface (\n    synchronized let f = func() -> int32;\n);" "3:5" "error\\[E0921\\].*interface method")
 check_rejection(tag-synchronized-static "let C = class (\n    export static synchronized let f = func() -> int32 {\n        return 1;\n    };\n);" "3:19" "error\\[E0274\\]: 'synchronized' does not combine with 'static'")

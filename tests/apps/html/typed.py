@@ -13,8 +13,8 @@ NEURA = Path(sys.argv[1]).resolve()
 ENV = dict(os.environ, NEURA_GPU="off")
 
 PREFIX = """\
-let ui = import:Std.Ui;
-let optional = import:Std.Core.Optional;
+import Std.Ui as ui;
+import Std.Core.Optional as optional;
 
 let child = html(title: string) { <span>{title}</span> };
 
@@ -39,9 +39,9 @@ FRAGMENT = """
         </section>
     """
 MAIN = """\
-let ui = import:Std.Ui;
-let program = import:Std.Program;
-let pages = import:"./pages.nir".Pages;
+import Std.Ui as ui;
+import Std.Program as program;
+import "./pages.nir".Pages as pages;
 
 let App = module:program.Entry (
     let receive = func(event: ui.ClickEvent) { };
@@ -54,7 +54,7 @@ let App = module:program.Entry (
 );
 """
 OVERLOAD = """\
-let program = import:Std.Program;
+import Std.Program as program;
 let view = html(value: int32) { <p>{value}</p> }
     or html(value: string) { <p>{value}</p> };
 
@@ -114,7 +114,7 @@ def check_descriptor(dump):
 
 
 def build_routes(root, prefix):
-    (root / "app.nra").write_text(MAIN.replace('import:"./pages.nir".Pages', "import:Pages"), encoding="utf-8")
+    (root / "app.nra").write_text(MAIN.replace('import "./pages.nir".Pages', "import Pages"), encoding="utf-8")
     neura(root, "build", "app.nra", "pages.nra", "-o", f"{prefix}-source.nvr")
     neura(root, "build", "--no-source-map", "app.nra", "pages.nra", "-o", f"{prefix}-stripped.nvr")
     neura(root, "emit-ir", "app.nra", "pages.nra", "-o", "program.nir")
@@ -214,8 +214,8 @@ def nesting(root):
 def library_values(root):
     source = root / "values.nra"
     program = """\
-let ui = import:Std.Ui;
-let program = import:Std.Program;
+import Std.Ui as ui;
+import Std.Program as program;
 
 let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {{

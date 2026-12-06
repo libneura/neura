@@ -164,12 +164,12 @@ let Json = derive json.Codec<Name> { field Name.With.CodecSupport: "space.key"; 
         inner = self.root / 'detail.nra'
         inner.write_text('export let Detail = module (export let Key = record (value: int););')
         model = self.root / 'model.nra'
-        model.write_text('let details = import:Detail; export let Model = module ('
+        model.write_text('import Detail as details; export let Model = module ('
                          'export let Entry = record (key: details.Key););')
         app = self.root / 'consumer.nra'
         self.command('emit-ir', model, inner, '-o', 'model.nir')
         for route, files in (('Model', [model, inner]), ('"model.nir".Model', [])):
-            prefix = f'let model = import:{route};\nlet json = import:Std.Encoding.Json;\n'
+            prefix = f'import {route} as model;\nimport Std.Encoding.Json as json;\n'
             app.write_text(prefix + 'let Codec = derive json.Codec<model.Entry>;')
             expansion = self.command('check', '--show-derived=Codec', app, *files).stdout
             app.write_text(prefix + expansion)
@@ -185,10 +185,10 @@ export let Model = module (
 """)
         self.command("emit-ir", lib, "-o", "model.nir")
         app = self.root / "consumer.nra"
-        program = """let m = import:{module};
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let.promote _ = import:Std.Core.Result;
+        program = """import {module} as m;
+import Std.Io.Console as console;
+import Std.Program as program;
+import * from Std.Core.Result;
 let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {{
         match (m.KeyJson.encode(new m.Key(8))) {{
@@ -208,11 +208,11 @@ let App = module:program.Entry (
         lib = self.root / "model.nra"
         lib.write_text("export let Model = module (export let Flag = enum (Named { value: int }););")
         app = self.root / "consumer.nra"
-        source = """let m = import:{module};
-let j = import:Std.Encoding.Json;
-let.promote _ = import:Std.Core.Result;
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+        source = """import {module} as m;
+import Std.Encoding.Json as j;
+import * from Std.Core.Result;
+import Std.Io.Console as console;
+import Std.Program as program;
 let C = derive j.Codec<m.Flag> {{ field m.Flag.Named.value: "v"; }};
 let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {{

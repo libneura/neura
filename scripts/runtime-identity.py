@@ -141,7 +141,7 @@ TASK_DUMPS = ["concurrency-child-trap", "concurrency-deadlock", "concurrency-fan
 
 # A test file whose failures are reported at the test's own line, found by
 # walking the trap's caller list out of the library.
-FAILING_TESTS = """let test = import:Std.Test;
+FAILING_TESTS = """import Std.Test as test;
 
 let FailingTests = module (
     let check = func(depth: int) -> void {

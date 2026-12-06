@@ -95,7 +95,7 @@ void probe(const neura::Expr& expr) {
 // and a plain operand. Lowering meets each once: overload ranking lowers
 // only literal arguments speculatively, and a closure's body is not used to
 // choose (Calls030.md).
-constexpr std::string_view program = R"(let program = import:Std.Program;
+constexpr std::string_view program = R"(import Std.Program as program;
 
 let pick = func(a: int) -> int => a
     or func(a: string) -> int => 0;
@@ -140,7 +140,7 @@ let Main = module:program.Entry (
 // `typeof` lowers its operand speculatively and, when that fails, reads it
 // as a type; when both fail, the value's error is reported. PLACE is the
 // statement under test.
-constexpr std::string_view abandoned_program = R"(let program = import:Std.Program;
+constexpr std::string_view abandoned_program = R"(import Std.Program as program;
 
 let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
@@ -293,7 +293,7 @@ int retired_suite(const fs::path& directory, const fs::path& library) {
     fs::create_directories(directory / "app");
     write(directory / "app" / "tools.nra", "let Tools = module (\n    export let get = func() -> int => retired_value;\n"
                                             "    let retired_value = 1;\n);\n");
-    write(directory / "zmain.nra", "let program = import:Std.Program;\nlet tools = import:App.Tools;\n"
+    write(directory / "zmain.nra", "import Std.Program as program;\nimport App.Tools as tools;\n"
                                    "let retired_value = 1;\n\nlet Main = module:program.Entry (\n"
                                    "    export override let main = func(args: string[]) -> program.ExitCode {\n"
                                    "        let a = retired_value + tools.get();\n        return program.ExitCode.Ok;\n"
@@ -376,7 +376,7 @@ int retired_suite(const fs::path& directory, const fs::path& library) {
     // fixed with one edit.
     const auto declared = directory / "declared.nra";
     const std::string declared_text =
-        "let program = import:Std.Program;\nlet retired_value = 1;\nlet current_value = 1;\n\n"
+        "import Std.Program as program;\nlet retired_value = 1;\nlet current_value = 1;\n\n"
         "let Main = module:program.Entry (\n"
         "    export override let main = func(args: string[]) -> program.ExitCode {\n"
         "        let t = typeof(Tools.fresh);\n        return program.ExitCode.Ok;\n    };\n);\n\n"
@@ -405,11 +405,11 @@ int retired_suite(const fs::path& directory, const fs::path& library) {
         CHECK(ok);
         if (!ok) std::cout << name << ": status " << result.status << ", visits " << visits << '\n' << result.err;
     };
-    const std::string fresh_head = "let program = import:Std.Program;\nlet retired_value = 1;\nlet current_value = 1;\n\n"
+    const std::string fresh_head = "import Std.Program as program;\nlet retired_value = 1;\nlet current_value = 1;\n\n"
         "let Main = module:program.Entry (\n    export override let main = func(args: string[]) -> program.ExitCode {\n";
     const std::string fresh_tail = "        return program.ExitCode.Ok;\n    };\n);\n\n"
         "let Tools = module (\n    export let fresh = retired_value + 1;\n);\n";
-    const std::string alias_head = "let program = import:Std.Program;\n\n"
+    const std::string alias_head = "import Std.Program as program;\n\n"
         "let Main = module:program.Entry (\n    export override let main = func(args: string[]) -> program.ExitCode {\n";
     const std::string alias_tail = "        return program.ExitCode.Ok;\n    };\n);\n\n"
         "let Tools = module (\n    export let retired_value = class ();\n    export let Alias = retired_value;\n);\n";
@@ -442,7 +442,7 @@ int retired_suite(const fs::path& directory, const fs::path& library) {
     // and lowers again. The site, met in both attempts, is reported once
     // and fixed with one edit.
     const auto wrapper = directory / "wrapper.nra";
-    write(wrapper, "let program = import:Std.Program;\nlet retired_value = 1;\nlet current_value = 1;\n\n"
+    write(wrapper, "import Std.Program as program;\nlet retired_value = 1;\nlet current_value = 1;\n\n"
                    "let Main = module:program.Entry (\n"
                    "    export override let main = func(args: string[]) -> program.ExitCode {\n"
                    "        let a = retired_value;\n        let v: int16 = 3;\n        let w = v.abs();\n"

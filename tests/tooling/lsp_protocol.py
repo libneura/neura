@@ -306,7 +306,7 @@ class LanguageServerTests(unittest.TestCase):
         self.assertFalse([d for d in self.template_diagnostics(other) if d])
         # An open program stays a root when a watched file changes: it is analyzed again and its error goes.
         opened = self.root / 'opened.nra'
-        opened.write_text('let lib = import:Lib;\nlet x = lib.value();\n')
+        opened.write_text('import Lib as lib;\nlet x = lib.value();\n')
         module = self.root / 'lib.nra'
         module.write_text(self.BROKEN_MODULE)
         self.client.open(opened, opened.read_text())
@@ -321,7 +321,7 @@ class LanguageServerTests(unittest.TestCase):
 
     def open_module_program(self, name='app.nra', version=1):
         path = self.root / name
-        source = 'let lib = import:Lib;\nlet x = lib.value();\n'
+        source = 'import Lib as lib;\nlet x = lib.value();\n'
         path.write_text(source)
         self.client.open(path, source, version)
         return path, source
@@ -444,7 +444,7 @@ class LanguageServerTests(unittest.TestCase):
         module_source = ('let Math = module (\n'
                          '    export let add = func(a: int32, b: int32) -> int32 => a + b;\n'
                          ');\n')
-        main_source = ('let math = import:Math;\n'
+        main_source = ('import Math as math;\n'
                        'let compute = func -> int32 => math.add(2, 3);\n')
         self.client.open(module, module_source)
         self.client.open(main, main_source)
@@ -502,13 +502,13 @@ class LanguageServerTests(unittest.TestCase):
 
     def test_record_field_rename_pins_each_derived_wire_name(self):
         path = self.root / 'model.nra'
-        source = ('let json = import:Std.Encoding.Json;\n'
+        source = ('import Std.Encoding.Json as json;\n'
                   'let User = record (name: string);\n'
                   'let A = derive json.Codec<User>;\n'
                   'let B = derive json.Codec<User> { field User.name: "nickname"; };\n'
-                  'let console = import:Std.Io.Console;\n'
-                  'let program = import:Std.Program;\n'
-                  'let.promote _ = import:Std.Core.Result;\n'
+                  'import Std.Io.Console as console;\n'
+                  'import Std.Program as program;\n'
+                  'import * from Std.Core.Result;\n'
                   'let App = module:program.Entry (\n'
                   '    export override let main = func(args: string[]) -> program.ExitCode {\n'
                   '        last user = new User("Ada");\n'
@@ -546,7 +546,7 @@ class LanguageServerTests(unittest.TestCase):
         # docs/design/Records030.md, Tooling: a renamed variant reachable from
         # an unpinned derivation keeps its wire name through a new mapping.
         path = self.root / 'modes.nra'
-        source = ('let json = import:Std.Encoding.Json;\n'
+        source = ('import Std.Encoding.Json as json;\n'
                   'let Mode = enum (Fast, Slow);\n'
                   'let ModeJson = derive json.Codec<Mode>;\n'
                   'let pick = func() -> Mode => Mode.Fast;\n')
@@ -564,10 +564,10 @@ class LanguageServerTests(unittest.TestCase):
         # field of the same name in another variant stays, and an unpinned
         # derivation keeps the old wire name.
         path = self.root / 'payload.nra'
-        source = ('let console = import:Std.Io.Console;\n'
-                  'let json = import:Std.Encoding.Json;\n'
-                  'let program = import:Std.Program;\n'
-                  'let.promote _ = import:Std.Core.Result;\n'
+        source = ('import Std.Io.Console as console;\n'
+                  'import Std.Encoding.Json as json;\n'
+                  'import Std.Program as program;\n'
+                  'import * from Std.Core.Result;\n'
                   'let Mode = enum (Fast, Slow { speed: int, limit: int }, Odd { speed: int });\n'
                   'let ModeJson = derive json.Codec<Mode>;\n'
                   'let Other = derive json.Codec<Mode> { field Mode.Slow.speed: "pace"; };\n'
@@ -801,9 +801,9 @@ class LanguageServerTests(unittest.TestCase):
         # renaming it alone would end the conformance.
         library = self.root / 'closed.nra'
         self.client.open(library,
-                         'let closeable = import:Std.Io.Closeable;\n'
-                         'let result = import:Std.Core.Result;\n'
-                         'let unit = import:Std.Core.Unit;\n'
+                         'import Std.Io.Closeable as closeable;\n'
+                         'import Std.Core.Result as result;\n'
+                         'import Std.Core.Unit as unit;\n'
                          'let Door = class implements closeable.Closeable (\n'
                          '    export let close = func() -> result.Result<unit.Unit> =>'
                          ' result.Result<unit.Unit>.Ok(unit.Unit.Value);\n'
@@ -829,14 +829,14 @@ class LanguageServerTests(unittest.TestCase):
              '    static let add = func(a: T, b: T) -> T;\n    let other = func() -> int;\n);\n'
              'let sum = func<T: Additive<T>>(items: T[]) -> T {\n    let total = T.',
              '\n};\n', {'zero', 'add'}, {'other'}),
-            ('let json = import:Std.Encoding.Json;\nlet User = record (id: int, name: string);\n'
+            ('import Std.Encoding.Json as json;\nlet User = record (id: int, name: string);\n'
              'let UserJson = derive json.Codec<User> {\n    field User.', '\n};\n', {'id', 'name'}, set()),
-            ('let json = import:Std.Encoding.Json;\nlet Mode = enum (Fast, Slow { speed: int }, Odd(int));\n'
+            ('import Std.Encoding.Json as json;\nlet Mode = enum (Fast, Slow { speed: int }, Odd(int));\n'
              'let ModeJson = derive json.Codec<Mode> {\n    variant Mode.', '\n};\n', {'Fast', 'Slow', 'Odd'},
              set()),
-            ('let json = import:Std.Encoding.Json;\nlet Mode = enum (Fast, Slow { speed: int }, Odd(int));\n'
+            ('import Std.Encoding.Json as json;\nlet Mode = enum (Fast, Slow { speed: int }, Odd(int));\n'
              'let ModeJson = derive json.Codec<Mode> {\n    field Mode.', '\n};\n', {'Slow'}, {'Fast', 'Odd'}),
-            ('let json = import:Std.Encoding.Json;\nlet Mode = enum (Fast, Slow { speed: int }, Odd(int));\n'
+            ('import Std.Encoding.Json as json;\nlet Mode = enum (Fast, Slow { speed: int }, Odd(int));\n'
              'let ModeJson = derive json.Codec<Mode> {\n    field Mode.Slow.', '\n};\n', {'speed'}, set()),
         ]
         for source, closing, expected, absent in cases:
@@ -855,10 +855,10 @@ class LanguageServerTests(unittest.TestCase):
         # as, and a `using` binding as a local; the generated state class
         # and its members are not shown.
         path = self.root / 'lifetime.nra'
-        source = ('let console = import:Std.Io.Console;\n'
-                  'let closeable = import:Std.Io.Closeable;\n'
-                  'let.promote _ = import:Std.Core.Result;\n'
-                  'let.promote _ = import:Std.Core.Unit;\n'
+        source = ('import Std.Io.Console as console;\n'
+                  'import Std.Io.Closeable as closeable;\n'
+                  'import * from Std.Core.Result;\n'
+                  'import * from Std.Core.Unit;\n'
                   'let Resource = class implements closeable.Closeable (\n'
                   '    export let close = func -> Result<Unit> => Result<Unit>.Ok(Unit.Value);\n'
                   ');\n'
@@ -907,7 +907,7 @@ class LanguageServerTests(unittest.TestCase):
         # applied to the files on disk; it inserts the mapping that keeps a
         # derived wire name and says so, and refuses what the editor refuses.
         path = self.root / 'cli-model.nra'
-        source = ('let json = import:Std.Encoding.Json;\n'
+        source = ('import Std.Encoding.Json as json;\n'
                   'let User = record (name: string);\n'
                   'let UserJson = derive json.Codec<User>;\n'
                   'let greet = func(u: User) -> string => u.name;\n')
@@ -943,8 +943,8 @@ class LanguageServerTests(unittest.TestCase):
         (project / 'sub').mkdir(parents=True)
         (project / 'lib.nra').write_text('export let Lib = module (\n'
                                          '    export let plus = func(a: int, b: int) -> int => a + b;\n);\n')
-        (project / 'app.nra').write_text('let lib = import:Lib;\nlet use = func() -> int => lib.plus(1, 2);\n')
-        (project / 'sub' / 'more.nra').write_text('let lib = import:Lib;\n'
+        (project / 'app.nra').write_text('import Lib as lib;\nlet use = func() -> int => lib.plus(1, 2);\n')
+        (project / 'sub' / 'more.nra').write_text('import Lib as lib;\n'
                                                   'let again = func() -> int => lib.plus(3, 4);\n')
         rename = lambda *arguments: subprocess.run([BINARY, 'rename', *arguments], capture_output=True, text=True,
                                                    cwd=project)
@@ -959,7 +959,7 @@ class LanguageServerTests(unittest.TestCase):
         self.assertIn('moved', result.stderr)
         self.assertFalse((project / 'lib.nra').exists())
         self.assertIn('export let Tools = module', (project / 'tools.nra').read_text())
-        self.assertIn('import:Tools;', (project / 'sub' / 'more.nra').read_text())
+        self.assertIn('import Tools', (project / 'sub' / 'more.nra').read_text())
         for source in ('app.nra', 'sub/more.nra'):
             check = subprocess.run([BINARY, 'check', '-I', '.', source], capture_output=True, text=True, cwd=project)
             self.assertEqual(check.returncode, 0, check.stderr)
@@ -983,7 +983,7 @@ class LanguageServerTests(unittest.TestCase):
         module = self.root / 'math.nra'
         main = self.root / 'main.nra'
         self.client.open(module, 'let Math = module (export let add = func(a: int32, b: int32) -> int32 => a + b;);\n')
-        self.client.open(main, 'let math = import:Math;\nlet compute = func -> int32 => math.add(2, 3);\n')
+        self.client.open(main, 'import Math as math;\nlet compute = func -> int32 => math.add(2, 3);\n')
         prepared = self.client.request('textDocument/prepareRename', params(main, 1, 37))
         self.assertEqual(prepared['range'], {'start': {'line': 1, 'character': 36},
                                              'end': {'line': 1, 'character': 39}})
@@ -1082,7 +1082,7 @@ class LanguageServerTests(unittest.TestCase):
         module.write_bytes(b'let Math = module (\r\n'
                            b'    export let add = func(a: int32, b: int32) -> int32 => a + b;\r\n'
                            b');\r\n')
-        self.client.open(main, 'let math = import:Math;\nlet compute = func -> int32 => math.add(2, 3);\n')
+        self.client.open(main, 'import Math as math;\nlet compute = func -> int32 => math.add(2, 3);\n')
         definition = self.client.request('textDocument/definition', params(main, 1, 36))
         self.assertEqual(definition['uri'], module.as_uri())
         actions = self.client.request('textDocument/codeAction', {**params(module),
@@ -1119,13 +1119,13 @@ class LanguageServerTests(unittest.TestCase):
             'text': 'let Math = module (\n    export let add = func(a: int32, b: int32) -> int32 => a + b;\n);\n'}})
         symbols = self.client.request('textDocument/documentSymbol', params(module))
         self.assertEqual([s['name'] for s in symbols], ['Math'])
-        self.client.open(main, 'let math = import:Math;\nlet compute = func -> int32 => math.add(2, 3);\n')
+        self.client.open(main, 'import Math as math;\nlet compute = func -> int32 => math.add(2, 3);\n')
         definition = self.client.request('textDocument/definition', params(main, 1, 36))
         self.assertEqual(definition['uri'], editor_uri)
 
     def test_real_entry_detection_and_configuration(self):
         path = self.root / 'app.nra'
-        source = ('let program = import:Std.Program;\n'
+        source = ('import Std.Program as program;\n'
                   'let App = module:program.Entry (\n'
                   ' export override let main = func(args: string[]) -> program.ExitCode {\n'
                   '  return program.ExitCode.Ok;\n'
@@ -1147,7 +1147,7 @@ class LanguageServerTests(unittest.TestCase):
         alias = self.root / 'alias'
         link_directory(alias, actual)
         path = alias / 'app.nra'
-        source = ('let program = import:Std.Program;\n'
+        source = ('import Std.Program as program;\n'
                   'let App = module:program.Entry (\n'
                   ' export override let main = func(args: string[]) -> program.ExitCode {\n'
                   '  return program.ExitCode.Ok;\n'

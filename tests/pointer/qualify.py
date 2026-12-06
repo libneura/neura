@@ -321,7 +321,7 @@ let nil_text = func(kind: string) -> string {
         self.assertEqual(json.loads(checked.stderr.splitlines()[0])["code"], "E0403", checked.stderr)
 
     def test_erasure_reflection_and_native_packing(self):
-        declarations = "let types = import:Std.Reflect.Type.TypeDescriptor;\n" + FOREIGN + """
+        declarations = "import Std.Reflect.Type.TypeDescriptor as types;\n" + FOREIGN + """
 let invoke_erased = func<T>(value: T) {
     native().invoke(value);
 };
@@ -538,9 +538,9 @@ let use = func(pointer: SharedPointer<Fixed>) {
 };
 """, "E0415", "cannot change a managed pointer", "as WeakPointer")
 
-    SHARED_DECLARATIONS = """let optional = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Core.Unit;
+    SHARED_DECLARATIONS = """import Std.Core.Optional as optional;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
 
 let Node = class (
     export let value: int64 = 0;
@@ -630,7 +630,7 @@ let scoped = func(owner: SharedPointer<Node>) -> Result<Unit> {
         console.println("{}", weak.is_alive());
         root.release();
         console.println("{}", weak.is_alive());
-""", """let optional = import:Std.Core.Optional;
+""", """import Std.Core.Optional as optional;
 
 .Immutable
 let Config = class (
@@ -857,7 +857,7 @@ let use = func -> int {
             with self.subTest(rejected=name):
                 self.reject(declarations + body + "\n", code, message, use, monitor_note=True)
 
-    SOFT_DECLARATIONS = """let optional = import:Std.Core.Optional;
+    SOFT_DECLARATIONS = """import Std.Core.Optional as optional;
 
 let Blob = class (
     export last values: int64[list];
@@ -1187,7 +1187,7 @@ let measure = func(size: int) -> int {
         }
         cache.clear();
         console.println("{}", cache.is_available());
-""", """let optional = import:Std.Core.Optional;
+""", """import Std.Core.Optional as optional;
 
 .Immutable
 let Config = class (
@@ -1359,7 +1359,7 @@ let shift = func(owner: UniquePointer<Point>, by: int64) -> UniquePointer<Point>
                 let _ = view.invoke_named("give", new);
             }
         }
-""", """let variants = import:Std.Reflect.Dynamic.Variant;
+""", """import Std.Reflect.Dynamic.Variant as variants;
 
 let Point = class (
     export let x: int64 = 0;
@@ -1434,7 +1434,7 @@ let reject = func {
 
     def test_const_pointer_cannot_be_sent(self):
         view_note = "a ConstPointer reads storage that a Pointer in its task can still change"
-        declarations = POINTER + "let channels = import:Std.Concurrent.Channel;\n"
+        declarations = POINTER + "import Std.Concurrent.Channel as channels;\n"
         # A sender that comes from elsewhere: the value sent is checked at the
         # send, as a plain send and as a select arm.
         self.reject(declarations + '''

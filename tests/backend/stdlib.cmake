@@ -88,7 +88,7 @@ foreach(mode IN ITEMS optimized unoptimized)
     expect(134 "" "invalid argument: exit status" run "${TEST_DIR}/main.nvr" -- invalid status)
 endforeach()
 
-file(WRITE "${TEST_DIR}/internal.nra" "let helper = import:Std.Internal.Helper;")
+file(WRITE "${TEST_DIR}/internal.nra" "import Std.Internal.Helper as helper;")
 expect(1 "" "cannot import internal standard library" check "${TEST_DIR}/internal.nra")
 file(WRITE "${TEST_DIR}/reserved.nra" "export let Std = module ();")
 expect(1 "" "Std module namespace is reserved" check "${TEST_DIR}/reserved.nra")
@@ -281,6 +281,6 @@ foreach(case IN ITEMS
     list(GET parts 2 diagnostic)
     file(WRITE "${library}/kernel${name}.nra"
         "export let Kernel${name} = module (\n    export let sum = func(bytes: ${signature};\n);\n")
-    file(WRITE "${TEST_DIR}/kernel-${name}.nra" "let bad = import:Std.Kernel${name};\n")
+    file(WRITE "${TEST_DIR}/kernel-${name}.nra" "import Std.Kernel${name} as bad;\n")
     expect(1 "" "${diagnostic}" check --error-format=human "${TEST_DIR}/kernel-${name}.nra")
 endforeach()

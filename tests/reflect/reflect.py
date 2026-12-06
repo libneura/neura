@@ -50,12 +50,12 @@ export let Accounts = module (
 '''
 
 APP = '''
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let accounts = import:{source};
-let bridge = import:Std.Reflect.Codec.JsonBridge;
-let types = import:Std.Reflect.Type.TypeDescriptor;
-let variants = import:Std.Reflect.Dynamic.Variant;
+import Std.Io.Console as console;
+import Std.Program as program;
+import {source} as accounts;
+import Std.Reflect.Codec.JsonBridge as bridge;
+import Std.Reflect.Type.TypeDescriptor as types;
+import Std.Reflect.Dynamic.Variant as variants;
 
 export let Main = module : program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {{
@@ -135,10 +135,10 @@ def public_aliases():
         if internal_path(path):
             continue
         text = file.read_text(encoding='utf-8')
-        imports = dict(re.findall(r'^let (\w+) = import:([\w.]+);', text, re.M))
         # An import statement binds its alias, or its path's last segment.
-        for path, alias in re.findall(r'^import ([\w.]+)(?: as (\w+))?;', text, re.M):
-            imports[alias or path.rsplit('.', 1)[-1]] = path
+        imports = {}
+        for imported, alias in re.findall(r'^import ([\w.]+)(?: as (\w+))?;', text, re.M):
+            imports[alias or imported.rsplit('.', 1)[-1]] = imported
         for alias, binding, name in re.findall(r'^\s+export let (\w+) = (\w+)\.(\w+);', text, re.M):
             if binding in imports:
                 result.setdefault((imports[binding], name), (module_name(path), alias))
@@ -170,11 +170,11 @@ export let Main = module:program.Entry (
 '''
 
 
-SEAL_IMPORT = '''let program = import:Std.Program;
-let sealed = import:{module};
+SEAL_IMPORT = '''import Std.Program as program;
+import {module} as sealing;
 export let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {{
-        let seal = sealed.Seal.Library;
+        let seal = sealing.Seal.Library;
         return program.ExitCode.Ok;
     }};
 );
@@ -336,10 +336,10 @@ let App = module:program.Entry (
         # program fail to build ("type ... is not assignable to type ...") once it read a field or invoked a method
         # dynamically, as every program that imports Std.Ui did. The other members read, write and invoke; a read of
         # the function field and an invoke of the method that takes and returns a function trap naming them.
-        source = '''let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let types = import:Std.Reflect.Type.TypeDescriptor;
-let variants = import:Std.Reflect.Dynamic.Variant;
+        source = '''import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Reflect.Type.TypeDescriptor as types;
+import Std.Reflect.Dynamic.Variant as variants;
 {ui}
 let Shape = class (
     export let callback: func() -> void = new func {{}};
@@ -385,7 +385,7 @@ let App = module:program.Entry (
             return subprocess.run(command, capture_output=True, text=True, timeout=300, cwd=cwd,
                                   env={'NEURA_GPU': 'off', 'NEURA_TIER3': 'off', 'PATH': '/usr/bin:/bin', **env})
 
-        for linked, ui in (('alone', ''), ('with Std.Ui', 'let ui = import:Std.Ui;')):
+        for linked, ui in (('alone', ''), ('with Std.Ui', 'import Std.Ui as ui;')):
             with tempfile.TemporaryDirectory() as scratch:
                 directory = pathlib.Path(scratch)
                 (directory / 'shape.nra').write_text(source.format(ui=ui))
@@ -445,9 +445,9 @@ let App = module:program.Entry (
             directory = pathlib.Path(scratch)
             for index, group in enumerate(groups):
                 walk = directory / f'walk{index}.nra'
-                walk.write_text('let console = import:Std.Io.Console;\nlet program = import:Std.Program;\n'
-                                'let registry = import:Std.Reflect.Core.TypeRegistry;\n' +
-                                ''.join(f'let m{i} = import:{m};\n' for i, m in enumerate(group)) + WALK)
+                walk.write_text('import Std.Io.Console as console;\nimport Std.Program as program;\n'
+                                'import Std.Reflect.Core.TypeRegistry as registry;\n' +
+                                ''.join(f'import {m} as m{i};\n' for i, m in enumerate(group)) + WALK)
                 image = directory / f'walk{index}.nvr'
                 result = run('build', str(walk), '-o', str(image), timeout=WHOLE_LIBRARY_TIMEOUT)
                 self.assertEqual(result.returncode, 0, result.stderr)
@@ -480,7 +480,7 @@ let App = module:program.Entry (
                         for word in set(re.findall(r'[A-Za-z_]\w*', identity[3:])) - BUILTIN_NAMES:
                             self.assertIn(word, exported, identity)
                 names = directory / f'names{index}.nra'
-                names.write_text(''.join(f'let {b} = import:{m};\n' for m, b in imports.items()) + ''.join(lines))
+                names.write_text(''.join(f'import {m} as {b};\n' for m, b in imports.items()) + ''.join(lines))
                 result = run('check', str(names), timeout=WHOLE_LIBRARY_TIMEOUT)
                 self.assertEqual(result.returncode, 0, result.stderr)
 

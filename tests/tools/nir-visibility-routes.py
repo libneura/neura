@@ -128,7 +128,7 @@ def main():
             failures.append(f"debugger, imported artifact: the forge was not refused: {message}")
         suite = scratch / "suite.nra"
         # LF on every host.
-        suite.write_bytes(b'let lib = import:"lib.nir".Lib;\n\nlet Suite = module (\n'
+        suite.write_bytes(b'import "lib.nir".Lib as lib;\n\nlet Suite = module (\n'
                           b'    export let test_make = func { lib.make().next_uint64(); };\n);\n')
         accepted, message = debug_launch(neura, suite, scratch, testFiles=[str(suite)],
                                          testFilter="suite.nra::Suite.test_make", workspaceRoot=str(scratch))

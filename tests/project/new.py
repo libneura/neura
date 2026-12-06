@@ -121,12 +121,12 @@ def main():
         print(result.stdout + result.stderr)
     page = fullstack / 'ui/main.nra'
     original = read(page)
-    write(page, original.replace('let parts = import:Contracts.Parts;',
-                                 'let parts = import:Contracts.Parts;\nlet server = import:Server.Main;'))
+    write(page, original.replace('import Contracts.Parts as parts;',
+                                 'import Contracts.Parts as parts;\nimport Server.Main as server;'))
     for args, what in ((['check', 'ui/main.nra'], 'neura check'), (['build', '--target', 'web'], 'neura build')):
         result = run(*args, cwd=fullstack, env=env)
         output = result.stdout + result.stderr
-        check(result.returncode == 1 and 'ui/main.nra:6:14: error[E1030]' in output and "package 'server'" in output,
+        check(result.returncode == 1 and 'ui/main.nra:6:1: error[E1030]' in output and "package 'server'" in output,
               f'{what}: the ui package importing Server.Main is E1030 at the import (case 31)')
         if '[E1030]' not in output:
             print(output)

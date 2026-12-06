@@ -19,10 +19,10 @@ import * from Std.Core.Unit;
 /// The entry module calls `run` from `main`:
 ///
 /// ```neura
-/// let app = import:Std.App;
-/// let program = import:Std.Program;
-/// let.promote _ = import:Std.Core.Result;
-/// let.promote _ = import:Std.Core.Unit;
+/// import Std.App as app;
+/// import Std.Program as program;
+/// import * from Std.Core.Result;
+/// import * from Std.Core.Unit;
 ///
 /// let Api = module:program.Entry (
 ///     export let.override main = func(args: string[]) -> program.ExitCode => app.run(serve);

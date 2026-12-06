@@ -150,12 +150,12 @@ class EditorRegressionTests(unittest.TestCase):
                                                  'let Wider = interface:View (\n override let <cursor>\n);'))
 
     def test_imported_entry_override_and_nested_member_completion(self):
-        self.assertEqual(self.labels('let program = import:Std.Program;\n'
+        self.assertEqual(self.labels('import Std.Program as program;\n'
                                      'let App = module:program.Entry (export override let <cursor>);'), {'main'})
-        self.assertEqual(self.labels('let program = import:Std.Program;\n'
+        self.assertEqual(self.labels('import Std.Program as program;\n'
                                      'let App = module:program.Entry (export override let <cursor>);'), {'main'})
-        self.assertIn('Ok', self.labels('let program = import:Std.Program;\nlet code = program.ExitCode.<cursor>;'))
-        self.assertIn('print_line', self.labels('let console = import:Std.Io.Console;\nconsole.<cursor>'))
+        self.assertIn('Ok', self.labels('import Std.Program as program;\nlet code = program.ExitCode.<cursor>;'))
+        self.assertIn('print_line', self.labels('import Std.Io.Console as console;\nconsole.<cursor>'))
 
     def test_member_visibility_and_inheritance_during_edits(self):
         source = ('let Base = module (export let inherited = 1; let hidden = 2;);\n'
@@ -165,12 +165,12 @@ class EditorRegressionTests(unittest.TestCase):
 
     def test_promoted_exports_are_unqualified_and_shadowed_names_win(self):
         (self.root / 'tools.nra').write_text('let Tools = module (export let provided = 1; let hidden = 2;);')
-        self.assertIn('provided', self.labels('let.promote _ = import:Tools;\nlet copy = prov<cursor>;'))
-        self.assertNotIn('hidden', self.labels('let.promote _ = import:Tools;\nlet copy = hid<cursor>;'))
-        items = self.complete('let.promote _ = import:Tools;\nlet provided = "local";\nlet copy = prov<cursor>;')
+        self.assertIn('provided', self.labels('import * from Tools;\nlet copy = prov<cursor>;'))
+        self.assertNotIn('hidden', self.labels('import * from Tools;\nlet copy = hid<cursor>;'))
+        items = self.complete('import * from Tools;\nlet provided = "local";\nlet copy = prov<cursor>;')
         self.assertEqual(len([item for item in items if item['label'] == 'provided']), 1)
         (self.root / 'other.nra').write_text('let Other = module (export let provided = 2;);')
-        self.assertNotIn('provided', self.labels('let.promote _ = import:Tools;\nlet.promote _ = import:Other;\n'
+        self.assertNotIn('provided', self.labels('import * from Tools;\nimport * from Other;\n'
                                                 'let copy = prov<cursor>;'))
 
     def test_documentation_commands_are_rendered_in_hover_and_completion(self):
@@ -223,12 +223,12 @@ class EditorRegressionTests(unittest.TestCase):
         tools.mkdir()
         (tools / 'one.nra').write_text('let One = module (export let useful = 1;);')
         (self.root / 'outer.nra').write_text('let Outer = module (export let useful = "outer";);')
-        items = self.complete('let.promote _ = import:Tools.*;\nlet copy = use<cursor>;')
+        items = self.complete('import * from Tools.*;\nlet copy = use<cursor>;')
         self.assertEqual([item['label'] for item in items], ['useful'])
-        items = self.complete('let.promote _ = import:Outer;\nlet Inner = module ('
-                              'let.promote _ = import:Tools.One; let copy = use<cursor>;);')
+        items = self.complete('import * from Outer;\nlet Inner = module ('
+                              'import * from Tools.One; let copy = use<cursor>;);')
         self.assertEqual([item['label'] for item in items], ['useful'])
-        self.assertIn('Zero', self.labels('let.promote _ = import:Std.Time.*;\nlet copy = Z<cursor>;'))
+        self.assertIn('Zero', self.labels('import * from Std.Time.*;\nlet copy = Z<cursor>;'))
 
     def test_anonymous_class_parameter_members(self):
         self.assertTrue({'x', 'y'} <= self.labels('let work = func(point: class (export let x: int; '
@@ -332,7 +332,7 @@ class EditorRegressionTests(unittest.TestCase):
 
     def test_stdlib_hover_renders_brief(self):
         path = self.root / 'float.nra'
-        source = 'let bfloat16 = import:Std.Core.BFloat16;\nlet small = bfloat16.MinNormal;\n'
+        source = 'import Std.Core.BFloat16 as bfloat16;\nlet small = bfloat16.MinNormal;\n'
         self.client.open(path, source)
         hover = self.client.request('textDocument/hover', params(path, 1, 24))['contents']['value']
         self.assertIn('The smallest positive normal value.', hover)

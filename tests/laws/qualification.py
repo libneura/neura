@@ -37,7 +37,7 @@ export let Verified = module (
 """
 
 ENTRY = """\
-let program = import:Std.Program;
+import Std.Program as program;
 
 let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
@@ -77,8 +77,8 @@ class Laws(unittest.TestCase):
         self.emit(self.write("base.nra", BASE), "base.nir")
         self.emit(self.write("verified.nra", PROVED), "verified.nir")
         app = self.write("proofs.nra", """\
-let base = import:"base.nir".Base;
-let verified = import:"verified.nir".Verified;
+import "base.nir".Base as base;
+import "verified.nir".Verified as verified;
 
 let Implementation = module:base (
     .Pure
@@ -109,7 +109,7 @@ let Implementation = module:base (
         self.assertIn("error[E1404]", result.stderr)
 
         changed = self.write("changed.nra", """\
-let verified = import:"verified.nir".Verified;
+import "verified.nir".Verified as verified;
 
 let Bad = module:verified (
     .Pure

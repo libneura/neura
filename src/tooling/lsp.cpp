@@ -588,7 +588,7 @@ class Server {
                                 if (!member.path.starts_with(alias + ".")) continue;
                                 auto at = codec.declaration;
                                 at.length = 0;
-                                add_edit(at, "let " + alias + " = import:" + source + ";\n");
+                                add_edit(at, "import " + source + " as " + alias + ";\n");
                             }
                         }
                     }
@@ -667,7 +667,7 @@ class Server {
                             if (!member.path.starts_with(alias + ".")) continue;
                             auto at = codec.declaration;
                             at.length = 0;
-                            const auto import = "let " + alias + " = import:" + source + ";\n";
+                            const auto import = "import " + source + " as " + alias + ";\n";
                             if (std::ranges::none_of(*schema_edits, [&](const auto &prior) {
                                     return prior.span.file == at.file && prior.span.offset == at.offset &&
                                            prior.replacement == import;

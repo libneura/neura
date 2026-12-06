@@ -695,10 +695,10 @@ def library_program(tree: Path, prefixes: list[str]) -> str:
     internal = chosen(library_modules(tree / "stdlib", internal=True))
     if internal:
         (tree / "stdlib" / module_path(LIBRARY_CHECK)).write_text(
-            "".join(f"let internal_{index} = import:{name};\n" for index, name in enumerate(internal))
+            "".join(f"import {name} as internal_{index};\n" for index, name in enumerate(internal))
             + f"\nexport let {LIBRARY_CHECK.rsplit('.', 1)[1]} = module (\n);\n", encoding="utf-8")
         modules.append(LIBRARY_CHECK)
-    (tree / LIBRARY_PROGRAM).write_text("".join(f"let _ = import:{name};\n" for name in modules), encoding="utf-8")
+    (tree / LIBRARY_PROGRAM).write_text("".join(f"import {name} as _;\n" for name in modules), encoding="utf-8")
     return LIBRARY_PROGRAM
 
 

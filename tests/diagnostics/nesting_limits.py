@@ -33,7 +33,7 @@ from pathlib import Path
 
 # The standard library of this checkout, for the language server.
 STDLIB = Path(__file__).resolve().parents[2] / "stdlib"
-HEAD = "let console = import:Std.Io.Console;\nlet program = import:Std.Program;\n"
+HEAD = "import Std.Io.Console as console;\nimport Std.Program as program;\n"
 ENTRY = (
     "let Main = module:program.Entry (\n"
     "    export override let main = func(args: string[]) -> program.ExitCode {\n"

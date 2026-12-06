@@ -415,8 +415,8 @@ let work = func(x: int) -> int => x + 1;
 # The same rule without a spawn: the loader refuses any image that has a scheduler operation beside native
 # bindings, so the compiler says so first.
 check_rejection(native_library_with_a_channel "
-let foreign = import:Std.DynamicForeign.Linker;
-let channels = import:Std.Concurrent.Channel;
+import Std.DynamicForeign.Linker as foreign;
+import Std.Concurrent.Channel as channels;
 " [=[
         let [sender, receiver, closer] = channels.open<int>(1);
 ]=] "8:42" "a program that uses a scope, a channel, or another scheduler operation cannot use Std.DynamicForeign or import:c")
@@ -448,7 +448,7 @@ check_rejection(hooked_spawn "${hooked_getter}" [=[
 ]=] "21:25" [[error\[E0601\]: the spawned call is not task-safe: .*uses the reassignable binding 'count']])
 check_labels(hooked_spawn [[calls '\$class_get']] "uses the reassignable binding 'count' here")
 
-check_rejection(hooked_parallel "let parallel = import:Std.Concurrent.Parallel;\n${hooked_getter}" [=[
+check_rejection(hooked_parallel "import Std.Concurrent.Parallel as parallel;\n${hooked_getter}" [=[
         last values = parallel.map<int, int>([1], func(x: int) -> int => x + child(), parallel.limits(10000, 10000));
 ]=] "21:23" [[error\[E0601\]: the worker of a parallel map is not task-safe: .*uses the reassignable binding 'count']])
 
@@ -544,24 +544,24 @@ endif()
 # Std.Io.Console, Std.Net, Std.Time, Std.Log, and JSON with its big numbers), every library function is task-safe
 # except console input, whose read-ahead buffer belongs to the root task. A new entry here is a library
 # function that a spawned task can no longer call.
-file(WRITE "${TEST_DIR}/audit.nra" "let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let maps = import:Std.Collections.HashMap;
-let lists = import:Std.Collections.ArrayList;
-let trees = import:Std.Collections.TreeMap;
-let floats = import:Std.Core.Float64;
-let durations = import:Std.Time.Duration;
-let clocks = import:Std.Time.SystemClock;
-let instants = import:Std.Time.Instant;
-let fixed_clocks = import:Std.Time.FixedClock;
-let stopwatches = import:Std.Time.Stopwatch;
-let loggers = import:Std.Log.Logger;
-let streams = import:Std.Net.TcpStream;
-let listeners = import:Std.Net.TcpListener;
-let strings = import:Std.Text.Strings;
-let regex = import:Std.Text.Regex;
-let random = import:Std.Random.Random;
-let json = import:Std.Encoding.Json;
+file(WRITE "${TEST_DIR}/audit.nra" "import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Collections.HashMap as maps;
+import Std.Collections.ArrayList as lists;
+import Std.Collections.TreeMap as trees;
+import Std.Core.Float64 as floats;
+import Std.Time.Duration as durations;
+import Std.Time.SystemClock as clocks;
+import Std.Time.Instant as instants;
+import Std.Time.FixedClock as fixed_clocks;
+import Std.Time.Stopwatch as stopwatches;
+import Std.Log.Logger as loggers;
+import Std.Net.TcpStream as streams;
+import Std.Net.TcpListener as listeners;
+import Std.Text.Strings as strings;
+import Std.Text.Regex as regex;
+import Std.Random.Random as random;
+import Std.Encoding.Json as json;
 export let Main = module : program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         let table = maps.create<string, int>();
@@ -590,8 +590,8 @@ endif()
 # ---------------------------------------------------------------------------
 # Phase 2 forms: `scope (name)` and `select` (sections 6 and 7).
 
-set(channels_import "let channels = import:Std.Concurrent.Channel;\n")
-set(cancellation_import "let cancellation = import:Std.Concurrent.Cancellation;\nlet observe = func -> bool => cancellation.requested();\n")
+set(channels_import "import Std.Concurrent.Channel as channels;\n")
+set(cancellation_import "import Std.Concurrent.Cancellation as cancellation;\nlet observe = func -> bool => cancellation.requested();\n")
 set(box_class [=[
 let Box = class (
     export let value: int;
@@ -996,7 +996,7 @@ check_rejection(scope_with_no_name "" [=[
 # Library helpers that spawn. The compiler checks the spawn inside the helper and reports it where the user's
 # code calls the helper, with the call chain or the capture that breaks the rule and the library line that
 # starts the task.
-set(groups_import "let groups = import:Std.Concurrent.WorkerGroup;\nlet tasks = import:Std.Concurrent.Tasks;\nlet result = import:Std.Core.Result;\n")
+set(groups_import "import Std.Concurrent.WorkerGroup as groups;\nimport Std.Concurrent.Tasks as tasks;\nimport Std.Core.Result as result;\n")
 
 check_rejection(group_of_class_jobs "${box_class}${groups_import}\
 let handle = func(job: Box) -> void { };
@@ -1081,8 +1081,8 @@ check_labels(tasks_all_ok_call_captures_an_object
 # The union rule for function values ranges over the closures that code which can run creates. Std.Io.Console
 # holds a byte source that reads the root task's read-ahead buffer, but a program that never asks for it can read
 # through a Utf8Reader in a task; one that does ask for it cannot.
-set(reader_declarations "let readers = import:Std.Io.Utf8Reader;
-let result = import:Std.Core.Result;
+set(reader_declarations "import Std.Io.Utf8Reader as readers;
+import Std.Core.Result as result;
 let nothing = func(max: int) -> result.Result<uint8[list]> {
     let empty: uint8[list] = new;
     return result.Result<uint8[list]>.Ok(empty);
@@ -1215,18 +1215,18 @@ import Std.Concurrent.Internal.Started as started;
 let start_mine = func(nanos: int64) -> started.Started<int64> host("neura.clock.sleep", 2);
 ]=] [=[
         last request = start_mine(1);
-]=] "3:15" "error\\[E0702\\]: cannot import internal standard library module 'Std.Concurrent.Internal.Started'")
+]=] "3:8" "error\\[E0702\\]: cannot import internal standard library module 'Std.Concurrent.Internal.Started'")
 
 # A program cannot build a Pending around a handle it chose: its constructor and
 # `of` take Std.Concurrent.Internal.Started.Seal, which no program can import
 # (E0702 above), so `of` and `new` without it are refused; a subclass is
 # refused as generic inheritance; re-wrapping a real Pending's
 # select_handle() needs the seal as well.
-check_rejection(pending_of_without_seal "let pending = import:Std.Concurrent.Pending;\n" [=[
+check_rejection(pending_of_without_seal "import Std.Concurrent.Pending as pending;\n" [=[
         last forged = pending.of<int>(2u64, func -> int => 1);
 ]=] "6:23" "error\\[E0407\\]: expected 3 argument\\(s\\)")
 
-check_rejection(pending_new_without_seal "let pending = import:Std.Concurrent.Pending;\n" [=[
+check_rejection(pending_new_without_seal "import Std.Concurrent.Pending as pending;\n" [=[
         last forged = new pending.Pending<int>(2u64, func -> int => 1);
 ]=] "6:23" "error\\[E0407\\]: expected 3 argument\\(s\\)")
 

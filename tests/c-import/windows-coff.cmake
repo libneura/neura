@@ -32,7 +32,7 @@ endfunction()
 
 function(reject_link label library pattern)
     file(WRITE "${work}/${label}.nra"
-        "let widths = import:c(\"coff-widths.h\", \"${library}\");\n${entry}")
+        "import c(\"coff-widths.h\", \"${library}\") as widths;\n${entry}")
     execute_process(COMMAND "${NEURA}" build --cc "${C_COMPILER}" "${label}.nra" -o "${label}.nvr"
         WORKING_DIRECTORY "${work}" ENCODING UTF-8
         RESULT_VARIABLE status OUTPUT_VARIABLE stdout ERROR_VARIABLE stderr)
@@ -57,8 +57,8 @@ endforeach()
 file(READ "${work}/coff-widths.nra" source)
 string(REPLACE "coff-widths.lib" "coff-widths.obj" object_source "${source}")
 file(WRITE "${work}/coff-object.nra" "${object_source}")
-set(linked_import "let widths = import:c(\"coff-widths.h\", \"coff-widths.lib\");")
-set(header_only_import "let header_only = import:c(\"coff-widths.h\");")
+set(linked_import "import c(\"coff-widths.h\", \"coff-widths.lib\") as widths;")
+set(header_only_import "import c(\"coff-widths.h\") as header_only;")
 string(REPLACE "widths.coff_size(size)" "header_only.coff_size(size)" repeated_source "${source}")
 file(WRITE "${work}/coff-repeated.nra" "${header_only_import}\n${repeated_source}")
 string(REPLACE "${linked_import}" "${linked_import}\n${header_only_import}" linked_first_source "${repeated_source}")
@@ -67,7 +67,7 @@ file(WRITE "${work}/coff-repeated-linked-first.nra" "${linked_first_source}")
 # The generated module is parsed before the bridge's dependency supplies the
 # archive. The entry still calls through its original header-only import.
 string(REPLACE "${linked_import}"
-    "let widths = import:c(\"coff-widths.h\");\nlet bridge = import:CoffPromotionBridge;" late_source "${source}")
+    "import c(\"coff-widths.h\") as widths;\nimport CoffPromotionBridge as bridge;" late_source "${source}")
 string(REPLACE "widths.coff_signed_long(signed_value)" "bridge.signed_long(signed_value)" late_source "${late_source}")
 file(WRITE "${work}/coff-late.nra" "${late_source}")
 file(WRITE "${work}/coff-promotion-bridge.nra" [=[import CoffPromotionInput as linked;

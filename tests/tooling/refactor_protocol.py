@@ -148,17 +148,17 @@ class RefactorTests(unittest.TestCase):
     def test_organize_inert_imports(self):
         (self.root / 'alpha.nra').write_text('let Alpha = module (export let value = 1;);')
         (self.root / 'beta.nra').write_text('let Beta = module (export let value = 2;);')
-        source = ('let beta = import:Beta;\nlet alpha = import:Alpha;\n'
+        source = ('import Beta as beta;\nimport Alpha as alpha;\n'
                   'let sum = func -> int => alpha.value + beta.value;\n')
         actions = self.actions(source, 'beta', 'source.organizeImports')
         self.assertEqual(len(actions), 1)
         updated = self.assert_compiles_after(source, actions[0])
-        self.assertTrue(updated.startswith('let alpha = import:Alpha;\nlet beta = import:Beta;'))
+        self.assertTrue(updated.startswith('import Alpha as alpha;\nimport Beta as beta;'))
 
     def test_organize_rejects_executable_initializers(self):
         (self.root / 'alpha.nra').write_text('let Alpha = module (export let value = 1;);')
         (self.root / 'beta.nra').write_text('let Beta = module (export let make = func -> int => 2; export let value = make(););')
-        source = ('let beta = import:Beta;\nlet alpha = import:Alpha;\n'
+        source = ('import Beta as beta;\nimport Alpha as alpha;\n'
                   'let sum = func -> int => alpha.value + beta.value;\n')
         self.assertEqual(self.actions(source, 'beta', 'source.organizeImports'), [])
 
@@ -186,7 +186,7 @@ class RefactorTests(unittest.TestCase):
     def test_incoming_calls_and_subtypes_cross_workspace_files(self):
         module = self.root / 'library.nra'
         module.write_text('let Library = module (export let Base = class (); export let leaf = func -> int => 1;);')
-        source = ('let library = import:Library;\n'
+        source = ('import Library as library;\n'
                   'let Child = class:library.Base ();\n'
                   'let caller = func -> int => library.leaf();\n')
         self.client.open(self.path, source)

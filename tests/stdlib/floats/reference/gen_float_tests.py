@@ -252,11 +252,11 @@ def generate(name):
     vals = corpus(fmt, rng)
     T = name
     out = []
-    out.append(f"""let error = import:Std.Core.Error;
-let floats = import:Std.Core.{module};
-let ordering = import:Std.Core.Ordering;
-let result = import:Std.Core.Result;
-let test = import:Std.Test;
+    out.append(f"""import Std.Core.Error as error;
+import Std.Core.{module} as floats;
+import Std.Core.Ordering as ordering;
+import Std.Core.Result as result;
+import Std.Test as test;
 
 // {module} against vectors from an exact Fraction model of Stdlib.md
 // sections 5.2, 5.3, 7.3, and 7.5 (generated with Python; the corpus holds

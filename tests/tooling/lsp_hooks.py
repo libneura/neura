@@ -7,7 +7,7 @@ import unittest
 
 from lsp_protocol import BINARY, Client, params
 
-STARTUP = ('let console = import:Std.Io.Console;\n'
+STARTUP = ('import Std.Io.Console as console;\n'
            'static scope {\n'
            '    console.print_line("first");\n'
            '}\n'

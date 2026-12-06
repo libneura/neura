@@ -82,8 +82,8 @@ let condition = func(item: Item, dynamic: any, text: string) -> bool {
 
     # The ordinary read after the test may see a new value. A class getter
     # can change the observed value even when its binding is a last.
-    program = """let console = import:Std.Io.Console;
-let program = import:Std.Program;
+    program = """import Std.Io.Console as console;
+import Std.Program as program;
 
 let Item = class ( export let value: int = 7; );
 

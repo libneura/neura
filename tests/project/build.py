@@ -331,7 +331,7 @@ def main():
             'web', 'E1029', 'over W-1', 'a file over W-1 (case 35)')
 
     def fs_use(project):
-        edit(project / 'ui/main.nra', 'let web = import:Std.Web;', 'let web = import:Std.Web;\nlet files = import:Std.Fs.Fs;\nlet paths = import:Std.Fs.Path;')
+        edit(project / 'ui/main.nra', 'import Std.Web as web;', 'import Std.Web as web;\nimport Std.Fs.Fs as files;\nimport Std.Fs.Path as paths;')
         edit(project / 'ui/main.nra', 'last counter = make_counter();', 'last counter = make_counter();\n        last found = files.exists(paths.of("x"));')
     variant('fs', fs_use, 'web', 'E1027', 'neura.fs.', 'a web target that reaches the file system (case 28)')
     variant('unlisted', lambda p: edit(p / 'neura.toml', 'capabilities = ["http_server", "app", "sql", "http_client"]',

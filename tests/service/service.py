@@ -223,7 +223,7 @@ def off_default(work: Work) -> None:
                                       cwd=work.root).returncode, b"", b""
     check(status == 0, "case 1: plain neura-run")
     tests = work.root / "suite.nra"
-    tests.write_text("let test = import:Std.Test;\n\nlet Suite = module (\n"
+    tests.write_text("import Std.Test as test;\n\nlet Suite = module (\n"
                      "    export let test_adds = func() -> void {\n        test.assert(1 + 1 == 2);\n    };\n);\n")
     status, out, _ = work.run(["test", str(tests)])
     check(status == 0, "case 2: plain neura test")
@@ -1428,7 +1428,7 @@ def login_suite(work: Work) -> None:
     check((result.returncode, result.stdout, result.stderr) == (0, b"Hello, World!\n", b""),
           "case 1: plain neura run with a supervisor running and login start registered")
     tests = work.root / "suite.nra"
-    tests.write_text("let test = import:Std.Test;\n\nlet Suite = module (\n"
+    tests.write_text("import Std.Test as test;\n\nlet Suite = module (\n"
                      "    export let test_adds = func() -> void {\n        test.assert(1 + 1 == 2);\n    };\n);\n")
     result = subprocess.run([str(neura), "test", str(tests)], capture_output=True, env=work.env, cwd=work.root)
     check(result.returncode == 0, "case 2: plain neura test with a supervisor running")

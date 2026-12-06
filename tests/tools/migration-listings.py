@@ -45,8 +45,8 @@ TIMEOUT = 1200 * int(os.environ.get("NEURA_TEST_TIMEOUT_SCALE", "1"))
 UNCALLED = """\
 // Code that no image holds: a generic function that nothing instantiates and
 // a function that nothing calls.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let pick = func<T>(x: T, y: T, c: int) -> T {
     if (c == 0 or 1) { return x; }
@@ -65,8 +65,8 @@ let Main = module:program.Entry (
 RESPELLED = """\
 // A negation in the entry point and in a generic function that nothing
 // instantiates.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let either = func<T>(flag: bool, x: T, y: T) -> T {
     if (not flag) { return y; }
@@ -84,8 +84,8 @@ let Main = module:program.Entry (
 TAGGED = """\
 // Tags on a called function, on a function that nothing calls and on a
 // class.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 .Pure
 let total = func(n: int) -> int {
@@ -111,8 +111,8 @@ let Main = module:program.Entry (
 
 POSITIONS_IN_TEXT = """\
 // A string literal whose text reads like the positions a listing prints.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

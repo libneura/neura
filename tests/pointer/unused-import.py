@@ -57,7 +57,7 @@ def check_unused_import(case, program):
         source = directory / "ffi.nra"
         source.write_text(program, encoding="utf-8")
         plain = build(source, directory / "plain.nvr")
-        source.write_text("let.promote _ = import:Std.Core.Pointer;\n" + program, encoding="utf-8")
+        source.write_text("import * from Std.Core.Pointer;\n" + program, encoding="utf-8")
         imported = build(source, directory / "imported.nvr")
         assert plain == imported, (
             f"{case}: an unused Pointer import changed the image ({len(plain)} vs {len(imported)} bytes)"

@@ -66,8 +66,8 @@ def check_linkage(neura, directory):
     for path in (prelude, library):
         run(neura, "emit-ir", path, "-o", path.with_suffix(".nir"))
     consumer = directory / "consumer.nra"
-    consumer.write_text('let prelude = import:"prelude.nir".Prelude;\n'
-                        'let library = import:"library.nir".Library;\n', encoding="utf-8")
+    consumer.write_text('import "prelude.nir".Prelude as prelude;\n'
+                        'import "library.nir".Library as library;\n', encoding="utf-8")
     linked = run(neura, "emit-ir", "--no-optimize", consumer)
     if source_facts(linked, library.name) != {("entry", 5, 20, 5)}:
         raise AssertionError("prebuilt library's proof of a non-nil read was lost during symbol remapping")

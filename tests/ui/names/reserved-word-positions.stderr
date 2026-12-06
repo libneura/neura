@@ -1,11 +1,3 @@
-error[E0284]: 'scope' is a reserved word
- --> $DIR/reserved-word-positions.nra:5:5
-  |
-5 | let scope = import:Std.Io.Console;
-  |     ^^^^^ a reserved word names only a member
-  |
-  = help: a reserved word may name a value member of a class, record, interface or module; choose a name that says what the value is
-
 error[E0284]: 'select' is a reserved word
  --> $DIR/reserved-word-positions.nra:7:5
   |

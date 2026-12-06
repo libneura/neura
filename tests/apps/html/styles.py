@@ -41,9 +41,9 @@ def check(condition, message):
 
 
 MAIN = """\
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let theme = import:Theme;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Theme as theme;
 
 const First = css {
     @import "imports/base.css";
@@ -183,7 +183,7 @@ with TemporaryDirectory() as temporary:
         check((second / path).read_bytes() == (out / path).read_bytes(), f"{path} differs between builds")
 
     # A program without stylesheets writes no extra file.
-    (root / "plain.nra").write_text("let console = import:Std.Io.Console;\nlet program = import:Std.Program;\n"
+    (root / "plain.nra").write_text("import Std.Io.Console as console;\nimport Std.Program as program;\n"
                                     "let App = module:program.Entry (\n"
                                     "    export override let main = func(args: string[]) -> program.ExitCode {\n"
                                     "        console.print_line(\"plain\");\n        return program.ExitCode.Ok;\n    };\n);\n")
@@ -223,7 +223,7 @@ let gallery = html() {
     <a href="img/logo.png">Logo</a>
 };
 
-let program = import:Std.Program;
+import Std.Program as program;
 let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode => program.ExitCode.Ok;
 );

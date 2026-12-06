@@ -22,6 +22,8 @@ export let Pending = module (
         last finish: func() -> T;
         let kept: T[list];
         let abandoned: bool = false;
+        /// @brief What `abandon` runs when it gives the request up; see `when_abandoned`.
+        let abandon_hooks: (func() -> void)[list] = new;
 
         /// @brief A Pending of a request a starting host binding started, whose result `collect` makes from the
         /// request's outcome. Only the library holds the seal; see `of`.
@@ -64,7 +66,17 @@ export let Pending = module (
                 request_drop(id);
                 id = 0;
                 abandoned = true;
+                for (let hook: func() -> void in abandon_hooks) {
+                    hook();
+                }
             }
+        };
+
+        /// @brief Runs `hook` when `abandon` (or `close`) gives the request up, never when a result is kept. For
+        /// the library's own started operations that must learn of it, such as `Std.Net.TcpPending.start_write`.
+        .[Hidden, Internal]
+        export let when_abandoned = func(hook: func() -> void) {
+            abandon_hooks.append(hook);
         };
 
         /// @brief `abandon`, for `using`. Always Ok.

@@ -14,12 +14,15 @@ let.promote _ = import:Std.Core.Unit;
 /// A started read uses the stream's read timeout. A started write is one host request that writes every byte:
 /// the host goes on with it while the task does other work, and a `select` arm on it is ready once the socket has
 /// taken all the data. A stream has one started write at a time: from `start_write` until that write's `wait()`
-/// returns, every other write of the stream (`TcpStream.write` or another `start_write`) fails at once with an Io
-/// error of kind Other and sends nothing, because what the started write has sent is not known before then. So
-/// a started write that is abandoned, closed or dropped without a `wait()` ends the stream's writing side; close
-/// the stream. A started write uses the stream's write timeout as `TcpStream.write` does: when the timeout
-/// passes first, `wait()` returns `TimedOut` with how many bytes were sent, and every later write of the stream
-/// fails at once with that error. After `cancel`, `wait()` returns `Cancelled` with how many bytes were sent; the
+/// returns, every other write of the stream (`TcpStream.write` or another `start_write`) and `shutdown_write` fail
+/// at once with an Io error of kind Other and send nothing, because what the started write has sent is not known
+/// before then. So a started write that is abandoned, closed or dropped without a `wait()` ends the stream's
+/// writing side; close the stream. After `abandon` or `close` the later writes are refused with a message that
+/// says the started write was abandoned, and `shutdown_write` works again; after a drop they keep the message that
+/// it has not been waited for. A started write uses the stream's write timeout as `TcpStream.write` does: when the
+/// timeout passes first, `wait()` returns `TimedOut` with how many bytes were sent, and every later write of the
+/// stream fails at once with that error; so does a write that failed after it sent some bytes, with that error's
+/// kind and its count. After `cancel`, `wait()` returns `Cancelled` with how many bytes were sent; the
 /// peer then holds that prefix of the data, and the stream's next write continues the byte stream right after
 /// it, so close the stream unless the protocol can resume at that count. Whichever of the cancel and the timeout
 /// comes first ends the write. On a closed stream or listener the
@@ -49,8 +52,9 @@ export let TcpPending = module (
 
     /// @brief Starts `stream.write(data)`: one host request that writes every byte within the stream's write
     /// timeout, going on while the task does other work, so a `select` arm on it is ready once the socket has taken
-    /// all the data. Until its `wait()` returns, every other write of the stream fails at once; while an earlier
-    /// started write has not been waited for, this one is not started and its `wait()` returns that error.
+    /// all the data. Until its `wait()` returns, every other write of the stream and `shutdown_write` fail at once;
+    /// while an earlier started write has not been waited for, this one is not started and its `wait()` returns
+    /// that error. Its `abandon()` or `close()` ends the stream's writing side.
     .NoDiscard
     export let start_write = func(stream: TcpStream, data: uint8[list]) -> pending.Pending<Result<Unit>> {
         last socket = stream.started_socket();
@@ -66,12 +70,16 @@ export let TcpPending = module (
         }
         last request = calls.start_write(socket, data, stream.started_write_begins());
         last length = data.length;
-        return pending.of<Result<Unit>>(started.Seal.Library, request.handle(), new func() -> Result<Unit> {
+        last writing = pending.of<Result<Unit>>(started.Seal.Library, request.handle(), new func() -> Result<Unit> {
             return match (request.wait()) {
                 started.HostOutcome.Ok(answer) => stream.started_write_collected(answer, length),
                 started.HostOutcome.Error(code) => stream.started_write_failed(code),
             };
         });
+        writing.when_abandoned(new func() {
+            stream.started_write_abandoned();
+        });
+        return writing;
     };
 
     /// @brief Starts `listener.accept()`.

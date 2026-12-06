@@ -15,15 +15,27 @@ bytes, the stream's later writes failing at once with that error, a read
 still working) and a cancel before the timeout, and its unsettled and
 timeout-abandon modes that a stream refuses every other write, sending
 nothing, until a started write has been waited for (timeout-abandon with a
-peer that has read what the timed-out write left, so the socket has room). loopback/write-timeout.nra is
-the blocking write with a timeout in a program with a native binding, which
-must stay an image without tasks (its trace is version 1).
+peer that has read what the timed-out write left, so the socket has room,
+and a refusal that names the abandon, after which shutdown_write works); its
+dropped and shutdown-unsettled modes that shutdown_write is refused like a
+write while a started write has not been waited for; its reset modes that a
+write the peer's reset ended after N bytes reports N and ends the writing
+side; and its first-part mode the first-send rule and the part bound of the
+overlapping form with a 1 ns write timeout. loopback/write-timeout.nra is
+the blocking write with a timeout in a program with a native binding, and
+loopback/write-first-part.nra the first-send rule and the part bound of the
+blocking form; both must stay images without tasks (their traces are
+version 1). They are the only runs that reach the Windows copies of the
+blocking and overlapping handlers, since backend-host is not built there.
 
 For every timeout the program prints N, the bytes the socket took. Every
 platform must show 0 <= N <= length and the same N in the replay; on Linux the
 test also asserts 0 < N < length, labelled as a Linux-only check, since how
 much a socket takes from a peer that never reads is the platform's choice
-(Windows prints its N). On Windows, which has no JIT, the two
+(Windows prints its N). With a 1 ns timeout every platform must show N at
+most one part, 262144; on Linux N is above 0 and the same in both forms. A
+reset after N bytes must show 0 < N < length and a kind other than TimedOut,
+Cancelled and Other everywhere, and ConnectionReset on Linux. On Windows, which has no JIT, the two
 JIT settings run tier 2 with the JIT automatic. Each tier setting runs every program live with --record and replays
 the trace with every capability denied in the same setting; output and
 status must be the same everywhere.
@@ -55,9 +67,14 @@ MODES = {
                   "started write before the wait: Other, refused: true\n"
                   "write: Cancelled, reports the bytes sent\ntail: Ok\n"
                   "peer holds a prefix of the data, then TAIL: true\n"),
-    "timeout-abandon": ("blocking write after it: Other, refused: true\n"
-                        "started write after it: Other, refused: true\nread: hello\nclose: Ok\n"
+    "timeout-abandon": ("blocking write after it: Other, abandoned: true\n"
+                        "started write after it: Other, abandoned: true\nshutdown_write after it: Ok\n"
+                        "read: hello\nclose: Ok\n"
                         "the peer received nothing after what the timed-out write left: true\n"),
+    "dropped": "blocking write after it: Other, refused: true\nshutdown_write after it: Other, refused: true\n",
+    "shutdown-unsettled": ("shutdown_write before the wait: Other, refused: true\n"
+                           "write: Cancelled, reports the bytes sent\ntail: Ok\nshutdown_write after the wait: Ok\n"
+                           "peer holds a prefix of the data, then TAIL: true\n"),
 }
 
 # The modes whose first line reports a timeout after N bytes: N varies, so they are matched against a pattern.
@@ -67,6 +84,16 @@ TIMEOUT_MODES = {
     "timeout": (r"write: TimedOut after (\d+) bytes of (\d+)\n", AFTER_TIMEOUT),
     "timeout-blocking": (r"write: TimedOut after (\d+) bytes of (\d+)\n", AFTER_TIMEOUT),
 }
+# A write the peer's reset ended after N bytes: its kind, N and the length, then the stream after it.
+RESET = (r"write: (\w+) after (\d+) bytes of (\d+)\n",
+         "blocking write after it: the same error: true\nstarted write after it: the same error: true\nclose: Ok\n")
+RESET_MODES = ("reset", "reset-started")
+# The first part with a 1 ns write timeout: the overlapping form (started-write.nra, a task image) and the blocking
+# form (write-first-part.nra, an image without tasks).
+FIRST_PART = (r"four bytes with a 1 ns write timeout: Ok\nfour bytes started with a 1 ns write timeout: Ok\n"
+              r"write: TimedOut after (\d+) bytes of 4194304\nstarted write: TimedOut after (\d+) bytes of 4194304\n$")
+FIRST_PART_BLOCKING = r"four bytes with a 1 ns write timeout: Ok\nwrite: TimedOut after (\d+) bytes of 4194304\n$"
+PART = 262144
 NATIVE_TIMEOUT = (r"native abs\(-12\): Int32\(12\)\nwrite timeout: 200 ms\n"
                   r"write: TimedOut after (\d+) bytes of (\d+)\n",
                   "second write: the same error: true\nread: hello\nclose: Ok\n")
@@ -122,6 +149,35 @@ def timed_out(label, what, live, replayed, pattern):
     return count
 
 
+def reset_after(label, mode, live, replayed):
+    """Checks a reset mode's output: a kind other than TimedOut, Cancelled and Other (ConnectionReset on Linux),
+    0 < N < length, the fixed tail, and the same output in the replay."""
+    head, tail = RESET
+    match = re.match(head, live)
+    assert match and live[match.end():] == tail, (label, mode, live)
+    kind, count, length = match.group(1), int(match.group(2)), int(match.group(3))
+    assert kind not in ("TimedOut", "Cancelled", "Other"), (label, mode, "the reset's kind", kind)
+    if LINUX:
+        assert kind == "ConnectionReset", (label, mode, "Linux only: ConnectionReset", kind)
+    assert 0 < count < length, (label, mode, "0 < N < length", count, length)
+    assert replayed == live, (label, mode, "replay", replayed)
+    return f"{kind} N={count}"
+
+
+def first_parts(label, pattern, live, replayed, what):
+    """The N of each write that a 1 ns timeout ended, checked: at most one part everywhere, above 0 on Linux, and
+    the same in the replay."""
+    match = re.match(pattern, live)
+    assert match, (label, what, live)
+    counts = [int(group) for group in match.groups()]
+    for count in counts:
+        assert 0 <= count <= PART, (label, what, "0 <= N <= 262144", counts)
+        if LINUX:
+            assert count > 0, (label, what, "Linux only: N > 0", counts)
+    assert replayed == live, (label, what, "replay", replayed)
+    return counts
+
+
 def refuses_unexplained_cancel(neura, image, trace, mode):
     """Edits the timed-out write's answer [N, 12] in `trace` to [N, 15], a cancel the run never sent: the replay
     must refuse it, in an image with tasks and in one without."""
@@ -149,6 +205,8 @@ def main():
         run([str(args.neura), "build", str(here / "loopback" / "started-write.nra"), "-o", str(modes)])
         native = root / "write-timeout.nvr"
         run([str(args.neura), "build", str(here / "loopback" / "write-timeout.nra"), "-o", str(native)])
+        first = root / "write-first-part.nvr"
+        run([str(args.neura), "build", str(here / "loopback" / "write-first-part.nra"), "-o", str(first)])
         for label, options, environment in TIERS:
             trace = root / "cancel-write.trace"
             live = run([str(args.neura), "run", "--allow-net", *options, "--record", str(trace), str(image)],
@@ -178,6 +236,31 @@ def main():
                 replayed = run([str(args.neura), "run", "--deny-all", *options, "--replay", str(trace), str(modes),
                                 "--", mode], environment)
                 counts.append(f"{mode} N={timed_out(label, mode, live, replayed, pattern)}")
+            for mode in RESET_MODES:
+                trace = root / f"started-write-{mode}.trace"
+                live = run([str(args.neura), "run", "--allow-net", *options, "--record", str(trace), str(modes), "--",
+                            mode], environment)
+                replayed = run([str(args.neura), "run", "--deny-all", *options, "--replay", str(trace), str(modes),
+                                "--", mode], environment)
+                counts.append(f"{mode} {reset_after(label, mode, live, replayed)}")
+            trace = root / "started-write-first-part.trace"
+            live = run([str(args.neura), "run", "--allow-net", *options, "--record", str(trace), str(modes), "--",
+                        "first-part"], environment)
+            replayed = run([str(args.neura), "run", "--deny-all", *options, "--replay", str(trace), str(modes), "--",
+                            "first-part"], environment)
+            overlapping = first_parts(label, FIRST_PART, live, replayed, "first-part")
+            trace = root / "write-first-part.trace"
+            live = run([str(args.neura), "run", "--allow-net", *options, "--record", str(trace), str(first)],
+                       environment)
+            replayed = run([str(args.neura), "run", "--deny-all", *options, "--replay", str(trace), str(first)],
+                           environment)
+            blocking = first_parts(label, FIRST_PART_BLOCKING, live, replayed, "write-first-part")
+            header = trace.read_text().split("\n", 1)[0]
+            assert header == "neura-trace 1", (label, "write-first-part has no tasks", header)
+            if LINUX:
+                assert len(set(overlapping + blocking)) == 1, (label, "Linux only: the same first part in both forms",
+                                                              overlapping, blocking)
+            counts.append(f"1 ns first parts N={overlapping + blocking}")
             trace = root / "write-timeout.trace"
             live = run([str(args.neura), "run", "--allow-net", "--allow-native", *options, "--record", str(trace),
                         str(native)], environment)
@@ -186,15 +269,17 @@ def main():
             counts.append(f"native N={timed_out(label, 'write-timeout', live, replayed, NATIVE_TIMEOUT)}")
             header = trace.read_text().split("\n", 1)[0]
             assert header == "neura-trace 1", (label, "a program with a native binding has no tasks", header)
-            print(f"  {label}: cancel-write, the nine started-write modes, the two timeout modes and write-timeout, "
-                  f"output and replay identical ({', '.join(counts)})", flush=True)
+            print(f"  {label}: cancel-write, the {len(MODES)} started-write modes, the timeout, reset and first-part "
+                  f"modes, write-timeout and write-first-part, output and replay identical ({', '.join(counts)})",
+                  flush=True)
         # The last tier's traces: [N, 15] needs a cancel the run sent, like error 15.
         refuses_unexplained_cancel(str(args.neura), modes, root / "started-write-timeout.trace", ["--", "timeout"])
         refuses_unexplained_cancel(str(args.neura), native, root / "write-timeout.trace", [])
         print("PASS a forged [N, 15] write answer without a cancel is refused, with tasks and without", flush=True)
         print("PASS a started write is one request to its end: cancel, completion, select, progress, close, "
-              "the stream after a cancel, and the write timeout (started, blocking, with a native binding), in every "
-              "tier with replay" + (", with 0 < N < length (Linux only)" if LINUX else ", with 0 <= N <= length"),
+              "the stream after a cancel, an abandon and a reset, shutdown_write while unsettled, the write timeout "
+              "(started, blocking, with a native binding) and its first part in both forms, in every tier with "
+              "replay" + (", with 0 < N < length (Linux only)" if LINUX else ", with 0 <= N <= length"),
               flush=True)
 
 

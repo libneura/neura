@@ -26,7 +26,7 @@ let Main = module:program.Entry (
             if (visited == 1) {
                 continue;
             }
-            do {
+            loop {
                 break;
             }
             if (visited == 3) {

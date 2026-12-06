@@ -87,7 +87,7 @@ export let Utf8Reader = module (
         .NoDiscard
         export let read_line = func -> result.Result<Optional<string>> {
             last line: uint8[list] = new;
-            do {
+            loop {
                 match (fill()) {
                     result.Result.Ok(available) => {
                         if (!available) {
@@ -116,7 +116,7 @@ export let Utf8Reader = module (
         .NoDiscard
         export let read_to_end = func -> result.Result<string> {
             last all: uint8[list] = new;
-            do {
+            loop {
                 match (fill()) {
                     result.Result.Ok(available) => {
                         if (!available) {

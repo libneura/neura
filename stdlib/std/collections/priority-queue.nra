@@ -73,7 +73,7 @@ export let PriorityQueue = module (
         let sift_down = func(start: int, item: T, expected: uint64) {
             last count = heap.length;
             let index = start;
-            do {
+            loop {
                 let child = 2 * index + 1;
                 if (child >= count) {
                     break;

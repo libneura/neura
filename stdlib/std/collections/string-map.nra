@@ -406,7 +406,7 @@ export let StringMap = module (
             last mask = core.mask;
             let slot = (hash & (mask as uint32)) as int;
             let free = -1;
-            do {
+            loop {
                 last entry = slots[slot];
                 if (entry == -1) {
                     if (free < 0) {

@@ -184,7 +184,7 @@ export let FloatText = module (
         lower.multiply_pow10(digits);
         last upper = lower.copy();
         upper.multiply_small(10);
-        do {
+        loop {
             // Twice the value times 10^(digits - k), rounded down, and
             // whether that division was exact.
             let [doubled, exact] = scale_doubled(significand, exponent, digits - k);

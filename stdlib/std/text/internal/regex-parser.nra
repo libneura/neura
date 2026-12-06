@@ -482,7 +482,7 @@ export let RegexParser = module (
             }
             last ranges: uint32[list] = new;
             let first = true;
-            do {
+            loop {
                 if (at_end()) {
                     fail_end("unterminated character class");
                     return [Node.Empty, 0];

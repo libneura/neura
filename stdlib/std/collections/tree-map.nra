@@ -571,7 +571,7 @@ export let TreeMap = module (
                 changes.value = changes.value + 1;
                 return nil;
             }
-            do {
+            loop {
                 last order = compare(key, node.key);
                 if (order == ordering.Ordering.Less) {
                     last next = node.left;

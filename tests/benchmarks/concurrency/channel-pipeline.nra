@@ -25,7 +25,7 @@ let produce = func(jobs: channels.Sender<int>, done: channels.Closer<int>) {
 };
 
 let serve = func(jobs: channels.Receiver<int>, results: channels.Sender<int>) {
-    do {
+    loop {
         match (jobs.receive()) {
             channels.Received.Value(value) => {
                 results.send(work(value));

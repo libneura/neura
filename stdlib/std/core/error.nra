@@ -196,7 +196,7 @@ export let Error = module (
     .[Pure, ThreadSafe]
     export let root_cause = func(e: Error) -> Error {
         let current = e;
-        do {
+        loop {
             match (current) {
                 Error.Context { message: _, cause } => {
                     current = cause.cause;

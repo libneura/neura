@@ -223,7 +223,7 @@ let walk = func(limit: int32, names: string[list]) -> int32 {
         break;
     }
 
-    do {                                   // no trailing while: loops forever
+    loop {                                   // no trailing while: loops forever
         break;
     }
     return total;

@@ -155,7 +155,7 @@ export let Console = module (
     .NoDiscard
     export let read_line = func -> result.Result<Optional<string>> {
         last line: uint8[list] = new;
-        do {
+        loop {
             if (pending_start < pending.length) {
                 last end = bytes.index_of(pending, pending_start, 10 as uint8);
                 if (end >= 0) {

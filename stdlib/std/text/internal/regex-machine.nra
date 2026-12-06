@@ -487,7 +487,7 @@ export let RegexMachine = module (
         let current_caps: (int[list])[list] = new;
         let pos = start;
         let generation = program.generation + 1;
-        do {
+        loop {
             if (!found && (pos == start || mode != Whole)) {
                 if (current_pcs.length == 0) {
                     if (anchored && pos > 0) {
@@ -600,7 +600,7 @@ export let RegexMachine = module (
         start_caps: int[list], input: string, pos: int) {
         let pc = start_pc;
         let caps = start_caps;
-        do {
+        loop {
             let alive = false;
             if (marks[pc] != generation) {
                 marks[pc] = generation;

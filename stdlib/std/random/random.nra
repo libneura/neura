@@ -154,7 +154,7 @@ export let Random = module (
             mask |= (mask >> 4);
             mask |= (mask >> 8);
             mask |= (mask >> 16);
-            do {
+            loop {
                 last candidate = next_uint32() & mask;
                 if (candidate < bound) {
                     return candidate;

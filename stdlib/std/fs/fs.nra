@@ -273,7 +273,7 @@ export let Fs = module (
                 return result.Result<Unit>.Err(failure);
             },
         }
-        do {
+        loop {
             match (source.read(CopyBufferSize)) {
                 result.Result.Ok(chunk) => {
                     if (chunk.length == 0) {
@@ -308,7 +308,7 @@ export let Fs = module (
     /// @brief Reads an open file in chunks until EOF or a read error.
     let read_open = func(file: files.File) -> result.Result<uint8[list]> {
         let data: uint8[list] = new;
-        do {
+        loop {
             match (file.read(CopyBufferSize)) {
                 result.Result.Ok(chunk) => {
                     if (chunk.length == 0) {

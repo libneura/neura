@@ -129,7 +129,7 @@ export let BigDecimal = module (
             let value = unscaled;
             let new_scale = scale as int64;
             last billion = big_integer.of_int64(1000000000);
-            do {
+            loop {
                 let [quotient, rest] = value.divide_and_remainder(billion);
                 if (!rest.is_zero()) {
                     break;
@@ -137,7 +137,7 @@ export let BigDecimal = module (
                 value = quotient;
                 new_scale -= 9;
             }
-            do {
+            loop {
                 let [quotient, rest] = value.divide_and_remainder(big_integer.of_int64(10));
                 if (!rest.is_zero()) {
                     break;

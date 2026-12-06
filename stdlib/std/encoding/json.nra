@@ -411,7 +411,7 @@ export let Json = module (
                 value = JsonValue.Array(items);
                 return p + 1;
             }
-            do {
+            loop {
                 p = value_at(text, count, p, depth);
                 if (p < 0) {
                     return p;
@@ -455,7 +455,7 @@ export let Json = module (
                 value = JsonValue.Object(members);
                 return p + 1;
             }
-            do {
+            loop {
                 p = skip_whitespace(text, count, p);
                 if (p == count) {
                     return end_of_input(count);

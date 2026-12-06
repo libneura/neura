@@ -4139,9 +4139,13 @@ private:
             result.braced = true;
             return result;
         }
-        // `with(source) { name: value, ... }` (CoreLanguage.md, Records):
-        // `with` is reserved, so `with (` always begins a copy.
-        if (at_contextual("with") && next_is(1, "(")) return copy_expression(start);
+        // `with(source) { name: value, ... }` (Types.md, Records): `with` is
+        // reserved, so before `(` or a name it begins a copy, and a source
+        // without its parentheses is the copy's error. Elsewhere it is read
+        // as the name it may not be (E0284).
+        if (at_contextual("with") && cursor_ + 1 < tokens_.size() &&
+            (next_is(1, "(") || tokens_[cursor_ + 1].kind == TokenKind::Identifier))
+            return copy_expression(start);
         if (match("new")) {
             if (at_html_factory()) return html_factory(start, true);
             if (at_stylesheet()) {

@@ -3055,6 +3055,49 @@ private:
         return true;
     }
 
+    // `if (c) a else b` (CoreLanguage.md, Conditional values): the
+    // Conditional the ternary builds. It stands wherever an expression does
+    // but at the start of a statement, where `if` begins an `if` statement.
+    // An arm extends as far right as it can, and `else if` nests to the
+    // right. The current token is `if`.
+    Expr if_expression(std::string_view branch_keyword) {
+        const nesting::Level level(current().span);
+        const auto start = cursor_;
+        advance();
+        auto test = condition("if");
+        return if_expression_arms(start, std::move(test), branch_keyword);
+    }
+
+    // The arms of an `if` expression, after its condition.
+    Expr if_expression_arms(std::size_t start, Expr test, std::string_view branch_keyword) {
+        auto when_true = if_expression_arm(branch_keyword);
+        if (!at("else"))
+            throw Diagnostic(current().span, "expected 'else' and a second value in an 'if' expression")
+                .with_code("E0204").label("expected 'else'")
+                .help("an 'if' expression has both arms, as in 'if (c) a else b'; an 'if' without 'else' is a "
+                      "statement and stands only at the start of one");
+        advance();
+        auto when_false = if_expression_arm(branch_keyword);
+        auto conditional = make_expression(Expr::Kind::Conditional, span_from(start));
+        conditional.operands.push_back(std::move(test));
+        conditional.operands.push_back(std::move(when_true));
+        conditional.operands.push_back(std::move(when_false));
+        return conditional;
+    }
+
+    // An arm of an `if` expression. One that begins with '{' would be a
+    // block, which needs the lifetime milestone's `yield` (E0289); a braced
+    // range is written in parentheses.
+    Expr if_expression_arm(std::string_view branch_keyword) {
+        if (at("{"))
+            throw Diagnostic(current().span, "a block arm of an 'if' expression is not available yet")
+                .with_code("E0289").label("an arm is an expression")
+                .note("arms written as blocks that yield a value need the lifetime milestone's 'yield'; they are "
+                      "specified and pending")
+                .help("write the value, or a braced range in parentheses: 'if (c) ({0 .. n}) else ...'");
+        return expression(1, true, branch_keyword);
+    }
+
     // docs/lang/CoreLanguage.md, Return forms. `return if (c1) -> v1;
     // else if (c2) -> v2; else -> v3` returns the value of the conditional
     // `c1 ? v1 : c2 ? v2 : v3`: the result is that Conditional, nested for
@@ -3078,6 +3121,8 @@ private:
         };
         advance();
         auto test = condition("if");
+        // `return if (c) a else b;` returns the value of an `if` expression.
+        if (!at("->")) return if_expression_arms(start, std::move(test), {});
         auto when_true = arm_value();
         match(";");
         if (!at("else"))
@@ -3839,6 +3884,7 @@ private:
                 .label("'yield' gives the generator's next value; it is not an expression")
                 .help("write 'yield value;' on its own line");
         if (match("func")) return lambda_expression(start, branch_keyword);
+        if (at("if") && next_is(1, "(")) return if_expression(branch_keyword);
         if (match("(")) {
             auto result = expression();
             expect(")");

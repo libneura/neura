@@ -115,6 +115,20 @@ import "lib.nir".Helpers;
         formatted = self.formatted("let a = x\n    !is T;\n")
         self.assertIn("!is T;", formatted)
 
+    def test_if_expressions(self):
+        # docs/lang/CoreLanguage.md, Conditional values: an 'if' expression
+        # is spaced as an 'if' statement's head, its first arm follows the
+        # condition's ')' after a space even when it begins with '(' or '[',
+        # and a braced range in parentheses stays inline. A comment or a
+        # line break inside it is kept.
+        self.assertEqual(self.formatted("let a=if(c)x else if(d)[y][0] else(z);\n"),
+                         "let a = if (c) x else if (d) [y][0] else (z);\n")
+        self.assertEqual(self.formatted("let r=if (c)({0 .. 3}) else ({1 .. 4});\n"),
+                         "let r = if (c) ({0 .. 3}) else ({1 .. 4});\n")
+        formatted = self.formatted("let f = func(c: bool) -> int {\n    return if (c) // why\n        1\n        else 2;\n};\n")
+        self.assertIn("return if (c) // why\n", formatted)
+        self.assertIn("else 2;", formatted)
+
     def test_modifiers_split_by_a_comment_stay_in_place(self):
         source = "static // made at startup\nexport let made: int = 0;\n"
         formatted = self.formatted(source)

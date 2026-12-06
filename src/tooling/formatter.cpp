@@ -138,6 +138,9 @@ struct Hints {
     std::set<std::size_t> control_parens;
     // The '(' of a keyword operand or clause group, which keeps its space.
     std::set<std::size_t> keyword_operands;
+    // The first token of an `if` expression's first arm, after the
+    // condition's ')': spaced like an operand after a keyword.
+    std::set<std::size_t> if_arms;
     // The first token of a `defer` statement's call, which never begins a
     // wrapped line: `defer` and its call are joined when split.
     std::set<std::size_t> deferred_calls;
@@ -254,13 +257,25 @@ private:
             for (const auto& parameter : value.html_factory->parameters) type(parameter.type);
             for (const auto& overload : value.html_factory->overloads) expression(overload);
         }
-        // A braced range, `{0 .. n}`, is an expression, not a block.
+        // A braced range, `{0 .. n}`, is an expression, not a block; so is
+        // one in parentheses, `({0 .. n})`.
         if (value.kind == Expr::Kind::Collection || value.kind == Expr::Kind::Range) {
-            const auto first = index_at(value.span.offset);
-            if (first < tokens_.size() && tokens_[first].span.offset == value.span.offset && tokens_[first].text == "{") {
-                hints_.inline_braces.insert(value.span.offset);
-                hints_.tight_braces.insert(value.span.offset);
+            auto first = index_at(value.span.offset);
+            const auto end = value.span.offset + value.span.length;
+            while (value.grouped && first < tokens_.size() && tokens_[first].text == "(" &&
+                   tokens_[first].span.offset < end)
+                ++first;
+            if (first < tokens_.size() && tokens_[first].span.offset < end && tokens_[first].text == "{" &&
+                (tokens_[first].span.offset == value.span.offset || value.grouped)) {
+                hints_.inline_braces.insert(tokens_[first].span.offset);
+                hints_.tight_braces.insert(tokens_[first].span.offset);
             }
+        }
+        // `if (c) a else b`: the first arm follows the condition's ')'.
+        if (value.kind == Expr::Kind::Conditional && value.operands.size() == 3) {
+            const auto first = index_at(value.span.offset);
+            if (first < tokens_.size() && tokens_[first].text == "if")
+                hints_.if_arms.insert(value.operands[1].span.offset);
         }
         if (value.type) type(*value.type);
         types(value.type_arguments);
@@ -1184,7 +1199,7 @@ std::string render(std::string_view source, const std::vector<Token>& tokens, co
              keyword_of(*previous, "typeof")) &&
             // `not` is an operator word: `not (a)`, `not [x]` (Expressions030.md).
             before != "not";
-        if ((text == "(" || text == "[") && after_operand) space = false;
+        if ((text == "(" || text == "[") && after_operand && !hints.if_arms.contains(item.offset)) space = false;
         if (!space && previous && !previous->comment && previous->kind == TokenKind::Symbol &&
             item.kind == TokenKind::Symbol && would_merge(before, text))
             space = true;
@@ -1206,7 +1221,7 @@ std::string render(std::string_view source, const std::vector<Token>& tokens, co
             if (control || body || hints.record_bodies.contains(item.offset) || hints.container_opens.contains(item.offset) ||
                 before == "module" ||
                 before == "class" || before == "interface" || before == "enum" || before == "singleton" ||
-                hints.keyword_operands.contains(item.offset) || before == "not" || before == ".." || before == "..=" ||
+                hints.keyword_operands.contains(item.offset) || hints.if_arms.contains(item.offset) || before == "not" || before == ".." || before == "..=" ||
                 before == "!==")
                 space = true;
             emit(text, continuation, space, anchor);

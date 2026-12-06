@@ -273,8 +273,12 @@ private:
         // '(' around it, as in `(-scale) as int`. `not` is a word and keeps
         // the space after it, and the negation a `return ... unless` implies
         // has no token (docs/design/Expressions030.md).
-        if ((value.kind == Expr::Kind::Unary && !value.spelled_not && !value.implicit) ||
-            value.kind == Expr::Kind::PrefixUpdate) {
+        // `!is` is one operator, written against nothing but its two
+        // tokens: `x !is T` (Expressions.md, Type tests).
+        if (value.kind == Expr::Kind::Unary && value.is_not && !value.spelled_not && value.operator_span)
+            hints_.glued.insert(value.operator_span->offset + 1);
+        else if ((value.kind == Expr::Kind::Unary && !value.spelled_not && !value.implicit) ||
+                 value.kind == Expr::Kind::PrefixUpdate) {
             bool found = false;
             in_span(value.span, [&](const Token& token) {
                 if (!found && token.text == value.text) {

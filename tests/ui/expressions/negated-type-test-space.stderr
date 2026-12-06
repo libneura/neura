@@ -1,0 +1,12 @@
+error[E0201]: '!is' is one operator: '!' must touch 'is'
+ --> $DIR/negated-type-test-space.nra:5:48
+  |
+5 | let test = func(shape: Shape) -> bool => shape ! is Shape;
+  |                                                ^ a space follows '!'
+  |
+help: remove the space
+  |
+5 | let test = func(shape: Shape) -> bool => shape ! is Shape;
+  |                                                 -
+
+For more information about this error, try `neura explain E0201`.

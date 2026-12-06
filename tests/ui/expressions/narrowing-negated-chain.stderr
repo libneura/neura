@@ -1,0 +1,10 @@
+error[E0266]: an 'is not' narrowing inside an '&&' chain
+ --> $DIR/narrowing-negated-chain.nra:9:15
+  |
+9 |     if (shape !is circle: Circle && ready) {
+  |               ^^^ 'circle' would be bound when the chain is false
+  |
+  = note: when the chain is false, any of its conjuncts may be the false one, so nothing proves that the type test failed
+  = help: make 'x is not circle: T' the whole condition, or test with 'is' and bind in the true branch
+
+For more information about this error, try `neura explain E0266`.

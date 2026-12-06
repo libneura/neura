@@ -102,6 +102,19 @@ import c("m.h", "libm.a") as m;
 import "lib.nir".Helpers;
 """)
 
+    def test_negated_type_test(self):
+        # docs/lang/Expressions.md, Type tests: `!is` is one operator, written
+        # with a space before '!' and none between '!' and 'is'; a '!' in
+        # its subject stays a prefix operator. A comment or a line break
+        # after it is kept.
+        self.assertEqual(self.formatted("let a = f( !b )!is  T;\n"), "let a = f(!b) !is T;\n")
+        self.assertIn("if (x !is t: T) {", self.formatted("let f = func(x: S) {\n    if (x!is t:T) {\n        return;\n    }\n};\n"))
+        formatted = self.formatted("let a = x !is // why\n    T;\n")
+        self.assertIn("x !is // why\n", formatted)
+        self.assertIn("T;", formatted)
+        formatted = self.formatted("let a = x\n    !is T;\n")
+        self.assertIn("!is T;", formatted)
+
     def test_modifiers_split_by_a_comment_stay_in_place(self):
         source = "static // made at startup\nexport let made: int = 0;\n"
         formatted = self.formatted(source)

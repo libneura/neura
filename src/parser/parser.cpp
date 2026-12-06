@@ -3316,20 +3316,71 @@ private:
         return cast_tail(start, unary(branch_keyword), narrowing);
     }
 
-    // `is name :` or `is not name :` after a narrowing subject.
+    // `!is`: the token '!' directly followed by the keyword 'is', with no
+    // space between, in the position of a binary operator (Expressions.md,
+    // Type tests). `!` stands in that position nowhere else, since `!=` is
+    // one token.
+    // `! is`, with a space, is read as `!is` after an error (E0201).
+    bool at_negated_is(std::size_t offset = 0) const {
+        return next_is(offset, "!") && next_is_keyword(offset + 1, "is");
+    }
+
+    // Reads `!is` and gives the span of both tokens. A blank or a comment
+    // between them is E0201, with a fix that removes a blank.
+    Span negated_is() {
+        nesting::wrap(current().span);
+        const auto bang = advance().span;
+        const auto word = advance().span;
+        if (word.offset != bang.offset + bang.length) {
+            auto error = Diagnostic(bang, "'!is' is one operator: '!' must touch 'is'").with_code("E0201")
+                             .label("a space follows '!'");
+            const Span gap{bang.file, bang.line, bang.column + bang.length, bang.offset + bang.length,
+                           word.offset - bang.offset - bang.length};
+            const auto text = source_text(gap);
+            if (word.line == bang.line && text && text->find_first_not_of(" \t") == std::string::npos)
+                error.suggest("remove the space", gap, "", Applicability::MachineApplicable);
+            record(error);
+        }
+        return span_between(bang, word);
+    }
+
+    // `is name :`, `!is name :` or `is not name :` after a narrowing subject.
     bool at_narrowing() const {
+        if (at_negated_is())
+            return cursor_ + 3 < tokens_.size() && tokens_[cursor_ + 2].kind == TokenKind::Identifier &&
+                   next_is(3, ":");
         if (!at("is") || cursor_ + 3 >= tokens_.size()) return false;
         if (tokens_[cursor_ + 1].kind == TokenKind::Identifier) return next_is(2, ":");
         return next_is_keyword(1, "not") && tokens_[cursor_ + 2].kind == TokenKind::Identifier && next_is(3, ":");
     }
 
+    // The negation of a type test: `!is` (spelled as one operator) or the
+    // retired `is not`, read to the same node.
+    Expr negated_test(std::size_t start, Expr test, const Span& negation, bool spelled_not) {
+        nesting::wrap(negation);
+        auto negated = make_expression(Expr::Kind::Unary, span_from(start), "!");
+        negated.is_not = true;
+        negated.spelled_not = spelled_not;
+        negated.operator_span = negation;
+        negated.operands.push_back(std::move(test));
+        return negated;
+    }
+
     Expr cast_tail(std::size_t start, Expr result, bool narrowing = false) {
         if (narrowing && at_narrowing()) {
             // `x is y: T` (docs/design/Expressions030.md, Narrowing).
-            nesting::wrap(current().span);
-            advance();
             std::optional<Span> negation;
-            if (at("not")) negation = advance().span;
+            bool spelled_not = false;
+            if (at_negated_is()) {
+                negation = negated_is();
+            } else {
+                nesting::wrap(current().span);
+                advance();
+                if (at("not")) {
+                    negation = advance().span;
+                    spelled_not = true;
+                }
+            }
             const auto name = advance();
             advance();
             auto target = type();
@@ -3339,34 +3390,29 @@ private:
             test.narrowing = name.span;
             test.operands.push_back(std::move(result));
             result = std::move(test);
-            if (negation) {
-                nesting::wrap(*negation);
-                auto negated = make_expression(Expr::Kind::Unary, span_from(start), "!");
-                negated.spelled_not = negated.is_not = true;
-                negated.operator_span = negation;
-                negated.operands.push_back(std::move(result));
-                result = std::move(negated);
-            }
+            if (negation) result = negated_test(start, std::move(result), *negation, spelled_not);
         }
-        while (at("as") || at("is")) {
-            nesting::wrap(current().span);
-            const bool test = advance().text == "is";
-            // `x is not T` is `!(x is T)` (docs/design/Expressions030.md).
+        while (at("as") || at("is") || at_negated_is()) {
+            // `x !is T` is `!(x is T)`, and so is the retired `x is not T`.
             std::optional<Span> negation;
-            if (test && at("not")) negation = advance().span;
+            bool spelled_not = false;
+            bool test = true;
+            if (at_negated_is()) {
+                negation = negated_is();
+            } else {
+                nesting::wrap(current().span);
+                test = advance().text == "is";
+                if (test && at("not")) {
+                    negation = advance().span;
+                    spelled_not = true;
+                }
+            }
             auto target = type();
             auto conversion = make_expression(test ? Expr::Kind::TypeTest : Expr::Kind::Cast, span_from(start));
             conversion.type = std::move(target);
             conversion.operands.push_back(std::move(result));
             result = std::move(conversion);
-            if (negation) {
-                nesting::wrap(*negation);
-                auto negated = make_expression(Expr::Kind::Unary, span_from(start), "!");
-                negated.spelled_not = negated.is_not = true;
-                negated.operator_span = negation;
-                negated.operands.push_back(std::move(result));
-                result = std::move(negated);
-            }
+            if (negation) result = negated_test(start, std::move(result), *negation, spelled_not);
         }
         return result;
     }

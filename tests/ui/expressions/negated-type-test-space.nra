@@ -1,0 +1,5 @@
+// `!is` is one operator: '!' must touch 'is' (Expressions.md, Type tests).
+let Shape = class (
+    export let sides: int = 0;
+);
+let test = func(shape: Shape) -> bool => shape ! is Shape;

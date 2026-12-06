@@ -1,0 +1,13 @@
+// '!(x is name: T)' does not narrow: E0265, with '!is' as with 'is not'.
+let Shape = class (
+    export let sides: int = 0;
+);
+let Circle = class : Shape (
+    export let radius: int = 1;
+);
+let check = func(shape: Shape) -> int {
+    if (!(shape is circle: Circle)) {
+        return 0;
+    }
+    return 1;
+};

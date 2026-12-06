@@ -1,6 +1,6 @@
 ---
 name: neura
-description: Write, read, debug, and review Neura (.nra) source code and drive the `neura` command-line toolchain. Use whenever a task involves a .nra file, a .nvr or .nir artifact, the `neura` CLI (check, build, run, test, explain, tags, emit-ir, decompile, build --native), the Neura standard library (Std.*), or the Neura language itself, including modules, imports, `let.promote`, `last` bindings, target-typed `new`, accessors (`| get:` / `| set:`), anonymous classes, `#` tags (`#NoDiscard`, `#Final`, `#Pure`, `synchronized`, ...), interfaces, classes, generics, enums and `match`, `===`, comparison chains, ranges, tasks and monitors (`scope`, `spawn`, `select`), error codes such as E0201, and foreign interop.
+description: Write, read, debug, and review Neura (.nra) source code and drive the `neura` command-line toolchain. Use whenever a task involves a .nra file, a .nvr or .nir artifact, the `neura` CLI (check, build, run, test, explain, tags, emit-ir, decompile, build --native), the Neura standard library (Std.*), or the Neura language itself, including modules, import statements, `last` bindings, target-typed `new`, accessors (`| get:` / `| set:`), anonymous classes, `#` tags (`#NoDiscard`, `#Final`, `#Pure`, `synchronized`, ...), interfaces, classes, generics, enums and `match`, `===`, comparison chains, ranges, tasks and monitors (`scope`, `spawn`, `select`), error codes such as E0201, and foreign interop.
 ---
 
 # Neura
@@ -29,13 +29,13 @@ Read the reference that matches the task before writing code. They are in `refer
 | [references/syntax.md](references/syntax.md) | Writing any code: bindings and `last`, functions, overloads, variadics, closures, control flow, loops, operators, `===`, comparison chains, ranges, tuples and destructuring, enums, `match`, classes, statics, singletons, interfaces, generics, casts, primitive references, `nil`, `destroy`, tags, doc comments. |
 | [references/classes.md](references/classes.md) | Writing a class: choosing a field's form, `last` fields, accessors, target-typed `new`, typed destructuring, anonymous classes, and their error codes. |
 | [references/tags.md](references/tags.md) | Any `#` tag: syntax and placement, what each implemented tag checks, informational and reserved tags, and which tags a public API carries. |
-| [references/modules.md](references/modules.md) | Imports, `let.promote` and wildcards, module interfaces and inheritance, multi-file projects, `#Internal`, the program entry point and exit codes, initialization order, prebuilt `.nir` modules. |
+| [references/modules.md](references/modules.md) | Import statements, `import * from` and wildcards, module interfaces and inheritance, multi-file projects, `#Internal`, the program entry point and exit codes, initialization order, prebuilt `.nir` modules. |
 | [references/stdlib.md](references/stdlib.md) | Using `Std.*`: the module-per-type pattern, which members are fields, `#NoDiscard`, console output and formatting, strings, `Optional`/`Result`/`Error`, collections, files, JSON, time, randomness, environment, logging, tests. |
 | [references/stdlib-api.md](references/stdlib-api.md) | Looking up the exact exported signatures and tags of every standard library module (generated from `stdlib/`). Search it with grep rather than reading it whole. |
 | [references/concurrency.md](references/concurrency.md) | Tasks: `scope`, `spawn`, `join`, `select`, channels, cancellation, timers, `Guarded`, monitors (`synchronized`), `#Immutable` sharing, `Parallel.map`, and the isolation rules. |
 | [references/cli.md](references/cli.md) | Running the toolchain: every `neura` command and option, `explain`, `tags`, `check --fix`, diagnostic formats and warnings, capabilities, limits, tiers, native executables, tests, exit statuses. |
 | [references/errors-and-diagnostics.md](references/errors-and-diagnostics.md) | A compile error or warning you do not understand, a runtime trap, or an exit status. Explains the error codes and `--error-format=json`, and lists real compiler messages with their codes and fixes. |
-| [references/foreign.md](references/foreign.md) | Calling C: `Std.DynamicForeign` and `import:c("header.h")`. |
+| [references/foreign.md](references/foreign.md) | Calling C: `Std.DynamicForeign` and `import c("header.h")`. |
 | [references/style.md](references/style.md) | Naming, layout, and the modern idioms for `.nra` files. |
 
 ## A modern program
@@ -201,9 +201,9 @@ neura explain E0441                    # what an error code means, with a fixed 
 
 **Imports**
 
-25. Every module you use must be imported; there is no prelude. Each `Std` type lives in its own module named after the type, and the module exports the type plus factory functions: `let maps = import:Std.Collections.HashMap;` then `maps.HashMap<string, int>` for the type and `maps.create<string, int>()` for a new map.
+25. Every module you use must be imported; there is no prelude. Each `Std` type lives in its own module named after the type, and the module exports the type plus factory functions: `import Std.Collections.HashMap as maps;` then `maps.HashMap<string, int>` for the type and `maps.create<string, int>()` for a new map.
 26. An import alias shares the file's scope with its declarations. Pick an alias no member uses (`hashing` for `Std.Core.Hash` if the file exports `hash`).
-27. `let.promote _ = import:Std.Core.Optional;` brings a module's exports into scope unqualified (`Optional<int>.Some(1)`). See [references/modules.md](references/modules.md).
+27. `import * from Std.Core.Optional;` brings a module's exports into scope unqualified (`Optional<int>.Some(1)`). See [references/modules.md](references/modules.md).
 
 ## Working method
 

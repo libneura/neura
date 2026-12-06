@@ -24,8 +24,8 @@ Neura is a statically typed language organized around modules, classes, and expl
 
 <!-- example: run -->
 ```neura
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 /// An account whose balance only its own methods change.
 .Final

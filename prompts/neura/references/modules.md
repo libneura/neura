@@ -6,7 +6,7 @@ A module groups values, functions, classes, enums, interfaces, and nested module
 
 - [Declaring a module](#declaring-a-module)
 - [Imports](#imports)
-- [Simplifying imports with `let.promote`](#simplifying-imports-with-letpromote)
+- [Simplifying imports with `import * from`](#simplifying-imports-with-import--from)
 - [Module interfaces and inheritance](#module-interfaces-and-inheritance)
 - [Constant modules](#constant-modules)
 - [Multi-file projects](#multi-file-projects)
@@ -67,20 +67,20 @@ let greet = func {
 };
 ```
 
-- `import:Qualified.Name` evaluates to the module. Bind it to a short `snake_case` alias.
+- `import Qualified.Name;` binds the module to its last segment, `Name`; `import Qualified.Name as alias;` binds a short `snake_case` alias instead. Imports are statements at the top of a file or in a module body, never in a function or class body (`E0704`).
 - Each file imports what it uses; an alias in one file is not visible in another. There is no prelude: even `Std.Core.Optional` and `Std.Core.Result` must be imported (primitive companion member calls such as `"x".trim()` are the exception).
 - The alias shares the file's scope with the file's own declarations. A clash is `duplicate declaration of 'name'`; rename the alias (for example `hashing` for `Std.Core.Hash` when the file exports `hash`, or `int32s` for `Std.Core.Int32`).
-- `let _ = import:Some.Module;` records an initialization dependency without introducing a name.
+- `import Some.Module as _;` records an initialization dependency without introducing a name.
 - An unknown module: `cannot resolve import 'Acme.Nothing'`. Check the spelling and the `-I` source roots.
 
-## Simplifying imports with `let.promote`
+## Simplifying imports with `import * from`
 
-`let.promote` makes a module's exports usable without a qualifier. It works at file level and inside module bodies, not inside functions.
+`import * from Module;` makes a module's exports usable without a qualifier, and `import { A, B as C } from Module;` only the names it lists. Both bind no alias: write a second import for that. They work at file level and inside module bodies, not inside functions.
 
 <!-- example: check -->
 ```neura
 import Std.Time.Clock as clock;
-import * from Std.Time.Clock;       // promote and keep the alias
+import * from Std.Time.Clock;       // promote; the line above keeps the alias
 import * from Std.Time.Duration;        // promote without an alias
 import * from Std.Core.Optional;
 import * from Std.Core.Result;
@@ -120,10 +120,10 @@ let table: HashMap<string, int> = maps.create<string, int>();
 
 Rules and advice:
 
-- Promotion only applies to imports: `let.promote _ = SomeLocalModule;` fails with `let.promote requires an unannotated import alias`.
+- `import { name } from M;` with a name `M` does not export fails with `E0711`.
 - Wildcards do not recurse into subdirectories and cannot reach `Internal` standard library modules.
-- Your own declarations and local bindings win over promoted names. Using a name that two promoted modules both export is an error, so be careful promoting many modules that share function names: most collection modules export `create`, and several also export `of`. The pattern that scales is **promote for type names, keep an alias for factories**: `let.promote maps = import:Std.Collections.HashMap;` then `HashMap<K, V>` as the type and `maps.create<K, V>()` to build one.
-- After `let.promote _ = import:Std.Collections.*;`, the name `HashMap` resolves to the class, so `HashMap.create<...>()` fails with `unknown or inaccessible member 'create'`. Import the module under an alias for its functions.
+- Your own declarations and local bindings win over promoted names. Using a name that two promoted modules both export is an error, so be careful promoting many modules that share function names: most collection modules export `create`, and several also export `of`. The pattern that scales is **promote for type names, keep an alias for factories**: `import Std.Collections.HashMap as maps;` and `import { HashMap } from Std.Collections.HashMap;`, then `HashMap<K, V>` as the type and `maps.create<K, V>()` to build one.
+- After `import * from Std.Collections.*;`, the name `HashMap` resolves to the class, so `HashMap.create<...>()` fails with `unknown or inaccessible member 'create'`. Import the module under an alias for its functions.
 - Promoted names are not re-exported from your module.
 
 ## Module interfaces and inheritance
@@ -214,10 +214,10 @@ my-app/
 │   ├── main.nra                  # entry module
 │   └── acme/
 │       ├── text/
-│       │   └── greeter.nra       # import:Acme.Text.Greeter  (declares `Greeter`)
-│       ├── http-client.nra       # import:Acme.HttpClient    (declares `HttpClient`)
+│       │   └── greeter.nra       # import Acme.Text.Greeter;  (declares `Greeter`)
+│       ├── http-client.nra       # import Acme.HttpClient;    (declares `HttpClient`)
 │       └── http-client/
-│           └── retry.nra         # import:Acme.HttpClient.Retry
+│           └── retry.nra         # import Acme.HttpClient.Retry;
 └── tests/
     └── greeter-tests.nra
 ```
@@ -337,8 +337,8 @@ import "lib/stats.nir" as stats;              // the module that matches the fil
 import "lib/stats.nir".Helpers as helpers;    // pick one module of several
 ```
 
-Relative paths are searched beside the importing file and in `-I` roots. For a named import such as `import:Stats`, the compiler tries `stats.nra`, then `stats.nir`. The artifact carries its dependencies; a library meant to be imported must not define its own entry override when the consumer does.
+Relative paths are searched beside the importing file and in `-I` roots. For a named import such as `import Stats;`, the compiler tries `stats.nra`, then `stats.nir`. The artifact carries its dependencies; a library meant to be imported must not define its own entry override when the consumer does.
 
 ## The `Std` namespace
 
-`Std.*` always resolves to the trusted standard library installed with the tool (below `share/neura/stdlib`, or a checkout's `stdlib/`). Project files and `-I` roots cannot replace it, and modules with an `Internal` component are reachable only from the library itself. The retired built-in modules `SysIo` and `Test` are errors that name their replacements (`Std.Io.Console` with `Std.Program`, and `Std.Test`). C headers are imported with `import:c("header.h")`; see [foreign.md](foreign.md).
+`Std.*` always resolves to the trusted standard library installed with the tool (below `share/neura/stdlib`, or a checkout's `stdlib/`). Project files and `-I` roots cannot replace it, and modules with an `Internal` component are reachable only from the library itself. The retired built-in modules `SysIo` and `Test` are errors that name their replacements (`Std.Io.Console` with `Std.Program`, and `Std.Test`). C headers are imported with `import c("header.h")`; see [foreign.md](foreign.md).

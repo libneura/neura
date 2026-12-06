@@ -21,7 +21,7 @@ Neura has structured concurrency with no `async`/`await`. A call runs as a *task
 - One deterministic scheduler runs tasks on one core, switching at waits (join, channel, timer, host I/O) and at compiler-inserted polls. Only `Parallel.map` uses several cores.
 - `spawn` does not switch tasks: a child first runs when the parent waits or its turn ends. Do not rely on this order; tests can explore other schedules.
 - Expected failures are returned values (`join` hands them back). A trap in any task ends the whole run at once.
-- A program that uses any scheduler operation cannot also use `Std.DynamicForeign` or `import:c(...)`.
+- A program that uses any scheduler operation cannot also use `Std.DynamicForeign` or `import c(...)`.
 - `scope`, `spawn`, and `select` are contextual words: `scope {`, `scope (name) {`, `spawn name(...)`, and `select {` are forms; elsewhere they are ordinary identifiers.
 
 ## `scope`, `spawn`, and `join`

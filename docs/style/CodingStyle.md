@@ -148,7 +148,7 @@ let format_log = func(log_message: string, log_level: int) -> string {
 - **Source Files**: Name source files in `kebab-case` with the `.nra` extension (e.g., `hello-world.nra`, `module-interface.nra`).
 - **Directories**: Use lowercase or `kebab-case` for directory names (e.g., `examples/hello-world/`, `docs/style/`).
 - **One Primary Module per File**: In general, files should represent a single primary module or a set of closely related components.
-- **Imports first**: Put the file's imports at its top, one per line, before any declaration.
+- **Imports first**: Put the file's import statements at its top, one per line, before any declaration. Write `import Std.Io.Console as console;` with a `snake_case` alias for a module you call through, and `import Std.Io.Console;` when the module's own name reads well at the use site. Promote with `import { ... } from` when a few names are used often, and keep `import * from` for a module whose exports the file uses throughout.
 
 ---
 

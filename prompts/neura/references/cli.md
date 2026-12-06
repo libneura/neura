@@ -101,7 +101,7 @@ Everything a program does outside itself is a host service. `run`, `test`, and t
 | Environment variables | `--deny-env` | `--allow-env` |
 | Clocks and sleeping (`Std.Time.SystemClock`, timers) | `--deny-clock` | `--allow-clock` |
 | Entropy (`Random.from_entropy`) | `--deny-entropy` | `--allow-entropy` |
-| Native code (`Std.DynamicForeign`, `import:c`) | `--deny-native` | `--allow-native` |
+| Native code (`Std.DynamicForeign`, `import c(...)`) | `--deny-native` | `--allow-native` |
 | All of the above | `--deny-all` | |
 
 Options apply left to right: `neura run --deny-all --allow-fs=data app.nvr` grants only files below `data`. Run untrusted images with `--deny-all` plus what they need.

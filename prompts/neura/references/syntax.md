@@ -797,7 +797,7 @@ let suffix = "préfixe".substring(4);
 let padded = 7.to_string().pad_start(3, "0");
 ```
 
-No import is needed for this member syntax. Import the module when you need its constants or want qualified calls: `let int32s = import:Std.Core.Int32;` then `int32s.Max`.
+No import is needed for this member syntax. Import the module when you need its constants or want qualified calls: `import Std.Core.Int32 as int32s;` then `int32s.Max`.
 
 ## Object lifecycle
 

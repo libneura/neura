@@ -83,7 +83,7 @@ Optional features need more, and `neura doctor` reports each one:
 
 | Feature | Needs |
 | --- | --- |
-| C imports (`import:c`) | libclang and Clang's builtin headers. On Debian and Ubuntu install `libclang1-19` and `libclang-common-19-dev`. On macOS the Xcode Command Line Tools (`xcode-select --install`) supply libclang and the SDK's headers. On Windows use libclang 14–21, for example the DLL from the Visual Studio C++ Clang tools, and set `NEURA_LIBCLANG` to its full path. Windows 0.3.0 supports loading and reading headers with libclang and refuses linking C imports. Linking on Linux and macOS also needs a C compiler. |
+| C imports (`import c(...)`) | libclang and Clang's builtin headers. On Debian and Ubuntu install `libclang1-19` and `libclang-common-19-dev`. On macOS the Xcode Command Line Tools (`xcode-select --install`) supply libclang and the SDK's headers. On Windows use libclang 14–21, for example the DLL from the Visual Studio C++ Clang tools, and set `NEURA_LIBCLANG` to its full path. Windows 0.3.0 supports loading and reading headers with libclang and refuses linking C imports. Linking on Linux and macOS also needs a C compiler. |
 | GPU execution | The release archives are built without the GPU backend. Build from source with the Vulkan headers and `glslangValidator` to get it. |
 | `neura update` | `curl` and `tar` (the copies in `System32` on Windows), and `gh` to verify build provenance. |
 | The service (`neurad`) | Neura-runtime, installed alone or with the SDK. |

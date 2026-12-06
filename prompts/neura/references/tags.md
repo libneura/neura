@@ -140,7 +140,7 @@ These parse but fail with `E0908`; do not write them. The message names the alte
 | Optimization | `Unroll`, `NoUnroll`, `Vectorize`, `Memoize`, `Specialize`, `TailCall`, `Flatten`, `CompileTime` | Nothing (generics are already specialized, `const` literals already folded), a `HashMap` cache, a loop instead of recursion, `#Inline(always: true)` on callees, or `Parallel.map`. |
 | Concurrency | `Isolated`, `Atomic`, `Blocking`, `NonBlocking`, `Cancellable`, `GuardedBy` | `neura check --task-safety`, `AtomicInt64`, `Guarded<T>`, or polling cancellation. |
 | Testing | `Test`, `Ignore`, `Benchmark`, `Fixture`, `Timeout`, `ExpectTrap`, `Property`, `BeforeEach`, `AfterEach`, `Repeat` | `Std.Test` with exported `test_` functions ([cli.md](cli.md#test)). |
-| Interop and layout | `Export`, `Callback`, `NativeName`, `Repr`, `Align`, `Packed` | `import:c` and `Std.DynamicForeign` ([foreign.md](foreign.md)). |
+| Interop and layout | `Export`, `Callback`, `NativeName`, `Repr`, `Align`, `Packed` | `import c(...)` and `Std.DynamicForeign` ([foreign.md](foreign.md)). |
 | Diagnostics | `Expect` | `#Allow`. |
 | Security | `RequiresCapability`, `Sensitive`, `Untrusted`, `ConstantTime` | Document it; deny capabilities per run with `--deny-*`. |
 | Serialization | `Serializable`, `SerialName`, `Skip`, `SerialDefault` | Explicit `to_json` and `from_json` with `Std.Encoding.Json`. |

@@ -98,6 +98,7 @@ Errors about declarations, scopes, and name resolution.
 | [E0272](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0272.md) | retired '#' tag sigil |
 | [E0273](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0273.md) | retired dot modifier |
 | [E0274](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0274.md) | modifier written twice or in a combination that does not apply |
+| [E0275](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0275.md) | retired import expression |
 | [E0284](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0284.md) | reserved word used as a name |
 | [E0294](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0294.md) | retired modifier tag |
 | [E0301](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0301.md) | duplicate local binding |
@@ -307,6 +308,8 @@ Errors about imports, artifacts, and C headers.
 | [E0708](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0708.md) | C import failed |
 | [E0709](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0709.md) | C header or library not found |
 | [E0710](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0710.md) | invalid host or scheduler binding |
+| [E0711](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0711.md) | selective import of a name the module does not export |
+| [E0712](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0712.md) | import without the alias it needs |
 | [E0780](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0780.md) | kernel binding outside the standard library |
 | [E0781](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0781.md) | kernel binding does not match its kernel |
 | [E0782](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0782.md) | unknown kernel or kernel ABI version |

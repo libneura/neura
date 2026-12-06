@@ -1,6 +1,6 @@
 # Calling C code
 
-Neura reaches native code two ways: `Std.DynamicForeign`, modeled on Java's Foreign Function and Memory API, loads shared libraries at run time; `import:c("header.h", "lib.a")` reads a C header at compile time and links static libraries into the image. Native code runs in the runtime's process outside Neura's safety and determinism guarantees, and a program that uses it cannot also use tasks. Specification: [Foreign interop](https://github.com/Kayyo321/neura/blob/main/docs/lang/ForeignInterop.md).
+Neura reaches native code two ways: `Std.DynamicForeign`, modeled on Java's Foreign Function and Memory API, loads shared libraries at run time; `import c("header.h", "lib.a")` reads a C header at compile time and links static libraries into the image. Native code runs in the runtime's process outside Neura's safety and determinism guarantees, and a program that uses it cannot also use tasks. Specification: [Foreign interop](https://github.com/Kayyo321/neura/blob/main/docs/lang/ForeignInterop.md).
 
 ## C header imports
 

@@ -64,7 +64,7 @@ The rules the rest of the page specifies, in one place. [Design notes](https://g
 - Preemption is by compiler-inserted polls that count language operations (loop back edges and calls), never steps, blocks, or time.
 - Scheduler state is NVM state reached through explicit exits, like the heap. Graph profile 1 does not change. An image that uses tasks declares a new NVR minor version and is rejected by earlier runtimes.
 - Host I/O may overlap only where the provider declares it. Completions are delivered at scheduling points and recorded by tick, so a replay delivers them at the same points (sections 10.4 and 11).
-- The first concurrent image profile excludes native bindings and callbacks: a program cannot use both a scheduler operation (a scope, a spawn, a channel, a timer, a guard, a select, or a parallel map) and `Std.DynamicForeign` or `import:c(...)`. The compiler rejects the combination, at the first `spawn` when the program has one and otherwise at its first scheduler operation, and the NVR loader rejects any image that has scheduler exits or polls together with `CALB`, `NATV`, or a `neura.ffi.*` import.
+- The first concurrent image profile excludes native bindings and callbacks: a program cannot use both a scheduler operation (a scope, a spawn, a channel, a timer, a guard, a select, or a parallel map) and `Std.DynamicForeign` or `import c(...)`. The compiler rejects the combination, at the first `spawn` when the program has one and otherwise at its first scheduler operation, and the NVR loader rejects any image that has scheduler exits or polls together with `CALB`, `NATV`, or a `neura.ffi.*` import.
 - First-use static initialization stays on the root task. A spawned call that could run a static initializer is not task-safe (section 5.2).
 - Multicore execution begins with `Parallel.map` over isolated computations. Its meaning is the sequential map; more workers may change only wall time.
 - A deadlock ends the run with a diagnostic, a task dump, and status 134 (`Abort`).
@@ -187,8 +187,8 @@ Representative rejections. Each is reported at the named span with both the rule
 | `spawn (pick())(x)` | The `(`: a spawn operand begins with a name; bind the callee to a name first |
 | `scope { ... }` in a top-level statement or an initializer | The `scope` word: a scope block is only allowed inside a function body |
 | `scope (a, b) { ... }` or `scope () { ... }` | The `(`: `a scope statement names one scope or none: scope (name) { } or scope { }` |
-| A program that spawns a task and imports `Std.DynamicForeign` or has a C import | The first `spawn` expression: `a program that spawns a task cannot use Std.DynamicForeign or import:c(...): tasks and native calls cannot share an image yet` |
-| A program without a `spawn` that opens a scope or a channel, or uses another scheduler operation, and imports `Std.DynamicForeign` or has a C import | The first such operation, or the program's own call that reaches it when it is inside the library: `a program that uses a scope, a channel, or another scheduler operation cannot use Std.DynamicForeign or import:c(...): tasks and native calls cannot share an image yet` |
+| A program that spawns a task and imports `Std.DynamicForeign` or has a C import | The first `spawn` expression: `a program that spawns a task cannot use Std.DynamicForeign or import c(...): tasks and native calls cannot share an image yet` |
+| A program without a `spawn` that opens a scope or a channel, or uses another scheduler operation, and imports `Std.DynamicForeign` or has a C import | The first such operation, or the program's own call that reaches it when it is inside the library: `a program that uses a scope, a channel, or another scheduler operation cannot use Std.DynamicForeign or import c(...): tasks and native calls cannot share an image yet` |
 
 ## 5. Isolation between tasks
 
@@ -220,8 +220,8 @@ A payload enum that holds itself, directly or through tuples and other enums, is
 
 <!-- example: check -->
 ```neura
-let error = import:Std.Core.Error;
-let channels = import:Std.Concurrent.Channel;
+import Std.Core.Error as error;
+import Std.Concurrent.Channel as channels;
 
 let report = func(failure: error.Error, failures: channels.Sender<error.PortableError>) {
     failures.send(error.to_portable(failure));
@@ -314,7 +314,7 @@ Isolation means there is nothing else to order: two tasks have no other common s
 
 <!-- example: fragment: one statement that opens a channel of Job values; Job and the channels import are not defined here -->
 ```neura
-let channels = import:Std.Concurrent.Channel;
+import Std.Concurrent.Channel as channels;
 
 let [jobs, next_job, jobs_closer] = channels.open<Job>(64);
 ```
@@ -391,8 +391,8 @@ A host operation that would park its task can instead be **started**. It then ru
 
 <!-- example: fragment: a select over a started sleep and a channel; inbox and handle are not defined -->
 ```neura
-let pending = import:Std.Concurrent.Pending;
-let durations = import:Std.Time.Duration;
+import Std.Concurrent.Pending as pending;
+import Std.Time.Duration as durations;
 
 last sleeping = pending.start_sleep(durations.of_millis(100));
 select {
@@ -507,8 +507,8 @@ A *monitor* is a class whose instances tasks share and whose methods exclude one
 
 <!-- example: run -->
 ```neura
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 /// A running total that tasks share.
 synchronized let Tally = class (
@@ -939,7 +939,7 @@ These establish observed agreement on the fixtures and quanta they run. They are
 
 ## 16. Limits
 
-- **Native code.** A program that uses a scheduler operation (a scope, a spawn, a channel, a timer, a guard, a select, or a parallel map) cannot use `Std.DynamicForeign` or `import:c(...)`. The compiler rejects the combination (section 4.4).
+- **Native code.** A program that uses a scheduler operation (a scope, a spawn, a channel, a timer, a guard, a select, or a parallel map) cannot use `Std.DynamicForeign` or `import c(...)`. The compiler rejects the combination (section 4.4).
 - **Cores.** The reference scheduler runs all tasks on one thread. Only `Parallel.map` uses more than one core (section 12).
 - **Collections.** There are no concurrent collections. Build one on `Guarded<T>` or as an owner task.
 - **Monitors.** A monitor's fields have transferable types, so a monitor keeps a collection in a `Guarded<T>` field. Re-entry is recognized only for calls on the method's own receiver; any other path back into a held monitor traps. A synchronized method that waits holds the guard, and the wait for a guard is not cancellable (section 8.1). Other shared mutable objects are not allowed: the general ownership and aliasing rules stay open under Lifecycle in [Status](Status#open-language-decisions).

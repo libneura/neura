@@ -17,30 +17,32 @@ A module can also export types and functions with implementations. A function si
 
 ## Imports
 
-Use `import:ModuleName` to bring a module into scope, normally under a short local alias:
+An import is a statement, written at the top of a file or directly in a module body. `import Std.Io.Console;` binds the last segment of the path, `Console`; `as` binds another name, normally a short local alias:
 
 <!-- example: check -->
 ```neura
-let console = import:Std.Io.Console;
+import Std.Io.Console as console;
 console.print_line("Hello");
 ```
 
 An import alias shares the file's scope with the members the file declares, so choose an alias that no member of the file uses.
 
-Use `let.promote` in a file or module to make an imported module's exports
-available by their unqualified names. A named import also keeps its alias.
-Use `_` to omit the alias.
+`import * from Module;` makes an imported module's exports available by
+their unqualified names in the file or module that holds it. It binds no
+name of its own: to keep a name for the module as well, write a second
+statement that imports it.
 
 <!-- example: check -->
 ```neura
-let.promote clock = import:Std.Time.Clock;
-let.promote _ = import:Std.Time.Duration;
+import Std.Time.Clock as clock;
+import * from Std.Time.Clock;
+import * from Std.Time.Duration;
 
 let zero: Duration = Zero;
 let current_clock: Clock = nil;
 ```
 
-`let.promote _ = import:Std.Time.*;` promotes exports from the immediate
+`import * from Std.Time.*;` promotes exports from the immediate
 modules in the `Std.Time` directory. Wildcard imports do not recurse into
 subdirectories, and cannot import internal standard library modules from
 project source. Declarations and local bindings take precedence over
@@ -48,21 +50,47 @@ promoted names. Referring to a name provided by multiple promoted modules in
 the same scope is an error. A promoted export remains qualified in its
 defining module and is not automatically re-exported.
 
-`let _ = import:ModuleName;` records the initialization dependency without
+`import { A, B as C } from Module;` promotes only the names it lists, the
+second under the name `C`. A listed name that the module does not export is
+`E0711`.
+
+<!-- example: check -->
+```neura
+import { Duration, of_seconds as seconds } from Std.Time.Duration;
+
+let timeout: Duration = seconds(30);
+```
+
+`import ModuleName as _;` records the initialization dependency without
 bringing any names into scope. For an ordinary value, `let _ = expression;`
 evaluates the expression once and discards the result. This works for local,
 file, and module bindings. Each occurrence has no name to read or redeclare.
+
+An import statement anywhere else, such as in a class body or a function body, is `E0704`. The forms are:
+
+| Statement | Binds |
+| --- | --- |
+| `import Std.Io.Console;` | `Console` |
+| `import Std.Io.Console as console;` | `console` (`as _` binds nothing) |
+| `import "lib/stats.nir" as stats;` | `stats`; an artifact without a selector needs `as` (`E0712`) |
+| `import "lib/stats.nir".Helpers;` | `Helpers`, the selected module's name |
+| `import c("mathops.h", "libmathops.a") as mathops;` | `mathops`; a C header needs `as` (`E0712`) |
+| `import * from Std.Time.Duration;` | every export of the module, or with `.*` of the modules under a prefix |
+| `import { Duration, Zero as Nothing } from Std.Time.Duration;` | the listed exports |
+| `import extensions from App.Words;` | nothing; it enables the module's [extension functions](#extension-sets) |
+
+`import` and `as` are keywords. `c`, `from` and `extensions` are words only in these places: `c` directly after `import` and before `(`, `extensions` directly after `import` and before `from`, and `from` after the `*`, the `}` or `extensions` of an import. A module path segment that is a reserved word, a listed name imported bare that is one, and an alias that is one are `E0284`. The retired expression form `import:Path` is `E0275`, whose fix writes these statements.
 
 For project-local modules, the qualified-name and file layout convention is described in [Project structure](ProjectStructure). The [multi-file example](https://github.com/Kayyo321/neura/blob/main/examples/modules/multi-file/main.nra) shows a project module importing another project module.
 
 ### C headers
 
-`import:c("header.h", "library.a", ...)` imports a C header and links any static libraries or object files named after it. The compiler generates the module from the header's declarations; [Foreign interop](ForeignInterop#c-imports) defines the mapping and the native library the image carries.
+`import c("header.h", "library.a", ...) as name;` imports a C header and links any static libraries or object files named after it. The compiler generates the module from the header's declarations; [Foreign interop](ForeignInterop#c-imports) defines the mapping and the native library the image carries.
 
 <!-- example: fragment: imports mathops.h and libmathops.a, which the page does not provide -->
 ```neura
-let mathops = import:c("mathops.h", "libmathops.a");
-let clib = import:c("stdlib.h");
+import c("mathops.h", "libmathops.a") as mathops;
+import c("stdlib.h") as clib;
 ```
 
 ### Prebuilt NeuraIR modules
@@ -71,11 +99,11 @@ Use a quoted path to import a module from a prebuilt `.nir` artifact. Select a t
 
 <!-- example: fragment: imports lib/stats.nir, a prebuilt module the page does not provide -->
 ```neura
-let stats = import:"lib/stats.nir";
-let helpers = import:"lib/stats.nir".Helpers;
+import "lib/stats.nir" as stats;
+import "lib/stats.nir".Helpers as helpers;
 ```
 
-Without a selector, the compiler chooses the module whose source filename convention matches the artifact's filename. If none matches, it uses the sole top-level project module when there is exactly one. Relative paths are searched beside the importing file and in its `-I` roots. More than one candidate is an error. For a named project import such as `import:Stats`, the compiler looks for `stats.nra` first and falls back to `stats.nir` if there is no source candidate. Wildcard imports enumerate source modules.
+Without a selector, the compiler chooses the module whose source filename convention matches the artifact's filename. If none matches, it uses the sole top-level project module when there is exactly one. Relative paths are searched beside the importing file and in its `-I` roots. More than one candidate is an error. For a named project import such as `import Stats;`, the compiler looks for `stats.nra` first and falls back to `stats.nir` if there is no source candidate. Wildcard imports enumerate source modules.
 
 To package a library, write it as an ordinary module and run `neura emit-ir stats.nra -o lib/stats.nir`. The artifact includes its dependencies, compiled code, types, and initializers. It exposes the module's exported members with the same access rules as a source import. During compilation, compatible copies of a shared dependency join into one definition with one type identity and one initialization. Project dependencies share identity when the recorded source paths match. Incompatible copies or a project source included directly and through an artifact produce an error.
 
@@ -114,7 +142,7 @@ A callback is a non-generic module function whose parameters are host data and w
 
 ### Extension sets
 
-`extension let name = func(receiver: T, ...) ...;` declares an extension function in a file or a module. It is an ordinary function, callable as one, that may also be called as a member of its first parameter's type. `let.extensions alias = import:Module;` is an import that also enables the extension functions the module exports, in the file or module that contains the declaration; `alias` is an ordinary import alias.
+`extension let name = func(receiver: T, ...) ...;` declares an extension function in a file or a module. It is an ordinary function, callable as one, that may also be called as a member of its first parameter's type. `import extensions from Module;` enables the extension functions the module exports, in the file or module that contains the statement. It binds no name; an ordinary import names the module for qualified calls.
 
 <!-- example: fragment: two files; the second imports the first as App.Words -->
 ```neura
@@ -126,7 +154,8 @@ let Words = module (
 );
 
 // In a file that uses it:
-let.extensions words = import:App.Words;
+import App.Words as words;
+import extensions from App.Words;
 
 let loud = "ready".shout();
 let same = words.shout("ready", marks: 2);
@@ -134,14 +163,14 @@ let same = words.shout("ready", marks: 2);
 
 | Rule | Detail |
 | --- | --- |
-| A file or module enables its own extension functions and those of the modules it imports with `let.extensions`. | A plain `import` enables nothing. Enabling is not inherited by importers, not exported, and not available in a function body. A module without extension functions is still imported. |
+| A file or module enables its own extension functions and those of the modules it names in `import extensions from`. | A plain `import` enables nothing. Enabling is not inherited by importers, not exported, and not available in a function body. A module without extension functions is still imported. |
 | `value.name(arguments)` looks for an extension function last. | On the static type of `value`: an accessible member of the type or its bases and an intrinsic member, then a function of the [primitive companion](Types#primitive-companions), then the enabled extension functions named `name` whose first parameter accepts the receiver: an equal type, a base class or interface of it, the referent of a `&T`, or a type that [inference](Polymorphism#type-argument-inference) solves. The first step that finds something wins, so a member of the same name hides an extension function, and a private member, which is not accessible outside its class, does not. |
 | Two enabled extension functions that accept the receiver are `E0315`. | Whatever the order of the imports and however the receiver types relate. The qualified call `alias.name(value, ...)` is the way out. The alternatives of one `or func` group are one function, chosen by the overload rules. Without a set that enables it, the member is unknown (`E0305`), with a help naming the set when an imported module exports one. |
 | The call is the ordinary call `name(value, arguments)`. | The receiver is evaluated first and once, and is the first argument; named arguments and defaults apply to the others. A nil receiver is passed, not trapped. To change a primitive receiver, the first parameter is `&T`, and the receiver obeys the borrow rules of a `&T` argument. |
 | An extension function has the access of any function of its module. | It reaches no private member of the receiver's class, adds no storage, overrides nothing, and satisfies no interface requirement. `value.name` without a call is `E0316`: an extension function is not a bound method. |
-| The forms are checked as they are written. | `extension` on something that is not a function, without a parameter, in a class or a block, or with `static`, and `let.extensions` on something that is not a module import, in a block, or with `promote`, a wildcard, `_`, `const` or a C header are `E0228`. A first parameter that is variadic, a bare type parameter without a bound, `void`, or a function type is `E0488`. |
+| The forms are checked as they are written. | `extension` on something that is not a function, without a parameter, in a class or a block, or with `static`, are `E0228`. A first parameter that is variadic, a bare type parameter without a bound, `void`, or a function type is `E0488`. |
 
-`extension` is a [modifier](CoreLanguage#modifiers) and a [reserved word](CoreLanguage#reserved-words), so a call such as `path.extension()` keeps its meaning; `extensions` is a word only directly after `let.`. A prebuilt `.nir` module marks each extension function with the `function.extension` attribute ([NeuraIR format](NirFormat#revision-110-symbol-attributes-and-deferred-initialization)), so an importer enables its set as it enables a source module's.
+`extension` is a [modifier](CoreLanguage#modifiers) and a [reserved word](CoreLanguage#reserved-words), so a call such as `path.extension()` keeps its meaning; `extensions` is a word only between `import` and `from`. A prebuilt `.nir` module marks each extension function with the `function.extension` attribute ([NeuraIR format](NirFormat#revision-110-symbol-attributes-and-deferred-initialization)), so an importer enables its set as it enables a source module's: `import "texts.nir" as texts;` then `import extensions from Texts;`, which names the module the artifact holds.
 
 ## Interfaces and inheritance
 
@@ -165,7 +194,7 @@ Use `override let` or `override const` when defining an inherited member, includ
 
 <!-- example: check -->
 ```neura
-let program = import:Std.Program;
+import Std.Program as program;
 
 let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
@@ -195,8 +224,8 @@ A module that overrides `main` can leave work to the modules that inherit it, as
 
 <!-- example: run -->
 ```neura
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let Server = module:program.Entry (
     export let serve = func(path: string) -> string;
@@ -273,8 +302,8 @@ rules](Types#static-initialization).
 
 <!-- example: fragment: imports Settings, which needs a second source file, settings.nra, that the page describes in prose -->
 ```neura
-let console = import:Std.Io.Console;
-let settings = import:Settings;   // settings.nra initializes first
+import Std.Io.Console as console;
+import Settings as settings;   // settings.nra initializes first
 
 console.print_line("starting");               // runs second
 let banner: string = "[" + settings.label + "]";  // runs third
@@ -295,8 +324,8 @@ global.
 
 <!-- example: run -->
 ```neura
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let names: string[] = ["ada", "grace"];
 

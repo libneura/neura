@@ -54,8 +54,8 @@
     <section class="section" id="example">
       <div class="listing">
         <p class="listing-name"><a href="source/examples/hello-world/hello-world.nra.html">examples/hello-world/hello-world.nra</a> <span>Neura</span></p>
-        <pre data-source="examples/hello-world/hello-world.nra"><code><span class="k">let</span> console = <span class="k">import</span>:Std.Io.Console;
-<span class="k">let</span> program = <span class="k">import</span>:Std.Program;
+        <pre data-source="examples/hello-world/hello-world.nra"><code><span class="k">import</span> Std.Io.Console <span class="k">as</span> console;
+<span class="k">import</span> Std.Program <span class="k">as</span> program;
 
 <span class="k">let</span> HelloWorld = <span class="k">module</span>:program.Entry ( <span class="c">// HelloWorld inherits Std.Program.Entry (main)</span>
     <span class="k">export</span> <span class="k">override</span> <span class="k">let</span> main = <span class="k">func</span>(args: string[]) -&gt; program.ExitCode {

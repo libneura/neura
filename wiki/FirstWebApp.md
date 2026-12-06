@@ -27,12 +27,12 @@ Save this as `app.nra`. It is [`examples/apps/web-counter/app.nra`](https://gith
 ```neura
 // Your first Neura web app (docs/apps/WebApp.md): a page with a heading and a counter component, styled by a
 // stylesheet and mounted on the element #app. A click renders the counter alone; the heading is not rendered again.
-let console = import:Std.Io.Console;
-let error = import:Std.Core.Error;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
-let ui = import:Std.Ui;
-let web = import:Std.Web;
+import Std.Io.Console as console;
+import Std.Core.Error as error;
+import Std.Program as program;
+import Std.Core.Result as result;
+import Std.Ui as ui;
+import Std.Web as web;
 
 const PageStyles = css {
     .page { font-family: system-ui, sans-serif; max-width: 30rem; margin: 3rem auto; }

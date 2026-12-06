@@ -444,7 +444,7 @@ An exported instance field can have a getter and a setter. Each is an accessor c
 
 <!-- example: check -->
 ```neura
-let failure = import:Std.Core.Failure;
+import Std.Core.Failure as failure;
 
 let MyData = class (
     export let data: string = "";
@@ -502,7 +502,7 @@ A class hook clause is a rule about every reference of a class: a `get` clause r
 
 <!-- example: check -->
 ```neura
-let failure = import:Std.Core.Failure;
+import Std.Core.Failure as failure;
 
 let Session = class (
     | get: instance;
@@ -570,7 +570,7 @@ let text = describe(origin);
 
 <!-- example: check -->
 ```neura
-let failure = import:Std.Core.Failure;
+import Std.Core.Failure as failure;
 
 let my_data: class (
     export let data: string = "";
@@ -697,8 +697,8 @@ enums, so a tree needs no link class:
 
 <!-- example: run -->
 ```neura
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let Tree = enum (Empty, Leaf(int), Branch { left: Tree, right: Tree });
 
@@ -856,7 +856,7 @@ A file or module can declare a JSON codec for an acyclic record or enum. The res
 
 <!-- example: check -->
 ```neura
-let json = import:Std.Encoding.Json;
+import Std.Encoding.Json as json;
 let Account = record (id: uint64, label: string);
 let AccountJson = derive json.Codec<Account> {
     field Account.label: "display_name";
@@ -954,7 +954,7 @@ A value check is not enough: a function can reach shared mutable state without b
 
 For a virtual call or a call through a function value, the compiler takes the union over every override and over every function value of that type that code which can run creates (the program's own functions, initializers, and what they reach), so it can reject a call because of an implementation that never runs. Narrow the type, or pass the needed value as an argument. The diagnostic lists the chain of calls from the `spawn` to the offending operation. `neura check --task-safety` prints the verdict for every function of the program. The task that runs `main` is not restricted.
 
-Under the last rule a program cannot both use tasks and use `Std.DynamicForeign` or `import:c(...)`. The compiler rejects the combination for any scheduler operation, not only a `spawn`: a scope, a channel, a timer, a guard, a select, or a parallel map. A parallel map's worker must also issue no host request, use no scheduler operation, and not use an object's identity; [Concurrency](Concurrency#12-multicore-parallelmap) gives the rule.
+Under the last rule a program cannot both use tasks and use `Std.DynamicForeign` or `import c(...)`. The compiler rejects the combination for any scheduler operation, not only a `spawn`: a scope, a channel, a timer, a guard, a select, or a parallel map. A parallel map's worker must also issue no host request, use no scheduler operation, and not use an object's identity; [Concurrency](Concurrency#12-multicore-parallelmap) gives the rule.
 
 ## Inference, conversions, equality, and absence
 

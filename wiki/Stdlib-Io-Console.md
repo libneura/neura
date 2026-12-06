@@ -77,7 +77,7 @@ The following public declarations are taken from the module source; each links t
 `Console.format(pattern, args...)` and the static `Console.Formatter.format` return a UTF-8 string. `print` and `println` format to stdout, and `eprint` and `eprintln` format to stderr. The two newline forms append one LF. The module functions have `try_` counterparts that return a `Result` containing the string or `Unit`. For an existing `Std.Core.Variadic.Argument[]`, use `vformat` or `try_vformat`. Use `write`, `print_line`, or `error_line` for already-formatted text that may contain literal braces.
 
 ```neura
-let console = import:Std.Io.Console;
+import Std.Io.Console as console;
 
 console.println("{}, {}", "hello", "Neura");           // hello, Neura
 console.println("{{{1}}}: {0:#06x}", 42, "value");     // {value}: 0x002a

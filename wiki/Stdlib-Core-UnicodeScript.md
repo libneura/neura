@@ -84,8 +84,8 @@ The following sections are taken from the [standard library specification](Stdli
 
 <!-- example: check -->
 ```neura
-let character = import:Std.Core.Character;
-let unicode_script = import:Std.Core.UnicodeScript;
+import Std.Core.Character as character;
+import Std.Core.UnicodeScript as unicode_script;
 
 let sigma = character.of(931);
 let lower = sigma.to_lower();                        // σ, U+03C3

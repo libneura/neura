@@ -78,7 +78,7 @@ The result is a `ForeignValue`. A pointer result is an `Address` segment of size
 
 ## C imports
 
-`import:c("header.h", "library.a", ...)` imports the declarations of a C header as a module. Any further strings name static libraries (`.a`, `.lib`) or object files (`.o`, `.obj`) to link into the image. A header-only import such as `import:c("stdlib.h")` calls functions that the C library already provides.
+`import c("header.h", "library.a", ...) as name;` imports the declarations of a C header as a module and binds it to `name`. Any further strings name static libraries (`.a`, `.lib`) or object files (`.o`, `.obj`) to link into the image. A header-only import such as `import c("stdlib.h")` calls functions that the C library already provides.
 
 <!-- example: fragment: imports mathops.h and libmathops.a, which the page does not provide -->
 ```neura

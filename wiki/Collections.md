@@ -46,8 +46,8 @@ An expected array or list type determines the result and the integer type of the
 
 <!-- example: run -->
 ```neura
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 export let Main = module : program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
@@ -111,9 +111,9 @@ The same loop visits any value that implements `Std.Collections.Iterable<T>`, ca
 
 <!-- example: run -->
 ```neura
-let console = import:Std.Io.Console;
-let frozen = import:Std.Collections.Frozen;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Collections.Frozen as frozen;
+import Std.Program as program;
 
 let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

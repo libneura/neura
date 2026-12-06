@@ -48,7 +48,7 @@ A primitive conforms only through its companion module, which declares `module i
 
 <!-- example: check -->
 ```neura
-let.promote _ = import:Std.Core.Arithmetic;
+import * from Std.Core.Arithmetic;
 
 let sum = func<T: Additive<T>>(items: T[]) -> T {
     let total = T.zero();

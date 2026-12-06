@@ -164,6 +164,26 @@ sealed let Square = class implements Shape (
 
 A word written twice, or a pair that does not combine, is [E0274](../diagnostics/E0274.md). The earlier dot forms, such as `let.override` and `get.virtual`, are [E0273](../diagnostics/E0273.md), and the tags `.Sealed` and `.Synchronized` are [E0294](../diagnostics/E0294.md); `neura check --fix` rewrites both into the words, which changes nothing else in the program. A member that only implements an interface's requirement takes no `override` ([E0591](../diagnostics/E0591.md)).
 
+## Import statements
+
+An import is a statement at the top of a file or directly in a module body ([Imports](Modules.md#imports)). It binds the last segment of its path, or the name after `as`; `import * from` and `import { ... } from` promote a module's exports, all of them or the listed ones; and `import extensions from` enables a module's extension functions.
+
+<!-- example: check -->
+```neura
+import Std.Io.Console;
+import Std.Core.Error as errors;
+import * from Std.Core.Error;
+import { Duration, of_seconds as seconds } from Std.Time.Duration;
+
+let wait: Duration = seconds(2);
+let kind: errors.ParseErrorKind = ParseErrorKind.Empty;
+let greet = func {
+    Console.print_line("hello");
+};
+```
+
+Each statement makes the declaration that the expression form `import:Path` made, so a program builds the same image with either. The expression form, with `let.promote` and `let.extensions`, is retired: `import:` is [E0275](../diagnostics/E0275.md), whose fix writes the statements, and `let.promote` or `let.extensions` without an import is [E0273](../diagnostics/E0273.md). A listed name the module does not export is [E0711](../diagnostics/E0711.md), and a C header or an artifact without a selector imported without `as` is [E0712](../diagnostics/E0712.md). An import statement in a class, interface, record or singleton body is [E0704](../diagnostics/E0704.md); the expression form was accepted there. `promote` is no longer a keyword.
+
 ## Laws
 
 0.3.1 ships Phase 1 of [laws and mathematical proofs](../design/Laws031.md): module-level `law (...)` declarations with `| proof:` and `proof let`, checked at compile time and erased before optimization and circuit conversion. Phases 2 to 4 of that design stay on the roadmap. The design page records the grammar, the proof rules, the NeuraIR revision, the diagnostics, and what 0.3.1 must demonstrate.

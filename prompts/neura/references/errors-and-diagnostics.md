@@ -242,8 +242,8 @@ Every message and code below was produced by `neura check --error-format=short` 
 | Diagnostic | Cause and fix |
 | --- | --- |
 | `E0701` `cannot resolve import 'Acme.Nothing'` | Wrong name or missing `-I` source root. Retired `SysIo`/`Test` imports name their replacements. |
-| `E0704` `let.promote requires an unannotated import alias` | Promote only `import:` expressions. |
-| `E0431` `expected a local value binding` | `let.promote` or `export` inside a function; move it to file or module level. |
+| `E0704` `an import statement cannot stand in a class body` | Move the import to the top of the file or into a module body. |
+| `E0431` `expected a local value binding` | `export` inside a function; move it to file or module level. |
 | `E0431` `loop control is only allowed inside a loop` | `break`/`continue` outside a loop. |
 | `E0803` `the program has no entry point: no module overrides Std.Program.Entry.main` | `neura build` needs an entry module; use `check` or `test` for libraries. |
 | `E0603` `spawn requires an enclosing scope block in the same function body` | Wrap the spawns in `scope { ... }` in that function. |

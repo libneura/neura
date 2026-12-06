@@ -22,7 +22,7 @@ The standard library is Neura source installed with the tool and compiled with e
 ## How the library is organized
 
 - **One module per type.** `Std.Collections.ArrayList` is the file `stdlib/std/collections/array-list.nra`. The module `ArrayList` exports the class `ArrayList<T>` and functions that build one (`create`, `of`, `filled`, `wrap`).
-- So with `let lists = import:Std.Collections.ArrayList;` the **type** is `lists.ArrayList<string>` and a **new value** is `lists.create<string>()`. Several classes have private constructors; always prefer the module's factory functions over `new`.
+- So with `import Std.Collections.ArrayList as lists;` the **type** is `lists.ArrayList<string>` and a **new value** is `lists.create<string>()`. Several classes have private constructors; always prefer the module's factory functions over `new`.
 - Enums live in their module too: `optional.Optional<int>.Some(1)`, `result.Result<int>.Ok(1)`, `ordering.Ordering.Less`.
 - Expected failures return `Result<T>` (an `Ok(T)` or `Err(Error)`); absent values are `Optional<T>` (`Some(T)` or `None`). Violated preconditions (a bad index, an invalid argument) trap.
 - Functions that touch the outside world (files, network, clock, environment, entropy) are host services. They are granted by default and can be denied with `--deny-*` options, in which case they return an `Io` error of kind `CapabilityDenied`.

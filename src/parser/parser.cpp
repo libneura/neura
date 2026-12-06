@@ -128,6 +128,9 @@ private:
 
     const std::vector<Token>& tokens_;
     bool template_neura_;
+    // Set for the parser of an interpolated string's hole, whose tokens end
+    // in an end token that is not the end of the file.
+    bool fragment_{};
     std::vector<std::size_t>* tag_sigils_;
     std::size_t cursor_{};
     // Syntax errors found so far (Tooling.md, Diagnostics): the parser
@@ -4373,7 +4376,9 @@ private:
 
     // At `with`: a `(` follows, and the token after its matching `)` is `{`
     // or the end of the file, where a copy that lacks its braces reports
-    // them, as no call could be completed there either.
+    // them, as no call could be completed there either. The end of a
+    // template hole or head, or of an interpolated string's hole, is not
+    // the end of the file: `{with(3)}` there is a call.
     bool copy_follows() const {
         if (!next_is(1, "(")) return false;
         std::size_t depth = 0;
@@ -4382,7 +4387,8 @@ private:
             else if (next_is(index, ")") || next_is(index, "]") || next_is(index, "}")) {
                 if (depth == 0) return false;
                 if (--depth == 0)
-                    return next_is(index + 1, "{") || kind_at(index + 1, TokenKind::End);
+                    return next_is(index + 1, "{") ||
+                           (kind_at(index + 1, TokenKind::End) && !template_neura_ && !fragment_);
             } else if (tokens_[cursor_ + index].kind == TokenKind::End) return false;
         }
         return false;
@@ -4484,6 +4490,7 @@ private:
         };
         const auto hole_expression = [&](const InterpolationPart& part) {
             Parser nested(part.tokens, false, tag_sigils_);
+            nested.fragment_ = true;
             try {
                 auto value = nested.expression();
                 if (!nested.at_end())

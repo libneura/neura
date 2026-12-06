@@ -410,7 +410,7 @@ let work = func(x: int) -> int => x + 1;
         scope {
             let task = spawn work(1);
         }
-]=] "8:24" "a program that spawns a task cannot use Std.DynamicForeign or import:c")
+]=] "8:24" "a program that spawns a task cannot use Std.DynamicForeign or import c")
 
 # The same rule without a spawn: the loader refuses any image that has a scheduler operation beside native
 # bindings, so the compiler says so first.
@@ -419,7 +419,7 @@ import Std.DynamicForeign.Linker as foreign;
 import Std.Concurrent.Channel as channels;
 " [=[
         let [sender, receiver, closer] = channels.open<int>(1);
-]=] "8:42" "a program that uses a scope, a channel, or another scheduler operation cannot use Std.DynamicForeign or import:c")
+]=] "8:42" "a program that uses a scope, a channel, or another scheduler operation cannot use Std.DynamicForeign or import c")
 
 # Hook dispatch follows all clause targets of the static type. A base
 # reference can run the derived getter, even when the base getter is safe.

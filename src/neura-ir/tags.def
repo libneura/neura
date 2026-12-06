@@ -188,12 +188,12 @@ NEURA_TAG(Owner, 63, Documentation, Declarations, informational, true, "team:t",
 // Interop and layout
 NEURA_TAG(Export, 64, Interop, Callables, reserved, false, "symbol:t?", "0.2.0",
           "make the function callable from C",
-          "Neura calls C through import:c; C cannot call into an image yet")
+          "Neura calls C through import c(...); C cannot call into an image yet")
 NEURA_TAG(Callback, 65, Interop, Callables, reserved, false, "", "0.2.0",
           "a function C code may call back",
           "pass a Neura function value to Std.DynamicForeign, which supports upcalls")
 NEURA_TAG(NativeName, 66, Interop, Callables | Values, reserved, false, "name:t", "0.2.0",
-          "the C symbol name of a declaration", "import:c names declarations as the header does")
+          "the C symbol name of a declaration", "import c(...) names declarations as the header does")
 NEURA_TAG(Repr, 67, Interop, Class | Enum, reserved, false, "layout:n", "0.2.0", "a fixed memory layout",
           "object layout is the runtime's; marshal through Std.DynamicForeign")
 NEURA_TAG(Align, 68, Interop, Class | Field, reserved, false, "bytes:i", "0.2.0", "a minimum alignment",

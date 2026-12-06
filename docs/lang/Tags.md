@@ -365,9 +365,9 @@ Each table gives a tag's signature, the declarations it applies to, its status, 
 
 | Tag | Applies to | Status | Meaning |
 | --- | --- | --- | --- |
-| `.Export(symbol: string?)` | functions, methods | reserved | Make the function callable from C. Instead: Neura calls C through import:c; C cannot call into an image yet. |
+| `.Export(symbol: string?)` | functions, methods | reserved | Make the function callable from C. Instead: Neura calls C through import c(...); C cannot call into an image yet. |
 | `.Callback` | functions, methods | reserved | A function C code may call back. Instead: pass a Neura function value to Std.DynamicForeign, which supports upcalls. |
-| `.NativeName(name: string)` | functions, methods, fields, file and module bindings | reserved | The C symbol name of a declaration. Instead: import:c names declarations as the header does. |
+| `.NativeName(name: string)` | functions, methods, fields, file and module bindings | reserved | The C symbol name of a declaration. Instead: import c(...) names declarations as the header does. |
 | `.Repr(layout: name)` | classes, enums | reserved | A fixed memory layout. Instead: object layout is the runtime's; marshal through Std.DynamicForeign. |
 | `.Align(bytes: integer)` | classes, fields | reserved | A minimum alignment. Instead: object layout is the runtime's; marshal through Std.DynamicForeign. |
 | `.Packed` | classes | reserved | No padding between fields. Instead: object layout is the runtime's; marshal through Std.DynamicForeign. |

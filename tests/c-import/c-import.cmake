@@ -57,25 +57,24 @@ foreach(name IN ITEMS c-import qsort nullability umbrella)
     endif()
 endforeach()
 
-# The import statement of a C header builds the image of the expression
-# form it replaces (Modules.md, Imports; tests/imports/statement-images.py
-# has the other rows).
+# The retired expression form of a C header import is E0275, whose fix
+# writes the import statement of the rewrite table (Modules.md, Imports).
 file(READ "${tests}/c-import.nra" program)
 set(expression_form "let mathops = import:c(\"mathops.h\", \"libmathops.a\");")
 set(statement_form "import c(\"mathops.h\", \"libmathops.a\") as mathops;")
 string(REPLACE "${statement_form}" "${expression_form}" expression_program "${program}")
-string(REPLACE "${expression_form}" "${statement_form}" statement_program "${program}")
-if(expression_program STREQUAL statement_program)
-    message(FATAL_ERROR "c-import.nra imports mathops.h in neither form")
+if(expression_program STREQUAL program)
+    message(FATAL_ERROR "c-import.nra does not import mathops.h with an import statement")
 endif()
 file(WRITE "${TEST_DIR}/expression-form.nra" "${expression_program}")
-file(WRITE "${TEST_DIR}/statement-form.nra" "${statement_program}")
-expect_ok(expression build --no-source-map expression-form.nra -o expression-form.nvr)
-expect_ok(statement build --no-source-map statement-form.nra -o statement-form.nvr)
-execute_process(COMMAND "${CMAKE_COMMAND}" -E compare_files "${TEST_DIR}/expression-form.nvr"
-                "${TEST_DIR}/statement-form.nvr" RESULT_VARIABLE different)
-if(NOT different STREQUAL "0")
-    message(FATAL_ERROR "the import statement of mathops.h builds another image than 'import:c(...)'")
+neura(retired check expression-form.nra)
+if(retired_status STREQUAL "0" OR NOT retired_stderr MATCHES "error\\[E0275\\]")
+    message(FATAL_ERROR "the expression form of a C header import is not E0275:\n${retired_stderr}")
+endif()
+expect_ok(fixed check --fix --fix-only=E0275 expression-form.nra)
+file(READ "${TEST_DIR}/expression-form.nra" fixed_program)
+if(NOT fixed_program STREQUAL program)
+    message(FATAL_ERROR "E0275's fix of the C header import wrote:\n${fixed_program}")
 endif()
 
 # A repeated build reproduces the image, the image round-trips through

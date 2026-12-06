@@ -49,7 +49,7 @@ An `if` condition may open with one `let` declaration, a `;`, and then the condi
 
 <!-- example: fragment: run this body after introducing the import aliases from Construction -->
 ```neura
-let console = import:Std.Io.Console;
+import Std.Io.Console as console;
 
 let bytes: uint8[] = [104, 105];
 
@@ -94,7 +94,7 @@ Numbers, strings, enums, and other values that cannot be `nil` are still not con
 
 <!-- example: check -->
 ```neura
-let console = import:Std.Io.Console;
+import Std.Io.Console as console;
 
 let LogEntry = class (
     export last message: string;
@@ -350,8 +350,8 @@ It allows multiple references to the same storage without exposing raw memory or
 
 <!-- example: check -->
 ```neura
-let cell = import:Std.Core.Cell;
-let.promote _ = import:Std.Core.Pointer;
+import Std.Core.Cell as cell;
+import * from Std.Core.Pointer;
 
 let storage = cell.of<int64>(10);
 let p: Pointer<int64> = new(storage);
@@ -422,8 +422,8 @@ No `write()`, `handle()`, mutable indexing, or mutable-borrow method is availabl
 
 <!-- example: check -->
 ```neura
-let cell = import:Std.Core.Cell;
-let.promote _ = import:Std.Core.Pointer;
+import Std.Core.Cell as cell;
+import * from Std.Core.Pointer;
 
 let sum = func(data: ConstPointer<int64>) -> int64 {
     return data.read();
@@ -483,7 +483,7 @@ Unlike an unchecked array pointer, it never permits access outside the valid col
 
 <!-- example: check -->
 ```neura
-let.promote _ = import:Std.Core.Pointer;
+import * from Std.Core.Pointer;
 
 let new_view = func -> ListPointer<int64> {
     let data: int64[] = [10, 20, 30, 40, 50];
@@ -611,7 +611,7 @@ let Point = class (
     };
 );
 
-let.promote _ = import:Std.Core.Pointer;
+import * from Std.Core.Pointer;
 
 let owner: UniquePointer<Point> = new(new Point(1, 2));
 
@@ -701,7 +701,7 @@ It is intended for data structures, graph representations, shared application ob
 
 <!-- example: fragment: the same statements run in tests/pointer/spec-shared.nra, inside a main -->
 ```neura
-let.promote _ = import:Std.Core.Pointer;
+import * from Std.Core.Pointer;
 
 let Node = class (
     export let value: int64 = 0;
@@ -789,8 +789,8 @@ It is useful for parent references, observers, caches, and object graphs in whic
 
 <!-- example: fragment: the same statements run in tests/pointer/spec-shared.nra, inside a main -->
 ```neura
-let.promote _ = import:Std.Core.Pointer;
-let optional = import:Std.Core.Optional;
+import * from Std.Core.Pointer;
+import Std.Core.Optional as optional;
 
 let resource: SharedPointer<Point> = new(new Point(3, 4));
 
@@ -853,8 +853,8 @@ Unlike a strong pointer, a soft reference allows the runtime to discard its targ
 
 <!-- example: fragment: the same statements run in tests/pointer/spec-shared.nra, inside a main -->
 ```neura
-let.promote _ = import:Std.Core.Pointer;
-let optional = import:Std.Core.Optional;
+import * from Std.Core.Pointer;
+import Std.Core.Optional as optional;
 
 let data: int64[] = [10, 20, 30];
 
@@ -940,7 +940,7 @@ These restrictions require compiler enforcement, including checks of generic typ
 
 <!-- example: fragment: the same statements run in tests/pointer/spec-atomic-locked.nra, inside a main -->
 ```neura
-let.promote _ = import:Std.Core.Pointer;
+import * from Std.Core.Pointer;
 
 #Immutable
 let Config = class (
@@ -1025,7 +1025,7 @@ The implementation should reuse Neura's existing `Std.Concurrent.Guarded<T>` syn
 
 <!-- example: fragment: the same statements run in tests/pointer/spec-atomic-locked.nra, inside a main -->
 ```neura
-let.promote _ = import:Std.Core.Pointer;
+import * from Std.Core.Pointer;
 
 let counter: LockedPointer<int64> = new(0);
 
@@ -1155,10 +1155,10 @@ The following program uses every pointer type. `neura check` accepts it, and it 
 
 <!-- example: check -->
 ```neura
-let.promote _ = import:Std.Core.Pointer;
-let cell = import:Std.Core.Cell;
-let optional = import:Std.Core.Optional;
-let program = import:Std.Program;
+import * from Std.Core.Pointer;
+import Std.Core.Cell as cell;
+import Std.Core.Optional as optional;
+import Std.Program as program;
 
 // ---------- Models ----------
 

@@ -1900,11 +1900,7 @@ Json AnalysisSession::completion(const EditorDocument &doc, std::size_t offset, 
         return end >= word.size() && doc.source.substr(end - word.size(), word.size()) == word &&
                (end == word.size() || !identifier(doc.source[end - word.size() - 1]));
     };
-    if (import_at != std::string::npos && doc.source[import_at] == ':') {
-        auto word_end = import_at;
-        while (word_end && std::isspace(static_cast<unsigned char>(doc.source[word_end - 1]))) --word_end;
-        importing = word_before(word_end, "import");
-    } else if (import_at != std::string::npos && import_at + 1 < qualified_start) {
+    if (import_at != std::string::npos && import_at + 1 < qualified_start) {
         // An import statement: the path after `import`, or after `from` in
         // `import * from`, `import { ... } from` and `import extensions from`
         // (Modules.md, Imports).
@@ -2185,8 +2181,6 @@ Json AnalysisSession::completion(const EditorDocument &doc, std::size_t offset, 
     const bool modifier_context = text_before(0) == "." && (text_before(1) == "let" || text_before(1) == "const");
     if (modifier_context) {
         if (text_before(1) == "let" && !in_function) {
-            if (!enclosing.declaration || enclosing.declaration->kind == Declaration::Kind::Module)
-                add("promote", 14, "Bring an imported module's exports into this scope");
             if (enclosing.declaration && enclosing.declaration->kind == Declaration::Kind::Class)
                 add("as", 14, "Declare a class cast");
         }

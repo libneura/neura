@@ -985,13 +985,13 @@ void TaskAnalysis::check() const {
     }
     if (native && first_spawn) {
         throw Diagnostic(first_spawn->span,
-                         "a program that spawns a task cannot use Std.DynamicForeign or import:c(...): "
+                         "a program that spawns a task cannot use Std.DynamicForeign or import c(...): "
                          "tasks and native calls cannot share an image yet").with_code("E0604");
     }
     if (native) {
         throw Diagnostic(user_site(first_operation_owner, first_operation->span),
                          "a program that uses a scope, a channel, or another scheduler operation cannot use "
-                         "Std.DynamicForeign or import:c(...): tasks and native calls cannot share an image yet")
+                         "Std.DynamicForeign or import c(...): tasks and native calls cannot share an image yet")
             .with_code("E0604");
     }
 }

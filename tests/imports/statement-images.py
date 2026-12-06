@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Each import statement builds the image of the `import:` declaration it replaces.
+"""Two spellings of one import statement build the same image.
 
-One program per row of the rewrite table (docs/lang/Modules.md, Imports):
-the program is built with `--no-source-map` once with the expression form
-and once with the statement form, and the two images must be byte for byte
-the same. The C header row is in tests/c-import/c-import.cmake, which has
-the header, the library and libclang.
+The import statements replaced the retired `import:` expression, and the
+commits that wrote them compared each statement's image with the image of
+the expression it replaced. What stays to check is that the spellings the
+statements allow for one import mean the same: each row builds a program
+with `--no-source-map` once with each spelling, and the two images must be
+byte for byte the same.
 
 Usage: statement-images.py <neura>
 """
@@ -26,38 +27,20 @@ let Main = module : program.Entry (
 );
 """
 
-# (name, expression form, statement form, main body)
+# (name, one spelling, the other, main body)
 ROWS = [
-    ("alias", "let console = import:Std.Io.Console;", "import Std.Io.Console as console;",
-     'console.print_line("a");'),
-    ("last-segment", "let Console = import:Std.Io.Console;", "import Std.Io.Console;",
-     'Console.print_line("b");'),
-    ("discard", "let _ = import:Settings;", "import Settings as _;", "let n = 1;"),
-    ("promote", "let.promote _ = import:Std.Time.Duration;", "import * from Std.Time.Duration;",
-     "let d: Duration = of_seconds(2);"),
-    ("promote-prefix", "let.promote _ = import:Std.Time.*;", "import * from Std.Time.*;",
-     "let d: Duration = of_seconds(3);"),
-    ("named-promote", "let.promote errors = import:Std.Core.Error;",
-     "import Std.Core.Error as errors;\nimport * from Std.Core.Error;",
-     "let kind: errors.ParseErrorKind = ParseErrorKind.Empty;"),
-    ("named-promote-after", "let.promote errors = import:Std.Core.Error;",
+    ("implicit-name", "import Std.Io.Console;", "import Std.Io.Console as Console;", 'Console.print_line("b");'),
+    ("named-promote-order", "import Std.Core.Error as errors;\nimport * from Std.Core.Error;",
      "import * from Std.Core.Error;\nimport Std.Core.Error as errors;",
-     "let kind: errors.ParseErrorKind = ParseErrorKind.Syntax;"),
-    ("extensions", "let.extensions words = import:App.Words;",
-     "import App.Words as words;\nimport extensions from App.Words;",
+     "let kind: errors.ParseErrorKind = ParseErrorKind.Empty;"),
+    ("listed-or-all", "import { Duration, of_seconds } from Std.Time.Duration;", "import * from Std.Time.Duration;",
+     "let d: Duration = of_seconds(2);"),
+    ("extensions-order", "import App.Words as words;\nimport extensions from App.Words;",
+     "import extensions from App.Words;\nimport App.Words as words;",
      'console.print_line("ready".shout() + words.shout("set", marks: 2));'),
-    ("artifact", 'let stats = import:"lib/stats.nir";', 'import "lib/stats.nir" as stats;',
-     "let total = stats.add(1, 2);"),
-    ("artifact-selector", 'let helpers = import:"lib/stats.nir".Stats;',
-     'import "lib/stats.nir".Stats as helpers;', "let total = helpers.add(3, 4);"),
-    ("artifact-selector-name", 'let Stats = import:"lib/stats.nir".Stats;', 'import "lib/stats.nir".Stats;',
+    ("selector-name", 'import "lib/stats.nir".Stats;', 'import "lib/stats.nir".Stats as Stats;',
      "let total = Stats.add(5, 6);"),
 ]
-
-SETTINGS = """let Settings = module (
-    export let level = 3;
-);
-"""
 
 WORDS = """let Words = module (
     export extension let shout = func(text: string, marks: int = 1) -> string {
@@ -81,9 +64,9 @@ def run(*arguments, cwd):
 
 def image(directory: Path, name: str, imports: str, body: str) -> bytes:
     source = directory / f"{name}.nra"
-    header = "let program = import:Std.Program;\n"
+    header = "import Std.Program as program;\n"
     if "console" in body and "console" not in imports:
-        header += "let console = import:Std.Io.Console;\n"
+        header += "import Std.Io.Console as console;\n"
     source.write_text(header + imports + "\n" + MAIN.replace("BODY", body), encoding="utf-8")
     output = directory / f"{name}.nvr"
     run("build", "--no-source-map", source.name, "-o", output.name, cwd=directory)
@@ -94,15 +77,14 @@ def main() -> int:
     failures = []
     with tempfile.TemporaryDirectory(prefix="neura-import-statements-") as temporary:
         directory = Path(temporary)
-        (directory / "settings.nra").write_text(SETTINGS, encoding="utf-8")
         (directory / "app").mkdir()
         (directory / "app" / "words.nra").write_text(WORDS, encoding="utf-8")
         (directory / "stats.nra").write_text(STATS, encoding="utf-8")
         (directory / "lib").mkdir()
         run("emit-ir", "stats.nra", "-o", "lib/stats.nir", cwd=directory)
-        for name, expression, statement, body in ROWS:
-            old = image(directory, f"{name}-expression", expression, body)
-            new = image(directory, f"{name}-statement", statement, body)
+        for name, first, second, body in ROWS:
+            old = image(directory, f"{name}-first", first, body)
+            new = image(directory, f"{name}-second", second, body)
             if old != new:
                 failures.append(f"{name}: the images differ ({len(old)} and {len(new)} bytes)")
             else:

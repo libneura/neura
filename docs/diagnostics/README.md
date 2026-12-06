@@ -95,6 +95,7 @@ Errors about declarations, scopes, and name resolution.
 | [E0272](E0272.md) | retired '#' tag sigil |
 | [E0273](E0273.md) | retired dot modifier |
 | [E0274](E0274.md) | modifier written twice or in a combination that does not apply |
+| [E0275](E0275.md) | retired import expression |
 | [E0284](E0284.md) | reserved word used as a name |
 | [E0294](E0294.md) | retired modifier tag |
 | [E0301](E0301.md) | duplicate local binding |

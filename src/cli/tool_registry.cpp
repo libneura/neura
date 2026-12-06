@@ -406,7 +406,7 @@ const char* usage_text() {
            "  --trace-events FILE      write one JSON line per scheduler event (run only)\n"
            "  --trace-wall-time        add wall-clock times to --trace-events\n"
            "\n"
-           "c-options: check, prove, emit-ir, build, test, and c-bindings accept these for import:c(...)\n"
+           "c-options: check, prove, emit-ir, build, test, and c-bindings accept these for import c(...)\n"
            "  --c-include <dir>        search a directory for C headers\n"
            "  --c-define <name[=value]> define a macro while reading C headers\n"
            "  --libclang <file>        the libclang library to load (default: NEURA_LIBCLANG, then a search)\n"

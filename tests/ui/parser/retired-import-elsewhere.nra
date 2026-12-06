@@ -1,0 +1,14 @@
+// 'import:' that is not the whole value of a file or module declaration
+// (E0275) has no fix: the statement stands only at file level or in a module
+// body, and binds a name of its own.
+export let shared = import:Std.Io.Console;
+let typed: int32 = import:Std.Io.Console;
+let all = import:Std.Time.*;
+let.extensions _ = import:App.Words;
+let Box = class (
+    let console = import:Std.Io.Console;
+);
+let run = func {
+    let console = import:Std.Io.Console;
+    let name = nameof(import:Std.Io.Console);
+};

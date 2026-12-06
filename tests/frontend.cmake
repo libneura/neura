@@ -526,8 +526,8 @@ check_rejection(construct-umbrella "let value = new class();" "2:13" "class is a
 
 check_rejection(read-discard "let _ = 3; let read = _;" "2:23" "unknown name '_'")
 check_rejection(missing-discard-value "let _: int;" "2:1" "requires a value initializer")
-check_rejection(invalid-promotion "let.promote x = 3;" "2:1" "let[.]promote requires")
-check_rejection(named-wildcard "let.promote time = import:Std.Time.*;" "2:20" "wildcard imports require")
+check_rejection(invalid-promotion "let.promote x = 3;" "2:4" "the dot modifier 'let[.]promote' is retired")
+check_rejection(named-wildcard "let.promote time = import:Std.Time.*;" "2:20" "'import:' expressions are retired")
 check_rejection(ambiguous-promoted-name [=[
 import * from Std.Time.*;
 let parse_time = parse;

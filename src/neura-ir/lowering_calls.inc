@@ -1170,9 +1170,9 @@ std::optional<IrNode> Lowering::extension_member(const Expr& expr, const IrNode&
         const auto help = path.empty()
             ? "'" + expr.text + "' is an extension function of the module " +
                   symbol(symbol(elsewhere.front()).owner).name +
-                  ", whose set this file or module does not enable; a set is enabled with 'let.extensions'"
+                  ", whose set this file or module does not enable; a set is enabled with 'import extensions from'"
             : "'" + expr.text + "' is an extension function of " + path +
-                  "; enable its set in this file or module with 'let.extensions <alias> = import:" + path + ";'";
+                  "; enable its set in this file or module with 'import extensions from " + path + ";'";
         auto error = Diagnostic(expr.span, "unknown or inaccessible member '" + expr.text + "' of " +
                                                describe(receiver_type(receiver.type)))
             .with_code("E0305")

@@ -35,24 +35,20 @@ class EditorRegressionTests(unittest.TestCase):
     def test_declaration_modifiers_are_contextual(self):
         # After 'let.' only the forms that are not modifiers remain:
         # 'override' is a word before 'let' (E0273 retires 'let.override').
-        self.assertEqual(self.labels('let.<cursor>'), {'promote'})
+        self.assertEqual(self.labels('let.<cursor>'), set())
         self.assertEqual(self.labels('let Base = module ();\nlet App = module:Base (\n let.<cursor>\n);'),
-                         {'promote'})
+                         set())
         self.assertEqual(self.labels('let Base = class ();\nlet Child = class:Base (\n let.<cursor>\n);'),
                          {'as'})
         self.assertEqual(self.labels('let Base = class ();\nlet Child = class:Base (\n const.<cursor>\n);'),
                          set())
         self.assertEqual(self.labels('let work = func {\n let.<cursor>\n};'), set())
 
-    def test_std_import_paths_without_successful_lowering(self):
-        self.assertIn('Std', self.labels('let io = import:<cursor>'))
-        self.assertTrue({'Io', 'Core', 'Program'} <= self.labels('let io = import:Std.<cursor>'))
-        self.assertIn('Console', self.labels('let io = import:Std.Io.<cursor>'))
-        self.assertEqual(self.labels('let io = import:Std.Io.Con<cursor>'), {'Console'})
-        self.assertNotIn('Internal', self.labels('let io = import:Std.Core.<cursor>'))
-
     def test_std_import_paths_in_import_statements(self):
         self.assertIn('Std', self.labels('import <cursor>'))
+        self.assertTrue({'Io', 'Core', 'Program'} <= self.labels('import Std.<cursor>'))
+        self.assertEqual(self.labels('import Std.Io.Con<cursor>'), {'Console'})
+        self.assertNotIn('Internal', self.labels('import Std.Core.<cursor>'))
         self.assertIn('Console', self.labels('import Std.Io.<cursor>'))
         self.assertEqual(self.labels('import Std.Io.Con<cursor>'), {'Console'})
         self.assertIn('Duration', self.labels('import * from Std.Time.<cursor>'))
@@ -103,7 +99,7 @@ class EditorRegressionTests(unittest.TestCase):
 
     def test_unsaved_project_module_import_completion(self):
         self.client.open(self.root / 'tools.nra', 'export let Tools = module ();')
-        self.assertIn('Tools', self.labels('let tools = import:Too<cursor>'))
+        self.assertIn('Tools', self.labels('import Too<cursor>'))
 
     def test_module_override_candidates_include_inherited_data(self):
         source = ('let Shared = class ();\n'
@@ -376,10 +372,10 @@ class EditorRegressionTests(unittest.TestCase):
         self.assertIsNone(self.client.request('textDocument/hover', params(path, 2, 2)))
 
     def test_completion_ignores_strings_and_comments(self):
-        self.assertEqual(self.labels('let text = "import:Std.<cursor>";'), set())
+        self.assertEqual(self.labels('let text = "import Std.<cursor>";'), set())
         self.assertEqual(self.labels('// let.<cursor>'), set())
         self.assertEqual(self.labels('let text = "//"; // let.<cursor>'), set())
-        for source in ['let text = "con<cursor>', 'let text = "import:Std.<cursor>',
+        for source in ['let text = "con<cursor>', 'let text = "import Std.<cursor>',
                        'let text = "escaped\\<cursor>', 'let text = "escaped \\" con<cursor>',
                        'let text = "// con<cursor>', 'let text = "\\q con<cursor>";',
                        'let text = "bad\\q con<cursor>',

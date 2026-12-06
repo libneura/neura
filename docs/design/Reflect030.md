@@ -10,10 +10,10 @@ The feature adds no syntax, no NVR operation and no NeuraIR format revision. The
 
 <!-- example: check -->
 ```neura
-let console = import:Std.Io.Console;
-let bridge = import:Std.Reflect.Codec.JsonBridge;
-let types = import:Std.Reflect.Type.TypeDescriptor;
-let variants = import:Std.Reflect.Dynamic.Variant;
+import Std.Io.Console as console;
+import Std.Reflect.Codec.JsonBridge as bridge;
+import Std.Reflect.Type.TypeDescriptor as types;
+import Std.Reflect.Dynamic.Variant as variants;
 
 let Point = record (x: int32, y: int32);
 

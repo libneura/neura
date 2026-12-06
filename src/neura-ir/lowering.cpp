@@ -1335,7 +1335,7 @@ bool Lowering::class_reference(const IrType& type) const {
 
 SymbolId Lowering::resolve_import(const Expr& expr) {
     if (expr.text.ends_with(".*"))
-        throw Diagnostic(expr.span, "wildcard imports require 'let.promote _'").with_code("E0704");
+        throw Diagnostic(expr.span, "a wildcard import promotes; write 'import * from' and the path").with_code("E0704");
     auto source = std::ranges::find(*files_, expr.span.file, &ParsedFile::file);
     if (source == files_->end()) throw Diagnostic(expr.span, "cannot locate importing file").with_code("E0899");
     auto import = std::ranges::find_if(source->imports, [&](const ResolvedImport& import) {
@@ -1390,10 +1390,10 @@ void Lowering::prepare_promotions(const Declaration& decl, SymbolId owner) {
             throw Diagnostic(decl.span, "promoted and discarded imports require a file or module binding")
                 .with_code("E0704");
         if (decl.type || decl.exported || !decl.initializer || decl.initializer->kind != ExprKind::Import)
-            throw Diagnostic(decl.span, "let.promote requires an unannotated import alias").with_code("E0704");
+            throw Diagnostic(decl.span, "a promoting import takes no type or 'export'").with_code("E0704");
         const auto& expr = *decl.initializer;
         if (expr.text.ends_with(".*") && ((!decl.promote_import && decl.import_items.empty()) || decl.name != "_"))
-            throw Diagnostic(expr.span, "wildcard imports require 'let.promote _'").with_code("E0704");
+            throw Diagnostic(expr.span, "a wildcard import promotes; write 'import * from' and the path").with_code("E0704");
         const auto source = std::ranges::find(*files_, expr.span.file, &ParsedFile::file);
         if (source == files_->end()) throw Diagnostic(expr.span, "cannot locate importing file").with_code("E0899");
         bool found = false;

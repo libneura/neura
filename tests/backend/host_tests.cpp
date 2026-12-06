@@ -2331,6 +2331,20 @@ NEURA_TEST(host, bounded_write_ends_at_its_timeout_with_the_count_taken) {
         expect_ok(host.call("neura.net.close", {client}), "close");
         ::close(peer);
     }
+    // The same timeout on a write the socket takes in parts: the blocking form makes its first send, of at most
+    // one check's 256 KiB, and ends at the deadline before a second, although the socket has room for more.
+    {
+        const auto [client, peer] = connect();
+        const auto blocking = host.call("neura.net.write", {client, bytes(data), i64(1)}, 4);
+        expect_ok(blocking, "a blocking write of the whole data with a 1 ns timeout");
+        check_equal(code_of(blocking), std::uint64_t{host_error::timed_out}, "code 12 after the first send");
+        check(count_of(blocking) >= 0 && count_of(blocking) <= 262144, "at most one send's part was taken");
+#ifdef __linux__
+        check(count_of(blocking) > 0, "Linux only: the first send took a part");
+#endif
+        expect_ok(host.call("neura.net.close", {client}), "close");
+        ::close(peer);
+    }
 
     // The overlapping form: the deadline's expire answers the count taken; a cancel answers [N, 15] after
     // some bytes and error 15 with none.

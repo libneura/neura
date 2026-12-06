@@ -863,7 +863,10 @@ void add_net_services(const Adder& add, const OverlapAdder& overlap, StandardSer
             // may take the whole buffer it is given while any room is left.
             // The wait for room follows a send that found none, as in the
             // overlapping form, so a write the socket takes at once never
-            // ends at its timeout, however short.
+            // ends at its timeout, however short. Each send after the first
+            // is made only before the deadline, so the timeout bounds the
+            // whole write also while the socket keeps taking parts.
+            if (sent > 0 && Clock::now() >= deadline) return write_answer(sent, host_error::timed_out);
             const auto result = without_blocking(stream->descriptor, [&] {
                 return static_cast<long long>(::send(stream->descriptor, bytes.data() + sent,
                                                      static_cast<int>(std::min(bytes.size() - sent,
@@ -1823,7 +1826,11 @@ void add_net_services(const Adder& add, const OverlapAdder& overlap, StandardSer
             // that a send cannot take more than the socket holds at once, and
             // made without waiting. The wait for room follows a send that
             // found none, as in the overlapping form, so a write the socket
-            // takes at once never ends at its timeout, however short.
+            // takes at once never ends at its timeout, however short. Each
+            // send after the first is made only before the deadline, so the
+            // timeout bounds the whole write also while the socket keeps
+            // taking parts.
+            if (timeout > 0 && sent > 0 && Clock::now() >= deadline) return write_answer(sent, host_error::timed_out);
             const auto count = timeout > 0
                 ? send_without_waiting(stream->descriptor, bytes.data() + sent,
                                        std::min(bytes.size() - sent, write_bytes_per_check), flags)

@@ -3217,6 +3217,7 @@ private:
     struct RetiredReturnIf {
         std::vector<Span> arrows;
         std::vector<Span> semicolons;
+        std::vector<Span> arms;
     };
 
     Expr return_if(RetiredReturnIf* retired = nullptr) {
@@ -3239,7 +3240,9 @@ private:
             if (!at("->"))
                 throw malformed("an arm of the retired form begins with '->', and this one does not", "expected '->'");
             retired->arrows.push_back(advance().span);
-            return expression();
+            auto value = expression();
+            retired->arms.push_back(value.span);
+            return value;
         };
         advance();
         auto test = condition("if");
@@ -3264,8 +3267,10 @@ private:
     }
 
     // `return if (c) -> a; else -> b;` is E0279: the fix removes each `->`
-    // and each `;` between arms, `return if (c) a else b;`. A comment stays
-    // where it is: an arrow followed by one goes with the blanks before it.
+    // and each `;` between arms, `return if (c) a else b;`, and puts an arm
+    // that begins with '{' (a braced range) in parentheses, as E0278's fix
+    // does, so that it is not a block arm. A comment stays where it is: an
+    // arrow followed by one goes with the blanks before it.
     void retired_return_if(const RetiredReturnIf& retired) {
         if (retired.arrows.empty()) return;
         const auto& first = retired.arrows.front();
@@ -3304,6 +3309,18 @@ private:
             const auto after = semicolon.offset + semicolon.length;
             const bool spaced = after < text.size() && (blank(text[after]) || text[after] == '\n' || text[after] == '\r');
             edits.push_back({semicolon, spaced ? "" : " "});
+        }
+        for (const auto& arm : retired.arms) {
+            if (text.compare(arm.offset, 1, "{") != 0) continue;
+            edits.push_back({range(arm.offset, arm.offset), "("});
+            const auto end = arm.offset + arm.length;
+            // A ';' that touches the arm is replaced; ')' goes before its
+            // replacement, so that no two edits begin at one offset.
+            const auto touching = std::ranges::find_if(edits, [&](const DiagnosticEdit& edit) {
+                return edit.span.offset == end && edit.span.length > 0;
+            });
+            if (touching != edits.end()) touching->replacement = ")" + touching->replacement;
+            else edits.push_back({range(end, end), ")"});
         }
         std::ranges::sort(edits, {}, [](const DiagnosticEdit& edit) { return edit.span.offset; });
         record(error.suggest("write an 'if' expression", std::move(edits), Applicability::MachineApplicable));

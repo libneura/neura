@@ -74,6 +74,17 @@ class LineShift:
             if i1 <= index < i2:
                 if tag == "equal":
                     return j1 + (index - i1) + 1
+                if tag == "delete":
+                    # A deletion may be aligned anywhere it can slide right
+                    # over text equal to its own start (" new" or "new "
+                    # before "with"): a column before its rightmost place
+                    # is kept text, and its rightmost start is where it was.
+                    slide = 0
+                    while i2 + slide < len(self.old) and self.old[i1 + slide] == self.old[i2 + slide]:
+                        slide += 1
+                    if index < i1 + slide:
+                        return j1 + (index - i1) + 1
+                    return j1 + slide + 1 if index == i1 + slide else None
                 return j1 + 1 if index == i1 else None
         return None
 

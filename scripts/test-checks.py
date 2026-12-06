@@ -858,6 +858,12 @@ def expectation_shift() -> None:
     same("expectation shift: a column inside an edit", str(inside.position(1, 7)), "None")
     same("expectation shift: the start of an edit", str(inside.position(1, 5)), "(1, 5)")
     same("expectation shift: a column after the edits", str(inside.position(1, 12)), "(1, 9)")
+    # A deletion that could stand one place further, " new" or "new " before
+    # "with", keeps the column of the text after it at its start.
+    slid = module.SourceShift("let s = new with(u) {};\n", "let s = with(u) {};\n")
+    same("expectation shift: the start of a deletion that can slide", str(slid.position(1, 9)), "(1, 9)")
+    same("expectation shift: inside a deletion that can slide", str(slid.position(1, 10)), "None")
+    same("expectation shift: after a deletion that can slide", str(slid.position(1, 13)), "(1, 9)")
     # Columns count bytes, as the lexer does.
     wide = module.SourceShift("let é = not x;\n", "let é = !x;\n")
     same("expectation shift: columns in bytes", str(wide.position(1, 14)), "(1, 11)")

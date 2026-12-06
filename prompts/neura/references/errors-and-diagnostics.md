@@ -148,7 +148,7 @@ Every message and code below was produced by `neura check --error-format=short` 
 
 | Diagnostic | Cause and fix |
 | --- | --- |
-| `E0201` `expected ';'` | A declaration without its `;`, most often `}` or `)` at the end of a function, class, or module: write `};` or `);`. `neura check --fix` inserts it. Also a `while` right after a bare `do { }` block, which is read as its condition. |
+| `E0201` `expected ';'` | A declaration without its `;`, most often `}` or `)` at the end of a function, class, or module: write `};` or `);`. `neura check --fix` inserts it. Also a `while` loop right after a `do { }` block, which is read as its condition. |
 | `E0204` `expected an expression` | A `;` after a statement block (`if (x) { };`), or a trailing comma in an array or list literal. |
 | `E0202` `expected '{'` | Every `if`/`while`/`for` body needs braces. |
 | `E0202` `expected ':'` | Lambda parameters need types: `func(x: int) -> int => x + 1`. |

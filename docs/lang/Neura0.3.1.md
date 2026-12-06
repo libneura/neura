@@ -192,6 +192,10 @@ The Boolean negation is `!`, and a negated type test is `x !is T`, which narrows
 
 A conditional value is written `if (c) a else b` ([Conditional values](CoreLanguage.md#conditional-values)), and a returned one `return if (c) a else b;`. An `if` expression stands wherever an expression does but at the start of a statement, an arm extends as far right as it can, and an arm that begins with `{` is [E0289](../diagnostics/E0289.md). The conditional operator is retired: `c ? a : b` is [E0278](../diagnostics/E0278.md), and `return if (c) -> a; else -> b;` is [E0279](../diagnostics/E0279.md); `neura check --fix` writes the new forms, and a program builds the same image with either spelling. A conditional used as a whole statement becomes an `if` statement.
 
+## `loop`
+
+A loop that repeats until a `break`, a `return` or a trap is written `loop { ... }` ([Loops](CoreLanguage.md#loops)), and a `while` after its block begins a statement of its own. `do` begins only the post-test loop `do { ... } while (c);`: a `do` block that no `while` follows is retired, as [E0281](../diagnostics/E0281.md); `neura check --fix` writes `loop` for the word, and a program builds the same image with either spelling. `loop` was reserved before it had a form.
+
 ## Laws
 
 0.3.1 ships Phase 1 of [laws and mathematical proofs](../design/Laws031.md): module-level `law (...)` declarations with `| proof:` and `proof let`, checked at compile time and erased before optimization and circuit conversion. Phases 2 to 4 of that design stay on the roadmap. The design page records the grammar, the proof rules, the NeuraIR revision, the diagnostics, and what 0.3.1 must demonstrate.

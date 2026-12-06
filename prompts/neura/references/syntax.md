@@ -223,7 +223,7 @@ let walk = func(limit: int32, names: string[list]) -> int32 {
         break;
     }
 
-    loop {                                   // no trailing while: loops forever
+    loop {                                 // until break, return or a trap
         break;
     }
     return total;
@@ -231,7 +231,7 @@ let walk = func(limit: int32, names: string[list]) -> int32 {
 ```
 
 - Conditions must be `bool`. Bodies always need braces (`if (x) return 1;` fails with `expected '{'`).
-- A `while` that directly follows a bare `do { ... }` block is parsed as that block's condition (`do { } while (c);`). Put a `while` loop before an infinite `do`, or separate them with another statement.
+- `loop { ... }` repeats until `break`, `return` or a trap. `do` begins only `do { ... } while (c);`: a `do` block without its `while` is `E0281`, whose fix writes `loop`.
 - Three-part `for`: the initializer may declare a binding visible in the loop only; `for (;;)` loops forever. The step cannot contain `break`, `continue`, or `return`.
 - For-each evaluates the source once. It accepts an array, a list, or any `Std.Collections.Iterable<T>` (every standard collection). The element binding cannot destructure: write `for (let entry in map) { entry[0] ... }` for a map's `[K, V]` tuples.
 - Appending to or removing from a list while a for-each visits it traps (reason 5), even through another alias. Assigning elements by index is fine.

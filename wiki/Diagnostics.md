@@ -102,6 +102,7 @@ Errors about declarations, scopes, and name resolution.
 | [E0277](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0277.md) | retired 'not' operator |
 | [E0278](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0278.md) | retired conditional operator |
 | [E0279](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0279.md) | retired 'return if' arrows |
+| [E0281](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0281.md) | retired bare 'do' loop |
 | [E0284](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0284.md) | reserved word used as a name |
 | [E0289](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0289.md) | block arm of an if expression |
 | [E0291](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0291.md) | retired 'is not' |

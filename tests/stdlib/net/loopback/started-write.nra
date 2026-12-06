@@ -13,6 +13,14 @@
 //   close     the writing stream closed while the write is part done: Closed
 //   continue  a cancelled partial write, then a plain write of "TAIL": the
 //             peer holds the prefix the cancel reported, followed by "TAIL"
+//   timeout   a started write with a 200 ms write timeout to a peer that never
+//             reads: TimedOut after the N bytes the socket took (printed; the
+//             test checks its range and that a replay prints the same N); a
+//             blocking and a started write after it fail at once with the same
+//             error, a read still returns what the peer sent, close works
+//   timeout-blocking  the same with the blocking write, which overlaps here
+//   timeout-cancel    a started write with a 30 s write timeout cancelled
+//             after 50 ms: Cancelled with the bytes sent, not TimedOut
 let channels = import:Std.Concurrent.Channel;
 let console = import:Std.Io.Console;
 let duration = import:Std.Time.Duration;
@@ -64,7 +72,41 @@ let describe = func(outcome: result.Result<Unit>) -> string {
     };
 };
 
-// The bytes a cancelled write reported sent ("stream write cancelled after N
+// The outcome's error message, or "Ok".
+let text_of = func(outcome: result.Result<Unit>) -> string => match (outcome) {
+    result.Result.Ok(_) => "Ok",
+    result.Result.Err(failure) => errors.message(failure),
+};
+
+// A write the timeout ended, its count printed, then what the stream does after it.
+let after_timeout = func(mode: string, client: tcp_stream.TcpStream, silent: tcp_stream.TcpStream) {
+    result.expect<Unit>(silent.write(strings.to_bytes("hello")), "the peer's write");
+    client.set_write_timeout(duration.of_millis(200));
+    last outcome = mode == "timeout" ? tcp_pending.start_write(client, data()).wait() : client.write(data());
+    match (outcome) {
+        result.Result.Err(errors.Error.Io { kind, message, path: _ }) => {
+            if (kind == errors.IoErrorKind.TimedOut && message.contains("timed out after")) {
+                console.print_line("write: TimedOut after " .. reported_sent(outcome).to_string() .. " bytes of "
+                    .. Size.to_string());
+            } else {
+                console.print_line("write: " .. describe(outcome));
+            }
+        },
+        _ => {
+            console.print_line("write: " .. describe(outcome));
+        },
+    }
+    last blocking = client.write(strings.to_bytes("more"));
+    console.print_line("blocking write after it: " .. describe(blocking) .. ", the same error: "
+        .. (text_of(blocking) == text_of(outcome)).to_string());
+    last started_after = tcp_pending.start_write(client, strings.to_bytes("more")).wait();
+    console.print_line("started write after it: " .. describe(started_after) .. ", the same error: "
+        .. (text_of(started_after) == text_of(outcome)).to_string());
+    console.print_line("read: " .. strings.from_bytes_lossy(result.expect<uint8[list]>(client.read(64), "read")));
+    console.print_line("close: " .. describe(client.close()));
+};
+
+// The bytes a cancelled or timed-out write reported sent ("stream write cancelled after N
 // bytes"), or -1 when the outcome reports none.
 let reported_sent = func(outcome: result.Result<Unit>) -> int {
     match (outcome) {
@@ -234,10 +276,19 @@ export let Main = module:program.Entry (
             with_slow_peer(listener, 65536, 50, mode);
         } else if (mode == "progress" || mode == "compute") {
             with_slow_peer(listener, 65536, 0, mode);
+        } else if (mode == "timeout" || mode == "timeout-blocking") {
+            let client = result.expect<tcp_stream.TcpStream>(tcp_stream.connect("127.0.0.1", listener.local_port,
+                duration.of_seconds(5)), "connect");
+            let silent = result.expect<tcp_stream.TcpStream>(listener.accept(), "accept");
+            after_timeout(mode, client, silent);
+            let _ = silent.close();
         } else {
             let client = result.expect<tcp_stream.TcpStream>(tcp_stream.connect("127.0.0.1", listener.local_port,
                 duration.of_seconds(5)), "connect");
             let silent = result.expect<tcp_stream.TcpStream>(listener.accept(), "accept");
+            if (mode == "timeout-cancel") {
+                client.set_write_timeout(duration.of_seconds(30));
+            }
             last writing = tcp_pending.start_write(client, data());
             if (mode == "select") {
                 last timer = result.expect<timers.Timer>(timers.after(duration.of_millis(300)), "timer");
@@ -251,6 +302,10 @@ export let Main = module:program.Entry (
                         console.print_line("write: " .. describe(writing.wait()));
                     },
                 }
+            } else if (mode == "timeout-cancel") {
+                sleep_ms(50);
+                writing.cancel();
+                console.print_line("write: " .. describe(writing.wait()));
             } else if (mode == "close") {
                 sleep_ms(50);
                 let _ = client.close();

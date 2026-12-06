@@ -3,8 +3,9 @@
 // plain and for a started write. The checked-in trace was recorded live and
 // then edited so that both `neura.net.write` answers say 9 bytes for 4, and
 // the two console lines to what the program then prints; a trace's answers
-// are ordinary values, so the library must not trust them. The started
-// write's line names version 3 of neura.net.write, which a started write binds.
+// are ordinary values, so the library must not trust them. Both writes are
+// version 4 of neura.net.write ([count, code] answers, no timeout set), which
+// both forms bind since the write timeout.
 let console = import:Std.Io.Console;
 let duration = import:Std.Time.Duration;
 let errors = import:Std.Core.Error;

@@ -19,11 +19,11 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **TcpPending** · [`export let start_read = func(stream: TcpStream, max: int) -> pending.Pending<Result<uint8[list]>>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tcp-pending.nra#L28)
+- **TcpPending** · [`export let start_read = func(stream: TcpStream, max: int) -> pending.Pending<Result<uint8[list]>>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tcp-pending.nra#L31)
   Starts `stream.read(max)`. A maximum below 1 traps. Tagged `.NoDiscard`.
-- **TcpPending** · [`export let start_write = func(stream: TcpStream, data: uint8[list]) -> pending.Pending<Result<Unit>>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tcp-pending.nra#L46)
-  Starts `stream.write(data)`: one host request that writes every byte, going on while the task does other work, so a `select` arm on it is ready once the socket has taken all the data. Tagged `.NoDiscard`.
-- **TcpPending** · [`export let start_accept = func(listener: TcpListener) -> pending.Pending<Result<TcpStream>>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tcp-pending.nra#L81)
+- **TcpPending** · [`export let start_write = func(stream: TcpStream, data: uint8[list]) -> pending.Pending<Result<Unit>>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tcp-pending.nra#L50)
+  Starts `stream.write(data)`: one host request that writes every byte within the stream's write timeout, going on while the task does other work, so a `select` arm on it is ready once the socket has taken all the data. Tagged `.NoDiscard`.
+- **TcpPending** · [`export let start_accept = func(listener: TcpListener) -> pending.Pending<Result<TcpStream>>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tcp-pending.nra#L74)
   Starts `listener.accept()`. Tagged `.NoDiscard`.
 <!-- END SOURCE API -->
 

@@ -10,8 +10,8 @@ request neura.net.connect 2 ["127.0.0.1", 41873, 5000000000] task 0 tick 0 cance
 ok 3
 request neura.console.write_line 1 ["accepted"] task 0 tick 1
 ok 0
-request neura.net.write 3 [3, "ping"] task 0 tick 1 cancellable started
-ok 4
+request neura.net.write 4 [3, "ping", 0] task 0 tick 1 cancellable started
+ok [4, 0]
 request neura.console.write_line 1 ["wrote ping"] task 0 tick 2
 ok 0
 request neura.net.read 2 [2, 64, 0] task 0 tick 2 cancellable started

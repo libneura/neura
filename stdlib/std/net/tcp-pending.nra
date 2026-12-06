@@ -13,9 +13,12 @@ let.promote _ = import:Std.Core.Unit;
 ///
 /// A started read uses the stream's read timeout. A started write is one host request that writes every byte:
 /// the host goes on with it while the task does other work, and a `select` arm on it is ready once the socket has
-/// taken all the data. After `cancel`, `wait()` returns `Cancelled` with how many bytes were sent; the peer then
+/// taken all the data. It uses the stream's write timeout as `TcpStream.write` does: when the timeout passes first,
+/// `wait()` returns `TimedOut` with how many bytes were sent, and every later write of the stream fails at once
+/// with that error. After `cancel`, `wait()` returns `Cancelled` with how many bytes were sent; the peer then
 /// holds that prefix of the data, and the stream's next write continues the byte stream right after it, so close
-/// the stream unless the protocol can resume at that count. On a closed stream or listener the
+/// the stream unless the protocol can resume at that count. Whichever of the cancel and the timeout comes first
+/// ends the write. On a closed stream or listener the
 /// operation is not started and `wait()` returns `Closed`; closing it while an operation is pending settles
 /// that operation with `Closed` at the next scheduling point, and on POSIX hosts releases the socket at the close,
 /// so a later connect to a closed listener's port is refused. A program that imports this module is a task
@@ -40,40 +43,30 @@ export let TcpPending = module (
         });
     };
 
-    /// @brief Starts `stream.write(data)`: one host request that writes every byte, going on while the task does
-    /// other work, so a `select` arm on it is ready once the socket has taken all the data.
+    /// @brief Starts `stream.write(data)`: one host request that writes every byte within the stream's write
+    /// timeout, going on while the task does other work, so a `select` arm on it is ready once the socket has taken
+    /// all the data.
     .NoDiscard
     export let start_write = func(stream: TcpStream, data: uint8[list]) -> pending.Pending<Result<Unit>> {
         last socket = stream.started_socket();
         if (socket < 0) {
             return pending.of<Result<Unit>>(started.Seal.Library, 0, new func() -> Result<Unit> => stream.write_closed());
         }
+        if (stream.write_ended()) {
+            return pending.of<Result<Unit>>(started.Seal.Library, 0, new func() -> Result<Unit> =>
+                stream.write_ended_error());
+        }
         if (data.length == 0) {
             return pending.of<Result<Unit>>(started.Seal.Library, 0, new func() -> Result<Unit> => bytes.ok());
         }
-        last request = calls.start_write(socket, data);
+        last request = calls.start_write(socket, data, stream.started_write_timeout());
         last length = data.length;
         return pending.of<Result<Unit>>(started.Seal.Library, request.handle(), new func() -> Result<Unit> {
             return match (request.wait()) {
-                started.HostOutcome.Ok(count) => written(stream, count, length),
+                started.HostOutcome.Ok(answer) => stream.write_answered(answer, length),
                 started.HostOutcome.Error(code) => stream.write_failed(code),
             };
         });
-    };
-
-    /// @brief The result of a write of `length` bytes that the host answered with `count`: all of them, the
-    /// prefix a cancel left (`Cancelled` with the count), or a count that cannot be (`Other`).
-    let written = func(stream: TcpStream, count: int, length: int) -> Result<Unit> {
-        if (count == length) {
-            return bytes.ok();
-        }
-        if (count <= 0) {
-            return stream.write_no_progress();
-        }
-        if (count > length) {
-            return stream.write_overcount(count, length);
-        }
-        return stream.write_cancelled_after(count);
     };
 
     /// @brief Starts `listener.accept()`.

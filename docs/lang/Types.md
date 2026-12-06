@@ -653,8 +653,8 @@ The source is evaluated once. A nil source traps as a field read through nil doe
 ```neura
 let User = record (id: int64, name: string, active: bool);
 let user = new User(7, "Ada", true);
-let renamed = new with(user) { name: "Grace" };
-let unchanged = new with(user) { };
+let renamed = with(user) { name: "Grace" };
+let unchanged = with(user) { };
 ```
 
 ## Enums

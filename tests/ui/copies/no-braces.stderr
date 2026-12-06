@@ -1,8 +1,8 @@
 error[E0202]: expected '{' after 'with(...)'
- --> $DIR/no-braces.nra:4:26
+ --> $DIR/no-braces.nra:4:22
   |
-4 | let copy = new with(user);
-  |                          ^ expected '{', found ';'
+4 | let copy = with(user);
+  |                      ^ expected '{', found ';'
   |
   = help: a copy lists its replacements in braces, which may be empty: 'with(source) { }'
 

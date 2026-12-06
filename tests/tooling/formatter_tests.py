@@ -599,17 +599,17 @@ let total = record(first);
         # docs/design/Records030.md, Formatter: a copy written on one line stays
         # on one line; written over several, it has one replacement per line
         # and a trailing comma.
-        source = '''let a=new with(user){name:"x",id:3};
-let b=new with(user){};
-let c=new with(user){
+        source = '''let a=with(user){name:"x",id:3};
+let b=with(user){};
+let c=with(user){
 name:"G",
 id:3
 };
 let with=1;
 '''
-        self.assertEqual(self.formatted(source), '''let a = new with(user) { name: "x", id: 3 };
-let b = new with(user) {};
-let c = new with(user) {
+        self.assertEqual(self.formatted(source), '''let a = with(user) { name: "x", id: 3 };
+let b = with(user) {};
+let c = with(user) {
     name: "G",
     id: 3,
 };

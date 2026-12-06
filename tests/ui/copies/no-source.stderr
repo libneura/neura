@@ -1,8 +1,8 @@
 error[E0202]: expected the record to copy
- --> $DIR/no-source.nra:4:21
+ --> $DIR/no-source.nra:4:17
   |
-4 | let copy = new with() { };
-  |                     ^ expected an expression, found ')'
+4 | let copy = with() { };
+  |                 ^ expected an expression, found ')'
   |
   = help: write the record to copy in the parentheses: 'with(source) { }'
 

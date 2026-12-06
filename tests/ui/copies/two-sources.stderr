@@ -1,8 +1,8 @@
 error[E0202]: expected ')' after the record to copy
- --> $DIR/two-sources.nra:4:25
+ --> $DIR/two-sources.nra:4:21
   |
-4 | let copy = new with(user, user) { };
-  |                         ^ expected ')', found ','
+4 | let copy = with(user, user) { };
+  |                     ^ expected ')', found ','
   |
   = help: a copy has one source: 'with(source) { field: value }'
 

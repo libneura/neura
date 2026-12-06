@@ -3,4 +3,4 @@ let Shape = class (
     export let label: string = "shape";
 );
 let shape = new Shape();
-let copy = new with(shape) { };
+let copy = with(shape) { };

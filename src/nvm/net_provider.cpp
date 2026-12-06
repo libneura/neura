@@ -862,9 +862,12 @@ void add_net_services(const Adder& add, const OverlapAdder& overlap, StandardSer
             const int ready = wait_for(stream->descriptor, platform::poll_out, deadline, true);
             if (ready == 0) return write_answer(sent, host_error::timed_out);
             if (ready < 0) return wsa_failure();
+            // At most write_bytes_per_check in one send: a non-blocking send
+            // may take the whole buffer it is given while any room is left.
             const auto result = without_blocking(stream->descriptor, [&] {
                 return static_cast<long long>(::send(stream->descriptor, bytes.data() + sent,
-                                                     static_cast<int>(bytes.size() - sent), 0));
+                                                     static_cast<int>(std::min(bytes.size() - sent,
+                                                                               write_bytes_per_check)), 0));
             });
             if (result.result >= 0) {
                 sent += static_cast<std::size_t>(result.result);
@@ -1703,13 +1706,13 @@ void add_net_services(const Adder& add, const OverlapAdder& overlap, StandardSer
         return operation;
     };
 
-    // neura.net.write version 3, which Std.Net.TcpPending starts: one
-    // request that writes every byte, at most write_bytes_per_check in each
-    // check. It goes on while the task does other work, until the socket has
-    // taken all the data (the answer is its length), a cancel reaches it (the
-    // answer is the count already taken, or 15 with none), its stream is
-    // closed (1, at the next check) or a send fails (the error, whatever was
-    // taken before).
+    // neura.net.write version 3, which Std.Net.TcpPending started before
+    // version 4 (images built since bind version 4): one request that writes
+    // every byte, at most write_bytes_per_check in each check. It goes on
+    // while the task does other work, until the socket has taken all the data
+    // (the answer is its length), a cancel reaches it (the answer is the count
+    // already taken, or 15 with none), its stream is closed (1, at the next
+    // check) or a send fails (the error, whatever was taken before).
     const HostSignature write_all_signature{"neura.net.write", 3, {int64(), byte_list()}, int32(), uint32()};
     const FunctionService::Handler write_all_now = [=](const HostRequest& request) {
         if (!granted->net) return denied();
@@ -1817,8 +1820,11 @@ void add_net_services(const Adder& add, const OverlapAdder& overlap, StandardSer
                 if (ready == 0) return write_answer(sent, host_error::timed_out);
                 if (ready < 0) return errno_failure();
             }
+            // With a timeout, at most write_bytes_per_check in one send, so
+            // that a send cannot take more than the socket holds at once.
             const auto count = timeout > 0
-                ? send_without_waiting(stream->descriptor, bytes.data() + sent, bytes.size() - sent, flags)
+                ? send_without_waiting(stream->descriptor, bytes.data() + sent,
+                                       std::min(bytes.size() - sent, write_bytes_per_check), flags)
                 : ::send(stream->descriptor, bytes.data() + sent, bytes.size() - sent, flags);
             if (count >= 0) {
                 sent += static_cast<std::size_t>(count);

@@ -189,7 +189,7 @@ Every interaction with the outside world is a host service with a name, a versio
 | `neura.env.get` | 1 | name text | found flag and value text | `Environment` |
 | `neura.process.exit` | 1 | status | does not return | `Process.exit` |
 | `neura.net.listen`, `local_port`, `close` | 1 | [section 11.4](#114-stdnet) | socket ID or port | `Std.Net` |
-| `neura.net.connect`, `accept`, `read`, `write` | 1, 2 | [section 11.4](#114-stdnet) | socket ID, bytes, or count | `Std.Net` (version 2); overlap in an image with tasks |
+| `neura.net.connect`, `accept`, `read`, `write` | 1, 2 (`accept` also 3; `write` also 3 and 4) | [section 11.4](#114-stdnet) | socket ID, bytes, or count (`write` 4: count and code) | `Std.Net` (version 2; `accept` version 3, `write` version 4); overlap in an image with tasks |
 | `neura.http.fetch` | 1, 2 | method, URL, headers, body, timeout, credentials ([Providers](Providers#http-fetch)) | status, headers, body; version 2 adds the origin a limited grant refused | `Std.Net.Http.Fetch` binds version 2; overlaps in an image with tasks; served by browser and native hosts under `http_client` |
 | `neura.ffi.abi`, `arena.open`, `arena.close`, `alloc`, `library.open`, `library.default`, `library.embedded`, `symbol`, `read`, `write`, `strlen`, `call` | 1 | [NVM](NVM#host-services) | layouts, IDs, addresses, bytes, or packed results | `Std.DynamicForeign` |
 

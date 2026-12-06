@@ -15,8 +15,8 @@ let.promote _ = import:Std.Core.Unit;
 /// After close every operation except close fails with Closed.
 ///
 /// Overlap and cancellation (Concurrency.md section 10.4). In a program with tasks, `connect`, `read`, and
-/// `write` overlap: the calling task waits and the other tasks run. They use version 2 of their host services,
-/// so cancelling the task's scope while one waits ends it with an Io error of kind Cancelled, unless the
+/// `write` overlap: the calling task waits and the other tasks run. `connect` and `read` use version 2 of their
+/// host services and `write` version 4 of `neura.net.write`, all cancellable, so cancelling the task's scope while one waits ends it with an Io error of kind Cancelled, unless the
 /// operation finished first, in which case it reports its own result and its effect stays. A cancelled
 /// operation has done this much: a cancelled `connect` leaves no connection, and no stream is returned; a
 /// cancelled `read` consumed no bytes; a cancelled `write` reports in its message how many bytes it had

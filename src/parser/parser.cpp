@@ -2407,6 +2407,22 @@ private:
         }
     }
 
+    // A branch of an `if` statement. `if` at the start of a statement begins
+    // the statement, never an `if` expression, so `if (c) f() else g();`
+    // is the expected-'{' error with a help that names both forms.
+    std::vector<Statement> if_statement_block() {
+        if (!at("{")) {
+            try {
+                expect("{");
+            } catch (Diagnostic& error) {
+                error.help("an 'if' that begins a statement takes blocks, as in 'if (c) { f(); } else { g(); }'; "
+                           "the 'if' expression 'if (c) a else b' stands where a value is expected");
+                throw;
+            }
+        }
+        return block();
+    }
+
     std::vector<Statement> block() {
         expect("{");
         ++block_depth_;
@@ -2492,6 +2508,10 @@ private:
                        "'&&' chain that is the whole condition, outside parentheses");
             error.help("move the narrowing to the top level of the condition, or test with 'is' here and "
                        "narrow in an 'if' inside");
+        } else if (keyword == "unless") {
+            error.note("the condition of 'unless' takes no narrowing binding");
+            error.help("write the guard as an 'if' that leaves, which binds the name after it, as in "
+                       "'if (x !is " + binding + ": T) { return v; }'");
         } else {
             error.note("the condition of '" + std::string(keyword) + "' takes no narrowing binding");
             error.help("test with 'is' in the condition and narrow with an 'if' inside the loop, as in "
@@ -2577,12 +2597,12 @@ private:
         } else if (match("if")) {
             result.kind = Statement::Kind::If;
             result.expressions.push_back(if_condition(result));
-            result.body = block();
+            result.body = if_statement_block();
             if (match("else")) {
                 if (at("if")) {
                     result.alternative.push_back(statement());
                 } else {
-                    result.alternative = block();
+                    result.alternative = if_statement_block();
                 }
             }
         } else if (match("match")) {

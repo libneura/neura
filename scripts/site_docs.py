@@ -55,7 +55,7 @@ SOURCE_NAMES = {"CMakeLists.txt", "LICENSE"}
 NEURA_KEYWORDS = {
     "let", "const", "export", "override", "func", "module", "class", "import", "new", "destroy", "if", "else",
     "while", "do", "for", "in", "break", "continue", "return", "true", "false", "as", "is", "nil", "enum",
-    "match", "and", "or", "interface", "implements", "static", "singleton", "not", "typeof", "loop", "unless",
+    "match", "and", "or", "interface", "implements", "static", "singleton", "not", "typeof", "loop", "unless", "with",
 }
 NEURA_DIGITS = r"[0-9]+(?:'[0-9]+)*"
 NEURA_SUFFIX = r"(?:[su](?:8|16|32|64)|bf16|f(?:16|32|64))"

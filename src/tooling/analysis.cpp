@@ -1631,6 +1631,15 @@ Json AnalysisSession::semantic_tokens(const EditorDocument &doc) const {
             span.length = 5;
             put(span, 14, 0, 2);
         }
+        // A copy's `with` (its first label span) and the `!` of `!is`, which
+        // is one operator with its `is`, are keywords.
+        if (e.kind == Expr::Kind::Copy && !e.label_spans.empty())
+            put(e.label_spans.front(), 14, 0, 2);
+        if (e.kind == Expr::Kind::Unary && e.is_not && !e.spelled_not && e.operator_span) {
+            auto bang = *e.operator_span;
+            bang.length = 1;
+            put(bang, 14, 0, 2);
+        }
         if (e.lambda)
             declaration(*e.lambda);
         for (const auto &operand : e.operands)

@@ -1193,6 +1193,35 @@ class LanguageServerTests(unittest.TestCase):
         self.assertTrue(edits)
         self.assertIn('| get:', edits[0]['newText'])
 
+    def test_semantic_keywords_of_the_new_forms(self):
+        # A copy's `with` and both tokens of `!is` are keywords, as `loop`
+        # and `unless` are.
+        path = self.root / 'forms.nra'
+        source = ('let User = record (id: int64, name: string);\n'
+                  'let Shape = class ( export let a = 1; );\n'
+                  'let f = func(c: bool, u: User, s: Shape) -> bool {\n'
+                  '    let v = with(u) { name: "x" };\n'
+                  '    loop {\n'
+                  '        break;\n'
+                  '    }\n'
+                  '    return unless (c) s !is Shape;\n'
+                  '    return false;\n'
+                  '};\n')
+        self.client.open(path, source)
+        data = self.client.request('textDocument/semanticTokens/full', params(path))['data']
+        line = column = 0
+        keywords = set()
+        for index in range(0, len(data), 5):
+            line += data[index]
+            column = data[index + 1] if data[index] else column + data[index + 1]
+            if data[index + 3] == 14:
+                keywords.add((line, column, data[index + 2]))
+        self.assertIn((3, 12, 4), keywords)   # with
+        self.assertIn((4, 4, 4), keywords)    # loop
+        self.assertIn((7, 11, 6), keywords)   # unless
+        self.assertIn((7, 24, 1), keywords)   # the '!' of '!is'
+        self.assertIn((7, 25, 2), keywords)   # its 'is'
+
 
 if __name__ == '__main__':
     unittest.main()

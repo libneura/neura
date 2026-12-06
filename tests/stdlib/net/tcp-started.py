@@ -14,7 +14,8 @@ timeout (a started and an overlapping blocking write ended TimedOut after N
 bytes, the stream's later writes failing at once with that error, a read
 still working) and a cancel before the timeout, and its unsettled and
 timeout-abandon modes that a stream refuses every other write, sending
-nothing, until a started write has been waited for. loopback/write-timeout.nra is
+nothing, until a started write has been waited for (timeout-abandon with a
+peer that has read what the timed-out write left, so the socket has room). loopback/write-timeout.nra is
 the blocking write with a timeout in a program with a native binding, which
 must stay an image without tasks (its trace is version 1).
 
@@ -55,7 +56,8 @@ MODES = {
                   "write: Cancelled, reports the bytes sent\ntail: Ok\n"
                   "peer holds a prefix of the data, then TAIL: true\n"),
     "timeout-abandon": ("blocking write after it: Other, refused: true\n"
-                        "started write after it: Other, refused: true\nread: hello\nclose: Ok\n"),
+                        "started write after it: Other, refused: true\nread: hello\nclose: Ok\n"
+                        "the peer received nothing after what the timed-out write left: true\n"),
 }
 
 # The modes whose first line reports a timeout after N bytes: N varies, so they are matched against a pattern.

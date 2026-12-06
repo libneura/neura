@@ -487,6 +487,20 @@ class LanguageServerTests(unittest.TestCase):
             tokens[(line, column)] = (data[index + 2], data[index + 3], data[index + 4])
         self.assertEqual(tokens[(0, 0)], (6, 14, 0))
         self.assertEqual(tokens[(0, 9)], (4, 14, 0))
+        # `from` is the word only after `*`, `}` or `extensions`: a listed name or an alias spelled so is a name.
+        words = self.root / 'words.nra'
+        listed = self.root / 'listed.nra'
+        self.client.open(words, 'let Words = module (\n    export let from = func -> int32 => 1;\n);\n')
+        self.client.open(listed, 'import { from, from as other } from Words;\nlet one = func -> int32 => from() + other();\n')
+        data = self.client.request('textDocument/semanticTokens/full', params(listed))['data']
+        line = column = 0
+        keywords = set()
+        for index in range(0, len(data), 5):
+            line += data[index]
+            column = data[index + 1] if data[index] else column + data[index + 1]
+            if data[index + 3] == 14:
+                keywords.add((line, column, data[index + 2]))
+        self.assertEqual({entry for entry in keywords if entry[0] == 0}, {(0, 0, 6), (0, 20, 2), (0, 31, 4)})
         # On the segment that `import Math;` binds, the definition is the module's.
         definition = self.client.request('textDocument/definition', params(main, 0, 8))
         self.assertEqual(definition['uri'], module.as_uri())

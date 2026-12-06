@@ -1568,7 +1568,11 @@ Json AnalysisSession::semantic_tokens(const EditorDocument &doc) const {
              it != doc.tokens.end() && it->span.offset < end; ++it) {
             if (it->kind != TokenKind::Identifier) continue;
             const auto next = std::next(it);
-            const bool word = (it->text == "from" && d.import_form != Declaration::ImportForm::Module) ||
+            // `from` is the word only after `*`, `}` or `extensions`; in a
+            // list or after `as` it is a name.
+            const auto before = it == doc.tokens.begin() ? std::string_view{} : std::string_view(std::prev(it)->text);
+            const bool word = (it->text == "from" && (before == "*" || before == "}" || before == "extensions") &&
+                               d.import_form != Declaration::ImportForm::Module) ||
                               (it->text == "extensions" && d.import_form == Declaration::ImportForm::Extensions &&
                                next != doc.tokens.end() && next->text == "from") ||
                               (it->text == "c" && d.import_form == Declaration::ImportForm::Header &&

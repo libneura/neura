@@ -3392,12 +3392,16 @@ private:
             // `if (!(c)) { return v; }`: the guard is written and evaluated
             // first. The value, which a `void` function omits, is read after
             // the condition's ')', so `return unless (c) (v);` returns `(v)`.
-            // `unless` is reserved: after `return` it begins the guard.
-            if (at_contextual("unless")) {
+            // `unless` is reserved: after `return` it begins the guard,
+            // except in `return unless;`, where it is the name it may not be
+            // and lowering reports E0284 with its rename. The returned
+            // statement keeps the word, so that E0406 can show the form.
+            if (at_contextual("unless") && !next_is(1, ";")) {
                 const auto guard_word = advance().span;
                 auto guard = condition("unless");
                 if (!at(";")) result.expressions.push_back(expression());
                 result.span = span_from(start);
+                result.keyword = guard_word;
                 return guarded_return(std::move(result), guard_word, std::move(guard));
             }
             if (at("if") && next_is(1, "(")) {

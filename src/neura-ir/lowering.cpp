@@ -5415,6 +5415,10 @@ IrNode Lowering::statement(const Statement& stmt, Context& context) {
                     .with_code("E0406").label("return without a value");
                 if (result_span != result_spans_.end())
                     error.label(result_span->second, "the function returns " + describe(expected));
+                // A guarded return (`keyword` is its `unless`) gives its
+                // value after the guard's ')'.
+                if (stmt.keyword.length != 0)
+                    error.help("a guarded return writes its value after the guard: 'return unless (g) v;'");
                 throw error;
             }
         } else {

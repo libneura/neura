@@ -995,11 +995,25 @@ private:
             while (end > first.offset && (source_[end - 1] == ' ' || source_[end - 1] == '\t')) --end;
             Span expression{first.file, first.line, first.column, first.offset, end - first.offset};
             auto error = Diagnostic(*conditional, "malformed interpolated string").with_code("E0227")
-                .label("a conditional at the top of a hole is written in parentheses")
+                .label("the retired conditional operator at the top of a hole")
                 .note("the first ':' outside brackets begins the hole's specification");
-            error.suggest("parenthesize the conditional", expression,
-                          "(" + std::string(source_.substr(first.offset, expression.length)) + ")",
-                          Applicability::MaybeIncorrect);
+            // The suggestion writes the `if` expression, which has no ':'
+            // (E0278): `{c ? a : b}` becomes `{if (c) a else b}`, an arm
+            // that begins with '{' in parentheses.
+            const auto trimmed = [&](std::size_t from, std::size_t to) {
+                while (from < to && (source_[from] == ' ' || source_[from] == '\t')) ++from;
+                while (to > from && (source_[to - 1] == ' ' || source_[to - 1] == '\t')) --to;
+                return std::string(source_.substr(from, to - from));
+            };
+            const auto arm = [](std::string text) { return text.starts_with("{") ? "(" + text + ")" : text; };
+            if (offset_ < end && source_[offset_] == ':') {
+                const auto question = conditional->offset;
+                error.suggest("write an 'if' expression", expression,
+                              "if (" + trimmed(first.offset, question) + ") " +
+                                  arm(trimmed(question + conditional->length, offset_)) + " else " +
+                                  arm(trimmed(offset_ + 1, end)),
+                              Applicability::MaybeIncorrect);
+            }
             report(std::move(error));
             while (!line_end()) advance_text();
             throw Skipped{};

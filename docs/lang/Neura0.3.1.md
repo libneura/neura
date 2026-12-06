@@ -66,7 +66,7 @@ if (let [valid, text] = string.from_utf8(bytes); valid) {
 
 A condition is a `bool`, or a class or interface reference. A reference is true when it refers to an instance and false when it is `nil`. `if (!val)` is the nil check: its body runs when `val` is `nil`, the same way `if (!pointer)` runs when `pointer` is `NULL` in C. `if (val)` runs only when `val` refers to an instance.
 
-A nil condition narrows like a type test. Inside the body of `if (val)`, `val` is known to be non-nil. The same holds in the `else` body of `if (!val)` or `if (not val)`, and in the code after such an `if` when its body always leaves through `return`, `break`, `continue`, or a trap. Lowering records the proven use and its span in NeuraIR 1.16. A proven reference can use either ordinary member access or `?.` without a warning. Optimized builds can omit the separate receiver nil test after proving the use again in the final program. Pass `--no-nil-check-elision` to keep that test for comparison.
+A nil condition narrows like a type test. Inside the body of `if (val)`, `val` is known to be non-nil. The same holds in the `else` body of `if (!val)`, and in the code after such an `if` when its body always leaves through `return`, `break`, `continue`, or a trap. Lowering records the proven use and its span in NeuraIR 1.16. A proven reference can use either ordinary member access or `?.` without a warning. Optimized builds can omit the separate receiver nil test after proving the use again in the final program. Pass `--no-nil-check-elision` to keep that test for comparison.
 
 <!-- example: check -->
 ```neura

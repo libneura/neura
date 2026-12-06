@@ -3371,10 +3371,10 @@ private:
             } else if (!at(";")) {
                 result.expressions.push_back(expression());
             }
-            // docs/design/Expressions030.md, Return forms: the retired
-            // `return v unless g;` is recovered as `return unless (g) v;`
-            // (E0280). `unless` is a guard only after a complete return
-            // value; elsewhere it is an ordinary name.
+            // docs/design/Expressions030.md, Return forms: `unless` directly
+            // after `return` begins `return unless (g) v;` (read above).
+            // After a complete value it begins the retired
+            // `return v unless g;`, recovered as that form (E0280).
             if (!result.expressions.empty() && at_contextual("unless")) {
                 result.span = span_from(start);
                 const auto guard_word = advance().span;

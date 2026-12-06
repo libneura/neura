@@ -253,6 +253,15 @@ CATEGORIES = {
         # the whole span.
         spelling=r"\breturn\b[^;{}\n]*?\bunless\b[^;{}]*",
     ),
+    # The retired 'using (name = value)' (E0282) becomes 'using (const name =
+    # value)'.
+    "using-const": Category(
+        codes=("E0282",),
+        skip=HISTORY + ("tests/ui/lifetime/retired-using*", "docs/diagnostics/E0282.md", "docs/lang/Neura0.3.1.md"),
+        prose=r"`using \((?!const\b)[^`\n]*`",
+        # The name after 'using (', before which the fix writes 'const '.
+        spelling=r"(?<=\busing \()\s*(?:\s*//[^\n]*\n)*\s*(?=[A-Za-z_]\w*\s*=)",
+    ),
 }
 
 # Strings in tests that may hold Neura source, as (pattern, group, raw).

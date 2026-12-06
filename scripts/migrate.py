@@ -212,6 +212,27 @@ CATEGORIES = {
         # 'is not None' or English.
         spelling=r"\bis\s+not\s+(?!None\b)(?:[A-Z]\w*|\w+\s*:|(?:u?int\d*|string|bool|float\d*|byte)\b)",
     ),
+    # The retired conditional operator 'c ? a : b' (E0278) becomes the 'if'
+    # expression 'if (c) a else b'.
+    "ternary": Category(
+        codes=("E0278",),
+        skip=HISTORY + ("docs/diagnostics/E0278.md", "docs/lang/Neura0.3.1.md"),
+        prose=r"`[^`\n]*\? [^`\n]*:[^`\n]*`",
+        # From the start of the condition, which the fix's 'if (' precedes,
+        # to the ':': a line's text up to a ';', '{' or '}' before the '?'.
+        spelling=r"[^;{}\n]*[^?\s.]\s*\?\s*[^\s.?:][^;{}\n]*:",
+    ),
+    # The retired 'return if (c) -> a; else -> b;' (E0279) becomes 'return if
+    # (c) a else b;'. The tests of E0264, the form's own errors, keep it.
+    "return-if": Category(
+        codes=("E0279",),
+        skip=HISTORY + ("tests/ui/expressions/return-if-*", "docs/diagnostics/E0279.md", "docs/diagnostics/E0264.md",
+                        "docs/lang/Neura0.3.1.md"),
+        prose=r"`[^`\n]*->[^`\n]*else[^`\n]*`|\breturn if\b[^\n]*->",
+        # The arrow after a 'return if' condition or an 'else', and the ';'
+        # before an 'else'.
+        spelling=r"\breturn\s+if\s*\([^\n]*?\)\s*->|\belse\s*->|;\s*(?=else\b)",
+    ),
 }
 
 # Strings in tests that may hold Neura source, as (pattern, group, raw).

@@ -144,14 +144,24 @@ IrNode Lowering::lower_using(const Statement& stmt, Context& context) {
         throw Diagnostic(acquisition.span, "the library must export Closeable and close_outcome").with_code("E0899");
     resolve(interface);
     resolve(combine);
-    auto acquired = value(acquisition, context);
-    const bool reference = acquired.type.kind == TypeKind::Object && !is_primitive_reference(acquired.type);
-    if (acquired.op == IrOp::Nil || !reference || !assignable(acquired.type, symbol(interface).type))
-        throw Diagnostic(acquisition.span, acquired.op == IrOp::Nil ? std::string("the resource is nil")
-                                                                    : "'" + describe(acquired.type) +
-                                                                          "' does not implement Closeable")
+    // `using (const name: T = value)`: the annotation gives the value an
+    // expected type, as it does a `const` declaration's, and is the
+    // binding's type.
+    std::optional<IrType> declared;
+    if (stmt.binding_type) {
+        mark_binding_annotation(*stmt.binding_type);
+        declared = type(*stmt.binding_type, context);
+        expected_origin_ = ExpectedOrigin{stmt.binding_type->span, "expected because of this type", &*stmt.binding_type, true};
+    }
+    auto acquired = value(acquisition, context, declared ? &*declared : nullptr);
+    const auto bound = declared.value_or(acquired.type);
+    const bool reference = bound.kind == TypeKind::Object && !is_primitive_reference(bound);
+    if (acquired.op == IrOp::Nil || !reference || !assignable(bound, symbol(interface).type))
+        throw Diagnostic(declared ? stmt.binding_type->span : acquisition.span,
+                         acquired.op == IrOp::Nil ? std::string("the resource is nil")
+                                                  : "'" + describe(bound) + "' does not implement Closeable")
             .with_code("E0474")
-            .label("this has type '" + describe(acquired.type) + "'")
+            .label("this has type '" + describe(bound) + "'")
             .help("bind an object whose class implements Std.Io.Closeable.Closeable");
     const auto number = ++lifetime_statements_;
     const auto& name = stmt.bindings.front();
@@ -161,7 +171,7 @@ IrNode Lowering::lower_using(const Statement& stmt, Context& context) {
     // The binding, admitted as any binding is; it is immutable.
     const auto binding = add(SymbolKind::Local, name.text, name.span, context.owner);
     symbol(binding).constant = true;
-    symbol(binding).type = acquired.type;
+    symbol(binding).type = bound;
     context.scopes.back().emplace(name.text, binding);
     const auto load = [&](SymbolId local, const Span& span) {
         auto result = node(IrOp::Load, span, symbol(local).type);

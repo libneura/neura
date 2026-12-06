@@ -1,4 +1,4 @@
-error[E0220]: 'using' binds one resource: using (name = value) { ... }
+error[E0220]: 'using' binds one resource: using (const name = value) { ... }
   --> $DIR/using-two.nra:11:22
    |
 11 |     using (a = open(), b = open()) {

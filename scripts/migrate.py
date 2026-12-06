@@ -242,6 +242,17 @@ CATEGORIES = {
         # The word 'do' before a block, which the fix replaces.
         spelling=r"\bdo(?=\s*(?://[^\n]*\n\s*)?\{)",
     ),
+    # The retired 'return v unless g;' (E0280) becomes 'return unless (g) v;'.
+    # The tests of the old form's own errors keep it.
+    "return-unless": Category(
+        codes=("E0280",),
+        skip=HISTORY + ("tests/ui/expressions/retired-return-unless*", "docs/diagnostics/E0280.md",
+                        "docs/lang/Neura0.3.1.md"),
+        prose=r"`return\b(?! unless)[^`\n]*\bunless\b[^`\n]*`",
+        # From the value after 'return' to the guard's end: the fix rewrites
+        # the whole span.
+        spelling=r"\breturn\b[^;{}\n]*?\bunless\b[^;{}]*",
+    ),
 }
 
 # Strings in tests that may hold Neura source, as (pattern, group, raw).

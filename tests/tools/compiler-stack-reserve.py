@@ -55,7 +55,7 @@ COMPILING = [
     (["fmt", "--check", "hello.nra"], None),
     (["docs", "hello.nra"], None),
     (["lsp"], LSP),
-    (["rename", "renamed.nra", "1:5", "io"], None),
+    (["rename", "renamed.nra", "1:26", "io"], None),
     (["debug", "--stdio"], b""),
 ]
 # The commands that never parse or lower source.

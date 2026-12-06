@@ -203,10 +203,10 @@ export let HostsFile = module (
                 return false;
             }
             for (let i = 0; i < table.length; i++) {
-                return false unless table[i].equals(that.table[i]);
+                return unless (table[i].equals(that.table[i])) false;
             }
             for (let i = 0; i < skipped.length; i++) {
-                return false unless skipped[i].equals(that.skipped[i]);
+                return unless (skipped[i].equals(that.skipped[i])) false;
             }
             return true;
         };

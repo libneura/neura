@@ -128,7 +128,7 @@ export let LocalDate = module (
     /// @brief nil for invalid components.
     .[Pure, ThreadSafe]
     export let try_of = func(year: int, month: int, day: int) -> LocalDate {
-        return nil unless valid(year, month, day);
+        return unless (valid(year, month, day)) nil;
         return new(year, month, day);
     };
 
@@ -151,7 +151,7 @@ export let LocalDate = module (
         last scan = new calendar.Scanner(text);
         let [year, month, day] = calendar.read_date(scan);
         scan.finish();
-        return result.Result<LocalDate>.Err(scan.failure()) unless scan.ok();
+        return unless (scan.ok()) result.Result<LocalDate>.Err(scan.failure());
         return result.Result<LocalDate>.Ok(new LocalDate(year as int, month, day));
     };
 

@@ -167,7 +167,7 @@ export let TraceParent = module (
     export let random_id = func(random: Random, count: int) -> uint8[list] {
         while (true) {
             last bytes = random.fill_bytes(count);
-            return bytes unless all_zero(bytes);
+            return unless (all_zero(bytes)) bytes;
         }
         return new;
     };

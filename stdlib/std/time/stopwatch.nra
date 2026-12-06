@@ -74,7 +74,7 @@ export let Stopwatch = module (
         /// clock.
         .NoDiscard
         export let elapsed = func -> result.Result<Duration> {
-            return result.Result<Duration>.Ok(accumulated) unless is_running;
+            return unless (is_running) result.Result<Duration>.Ok(accumulated);
             return match (source.monotonic()) {
                 result.Result.Ok(reading) => result.Result<Duration>.Ok(accumulated.plus(reading.minus(started_at))),
                 result.Result.Err(failure) => result.Result<Duration>.Err(failure),

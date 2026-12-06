@@ -197,7 +197,7 @@ export let Query = module (
                 return false;
             }
             for (let i = 0; i < entries.length; i++) {
-                return false unless entries[i].equals(query.pair_at(i));
+                return unless (entries[i].equals(query.pair_at(i))) false;
             }
             return true;
         };

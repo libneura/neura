@@ -979,7 +979,7 @@ export let Json = module (
             return false;
         }
         for (let i = 0; i < count; i++) {
-            return false unless equals(a[i], b[i]);
+            return unless (equals(a[i], b[i])) false;
         }
         return true;
     };
@@ -1008,7 +1008,7 @@ export let Json = module (
                     break;
                 }
             }
-            return false unless found;
+            return unless (found) false;
         }
         return true;
     };
@@ -1085,7 +1085,7 @@ export let Json = module (
                 digits.append(b);
             }
         }
-        return "0" unless started;
+        return unless (started) "0";
         // value = digits * 10^(exponent - fraction digits); strip the
         // trailing zeros into the adjustment.
         let adjustment = (fraction_start - fraction_end) as int64;

@@ -374,7 +374,7 @@ export let CrLite = module (
                     }
                 }
             }
-            return Decision.NotCovered unless covered;
+            return unless (covered) Decision.NotCovered;
         }
         return if (read_cascade.has(key_from(read_certificate, read_issuer))) Decision.Revoked else Decision.NotRevoked;
     };

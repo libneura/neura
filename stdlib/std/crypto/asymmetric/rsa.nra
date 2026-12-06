@@ -401,7 +401,7 @@ export let Rsa = module (
                     break;
                 }
             }
-            return Result<bool>.Ok(false) unless passed;
+            return unless (passed) Result<bool>.Ok(false);
         }
         return Result<bool>.Ok(true);
     };

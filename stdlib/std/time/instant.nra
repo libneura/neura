@@ -165,7 +165,7 @@ export let Instant = module (
         last time_of_day = calendar.read_time(scan);
         last offset = calendar.read_offset(scan);
         scan.finish();
-        return result.Result<Instant>.Err(scan.failure()) unless scan.ok();
+        return unless (scan.ok()) result.Result<Instant>.Err(scan.failure());
         last whole = calendar.floor_div(time_of_day, calendar.NanosPerSecond);
         last seconds = calendar.epoch_day_of(year, month, day) * calendar.SecondsPerDay + whole - (offset as int64);
         return result.Result<Instant>.Ok(new Instant(seconds, (time_of_day - whole * calendar.NanosPerSecond) as int));

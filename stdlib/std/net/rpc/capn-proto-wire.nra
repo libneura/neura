@@ -628,14 +628,14 @@ export let CapnProtoWire = module (
         /// @brief The struct in pointer `index`, or `None` when null or outside the pointer section.
         .NoDiscard
         export let struct_at = func(index: int) -> Result<Optional<CapnpStruct>> {
-            return Result<Optional<CapnpStruct>>.Ok(Optional<CapnpStruct>.None) unless index >= 0 && index < pointer_count;
+            return unless (index >= 0 && index < pointer_count) Result<Optional<CapnpStruct>>.Ok(Optional<CapnpStruct>.None);
             return struct_at_pointer(message, segment, pointer_word + index, depth);
         };
 
         /// @brief The list in pointer `index`, or `None` when null or outside the pointer section.
         .NoDiscard
         export let list_at = func(index: int) -> Result<Optional<CapnpList>> {
-            return Result<Optional<CapnpList>>.Ok(Optional<CapnpList>.None) unless index >= 0 && index < pointer_count;
+            return unless (index >= 0 && index < pointer_count) Result<Optional<CapnpList>>.Ok(Optional<CapnpList>.None);
             return list_at_pointer(message, segment, pointer_word + index, depth);
         };
 

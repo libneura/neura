@@ -205,7 +205,7 @@ export let HashSet = module (
             last count = items.length;
             let i = 0;
             while (i < count) {
-                return false unless contains(items[i]);
+                return unless (contains(items[i])) false;
                 i += 1;
             }
             return true;

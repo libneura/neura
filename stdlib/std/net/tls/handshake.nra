@@ -100,7 +100,7 @@ export let Handshake = module (
         };
 
         export let close = func -> Result<Unit> {
-            return bytes.ok() unless opened;
+            return unless (opened) bytes.ok();
             last notified = process(CloseStep, new, duration.of_nanos(0));
             last released = abort();
             return match (notified) {
@@ -232,7 +232,7 @@ export let Handshake = module (
         export let receive = func -> Result<Optional<uint8[list]>> => process(ReadStep, new, wire.read_timeout());
 
         export let verified_chain = func -> Result<uint8[list][list]> {
-            return Result<uint8[list][list]>.Err(bytes.closed("DTLS transport", peer.to_string())) unless opened;
+            return unless (opened) Result<uint8[list][list]>.Err(bytes.closed("DTLS transport", peer.to_string()));
             return match (peer_chain(id)) {
                 ChainOutcome.Ok(chain) => Result<uint8[list][list]>.Ok(chain),
                 ChainOutcome.Error(code) => Result<uint8[list][list]>.Err(
@@ -252,7 +252,7 @@ export let Handshake = module (
         };
 
         export let close = func -> Result<Unit> {
-            return bytes.ok() unless opened;
+            return unless (opened) bytes.ok();
             last notified = process(CloseStep, new, duration.of_nanos(0));
             last released = abort();
             return match (notified) {
@@ -262,7 +262,7 @@ export let Handshake = module (
         };
 
         export let abort = func -> Result<Unit> {
-            return bytes.ok() unless opened;
+            return unless (opened) bytes.ok();
             opened = false;
             last released = datagram_release(id);
             last closed = wire.close();

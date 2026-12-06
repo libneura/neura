@@ -802,7 +802,7 @@ export let Frost = module (
         last participant = group.member_at(index);
         last fits = mp.is_zero(value) != 1 && g.equal(g.multiply_base(value), participant.element());
         wipe_scalar(value);
-        return fail<SigningShare>("crypto.frost_share", "signing scalar does not match its verification share") unless fits;
+        return unless (fits) fail<SigningShare>("crypto.frost_share", "signing scalar does not match its verification share");
         return Result<SigningShare>.Ok(new SigningShare(scalar, group, participant));
     };
 

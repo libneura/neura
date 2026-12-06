@@ -44,14 +44,14 @@ export let UdpSocket = module (
         /// @brief The bound address; its port is the one the host chose for a bind to port 0.
         .NoDiscard
         export let local_address = func -> Result<SocketAddr> {
-            return Result<SocketAddr>.Err(bytes.closed("socket", bound.to_string())) unless open_now;
+            return unless (open_now) Result<SocketAddr>.Err(bytes.closed("socket", bound.to_string()));
             return Result<SocketAddr>.Ok(bound);
         };
 
         /// @brief Sends `data` as one datagram to `target`; the count the host sent.
         .NoDiscard
         export let send_to = func(data: uint8[list], target: SocketAddr) -> Result<int> {
-            return Result<int>.Err(bytes.closed("socket", bound.to_string())) unless open_now;
+            return unless (open_now) Result<int>.Err(bytes.closed("socket", bound.to_string()));
             return counted(host.udp_send_to(id, target.host_text(), target.port, data), target.to_string());
         };
 
@@ -60,7 +60,7 @@ export let UdpSocket = module (
         .NoDiscard
         export let receive_from = func(max: int) -> Result<Datagram<SocketAddr>> {
             bytes.check_maximum(max);
-            return Result<Datagram<SocketAddr>>.Err(bytes.closed("socket", bound.to_string())) unless open_now;
+            return unless (open_now) Result<Datagram<SocketAddr>>.Err(bytes.closed("socket", bound.to_string()));
             return match (host.udp_receive_from(id, max, timeout_nanos)) {
                 host.DatagramOutcome.Ok(received) => datagram_of(received),
                 host.DatagramOutcome.Error(code) => Result<Datagram<SocketAddr>>.Err(
@@ -74,7 +74,7 @@ export let UdpSocket = module (
         .NoDiscard
         export let send_segmented = func(data: uint8[list], segment_size: int, target: SocketAddr) -> Result<int> {
             offload.segment_count(data.length, segment_size);
-            return Result<int>.Err(bytes.closed("socket", bound.to_string())) unless open_now;
+            return unless (open_now) Result<int>.Err(bytes.closed("socket", bound.to_string()));
             return counted(host.udp_send_segmented(id, target.host_text(), target.port, data, segment_size),
                 target.to_string());
         };
@@ -84,7 +84,7 @@ export let UdpSocket = module (
         .NoDiscard
         .Since("0.3.1")
         export let set_receive_coalescing = func(enabled: bool) -> Result<Unit> {
-            return Result<Unit>.Err(bytes.closed("socket", bound.to_string())) unless open_now;
+            return unless (open_now) Result<Unit>.Err(bytes.closed("socket", bound.to_string()));
             return match (host.set_option(id, 14, if (enabled) 1 else 0)) {
                 host.DoneOutcome.Ok => bytes.ok(),
                 host.DoneOutcome.Error(code) => Result<Unit>.Err(
@@ -96,7 +96,7 @@ export let UdpSocket = module (
         .NoDiscard
         export let receive_coalesced = func(max: int) -> Result<uint8[list][list]> {
             bytes.check_maximum(max);
-            return Result<uint8[list][list]>.Err(bytes.closed("socket", bound.to_string())) unless open_now;
+            return unless (open_now) Result<uint8[list][list]>.Err(bytes.closed("socket", bound.to_string()));
             return match (host.udp_receive_coalesced(id, max, timeout_nanos)) {
                 host.CoalescedOutcome.Ok(received) => Result<uint8[list][list]>.Ok(split_coalesced(received)),
                 host.CoalescedOutcome.Error(code) => Result<uint8[list][list]>.Err(
@@ -114,7 +114,7 @@ export let UdpSocket = module (
 
         /// @brief Releases the socket. Closing again returns Ok.
         export let close = func -> Result<Unit> {
-            return bytes.ok() unless open_now;
+            return unless (open_now) bytes.ok();
             open_now = false;
             return match (host.close(id)) {
                 host.DoneOutcome.Ok => bytes.ok(),

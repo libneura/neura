@@ -45,7 +45,7 @@ export let RawSocket = module (
         /// @brief The local address reported by the host.
         .NoDiscard
         export let local_address = func -> Result<ips.IpAddr> {
-            return Result<ips.IpAddr>.Err(bytes.closed("socket", to_string())) unless open_now;
+            return unless (open_now) Result<ips.IpAddr>.Err(bytes.closed("socket", to_string()));
             return match (host.raw_local_address(id)) {
                 host.AddressOutcome.Ok(reported) => ip_of(reported),
                 host.AddressOutcome.Error(code) => Result<ips.IpAddr>.Err(
@@ -60,7 +60,7 @@ export let RawSocket = module (
             if (ips.family(target) != family) {
                 trap_with_message("invalid argument: address family");
             }
-            return Result<int>.Err(bytes.closed("socket", to_string())) unless open_now;
+            return unless (open_now) Result<int>.Err(bytes.closed("socket", to_string()));
             last text = ips.to_string(target);
             return match (host.raw_send_to(id, text, data)) {
                 host.CountOutcome.Ok(count) => Result<int>.Ok(count),
@@ -72,7 +72,7 @@ export let RawSocket = module (
         .NoDiscard
         export let receive_from = func(max: int) -> Result<Datagram<ips.IpAddr>> {
             bytes.check_maximum(max);
-            return Result<Datagram<ips.IpAddr>>.Err(bytes.closed("socket", to_string())) unless open_now;
+            return unless (open_now) Result<Datagram<ips.IpAddr>>.Err(bytes.closed("socket", to_string()));
             return match (host.raw_receive_from(id, max, timeout_nanos)) {
                 host.DatagramOutcome.Ok(received) => datagram_of(received),
                 host.DatagramOutcome.Error(code) => Result<Datagram<ips.IpAddr>>.Err(
@@ -90,7 +90,7 @@ export let RawSocket = module (
 
         /// @brief Releases the socket. Closing again returns Ok.
         export let close = func -> Result<Unit> {
-            return bytes.ok() unless open_now;
+            return unless (open_now) bytes.ok();
             open_now = false;
             return match (host.close(id)) {
                 host.DoneOutcome.Ok => bytes.ok(),

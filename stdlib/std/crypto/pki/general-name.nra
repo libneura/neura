@@ -226,7 +226,7 @@ export let GeneralName = module (
                 Optional<Oid>.Some(id), e.encoded()));
         }
         if (n == 0) {
-            return fail<GeneralName>(e.offset, "otherName must be constructed") unless e.constructed;
+            return unless (e.constructed) fail<GeneralName>(e.offset, "otherName must be constructed");
             let r = e.reader();
             last type = (r.next_universal(der.TagOid, "otherName type")?).oid()?;
             last value = r.next()?;

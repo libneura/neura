@@ -184,7 +184,7 @@ export let Framing = module (
     /// (doc/compression.md; PROTOCOL-HTTP2.md "Compressed-Flag").
     .NoDiscard
     export let message_of = func(frame: Frame, compression: Compression, max_size: int) -> Result<uint8[list]> {
-        return Result<uint8[list]>.Ok(frame.payload) unless frame.is_compressed();
+        return unless (frame.is_compressed()) Result<uint8[list]>.Ok(frame.payload);
         return match (compression) {
             Compression.Identity => Result<uint8[list]>.Err(status.error(status.Code.Internal,
                 "compressed flag set without grpc-encoding")),
@@ -240,7 +240,7 @@ export let Framing = module (
             }
             last flags = buffer[offset] as int;
             last valid = flags == 0 or 1 || (web && flags == 128 or 129);
-            return fail(status.Code.Internal, "invalid message flags " .. flags.to_string()) unless valid;
+            return unless (valid) fail(status.Code.Internal, "invalid message flags " .. flags.to_string());
             let length: uint64 = 0;
             for (let i = 1; i < PrefixSize; i++) {
                 length = (length << 8) | (buffer[offset + i] as uint64);

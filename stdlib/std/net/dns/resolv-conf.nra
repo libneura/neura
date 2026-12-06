@@ -147,7 +147,7 @@ export let ResolvConf = module (
                 return false;
             }
             for (let i = 0; i < servers.length; i++) {
-                return false unless ips.equals(servers[i], that.servers[i]);
+                return unless (ips.equals(servers[i], that.servers[i])) false;
             }
             for (let i = 0; i < search_list.length; i++) {
                 if (search_list[i] != that.search_list[i]) {

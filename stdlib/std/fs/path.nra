@@ -103,7 +103,7 @@ export let Path = module (
         .Pure
         export let components = func -> string[list] {
             last parts = split(text);
-            return parts unless is_absolute;
+            return unless (is_absolute) parts;
             last all: string[list] = new([root_of(text)]);
             for (let part in parts) {
                 all.append(part);

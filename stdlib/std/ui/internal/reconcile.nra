@@ -811,7 +811,7 @@ export let Reconcile = module (
             // from the same node identifiers.
             last ids = next_id;
             last plan = plan_from(view, turn_state(top, rendered, true));
-            return plan unless plan.reuse_failed;
+            return unless (plan.reuse_failed) plan;
             next_id = ids;
             return plan_from(view, turn_state(top, rendered, false));
         };

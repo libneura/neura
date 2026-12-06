@@ -561,7 +561,7 @@ export let LinkedList = module (
             last theirs = that.iterator();
             let node = head;
             while (node != nil) {
-                return false unless node.value.equals(theirs.next());
+                return unless (node.value.equals(theirs.next())) false;
                 node = node.next;
             }
             return true;

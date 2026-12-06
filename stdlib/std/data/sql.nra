@@ -1074,7 +1074,7 @@ export let Sql = module (
         /// @brief Runs one statement and returns the affected row count (0 for a query).
         .NoDiscard
         export let execute = func(text: string, parameters: ...) -> Result<int64> {
-            return Result<int64>.Err(closed("connection", "execute")) unless open_now;
+            return unless (open_now) Result<int64>.Err(closed("connection", "execute"));
             return match (values_of(parameters)) {
                 Result.Err(problem) => Result<int64>.Err(problem),
                 Result.Ok(values) => run_execute(lease, text, values),
@@ -1084,14 +1084,14 @@ export let Sql = module (
         /// @brief Runs one statement with a list of parameter values.
         .NoDiscard
         export let execute_values = func(text: string, values: Value[list]) -> Result<int64> {
-            return Result<int64>.Err(closed("connection", "execute")) unless open_now;
+            return unless (open_now) Result<int64>.Err(closed("connection", "execute"));
             return run_execute(lease, text, values);
         };
 
         /// @brief The first row of a query, or NotFound.
         .NoDiscard
         export let query_one = func(text: string, parameters: ...) -> Result<Row> {
-            return Result<Row>.Err(closed("connection", "query_one")) unless open_now;
+            return unless (open_now) Result<Row>.Err(closed("connection", "query_one"));
             return match (values_of(parameters)) {
                 Result.Err(problem) => Result<Row>.Err(problem),
                 Result.Ok(values) => first_row(run_query(lease, text, values, one, "query_one")),
@@ -1103,7 +1103,7 @@ export let Sql = module (
         .NoDiscard
         export let query_page = func(text: string, limit: int, parameters: ...)
             -> Result<immutable.ImmutableList<Row>> {
-            return Result<immutable.ImmutableList<Row>>.Err(closed("connection", "query_page")) unless open_now;
+            return unless (open_now) Result<immutable.ImmutableList<Row>>.Err(closed("connection", "query_page"));
             return match (values_of(parameters)) {
                 Result.Err(problem) => Result<immutable.ImmutableList<Row>>.Err(problem),
                 Result.Ok(values) => page_of(run_query(lease, text, values, limit, "query_page")),
@@ -1114,14 +1114,14 @@ export let Sql = module (
         .NoDiscard
         export let query_page_values = func(text: string, limit: int, values: Value[list])
             -> Result<immutable.ImmutableList<Row>> {
-            return Result<immutable.ImmutableList<Row>>.Err(closed("connection", "query_page")) unless open_now;
+            return unless (open_now) Result<immutable.ImmutableList<Row>>.Err(closed("connection", "query_page"));
             return page_of(run_query(lease, text, values, limit, "query_page"));
         };
 
         /// @brief Runs a query whose rows are fetched in pages through the cursor, which must be closed.
         .NoDiscard
         export let open_cursor = func(text: string, parameters: ...) -> Result<Cursor> {
-            return Result<Cursor>.Err(closed("connection", "open_cursor")) unless open_now;
+            return unless (open_now) Result<Cursor>.Err(closed("connection", "open_cursor"));
             return match (values_of(parameters)) {
                 Result.Err(problem) => Result<Cursor>.Err(problem),
                 Result.Ok(values) => run_open_cursor(lease, text, values),
@@ -1132,13 +1132,13 @@ export let Sql = module (
         /// open. A second transaction while one is open is InvalidInput.
         .NoDiscard
         export let begin = func -> Result<Transaction> {
-            return Result<Transaction>.Err(closed("connection", "begin")) unless open_now;
+            return unless (open_now) Result<Transaction>.Err(closed("connection", "begin"));
             return start_transaction(lease, pool_name, false);
         };
 
         /// @brief Returns the connection to its pool. Closing again does nothing and returns Ok.
         export let close = func -> Result<Unit> {
-            return done() unless open_now;
+            return unless (open_now) done();
             open_now = false;
             return match (host_release(lease)) {
                 DoneOutcome.Ok => done(),
@@ -1184,7 +1184,7 @@ export let Sql = module (
         /// @brief Runs one statement and returns the affected row count.
         .NoDiscard
         export let execute = func(text: string, parameters: ...) -> Result<int64> {
-            return Result<int64>.Err(closed("transaction", "execute")) unless active;
+            return unless (active) Result<int64>.Err(closed("transaction", "execute"));
             return match (values_of(parameters)) {
                 Result.Err(problem) => Result<int64>.Err(problem),
                 Result.Ok(values) => run_execute(lease, text, values),
@@ -1194,7 +1194,7 @@ export let Sql = module (
         /// @brief The first row of a query, or NotFound.
         .NoDiscard
         export let query_one = func(text: string, parameters: ...) -> Result<Row> {
-            return Result<Row>.Err(closed("transaction", "query_one")) unless active;
+            return unless (active) Result<Row>.Err(closed("transaction", "query_one"));
             return match (values_of(parameters)) {
                 Result.Err(problem) => Result<Row>.Err(problem),
                 Result.Ok(values) => first_row(run_query(lease, text, values, one, "query_one")),
@@ -1205,7 +1205,7 @@ export let Sql = module (
         .NoDiscard
         export let query_page = func(text: string, limit: int, parameters: ...)
             -> Result<immutable.ImmutableList<Row>> {
-            return Result<immutable.ImmutableList<Row>>.Err(closed("transaction", "query_page")) unless active;
+            return unless (active) Result<immutable.ImmutableList<Row>>.Err(closed("transaction", "query_page"));
             return match (values_of(parameters)) {
                 Result.Err(problem) => Result<immutable.ImmutableList<Row>>.Err(problem),
                 Result.Ok(values) => page_of(run_query(lease, text, values, limit, "query_page")),
@@ -1215,7 +1215,7 @@ export let Sql = module (
         /// @brief A cursor over a query's rows, within the transaction.
         .NoDiscard
         export let open_cursor = func(text: string, parameters: ...) -> Result<Cursor> {
-            return Result<Cursor>.Err(closed("transaction", "open_cursor")) unless active;
+            return unless (active) Result<Cursor>.Err(closed("transaction", "open_cursor"));
             return match (values_of(parameters)) {
                 Result.Err(problem) => Result<Cursor>.Err(problem),
                 Result.Ok(values) => run_open_cursor(lease, text, values),
@@ -1226,7 +1226,7 @@ export let Sql = module (
         /// unknown; either way it has ended.
         .NoDiscard
         export let commit = func -> Result<Unit> {
-            return Result<Unit>.Err(closed("transaction", "commit")) unless active;
+            return unless (active) Result<Unit>.Err(closed("transaction", "commit"));
             active = false;
             return match (host_commit(lease)) {
                 DoneOutcome.Ok => done(),
@@ -1237,7 +1237,7 @@ export let Sql = module (
         /// @brief Rolls back.
         .NoDiscard
         export let rollback = func -> Result<Unit> {
-            return Result<Unit>.Err(closed("transaction", "rollback")) unless active;
+            return unless (active) Result<Unit>.Err(closed("transaction", "rollback"));
             active = false;
             return match (host_rollback(lease)) {
                 DoneOutcome.Ok => done(),
@@ -1346,7 +1346,7 @@ export let Sql = module (
         /// TooLarge.
         .NoDiscard
         export let fetch = func(max: int) -> Result<immutable.ImmutableList<Row>> {
-            return Result<immutable.ImmutableList<Row>>.Err(closed("cursor", "fetch")) unless open_now;
+            return unless (open_now) Result<immutable.ImmutableList<Row>>.Err(closed("cursor", "fetch"));
             if (!remaining) {
                 last none: Row[list] = new;
                 return Result<immutable.ImmutableList<Row>>.Ok(new immutable.ImmutableList<Row>(none));
@@ -1365,7 +1365,7 @@ export let Sql = module (
 
         /// @brief Ends the statement. Closing again does nothing and returns Ok.
         export let close = func -> Result<Unit> {
-            return done() unless open_now;
+            return unless (open_now) done();
             open_now = false;
             return match (host_close_cursor(handle)) {
                 DoneOutcome.Ok => done(),

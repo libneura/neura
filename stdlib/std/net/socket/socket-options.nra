@@ -261,7 +261,7 @@ export let SocketOptions = module (
             last keep_alive_on = present[6] && values[6] == 1;
             for (let number in [7, 8]) {
                 if (present[number]) {
-                    return invalid(name_of(number) .. " needs keep_alive enabled") unless keep_alive_on;
+                    return unless (keep_alive_on) invalid(name_of(number) .. " needs keep_alive enabled");
                     last nanos = values[number];
                     if (nanos % 1000000000 != 0 || nanos < 1000000000 || nanos / 1000000000 > MaxKeepSeconds) {
                         return invalid(name_of(number) .. " must be whole seconds from 1 through 32767");
@@ -270,7 +270,7 @@ export let SocketOptions = module (
                 }
             }
             if (present[9]) {
-                return invalid("keep_alive_count needs keep_alive enabled") unless keep_alive_on;
+                return unless (keep_alive_on) invalid("keep_alive_count needs keep_alive enabled");
                 if (values[9] < 1 || values[9] > MaxKeepCount) {
                     return invalid("keep_alive_count must be from 1 through 127");
                 }

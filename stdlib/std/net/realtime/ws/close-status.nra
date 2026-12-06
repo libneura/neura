@@ -170,7 +170,7 @@ export let CloseStatus = module (
             return Result<CloseReason>.Err(failure(ProtocolError, "close body of one byte"));
         }
         last code = (body[0] as int) * 256 + (body[1] as int);
-        return Result<CloseReason>.Err(failure(ProtocolError, "invalid close status " .. code.to_string())) unless is_valid_on_wire(code);
+        return unless (is_valid_on_wire(code)) Result<CloseReason>.Err(failure(ProtocolError, "invalid close status " .. code.to_string()));
         last reason_bytes: uint8[list] = new;
         for (let i = 2; i < body.length; i++) {
             reason_bytes.append(body[i]);

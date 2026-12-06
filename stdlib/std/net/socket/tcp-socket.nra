@@ -101,7 +101,7 @@ export let TcpSocket = module (
         /// @brief The local port, from the host. Works today.
         .NoDiscard
         export let local_port = func -> Result<int> {
-            return Result<int>.Err(bytes.closed("socket", label)) unless open_now;
+            return unless (open_now) Result<int>.Err(bytes.closed("socket", label));
             return match (host.local_port(id)) {
                 host.CountOutcome.Ok(port) => Result<int>.Ok(port),
                 host.CountOutcome.Error(code) => Result<int>.Err(host_error.io(code, "local port failed", label)),
@@ -112,7 +112,7 @@ export let TcpSocket = module (
         /// specific address; otherwise it asks the host.
         .NoDiscard
         export let local_address = func -> Result<SocketAddr> {
-            return Result<SocketAddr>.Err(bytes.closed("socket", label)) unless open_now;
+            return unless (open_now) Result<SocketAddr>.Err(bytes.closed("socket", label));
             return match (known_local) {
                 Optional.Some(address) => Result<SocketAddr>.Ok(address),
                 Optional.None => match (host.local_address(id)) {
@@ -127,7 +127,7 @@ export let TcpSocket = module (
         /// open.
         .NoDiscard
         export let shutdown = func(how: Shutdown) -> Result<Unit> {
-            return Result<Unit>.Err(bytes.closed("socket", label)) unless open_now;
+            return unless (open_now) Result<Unit>.Err(bytes.closed("socket", label));
             last code = if (how == Shutdown.Read) 0 else if (how == Shutdown.Write) 1 else 2;
             return match (host.shutdown(id, code)) {
                 host.DoneOutcome.Ok => bytes.ok(),
@@ -144,7 +144,7 @@ export let TcpSocket = module (
             if (options.multipath) {
                 trap_with_message("invalid argument: multipath is chosen when the socket connects");
             }
-            return Result<Unit>.Err(bytes.closed("socket", label)) unless open_now;
+            return unless (open_now) Result<Unit>.Err(bytes.closed("socket", label));
             return support.apply(id, options, label);
         };
 
@@ -160,7 +160,7 @@ export let TcpSocket = module (
             if (offset < 0 || count < 0) {
                 trap_with_message("invalid argument: negative offset or count");
             }
-            return Result<int64>.Err(bytes.closed("socket", label)) unless open_now;
+            return unless (open_now) Result<int64>.Err(bytes.closed("socket", label));
             let file: int64 = 0;
             match (open_file(path, 0)) {
                 FileOutcome.Ok(opened) => {
@@ -200,8 +200,8 @@ export let TcpSocket = module (
             if (count < 0) {
                 trap_with_message("invalid argument: negative count");
             }
-            return Result<int64>.Err(bytes.closed("socket", label)) unless open_now;
-            return Result<int64>.Err(bytes.closed("socket", target.label)) unless target.open_now;
+            return unless (open_now) Result<int64>.Err(bytes.closed("socket", label));
+            return unless (target.open_now) Result<int64>.Err(bytes.closed("socket", target.label));
             return match (host.splice(id, target.id, count)) {
                 host.LongOutcome.Ok(total) => Result<int64>.Ok(total),
                 host.LongOutcome.Error(code) => Result<int64>.Err(host_error.io(code, "splice failed", label)),
@@ -213,7 +213,7 @@ export let TcpSocket = module (
         /// On failure the typed I/O error includes the number of bytes already accepted.
         .NoDiscard
         export let send_zerocopy = func(data: uint8[list]) -> Result<Unit> {
-            return Result<Unit>.Err(bytes.closed("socket", label)) unless open_now;
+            return unless (open_now) Result<Unit>.Err(bytes.closed("socket", label));
             let written = 0;
             let deadline: int64 = 0;
             while (written < data.length) {

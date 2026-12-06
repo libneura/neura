@@ -434,7 +434,7 @@ export let RegexParser = module (
             position += 1;
             depth -= 1;
             last_was_assertion = false;
-            return [inner, inner_size] unless capturing;
+            return unless (capturing) [inner, inner_size];
             last total = inner_size + 2;
             check_size(total, open);
             return [Node.Group { item: new NodeLink(inner), index: index }, total];
@@ -728,7 +728,7 @@ export let RegexParser = module (
     /// @brief Tests whether every node in a sequence can match without consuming input.
     let all_nullable = func(items: Node[list]) -> bool {
         for (let item in items) {
-            return false unless nullable(item);
+            return unless (nullable(item)) false;
         }
         return true;
     };

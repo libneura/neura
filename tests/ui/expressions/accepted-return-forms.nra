@@ -12,12 +12,12 @@ let sign = func(x: int) -> string {
 };
 
 let spread = func(x: int, quiet: bool, mode: Mode) -> int {
-    return if (x > 0) // positive
+    return unless (quiet) if (x > 0) // positive
         x
-        else -x unless quiet;
-    return match (mode) {
+        else -x;
+    return unless (x > 100) match (mode) {
         Mode.Plain => 1,
         Mode.Loud => 2,
-    } unless x > 100;
+    };
     return Names.unless(x);
 };

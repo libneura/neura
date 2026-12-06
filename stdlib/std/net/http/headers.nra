@@ -242,7 +242,7 @@ export let Headers = module (
             return false;
         }
         for (let i = 0; i < name.byte_length; i++) {
-            return false unless is_tchar(name.byte_at(i));
+            return unless (is_tchar(name.byte_at(i))) false;
         }
         return true;
     };

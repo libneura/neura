@@ -378,7 +378,7 @@ export let H2 = module (
         /// stream identifiers return PROTOCOL_ERROR. Frames remain limited to 16,384 payload bytes.
         .[Since("0.3.1"), NoDiscard]
         export let send_frame = func(header: FrameHeader, payload: uint8[list]) -> Result<Unit> {
-            return Result<Unit>.Err(bytes.closed("HTTP/2 connection", authority)) unless open_now;
+            return unless (open_now) Result<Unit>.Err(bytes.closed("HTTP/2 connection", authority));
             validate_frame(header, payload)?;
             last start = (system_clock.create().monotonic()?).to_nanos();
             match (write_bytes(id, frame_bytes(header, payload), start, timeout_nanos, authority)) {
@@ -399,7 +399,7 @@ export let H2 = module (
         /// A negative `error_code` returns InvalidInput without closing.
         .[Since("0.3.1"), NoDiscard]
         export let close = func(error_code: int) -> Result<Unit> {
-            return bytes.ok() unless open_now;
+            return unless (open_now) bytes.ok();
             if (error_code < 0) {
                 return Result<Unit>.Err(host_error.io(4, "negative HTTP/2 error code", authority));
             }
@@ -421,7 +421,7 @@ export let H2 = module (
         };
 
         let abort = func -> Result<Unit> {
-            return bytes.ok() unless open_now;
+            return unless (open_now) bytes.ok();
             open_now = false;
             return match (host.tls_close(id)) {
                 host.DoneOutcome.Ok => bytes.ok(),
@@ -913,7 +913,7 @@ export let H2 = module (
         /// @brief Sends `data`, ending the request when `end_stream`; waits for flow control as needed.
         .NoDiscard
         export let send = func(data: uint8[list], end_stream: bool) -> Result<Unit> {
-            return Result<Unit>.Err(deadline_passed()) unless !is_past(deadline);
+            return unless (!is_past(deadline)) Result<Unit>.Err(deadline_passed());
             last previous = bound_wait(connection, wait, deadline);
             last sent = connection.send_data(state, data, end_stream);
             restore_wait(connection, previous);
@@ -1029,7 +1029,7 @@ export let H2 = module (
         /// @brief Ends this end's side with an empty END_STREAM, and closes the connection when the transport owns
         /// it. Closing again does nothing.
         export let close = func -> Result<Unit> {
-            return bytes.ok() unless !ended_here;
+            return unless (!ended_here) bytes.ok();
             ended_here = true;
             last ended = stream.send(new, true);
             match (owner) {
@@ -1121,7 +1121,7 @@ export let H2 = module (
         /// @brief Opens a stream within `until`, when it is set.
         let open_until = func(fields: [string, string][list], end_stream: bool, max_body: int,
             until: Optional<duration.Duration>) -> Result<session.Stream> {
-            return Result<session.Stream>.Err(deadline_passed()) unless !is_past(until);
+            return unless (!is_past(until)) Result<session.Stream>.Err(deadline_passed());
             last previous = bound_wait(connection, Optional<duration.Duration>.None, until);
             last opened = connection.open(fields, end_stream, max_body);
             restore_wait(connection, previous);
@@ -1219,7 +1219,7 @@ export let H2 = module (
         /// connection under the server. Closing again does nothing.
         .NoDiscard
         export let close = func -> Result<Unit> {
-            return bytes.ok() unless !connection.closed;
+            return unless (!connection.closed) bytes.ok();
             connection.goaway();
             last wire = connection.transport();
             drain(wire, connection.limits.connection_buffer);
@@ -1714,7 +1714,7 @@ export let H2 = module (
     /// with INTERNAL_ERROR and the error. A connection a failed write closed, before or during the read, ends as
     /// `ended` says.
     let pump_or_end = func(connection: session.Session) -> Result<bool> {
-        return ended(connection) unless !connection.closed;
+        return unless (!connection.closed) ended(connection);
         return match (connection.pump()) {
             Result.Ok(more) => Result<bool>.Ok(more),
             Result.Err(problem) => if (connection.closed && connection.peer_ended) Result<bool>.Ok(false)
@@ -1944,7 +1944,7 @@ export let H2 = module (
             if (state.reset_by_peer) {
                 return Result<Unit>.Err(error.custom(session.ResetCode, "the peer reset the stream"));
             }
-            return Result<Unit>.Err(deadline_passed()) unless !is_past(deadline);
+            return unless (!is_past(deadline)) Result<Unit>.Err(deadline_passed());
             last previous = bound_wait(connection, wait, deadline);
             last sent = connection.send_fields(state, fields, end_stream);
             restore_wait(connection, previous);
@@ -1954,7 +1954,7 @@ export let H2 = module (
         /// @brief Sends `data` as DATA, ending the stream when `end_stream`; waits for flow control as needed.
         .NoDiscard
         export let send = func(data: uint8[list], end_stream: bool) -> Result<Unit> {
-            return Result<Unit>.Err(deadline_passed()) unless !is_past(deadline);
+            return unless (!is_past(deadline)) Result<Unit>.Err(deadline_passed());
             last previous = bound_wait(connection, wait, deadline);
             last sent = connection.send_data(state, data, end_stream);
             restore_wait(connection, previous);
@@ -2087,7 +2087,7 @@ export let H2 = module (
     /// @brief Whether serving goes on after a stream was closed: true while the connection is open, and otherwise
     /// as `ended`.
     let still_open = func(connection: session.Session) -> Result<bool> {
-        return Result<bool>.Ok(true) unless connection.closed;
+        return unless (connection.closed) Result<bool>.Ok(true);
         return ended(connection);
     };
 
@@ -2095,7 +2095,7 @@ export let H2 = module (
     /// ended at a frame boundary or the connection was reset after its GOAWAY, and otherwise the failed write
     /// that closed it.
     let ended = func(connection: session.Session) -> Result<bool> {
-        return Result<bool>.Ok(false) unless !connection.peer_ended;
+        return unless (!connection.peer_ended) Result<bool>.Ok(false);
         return Result<bool>.Err(optional.value_or<error.Error>(connection.write_failure,
             error.custom(session.ClosedCode, "the HTTP/2 connection is closed")));
     };

@@ -151,7 +151,7 @@ export let Macaroon = module (
             last derived = derive(root_key);
             last verified = verify_inner(derived, context, false);
             words.wipe(derived);
-            return false unless verified;
+            return unless (verified) false;
             for (let predicate in context.predicates) {
                 if (!check(words.copy(predicate))) {
                     return false;

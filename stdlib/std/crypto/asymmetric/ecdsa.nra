@@ -105,7 +105,7 @@ export let Ecdsa = module (
         /// @brief The SEC1 encoding: 0x04 || x || y, or 0x02 / 0x03 || x when compressed.
         .NoDiscard
         export let to_sec1 = func(compressed: bool) -> uint8[list] {
-            return words.copy(encoded) unless compressed;
+            return unless (compressed) words.copy(encoded);
             last size = scalar_length(curve);
             let out: uint8[list] = new([(2 + (encoded[2 * size] & 1)) as uint8]);
             words.append_all(out, words.slice(encoded, 1, 1 + size));

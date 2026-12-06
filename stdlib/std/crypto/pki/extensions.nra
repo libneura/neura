@@ -392,7 +392,7 @@ export let Extensions = module (
         match (r.optional_universal(der.TagBoolean)?) {
             Optional.Some(b) => {
                 critical = b.boolean()?;
-                return fail<Extension>(b.offset, "critical FALSE must be omitted in DER") unless critical;
+                return unless (critical) fail<Extension>(b.offset, "critical FALSE must be omitted in DER");
             },
             Optional.None => {},
         }
@@ -410,7 +410,7 @@ export let Extensions = module (
         match (r.optional_universal(der.TagBoolean)?) {
             Optional.Some(b) => {
                 ca = b.boolean()?;
-                return fail<BasicConstraints>(b.offset, "cA FALSE must be omitted in DER") unless ca;
+                return unless (ca) fail<BasicConstraints>(b.offset, "cA FALSE must be omitted in DER");
             },
             Optional.None => {},
         }
@@ -484,7 +484,7 @@ export let Extensions = module (
         let issuer: GeneralName[list] = new;
         match (r.optional_context(1)?) {
             Optional.Some(n) => {
-                return fail<AuthorityKeyIdentifier>(n.offset, "authorityCertIssuer must be constructed") unless n.constructed;
+                return unless (n.constructed) fail<AuthorityKeyIdentifier>(n.offset, "authorityCertIssuer must be constructed");
                 for (let child in n.children()?) {
                     issuer.append(general_names.parse(child)?);
                 }
@@ -537,7 +537,7 @@ export let Extensions = module (
     };
 
     let subtrees = func(e: der.Element) -> Result<GeneralSubtree[list]> {
-        return fail<GeneralSubtree[list]>(e.offset, "GeneralSubtrees must be constructed") unless e.constructed;
+        return unless (e.constructed) fail<GeneralSubtree[list]>(e.offset, "GeneralSubtrees must be constructed");
         let out: GeneralSubtree[list] = new;
         for (let child in e.children()?) {
             if (!child.is_universal(der.TagSequence)) {
@@ -718,7 +718,7 @@ export let Extensions = module (
                 Optional.Some(name) => {
                     last inner = name.explicit_inner()?;
                     if (inner.is_context(0)) {
-                        return fail<DistributionPoint[list]>(inner.offset, "fullName must be constructed") unless inner.constructed;
+                        return unless (inner.constructed) fail<DistributionPoint[list]>(inner.offset, "fullName must be constructed");
                         for (let child in inner.children()?) {
                             full.append(general_names.parse(child)?);
                         }
@@ -740,7 +740,7 @@ export let Extensions = module (
             let issuer: GeneralName[list] = new;
             match (r.optional_context(2)?) {
                 Optional.Some(names) => {
-                    return fail<DistributionPoint[list]>(names.offset, "cRLIssuer must be constructed") unless names.constructed;
+                    return unless (names.constructed) fail<DistributionPoint[list]>(names.offset, "cRLIssuer must be constructed");
                     for (let child in names.children()?) {
                         issuer.append(general_names.parse(child)?);
                     }

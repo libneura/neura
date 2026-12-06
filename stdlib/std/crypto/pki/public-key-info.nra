@@ -225,7 +225,7 @@ export let PublicKeyInfo = module (
         if (dotted == oids.RsaEncryption || dotted == oids.RsaSsaPss) {
             if (dotted == oids.RsaEncryption) {
                 which = KeyAlgorithm.Rsa;
-                return fail<SubjectPublicKeyInfo>(at, "rsaEncryption parameters must be NULL") unless id.has_null_parameters();
+                return unless (id.has_null_parameters()) fail<SubjectPublicKeyInfo>(at, "rsaEncryption parameters must be NULL");
             } else {
                 which = KeyAlgorithm.RsaPss;
                 if (id.has_parameters()) {

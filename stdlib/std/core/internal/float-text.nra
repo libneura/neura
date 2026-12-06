@@ -275,7 +275,7 @@ export let FloatText = module (
             }
             position++;
         }
-        return Parsed.Failure(parse_error(ParseErrorKind.UnexpectedEnd, length, "expected a digit")) unless seen_digit;
+        return unless (seen_digit) Parsed.Failure(parse_error(ParseErrorKind.UnexpectedEnd, length, "expected a digit"));
         if (position < length) {
             // The exponent. Its magnitude saturates far beyond every format's
             // range, so it cannot overflow.

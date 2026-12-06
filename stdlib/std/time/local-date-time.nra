@@ -91,7 +91,7 @@ export let LocalDateTime = module (
         scan.expect(84, "'T'");
         last nanos = calendar.read_time(scan);
         scan.finish();
-        return result.Result<LocalDateTime>.Err(scan.failure()) unless scan.ok();
+        return unless (scan.ok()) result.Result<LocalDateTime>.Err(scan.failure());
         last moment = new LocalDateTime(local_date.of(year as int, month, day), local_time.of_nano_of_day(nanos));
         return result.Result<LocalDateTime>.Ok(moment);
     };

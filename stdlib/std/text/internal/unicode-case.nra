@@ -157,7 +157,7 @@ export let UnicodeCase = module (
     let following_cased = func(source: uint32[list], index: int) -> bool {
         for (let next in index + 1 .. source.length) {
             last scalar = source[next];
-            return cased(scalar) unless case_ignorable(scalar);
+            return unless (case_ignorable(scalar)) cased(scalar);
         }
         return false;
     };
@@ -166,7 +166,7 @@ export let UnicodeCase = module (
     let following_above = func(source: uint32[list], index: int) -> uint32 {
         for (let next in index + 1 .. source.length) {
             last scalar = source[next];
-            return 0 unless contains_property(data.Combining, scalar);
+            return unless (contains_property(data.Combining, scalar)) 0;
             if (contains_property(data.Above, scalar)) {
                 return scalar;
             }
@@ -180,7 +180,7 @@ export let UnicodeCase = module (
         while (previous > 0) {
             previous -= 1;
             last scalar = source[previous];
-            return scalar unless contains_property(data.Combining, scalar);
+            return unless (contains_property(data.Combining, scalar)) scalar;
             if (contains_property(data.Above, scalar)) {
                 return 0;
             }

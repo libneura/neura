@@ -145,7 +145,7 @@ export let Message = module (
                 return false;
             }
             for (let i = 0; i < options.length; i++) {
-                return false unless options[i].equals(that.options[i]);
+                return unless (options[i].equals(that.options[i])) false;
             }
             return true;
         };

@@ -71,7 +71,7 @@ export let BiscuitExpr = module (
                             break;
                         }
                     }
-                    return false unless equal;
+                    return unless (equal) false;
                 } else if (!items[i].equals(term.items[i])) {
                     return false;
                 }

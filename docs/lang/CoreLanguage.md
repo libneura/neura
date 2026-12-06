@@ -1027,7 +1027,7 @@ let sign = func(x: int) -> string {
 };
 
 let label = func(name: string) -> string {
-    return name unless name == "";
+    return unless (name == "") name;
     return "anonymous";
 };
 

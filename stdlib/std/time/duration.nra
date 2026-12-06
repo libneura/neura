@@ -222,7 +222,7 @@ export let Duration = module (
             scan.unexpected("digit or 'T'");
         }
         scan.finish();
-        return result.Result<Duration>.Err(scan.failure()) unless scan.ok();
+        return unless (scan.ok()) result.Result<Duration>.Err(scan.failure());
         return result.Result<Duration>.Ok(new Duration(signed_of(state.magnitude, negative)));
     };
 
@@ -274,7 +274,7 @@ export let Duration = module (
 
     /// @brief The inverse of magnitude_of; the magnitude is within the sign's limit.
     let signed_of = func(magnitude: uint64, negative: bool) -> int64 {
-        return magnitude as int64 unless negative;
+        return unless (negative) magnitude as int64;
         return if (magnitude == 0) 0 else -((magnitude - 1) as int64) - 1;
     };
 

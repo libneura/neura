@@ -55,7 +55,7 @@ export let ImmutableSet = module (
             last count = items.length;
             let i = 0;
             while (i < count) {
-                return false unless elements.contains(items[i]);
+                return unless (elements.contains(items[i])) false;
                 i += 1;
             }
             return true;

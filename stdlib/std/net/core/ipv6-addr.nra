@@ -73,7 +73,7 @@ export let Ipv6Addr = module (
         /// None for any other address.
         .[NoDiscard, Pure]
         export let to_ipv4_mapped = func -> Optional<v4.Ipv4Addr> {
-            return Optional<v4.Ipv4Addr>.None unless is_ipv4_mapped();
+            return unless (is_ipv4_mapped()) Optional<v4.Ipv4Addr>.None;
             return Optional<v4.Ipv4Addr>.Some(new v4.Ipv4Addr((low & 4294967295) as uint32));
         };
 

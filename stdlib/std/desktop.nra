@@ -514,7 +514,7 @@ export let Desktop = module (
                 return false;
             }
             for (let i in 0 .. extensions.length) {
-                return false unless extensions[i] == that.extensions[i];
+                return unless (extensions[i] == that.extensions[i]) false;
             }
             return true;
         };
@@ -585,7 +585,7 @@ export let Desktop = module (
                 return false;
             }
             for (let i in 0 .. items.length) {
-                return false unless items[i].equals(that.items[i]);
+                return unless (items[i].equals(that.items[i])) false;
             }
             return true;
         };

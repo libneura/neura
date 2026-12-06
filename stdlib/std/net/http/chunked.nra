@@ -206,7 +206,7 @@ export let Chunked = module (
             if (j == 0) {
                 return note(400, "chunk-size is not a hexadecimal number");
             }
-            return note(400, "malformed chunk extension") unless extensions_valid(line, j);
+            return unless (extensions_valid(line, j)) note(400, "malformed chunk extension");
             if (over) {
                 return note(413, $"chunked body is over the limit of {limits.max_body_bytes} bytes");
             }
@@ -228,7 +228,7 @@ export let Chunked = module (
                 section.append(trailer[k]);
             }
             let [valid, text] = string.from_utf8(section);
-            return note(400, "trailer section is not UTF-8") unless valid;
+            return unless (valid) note(400, "trailer section is not UTF-8");
             match (wire.parse_field_section(text, limits, false)) {
                 Result.Ok(parsed) => {
                     fields = parsed;
@@ -305,7 +305,7 @@ export let Chunked = module (
     export let decode = func(body: uint8[list], limits: wire.Limits) -> Result<uint8[list]> {
         last decoder = new ChunkedDecoder(limits);
         last data = decoder.feed(body)?;
-        return Result<uint8[list]>.Err(wire.rejection(400, "chunked body ends before the last chunk")) unless decoder.is_done();
+        return unless (decoder.is_done()) Result<uint8[list]>.Err(wire.rejection(400, "chunked body ends before the last chunk"));
         return if (decoder.remainder().length > 0) Result<uint8[list]>.Err(wire.rejection(400, "bytes after the chunked body"))
             else Result<uint8[list]>.Ok(data);
     };
@@ -419,7 +419,7 @@ export let Chunked = module (
                 k += 2;
                 continue;
             }
-            return -1 unless is_quoted_text(c);
+            return unless (is_quoted_text(c)) -1;
             k++;
         }
         return -1;

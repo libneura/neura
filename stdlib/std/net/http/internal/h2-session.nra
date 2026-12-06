@@ -398,7 +398,7 @@ export let H2Session = module (
         /// A connection error has closed the session.
         .NoDiscard
         export let pump = func -> Result<bool> {
-            return Result<bool>.Err(custom(ClosedCode, "the HTTP/2 connection is closed")) unless !closed;
+            return unless (!closed) Result<bool>.Err(custom(ClosedCode, "the HTTP/2 connection is closed"));
             match (read_frame()?) {
                 Optional.None => {
                     closed = true;
@@ -429,7 +429,7 @@ export let H2Session = module (
         /// @brief Opens a stream with a request's header fields (a client), with `max_body` as its response limit.
         .NoDiscard
         export let open = func(fields: [string, string][list], end_stream: bool, max_body: int) -> Result<Stream> {
-            return Result<Stream>.Err(custom(ClosedCode, "the HTTP/2 connection is closed")) unless !closed;
+            return unless (!closed) Result<Stream>.Err(custom(ClosedCode, "the HTTP/2 connection is closed"));
             if (goaway_last >= 0) {
                 return Result<Stream>.Err(custom(NotProcessedCode, "the server sent GOAWAY"));
             }
@@ -596,7 +596,7 @@ export let H2Session = module (
         /// @brief Sends GOAWAY with NO_ERROR and closes the transport. Closing again does nothing.
         .NoDiscard
         export let close = func -> Result<Unit> {
-            return bytes.ok() unless !closed;
+            return unless (!closed) bytes.ok();
             goaway();
             return wire.close();
         };

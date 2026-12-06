@@ -171,7 +171,7 @@ export let CidrBlock = module (
         if (has_zone) {
             return "a network cannot have a zone";
         }
-        return "host bits are set" unless ips.equals(masked(address, prefix), address);
+        return unless (ips.equals(masked(address, prefix), address)) "host bits are set";
         return "";
     };
 

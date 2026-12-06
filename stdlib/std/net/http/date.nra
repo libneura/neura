@@ -66,7 +66,7 @@ export let Date = module (
         if (text.byte_length == 0) {
             return Result<instant.Instant>.Err(failure(ParseErrorKind.Empty, 0, "empty date"));
         }
-        return Result<instant.Instant>.Err(failure(ParseErrorKind.Syntax, 0, "not an IMF-fixdate")) unless is_fixdate_shape(text);
+        return unless (is_fixdate_shape(text)) Result<instant.Instant>.Err(failure(ParseErrorKind.Syntax, 0, "not an IMF-fixdate"));
         return parse_fixdate(new Reader(text, false));
     };
 
@@ -298,7 +298,7 @@ export let Date = module (
         reader.expect(32, "a space");
         reader.word("GMT");
         reader.finish();
-        return Result<instant.Instant>.Err(reader.error()) unless reader.ok();
+        return unless (reader.ok()) Result<instant.Instant>.Err(reader.error());
         last reference_seconds = reference.epoch_seconds;
         // The reference must leave room for 50 years and stay in years 0000 through 9999.
         if (reference_seconds < MinEpochSeconds || reference_seconds > MaxEpochSeconds - 1600000000) {
@@ -339,7 +339,7 @@ export let Date = module (
         last minute = reader.digits(2);
         reader.expect(58, "':'");
         let second = reader.digits(2);
-        return -1 unless reader.ok();
+        return unless (reader.ok()) -1;
         if (hour > 23 || minute > 59 || second > 60) {
             reader.fail(ParseErrorKind.OutOfRange, reader.position() - 8, "time of day out of range");
             return -1;
@@ -353,7 +353,7 @@ export let Date = module (
     /// @brief Checks the date and the weekday and builds the instant, or returns the recorded failure.
     let assemble = func(reader: Reader, weekday: int, year: int, month: int, day: int, day_at: int, seconds: int,
         time_at: int) -> Result<instant.Instant> {
-        return Result<instant.Instant>.Err(reader.error()) unless reader.ok();
+        return unless (reader.ok()) Result<instant.Instant>.Err(reader.error());
         last date = local_date.try_of(year, month, day);
         if (date == nil) {
             return Result<instant.Instant>.Err(failure(ParseErrorKind.OutOfRange, day_at, "no such date"));

@@ -79,7 +79,7 @@ export let Oid = module (
                 group_start = true;
             }
         }
-        return fail(offset + bytes.length - 1, "truncated OBJECT IDENTIFIER subidentifier") unless group_start;
+        return unless (group_start) fail(offset + bytes.length - 1, "truncated OBJECT IDENTIFIER subidentifier");
         let copy: uint8[list] = new;
         for (let b in bytes) {
             copy.append(b);

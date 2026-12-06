@@ -253,7 +253,7 @@ export let Grpc = module (
 
         /// @brief Sends the response header fields once; false when that failed.
         let send_headers = func(stream: h2.H2ServerStream) -> bool {
-            return true unless !headers_sent;
+            return unless (!headers_sent) true;
             headers_sent = true;
             last fields = response_fields();
             fields.append(["grpc-accept-encoding", calls.AcceptEncoding]);
@@ -359,7 +359,7 @@ export let Grpc = module (
         .NoDiscard
         export let handle = func(wire: calls.WireRequest) -> calls.WireResponse {
             last content_type = optional.value_or<string>(wire.header("content-type"), "");
-            return new calls.WireResponse(415, new, new, new) unless calls.is_grpc_content_type(content_type);
+            return unless (calls.is_grpc_content_type(content_type)) new calls.WireResponse(415, new, new, new);
             last subtype = subtype_of(content_type, calls.GrpcContentType);
             return calls.encode_response(dispatch(wire), subtype);
         };
@@ -878,7 +878,7 @@ export let Grpc = module (
         /// again does nothing.
         .NoDiscard
         export let close_send = func -> Result<Unit> {
-            return Result<Unit>.Ok(Unit.Value) unless sending;
+            return unless (sending) Result<Unit>.Ok(Unit.Value);
             sending = false;
             match (live) {
                 optional.Optional.Some(stream) => {
@@ -1463,7 +1463,7 @@ export let Grpc = module (
 
     /// @brief The response when its status is OK, otherwise the status as an error.
     let ok_response = func(response: calls.RpcResponse) -> Result<calls.RpcResponse> {
-        return Result<calls.RpcResponse>.Err(statuses.to_error(response.status)) unless response.status.is_ok();
+        return unless (response.status.is_ok()) Result<calls.RpcResponse>.Err(statuses.to_error(response.status));
         return Result<calls.RpcResponse>.Ok(response);
     };
 

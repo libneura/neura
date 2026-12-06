@@ -13,7 +13,7 @@ export let Sets = module (
         }
         last items = b.iterator();
         while (items.has_next()) {
-            return false unless a.contains(items.next());
+            return unless (a.contains(items.next())) false;
         }
         return true;
     };

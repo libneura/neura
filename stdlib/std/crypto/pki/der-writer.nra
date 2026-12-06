@@ -278,7 +278,7 @@ export let DerWriter = module (
 
     let pad = func(value: int64, width: int) -> string {
         last text = value.to_string();
-        return text unless text.byte_length < width;
+        return unless (text.byte_length < width) text;
         return strings.repeat("0", width - text.byte_length) .. text;
     };
 );

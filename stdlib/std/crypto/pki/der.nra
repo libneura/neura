@@ -152,7 +152,7 @@ export let Der = module (
         /// @brief The elements inside a constructed element.
         .NoDiscard
         export let children = func -> Result<Element[list]> {
-            return fail<Element[list]>(offset, "expected a constructed element") unless constructed;
+            return unless (constructed) fail<Element[list]>(offset, "expected a constructed element");
             let r = reader();
             let out: Element[list] = new;
             while (r.has_more()) {
@@ -164,7 +164,7 @@ export let Der = module (
         /// @brief The single element inside an explicitly tagged element.
         .NoDiscard
         export let explicit_inner = func -> Result<Element> {
-            return fail<Element>(offset, "explicit tag must be constructed") unless constructed;
+            return unless (constructed) fail<Element>(offset, "explicit tag must be constructed");
             let r = reader();
             last inner = r.next()?;
             r.finish()?;
@@ -305,7 +305,7 @@ export let Der = module (
         /// software does), BMPString (UCS-2, no surrogates) or UniversalString (UCS-4).
         .NoDiscard
         export let text = func -> Result<string> {
-            return fail<string>(offset, "expected a string type") unless is_string();
+            return unless (is_string()) fail<string>(offset, "expected a string type");
             return string_content(tag_number);
         };
 
@@ -572,7 +572,7 @@ export let Der = module (
     .[NoDiscard, Since("0.3.0")]
     export let parse_with_depth = func(input: uint8[list], max_depth: int) -> Result<Element> {
         let r = new Reader(input, 0, input.length, 0, max_depth, false);
-        return truncated<Element>(0, "empty input") unless r.has_more();
+        return unless (r.has_more()) truncated<Element>(0, "empty input");
         last e = r.next()?;
         r.finish()?;
         return Result<Element>.Ok(e);

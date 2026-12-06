@@ -268,7 +268,7 @@ export let Frame = module (
             }
             match (receiver) {
                 Role.Server => {
-                    return fail("a client frame must be masked", close_status.ProtocolError) unless masked;
+                    return unless (masked) fail("a client frame must be masked", close_status.ProtocolError);
                 },
                 Role.Client => {
                     if (masked) {

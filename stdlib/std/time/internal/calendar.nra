@@ -337,9 +337,9 @@ export let Calendar = module (
             signed = true;
             negative = true;
         }
-        return scan.fixed_digits(4) unless signed;
+        return unless (signed) scan.fixed_digits(4);
         let [value, count] = scan.digits();
-        return 0 unless scan.ok();
+        return unless (scan.ok()) 0;
         if (count < 4) {
             scan.unexpected("digit");
             return 0;
@@ -386,7 +386,7 @@ export let Calendar = module (
         if (scan.accept(46)) {
             nanos = scan.fraction();
         }
-        return 0 unless scan.ok();
+        return unless (scan.ok()) 0;
         return ((hour * 3600 + minute * 60 + second) as int64) * NanosPerSecond + (nanos as int64);
     };
 
@@ -406,7 +406,7 @@ export let Calendar = module (
         last hours = read_field(scan, 0, 18, "offset hour");
         scan.expect(58, "':'");
         last minutes = read_field(scan, 0, 59, "offset minute");
-        return 0 unless scan.ok();
+        return unless (scan.ok()) 0;
         last total = hours * 3600 + minutes * 60;
         if (total > MaxOffsetSeconds) {
             scan.out_of_range(start, "zone offset out of range");

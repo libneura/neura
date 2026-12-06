@@ -240,7 +240,7 @@ export let Spiffe = module (
     };
 
     let source = func(clock: Clock = nil) -> Clock {
-        return clock unless clock == nil;
+        return unless (clock == nil) clock;
         return system_clock.create();
     };
 

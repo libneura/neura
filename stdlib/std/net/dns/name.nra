@@ -113,7 +113,7 @@ export let Name = module (
             }
             last skip = parts.length - count;
             for (let i = 0; i < count; i++) {
-                return false unless same_label(parts[skip + i], other.label(i));
+                return unless (same_label(parts[skip + i], other.label(i))) false;
             }
             return true;
         };
@@ -141,7 +141,7 @@ export let Name = module (
                 return false;
             }
             for (let i = 0; i < parts.length; i++) {
-                return false unless same_label(parts[i], that.label(i));
+                return unless (same_label(parts[i], that.label(i))) false;
             }
             return true;
         };

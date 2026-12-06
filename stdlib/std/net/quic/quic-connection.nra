@@ -127,21 +127,21 @@ export let QuicConnection = module (
         /// stream) is a `quic.stream_state` error.
         .NoDiscard
         export let send_on = func(stream: int64, frame: uint8[list]) -> Result<Unit> {
-            return Result<Unit>.Err(state_error(stream, "is receive-only for this side")) unless stream_ids.may_send(stream, client);
+            return unless (stream_ids.may_send(stream, client)) Result<Unit>.Err(state_error(stream, "is receive-only for this side"));
             return handle(stream).write(frame);
         };
 
         /// @brief The next bytes of `stream`, or `None` once the peer finished it.
         .NoDiscard
         export let receive_on = func(stream: int64) -> Result<Optional<uint8[list]>> {
-            return Result<Optional<uint8[list]>>.Err(state_error(stream, "is send-only for this side")) unless stream_ids.may_receive(stream, client);
+            return unless (stream_ids.may_receive(stream, client)) Result<Optional<uint8[list]>>.Err(state_error(stream, "is send-only for this side"));
             return handle(stream).read(65536);
         };
 
         /// @brief Finishes this side of `stream` (a STREAM frame with FIN).
         .NoDiscard
         export let finish_stream = func(stream: int64) -> Result<Unit> {
-            return Result<Unit>.Err(state_error(stream, "is receive-only for this side")) unless stream_ids.may_send(stream, client);
+            return unless (stream_ids.may_send(stream, client)) Result<Unit>.Err(state_error(stream, "is receive-only for this side"));
             handle(stream).finish()?;
             return bytes.ok();
         };

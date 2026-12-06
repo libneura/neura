@@ -1562,7 +1562,7 @@ export let Http = module (
                         found = true;
                     }
                 }
-                return false unless found;
+                return unless (found) false;
             }
             return true;
         };
@@ -1962,7 +1962,7 @@ export let Http = module (
                     return "invalid parameter segment " .. segment;
                 }
                 last name = segment.slice(1, segment.byte_length - 1);
-                return "invalid parameter name " .. name unless is_identifier(name);
+                return unless (is_identifier(name)) "invalid parameter name " .. name;
                 for (let other in names) {
                     if (other == name) {
                         return "repeated parameter " .. name;
@@ -2012,7 +2012,7 @@ export let Http = module (
         }
         for (let i = 0; i < rest.byte_length; i++) {
             last b = rest.byte_at(i);
-            return false unless(b >= 97 && b <= 122) || (b >= 48 && b <= 57) || b == 45 || b == 46;
+            return unless ((b >= 97 && b <= 122) || (b >= 48 && b <= 57) || b == 45 || b == 46) false;
         }
         return true;
     };

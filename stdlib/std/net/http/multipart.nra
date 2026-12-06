@@ -284,7 +284,7 @@ export let Multipart = module (
                     }
                     // The section without its final empty line.
                     let [valid, text] = string.from_utf8(copy_range(buffer, pos, end - 2));
-                    return fail(400, "part header section is not UTF-8") unless valid;
+                    return unless (valid) fail(400, "part header section is not UTF-8");
                     match (wire.parse_field_section(text, field_limits, false)) {
                         Result.Ok(fields) => {
                             events.append(MultipartEvent.PartStart(fields));
@@ -416,7 +416,7 @@ export let Multipart = module (
         }
         last names: string[list] = new;
         last values: string[list] = new;
-        return Result<string>.Err(wire.rejection(400, "malformed Content-Type parameters")) unless parse_parameters(content_type, names, values);
+        return unless (parse_parameters(content_type, names, values)) Result<string>.Err(wire.rejection(400, "malformed Content-Type parameters"));
         let boundary = "";
         let count = 0;
         for (let i = 0; i < names.length; i++) {
@@ -429,7 +429,7 @@ export let Multipart = module (
             last problem = if (count == 0) "no boundary parameter" else "more than one boundary parameter";
             return Result<string>.Err(wire.rejection(400, problem));
         }
-        return Result<string>.Err(wire.rejection(400, "invalid boundary")) unless is_boundary(boundary);
+        return unless (is_boundary(boundary)) Result<string>.Err(wire.rejection(400, "invalid boundary"));
         return Result<string>.Ok(boundary);
     };
 
@@ -459,7 +459,7 @@ export let Multipart = module (
     export let parameter = func(value: string, name: string) -> Result<Optional<string>> {
         last names: string[list] = new;
         last values: string[list] = new;
-        return Result<Optional<string>>.Err(wire.rejection(400, "malformed parameters")) unless parse_parameters(value, names, values);
+        return unless (parse_parameters(value, names, values)) Result<Optional<string>>.Err(wire.rejection(400, "malformed parameters"));
         last key = strings.to_ascii_lower(name);
         for (let i = 0; i < names.length; i++) {
             if (names[i] == key) {
@@ -474,7 +474,7 @@ export let Multipart = module (
     /// for large parts.
     .NoDiscard
     export let parse_all = func(body: uint8[list], boundary: string, limits: MultipartLimits) -> Result<Part[list]> {
-        return Result<Part[list]>.Err(wire.rejection(400, "invalid boundary")) unless is_boundary(boundary);
+        return unless (is_boundary(boundary)) Result<Part[list]>.Err(wire.rejection(400, "invalid boundary"));
         last parser = new MultipartParser(boundary, limits);
         last events = parser.feed(body)?;
         parser.finish()?;
@@ -540,7 +540,7 @@ export let Multipart = module (
         last kind = http_headers.trim_value(value.slice(0, k));
         last slash = strings.index_of(kind, "/");
         if (slash < 0) {
-            return false unless http_headers.is_token(kind);
+            return unless (http_headers.is_token(kind)) false;
         } else if (!http_headers.is_token(kind.slice(0, slash))
             || !http_headers.is_token(kind.slice(slash + 1, kind.byte_length))) {
             return false;
@@ -591,7 +591,7 @@ export let Multipart = module (
                     }
                     j++;
                 }
-                return false unless closed;
+                return unless (closed) false;
                 names.append(name);
                 values.append(text .. value.slice(segment, j));
                 k = j + 1;

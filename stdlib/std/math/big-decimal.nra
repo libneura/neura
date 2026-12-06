@@ -456,7 +456,7 @@ export let BigDecimal = module (
         } else {
             away = half == Ordering.Greater || (half == Ordering.Equal && !truncated.is_even());
         }
-        return truncated unless away;
+        return unless (away) truncated;
         if (negative) {
             return truncated.subtract(big_integer.of_int64(1));
         }

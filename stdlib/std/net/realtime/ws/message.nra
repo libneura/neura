@@ -141,7 +141,7 @@ export let Message = module (
             for (let b in frame.payload) {
                 pending.append(b);
             }
-            return Result<Optional<Message>>.Ok(Optional<Message>.None) unless frame.fin;
+            return unless (frame.fin) Result<Optional<Message>>.Ok(Optional<Message>.None);
             last code = open_code;
             let data = pending;
             open_code = -1;

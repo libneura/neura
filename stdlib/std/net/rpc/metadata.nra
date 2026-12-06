@@ -31,7 +31,7 @@ export let Metadata = module (
         }
         for (let i = 0; i < name.byte_length; i++) {
             last b = name.byte_at(i);
-            return false unless(b >= 48 && b <= 57) || (b >= 97 && b <= 122) || b == 95 || b == 45 || b == 46;
+            return unless ((b >= 48 && b <= 57) || (b >= 97 && b <= 122) || b == 95 || b == 45 || b == 46) false;
         }
         return true;
     };
@@ -92,11 +92,11 @@ export let Metadata = module (
         .NoDiscard
         export let add = func(name: string, value: string) -> Result<Unit> {
             last lower = strings.to_ascii_lower(name);
-            return invalid("invalid metadata name '" .. name .. "'") unless is_valid_name(lower);
+            return unless (is_valid_name(lower)) invalid("invalid metadata name '" .. name .. "'");
             if (is_binary_name(lower)) {
                 return invalid("metadata name '" .. lower .. "' is binary; use add_binary");
             }
-            return invalid("invalid metadata value for '" .. lower .. "'") unless is_valid_ascii_value(value);
+            return unless (is_valid_ascii_value(value)) invalid("invalid metadata value for '" .. lower .. "'");
             names.append(lower);
             values.append(value);
             return Result<Unit>.Ok(Unit.Value);

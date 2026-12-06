@@ -432,7 +432,7 @@ export let WebSocket = module (
         /// @brief Answers a ping, notes a pong, or completes the closing handshake.
         let handle_control = func(frame: frames.Frame) -> Result<Unit> {
             if (frame.opcode == frames.Ping) {
-                return write_frame(frames.of(frames.Pong, frame.payload)) unless sent_close;
+                return unless (sent_close) write_frame(frames.of(frames.Pong, frame.payload));
                 return Result<Unit>.Ok(Unit.Value);
             }
             if (frame.opcode == frames.Pong) {

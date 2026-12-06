@@ -83,7 +83,7 @@ export let Extensions = module (
                 return false;
             }
             for (let i = 0; i < params.length; i++) {
-                return false unless params[i].equals(that.params[i]);
+                return unless (params[i].equals(that.params[i])) false;
             }
             return true;
         };
@@ -121,7 +121,7 @@ export let Extensions = module (
             return false;
         }
         for (let i = 0; i < text.byte_length; i++) {
-            return false unless is_token_byte(text.byte_at(i));
+            return unless (is_token_byte(text.byte_at(i))) false;
         }
         return true;
     };
@@ -168,14 +168,14 @@ export let Extensions = module (
                                 }
                             }
                             // A quoted value must be a token, so any other byte (including UTF-8) fails here.
-                            return syntax("a quoted parameter value must be a token", j) unless is_token_byte(value.byte_at(j));
+                            return unless (is_token_byte(value.byte_at(j))) syntax("a quoted parameter value must be a token", j);
                             text ..= value.slice(j, j + 1);
                             j++;
                         }
                         if (j >= length) {
                             return syntax("unterminated quoted string", j);
                         }
-                        return syntax("a quoted parameter value must be a token", start) unless is_token(text);
+                        return unless (is_token(text)) syntax("a quoted parameter value must be a token", start);
                         param_value = Optional<string>.Some(text);
                         i = skip_space(value, j + 1);
                     } else {

@@ -116,7 +116,7 @@ export let PercentEncoding = module (
         while (i < count) {
             last b = text.byte_at(i);
             if (b == 37) {
-                return i unless is_triplet(text, i);
+                return unless (is_triplet(text, i)) i;
                 i += 3;
             } else if (is_allowed(b, set)) {
                 i++;
@@ -199,7 +199,7 @@ export let PercentEncoding = module (
             last b = text.byte_at(i);
             offsets.append(i);
             if (b == 37) {
-                return i unless is_triplet(text, i);
+                return unless (is_triplet(text, i)) i;
                 output.append(((hex_value(text.byte_at(i + 1)) * 16) + hex_value(text.byte_at(i + 2))) as uint8);
                 i += 3;
             } else if (plus_as_space && b == 43) {

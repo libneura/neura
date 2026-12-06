@@ -393,7 +393,7 @@ export let Oprf = module (
                 }
             } else {
                 last valid = if (mode == Mode.Verifiable) (proof_valid(group, mode, proof_key, elements, evaluated, proof)?) else (proof_valid(group, mode, proof_key, evaluated, elements, proof)?);
-                return fail<uint8[list][list]>("the OPRF proof is invalid") unless valid;
+                return unless (valid) fail<uint8[list][list]>("the OPRF proof is invalid");
             }
             let outputs: uint8[list][list] = new;
             for (let i = 0; i < inputs.length; i++) {

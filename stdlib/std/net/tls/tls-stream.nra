@@ -100,7 +100,7 @@ export let TlsStream = module (
         .NoDiscard
         export let read = func(max: int) -> Result<uint8[list]> {
             bytes.check_maximum(max);
-            return Result<uint8[list]>.Err(bytes.closed("stream", label)) unless open_now;
+            return unless (open_now) Result<uint8[list]>.Err(bytes.closed("stream", label));
             last outcome = if (overlapped)
                 tls_read_overlapped(id, max, if (timeout_nanos == 0) DefaultReadNanos else timeout_nanos)
                 else host.tls_read(id, max, timeout_nanos);
@@ -115,8 +115,8 @@ export let TlsStream = module (
         /// @brief Encrypts and writes every byte, repeating partial host writes.
         .NoDiscard
         export let write = func(data: uint8[list]) -> Result<Unit> {
-            return Result<Unit>.Err(bytes.closed("stream", label)) unless open_now && !write_closed;
-            return Result<Unit>.Err(write_failure()) unless write_error == 0;
+            return unless (open_now && !write_closed) Result<Unit>.Err(bytes.closed("stream", label));
+            return unless (write_error == 0) Result<Unit>.Err(write_failure());
             let remaining = data;
             while (remaining.length > 0) {
                 last outcome = if (overlapped)
@@ -177,7 +177,7 @@ export let TlsStream = module (
         /// A server stream without client certificate verification returns PermissionDenied.
         .[Since("0.3.1"), NoDiscard]
         export let peer_certificate_chain = func -> Result<uint8[list][list]> {
-            return Result<uint8[list][list]>.Err(bytes.closed("stream", label)) unless open_now;
+            return unless (open_now) Result<uint8[list][list]>.Err(bytes.closed("stream", label));
             return match (tls_peer_chain(id)) {
                 ChainOutcome.Ok(chain) => Result<uint8[list][list]>.Ok(chain),
                 ChainOutcome.Error(code) => Result<uint8[list][list]>.Err(
@@ -192,7 +192,7 @@ export let TlsStream = module (
         /// @brief The underlying socket's local address.
         .NoDiscard
         export let local_address = func -> Result<SocketAddr> {
-            return Result<SocketAddr>.Err(bytes.closed("stream", label)) unless open_now;
+            return unless (open_now) Result<SocketAddr>.Err(bytes.closed("stream", label));
             return match (tls_local_address(id)) {
                 host.AddressOutcome.Ok(reported) => support.reported_address(reported),
                 host.AddressOutcome.Error(code) => Result<SocketAddr>.Err(
@@ -204,8 +204,8 @@ export let TlsStream = module (
         /// Read and Both return Unsupported without changing state.
         .NoDiscard
         export let shutdown = func(how: Shutdown) -> Result<Unit> {
-            return Result<Unit>.Err(bytes.closed("stream", label)) unless open_now;
-            return Result<Unit>.Err(write_failure()) unless write_error == 0;
+            return unless (open_now) Result<Unit>.Err(bytes.closed("stream", label));
+            return unless (write_error == 0) Result<Unit>.Err(write_failure());
             if (how != Shutdown.Write) {
                 return Result<Unit>.Err(host_error.io(13 as uint32, "TLS read shutdown is unsupported", label));
             }
@@ -229,7 +229,7 @@ export let TlsStream = module (
         /// before the handshake. Returns Unsupported when the build, OS or negotiated cipher cannot offload.
         .NoDiscard
         export let enable_kernel_offload = func -> Result<Unit> {
-            return Result<Unit>.Err(bytes.closed("stream", label)) unless open_now;
+            return unless (open_now) Result<Unit>.Err(bytes.closed("stream", label));
             return match (host.tls_enable_kernel_offload(id)) {
                 host.DoneOutcome.Ok => bytes.ok(),
                 host.DoneOutcome.Error(code) => Result<Unit>.Err(host_error.io(code, "kernel TLS failed", label)),
@@ -239,7 +239,7 @@ export let TlsStream = module (
         /// @brief Releases the stream, sending `close_notify` if the record layer is still usable.
         /// Closing again returns Ok; the stream is closed even when the host reports an error.
         export let close = func -> Result<Unit> {
-            return bytes.ok() unless open_now;
+            return unless (open_now) bytes.ok();
             open_now = false;
             return match (host.tls_close(id)) {
                 host.DoneOutcome.Ok => bytes.ok(),

@@ -84,7 +84,7 @@ export let UnixStream = module (
         /// For accepted streams the host reports the bound address.
         .NoDiscard
         export let local_address = func -> Result<UnixAddr> {
-            return Result<UnixAddr>.Err(bytes.closed("socket", label)) unless open_now;
+            return unless (open_now) Result<UnixAddr>.Err(bytes.closed("socket", label));
             return match (known_local) {
                 Optional.Some(address) => Result<UnixAddr>.Ok(address),
                 Optional.None => match (host.local_address(id)) {
@@ -98,7 +98,7 @@ export let UnixStream = module (
         /// @brief Ends reading, writing or both on the connected Unix stream.
         .NoDiscard
         export let shutdown = func(how: Shutdown) -> Result<Unit> {
-            return Result<Unit>.Err(bytes.closed("socket", label)) unless open_now;
+            return unless (open_now) Result<Unit>.Err(bytes.closed("socket", label));
             last code = if (how == Shutdown.Read) 0 else if (how == Shutdown.Write) 1 else 2;
             return match (host.shutdown(id, code)) {
                 host.DoneOutcome.Ok => bytes.ok(),

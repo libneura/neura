@@ -647,7 +647,7 @@ export let Ocsp = module (
             }
         } else if (status_element.is_context(1)) {
             status = CertStatus.Revoked;
-            return fail<SingleResponse>(status_element.offset, "RevokedInfo must be constructed") unless status_element.constructed;
+            return unless (status_element.constructed) fail<SingleResponse>(status_element.offset, "RevokedInfo must be constructed");
             let rr = status_element.reader();
             revoked_at = Optional<instant.Instant>.Some(generalized_time(rr.next()?)?);
             match (rr.optional_context(0)?) {

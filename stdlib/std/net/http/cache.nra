@@ -216,7 +216,7 @@ export let Cache = module (
         if (!heuristic || !(statuses.is_heuristically_cacheable(stored.status) || directives.is_public())) {
             return Lifetime.Unknown;
         }
-        return Lifetime.Unknown unless stored.fields.contains("Last-Modified");
+        return unless (stored.fields.contains("Last-Modified")) Lifetime.Unknown;
         last date_value = date_field(stored, "Date", response_time);
         // An invalid Last-Modified counts as the Date value, which gives a lifetime of 0.
         last modified = date_field(stored, "Last-Modified", date_value);
@@ -267,7 +267,7 @@ export let Cache = module (
         }
         last response = cc.of_headers(response_fields);
         last understood = status != 206 && status != 304;
-        return "status not understood" unless understood;
+        return unless (understood) "status not understood";
         if (cc.of_headers(request_fields).no_store()) {
             return "request no-store";
         }
@@ -289,7 +289,7 @@ export let Cache = module (
         last explicit = response.is_public() || (!shared && response.is_private())
             || response_fields.contains("Expires") || response.has("max-age") || (shared && response.has("s-maxage"))
             || statuses.is_heuristically_cacheable(status);
-        return "no freshness information" unless explicit;
+        return unless (explicit) "no freshness information";
         return "";
     };
 
@@ -341,7 +341,7 @@ export let Cache = module (
                     Optional.Some(value) => vary_present[i] && value == vary_values[i],
                     Optional.None => !vary_present[i],
                 };
-                return false unless matched;
+                return unless (matched) false;
             }
             return true;
         };
@@ -424,7 +424,7 @@ export let Cache = module (
                 return Lookup.Miss;
             }
             last entry = entries[at];
-            return Lookup.Miss unless entry.vary_matches(request_fields);
+            return unless (entry.vary_matches(request_fields)) Lookup.Miss;
             tick++;
             entry.used = tick;
             last stored = entry.stored;

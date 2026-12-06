@@ -300,7 +300,7 @@ export let TlsConfig = module (
             Result.Err(_) => {},
         }
         for (let label in strings.split(name, ".")) {
-            return problem("the server name is not a DNS host name: " .. name) unless is_label(label);
+            return unless (is_label(label)) problem("the server name is not a DNS host name: " .. name);
         }
         return Result<Unit>.Ok(Unit.Value);
     };

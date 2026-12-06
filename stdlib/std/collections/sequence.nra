@@ -267,7 +267,7 @@ export let Sequence = module (
             last pull = next;
             last buffer: T[list][list] = new;
             return buffered<T[list]>(buffer, new func(request: Pull) -> bool {
-                return false unless more(Pull.Next);
+                return unless (more(Pull.Next)) false;
                 last chunk: T[list] = new;
                 while (chunk.length < n && more(Pull.Next)) {
                     chunk.append(pull(Pull.Next));
@@ -291,12 +291,12 @@ export let Sequence = module (
             last buffer: T[list][list] = new;
             return buffered<T[list]>(buffer, new func(request: Pull) -> bool {
                 if (window.length == n) {
-                    return false unless more(Pull.Next);
+                    return unless (more(Pull.Next)) false;
                     window.remove_at(0);
                     window.append(pull(Pull.Next));
                 } else {
                     while (window.length < n) {
-                        return false unless more(Pull.Next);
+                        return unless (more(Pull.Next)) false;
                         window.append(pull(Pull.Next));
                     }
                 }
@@ -453,7 +453,7 @@ export let Sequence = module (
         export let all = func(test: func(T) -> bool) -> bool {
             begin();
             while (has_next(Pull.Next)) {
-                return false unless test(next(Pull.Next));
+                return unless (test(next(Pull.Next))) false;
             }
             return true;
         };
@@ -473,7 +473,7 @@ export let Sequence = module (
         .NoDiscard
         export let reduce = func(f: func(T, T) -> T) -> optional.Optional<T> {
             begin();
-            return optional.Optional<T>.None unless has_next(Pull.Next);
+            return unless (has_next(Pull.Next)) optional.Optional<T>.None;
             let accumulator = next(Pull.Next);
             while (has_next(Pull.Next)) {
                 accumulator = f(accumulator, next(Pull.Next));
@@ -485,7 +485,7 @@ export let Sequence = module (
         .NoDiscard
         export let first = func -> optional.Optional<T> {
             begin();
-            return optional.Optional<T>.None unless has_next(Pull.Next);
+            return unless (has_next(Pull.Next)) optional.Optional<T>.None;
             return optional.Optional<T>.Some(next(Pull.Next));
         };
 
@@ -493,7 +493,7 @@ export let Sequence = module (
         .NoDiscard
         export let last = func -> optional.Optional<T> {
             begin();
-            return optional.Optional<T>.None unless has_next(Pull.Next);
+            return unless (has_next(Pull.Next)) optional.Optional<T>.None;
             let value = next(Pull.Next);
             while (has_next(Pull.Next)) {
                 value = next(Pull.Next);
@@ -589,7 +589,7 @@ export let Sequence = module (
         /// @brief Scans the sequence for the first comparator minimum or maximum, as selected by `wanted`.
         let extreme = func(c: func(T, T) -> ordering.Ordering, wanted: ordering.Ordering) -> optional.Optional<T> {
             begin();
-            return optional.Optional<T>.None unless has_next(Pull.Next);
+            return unless (has_next(Pull.Next)) optional.Optional<T>.None;
             let best = next(Pull.Next);
             while (has_next(Pull.Next)) {
                 last value = next(Pull.Next);
@@ -774,7 +774,7 @@ export let Sequence = module (
     /// @brief Consumes the sequence by adding left to right starting from the first element. Returns 0.0 when empty.
     export let sum_float64 = func(s: Sequence<float64>) -> float64 {
         last items = s.iterator();
-        return 0.0 unless items.has_next();
+        return unless (items.has_next()) 0.0;
         let total = items.next();
         while (items.has_next()) {
             total = total + items.next();

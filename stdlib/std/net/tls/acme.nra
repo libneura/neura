@@ -585,7 +585,7 @@ export let Acme = module (
         while (i < token.byte_length) {
             last c = token.byte_at(i);
             last valid = (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 45 || c == 95;
-            return Result<bool>.Err(errors.custom("acme.token", "the token is not base64url text")) unless valid;
+            return unless (valid) Result<bool>.Err(errors.custom("acme.token", "the token is not base64url text"));
             i++;
         }
         return Result<bool>.Ok(true);

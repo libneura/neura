@@ -109,7 +109,7 @@ export let LocalTime = module (
         last scan = new calendar.Scanner(text);
         last nanos = calendar.read_time(scan);
         scan.finish();
-        return result.Result<LocalTime>.Err(scan.failure()) unless scan.ok();
+        return unless (scan.ok()) result.Result<LocalTime>.Err(scan.failure());
         return result.Result<LocalTime>.Ok(new LocalTime(nanos));
     };
 );

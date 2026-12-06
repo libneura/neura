@@ -74,7 +74,7 @@ export let ZoneOffset = module (
         last scan = new calendar.Scanner(text);
         last total = calendar.read_offset(scan);
         scan.finish();
-        return result.Result<ZoneOffset>.Err(scan.failure()) unless scan.ok();
+        return unless (scan.ok()) result.Result<ZoneOffset>.Err(scan.failure());
         return result.Result<ZoneOffset>.Ok(new ZoneOffset(total));
     };
 );

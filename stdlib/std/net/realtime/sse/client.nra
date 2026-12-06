@@ -254,7 +254,7 @@ export let Client = module (
                     if (response.status != 200) {
                         return fail("the response status is " .. response.status.to_string() .. ", not 200");
                     }
-                    return fail("the response media type is \"" .. response.content_type .. "\", not text/event-stream") unless is_event_stream(response.content_type);
+                    return unless (is_event_stream(response.content_type)) fail("the response media type is \"" .. response.content_type .. "\", not text/event-stream");
                     failures = 0;
                     state = ReadyState.Open;
                     body = response.body;

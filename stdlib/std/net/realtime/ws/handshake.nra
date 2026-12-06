@@ -323,15 +323,15 @@ export let Handshake = module (
         if (head.method != "GET") {
             return fail<ClientOffer>("the method must be GET, not " .. head.method);
         }
-        return fail<ClientOffer>("the HTTP version must be 1.1 or later, not " .. head.version) unless is_http11_or_later(head.version);
+        return unless (is_http11_or_later(head.version)) fail<ClientOffer>("the HTTP version must be 1.1 or later, not " .. head.version);
         last host = header_value(head.headers, "Host");
         if (!is_some<string>(host)) {
             return fail<ClientOffer>("the Host header is missing");
         }
-        return fail<ClientOffer>("the Upgrade header must contain websocket") unless list_contains(text_or_empty(header_value(head.headers, "Upgrade")), "websocket");
-        return fail<ClientOffer>("the Connection header must contain Upgrade") unless list_contains(text_or_empty(header_value(head.headers, "Connection")), "Upgrade");
+        return unless (list_contains(text_or_empty(header_value(head.headers, "Upgrade")), "websocket")) fail<ClientOffer>("the Upgrade header must contain websocket");
+        return unless (list_contains(text_or_empty(header_value(head.headers, "Connection")), "Upgrade")) fail<ClientOffer>("the Connection header must contain Upgrade");
         last key = text_or_empty(header_value(head.headers, "Sec-WebSocket-Key"));
-        return fail<ClientOffer>("the Sec-WebSocket-Key header must be base64 of 16 bytes") unless is_valid_key(key);
+        return unless (is_valid_key(key)) fail<ClientOffer>("the Sec-WebSocket-Key header must be base64 of 16 bytes");
         last version = text_or_empty(header_value(head.headers, "Sec-WebSocket-Version"));
         if (version != Version) {
             return fail<ClientOffer>("unsupported Sec-WebSocket-Version \"" .. version .. "\" (expected 13)");
@@ -374,8 +374,8 @@ export let Handshake = module (
         if (head.status != 101) {
             return fail<ServerAcceptance>("the status must be 101, not " .. head.status.to_string());
         }
-        return fail<ServerAcceptance>("the Upgrade header must contain websocket") unless list_contains(text_or_empty(header_value(head.headers, "Upgrade")), "websocket");
-        return fail<ServerAcceptance>("the Connection header must contain Upgrade") unless list_contains(text_or_empty(header_value(head.headers, "Connection")), "Upgrade");
+        return unless (list_contains(text_or_empty(header_value(head.headers, "Upgrade")), "websocket")) fail<ServerAcceptance>("the Upgrade header must contain websocket");
+        return unless (list_contains(text_or_empty(header_value(head.headers, "Connection")), "Upgrade")) fail<ServerAcceptance>("the Connection header must contain Upgrade");
         last accept = text_or_empty(header_value(head.headers, "Sec-WebSocket-Accept"));
         if (accept != accept_key(request.key)) {
             return fail<ServerAcceptance>("the Sec-WebSocket-Accept header does not match the key");
@@ -391,7 +391,7 @@ export let Handshake = module (
                         offered = true;
                     }
                 }
-                return fail<ServerAcceptance>("the server chose a subprotocol the client did not offer: " .. chosen) unless offered;
+                return unless (offered) fail<ServerAcceptance>("the server chose a subprotocol the client did not offer: " .. chosen);
                 protocol = Optional<string>.Some(chosen);
             },
             Optional.None => {},
@@ -406,7 +406,7 @@ export let Handshake = module (
                         known = true;
                     }
                 }
-                return fail<ServerAcceptance>("the server accepted an extension the client did not offer: " .. name) unless known;
+                return unless (known) fail<ServerAcceptance>("the server accepted an extension the client did not offer: " .. name);
             }
         }
         return Result<ServerAcceptance>.Ok(new ServerAcceptance(protocol, extensions));

@@ -83,7 +83,7 @@ export let Uri = module (
         /// @brief The authority as written (`userinfo@host:port`), if any.
         .Pure
         export let authority = func -> optional.Optional<string> {
-            return optional.Optional<string>.None unless has_authority();
+            return unless (has_authority()) optional.Optional<string>.None;
             return optional.Optional<string>.Some(authority_text(userinfo, host, port));
         };
 
@@ -239,7 +239,7 @@ export let Uri = module (
                 if (close >= end) {
                     return failed(ParseErrorKind.Syntax, host_start, "unclosed '[' in the host");
                 }
-                return failed(ParseErrorKind.Syntax, host_start, "invalid IP literal") unless valid_ip_literal(text.slice(host_start + 1, close));
+                return unless (valid_ip_literal(text.slice(host_start + 1, close))) failed(ParseErrorKind.Syntax, host_start, "invalid IP literal");
                 host = optional.Optional<string>.Some(text.slice(host_start, close + 1));
                 if (close + 1 < end) {
                     if (text.byte_at(close + 1) != 58) {
@@ -632,7 +632,7 @@ export let Uri = module (
                 return false;
             }
             for (let k = i + 1; k < length; k++) {
-                return false unless percent.is_allowed(inside.byte_at(k), percent.EncodeSet.UserInfo);
+                return unless (percent.is_allowed(inside.byte_at(k), percent.EncodeSet.UserInfo)) false;
             }
             return true;
         }
@@ -687,7 +687,7 @@ export let Uri = module (
         for (let i = 0; i < parts.length; i++) {
             last part = parts[i];
             if (allow_ipv4 && i == parts.length - 1 && strings.contains(part, ".")) {
-                return -1 unless is_ipv4(part);
+                return unless (is_ipv4(part)) -1;
                 count += 2;
             } else {
                 if (part.byte_length < 1 || part.byte_length > 4) {

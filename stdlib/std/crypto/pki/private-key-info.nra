@@ -217,7 +217,7 @@ export let PrivateKeyInfo = module (
         let attributes: uint8[list] = new;
         match (r.optional_context(0)?) {
             Optional.Some(a) => {
-                return fail<PrivateKeyInfo>(a.offset, "attributes must be constructed") unless a.constructed;
+                return unless (a.constructed) fail<PrivateKeyInfo>(a.offset, "attributes must be constructed");
                 attributes = a.encoded();
             },
             Optional.None => {},

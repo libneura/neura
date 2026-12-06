@@ -667,7 +667,7 @@ export let PathValidation = module (
         if (cert.subject.is_empty()) {
             match (cert.extension(oids.SubjectAltName)) {
                 Optional.Some(e) => {
-                    return failure<Unit>("pki.profile", "subjectAltName must be critical when the subject is empty") unless e.critical;
+                    return unless (e.critical) failure<Unit>("pki.profile", "subjectAltName must be critical when the subject is empty");
                 },
                 Optional.None => {
                     return failure<Unit>("pki.profile", "a certificate with an empty subject needs subjectAltName");
@@ -681,7 +681,7 @@ export let PathValidation = module (
                     return failure<Unit>("pki.profile", "authorityKeyIdentifier must not be critical: " .. cert.subject.to_string());
                 }
                 last aki = must(cert.authority_key_identifier);
-                return failure<Unit>("pki.profile", "authorityKeyIdentifier needs keyIdentifier: " .. cert.subject.to_string()) unless aki.has_key_identifier;
+                return unless (aki.has_key_identifier) failure<Unit>("pki.profile", "authorityKeyIdentifier needs keyIdentifier: " .. cert.subject.to_string());
                 if (self_signed && is_anchor) {
                     match (cert.subject_key_identifier) {
                         Optional.Some(ski) => {
@@ -721,14 +721,14 @@ export let PathValidation = module (
         }
         match (cert.extension(oids.NameConstraints)) {
             Optional.Some(e) => {
-                return failure<Unit>("pki.profile", "nameConstraints must be critical: " .. cert.subject.to_string()) unless e.critical;
-                return failure<Unit>("pki.profile", "nameConstraints in an end-entity certificate: " .. cert.subject.to_string()) unless cert.is_ca();
+                return unless (e.critical) failure<Unit>("pki.profile", "nameConstraints must be critical: " .. cert.subject.to_string());
+                return unless (cert.is_ca()) failure<Unit>("pki.profile", "nameConstraints in an end-entity certificate: " .. cert.subject.to_string());
             },
             Optional.None => {},
         }
         match (cert.extension(oids.PolicyConstraints)) {
             Optional.Some(e) => {
-                return failure<Unit>("pki.profile", "policyConstraints must be critical: " .. cert.subject.to_string()) unless e.critical;
+                return unless (e.critical) failure<Unit>("pki.profile", "policyConstraints must be critical: " .. cert.subject.to_string());
             },
             Optional.None => {},
         }

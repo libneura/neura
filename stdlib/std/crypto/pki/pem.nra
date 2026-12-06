@@ -159,7 +159,7 @@ export let Pem = module (
                 body += body_line;
                 index++;
             }
-            return fail<PemBlock[list]>(starts[begin], "PEM block has no END line") unless ended;
+            return unless (ended) fail<PemBlock[list]>(starts[begin], "PEM block has no END line");
             if (body.byte_length == 0) {
                 return fail<PemBlock[list]>(starts[begin], "empty PEM block");
             }

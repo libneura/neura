@@ -58,7 +58,7 @@ export let TcpServer = module (
         /// task's scope is cancelled first.
         .NoDiscard
         export let accept = func -> Result<TcpSocket> {
-            return Result<TcpSocket>.Err(bytes.closed("listener", bound.to_string())) unless open_now;
+            return unless (open_now) Result<TcpSocket>.Err(bytes.closed("listener", bound.to_string()));
             return match (host.accept(id)) {
                 host.PeerOutcome.Ok(accepted) => Result<TcpSocket>.Ok(accepted_socket(accepted)),
                 host.PeerOutcome.Error(code) => Result<TcpSocket>.Err(

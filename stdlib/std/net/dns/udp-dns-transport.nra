@@ -94,7 +94,7 @@ export let UdpDnsTransport = module (
             }
             match (ips.parse(sender)) {
                 Result.Ok(ip) => {
-                    return false unless ips.equals(ip, server.ip);
+                    return unless (ips.equals(ip, server.ip)) false;
                 },
                 Result.Err(_) => {
                     return false;

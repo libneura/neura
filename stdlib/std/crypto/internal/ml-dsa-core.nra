@@ -378,7 +378,7 @@ export let MlDsaCore = module (
             } else {
                 r1 = (r - r0) / (2 * gamma2);
             }
-            return r1 unless hint;
+            return unless (hint) r1;
             if (r0 > 0) {
                 return (r1 + 1) % m;
             }

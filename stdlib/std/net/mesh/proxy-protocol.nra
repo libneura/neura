@@ -698,8 +698,8 @@ export let ProxyProtocol = module (
         last offset_dport = offset_sport + parts[4].byte_length + 1;
         last source_ip = parse_ip(protocol, parts[2]);
         last destination_ip = parse_ip(protocol, parts[3]);
-        return v1_failure(offset_source, "bad " .. protocol .. " source address") unless has_ip(source_ip);
-        return v1_failure(offset_destination, "bad " .. protocol .. " destination address") unless has_ip(destination_ip);
+        return unless (has_ip(source_ip)) v1_failure(offset_source, "bad " .. protocol .. " source address");
+        return unless (has_ip(destination_ip)) v1_failure(offset_destination, "bad " .. protocol .. " destination address");
         last source_port = parse_port(parts[4]);
         if (source_port < 0) {
             return v1_failure(offset_sport, "bad source port");
@@ -1157,7 +1157,7 @@ export let ProxyProtocol = module (
             return false;
         }
         for (let i = 0; i < a.length; i++) {
-            return false unless a[i].equals(b[i]);
+            return unless (a[i].equals(b[i])) false;
         }
         return true;
     };

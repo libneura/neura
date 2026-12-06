@@ -223,7 +223,7 @@ export let Baggage = module (
                 return false;
             }
             for (let i = 0; i < members.length; i++) {
-                return false unless members[i].equals(that.members[i]);
+                return unless (members[i].equals(that.members[i])) false;
             }
             return true;
         };
@@ -267,7 +267,7 @@ export let Baggage = module (
                     return fail(start, "a list-member has no '='");
                 }
                 last key = trim_ows(first.slice(0, eq));
-                return fail(start, "the key '" .. key .. "' is not a token") unless headers.is_token(key);
+                return unless (headers.is_token(key)) fail(start, "the key '" .. key .. "' is not a token");
                 let value = "";
                 match (decode(trim_ows(first.slice(eq + 1, first.byte_length)))) {
                     Optional.Some(text) => {
@@ -282,7 +282,7 @@ export let Baggage = module (
                     last prop = parts[i];
                     last peq = strings.index_of(prop, "=");
                     last pkey = trim_ows(if (peq < 0) prop else prop.slice(0, peq));
-                    return fail(start, "a property key of '" .. key .. "' is not a token") unless headers.is_token(pkey);
+                    return unless (headers.is_token(pkey)) fail(start, "a property key of '" .. key .. "' is not a token");
                     if (peq < 0) {
                         props.append(new Property(pkey, Optional<string>.None));
                     } else {
@@ -330,7 +330,7 @@ export let Baggage = module (
     .NoDiscard
     export let decode = func(text: string) -> Optional<string> {
         for (let i = 0; i < text.byte_length; i++) {
-            return Optional<string>.None unless is_baggage_octet(text.byte_at(i));
+            return unless (is_baggage_octet(text.byte_at(i))) Optional<string>.None;
         }
         return match (percent.decode_bytes(text)) {
             Result.Ok(bytes) => Optional<string>.Some(utf8.decode_lossy(bytes)),

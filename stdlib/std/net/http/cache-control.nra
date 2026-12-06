@@ -212,7 +212,7 @@ export let CacheControl = module (
                 return false;
             }
             for (let i = 0; i < directives.length; i++) {
-                return false unless directives[i].equals(list.at(i));
+                return unless (directives[i].equals(list.at(i))) false;
             }
             return true;
         };
@@ -439,7 +439,7 @@ export let CacheControl = module (
             return unquote(text, first, end);
         }
         for (let i = first; i < end; i++) {
-            return Optional<string>.None unless headers.is_tchar(text.byte_at(i));
+            return unless (headers.is_tchar(text.byte_at(i))) Optional<string>.None;
         }
         return Optional<string>.Some(text.slice(first, end));
     };

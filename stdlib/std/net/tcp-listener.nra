@@ -84,7 +84,7 @@ export let TcpListener = module (
         /// @brief Waits for the next connection. Fails with Cancelled when the task's scope is cancelled first.
         .NoDiscard
         export let accept = func -> Result<TcpStream> {
-            return Result<TcpStream>.Err(bytes.closed("listener", handle.address)) unless open_now;
+            return unless (open_now) Result<TcpStream>.Err(bytes.closed("listener", handle.address));
             return match (accept_socket(handle.id)) {
                 PeerOutcome.Ok(accepted) => Result<TcpStream>.Ok(new TcpStream(peer_handle(accepted))),
                 PeerOutcome.Error(code) => Result<TcpStream>.Err(host_error.io(code, "accept failed", handle.address)),
@@ -96,7 +96,7 @@ export let TcpListener = module (
         /// while `max_unadopted` connections it accepted are still unadopted and open.
         .[NoDiscard, Since("0.3.1")]
         export let accept_handle = func -> Result<AcceptedConnection> {
-            return Result<AcceptedConnection>.Err(bytes.closed("listener", handle.address)) unless open_now;
+            return unless (open_now) Result<AcceptedConnection>.Err(bytes.closed("listener", handle.address));
             handoff.check_limit(handoff.KindTcp, handle.id, max_unadopted, handle.address)?;
             last opened: socket.Handle;
             match (accept_socket(handle.id)) {
@@ -116,7 +116,7 @@ export let TcpListener = module (
         /// @brief Releases the listener. Repeated calls succeed, and an initial close error still leaves it
         /// closed.
         export let close = func -> Result<Unit> {
-            return bytes.ok() unless open_now;
+            return unless (open_now) bytes.ok();
             open_now = false;
             return match (close_socket(handle.id)) {
                 DoneOutcome.Ok => bytes.ok(),

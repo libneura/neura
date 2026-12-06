@@ -416,8 +416,8 @@ export let Wire = module (
         last method = line.slice(0, first_space);
         last target = line.slice(first_space + 1, second_space);
         last version = line.slice(second_space + 1, line.byte_length);
-        return fail<RequestHead>(400, "method is not a token") unless http_headers.is_token(method);
-        return fail<RequestHead>(400, "malformed request-target") unless is_target(target);
+        return unless (http_headers.is_token(method)) fail<RequestHead>(400, "method is not a token");
+        return unless (is_target(target)) fail<RequestHead>(400, "malformed request-target");
         last major = version_major(version);
         if (major < 0) {
             return fail<RequestHead>(400, "malformed HTTP-version");
@@ -425,7 +425,7 @@ export let Wire = module (
         if (major != 1) {
             return fail<RequestHead>(505, "HTTP version " .. version .. " is not supported");
         }
-        return fail<RequestHead>(501, "method " .. method .. " is not implemented") unless limits.knows_method(method);
+        return unless (limits.knows_method(method)) fail<RequestHead>(501, "method " .. method .. " is not implemented");
         last fields = fields_from_lines(lines, start + 1, lines.length - 1, limits, false)?;
         last hosts = fields.get_all("Host");
         if (hosts.length > 1) {
@@ -500,9 +500,9 @@ export let Wire = module (
             }
             status = status * 10 + ((b - 48) as int);
         }
-        return fail<ResponseHead>(400, "status-code outside 100 through 599") unless http_status.is_valid(status);
+        return unless (http_status.is_valid(status)) fail<ResponseHead>(400, "status-code outside 100 through 599");
         last reason = if (line.byte_length > space + 4) line.slice(space + 5, line.byte_length) else "";
-        return fail<ResponseHead>(400, "control character in reason-phrase") unless http_headers.is_valid_value(reason);
+        return unless (http_headers.is_valid_value(reason)) fail<ResponseHead>(400, "control character in reason-phrase");
         last fields = fields_from_lines(lines, start + 1, lines.length - 1, limits, true)?;
         if (fields.contains("Transfer-Encoding")) {
             if (version_minor(version) == 0) {
@@ -541,7 +541,7 @@ export let Wire = module (
     export let request_body_length = func(head: RequestHead) -> Result<BodyFraming> {
         if (head.headers.contains("Transfer-Encoding")) {
             last chunked = chunked_last(head.headers, true)?;
-            return fail<BodyFraming>(400, "chunked is not the final transfer coding") unless chunked;
+            return unless (chunked) fail<BodyFraming>(400, "chunked is not the final transfer coding");
             return Result<BodyFraming>.Ok(BodyFraming.Chunked);
         }
         if (head.headers.contains("Content-Length")) {
@@ -681,7 +681,7 @@ export let Wire = module (
             return too_large<string[list]>(limits.max_head_bytes);
         }
         let [valid, text] = string.from_utf8(bytes);
-        return fail<string[list]>(400, "head is not UTF-8") unless valid;
+        return unless (valid) fail<string[list]>(400, "head is not UTF-8");
         last lines = split_lines(text, limits.allow_bare_lf)?;
         last start = first_line(lines);
         if (start >= lines.length) {
@@ -721,7 +721,7 @@ export let Wire = module (
                 i += 2;
                 start = i;
             } else if (b == 10) {
-                return fail<string[list]>(400, "bare LF") unless bare_lf;
+                return unless (bare_lf) fail<string[list]>(400, "bare LF");
                 lines.append(text.slice(start, i));
                 i++;
                 start = i;
@@ -749,7 +749,7 @@ export let Wire = module (
                     return fail<http_headers.Headers>(400, "field line starts with whitespace (obs-fold)");
                 }
                 last more = http_headers.trim_value(line);
-                return fail<http_headers.Headers>(400, "invalid field value") unless http_headers.is_valid_value(more);
+                return unless (http_headers.is_valid_value(more)) fail<http_headers.Headers>(400, "invalid field value");
                 last at = values.length - 1;
                 values[at] = if (values[at].byte_length == 0) more else values[at] .. " " .. more;
                 continue;
@@ -760,15 +760,15 @@ export let Wire = module (
             }
             let name_end = colon;
             if (name_end > 0 && (line.byte_at(name_end - 1) == 32 || line.byte_at(name_end - 1) == 9)) {
-                return fail<http_headers.Headers>(400, "whitespace between field name and colon") unless lenient;
+                return unless (lenient) fail<http_headers.Headers>(400, "whitespace between field name and colon");
                 while (name_end > 0 && (line.byte_at(name_end - 1) == 32 || line.byte_at(name_end - 1) == 9)) {
                     name_end--;
                 }
             }
             last name = line.slice(0, name_end);
-            return fail<http_headers.Headers>(400, "field name is not a token") unless http_headers.is_token(name);
+            return unless (http_headers.is_token(name)) fail<http_headers.Headers>(400, "field name is not a token");
             last value = http_headers.trim_value(line.slice(colon + 1, line.byte_length));
-            return fail<http_headers.Headers>(400, "invalid value of field " .. name) unless http_headers.is_valid_value(value);
+            return unless (http_headers.is_valid_value(value)) fail<http_headers.Headers>(400, "invalid value of field " .. name);
             if (names.length >= limits.max_header_fields) {
                 return fail<http_headers.Headers>(431, $"more than {limits.max_header_fields} header fields");
             }

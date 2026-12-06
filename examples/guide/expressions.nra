@@ -22,7 +22,7 @@ let Expressions = module (
     /// @param value The shape to describe, or nil.
     /// @return A short description.
     export let describe = func(value: Shape) -> string {
-        return "nothing" unless present(value);
+        return unless (present(value)) "nothing";
         if (value is Circle) {
             return "circle of radius " .. (value as Circle).radius.to_string();
         }

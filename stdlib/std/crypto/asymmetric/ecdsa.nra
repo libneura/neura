@@ -63,7 +63,7 @@ export let Ecdsa = module (
     };
 
     /// @brief The internal group of a curve, built for one operation.
-    .NoDiscard
+    .[Internal, NoDiscard]
     export let group = func(curve: Curve) -> weierstrass.Curve => new(match (curve) {
         Curve.P256 => weierstrass.CurveId.P256,
         Curve.P384 => weierstrass.CurveId.P384,

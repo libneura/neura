@@ -65,7 +65,7 @@ export let Arena = module (
         export let is_alive = func -> bool => lifetime.is_alive();
 
         /// @brief The scope shared with the arena's segments, for library code.
-        .Pure
+        .[Internal, Pure]
         export let scope = func -> scopes.Scope => lifetime;
 
         /// @brief Frees the arena's memory and unloads its libraries. Closing twice, or closing the global arena,

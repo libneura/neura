@@ -11,6 +11,7 @@ app-ui-reconcile
 app-ui-retained
 app-ui-trace
 backend-capabilities
+backend-boundary
 backend-circuits
 backend-cli
 backend-concurrency

@@ -411,6 +411,7 @@ export let Pointer = module (
 
         /// @brief The group of a claim that is still held, for an AtomicPointer of this module. Only this module
         /// can name its argument.
+        .Internal
         export let group_of = func(claim: Claim) -> SharedGroup<T> {
             if (released) {
                 trap_with_message("invalid state: released SharedPointer");

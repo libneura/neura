@@ -59,6 +59,9 @@ let PathTests = module (
     let main_chain = func(leaf: string, settings: paths.ValidationOptions) -> Result<paths.ValidatedPath> =>
         paths.validate(cert(leaf), new([cert("inter")]), new([cert("root")]), settings);
 
+    let main_chain_of = func(leaf: Certificate, settings: paths.ValidationOptions) -> Result<paths.ValidatedPath> =>
+        paths.validate(leaf, new([cert("inter")]), new([cert("root")]), settings);
+
     export let test_main_chain_validates = func {
         let settings = options();
         settings.purpose = ServerAuth;
@@ -144,6 +147,21 @@ let PathTests = module (
         // w*.example.com is a partial wildcard: it matches nothing.
         test.assert(!host_name.matches_dns(wild, "www.example.com"));
         test.assert(!host_name.matches_dns(wild, "w.example.com"));
+    };
+
+    // The verdict follows the certificates' encodings: an entry appended to the parsed leaf's subjectAltName list
+    // after parsing is not read, and the returned chain holds the certificates as parsed when the call started.
+    export let test_verdict_follows_the_encoding = func {
+        last leaf = cert("leaf");
+        last names = test.assert_some(leaf.subject_alt_names);
+        names.append(test.assert_some(cert("neg-wildcard").subject_alt_names)[0]);
+        test.assert(!host_name.matches_dns(leaf, "a.wild.example.com"));
+        let settings = options();
+        settings.dns_name = "a.wild.example.com";
+        test.assert_equal_string("pki.host_name", code_of(test.assert_err(main_chain_of(leaf, settings))));
+        last path = test.assert_ok(main_chain_of(leaf, options()));
+        test.assert_equal_int32(names.length - 1, test.assert_some(path.chain[0].subject_alt_names).length);
+        test.assert(path.chain[0].equals(leaf));
     };
 
     export let test_ip_text = func {

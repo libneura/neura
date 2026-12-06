@@ -73,6 +73,7 @@ export let Rsa = module (
     .[Final, Since("0.3.0")]
     export let RsaPublicKey = class (
         /// @brief The numbers and their arithmetic (library use).
+        .Internal
         export last core: rsa_core.PublicCore;
 
         /// @brief The key of the big-endian n and e. A modulus outside 1024 to 16384 bits, an even modulus, or
@@ -123,6 +124,7 @@ export let Rsa = module (
         /// @brief The public key.
         export last public_key: RsaPublicKey;
         /// @brief The CRT arithmetic (library use).
+        .Internal
         export last core: rsa_core.PrivateCore;
         last material: SecretBytes;
 

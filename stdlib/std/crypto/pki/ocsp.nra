@@ -30,8 +30,9 @@ import Std.Crypto.Pki.DerWriter as writer;
 /// SignatureVerifier) under the issuer's key or under a delegated responder certificate that the issuer signed,
 /// that carries id-kp-OCSPSigning, and that is valid at the time of the check; when thisUpdate is not in the
 /// future (beyond the allowed skew) and nextUpdate, if present, has not passed; and, when a nonce was sent, when
-/// the response echoes it. Errors are `Custom` with codes ocsp.status, ocsp.no_response, ocsp.responder,
-/// ocsp.signature, ocsp.stale, ocsp.nonce; malformed DER is a `Parse` error.
+/// the response echoes it. The certificate's status is read from the signed bytes, not from the parsed fields
+/// beside them. Errors are `Custom` with codes ocsp.status, ocsp.no_response, ocsp.responder, ocsp.signature,
+/// ocsp.stale, ocsp.nonce; malformed DER is a `Parse` error.
 /// @see [Std.Crypto.Pki.Ocsp](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Pki-Ocsp)
 .Since("0.3.0")
 export let Ocsp = module (
@@ -68,13 +69,24 @@ export let Ocsp = module (
             writer.null()])), writer.octet_string(issuer_name_hash), writer.octet_string(issuer_key_hash),
             writer.tlv(0, false, 2, serial)]));
 
-        /// @brief Whether this CertID names the certificate issued by the issuer (with this CertID's hash).
+        /// @brief Whether this CertID names the certificate issued by the issuer (with this CertID's hash). Both
+        /// certificates are read from their encodings; an encoding that does not parse names nothing.
         export let matches = func(certificate: Certificate, issuer: Certificate) -> bool {
             last hash = hash_of(hash_algorithm.dotted);
             match (hash) {
                 Optional.Some(h) => {
-                    last other = for_certificate(certificate, issuer, h);
-                    return equals(other);
+                    match (certificates.from_encoding(certificate)) {
+                        Result.Ok(parsed) => {
+                            match (certificates.from_encoding(issuer)) {
+                                Result.Ok(parsed_issuer) => {
+                                    return equals(cert_id_of(parsed, parsed_issuer, h));
+                                },
+                                Result.Err(_) => {},
+                            }
+                        },
+                        Result.Err(_) => {},
+                    }
+                    return false;
                 },
                 Optional.None => {
                     return false;
@@ -345,11 +357,40 @@ export let Ocsp = module (
     };
 
     /// @brief The CertID of the certificate issued by the issuer: hashes of the issuer's DER Name and of its public
-    /// key's BIT STRING value (RFC 6960, section 4.1.1).
+    /// key's BIT STRING value (RFC 6960, section 4.1.1). Both certificates are read from their encodings; an
+    /// encoding that does not parse traps.
     .[NoDiscard, Since("0.3.0")]
     export let for_certificate = func(certificate: Certificate, issuer: Certificate, hash: CertIdHash) -> CertId =>
+        cert_id_of(encoded(certificate), encoded(issuer), hash);
+
+    let cert_id_of = func(certificate: Certificate, issuer: Certificate, hash: CertIdHash) -> CertId =>
         new CertId(oid_module.of(hash_oid(hash)), digest(hash, issuer.subject.der_bytes),
             digest(hash, issuer.public_key.key), certificate.serial);
+
+    /// @brief The certificate parsed again from its encoding; one that does not parse traps.
+    let encoded = func(certificate: Certificate) -> Certificate {
+        match (certificates.from_encoding(certificate)) {
+            Result.Ok(parsed) => {
+                return parsed;
+            },
+            Result.Err(_) => {},
+        }
+        trap_with_message("invalid argument: the certificate's encoding does not parse");
+    };
+
+    /// @brief Whether the CertID names the certificate issued by the issuer, both already parsed from their
+    /// encodings.
+    let names_certificate = func(id: CertId, certificate: Certificate, issuer: Certificate) -> bool {
+        match (hash_of(id.hash_algorithm.dotted)) {
+            Optional.Some(h) => {
+                return id.equals(cert_id_of(certificate, issuer, h));
+            },
+            Optional.None => {
+                return false;
+            },
+        }
+        return false;
+    };
 
     /// @brief The DER of an unsigned OCSPRequest for the CertIDs, with the nonce extension (RFC 8954: 1 to 32
     /// bytes) when `nonce` is not empty. No CertID, or a nonce over 32 bytes, traps.
@@ -534,6 +575,12 @@ export let Ocsp = module (
             Optional.None => {},
         }
         r.finish()?;
+        return read_signed(tbs, algorithm, bits.bytes, certs);
+    };
+
+    /// @brief The BasicResponse whose ResponseData is `tbs`, with the signature parts and certificates given.
+    let read_signed = func(tbs: der.Element, algorithm: AlgorithmIdentifier, signature: uint8[list], certs: Certificate[list])
+        -> Result<BasicResponse> {
         let tr = tbs.reader();
         match (tr.optional_context(0)?) {
             Optional.Some(v) => {
@@ -566,7 +613,22 @@ export let Ocsp = module (
         }
         tr.finish()?;
         return Result<BasicResponse>.Ok(new BasicResponse(tbs.encoded(), by_name, by_key, produced, items, exts, algorithm,
-            bits.bytes, certs));
+            signature, certs));
+    };
+
+    /// @brief The basic response as its bytes give it: ResponseData parsed again from `tbs_bytes` and each certificate
+    /// parsed again from its DER. The signature algorithm and the signature are the ones given.
+    let as_signed = func(given: BasicResponse) -> Result<BasicResponse> {
+        last tbs = der.parse(given.tbs_bytes)?;
+        if (not tbs.is_universal(der.TagSequence)) {
+            return fail<BasicResponse>(0, "tbsResponseData must be a SEQUENCE");
+        }
+        let certs: Certificate[list] = new;
+        for (let c in given.certificates) {
+            // Parsed with `parse`, as `parse_response` read them.
+            certs.append(certificates.parse(c.der_bytes)?);
+        }
+        return read_signed(tbs, given.signature_algorithm, der.copy_range(given.signature, 0, given.signature.length), certs);
     };
 
     let parse_single = func(e: der.Element) -> Result<SingleResponse> {
@@ -619,7 +681,11 @@ export let Ocsp = module (
     /// @brief The SingleResponse for the certificate (issued by `issuer`) after checking the response as the
     /// module describes, at the instant `at` with `skew_seconds` of allowed clock skew. `nonce` is the nonce sent,
     /// or empty when none was. A revoked or unknown status is returned, not an error: the caller decides.
-    /// Unless supplied, the verifier is the library's AlgorithmVerifier.
+    /// The verdict follows the signed bytes: the entries, the responder, producedAt and the extensions are parsed
+    /// again from `tbs_bytes`, each certificate sent with the response again from its DER, and the certificate and
+    /// the issuer again from their encodings (one that does not parse is its `Parse` error). The response status,
+    /// the signature algorithm and the signature, which ResponseData does not contain, are taken as given. Unless
+    /// supplied, the verifier is the library's AlgorithmVerifier.
     /// @see [Std.Crypto.Pki.Ocsp](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Pki-Ocsp)
     .[NoDiscard, Since("0.3.0")]
     export let verify = func(response: OcspResponse, certificate: Certificate, issuer: Certificate,
@@ -630,16 +696,18 @@ export let Ocsp = module (
         if (response.status != ResponseStatus.Successful) {
             return failure<SingleResponse>("ocsp.status", "the responder did not answer successfully");
         }
-        let basic = must(response.basic);
+        last read_certificate = certificates.from_encoding(certificate)?;
+        last read_issuer = certificates.from_encoding(issuer)?;
+        last basic = as_signed(must(response.basic))?;
         let found = Optional<SingleResponse>.None;
         for (let single in basic.responses) {
-            if (single.cert_id.matches(certificate, issuer)) {
+            if (names_certificate(single.cert_id, read_certificate, read_issuer)) {
                 found = Optional<SingleResponse>.Some(single);
                 break;
             }
         }
         last single = to_result(found)?;
-        last signer = responder(basic, issuer, verifier, at)?;
+        last signer = responder(basic, read_issuer, verifier, at)?;
         last check = verifier.verify_signature(basic.signature_algorithm, signer.public_key, basic.tbs_bytes, basic.signature);
         if (check != SignatureCheck.Valid) {
             return failure<SingleResponse>("ocsp.signature", "the OCSP response signature does not verify");

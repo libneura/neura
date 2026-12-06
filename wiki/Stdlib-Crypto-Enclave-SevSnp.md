@@ -35,9 +35,9 @@ The following public declarations are taken from the module source; each links t
   Parses an untrusted version 2 report and checks its fixed layout and signature padding. Tagged `.NoDiscard`. Since 0.3.0.
 - **SevSnp** · [`export let verify = func(bytes: uint8[list], vcek_der, ask_der, trusted_ark_der: uint8[list], at: time.Instant, expected_data, expected_measurement: uint8[list], minimum_tcb: uint64, allow_debug: bool = false) -> Result<Report>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/enclave/sev-snp.nra#L199)
   Verifies the Milan ARK/ASK/VCEK chain, the VCEK chip and TCB binding, and the report signature. Checks VMPL 0, the 64-byte expected report data, the 48-byte expected measurement, and a componentwise minimum Milan TCB. Debug policy is denied by default. Supply the certificate DER and provision the trusted ARK independently of the report. Tagged `.NoDiscard`. Since 0.3.0.
-- **SevSnp** · [`export let parse_milan_ca = func(bytes: uint8[list]) -> Result<certs.Certificate>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/enclave/sev-snp.nra#L255)
+- **SevSnp** · [`export let parse_milan_ca = func(bytes: uint8[list]) -> Result<certs.Certificate>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/enclave/sev-snp.nra#L256)
   Parses an AMD Milan ASK or ARK, accepting the historical one-bit keyUsage padding. Verification uses the original signed bytes. Authenticate the ARK independently before use. Tagged `.NoDiscard`. Since 0.3.0.
-- **SevSnp** · [`export let request_report = func(report_data: uint8[list]) -> Result<uint8[list]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/enclave/sev-snp.nra#L262)
+- **SevSnp** · [`export let request_report = func(report_data: uint8[list]) -> Result<uint8[list]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/enclave/sev-snp.nra#L263)
   Requests a fresh report from an AMD SEV-SNP guest device. Tagged `.NoDiscard`. Since 0.3.0.
 <!-- END SOURCE API -->
 

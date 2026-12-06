@@ -1,0 +1,7 @@
+// A field of a standard library class that is tagged .Internal is limited to
+// the standard library (E0911). The class and its other exported members stay
+// usable from a program.
+let rsa = import:Std.Crypto.Asymmetric.Rsa;
+
+let bits = func(key: rsa.RsaPublicKey) -> int => key.bits();
+let numbers = func(key: rsa.RsaPublicKey) -> string => key.core.to_string();

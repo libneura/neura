@@ -2295,6 +2295,7 @@ if(BUILD_TESTING AND NEURA_SDK)
     add_executable(neura_backend_tests
         tests/backend/allocation_fault.cpp
         tests/backend/assembler.cpp
+        tests/backend/boundary_tests.cpp
         tests/backend/circuit_tests.cpp
         tests/backend/concurrency_evidence_tests.cpp
         tests/backend/concurrency_io_tests.cpp
@@ -2385,7 +2386,7 @@ if(BUILD_TESTING AND NEURA_SDK)
         set_tests_properties(gpu-device gpu-cli PROPERTIES SKIP_RETURN_CODE 77 LABELS gpu TIMEOUT 1800)
     endif()
 
-    set(backend_suites circuits floats format vm heap host nir conversion generics layered fleet placement concurrency tier tier3 jit)
+    set(backend_suites circuits floats format vm heap host nir boundary conversion generics layered fleet placement concurrency tier tier3 jit)
     if(WIN32)
         # tests/backend/host_tests.cpp drives the host with POSIX sockets,
         # processes and files and holds no case on Windows; see "Tests that

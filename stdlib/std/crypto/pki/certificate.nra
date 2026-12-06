@@ -110,6 +110,7 @@ export let Certificate = module (
         export last sct_list: Optional<uint8[list]>;
 
         /// @brief Takes the parts a successful `parse` collected.
+        .Internal
         export let init = func(p: CertificateParts) {
             der_bytes = p.der_bytes;
             tbs_bytes = p.tbs_bytes;
@@ -227,6 +228,27 @@ export let Certificate = module (
             return fail<Certificate>(0, "expected an AMD Milan ASK or ARK certificate");
         }
         return Result<Certificate>.Ok(cert);
+    };
+
+    /// @brief The certificate as its encoding gives it: `der_bytes` parsed again as `parse` does, or as
+    /// `parse_amd_milan_ca` does for a certificate only that accepts. Library verdicts about a certificate
+    /// start from this parse.
+    .[Internal, NoDiscard]
+    export let from_encoding = func(certificate: Certificate) -> Result<Certificate> {
+        last strict = parse_certificate(certificate.der_bytes, false);
+        match (strict) {
+            Result.Ok(_) => {
+                return strict;
+            },
+            Result.Err(_) => {},
+        }
+        match (parse_amd_milan_ca(certificate.der_bytes)) {
+            Result.Ok(milan) => {
+                return Result<Certificate>.Ok(milan);
+            },
+            Result.Err(_) => {},
+        }
+        return strict;
     };
 
     let parse_certificate = func(bytes: uint8[list], amd_milan: bool) -> Result<Certificate> {

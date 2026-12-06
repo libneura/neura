@@ -1,7 +1,9 @@
-import * from Std.Core.Optional;
-import * from Std.Crypto.Pki.Certificate;
-import * from Std.Crypto.Pki.GeneralName;
-import Std.Encoding.Utf8 as utf8;
+let.promote _ = import:Std.Core.Optional;
+let.promote _ = import:Std.Core.Result;
+let.promote _ = import:Std.Crypto.Pki.Certificate;
+let certificates = import:Std.Crypto.Pki.Certificate;
+let.promote _ = import:Std.Crypto.Pki.GeneralName;
+let utf8 = import:Std.Encoding.Utf8;
 
 /// @brief Matching a server's identity against a certificate, as RFC 9525 says (Stdlib.md section 21.10).
 ///
@@ -16,9 +18,22 @@ import Std.Encoding.Utf8 as utf8;
 .Since("0.3.0")
 export let HostName = module (
     /// @brief Whether the certificate's subjectAltName has a dNSName matching the host name. A trailing dot on
-    /// the reference is removed first.
+    /// the reference is removed first. The names are read from the certificate's encoding (`der_bytes`); an
+    /// encoding that does not parse matches nothing.
     .[NoDiscard, Since("0.3.0")]
     export let matches_dns = func(certificate: Certificate, host: string) -> bool {
+        match (certificates.from_encoding(certificate)) {
+            Result.Ok(parsed) => {
+                return dns_in(parsed, host);
+            },
+            Result.Err(_) => {},
+        }
+        return false;
+    };
+
+    /// @brief `matches_dns` for a certificate the caller has just parsed from its encoding.
+    .[Internal, NoDiscard]
+    export let dns_in = func(certificate: Certificate, host: string) -> bool {
         if (not ascii(host)) {
             return false;
         }
@@ -42,9 +57,22 @@ export let HostName = module (
         return false;
     };
 
-    /// @brief Whether the certificate's subjectAltName has an iPAddress equal to the address (4 or 16 bytes).
+    /// @brief Whether the certificate's subjectAltName has an iPAddress equal to the address (4 or 16 bytes). The
+    /// names are read from the certificate's encoding; an encoding that does not parse matches nothing.
     .[NoDiscard, Since("0.3.0")]
     export let matches_ip = func(certificate: Certificate, address: uint8[list]) -> bool {
+        match (certificates.from_encoding(certificate)) {
+            Result.Ok(parsed) => {
+                return ip_in(parsed, address);
+            },
+            Result.Err(_) => {},
+        }
+        return false;
+    };
+
+    /// @brief `matches_ip` for a certificate the caller has just parsed from its encoding.
+    .[Internal, NoDiscard]
+    export let ip_in = func(certificate: Certificate, address: uint8[list]) -> bool {
         match (certificate.subject_alt_names) {
             Optional.Some(names) => {
                 for (let n in names) {
@@ -59,9 +87,22 @@ export let HostName = module (
     };
 
     /// @brief Whether the certificate's subjectAltName has an rfc822Name equal to the address (the local part
-    /// compared exactly, the domain ignoring ASCII case).
+    /// compared exactly, the domain ignoring ASCII case). The names are read from the certificate's encoding; an
+    /// encoding that does not parse matches nothing.
     .[NoDiscard, Since("0.3.0")]
     export let matches_email = func(certificate: Certificate, address: string) -> bool {
+        match (certificates.from_encoding(certificate)) {
+            Result.Ok(parsed) => {
+                return email_in(parsed, address);
+            },
+            Result.Err(_) => {},
+        }
+        return false;
+    };
+
+    /// @brief `matches_email` for a certificate the caller has just parsed from its encoding.
+    .[Internal, NoDiscard]
+    export let email_in = func(certificate: Certificate, address: string) -> bool {
         last at = last_at(address);
         if (at <= 0 || not ascii(address)) {
             return false;

@@ -1,0 +1,8 @@
+// The constructor of a standard library class that is tagged .Internal is
+// limited to the standard library (E0911), also when its argument is an
+// inferred `new`. A program gets a certificate from `parse`.
+let certificate = import:Std.Crypto.Pki.Certificate;
+let.promote _ = import:Std.Core.Result;
+
+let read = func(bytes: uint8[list]) -> Result<certificate.Certificate> => certificate.parse(bytes);
+let made = func -> certificate.Certificate => new certificate.Certificate(new);

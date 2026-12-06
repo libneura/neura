@@ -179,6 +179,7 @@ stdlib-crypto-hash 31  # measured: Tier 1 Windows shards, run 46216583896 (a664b
 stdlib-floats-exhaustive 31  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 stdlib-int-map 31  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 stdlib-net-mesh 31  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
+backend-boundary 30  # estimate: not yet measured on Windows; on Linux it lowers every public module once, in about 4 s
 stdlib-crypto-symmetric 30  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 stdlib-duration 30  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 stdlib-net-uri 30  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)

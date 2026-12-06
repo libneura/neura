@@ -119,6 +119,52 @@ let TransparencyTests = module (
         test.assert_equal_string("ct.version", code_of(test.assert_err(transparency.parse_list(v2))));
     };
 
+    let replace = func(target: uint8[list], source: uint8[list]) {
+        while (target.length > 0) {
+            target.remove_at(target.length - 1);
+        }
+        for (let b in source) {
+            target.append(b);
+        }
+    };
+
+    // The verdict follows the encodings: the certificate and the issuer are read from their DER and the SCT from
+    // its serialized form, so fields changed after parsing are not read.
+    export let test_verdict_follows_the_encoding = func {
+        last g = vectors.generated;
+        last key = test.assert_ok(public_keys.parse_der(decode(g[0])));
+        let v = verifier();
+        last ca = test.assert_ok(certificate.parse(decode(g[3])));
+        last final = test.assert_ok(certificate.parse(decode(g[4])));
+        last sct = test.assert_ok(transparency.scts_of(final))[0];
+        last entry = transparency.EntryType.PrecertEntry;
+        last honest = test.assert_ok(transparency.leaf_input(sct, entry, final, Optional<certificate.Certificate>.Some(ca)));
+        // Another certificate as the issuer, its parsed SubjectPublicKeyInfo bytes replaced by the CA's.
+        last other = test.assert_ok(certificate.parse(decode(g[2])));
+        replace(other.public_key.der_bytes, ca.public_key.der_bytes);
+        let _ = test.assert_err(transparency.verify_sct(sct, entry, final, Optional<certificate.Certificate>.Some(other),
+            key, v));
+        // Another certificate as the subject, its parsed TBSCertificate replaced by the final certificate's.
+        last subject = test.assert_ok(certificate.parse(decode(g[2])));
+        replace(subject.tbs_bytes, final.tbs_bytes);
+        let _ = test.assert_err(transparency.verify_sct(sct, entry, subject, Optional<certificate.Certificate>.Some(ca),
+            key, v));
+        // The SCT's parsed extensions and signature changed: the serialized SCT still verifies.
+        sct.extensions.append(1);
+        last signature = sct.signature;
+        signature[0] = signature[0] ^ 1;
+        let _ = test.assert_ok(transparency.verify_sct(sct, entry, final, Optional<certificate.Certificate>.Some(ca), key, v));
+        test.assert_equal_string(hex.encode(honest), hex.encode(test.assert_ok(transparency.leaf_input(sct, entry, final,
+            Optional<certificate.Certificate>.Some(ca)))));
+        // The certificate's parsed SCT list changed: the SCTs come from its encoding.
+        last list = test.assert_some(final.sct_list);
+        list[list.length - 1] = list[list.length - 1] ^ 1;
+        test.assert_equal_string(hex.encode(sct.encoded), hex.encode(test.assert_ok(transparency.scts_of(final))[0].encoded));
+        // An SCT encoding that does not parse is an error.
+        sct.encoded.remove_at(sct.encoded.length - 1);
+        let _ = test.assert_err(transparency.verify_sct(sct, entry, final, Optional<certificate.Certificate>.Some(ca), key, v));
+    };
+
     export let test_merkle_proofs = func {
         last leaves = vectors.leaves;
         // The leaves rebuilt from the SCTs equal the generator's.

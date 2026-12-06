@@ -23,10 +23,11 @@ public:
                     std::vector<std::size_t>* tag_sigils = nullptr)
         : tokens_(tokens), template_neura_(template_neura), tag_sigils_(tag_sigils) {}
 
-    Expr template_expression() {
+    Expr template_expression(std::vector<Diagnostic>* retired = nullptr) {
         try {
             auto value = expression();
             if (!at_end()) expected("the end of the expression");
+            keep_retired(retired);
             raise_recorded();
             return value;
         } catch (const nesting::NestingExceeded& error) {
@@ -40,16 +41,16 @@ public:
 
     bool outermost() const { return parsing_.outermost(); }
 
-    TemplateForHead template_for_head() {
+    TemplateForHead template_for_head(std::vector<Diagnostic>* retired = nullptr) {
         try {
-            return for_head();
+            return for_head(retired);
         } catch (const Diagnostic& error) {
             throw stray_hash(error);
         }
     }
 
 private:
-    TemplateForHead for_head() {
+    TemplateForHead for_head(std::vector<Diagnostic>* retired) {
         const bool constant = match("const");
         if (!constant) expect("let");
         const auto binding = identifier();
@@ -61,7 +62,8 @@ private:
         if (!at_contextual("key")) expected("'key'");
         advance();
         expect(":");
-        auto key = template_expression();
+        auto key = template_expression(retired);
+        keep_retired(retired);
         raise_recorded();
         return {constant, binding, std::move(annotation), std::move(input), std::move(key)};
     }
@@ -102,6 +104,21 @@ private:
     nesting::Parsing parsing_;
     // A parse that is not a whole file (a template's expression) has no
     // caller that collects what it recorded, so it throws them together.
+    // The retired forms of the language revision (docs/lang/Status.md): a
+    // template hole or control head that holds one still parses, and the
+    // template reports it with its own code and fix.
+    static bool retired_form(const Diagnostic& error) {
+        constexpr std::string_view codes[] = {"E0277", "E0278", "E0279", "E0280",
+                                              "E0281", "E0282", "E0283", "E0291"};
+        return std::ranges::find(codes, error.code()) != std::end(codes);
+    }
+
+    void keep_retired(std::vector<Diagnostic>* retired) {
+        if (!retired || errors_.empty() || !std::ranges::all_of(errors_, retired_form)) return;
+        retired->insert(retired->end(), errors_.begin(), errors_.end());
+        errors_.clear();
+    }
+
     void raise_recorded() const {
         if (errors_.empty()) return;
         auto first = errors_.front();
@@ -4559,14 +4576,16 @@ ParsedFile parse_recovering(const std::vector<Token>& tokens, std::vector<Diagno
     return Parser(tokens, false, tag_sigils).file(&diagnostics);
 }
 
-Expr parse_template_expression(const std::vector<Token>& tokens, std::vector<std::size_t>* tag_sigils) {
-    return Parser(tokens, true, tag_sigils).template_expression();
+Expr parse_template_expression(const std::vector<Token>& tokens, std::vector<std::size_t>* tag_sigils,
+                               std::vector<Diagnostic>* retired) {
+    return Parser(tokens, true, tag_sigils).template_expression(retired);
 }
 
-TemplateForHead parse_template_for_head(const std::vector<Token>& tokens, std::vector<std::size_t>* tag_sigils) {
+TemplateForHead parse_template_for_head(const std::vector<Token>& tokens, std::vector<std::size_t>* tag_sigils,
+                                       std::vector<Diagnostic>* retired) {
     Parser parser(tokens, true, tag_sigils);
     try {
-        return parser.template_for_head();
+        return parser.template_for_head(retired);
     } catch (const nesting::NestingExceeded& error) {
         if (!parser.outermost()) throw;
         deep_stack::finish_unwind();

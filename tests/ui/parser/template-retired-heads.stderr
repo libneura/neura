@@ -1,0 +1,43 @@
+error[E0277]: the operator 'not' is retired; write '!'
+  --> $DIR/template-retired-heads.nra:10:14
+   |
+10 |         @if (not on) {
+   |              ^^^ write '!' here
+   |
+help: replace 'not' with '!'
+   |
+10 |         @if (!on) {
+   |              ~
+
+error[E0291]: 'is not' is retired; write '!is'
+  --> $DIR/template-retired-heads.nra:12:23
+   |
+12 |         } @else if (s is not
+   |                       ^^^^^^ write '!is' here
+   |
+help: replace 'is not' with '!is'
+
+error[E0278]: the conditional operator is retired; write 'if (c) a else b'
+  --> $DIR/template-retired-heads.nra:16:30
+   |
+16 |         @for (let user in on ? users : others; key: new with(user) { name: "b" }.id) {
+   |                              ^ retired conditional operator
+   |
+help: write an 'if' expression
+   |
+16 |         @for (let user in if (on) users else others; key: new with(user) { name: "b" }.id) {
+   |                           ++++  ~       ~~~~
+
+error[E0283]: 'new with' is retired; write 'with(source) { ... }'
+  --> $DIR/template-retired-heads.nra:16:53
+   |
+16 |         @for (let user in on ? users : others; key: new with(user) { name: "b" }.id) {
+   |                                                     ^^^ remove 'new'
+   |
+help: remove 'new'
+   |
+16 |         @for (let user in on ? users : others; key: new with(user) { name: "b" }.id) {
+   |                                                     ----
+
+Some errors have detailed explanations: E0277, E0278, E0283, E0291.
+For more information about an error, try `neura explain E0277`.

@@ -129,7 +129,7 @@ export let CidrBlock = module (
                 return Result<CidrBlock>.Err(e);
             },
         }
-        if (not lenient) {
+        if (!lenient) {
             for (let i = 0; i < slash; i++) {
                 if (text.byte_at(i) == 37) {
                     return failed(ParseErrorKind.Syntax, i, "a network cannot have a zone");
@@ -155,7 +155,7 @@ export let CidrBlock = module (
             return failed(ParseErrorKind.OutOfRange, start, "prefix length too long for the family");
         }
         last network = masked(ip, prefix);
-        return if (not lenient && not ips.equals(network, without_zone(ip))) -> failed(ParseErrorKind.Syntax, slash, "host bits are set")
+        return if (!lenient && !ips.equals(network, without_zone(ip))) -> failed(ParseErrorKind.Syntax, slash, "host bits are set")
             else -> Result<CidrBlock>.Ok(new CidrBlock(network, prefix));
     };
 

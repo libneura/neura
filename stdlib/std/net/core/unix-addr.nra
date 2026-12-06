@@ -87,7 +87,7 @@ export let UnixAddr = module (
         if (name.byte_length > MaxNameBytes) {
             return failed(ParseErrorKind.OutOfRange, start + MaxNameBytes, "Unix socket name longer than 107 bytes");
         }
-        if (not abstract_namespace) {
+        if (!abstract_namespace) {
             for (let i = 0; i < name.byte_length; i++) {
                 if (name.byte_at(i) == 0) {
                     return failed(ParseErrorKind.InvalidCharacter, i, "NUL byte in a Unix socket path");
@@ -105,7 +105,7 @@ export let UnixAddr = module (
         if (name.byte_length > MaxNameBytes) {
             return "name longer than 107 bytes";
         }
-        if (not abstract_namespace) {
+        if (!abstract_namespace) {
             for (let i = 0; i < name.byte_length; i++) {
                 if (name.byte_at(i) == 0) {
                     return "NUL byte in a path";

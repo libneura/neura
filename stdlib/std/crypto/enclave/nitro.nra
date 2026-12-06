@@ -395,7 +395,7 @@ export let Nitro = module (
                 return malformed<Payload>("unknown Nitro claim");
             }
         }
-        if (indefinite && not reader.take_marker(255)) {
+        if (indefinite && !reader.take_marker(255)) {
             return malformed<Payload>("Nitro break-terminated claim map exceeds nine entries or is truncated");
         }
         reader.finish()?;
@@ -405,8 +405,8 @@ export let Nitro = module (
                 bundle_present = true;
             }
         }
-        if (payload.module_id == "" || not payload.sha384 || payload.timestamp == 0 || payload.pcrs.length == 0
-            || payload.cert.length == 0 || not bundle_present) {
+        if (payload.module_id == "" || !payload.sha384 || payload.timestamp == 0 || payload.pcrs.length == 0
+            || payload.cert.length == 0 || !bundle_present) {
             return malformed<Payload>("missing or unsupported required Nitro claim");
         }
         return Result<Payload>.Ok(payload);
@@ -425,7 +425,7 @@ export let Nitro = module (
         }
         last protected = reader.blob(2, 4)?;
         let es384: uint8[list] = new([161, 1, 56, 34]);
-        if (not constant_time.ct_eq(protected, es384)) {
+        if (!constant_time.ct_eq(protected, es384)) {
             return malformed<SignedReport>("Nitro protected header must specify ES384");
         }
         let _ = reader.count(5, 0)?;
@@ -499,7 +499,7 @@ export let Nitro = module (
         require_key_usage(given_leaf, extensions.DigitalSignature)?;
         let intermediates: certificate.Certificate[list] = new;
         for (let bytes in signed.bundle) {
-            if (not constant_time.ct_eq(trusted_root_der, bytes)) {
+            if (!constant_time.ct_eq(trusted_root_der, bytes)) {
                 intermediates.append(certificate.parse(bytes)?);
             }
         }
@@ -512,7 +512,7 @@ export let Nitro = module (
         for (let i = 1; i < chain.length; i++) {
             require_key_usage(chain[i], extensions.KeyCertSign)?;
         }
-        if (not crypto_policy.allows(Algorithm.P384) || not crypto_policy.allows(Algorithm.Sha384)) {
+        if (!crypto_policy.allows(Algorithm.P384) || !crypto_policy.allows(Algorithm.Sha384)) {
             return failure<Document>("crypto.attestation_policy", "Nitro ES384 is denied by the crypto policy");
         }
         if (leaf.public_key.key_algorithm != public_keys.KeyAlgorithm.Ec || leaf.public_key.parameter_set != "P-384") {
@@ -520,7 +520,7 @@ export let Nitro = module (
         }
         last key = ecdsa.parse_public_key(ecdsa.Curve.P384, leaf.public_key.key)?;
         last verifier = new ecdsa.EcdsaVerifier(key, Algorithm.Sha384);
-        if (not verifier.verify_raw(signature_structure(signed), signed.signature)) {
+        if (!verifier.verify_raw(signature_structure(signed), signed.signature)) {
             return failure<Document>("crypto.attestation_signature", "invalid Nitro COSE signature");
         }
         return Result<Document>.Ok(signed.document);
@@ -556,9 +556,9 @@ export let Nitro = module (
                 trap_with_message("invalid argument: duplicate expected Nitro PCR");
             }
             seen = seen | mask;
-            present = present || not zero(measurement.to_bytes());
+            present = present || !zero(measurement.to_bytes());
         }
-        if (not present) {
+        if (!present) {
             trap_with_message("invalid argument: expected Nitro PCR policy must include a nonzero measurement");
         }
     };
@@ -591,15 +591,15 @@ export let Nitro = module (
         expected_nonce: uint8[list], expected_pcrs: Measurement[list], max_age_millis: int64) -> Result<Document> {
         check_policy_arguments(expected_nonce, expected_pcrs, max_age_millis);
         last document = verify_signed(report, trusted_root_der, at)?;
-        if (not fresh(document.timestamp_millis, at, max_age_millis)) {
+        if (!fresh(document.timestamp_millis, at, max_age_millis)) {
             return failure<Document>("crypto.attestation_time", "Nitro report has a future or stale timestamp");
         }
-        if (not valid_boot(document)) {
+        if (!valid_boot(document)) {
             return failure<Document>("crypto.attestation_measurement", "Nitro report is missing boot measurements or is debug evidence");
         }
         match (document.nonce()) {
             Optional.Some(bytes) => {
-                if (not constant_time.ct_eq(bytes, expected_nonce)) {
+                if (!constant_time.ct_eq(bytes, expected_nonce)) {
                     return failure<Document>("crypto.attestation_nonce", "Nitro nonce does not match");
                 }
             },
@@ -610,7 +610,7 @@ export let Nitro = module (
         for (let expected in expected_pcrs) {
             match (document.pcr(expected.index)) {
                 Optional.Some(actual) => {
-                    if (not actual.equals(expected)) {
+                    if (!actual.equals(expected)) {
                         return failure<Document>("crypto.attestation_measurement", "Nitro PCR does not match");
                     }
                 },

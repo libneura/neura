@@ -142,7 +142,7 @@ export let CloseStatus = module (
     /// or the reason is longer than 123 bytes.
     .NoDiscard
     export let encode_body = func(code: int, reason: string) -> Result<uint8[list]> {
-        if (not is_valid_on_wire(code)) {
+        if (!is_valid_on_wire(code)) {
             return Result<uint8[list]>.Err(failure(ProtocolError, "close status " .. code.to_string()
                 .. " may not be sent"));
         }

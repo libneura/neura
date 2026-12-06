@@ -48,7 +48,7 @@ export let PercentEncoding = module (
             EncodeSet.PathSegment => is_pchar(b),
             EncodeSet.Path => is_pchar(b) || b == 47,
             EncodeSet.Query => is_pchar(b) || b == 47 or 63,
-            EncodeSet.QueryComponent => (is_pchar(b) || b == 47 or 63) && not (b == 38 or 61 or 43),
+            EncodeSet.QueryComponent => (is_pchar(b) || b == 47 or 63) && !(b == 38 or 61 or 43),
             EncodeSet.Fragment => is_pchar(b) || b == 47 or 63,
             EncodeSet.Form => (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || (b >= 48 && b <= 57)
                 || b == 42 or 45 or 46 or 95,
@@ -151,7 +151,7 @@ export let PercentEncoding = module (
             }
         }
         let [valid, result] = string.from_utf8(output);
-        if (not valid) {
+        if (!valid) {
             trap_with_message("invalid state: percent-encoding normalization broke UTF-8");
         }
         return result;
@@ -298,7 +298,7 @@ export let PercentEncoding = module (
     /// @brief The text of bytes known to be ASCII.
     let ascii_text = func(bytes: uint8[list]) -> string {
         let [valid, result] = string.from_utf8(bytes);
-        if (not valid) {
+        if (!valid) {
             trap_with_message("invalid state: percent-encoded output is not ASCII");
         }
         return result;

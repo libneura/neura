@@ -144,7 +144,7 @@ export let DtlsPeer = module:program.Entry (
         if (scenario == "mutual" || (scenario == "round-trip" && server && ca.byte_length == 0)) {
             check_verified_chain(stream, ca)?;
         }
-        if (not server && (scenario == "idle-read" || scenario == "receive-error")) {
+        if (!server && (scenario == "idle-read" || scenario == "receive-error")) {
             last idle = scenario == "idle-read";
             if (idle) {
                 wire.set_read_timeout(duration.of_millis(100));

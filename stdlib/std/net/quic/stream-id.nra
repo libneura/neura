@@ -138,7 +138,7 @@ export let StreamId = module (
             if (bidirectional && max_streams > bidirectional_limit) {
                 bidirectional_limit = max_streams;
             }
-            if (not bidirectional && max_streams > unidirectional_limit) {
+            if (!bidirectional && max_streams > unidirectional_limit) {
                 unidirectional_limit = max_streams;
             }
         };

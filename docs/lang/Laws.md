@@ -8,7 +8,7 @@ In a `let` or `const` initializer, `law()` starts a law declaration and needs a 
 ```neura
 let BooleanLaws = module (
     .Pure
-    let invert = func(flag: bool) -> bool => not flag;
+    let invert = func(flag: bool) -> bool => !flag;
 
     /// Two inversions preserve every Boolean.
     .Since("0.3.1")

@@ -127,7 +127,7 @@ export let Date = module (
         };
 
         /// @brief Whether no failure was recorded.
-        export let ok = func -> bool => not failed;
+        export let ok = func -> bool => !failed;
 
         /// @brief The offset of the next byte.
         export let position = func -> int => pos;
@@ -140,7 +140,7 @@ export let Date = module (
 
         /// @brief Records a failure unless one is recorded already.
         export let fail = func(kind: ParseErrorKind, offset: int, message: string) {
-            if (not failed) {
+            if (!failed) {
                 failed = true;
                 problem = failure(kind, offset, message);
             }
@@ -206,7 +206,7 @@ export let Date = module (
             if (failed) {
                 return;
             }
-            if (not matches_at(literal)) {
+            if (!matches_at(literal)) {
                 fail(ParseErrorKind.InvalidCharacter, pos, "expected " .. literal);
                 return;
             }
@@ -215,7 +215,7 @@ export let Date = module (
 
         /// @brief Records a failure unless the whole text was read.
         export let finish = func {
-            if (not failed && pos != text.byte_length) {
+            if (!failed && pos != text.byte_length) {
                 fail(ParseErrorKind.InvalidCharacter, pos, "text after the date");
             }
         };

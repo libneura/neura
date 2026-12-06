@@ -126,7 +126,7 @@ export let Grpc = module (
                     sent.append(message);
                 },
                 optional.Optional.Some(stream) => {
-                    if (ended_early() || not send_headers(stream)) {
+                    if (ended_early() || !send_headers(stream)) {
                         return;
                     }
                     match (stream.send(framing.encode_message(message, false), false)) {
@@ -158,7 +158,7 @@ export let Grpc = module (
                     stream.clear_deadline();
                     last final_status = optional.value_or<statuses.RpcStatus>(failure, outcome);
                     last status_pairs = statuses.to_trailers(final_status).entries();
-                    if (not headers_sent) {
+                    if (!headers_sent) {
                         last fields = response_fields();
                         for (let pair in status_pairs) {
                             fields.append(pair);
@@ -187,7 +187,7 @@ export let Grpc = module (
 
         /// @brief The next message from the wire.
         let receive_live = func(stream: h2.H2ServerStream) -> optional.Optional<uint8[list]> {
-            while (not ended_early()) {
+            while (!ended_early()) {
                 match (decoder.next()) {
                     Result.Err(problem) => {
                         failure = optional.Optional<statuses.RpcStatus>.Some(statuses.of_error(problem));
@@ -253,7 +253,7 @@ export let Grpc = module (
 
         /// @brief Sends the response header fields once; false when that failed.
         let send_headers = func(stream: h2.H2ServerStream) -> bool {
-            return true unless not headers_sent;
+            return true unless !headers_sent;
             headers_sent = true;
             last fields = response_fields();
             fields.append(["grpc-accept-encoding", calls.AcceptEncoding]);
@@ -370,7 +370,7 @@ export let Grpc = module (
         export let handle_web = func(wire: calls.WireRequest) -> calls.WireResponse {
             last content_type = strings.to_ascii_lower(optional.value_or<string>(wire.header("content-type"), ""));
             last text = strings.starts_with(content_type, web.TextContentType);
-            if (not text && not strings.starts_with(content_type, web.ContentType)) {
+            if (!text && !strings.starts_with(content_type, web.ContentType)) {
                 return new calls.WireResponse(415, new, new, new);
             }
             last prefix = text ? web.TextContentType : web.ContentType;
@@ -419,7 +419,7 @@ export let Grpc = module (
             last fields = stream.fields();
             last head = new calls.WireRequest(fields, new);
             last content_type = optional.value_or<string>(head.header("content-type"), "");
-            if (not calls.is_grpc_content_type(content_type)) {
+            if (!calls.is_grpc_content_type(content_type)) {
                 last refused: [string, string][list] = new;
                 refused.append([":status", "415"]);
                 let _ = stream.send_headers(refused, true);
@@ -846,7 +846,7 @@ export let Grpc = module (
         /// dropped and `receive` returns that answer.
         .NoDiscard
         export let send = func(message: uint8[list]) -> Result<Unit> {
-            if (not sending) {
+            if (!sending) {
                 trap_with_message("invalid state: call closed for sending");
             }
             match (outcome) {
@@ -943,7 +943,7 @@ export let Grpc = module (
             while (true) {
                 match (receive()) {
                     Result.Ok(next) => {
-                        if (not optional.is_some<uint8[list]>(next)) {
+                        if (!optional.is_some<uint8[list]>(next)) {
                             break;
                         }
                     },
@@ -1171,7 +1171,7 @@ export let Grpc = module (
 
     /// @brief The clock's monotonic reading for a call with a timeout, or `None` without one or without the clock.
     let started_at = func(timeout: optional.Optional<Duration>) -> optional.Optional<Duration> {
-        if (not optional.is_some<Duration>(timeout)) {
+        if (!optional.is_some<Duration>(timeout)) {
             return optional.Optional<Duration>.None;
         }
         return match (system_clock.create().monotonic()) {
@@ -1339,7 +1339,7 @@ export let Grpc = module (
                 match (stream.send(body_out, true)) {
                     Result.Ok(_) => {},
                     Result.Err(problem) => {
-                        if (not stream.response_complete()) {
+                        if (!stream.response_complete()) {
                             return Result<calls.WireResponse>.Err(problem);
                         }
                     },

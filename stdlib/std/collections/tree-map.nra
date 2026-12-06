@@ -506,7 +506,7 @@ export let TreeMap = module (
             while (i < total) {
                 let [key, value] = items[i];
                 last node = find_node(key);
-                if (node == nil || not node.value.equals(value)) {
+                if (node == nil || !node.value.equals(value)) {
                     return false;
                 }
                 i += 1;
@@ -841,7 +841,7 @@ export let TreeMap = module (
 
         /// @brief Returns the next `[key, value]` tuple in ascending order and advances. Traps with `collection modified during iteration` after a structural change. Traps with `no such element` at exhaustion.
         export let next = func -> [K, V] {
-            if (not has_next()) {
+            if (!has_next()) {
                 trap_with_message("no such element");
             }
             last node = upcoming;
@@ -881,7 +881,7 @@ export let TreeMap = module (
 
         /// @brief Returns the next key in ascending order and advances. Traps with `collection modified during iteration` after a structural change. Traps with `no such element` at exhaustion.
         export let next = func -> K {
-            if (not has_next()) {
+            if (!has_next()) {
                 trap_with_message("no such element");
             }
             last node = upcoming;

@@ -22,7 +22,7 @@ export let Forms = module (
         export let init = func(draft: string, touched: bool, valid: bool, message: string) => set;
 
         /// @brief Reports whether the field shows its error: it is touched and not valid.
-        export let shows_error = func -> bool => touched && not valid;
+        export let shows_error = func -> bool => touched && !valid;
 
         /// @brief `FieldState(` the draft, and `touched` and the message when they apply `)`.
         export override let to_string = func -> string {
@@ -30,7 +30,7 @@ export let Forms = module (
             if (touched) {
                 text ..= ", touched";
             }
-            if (not valid) {
+            if (!valid) {
                 text ..= ", " .. message;
             }
             return text .. ")";
@@ -98,7 +98,7 @@ export let Forms = module (
 
         /// @brief Marks the field touched, as leaving it does, so that it shows its error.
         export let touch = func {
-            if (not state.get().touched) {
+            if (!state.get().touched) {
                 state.set(evaluate(state.get().draft, true));
             }
         };
@@ -214,7 +214,7 @@ export let Forms = module (
         export let submit = func(action: func() -> void) -> bool {
             let first = "";
             for (let i = 0; i < fields.length; i++) {
-                if (not fields[i].validate() && first == "") {
+                if (!fields[i].validate() && first == "") {
                     first = fields[i].element_id();
                 }
             }
@@ -299,7 +299,7 @@ export let Forms = module (
                 }
                 value = value * 10 - digit;
             }
-            if (not negative) {
+            if (!negative) {
                 if (value == -9223372036854775807 - 1) {
                     return result.Result<int64>.Err(error.custom("ui.integer", message));
                 }
@@ -338,7 +338,7 @@ export let Forms = module (
             last byte = id.byte_at(i);
             last letter = (byte >= 65 && byte <= 90) || (byte >= 97 && byte <= 122);
             last other = (byte >= 48 && byte <= 57) || byte == 45 || byte == 95;
-            if (not letter && not (other && i > 0)) {
+            if (!letter && !(other && i > 0)) {
                 trap_with_message("invalid field id '" .. id .. "': use letters, digits, '-' and '_', starting with a letter");
             }
         }

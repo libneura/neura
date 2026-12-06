@@ -203,7 +203,7 @@ export let Hpke = module (
         export let init = func(key_kem: Kem, bytes: uint8[list]) {
             crypto_policy.require(Algorithm.Hpke);
             crypto_policy.require(kem_algorithm(key_kem));
-            if (not public_key_ok(key_kem, bytes)) {
+            if (!public_key_ok(key_kem, bytes)) {
                 trap_with_message("invalid argument: not a " .. name(key_kem) .. " public key");
             }
             kem = key_kem;
@@ -388,7 +388,7 @@ export let Hpke = module (
     /// uncompressed point of the curve is `Custom` code `crypto.invalid_key`.
     .[NoDiscard, Since("0.3.0")]
     export let parse_public_key = func(kem: Kem, bytes: uint8[list]) -> Result<HpkePublicKey> {
-        if (not public_key_ok(kem, bytes)) {
+        if (!public_key_ok(kem, bytes)) {
             return invalid<HpkePublicKey>("crypto.invalid_key", "not a " .. name(kem) .. " public key");
         }
         return Result<HpkePublicKey>.Ok(new HpkePublicKey(kem, bytes));
@@ -517,7 +517,7 @@ export let Hpke = module (
         /// `crypto.invalid_ciphertext`.
         export let decapsulate = func(private_key: HpkePrivateKey, ciphertext: uint8[list]) -> Result<SecretBytes> {
             check_kem(private_key.kem, kem);
-            if (not public_key_ok(kem, ciphertext)) {
+            if (!public_key_ok(kem, ciphertext)) {
                 return invalid<SecretBytes>("crypto.invalid_ciphertext", "malformed HPKE enc");
             }
             last dh = diffie_hellman(kem, private_key.expose(), ciphertext);
@@ -533,7 +533,7 @@ export let Hpke = module (
             -> Result<SecretBytes> {
             check_kem(private_key.kem, kem);
             check_kem(sender.kem, kem);
-            if (not public_key_ok(kem, ciphertext)) {
+            if (!public_key_ok(kem, ciphertext)) {
                 return invalid<SecretBytes>("crypto.invalid_ciphertext", "malformed HPKE enc");
             }
             last first = diffie_hellman(kem, private_key.expose(), ciphertext);

@@ -53,7 +53,7 @@ export let RetryFilter = module (
             budget.deposit();
             let outcome = next.call(request);
             for (let attempt = 1; attempt < max_attempts && should_retry(outcome); attempt++) {
-                if (not budget.try_withdraw()) {
+                if (!budget.try_withdraw()) {
                     refused++;
                     return outcome;
                 }

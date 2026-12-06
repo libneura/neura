@@ -207,7 +207,7 @@ export let Parser = module (
             } else if (name == "event") {
                 type_buffer = value;
             } else if (name == "id") {
-                if (not has_nul(value)) {
+                if (!has_nul(value)) {
                     id_buffer = value;
                 }
             } else if (name == "retry") {

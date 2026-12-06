@@ -36,14 +36,14 @@ export let Phc = module (
         /// PHC ...".
         export let init = func(id: string, version_number: int, parameter_names: string[list],
             parameter_values: string[list], salt_bytes: uint8[list], hash_bytes: uint8[list]) {
-            if (not is_name(id)) {
+            if (!is_name(id)) {
                 trap_with_message("invalid argument: PHC identifier");
             }
             if (parameter_names.length != parameter_values.length) {
                 trap_with_message("invalid argument: PHC parameter lists differ in length");
             }
             for (let i = 0; i < parameter_names.length; i++) {
-                if (not is_name(parameter_names[i]) || not is_value(parameter_values[i])) {
+                if (!is_name(parameter_names[i]) || !is_value(parameter_values[i])) {
                     trap_with_message("invalid argument: PHC parameter");
                 }
             }
@@ -133,7 +133,7 @@ export let Phc = module (
         }
         for (let i = 0; i < text.byte_length; i++) {
             last c = text.byte_at(i);
-            if (not ((c >= 97 && c <= 122) || (c >= 48 && c <= 57) || c == 45)) {
+            if (!((c >= 97 && c <= 122) || (c >= 48 && c <= 57) || c == 45)) {
                 return false;
             }
         }
@@ -146,7 +146,7 @@ export let Phc = module (
         }
         for (let i = 0; i < text.byte_length; i++) {
             last c = text.byte_at(i);
-            if (not ((c >= 97 && c <= 122) || (c >= 65 && c <= 90) || (c >= 48 && c <= 57) || c == 47 || c == 43
+            if (!((c >= 97 && c <= 122) || (c >= 65 && c <= 90) || (c >= 48 && c <= 57) || c == 47 || c == 43
                 || c == 46 || c == 45)) {
                 return false;
             }
@@ -174,7 +174,7 @@ export let Phc = module (
                 start = i + 1;
             }
         }
-        if (not is_name(fields[0])) {
+        if (!is_name(fields[0])) {
             return fail(1, "invalid PHC identifier");
         }
         let index = 1;
@@ -202,7 +202,7 @@ export let Phc = module (
                     }
                     last name = part.slice(0, at);
                     last value = part.slice(at + 1, part.byte_length);
-                    if (not is_name(name) || not is_value(value)) {
+                    if (!is_name(name) || !is_value(value)) {
                         return fail(starts[index] + part_start, "invalid PHC parameter");
                     }
                     names.append(name);

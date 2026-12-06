@@ -123,8 +123,8 @@ export let DynamicCertResolver = module (
             }
             checked_at = now;
             last observed = snapshot(watched_paths)?;
-            last file_changed = not same_files(watched_files, observed);
-            if (not changed()? && not file_changed) {
+            last file_changed = !same_files(watched_files, observed);
+            if (!changed()? && !file_changed) {
                 return Result<bool>.Ok(false);
             }
             last replaced = reload()?;

@@ -110,7 +110,7 @@ export let Message = module (
 
     /// @brief Traps unless `code` is a status code.
     let check_status = func(code: int) {
-        if (not statuses.is_valid(code)) {
+        if (!statuses.is_valid(code)) {
             trap_with_message("invalid argument: status");
         }
     };

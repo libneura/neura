@@ -215,7 +215,7 @@ export let UnicodeCharacter = module (
     /// @brief Traps with "invalid argument: not a Unicode scalar value" unless the value is a scalar value.
     .[Pure, ThreadSafe]
     export let check_scalar = func(code_point: uint32) {
-        if (not is_scalar(code_point)) {
+        if (!is_scalar(code_point)) {
             trap_with_message("invalid argument: not a Unicode scalar value");
         }
     };

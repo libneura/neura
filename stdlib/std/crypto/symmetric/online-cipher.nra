@@ -126,7 +126,7 @@ export let OnlineCipher = module (
         /// cut short or failed.
         .NoDiscard
         export let finish = func -> Result<Unit> {
-            if (ended && not failed) {
+            if (ended && !failed) {
                 return Result<Unit>.Ok(Unit.Value);
             }
             return Result<Unit>.Err(error.custom("crypto.authentication", "stream truncated or not authentic"));

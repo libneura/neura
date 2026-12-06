@@ -139,7 +139,7 @@ export let Headers = module (
                         break;
                     }
                 }
-                if (not present) {
+                if (!present) {
                     seen.append(key);
                 }
             }
@@ -172,7 +172,7 @@ export let Headers = module (
                 return false;
             }
             for (let i = 0; i < names.length; i++) {
-                if (not strings.equals_ignore_ascii_case(map.name_at(i), names[i]) || map.value_at(i) != values[i]) {
+                if (!strings.equals_ignore_ascii_case(map.name_at(i), names[i]) || map.value_at(i) != values[i]) {
                     return false;
                 }
             }
@@ -319,14 +319,14 @@ export let Headers = module (
 
     /// @brief Traps unless `name` is a token.
     let check_name = func(name: string) {
-        if (not is_token(name)) {
+        if (!is_token(name)) {
             trap_with_message("invalid argument: header name");
         }
     };
 
     /// @brief Traps unless `value` is a valid field value.
     let check_value = func(value: string) {
-        if (not is_valid_value(value)) {
+        if (!is_valid_value(value)) {
             trap_with_message("invalid argument: header value");
         }
     };

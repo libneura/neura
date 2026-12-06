@@ -98,7 +98,7 @@ export let GrpcServer = module (
         last backoff = new AcceptBackoff();
         scope {
             while (connections == 0 || accepted_count < connections) {
-                if (not take_permit(permits)) {
+                if (!take_permit(permits)) {
                     outcome = Result<Unit>.Err(cancelled_wait());
                     break;
                 }
@@ -110,7 +110,7 @@ export let GrpcServer = module (
                     },
                     Result.Err(problem) => {
                         permits.release();
-                        if (not wait_to_retry(backoff.next_pause(problem))) {
+                        if (!wait_to_retry(backoff.next_pause(problem))) {
                             outcome = Result<Unit>.Err(problem);
                             break;
                         }
@@ -144,7 +144,7 @@ export let GrpcServer = module (
         last backoff = new AcceptBackoff();
         scope {
             while (connections == 0 || accepted_count < connections) {
-                if (not take_permit(permits)) {
+                if (!take_permit(permits)) {
                     outcome = Result<Unit>.Err(cancelled_wait());
                     break;
                 }
@@ -156,7 +156,7 @@ export let GrpcServer = module (
                     },
                     Result.Err(problem) => {
                         permits.release();
-                        if (not wait_to_retry(backoff.next_pause(problem))) {
+                        if (!wait_to_retry(backoff.next_pause(problem))) {
                             outcome = Result<Unit>.Err(problem);
                             break;
                         }

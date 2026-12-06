@@ -1,9 +1,7 @@
 error[E0403]: expected bool or a class or interface reference, got int32
- --> $DIR/not-on-integer.nra:3:19
+ --> $DIR/not-on-integer.nra:3:16
   |
-3 | let negated = not count;
-  |                   ^^^^^ expected bool or a class or interface reference
-  |
-  = note: 'not' requires a bool or a class or interface reference operand, as '!' does
+3 | let negated = !count;
+  |                ^^^^^ expected bool or a class or interface reference
 
 For more information about this error, try `neura explain E0403`.

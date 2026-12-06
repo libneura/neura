@@ -139,7 +139,7 @@ export let UnixSeqPacketSocket = module (
         let record_of = func(received: [uint8[list], bool]) -> Result<Optional<uint8[list]>> {
             let [data, cut] = received;
             truncated = cut;
-            return if (data.length == 0 && not cut) -> Result<Optional<uint8[list]>>.Ok(Optional<uint8[list]>.None)
+            return if (data.length == 0 && !cut) -> Result<Optional<uint8[list]>>.Ok(Optional<uint8[list]>.None)
                 else -> Result<Optional<uint8[list]>>.Ok(Optional<uint8[list]>.Some(data));
         };
     );

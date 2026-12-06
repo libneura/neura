@@ -89,7 +89,7 @@ export let ChaCha20Poly1305 = module (
             return aead.failure();
         }
         last body = words.slice(sealed_bytes, 0, sealed_bytes.length - 16);
-        if (not constant_time.ct_eq(tag_of(key, nonce, body, data), words.slice(sealed_bytes, sealed_bytes.length - 16, sealed_bytes.length))) {
+        if (!constant_time.ct_eq(tag_of(key, nonce, body, data), words.slice(sealed_bytes, sealed_bytes.length - 16, sealed_bytes.length))) {
             return aead.failure();
         }
         return Result<uint8[list]>.Ok(chacha.xor_stream(key, 1, nonce, body));

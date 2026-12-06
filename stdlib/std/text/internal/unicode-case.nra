@@ -18,7 +18,7 @@ export let UnicodeCase = module (
         for (let index in 0 .. source.length) {
             last scalar = source[index];
             append_lowercase(result, source, index, locale, before_cased);
-            if (not case_ignorable(scalar)) {
+            if (!case_ignorable(scalar)) {
                 before_cased = cased(scalar);
             }
         }
@@ -135,7 +135,7 @@ export let UnicodeCase = module (
                     return;
                 }
             }
-            if (scalar == 931 && before_cased && not following_cased(source, index)) {
+            if (scalar == 931 && before_cased && !following_cased(source, index)) {
                 let _ = result.append_scalar(962);
             } else if (scalar < 128) {
                 let _ = result.append_scalar(scalars.to_ascii_lower(scalar));

@@ -42,7 +42,7 @@ export let AlgorithmIdentifier = module (
         /// @brief The RSASSA-PSS parameters, when this is id-RSASSA-PSS.
         .NoDiscard
         export let pss_parameters = func -> Result<RsaPssParameters> {
-            if (not oid.matches(oids.RsaSsaPss)) {
+            if (!oid.matches(oids.RsaSsaPss)) {
                 return fail<RsaPssParameters>(0, "not an RSASSA-PSS identifier");
             }
             if (parameters.length == 0) {
@@ -122,7 +122,7 @@ export let AlgorithmIdentifier = module (
     /// @brief Reads an AlgorithmIdentifier: SEQUENCE { OBJECT IDENTIFIER, parameters ANY OPTIONAL }.
     .[NoDiscard, Since("0.3.0")]
     export let parse = func(e: der.Element) -> Result<AlgorithmIdentifier> {
-        if (not e.is_universal(der.TagSequence)) {
+        if (!e.is_universal(der.TagSequence)) {
             return fail<AlgorithmIdentifier>(e.offset, "AlgorithmIdentifier must be a SEQUENCE");
         }
         let r = e.reader();
@@ -148,14 +148,14 @@ export let AlgorithmIdentifier = module (
     let hash_of = func(e: der.Element) -> Result<Oid> {
         // HashAlgorithm: AlgorithmIdentifier whose parameters are NULL or absent.
         last id = parse(e)?;
-        if (id.has_parameters() && not id.has_null_parameters()) {
+        if (id.has_parameters() && !id.has_null_parameters()) {
             return fail<Oid>(e.offset, "hash parameters must be NULL or absent");
         }
         return Result<Oid>.Ok(id.oid);
     };
 
     let parse_pss = func(e: der.Element) -> Result<RsaPssParameters> {
-        if (not e.is_universal(der.TagSequence)) {
+        if (!e.is_universal(der.TagSequence)) {
             return fail<RsaPssParameters>(e.offset, "RSASSA-PSS-params must be a SEQUENCE");
         }
         let hash = oid_module.of(oids.Sha1);
@@ -174,7 +174,7 @@ export let AlgorithmIdentifier = module (
             Optional.Some(m) => {
                 last mgf_id = parse(m.explicit_inner()?)?;
                 mgf = mgf_id.oid;
-                if (not mgf.matches(oids.Mgf1) || mgf_id.parameters.length == 0) {
+                if (!mgf.matches(oids.Mgf1) || mgf_id.parameters.length == 0) {
                     return fail<RsaPssParameters>(m.offset, "mask generation must be MGF1 with a hash");
                 }
                 mgf_hash = hash_of(der.parse(mgf_id.parameters)?)?;

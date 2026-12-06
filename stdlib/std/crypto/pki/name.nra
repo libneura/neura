@@ -47,7 +47,7 @@ export let Name = module (
 
         /// @brief RFC 5280 section 7.1 comparison.
         export let matches = func(other: AttributeTypeAndValue) -> bool {
-            if (not type.equals(other.type) || is_text != other.is_text) {
+            if (!type.equals(other.type) || is_text != other.is_text) {
                 return false;
             }
             if (is_text) {
@@ -114,7 +114,7 @@ export let Name = module (
                 return false;
             }
             for (let i = 0; i < prefix.rdns.length; i++) {
-                if (not rdn_matches(rdns[i], prefix.rdns[i])) {
+                if (!rdn_matches(rdns[i], prefix.rdns[i])) {
                     return false;
                 }
             }
@@ -173,7 +173,7 @@ export let Name = module (
         for (let pair in a) {
             let found = false;
             for (let i = 0; i < b.length; i++) {
-                if (not matched[i] && pair.matches(b[i])) {
+                if (!matched[i] && pair.matches(b[i])) {
                     matched[i] = true;
                     found = true;
                     break;
@@ -247,17 +247,17 @@ export let Name = module (
     /// SEQUENCE { OBJECT IDENTIFIER, value } is a `Parse` error; a string value must be valid for its type.
     .[NoDiscard, Since("0.3.0")]
     export let parse = func(element: der.Element) -> Result<Name> {
-        if (not element.is_universal(der.TagSequence)) {
+        if (!element.is_universal(der.TagSequence)) {
             return fail<Name>(element.offset, "Name must be a SEQUENCE");
         }
         let rdns: AttributeTypeAndValue[list][list] = new;
         for (let rdn in element.children()?) {
-            if (not rdn.is_universal(der.TagSet)) {
+            if (!rdn.is_universal(der.TagSet)) {
                 return fail<Name>(rdn.offset, "RDN must be a SET");
             }
             let pairs: AttributeTypeAndValue[list] = new;
             for (let pair in rdn.children()?) {
-                if (not pair.is_universal(der.TagSequence)) {
+                if (!pair.is_universal(der.TagSequence)) {
                     return fail<Name>(pair.offset, "attribute must be a SEQUENCE");
                 }
                 let r = pair.reader();

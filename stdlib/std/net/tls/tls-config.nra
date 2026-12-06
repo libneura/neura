@@ -332,7 +332,7 @@ export let TlsConfig = module (
         while (i < n) {
             last c = label.byte_at(i);
             last alnum = (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122);
-            if (not alnum && c != 45) {
+            if (!alnum && c != 45) {
                 return false;
             }
             i++;

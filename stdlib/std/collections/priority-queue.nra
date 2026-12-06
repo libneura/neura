@@ -58,7 +58,7 @@ export let PriorityQueue = module (
             while (index > 0) {
                 last parent = (index - 1) / 2;
                 last above = heap[parent];
-                if (not less(item, above, expected)) {
+                if (!less(item, above, expected)) {
                     break;
                 }
                 heap[index] = above;
@@ -83,7 +83,7 @@ export let PriorityQueue = module (
                     child = right;
                 }
                 last below = heap[child];
-                if (not less(below, item, expected)) {
+                if (!less(below, item, expected)) {
                     break;
                 }
                 heap[index] = below;

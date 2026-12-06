@@ -141,7 +141,7 @@ export let Multipart = module (
             if (other is not part: Part) {
                 return false;
             }
-            if (not headers.equals(part.headers) || body.length != part.body.length) {
+            if (!headers.equals(part.headers) || body.length != part.body.length) {
                 return false;
             }
             for (let i = 0; i < body.length; i++) {
@@ -229,7 +229,7 @@ export let Multipart = module (
                     if (state == InBody && end > pos) {
                         events.append(MultipartEvent.Data(copy_range(buffer, pos, end)));
                     }
-                    if (not found) {
+                    if (!found) {
                         pos = end;
                         break;
                     }
@@ -331,7 +331,7 @@ export let Multipart = module (
 
         /// @brief Sets up the delimiter and the virtual CRLF before the body.
         let start = func(boundary: string) {
-            if (not is_boundary(boundary)) {
+            if (!is_boundary(boundary)) {
                 trap_with_message("invalid argument: boundary");
             }
             delimiter.append(13);
@@ -410,8 +410,8 @@ export let Multipart = module (
         last semicolon = strings.index_of(content_type, ";");
         last media = http_headers.trim_value(semicolon < 0 ? content_type : content_type.slice(0, semicolon));
         last slash = strings.index_of(media, "/");
-        if (slash < 0 || not strings.equals_ignore_ascii_case(media.slice(0, slash), "multipart")
-            || not http_headers.is_token(media.slice(slash + 1, media.byte_length))) {
+        if (slash < 0 || !strings.equals_ignore_ascii_case(media.slice(0, slash), "multipart")
+            || !http_headers.is_token(media.slice(slash + 1, media.byte_length))) {
             return Result<string>.Err(wire.rejection(415, "not a multipart media type"));
         }
         last names: string[list] = new;
@@ -445,7 +445,7 @@ export let Multipart = module (
             last b = text.byte_at(i);
             last alnum = (b >= 48 && b <= 57) || (b >= 65 && b <= 90) || (b >= 97 && b <= 122);
             // ' ( ) + _ , - . / : = ? and space
-            if (not alnum && not (b == 39 or 40 or 41 or 43 or 95 or 44 or 45 or 46 or 47 or 58 or 61 or 63 or 32)) {
+            if (!alnum && !(b == 39 or 40 or 41 or 43 or 95 or 44 or 45 or 46 or 47 or 58 or 61 or 63 or 32)) {
                 return false;
             }
         }
@@ -541,8 +541,8 @@ export let Multipart = module (
         last slash = strings.index_of(kind, "/");
         if (slash < 0) {
             return false unless http_headers.is_token(kind);
-        } else if (not http_headers.is_token(kind.slice(0, slash))
-            || not http_headers.is_token(kind.slice(slash + 1, kind.byte_length))) {
+        } else if (!http_headers.is_token(kind.slice(0, slash))
+            || !http_headers.is_token(kind.slice(slash + 1, kind.byte_length))) {
             return false;
         }
         while (true) {

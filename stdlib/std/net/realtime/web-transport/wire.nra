@@ -374,7 +374,7 @@ export let Wire = module (
 
     /// @brief Traps unless the ID is a valid session ID.
     let check_session = func(session: int64) {
-        if (not is_valid_session_id(session)) {
+        if (!is_valid_session_id(session)) {
             trap_with_message("invalid argument: session id");
         }
     };

@@ -153,7 +153,7 @@ export let Keccak = module (
             if (count < 0) {
                 trap_with_message("invalid argument: negative length");
             }
-            if (not squeezing) {
+            if (!squeezing) {
                 squeezing = true;
                 let block = pending;
                 pending = new;

@@ -161,7 +161,7 @@ export let FrostGroup = module (
                 Backend.Ristretto(g) => {
                     match (g.decode(bytes)) {
                         Optional.Some(p) => {
-                            if (not g.is_identity(p)) {
+                            if (!g.is_identity(p)) {
                                 return Optional<Point>.Some(new Point(p));
                             }
                         },
@@ -171,7 +171,7 @@ export let FrostGroup = module (
                 Backend.E25519(g) => {
                     match (g.decode(bytes)) {
                         Optional.Some(p) => {
-                            if (not g.is_identity(p) && g.is_identity(g.multiply(order.m, p))) {
+                            if (!g.is_identity(p) && g.is_identity(g.multiply(order.m, p))) {
                                 return Optional<Point>.Some(new Point(p));
                             }
                         },
@@ -181,7 +181,7 @@ export let FrostGroup = module (
                 Backend.E448(g) => {
                     match (g.decode(bytes)) {
                         Optional.Some(p) => {
-                            if (not g.is_identity(p) && g.is_identity(g.multiply(order.m, p))) {
+                            if (!g.is_identity(p) && g.is_identity(g.multiply(order.m, p))) {
                                 return Optional<Point>.Some(new Point(p));
                             }
                         },
@@ -191,7 +191,7 @@ export let FrostGroup = module (
                 Backend.Weierstrass(g) => {
                     match (g.decode(bytes)) {
                         Optional.Some(p) => {
-                            if (not g.is_identity(p)) {
+                            if (!g.is_identity(p)) {
                                 return Optional<Point>.Some(new Point(p));
                             }
                         },

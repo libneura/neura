@@ -125,7 +125,7 @@ export let Model = module (
         /// @brief Whether `set` can write the field: exported, not `const` or `last`, not read-only through a
         /// getter, and its class keeps its layout.
         export let writable = func -> bool =>
-            exported && dynamic && not is_const && not is_last && (not has_getter || has_setter) &&
+            exported && dynamic && !is_const && !is_last && (!has_getter || has_setter) &&
             descriptor(owner).policy != policies.Level.Strip;
 
         /// @brief Whether the field is a property: read and written through accessors rather than storage.

@@ -96,7 +96,7 @@ export let FloatText = module (
             if (mode == 0) {
                 up = negative;
             } else if (mode == 1) {
-                up = not negative;
+                up = !negative;
             } else if (mode == 3) {
                 up = exponent == -1;
             } else if (mode == 4) {
@@ -116,7 +116,7 @@ export let FloatText = module (
         if (mode == 0) {
             up = negative;
         } else if (mode == 1) {
-            up = not negative;
+            up = !negative;
         } else if (mode == 3) {
             up = fractional >= half;
         } else if (mode == 4) {
@@ -198,7 +198,7 @@ export let FloatText = module (
                 k++;
                 continue;
             }
-            if (doubled.is_odd() && (not exact || floor_value.is_odd())) {
+            if (doubled.is_odd() && (!exact || floor_value.is_odd())) {
                 floor_value.add_small(1);
             }
             if (floor_value.compare(upper) == 0) {
@@ -261,11 +261,11 @@ export let FloatText = module (
                     if (digit != 0) {
                         sticky = true;
                     }
-                    if (not seen_point) {
+                    if (!seen_point) {
                         scale++;
                     }
                 }
-            } else if (b == 46 && not seen_point) {
+            } else if (b == 46 && !seen_point) {
                 seen_point = true;
             } else if ((b == 101 || b == 69) && seen_digit) {
                 break;
@@ -541,14 +541,14 @@ export let FloatText = module (
         }
         let exact = true;
         if (exponent < 0) {
-            if (not value.low_bits_zero(-exponent)) {
+            if (!value.low_bits_zero(-exponent)) {
                 exact = false;
             }
             value.shift_right(-exponent);
         }
         if (power < 0) {
             // 10^t = 2^t * 5^t: shift first, then divide by the power of five.
-            if (not value.low_bits_zero(-power)) {
+            if (!value.low_bits_zero(-power)) {
                 exact = false;
             }
             value.shift_right(-power);

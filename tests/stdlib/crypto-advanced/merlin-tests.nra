@@ -18,7 +18,7 @@ let MerlinTests = module (
                 current = new merlin.Transcript(label);
                 continue;
             }
-            if (not current) {
+            if (!current) {
                 trap_with_message("expected a transcript before " .. operation);
             }
             if (operation == "append") {

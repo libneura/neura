@@ -236,7 +236,7 @@ export let ArrayDeque = module (
             last walk = instance.iterator();
             let i = 0;
             while (walk.has_next()) {
-                if (i >= count || not walk.next().equals(get(i))) {
+                if (i >= count || !walk.next().equals(get(i))) {
                     trap_with_message("invalid state: deque order");
                 }
                 i += 1;

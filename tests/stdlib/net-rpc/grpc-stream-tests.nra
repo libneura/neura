@@ -131,7 +131,7 @@ let GrpcStreamTests = module (
     // A message every 200 ms, up to twenty, until the call ends early (its deadline passed): a server that keeps
     // sending past the deadline without waiting for the client.
     let drip = func(stream: grpc.ServerStream) -> result.Result<unit.Unit> {
-        for (let i = 0; i < 20 && not stream.ended_early(); i++) {
+        for (let i = 0; i < 20 && !stream.ended_early(); i++) {
             pause(200);
             stream.send(strings.to_bytes("drip"));
         }
@@ -213,7 +213,7 @@ let GrpcStreamTests = module (
                 test.assert_equal<int>(10, message.length);
                 test.assert_equal<int>(i, message[0] as int);
             }
-            test.assert(not optional.is_some<uint8[list]>(test.assert_ok<optional.Optional<uint8[list]>>(call.receive())));
+            test.assert(!optional.is_some<uint8[list]>(test.assert_ok<optional.Optional<uint8[list]>>(call.receive())));
             test.assert(optional.expect<statuses.RpcStatus>(call.status(), "the status").is_ok());
         });
     };
@@ -243,7 +243,7 @@ let GrpcStreamTests = module (
                 test.assert_equal_string(strings.to_ascii_upper(word), strings.from_bytes_lossy(answer));
             }
             test.assert_ok<unit.Unit>(call.close_send());
-            test.assert(not optional.is_some<uint8[list]>(test.assert_ok<optional.Optional<uint8[list]>>(call.receive())));
+            test.assert(!optional.is_some<uint8[list]>(test.assert_ok<optional.Optional<uint8[list]>>(call.receive())));
         });
     };
 
@@ -841,7 +841,7 @@ let GrpcStreamTests = module (
                 zipped.receive()), "the gzip message").length);
             test.assert_equal_string("plain", strings.from_bytes_lossy(optional.expect<uint8[list]>(
                 test.assert_ok<optional.Optional<uint8[list]>>(zipped.receive()), "the plain message")));
-            test.assert(not optional.is_some<uint8[list]>(test.assert_ok<optional.Optional<uint8[list]>>(zipped.receive())));
+            test.assert(!optional.is_some<uint8[list]>(test.assert_ok<optional.Optional<uint8[list]>>(zipped.receive())));
             let _ = client.close();
             outcome = server_task.join();
         }

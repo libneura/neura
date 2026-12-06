@@ -18,7 +18,7 @@ export let Scalars = module (
     /// argument: not a Unicode scalar value" for a surrogate or a value above 0x10FFFF.
     .[Pure, ThreadSafe]
     export let utf8_length = func(scalar: uint32) -> int {
-        if (not is_valid(scalar)) {
+        if (!is_valid(scalar)) {
             trap_with_message("invalid argument: not a Unicode scalar value");
         }
         if (scalar < 128) {

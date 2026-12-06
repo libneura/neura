@@ -506,7 +506,7 @@ export let ModelHost = module (
 
         export let stats = func(root: uint64) -> ui.HostStats {
             last index = (root as int) - 1;
-            if (index < 0 || index >= open_roots.length || not open_roots[index] || index >= reconcilers.length) {
+            if (index < 0 || index >= open_roots.length || !open_roots[index] || index >= reconcilers.length) {
                 return new ui.HostStats(0, 0, 0, 0);
             }
             last reconciler = reconcilers[index];
@@ -554,7 +554,7 @@ export let ModelHost = module (
                 if (step.is_special) {
                     last special = step.special;
                     special(root);
-                } else if (not root.post(step.listener, step.target, step.coalesce, step.deliver)) {
+                } else if (!root.post(step.listener, step.target, step.coalesce, step.deliver)) {
                     refused += 1;
                 }
             }

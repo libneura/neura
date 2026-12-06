@@ -189,7 +189,7 @@ export let NaptrLookup = module (
         last out: NaptrRule[list] = new;
         let order = -1;
         for (let rule in sorted) {
-            if (not rule.offers(service)) {
+            if (!rule.offers(service)) {
                 continue;
             }
             if (order < 0) {

@@ -521,7 +521,7 @@ export let Strings = module (
     /// @brief Text from bytes this module built from whole characters.
     let text_of = func(bytes: uint8[list]) -> string {
         let [valid, text] = string.from_utf8(bytes);
-        if (not valid) {
+        if (!valid) {
             trap_with_message("invalid state: built text is not UTF-8");
         }
         return text;

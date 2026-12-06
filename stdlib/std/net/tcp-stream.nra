@@ -121,7 +121,7 @@ export let TcpStream = module (
         export let write = func(data: uint8[list]) -> Result<Unit> {
             return Result<Unit>.Err(bytes.closed("stream", handle.address)) unless open_now;
             return write_end[0] unless write_end.length == 0;
-            return write_unsettled() unless not started_unsettled;
+            return write_unsettled() unless !started_unsettled;
             return bytes.ok() unless data.length > 0;
             return match (write_socket(handle.id, data, write_timeout_nanos)) {
                 WriteOutcome.Ok(answer) => write_answered(answer, data.length),
@@ -148,7 +148,7 @@ export let TcpStream = module (
         .[NoDiscard, Since("0.3.1")]
         export let shutdown_write = func -> Result<Unit> {
             return Result<Unit>.Err(bytes.closed("stream", handle.address)) unless open_now;
-            return write_unsettled() unless not started_unsettled;
+            return write_unsettled() unless !started_unsettled;
             return match (shutdown_socket(handle.id, 1)) {
                 DoneOutcome.Ok => bytes.ok(),
                 DoneOutcome.Error(code) => Result<Unit>.Err(host_error.io(code, "stream shutdown failed", handle.address)),

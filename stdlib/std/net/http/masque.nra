@@ -197,7 +197,7 @@ export let Masque = module (
         let start = 0;
         for (let i = 0; i < value.byte_length; i++) {
             last b = value.byte_at(i);
-            if (not is_unreserved(b)) {
+            if (!is_unreserved(b)) {
                 last high = (b / 16) as int;
                 last low = (b % 16) as int;
                 if (start < i) {

@@ -69,9 +69,9 @@ let read_ask = func(bytes: uint8[list], streaming_output: bool, input: bool) -> 
         last key = reader.read_key()?;
         if (input && key.field == 1) {
             ask.payload_size = payload_size_of(reader.read_message()?)?;
-        } else if (not input && key.field == 2 && not streaming_output) {
+        } else if (!input && key.field == 2 && !streaming_output) {
             ask.sizes.append(reader.read_int32()? as int);
-        } else if (not input && key.field == 2) {
+        } else if (!input && key.field == 2) {
             last parameters = reader.read_message()?;
             while (parameters.has_next()) {
                 last inner = parameters.read_key()?;
@@ -81,9 +81,9 @@ let read_ask = func(bytes: uint8[list], streaming_output: bool, input: bool) -> 
                     parameters.skip(inner.wire_type)?;
                 }
             }
-        } else if (not input && key.field == 3) {
+        } else if (!input && key.field == 3) {
             ask.payload_size = payload_size_of(reader.read_message()?)?;
-        } else if (not input && key.field == 7) {
+        } else if (!input && key.field == 7) {
             last echo = reader.read_message()?;
             while (echo.has_next()) {
                 last inner = echo.read_key()?;
@@ -296,7 +296,7 @@ let next_size = func(call: grpc.ClientCall) -> result.Result<int> {
 };
 
 let expect_end = func(call: grpc.ClientCall) -> result.Result<unit.Unit> {
-    check(not optional.is_some<uint8[list]>(call.receive()?), "more responses than expected")?;
+    check(!optional.is_some<uint8[list]>(call.receive()?), "more responses than expected")?;
     return result.Result<unit.Unit>.Ok(unit.Unit.Value);
 };
 

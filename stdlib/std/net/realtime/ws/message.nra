@@ -119,7 +119,7 @@ export let Message = module (
                 if (open_code >= 0) {
                     return fail(close_status.ProtocolError, "a new data frame inside a fragmented message");
                 }
-                if (frame.rsv1 && not is_some<permessage.DeflateCodec>(codec)) {
+                if (frame.rsv1 && !is_some<permessage.DeflateCodec>(codec)) {
                     return fail(close_status.ProtocolError, "RSV1 set without permessage-deflate");
                 }
                 open_code = frame.opcode;

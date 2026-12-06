@@ -39,7 +39,7 @@ export let Baggage = module (
 
         /// @brief A property. A key that is not a token traps with "invalid argument: key".
         export let init = func(name: string, decoded: Optional<string>) {
-            if (not headers.is_token(name)) {
+            if (!headers.is_token(name)) {
                 trap_with_message("invalid argument: key");
             }
             key = name;
@@ -81,7 +81,7 @@ export let Baggage = module (
         /// @brief An entry (the property list is copied). A key that is not a token traps with "invalid argument:
         /// key".
         export let init = func(name: string, decoded: string, properties: Property[list]) {
-            if (not headers.is_token(name)) {
+            if (!headers.is_token(name)) {
                 trap_with_message("invalid argument: key");
             }
             key = name;
@@ -173,12 +173,12 @@ export let Baggage = module (
             for (let e in members) {
                 if (e.key != key) {
                     out.append(e);
-                } else if (not placed) {
+                } else if (!placed) {
                     out.append(entry);
                     placed = true;
                 }
             }
-            if (not placed) {
+            if (!placed) {
                 out.append(entry);
             }
             return new Baggage(out);

@@ -757,7 +757,7 @@ Prefix and postfix increment and decrement require a mutable numeric binding, fi
 let Shape = class ( export let sides: int = 0; );
 let Circle = class : Shape ( export let radius: int = 1; );
 
-let plain = func(shape: Shape, ready: bool) -> bool => shape is not Circle && not ready;
+let plain = func(shape: Shape, ready: bool) -> bool => shape is not Circle && !ready;
 ```
 
 `a === b` calls `a.equals(b)` and requires its result to be Boolean. This uses the normal method selection and dispatch rules, including class overrides and value members on built-in types.

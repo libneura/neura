@@ -205,7 +205,7 @@ export let AltSvc = module (
         let i = 0;
         while (i < text.byte_length) {
             last b = text.byte_at(i);
-            if (not header_map.is_tchar(b)) {
+            if (!header_map.is_tchar(b)) {
                 return Result<uint8[list]>.Err(
                     failure(ParseErrorKind.InvalidCharacter, i, "protocol-id is not a token"));
             }
@@ -266,7 +266,7 @@ export let AltSvc = module (
         for (let p = 1; p < parts.length; p++) {
             last parameter = parts[p];
             last at = strings.index_of(parameter, "=");
-            if (at <= 0 || not header_map.is_token(parameter.slice(0, at))) {
+            if (at <= 0 || !header_map.is_token(parameter.slice(0, at))) {
                 return Result<Alternative>.Err(failure(ParseErrorKind.Syntax, 0, "expected parameter=value"));
             }
             last name = strings.to_ascii_lower(parameter.slice(0, at));

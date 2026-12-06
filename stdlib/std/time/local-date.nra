@@ -119,7 +119,7 @@ export let LocalDate = module (
     /// outside 1 through 12, or a day outside the month.
     .[Pure, ThreadSafe]
     export let of = func(year: int, month: int, day: int) -> LocalDate {
-        if (not valid(year, month, day)) {
+        if (!valid(year, month, day)) {
             trap_with_message("invalid argument: invalid date");
         }
         return new(year, month, day);

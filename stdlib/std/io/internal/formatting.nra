@@ -205,7 +205,7 @@ export let Formatting = module (
             }
             b = peek();
             if (issue == "" && b != 125 && position < pattern.byte_length) {
-                if (not is_presentation(b)) {
+                if (!is_presentation(b)) {
                     fail(errors.ParseErrorKind.Syntax, "unsupported format presentation");
                     return;
                 }
@@ -347,7 +347,7 @@ export let Formatting = module (
                 output.append_scalar(magnitude as uint32);
                 return pad(output.to_string(), "", false, spec);
             }
-            if (presentation != 0 && not is_integer_presentation(presentation)) {
+            if (presentation != 0 && !is_integer_presentation(presentation)) {
                 return invalid_spec();
             }
             let radix = 10;
@@ -381,7 +381,7 @@ export let Formatting = module (
             last presentation = spec.presentation;
             last hexadecimal = presentation == 97 || presentation == 65;
             if (presentation != 0 && presentation != 102 && presentation != 70 && presentation != 101 &&
-                presentation != 69 && presentation != 103 && presentation != 71 && not hexadecimal) {
+                presentation != 69 && presentation != 103 && presentation != 71 && !hexadecimal) {
                 return invalid_spec();
             }
             let digits = spec.precision;
@@ -392,9 +392,9 @@ export let Formatting = module (
             let body = original;
             last negative = body.byte_at(0) == 45;
             last special = body == "Infinity" || body == "-Infinity" || body == "NaN";
-            if (hexadecimal && not special) {
+            if (hexadecimal && !special) {
                 body = hex_float(n, digits, spec.alternate);
-            } else if (not special) {
+            } else if (!special) {
                 if (digits < 0) {
                     digits = 6;
                 }
@@ -409,7 +409,7 @@ export let Formatting = module (
                     body = finish_float(body, spec.alternate);
                 }
             }
-            if (negative && (not hexadecimal || special)) {
+            if (negative && (!hexadecimal || special)) {
                 body = body.slice(1, body.byte_length);
             }
             if (special && presentation != 0) {
@@ -437,7 +437,7 @@ export let Formatting = module (
 
     /// @brief Formats a prebuilt argument array and reports pattern failures with byte offsets.
     export let try_vformat = func(pattern: string, args: Argument[]) -> Result<string> {
-        if (not strings.contains(pattern, "{") && not strings.contains(pattern, "}")) {
+        if (!strings.contains(pattern, "{") && !strings.contains(pattern, "}")) {
             return Result<string>.Ok(pattern);
         }
         last cursor: Cursor = new(pattern);
@@ -607,7 +607,7 @@ export let Formatting = module (
         last exponent = parse_exponent(scientific, marker + 1);
         let mantissa = scientific.slice(0, marker);
         if (exponent < -4 || exponent >= digits) {
-            if (not alternate) {
+            if (!alternate) {
                 mantissa = trim_fraction(mantissa);
             }
             return mantissa + scientific.slice(marker, scientific.byte_length);
@@ -630,7 +630,7 @@ export let Formatting = module (
         } else {
             fixed = significant;
         }
-        if (not alternate) {
+        if (!alternate) {
             fixed = trim_fraction(fixed);
         }
         return sign + fixed;
@@ -671,10 +671,10 @@ export let Formatting = module (
     let finish_float = func(body: string, alternate: bool) -> string {
         last marker = strings.index_of(body, "e");
         if (marker < 0) {
-            return if (alternate && not strings.contains(body, ".")) -> body .. "." else -> body;
+            return if (alternate && !strings.contains(body, ".")) -> body .. "." else -> body;
         }
         let mantissa = body.slice(0, marker);
-        if (alternate && not strings.contains(mantissa, ".")) {
+        if (alternate && !strings.contains(mantissa, ".")) {
             mantissa += ".";
         }
         let exponent = parse_exponent(body, marker + 1);

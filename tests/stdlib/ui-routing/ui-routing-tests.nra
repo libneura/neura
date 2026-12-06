@@ -83,7 +83,7 @@ let UiRoutingTests = module (
         let root = mounted(host, "#app", top);
         test.assert_equal_string("render part 7", join(trace));
         last first_page = router.current_page();
-        if (not first_page) {
+        if (!first_page) {
             trap_with_message("the mounted router has no current page");
         }
         host.click(1, top, router.on_link("/parts/new"));
@@ -153,7 +153,7 @@ let UiRoutingTests = module (
         root.close();
         test.assert(!router.component().is_mounted());
         last last_page = router.current_page();
-        if (not last_page) {
+        if (!last_page) {
             trap_with_message("the router lost its last rendered page after closing");
         }
         test.assert(!last_page.is_mounted());

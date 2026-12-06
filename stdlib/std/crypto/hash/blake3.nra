@@ -259,7 +259,7 @@ export let Blake3 = module (
 
         /// @brief The next `count` bytes of output.
         export let squeeze = func(count: int) -> uint8[list] {
-            if (not squeezing) {
+            if (!squeezing) {
                 squeezing = true;
                 let node = chunk_node();
                 for (let i in stack.length - 1 ..= 0 : -1) {

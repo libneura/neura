@@ -107,7 +107,7 @@ export let RouteTree = module (
                             present = true;
                         }
                     }
-                    if (not present) {
+                    if (!present) {
                         found.append(m);
                     }
                 }

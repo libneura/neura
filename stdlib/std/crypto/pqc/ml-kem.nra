@@ -91,7 +91,7 @@ export let MlKem = module (
                 trap_with_message("invalid argument: " .. name(set) .. " encapsulation key must be "
                     .. public_key_length(set).to_string() .. " bytes");
             }
-            if (not new core.Engine(rank(set)).check_ek(bytes)) {
+            if (!new core.Engine(rank(set)).check_ek(bytes)) {
                 trap_with_message("invalid argument: " .. name(set) .. " encapsulation key fails the modulus check");
             }
             parameter_set = set;
@@ -146,7 +146,7 @@ export let MlKem = module (
                 trap_with_message("invalid argument: " .. name(set) .. " decapsulation key must be "
                     .. private_key_length(set).to_string() .. " bytes");
             }
-            if (not new core.Engine(rank(set)).check_dk(bytes)) {
+            if (!new core.Engine(rank(set)).check_dk(bytes)) {
                 trap_with_message("invalid argument: " .. name(set) .. " decapsulation key fails the hash check");
             }
             parameter_set = set;
@@ -307,7 +307,7 @@ export let MlKem = module (
                 return invalid_key<MlKemPublicKey>(name(parameter_set) .. " encapsulation key must be "
                     .. public_key_length(parameter_set).to_string() .. " bytes");
             }
-            if (not engine.check_ek(bytes)) {
+            if (!engine.check_ek(bytes)) {
                 return invalid_key<MlKemPublicKey>(name(parameter_set) .. " encapsulation key fails the modulus check");
             }
             return Result<MlKemPublicKey>.Ok(new(parameter_set, bytes));
@@ -321,7 +321,7 @@ export let MlKem = module (
                 return invalid_key<MlKemPrivateKey>(name(parameter_set) .. " decapsulation key must be "
                     .. private_key_length(parameter_set).to_string() .. " bytes");
             }
-            if (not engine.check_dk(bytes)) {
+            if (!engine.check_dk(bytes)) {
                 return invalid_key<MlKemPrivateKey>(name(parameter_set) .. " decapsulation key fails the hash check");
             }
             return Result<MlKemPrivateKey>.Ok(new(parameter_set, bytes));

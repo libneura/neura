@@ -77,7 +77,7 @@ export let ImmutableMap = module (
                 let [key, value] = items[i];
                 match (associations.get(key)) {
                     optional.Optional.Some(held) => {
-                        if (not (held === value)) {
+                        if (!(held === value)) {
                             return false;
                         }
                     },

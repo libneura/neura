@@ -52,7 +52,7 @@ export let GrpcWeb = module (
     .NoDiscard
     export let parse_trailer_block = func(block: uint8[list]) -> Result<metadata.Metadata> {
         last decoded = string.from_utf8(block);
-        if (not decoded[0]) {
+        if (!decoded[0]) {
             return Result<metadata.Metadata>.Err(errors.Error.Encoding { offset: 0,
                 message: "trailer block is not UTF-8" });
         }
@@ -180,7 +180,7 @@ export let GrpcWeb = module (
     export let decode_text = func(text: string) -> Result<uint8[list]> {
         last decoder = new TextDecoder();
         last bytes = decoder.push(text)?;
-        if (not decoder.is_complete()) {
+        if (!decoder.is_complete()) {
             return Result<uint8[list]>.Err(errors.Error.Encoding { offset: text.byte_length,
                 message: "text body ends inside a base64 group" });
         }

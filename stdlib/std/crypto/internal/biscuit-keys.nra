@@ -81,7 +81,7 @@ export let BiscuitKeys = module (
         export let signer_id = func -> string => name(algorithm) .. "/" .. hex.encode(to_bytes());
 
         export let verify = func(message: uint8[list], signature: uint8[list]) -> bool {
-            if (not allowed(algorithm)) {
+            if (!allowed(algorithm)) {
                 return false;
             }
             if (algorithm == SignatureAlgorithm.Ed25519) {
@@ -152,7 +152,7 @@ export let BiscuitKeys = module (
     );
 
     export let parse_public = func(kind: SignatureAlgorithm, bytes: uint8[list]) -> Result<PublicKey> {
-        if (not allowed(kind)) {
+        if (!allowed(kind)) {
             return unsupported<PublicKey>("Biscuit key algorithm is denied by crypto policy");
         }
         if (kind == SignatureAlgorithm.Ed25519) {
@@ -177,7 +177,7 @@ export let BiscuitKeys = module (
     };
 
     export let parse_private = func(kind: SignatureAlgorithm, bytes: uint8[list]) -> Result<PrivateKey> {
-        if (not allowed(kind)) {
+        if (!allowed(kind)) {
             return unsupported<PrivateKey>("Biscuit key algorithm is denied by crypto policy");
         }
         if (bytes.length != 32) {
@@ -192,7 +192,7 @@ export let BiscuitKeys = module (
     };
 
     export let generate = func(kind: SignatureAlgorithm) -> Result<PrivateKey> {
-        if (not allowed(kind)) {
+        if (!allowed(kind)) {
             return unsupported<PrivateKey>("Biscuit key algorithm is denied by crypto policy");
         }
         if (kind == SignatureAlgorithm.Ed25519) {

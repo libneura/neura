@@ -324,7 +324,7 @@ export let UnicodeNameLookup = module (
     .Pure
     let hangul = func(key: string) -> int {
         last prefix = "HANGUL SYLLABLE ";
-        if (key.byte_length <= prefix.byte_length || not starts_with(key, prefix, 0)) {
+        if (key.byte_length <= prefix.byte_length || !starts_with(key, prefix, 0)) {
             return -1;
         }
         last rest = key.slice(prefix.byte_length, key.byte_length);

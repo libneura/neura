@@ -194,7 +194,7 @@ export let Chunked = module (
             let j = 0;
             while (j < length && hex_value(line[j]) >= 0) {
                 last digit = hex_value(line[j]) as int64;
-                if (not over) {
+                if (!over) {
                     if (allowed < digit || size > (allowed - digit) / 16) {
                         over = true;
                     } else {
@@ -413,7 +413,7 @@ export let Chunked = module (
                 return k + 1;
             }
             if (c == 92) {
-                if (k + 1 >= line.length || not is_quoted_text(line[k + 1]) && line[k + 1] != 34 && line[k + 1] != 92) {
+                if (k + 1 >= line.length || !is_quoted_text(line[k + 1]) && line[k + 1] != 34 && line[k + 1] != 92) {
                     return -1;
                 }
                 k += 2;

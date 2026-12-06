@@ -264,7 +264,7 @@ export let Wire = module (
                         },
                     }
                 }
-                if (out.length <= MaxPointerOffset && not suffixes.contains_key(suffix_key)) {
+                if (out.length <= MaxPointerOffset && !suffixes.contains_key(suffix_key)) {
                     suffixes.set(suffix_key, out.length);
                 }
                 last label = name.label(i);

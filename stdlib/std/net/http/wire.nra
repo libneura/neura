@@ -101,7 +101,7 @@ export let Wire = module (
             allow_bare_lf = bare_lf;
             let known = "";
             for (let m in known_methods) {
-                if (not http_headers.is_token(m)) {
+                if (!http_headers.is_token(m)) {
                     trap_with_message("invalid argument: known_methods");
                 }
                 known ..= m .. " ";
@@ -163,10 +163,10 @@ export let Wire = module (
         /// the target is empty or holds a byte outside visible ASCII, or the version is not "HTTP/" DIGIT "." DIGIT.
         export let init = func(method_text: string, target_text: string, version_text: string,
             fields: http_headers.Headers) {
-            if (not http_headers.is_token(method_text)) {
+            if (!http_headers.is_token(method_text)) {
                 trap_with_message("invalid argument: method");
             }
-            if (not is_target(target_text)) {
+            if (!is_target(target_text)) {
                 trap_with_message("invalid argument: target");
             }
             if (version_major(version_text) < 0) {
@@ -224,10 +224,10 @@ export let Wire = module (
             if (version_major(version_text) < 0) {
                 trap_with_message("invalid argument: version");
             }
-            if (not http_status.is_valid(status_code)) {
+            if (!http_status.is_valid(status_code)) {
                 trap_with_message("invalid argument: status");
             }
-            if (not http_headers.is_valid_value(reason_text)) {
+            if (!http_headers.is_valid_value(reason_text)) {
                 trap_with_message("invalid argument: reason");
             }
             version = version_text;
@@ -316,7 +316,7 @@ export let Wire = module (
                         scan++;
                         break;
                     }
-                    if (not empty) {
+                    if (!empty) {
                         seen_line = true;
                     }
                     line_start = scan + 1;
@@ -434,7 +434,7 @@ export let Wire = module (
         if (hosts.length == 0) {
             return fail<RequestHead>(400, "missing Host field");
         }
-        if (hosts.length == 1 && not is_host_value(hosts[0])) {
+        if (hosts.length == 1 && !is_host_value(hosts[0])) {
             return fail<RequestHead>(400, "invalid Host field value");
         }
         if (fields.contains("Transfer-Encoding")) {
@@ -660,7 +660,7 @@ export let Wire = module (
 
     /// @brief The three-digit status in a "http.status.NNN" code, or 0.
     let status_of_code = func(code: string) -> int {
-        if (code.byte_length != 15 || not strings.starts_with(code, "http.status.")) {
+        if (code.byte_length != 15 || !strings.starts_with(code, "http.status.")) {
             return 0;
         }
         let status = 0;
@@ -745,7 +745,7 @@ export let Wire = module (
             }
             last lead = line.byte_at(0);
             if (lead == 32 || lead == 9) {
-                if (not lenient || names.length == 0) {
+                if (!lenient || names.length == 0) {
                     return fail<http_headers.Headers>(400, "field line starts with whitespace (obs-fold)");
                 }
                 last more = http_headers.trim_value(line);
@@ -826,7 +826,7 @@ export let Wire = module (
 
     /// @brief The major digit of "HTTP/" DIGIT "." DIGIT, or -1.
     let version_major = func(text: string) -> int {
-        if (text.byte_length != 8 || not strings.starts_with(text, "HTTP/") || text.byte_at(6) != 46) {
+        if (text.byte_length != 8 || !strings.starts_with(text, "HTTP/") || text.byte_at(6) != 46) {
             return -1;
         }
         last major = text.byte_at(5);
@@ -859,7 +859,7 @@ export let Wire = module (
             last b = text.byte_at(i);
             last alnum = (b >= 48 && b <= 57) || (b >= 65 && b <= 90) || (b >= 97 && b <= 122);
             // - . _ ~ ! $ & ' ( ) * + , ; = % : [ ]
-            if (not alnum && not (b == 45 or 46 or 95 or 126 or 33 or 36 or 38 or 39 or 40 or 41 or 42 or 43 or 44 or 59
+            if (!alnum && !(b == 45 or 46 or 95 or 126 or 33 or 36 or 38 or 39 or 40 or 41 or 42 or 43 or 44 or 59
                 or 61 or 37 or 58 or 91 or 93)) {
                     return false;
                 }

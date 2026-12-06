@@ -106,7 +106,7 @@ export let Metadata = module (
         .NoDiscard
         export let add_binary = func(name: string, value: uint8[list]) -> Result<Unit> {
             last lower = strings.to_ascii_lower(name);
-            if (not is_valid_name(lower) || not is_binary_name(lower)) {
+            if (!is_valid_name(lower) || !is_binary_name(lower)) {
                 return invalid("binary metadata name '" .. name .. "' must be valid and end in -bin");
             }
             names.append(lower);
@@ -256,7 +256,7 @@ export let Metadata = module (
         last out: Metadata = new;
         for (let pair in pairs) {
             last lower = strings.to_ascii_lower(pair[0]);
-            if (not is_valid_name(lower)) {
+            if (!is_valid_name(lower)) {
                 continue;
             }
             if (is_binary_name(lower)) {

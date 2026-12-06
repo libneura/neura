@@ -149,7 +149,7 @@ export let UdpSocket = module (
                 return Result<UdpSocket>.Err(host_error.io(code, "bind failed", text));
             },
         }
-        if (not at_bind && not options.is_empty()) {
+        if (!at_bind && !options.is_empty()) {
             match (support.apply(id, options, text)) {
                 Result.Ok(_) => {},
                 Result.Err(problem) => {

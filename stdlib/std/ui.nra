@@ -1059,7 +1059,7 @@ export let Ui = module (
 
         /// Asks the run to cancel, once.
         export let stop = func {
-            if (not stopped) {
+            if (!stopped) {
                 stopped = true;
                 last request = cancel;
                 request();
@@ -1291,11 +1291,11 @@ export let Ui = module (
             if (closed || faulted) {
                 return false;
             }
-            if (queue.length == 0 && not host.wait(instance)) {
+            if (queue.length == 0 && !host.wait(instance)) {
                 return false;
             }
             if (queue.length == 0) {
-                return not closed;
+                return !closed;
             }
             last event = queue[0];
             queue.remove_at(0);
@@ -1318,7 +1318,7 @@ export let Ui = module (
                     resynchronized = new;
                 }
                 flush();
-                return not closed;
+                return !closed;
             }
             if (event.target != nil && (event.target.owner != instance || event.target.generation() != event.generation)) {
                 discarded_total += 1;
@@ -1327,7 +1327,7 @@ export let Ui = module (
             last deliver = event.deliver;
             deliver();
             flush();
-            return not closed && not faulted;
+            return !closed && !faulted;
         };
 
         /// @brief Runs turns until the root is closed or faulted, or the host has no more events. A root
@@ -1338,7 +1338,7 @@ export let Ui = module (
                 if (launches.length > 0) {
                     trap_with_message("a command needs Std.Ui.Commands.run(root)");
                 }
-                if (not turn()) {
+                if (!turn()) {
                     return;
                 }
             }
@@ -1402,7 +1402,7 @@ export let Ui = module (
             tickets = new;
             for (let i = 0; i < remaining.length; i++) {
                 last finish = remaining[i].finish;
-                if (not finish(remaining[i].id)) {
+                if (!finish(remaining[i].id)) {
                     stale_total += 1;
                 }
             }
@@ -1571,7 +1571,7 @@ export let Ui = module (
             }
             turn_total += 1;
             last finish = ticket.finish;
-            if (not finish(id)) {
+            if (!finish(id)) {
                 stale_total += 1;
             }
             flush();
@@ -1641,12 +1641,12 @@ export let Ui = module (
             // A component invalidated while the turn rendered, after it had rendered, renders in a further commit
             // of the same turn; at most four, so that a render that keeps invalidating cannot hold the root.
             let again = 0;
-            while (invalidated_while_rendering && again < 4 && not closed && not faulted) {
+            while (invalidated_while_rendering && again < 4 && !closed && !faulted) {
                 again += 1;
                 commit_renders();
             }
             invalidated_while_rendering = false;
-            if (pending_focus != "" && not closed && not faulted) {
+            if (pending_focus != "" && !closed && !faulted) {
                 last element = pending_focus;
                 pending_focus = "";
                 if (host is FocusHost) {
@@ -1667,7 +1667,7 @@ export let Ui = module (
             // At most four further passes, so that a render that keeps asking cannot hold the root. A component
             // rendered twice commits its last view only.
             let passes = 0;
-            while (render_before_commit && passes < 4 && not closed) {
+            while (render_before_commit && passes < 4 && !closed) {
                 render_before_commit = false;
                 passes += 1;
                 render_tree(top, rendered, journal);
@@ -1731,13 +1731,13 @@ export let Ui = module (
                 children_of(view, found);
                 for (let i = 0; i < node.children.length; i++) {
                     last old = node.children[i];
-                    if (not contains_component(found, old)) {
+                    if (!contains_component(found, old)) {
                         journal.removed.append(old);
                     }
                 }
                 for (let i = 0; i < found.length; i++) {
                     last child = found[i];
-                    if (not contains_component(node.children, child)) {
+                    if (!contains_component(node.children, child)) {
                         if (child.owner == nil) {
                             child.attach_to(instance);
                             journal.attached.append(child);

@@ -202,7 +202,7 @@ export let PublicKeyInfo = module (
     /// @brief Reads a SubjectPublicKeyInfo element.
     .[NoDiscard, Since("0.3.0")]
     export let parse = func(e: der.Element) -> Result<SubjectPublicKeyInfo> {
-        if (not e.is_universal(der.TagSequence)) {
+        if (!e.is_universal(der.TagSequence)) {
             return fail<SubjectPublicKeyInfo>(e.offset, "SubjectPublicKeyInfo must be a SEQUENCE");
         }
         let r = e.reader();
@@ -233,7 +233,7 @@ export let PublicKeyInfo = module (
                 }
             }
             last rsa = der.parse(key)?;
-            if (not rsa.is_universal(der.TagSequence)) {
+            if (!rsa.is_universal(der.TagSequence)) {
                 return fail<SubjectPublicKeyInfo>(key_element.offset, "RSAPublicKey must be a SEQUENCE");
             }
             let rr = rsa.reader();
@@ -251,7 +251,7 @@ export let PublicKeyInfo = module (
                 return fail<SubjectPublicKeyInfo>(at, "id-ecPublicKey needs a named curve");
             }
             last curve_element = der.parse(id.parameters)?;
-            if (not curve_element.is_universal(der.TagOid)) {
+            if (!curve_element.is_universal(der.TagOid)) {
                 return fail<SubjectPublicKeyInfo>(at, "EC parameters must be a named curve");
             }
             last curve = (curve_element.oid()?).dotted;
@@ -271,7 +271,7 @@ export let PublicKeyInfo = module (
             } else {
                 return fail<SubjectPublicKeyInfo>(at, "unsupported named curve " .. curve);
             }
-            if (not ((key.length == 2 * field + 1 && key[0] == 4) || (key.length == field + 1 && (key[0] == 2 || key[0] == 3)))) {
+            if (!((key.length == 2 * field + 1 && key[0] == 4) || (key.length == field + 1 && (key[0] == 2 || key[0] == 3)))) {
                 return fail<SubjectPublicKeyInfo>(key_element.offset, "EC point has the wrong encoding or size");
             }
         } else {

@@ -282,11 +282,11 @@ export let Frost = module (
                 return false;
             }
             if (suite != that.suite || threshold != that.threshold || roster.length != that.roster.length
-                || not same(key_bytes, that.key_bytes)) {
+                || !same(key_bytes, that.key_bytes)) {
                 return false;
             }
             for (let i = 0; i < roster.length; i++) {
-                if (not roster[i].equals(that.roster[i])) {
+                if (!roster[i].equals(that.roster[i])) {
                     return false;
                 }
             }
@@ -489,15 +489,15 @@ export let Frost = module (
 
         let sign_attempt = func(nonce: NonceState, round: SigningRound, approved_message: uint8[list],
             scalars: uint8[list]) -> Result<SignatureShare> {
-            if (not round.matches_message(approved_message)) {
+            if (!round.matches_message(approved_message)) {
                 return fail<SignatureShare>("crypto.frost_message", "FROST transcript does not match the approved message");
             }
-            if (not nonce.owned_by(owner) || not round.matches_group(group)) {
+            if (!nonce.owned_by(owner) || !round.matches_group(group)) {
                 return fail<SignatureShare>("crypto.frost_nonce", "nonce or signing group belongs to another signer");
             }
             last id = member.identifier();
             last index = round.index_of(id);
-            if (index < 0 || not nonce.commitment().equals(round.party_at(index).commitment)) {
+            if (index < 0 || !nonce.commitment().equals(round.party_at(index).commitment)) {
                 return fail<SignatureShare>("crypto.frost_commitment", "signer's commitment does not match the transcript");
             }
             last g = engine(group.suite);
@@ -633,13 +633,13 @@ export let Frost = module (
                     return fail<uint8[list]>("crypto.frost_share", "unknown or duplicate signing share");
                 }
                 last scalar = g.scalar_unchecked(share.scalar());
-                if (not check_share(g, scalar, parties[index])) {
+                if (!check_share(g, scalar, parties[index])) {
                     return fail<uint8[list]>("crypto.frost_share", $"invalid signature share at roster index {index}");
                 }
                 visited[index] = true;
                 sum = g.scalar_add(sum, scalar);
             }
-            if (not g.signature_equation(sum, commitment, challenge, group.point())) {
+            if (!g.signature_equation(sum, commitment, challenge, group.point())) {
                 return fail<uint8[list]>("crypto.frost_share", "aggregate failed the final signature check");
             }
             return Result<uint8[list]>.Ok(words.concat(commitment_bytes, g.scalar_bytes(sum)));
@@ -657,11 +657,11 @@ export let Frost = module (
             if (other is not that: SigningRound) {
                 return false;
             }
-            if (not group.equals(that.group) || not same(message_bytes, that.message_bytes) || parties.length != that.parties.length) {
+            if (!group.equals(that.group) || !same(message_bytes, that.message_bytes) || parties.length != that.parties.length) {
                 return false;
             }
             for (let i = 0; i < parties.length; i++) {
-                if (not parties[i].commitment.equals(that.parties[i].commitment)) {
+                if (!parties[i].commitment.equals(that.parties[i].commitment)) {
                     return false;
                 }
             }
@@ -772,7 +772,7 @@ export let Frost = module (
             signing_group(Suite.Ristretto255Sha512, public_key, threshold, members)
         or func(suite: Suite, public_key: uint8[list], threshold: int, members: Member[list])
         -> Result<SigningGroup> {
-            if (not valid_sizes(threshold, members.length)) {
+            if (!valid_sizes(threshold, members.length)) {
                 return fail<SigningGroup>("crypto.frost_group", "invalid FROST threshold or roster size");
             }
             last g = engine(suite);
@@ -781,7 +781,7 @@ export let Frost = module (
                 if (members[i].suite != suite) {
                     return fail<SigningGroup>("crypto.frost_group", "FROST roster member belongs to a different suite");
                 }
-                if (i > 0 && not in_order(g, members[i - 1].identifier(), members[i].identifier())) {
+                if (i > 0 && !in_order(g, members[i - 1].identifier(), members[i].identifier())) {
                     return fail<SigningGroup>("crypto.frost_group", "FROST roster identifiers must be strictly increasing");
                 }
             }
@@ -853,7 +853,7 @@ export let Frost = module (
                 return fail<SigningRound>("crypto.frost_commitment", "FROST commitment belongs to a different suite");
             }
             last id = entry.identifier();
-            if (ids.length != 0 && not in_order(g, ids[ids.length - 1], id)) {
+            if (ids.length != 0 && !in_order(g, ids[ids.length - 1], id)) {
                 return fail<SigningRound>("crypto.frost_commitment", "FROST commitments must be strictly increasing");
             }
             last index = group.member_index(id);
@@ -939,7 +939,7 @@ export let Frost = module (
     export let deal = func(threshold: int, participants: int) -> Result<DealerPackage> =>
         deal(Suite.Ristretto255Sha512, threshold, participants)
         or func(suite: Suite, threshold: int, participants: int) -> Result<DealerPackage> {
-            if (not valid_sizes(threshold, participants)) {
+            if (!valid_sizes(threshold, participants)) {
                 return fail<DealerPackage>("crypto.frost_group", "invalid FROST dealer threshold or member count");
             }
             last g = engine(suite);
@@ -956,7 +956,7 @@ export let Frost = module (
             deal_with_drbg(Suite.Ristretto255Sha512, threshold, participants, generator)
         or func(suite: Suite, threshold: int, participants: int, generator: drbg.ChaCha20Drbg)
         -> Result<DealerPackage> {
-            if (not valid_sizes(threshold, participants)) {
+            if (!valid_sizes(threshold, participants)) {
                 return fail<DealerPackage>("crypto.frost_group", "invalid FROST dealer threshold or member count");
             }
             last g = engine(suite);
@@ -989,7 +989,7 @@ export let Frost = module (
             deal_with_coefficients(Suite.Ristretto255Sha512, coefficients, participants)
         or func(suite: Suite, coefficients: uint8[list][list], participants: int)
         -> Result<DealerPackage> {
-            if (not valid_sizes(coefficients.length, participants)) {
+            if (!valid_sizes(coefficients.length, participants)) {
                 return fail<DealerPackage>("crypto.frost_group", "invalid FROST coefficient or member count");
             }
             last g = engine(suite);

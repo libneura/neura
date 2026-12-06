@@ -85,7 +85,7 @@ export let Linker = module (
                 carrier = Carrier.Float64;
             } else if (index == 8) {
                 carrier = Carrier.Address;
-            } else if (index == 9 || (index == 10 && not wide_signed())) {
+            } else if (index == 9 || (index == 10 && !wide_signed())) {
                 carrier = unsigned_of(size);
             }
             return value_sized(carrier, size, alignment);
@@ -93,7 +93,7 @@ export let Linker = module (
 
         /// @brief Whether wchar_t is signed: it is on Linux and macOS, and unsigned on Windows (any
         /// `*-windows-*` triple, such as `x86_64-windows-msvc`).
-        let wide_signed = func -> bool => not strings.contains(native.triple(), "-windows-");
+        let wide_signed = func -> bool => !strings.contains(native.triple(), "-windows-");
 
         /// @brief Names the linker.
         export override let to_string = func -> string => "Linker";
@@ -116,7 +116,7 @@ export let Linker = module (
             shared = new;
         }
         last linker = shared;
-        if (not linker) {
+        if (!linker) {
             trap_with_message("invalid state: the native linker was not initialized");
         }
         return linker;

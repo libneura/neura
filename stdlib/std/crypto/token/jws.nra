@@ -55,7 +55,7 @@ export let Jws = module (
         }
         check_header(parts[0], key.jose_algorithm())?;
         last signature = jose.decode(parts[2], InvalidFormat, "the signature must be base64url")?;
-        if (not key.verify_signature(words.utf8(parts[0] .. "." .. parts[1]), signature)) {
+        if (!key.verify_signature(words.utf8(parts[0] .. "." .. parts[1]), signature)) {
             return jose.fail<uint8[list]>("jws.signature", "signature verification failed");
         }
         return jose.decode(parts[1], InvalidFormat, "the payload must be base64url");
@@ -111,7 +111,7 @@ export let Jws = module (
         }
         last tag = jose.decode(signature.signature, InvalidFormat, "the signature must be base64url")?;
         last input = words.concat(words.utf8(signature.protected_segment .. "."), signed_payload);
-        if (not key.verify_signature(input, tag)) {
+        if (!key.verify_signature(input, tag)) {
             return jose.fail<Unit>("jws.signature", "signature verification failed");
         }
         return Result<Unit>.Ok(Unit.Value);
@@ -237,7 +237,7 @@ export let Jws = module (
                 return jose.fail<uint8[list]>(InvalidFormat, "the JWS JSON payload is missing");
             },
             Optional.Some(payload) => {
-                if (not envelope.selected.base64_payload) {
+                if (!envelope.selected.base64_payload) {
                     for (let scalar in strings.scalars(payload)) {
                         if (characters.get_type(scalar) == characters.GeneralCategory.Unassigned) {
                             return jose.fail<uint8[list]>(InvalidFormat, "the unencoded JWS payload contains an unassigned character");
@@ -377,7 +377,7 @@ export let Jws = module (
     export let sign_rsa_with_salt = func(payload: uint8[list], key: rsa.RsaPrivateKey, algorithm: jwk.RsaAlgorithm,
         salt: uint8[list], factor: uint8[list], protected: string = "") -> Result<string> {
         check_rsa_key(key, algorithm);
-        if (not jwk.is_pss(algorithm) || salt.length != jwk.hash_length(jwk.rsa_hash(algorithm))
+        if (!jwk.is_pss(algorithm) || salt.length != jwk.hash_length(jwk.rsa_hash(algorithm))
             || factor.length != key.core.public_core.k) {
             trap_with_message("invalid argument: JWS PS signing needs a PS algorithm, a hash-sized salt, and a modulus-width factor");
         }

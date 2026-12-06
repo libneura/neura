@@ -335,7 +335,7 @@ export let WideUint = module (
             }
             last work = copy();
             last groups: uint32[list] = new;
-            while (not work.is_zero()) {
+            while (!work.is_zero()) {
                 groups.append(work.divide_small(Billion));
             }
             last bytes: uint8[list] = new;

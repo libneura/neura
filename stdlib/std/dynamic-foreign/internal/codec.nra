@@ -330,7 +330,7 @@ export let Codec = module (
                 if (carrier != Carrier.Address) {
                     wrong(value, layout);
                 }
-                if (not segment.is_null()) {
+                if (!segment.is_null()) {
                     segment.scope().check_alive();
                 }
                 native.put(bytes, native.signed_bits(segment.address()), size);

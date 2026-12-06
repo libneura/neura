@@ -247,7 +247,7 @@ export let Abi = module (
         last scalars: [CType, int][list] = new;
         flatten(shape, on, 0, scalars);
         if (on.convention == CallingConvention.SystemV64) {
-            if (described.size > 16 || not naturally_aligned(scalars, on)) {
+            if (described.size > 16 || !naturally_aligned(scalars, on)) {
                 result.append(ArgumentClass.Memory);
                 return result;
             }
@@ -319,7 +319,7 @@ export let Abi = module (
     };
 
     let homogeneous_float = func(scalars: [CType, int][list]) -> bool {
-        if (scalars.length == 0 || not is_float(scalars[0][0])) {
+        if (scalars.length == 0 || !is_float(scalars[0][0])) {
             return false;
         }
         for (let entry in scalars) {

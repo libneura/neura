@@ -34,7 +34,7 @@ export let Scope = module (
         /// @brief Traps with "invalid state: arena closed" after close.
         .Pure
         export let check_alive = func {
-            if (not open_now) {
+            if (!open_now) {
                 trap_with_message("invalid state: arena closed");
             }
         };
@@ -73,7 +73,7 @@ export let Scope = module (
             shared = new(true);
         }
         last global_scope = shared;
-        if (not global_scope) {
+        if (!global_scope) {
             trap_with_message("invalid state: the global scope was not initialized");
         }
         return global_scope;

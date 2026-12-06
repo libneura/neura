@@ -131,7 +131,7 @@ export let BigDecimal = module (
             last billion = big_integer.of_int64(1000000000);
             do {
                 let [quotient, rest] = value.divide_and_remainder(billion);
-                if (not rest.is_zero()) {
+                if (!rest.is_zero()) {
                     break;
                 }
                 value = quotient;
@@ -139,7 +139,7 @@ export let BigDecimal = module (
             }
             do {
                 let [quotient, rest] = value.divide_and_remainder(big_integer.of_int64(10));
-                if (not rest.is_zero()) {
+                if (!rest.is_zero()) {
                     break;
                 }
                 value = quotient;
@@ -192,7 +192,7 @@ export let BigDecimal = module (
             }
             let [quotient, rest] = numerator.divide_and_remainder(denominator);
             last top = optional.expect<int64>(quotient.to_int64(), "quotient below 2^63") as uint64;
-            return rounding.compose(negative, top, -shift, not rest.is_zero());
+            return rounding.compose(negative, top, -shift, !rest.is_zero());
         };
 
         /// @brief Compares numerical values independently of scale without aligning widely separated scales.
@@ -446,7 +446,7 @@ export let BigDecimal = module (
         } else if (mode == RoundingMode.Down) {
             away = false;
         } else if (mode == RoundingMode.Ceiling) {
-            away = not negative;
+            away = !negative;
         } else if (mode == RoundingMode.Floor) {
             away = negative;
         } else if (mode == RoundingMode.HalfUp) {
@@ -454,7 +454,7 @@ export let BigDecimal = module (
         } else if (mode == RoundingMode.HalfDown) {
             away = half == Ordering.Greater;
         } else {
-            away = half == Ordering.Greater || (half == Ordering.Equal && not truncated.is_even());
+            away = half == Ordering.Greater || (half == Ordering.Equal && !truncated.is_even());
         }
         return truncated unless away;
         if (negative) {

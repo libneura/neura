@@ -9,7 +9,7 @@ let ToStringHashTests = module (
         last a = id("spiffe://example.org/ns/prod/sa/web");
         test.assert(a.equals(id("spiffe://example.org/ns/prod/sa/web")));
         test.assert_equal_int64(a.hash_code() as int64, id("spiffe://example.org/ns/prod/sa/web").hash_code() as int64);
-        test.assert(not a.equals(id("spiffe://example.org/ns/prod/sa/api")));
+        test.assert(!a.equals(id("spiffe://example.org/ns/prod/sa/api")));
         test.assert_equal_string("spiffe://example.org/ns/prod/sa/web", a.to_string());
     };
 );

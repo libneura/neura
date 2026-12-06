@@ -210,7 +210,7 @@ export let Huffman = module (
             if (length > 7) {
                 return Result<uint8[list]>.Err(malformed(to - 1, "Huffman padding longer than 7 bits"));
             }
-            if (not ones) {
+            if (!ones) {
                 return Result<uint8[list]>.Err(malformed(to - 1, "Huffman padding is not all ones"));
             }
             return Result<uint8[list]>.Ok(out);

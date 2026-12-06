@@ -26,8 +26,8 @@ let ToStringTests = module (
         last c = new int_range.IntRange(0, 10, 3);
         test.assert(a.equals(b));
         test.assert_equal_uint64(a.hash_code() as uint64, b.hash_code() as uint64);
-        test.assert(not a.equals(c));
-        test.assert(not a.equals(new cell.Cell<int>(1)));
+        test.assert(!a.equals(c));
+        test.assert(!a.equals(new cell.Cell<int>(1)));
         test.assert_equal_string("0..10:2", a.to_string());
     };
 
@@ -41,7 +41,7 @@ let ToStringTests = module (
         last b = character.of(128512);
         test.assert(a.equals(b));
         test.assert_equal_uint64(a.hash_code() as uint64, b.hash_code() as uint64);
-        test.assert(not a.equals(character.of(65)));
-        test.assert(not a.equals(new cell.Cell<int>(1)));
+        test.assert(!a.equals(character.of(65)));
+        test.assert(!a.equals(new cell.Cell<int>(1)));
     };
 );

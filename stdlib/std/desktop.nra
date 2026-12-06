@@ -70,7 +70,7 @@ export let Desktop = module (
         /// "invalid argument: registry operation" otherwise.
         export let init = func(ids: string[list]) {
             for (let i in 0 .. ids.length) {
-                if (not valid_operation(ids[i])) {
+                if (!valid_operation(ids[i])) {
                     trap_with_message("invalid argument: registry operation " .. ids[i]);
                 }
                 if (i > 0 && strings.compare(ids[i - 1], ids[i]) != ordering.Ordering.Less) {
@@ -196,8 +196,8 @@ export let Desktop = module (
         /// route starts with `/`. Busy when D-1 windows are open.
         export let open_window_at = func(title: string, width: int, height: int, min_width: int, min_height: int,
             route: string) -> Result<Window> {
-            if (not valid_size(width) || not valid_size(height) || not valid_size(min_width) || not valid_size(min_height) ||
-                not strings.starts_with(route, "/")) {
+            if (!valid_size(width) || !valid_size(height) || !valid_size(min_width) || !valid_size(min_height) ||
+                !strings.starts_with(route, "/")) {
                 return Result<Window>.Err(failure(4, "invalid window size or route"));
             }
             if (window_count.load() >= MaxWindows as int64) {
@@ -214,7 +214,7 @@ export let Desktop = module (
                 Result.Ok(answer) => {
                     last cursor = new wire.Cursor(answer);
                     last handle = cursor.u32();
-                    if (not cursor.finished()) {
+                    if (!cursor.finished()) {
                         return Result<Window>.Err(failure(100, "malformed window.open answer"));
                     }
                     window_count.add(1);
@@ -247,7 +247,7 @@ export let Desktop = module (
                 Result.Ok(answer) => {
                     last cursor = new wire.Cursor(answer);
                     last outcome = cursor.u32();
-                    if (not cursor.finished() || outcome > 2) {
+                    if (!cursor.finished() || outcome > 2) {
                         return Result<NotifyOutcome>.Err(failure(100, "malformed notify answer"));
                     }
                     if (outcome == 0) {
@@ -330,7 +330,7 @@ export let Desktop = module (
                     last chosen = cursor.u32();
                     last handle = cursor.u32();
                     last name = cursor.text();
-                    if (not cursor.finished() || chosen > 1) {
+                    if (!cursor.finished() || chosen > 1) {
                         return Result<DialogOutcome<GrantedFile>>.Err(failure(100, "malformed dialog answer"));
                     }
                     if (chosen == 0) {
@@ -401,7 +401,7 @@ export let Desktop = module (
             wire.put_u32(body, id);
             wire.put_text(body, service);
             bytes.append_range(body, args, 0, args.length);
-            if (not writer.send(wire.HostCall, body)) {
+            if (!writer.send(wire.HostCall, body)) {
                 return Result<uint8[list]>.Err(failure(EndedCode, "the window host closed the channel"));
             }
             return match (answers.receive()) {
@@ -610,7 +610,7 @@ export let Desktop = module (
 
     /// @brief An item whose activation goes to `target`.
     export let action = func(id: string, label: string, target: MenuTarget) -> MenuItem {
-        if (not valid_operation(id)) {
+        if (!valid_operation(id)) {
             trap_with_message("invalid argument: menu item id " .. id);
         }
         return new MenuItem("item", id, label, "", "", true, target, new MenuItem[list]());
@@ -619,7 +619,7 @@ export let Desktop = module (
     /// @brief An item the system performs: `copy`, `paste`, `cut`, `undo`, `redo`, `select_all`, `quit` or
     /// `about`. Traps with "invalid argument: menu role" for any other.
     export let role_item = func(id: string, label: string, role: string) -> MenuItem {
-        if (not valid_operation(id)) {
+        if (!valid_operation(id)) {
             trap_with_message("invalid argument: menu item id " .. id);
         }
         if (role != "copy" && role != "paste" && role != "cut" && role != "undo" && role != "redo" &&
@@ -695,7 +695,7 @@ export let Desktop = module (
                 Result.Ok(answer) => {
                     last cursor = new wire.Cursor(answer);
                     last count = cursor.i64();
-                    if (not cursor.finished()) {
+                    if (!cursor.finished()) {
                         return Result<int64>.Err(failure(100, "malformed file.write answer"));
                     }
                     return Result<int64>.Ok(count);
@@ -816,7 +816,7 @@ export let Desktop = module (
         /// @brief Adds the implementation of `operation`, which must be in the registry and not yet added. Traps
         /// with "invalid argument: dispatcher operation" otherwise.
         export let add = func(operation: string, handler: func(Call) -> Result<uint8[list]>) -> Dispatcher {
-            if (not registry.contains(operation) || find(operation) >= 0) {
+            if (!registry.contains(operation) || find(operation) >= 0) {
                 trap_with_message("invalid argument: dispatcher operation " .. operation);
             }
             routes.append(new Route(operation, handler));
@@ -1021,7 +1021,7 @@ export let Desktop = module (
         /// is abandoned and the process ends at once with the application's status; when none is left, `run`
         /// returns. A dispatcher for another registry is InvalidInput.
         export let run = func(dispatcher: Dispatcher) -> Result<Unit> {
-            if (not dispatcher.registry.equals(registry)) {
+            if (!dispatcher.registry.equals(registry)) {
                 return Result<Unit>.Err(failure(4, "the dispatcher serves another registry"));
             }
             scope (serving) {
@@ -1282,7 +1282,7 @@ export let Desktop = module (
                 match (reader.next()) {
                     Optional.Some(frame) => {
                         last cursor = new wire.Cursor(frame.body);
-                        if (not connected) {
+                        if (!connected) {
                             if (frame.kind != wire.Hello) {
                                 backlog.append(Inbound.Refused("the first frame from the host is not Hello"));
                                 finish(waiters, waiter_closer, pending, inbound, backlog);
@@ -1323,7 +1323,7 @@ export let Desktop = module (
                                     },
                                 }
                             }
-                            if (not found) {
+                            if (!found) {
                                 trap_with_message("invalid state: a HostReturn for a request the child did not make");
                             }
                         } else if (frame.kind == wire.Call) {
@@ -1338,7 +1338,7 @@ export let Desktop = module (
                             backlog.append(Inbound.Call(id, handle, operation, nanos, pack(request)));
                         } else if (frame.kind == wire.Cancel) {
                             last id = cursor.u32();
-                            if (not cursor.finished()) {
+                            if (!cursor.finished()) {
                                 trap_with_message("invalid state: malformed Cancel frame from the window host");
                             }
                             backlog.append(Inbound.Cancel(id));
@@ -1348,7 +1348,7 @@ export let Desktop = module (
                             last first = cursor.i64();
                             last second = cursor.i64();
                             last identifier = cursor.text();
-                            if (not cursor.finished() || kind > 4) {
+                            if (!cursor.finished() || kind > 4) {
                                 trap_with_message("invalid state: malformed Event frame from the window host");
                             }
                             if (kind == 0) {
@@ -1489,7 +1489,7 @@ export let Desktop = module (
         }
         for (let i in 0 .. count) {
             last c = id.byte_at(i);
-            if (not ((c >= 97 && c <= 122) || (c >= 48 && c <= 57) || c == 46 || c == 95 || c == 45)) {
+            if (!((c >= 97 && c <= 122) || (c >= 48 && c <= 57) || c == 46 || c == 95 || c == 45)) {
                 return false;
             }
         }
@@ -1503,7 +1503,7 @@ export let Desktop = module (
     let text_answer = func(answer: uint8[list]) -> Result<string> {
         last cursor = new wire.Cursor(answer);
         last text = cursor.text();
-        if (not cursor.finished()) {
+        if (!cursor.finished()) {
             return Result<string>.Err(failure(100, "malformed host answer"));
         }
         return Result<string>.Ok(text);

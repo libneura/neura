@@ -125,7 +125,7 @@ export let RsaBlinding = module (
         wipe_limbs(b);
         wipe_limbs(difference);
         wipe_limbs(x);
-        if (not valid) {
+        if (!valid) {
             wipe_limbs(y);
             return new;
         }

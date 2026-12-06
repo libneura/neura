@@ -325,7 +325,7 @@ export let Handshake = module (
         }
         return fail<ClientOffer>("the HTTP version must be 1.1 or later, not " .. head.version) unless is_http11_or_later(head.version);
         last host = header_value(head.headers, "Host");
-        if (not is_some<string>(host)) {
+        if (!is_some<string>(host)) {
             return fail<ClientOffer>("the Host header is missing");
         }
         return fail<ClientOffer>("the Upgrade header must contain websocket") unless list_contains(text_or_empty(header_value(head.headers, "Upgrade")), "websocket");
@@ -489,7 +489,7 @@ export let Handshake = module (
             return fail<ResponseHead>("empty response head");
         }
         last parts = strings.split_limit(lines[0], " ", 3);
-        if (parts.length < 2 || not strings.starts_with(parts[0], "HTTP/") || parts[1].byte_length != 3) {
+        if (parts.length < 2 || !strings.starts_with(parts[0], "HTTP/") || parts[1].byte_length != 3) {
             return fail<ResponseHead>("malformed status line: " .. lines[0]);
         }
         let status = 0;
@@ -542,7 +542,7 @@ export let Handshake = module (
         if (version == "HTTP/1.1") {
             return true;
         }
-        if (not strings.starts_with(version, "HTTP/") || version.byte_length < 6) {
+        if (!strings.starts_with(version, "HTTP/") || version.byte_length < 6) {
             return false;
         }
         last major = version.byte_at(5);

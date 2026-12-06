@@ -227,7 +227,7 @@ export let Pool = module (
         let decide_status = func(request: http.ClientRequest, attempt: int, response: http.Response, now: clocks.Clock)
             -> RetryDecision {
             last status = response.status;
-            if (not (status == 429 or 502 or 503 or 504) || not is_repeatable(request)) {
+            if (!(status == 429 or 502 or 503 or 504) || !is_repeatable(request)) {
                 return RetryDecision.Stop;
             }
             match (retry_after(response, now)) {
@@ -332,7 +332,7 @@ export let Pool = module (
                 return Result<http.Response>.Err(errors.Error.Io { kind: errors.IoErrorKind.InvalidInput,
                     message: "URL must be absolute http or https", path: "" });
             }
-            if (not limits.try_acquire(request.url)) {
+            if (!limits.try_acquire(request.url)) {
                 return Result<http.Response>.Err(errors.custom("http.pool.busy",
                     "too many requests in flight to " .. origin_key(request.url)));
             }

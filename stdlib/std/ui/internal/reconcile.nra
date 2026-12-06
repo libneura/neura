@@ -555,7 +555,7 @@ export let Reconcile = module (
             last here = view.owner != nil && view.owner === instance;
             if (view.owner != nil &&
                 ((here && (view.pass == pass || (view.pass == mounted_pass && state.fresh))) ||
-                    (not here && view.owner is Reconciler && (view.owner as Reconciler).holds(view.pass)))) {
+                    (!here && view.owner is Reconciler && (view.owner as Reconciler).holds(view.pass)))) {
                 refuse(state, ui.DiagnosticKind.ViewReused, "a view appears once in one tree, in one root", 0, -1, "");
                 return false;
             }
@@ -572,7 +572,7 @@ export let Reconcile = module (
         // A component boundary: the embedded component's current view takes the slot's place, expanded as fresh
         // when the component rendered for this commit and as retained otherwise. Its listeners belong to it.
         let expand_component = func(view: ui.View, key: string, pass: uint64, state: Expansion, out: VNode[list]) {
-            if (not claim(view, pass, state)) {
+            if (!claim(view, pass, state)) {
                 return;
             }
             last child = (view.last_slot as storage.Payload<ui.Component>).value;
@@ -652,7 +652,7 @@ export let Reconcile = module (
                 expand_component(view, key, pass, state, out);
                 return;
             }
-            if (not claim(view, pass, state)) {
+            if (!claim(view, pass, state)) {
                 return;
             }
             last t = template(view.descriptor);
@@ -765,7 +765,7 @@ export let Reconcile = module (
                 out.append(text);
             } else if (slot.kind == "child") {
                 expand_view((value as storage.Payload<ui.View>).value, key .. "v", pass, state, out);
-            } else if (not slot.list) {
+            } else if (!slot.list) {
                 last branch = (value as storage.Payload<ui.View>).value;
                 expand_view(branch, key .. "b" .. branch.fragment.to_string(), pass, state, out);
             } else {
@@ -831,12 +831,12 @@ export let Reconcile = module (
             passes = pass;
             plan.pass = pass;
             state.claimed_pass = pass;
-            if (not state.whole || state.reuse) {
+            if (!state.whole || state.reuse) {
                 last component = state.component;
-                if (not component) {
+                if (!component) {
                     trap_with_message("a reconciliation turn requires a root component");
                 }
-                if (not state.whole) {
+                if (!state.whole) {
                     for (let entry in state.rendered) {
                         entry.component.rendered_by = instance;
                         entry.component.rendered_pass = pass;
@@ -883,13 +883,13 @@ export let Reconcile = module (
             let i = 0;
             while (i < old.length) {
                 old[i].removed = true;
-                if (in_order && not (old[i].key == fresh[i].key)) {
+                if (in_order && !(old[i].key == fresh[i].key)) {
                     in_order = false;
                 }
                 i += 1;
             }
             last positions = string_maps.create<int>();
-            if (not in_order) {
+            if (!in_order) {
                 i = 0;
                 while (i < old.length) {
                     positions.set(old[i].key, i);
@@ -902,7 +902,7 @@ export let Reconcile = module (
                 let index = -1;
                 let at = place;
                 place += 1;
-                if (not in_order) {
+                if (!in_order) {
                     last position = positions.get(node.key);
                     at = optional.is_some<int>(position) ? optional.expect<int>(position, "position") : -1;
                 }
@@ -912,7 +912,7 @@ export let Reconcile = module (
                         index = at;
                     }
                 }
-                if (node.reused == state.claimed_pass && (index < 0 || not (old[index] === node))) {
+                if (node.reused == state.claimed_pass && (index < 0 || !(old[index] === node))) {
                     // A reused node matches only itself; anywhere else the turn is planned without reuse.
                     state.reuse_failed = true;
                     return;
@@ -1049,7 +1049,7 @@ export let Reconcile = module (
                     continue;
                 }
                 last old = node.old;
-                if (not node.element) {
+                if (!node.element) {
                     if (old != nil && old.text != node.text) {
                         last operation = new Operation(OpKind.SetText, node.id);
                         operation.value = node.text;
@@ -1066,7 +1066,7 @@ export let Reconcile = module (
                             }
                         }
                     }
-                    if (not same) {
+                    if (!same) {
                         last operation = new Operation(OpKind.Attribute, node.id);
                         operation.name = attribute[0];
                         operation.value = attribute[1];
@@ -1081,7 +1081,7 @@ export let Reconcile = module (
                                 kept = true;
                             }
                         }
-                        if (not kept) {
+                        if (!kept) {
                             last operation = new Operation(OpKind.Attribute, node.id);
                             operation.name = previous[0];
                             operation.present = false;
@@ -1099,7 +1099,7 @@ export let Reconcile = module (
                             }
                         }
                     }
-                    if (not same) {
+                    if (!same) {
                         last operation = new Operation(OpKind.Variable, node.id);
                         operation.name = variable[0];
                         operation.number = variable[1].value;
@@ -1115,7 +1115,7 @@ export let Reconcile = module (
                                 kept = true;
                             }
                         }
-                        if (not kept) {
+                        if (!kept) {
                             last operation = new Operation(OpKind.Variable, node.id);
                             operation.name = previous[0];
                             operation.present = false;
@@ -1157,7 +1157,7 @@ export let Reconcile = module (
                                 kept = true;
                             }
                         }
-                        if (not kept) {
+                        if (!kept) {
                             last operation = new Operation(OpKind.Handler, node.id);
                             operation.name = previous.event;
                             operation.present = false;

@@ -189,7 +189,7 @@ export let Ed25519 = module (
 
     /// @brief Traps unless the context fits: 1 to 255 bytes for Ed25519ctx, 0 to 255 for Ed25519ph.
     let check_context = func(context: uint8[list], prehashed: bool) {
-        if (context.length > 255 || (not prehashed && context.length == 0)) {
+        if (context.length > 255 || (!prehashed && context.length == 0)) {
             trap_with_message("invalid argument: Ed25519 context must be " .. (prehashed ? "0" : "1") .. " to 255 bytes");
         }
     };

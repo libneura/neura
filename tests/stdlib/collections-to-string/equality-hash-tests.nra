@@ -19,8 +19,8 @@ let EqualityHashTests = module (
         agree(array_list.of<int>(new([1, 2, 3])), array_list.of<int>(new([1, 2, 3])));
         agree(immutable_list.of<int>(new([1, 2])), immutable_list.of<int>(new([1, 2])));
         agree(linked_list.of<int>(new([1, 2])), linked_list.of<int>(new([1, 2])));
-        test.assert(not array_list.of<int>(new([1, 2])).equals(array_list.of<int>(new([2, 1]))));
-        test.assert(not array_list.of<int>(new([1])).equals(linked_list.of<int>(new([1]))));
+        test.assert(!array_list.of<int>(new([1, 2])).equals(array_list.of<int>(new([2, 1]))));
+        test.assert(!array_list.of<int>(new([1])).equals(linked_list.of<int>(new([1]))));
     };
 
     export let test_maps_and_sets_agree = func() -> void {
@@ -50,6 +50,6 @@ let EqualityHashTests = module (
         agree(x, y);
         agree(bit_set.of(new([1, 5])), bit_set.of(new([5, 1])));
         y.add(9);
-        test.assert(not x.equals(y));
+        test.assert(!x.equals(y));
     };
 );

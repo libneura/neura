@@ -281,7 +281,7 @@ export let Reflection = module (
                             seen = true;
                         }
                     }
-                    if (not seen) {
+                    if (!seen) {
                         names.append(method.service);
                     }
                 },

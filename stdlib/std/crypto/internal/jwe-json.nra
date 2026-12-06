@@ -91,7 +91,7 @@ export let JweJson = module (
         last bytes = jose.decode(encoded, InvalidJwe, "invalid protected header")?;
         match (utf8.decode(bytes)) {
             Result.Ok(text) => {
-                if (not structure_within_limit(text)) {
+                if (!structure_within_limit(text)) {
                     return jose.fail<[string, json.JsonValue][list]>(InvalidJwe, "JWE protected header exceeds the structure limit");
                 }
                 return jose.parse_object(text, InvalidJwe, true);
@@ -184,7 +184,7 @@ export let JweJson = module (
         if (recipient_index < 0) {
             trap_with_message("invalid argument: JWE recipient index must be nonnegative");
         }
-        if (serialized.byte_length > MaxSerializedBytes || not structure_within_limit(serialized)) {
+        if (serialized.byte_length > MaxSerializedBytes || !structure_within_limit(serialized)) {
             return jose.fail<Envelope>(InvalidJwe, "JWE JSON exceeds the byte or structure limit");
         }
         last object = jose.parse_object(serialized, InvalidJwe, true)?;

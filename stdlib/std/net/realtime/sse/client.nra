@@ -177,7 +177,7 @@ export let Client = module (
                 if (state == ReadyState.Closed) {
                     return Result<Optional<SseEvent>>.Ok(Optional<SseEvent>.None);
                 }
-                if (not has_body) {
+                if (!has_body) {
                     match (open()) {
                         Result.Ok(_) => {},
                         Result.Err(e) => {

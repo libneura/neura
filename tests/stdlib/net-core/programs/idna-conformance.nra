@@ -123,10 +123,10 @@ export let Main = module:program.Entry (
                 kept_root++;
             }
             last passed = root_kept || match (outcome) {
-                result.Result.Ok(value) => not should_fail && value == expected,
+                result.Result.Ok(value) => !should_fail && value == expected,
                 result.Result.Err(_) => should_fail,
             };
-            if (not passed) {
+            if (!passed) {
                 failures++;
                 if (failures <= 20) {
                     console.print_line("FAIL line: " + line);

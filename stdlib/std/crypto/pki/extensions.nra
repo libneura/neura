@@ -373,7 +373,7 @@ export let Extensions = module (
 
     let sequence_of = func(value: uint8[list], what: string) -> Result<der.Element> {
         last e = der.parse(value)?;
-        if (not e.is_universal(der.TagSequence)) {
+        if (!e.is_universal(der.TagSequence)) {
             return fail<der.Element>(0, what .. " must be a SEQUENCE");
         }
         return Result<der.Element>.Ok(e);
@@ -383,7 +383,7 @@ export let Extensions = module (
     /// An explicit FALSE is not DER and is refused.
     .[NoDiscard, Since("0.3.0")]
     export let parse_extension = func(e: der.Element) -> Result<Extension> {
-        if (not e.is_universal(der.TagSequence)) {
+        if (!e.is_universal(der.TagSequence)) {
             return fail<Extension>(e.offset, "Extension must be a SEQUENCE");
         }
         let r = e.reader();
@@ -433,7 +433,7 @@ export let Extensions = module (
         if (bits.bit_length() == 0) {
             return fail<KeyUsage>(0, "keyUsage must have a bit set");
         }
-        if (not bits.bit(bits.bit_length() - 1)) {
+        if (!bits.bit(bits.bit_length() - 1)) {
             return fail<KeyUsage>(0, "keyUsage has trailing zero bits");
         }
         return Result<KeyUsage>.Ok(new KeyUsage(bits, value));
@@ -530,7 +530,7 @@ export let Extensions = module (
             Optional.None => {},
         }
         r.finish()?;
-        if (not has_permitted && not has_excluded) {
+        if (!has_permitted && !has_excluded) {
             return fail<NameConstraints>(0, "nameConstraints must have permitted or excluded subtrees");
         }
         return Result<NameConstraints>.Ok(new NameConstraints(permitted, excluded, has_permitted, has_excluded, value));
@@ -540,7 +540,7 @@ export let Extensions = module (
         return fail<GeneralSubtree[list]>(e.offset, "GeneralSubtrees must be constructed") unless e.constructed;
         let out: GeneralSubtree[list] = new;
         for (let child in e.children()?) {
-            if (not child.is_universal(der.TagSequence)) {
+            if (!child.is_universal(der.TagSequence)) {
                 return fail<GeneralSubtree[list]>(child.offset, "GeneralSubtree must be a SEQUENCE");
             }
             let r = child.reader();
@@ -572,7 +572,7 @@ export let Extensions = module (
         last e = sequence_of(value, "certificatePolicies")?;
         let out: PolicyInformation[list] = new;
         for (let info in e.children()?) {
-            if (not info.is_universal(der.TagSequence)) {
+            if (!info.is_universal(der.TagSequence)) {
                 return fail<PolicyInformation[list]>(info.offset, "PolicyInformation must be a SEQUENCE");
             }
             let r = info.reader();
@@ -604,7 +604,7 @@ export let Extensions = module (
     };
 
     let qualifier = func(q: der.Element) -> Result<PolicyQualifier> {
-        if (not q.is_universal(der.TagSequence)) {
+        if (!q.is_universal(der.TagSequence)) {
             return fail<PolicyQualifier>(q.offset, "PolicyQualifierInfo must be a SEQUENCE");
         }
         let r = q.reader();
@@ -613,12 +613,12 @@ export let Extensions = module (
         r.finish()?;
         let text = "";
         if (id.matches(oids.QualifierCps)) {
-            if (not body.is_universal(der.TagIa5String)) {
+            if (!body.is_universal(der.TagIa5String)) {
                 return fail<PolicyQualifier>(body.offset, "CPS pointer must be an IA5String");
             }
             text = body.text()?;
         } else if (id.matches(oids.QualifierUserNotice)) {
-            if (not body.is_universal(der.TagSequence)) {
+            if (!body.is_universal(der.TagSequence)) {
                 return fail<PolicyQualifier>(body.offset, "UserNotice must be a SEQUENCE");
             }
             let notice = body.reader();
@@ -638,7 +638,7 @@ export let Extensions = module (
         last e = sequence_of(value, "PolicyMappings")?;
         let out: PolicyMapping[list] = new;
         for (let pair in e.children()?) {
-            if (not pair.is_universal(der.TagSequence)) {
+            if (!pair.is_universal(der.TagSequence)) {
                 return fail<PolicyMapping[list]>(pair.offset, "policy mapping must be a SEQUENCE");
             }
             let r = pair.reader();
@@ -708,7 +708,7 @@ export let Extensions = module (
         last e = sequence_of(value, "CRLDistributionPoints")?;
         let out: DistributionPoint[list] = new;
         for (let point in e.children()?) {
-            if (not point.is_universal(der.TagSequence)) {
+            if (!point.is_universal(der.TagSequence)) {
                 return fail<DistributionPoint[list]>(point.offset, "DistributionPoint must be a SEQUENCE");
             }
             let r = point.reader();
@@ -765,7 +765,7 @@ export let Extensions = module (
         last e = sequence_of(value, "AuthorityInfoAccessSyntax")?;
         let out: AccessDescription[list] = new;
         for (let item in e.children()?) {
-            if (not item.is_universal(der.TagSequence)) {
+            if (!item.is_universal(der.TagSequence)) {
                 return fail<AccessDescription[list]>(item.offset, "AccessDescription must be a SEQUENCE");
             }
             let r = item.reader();

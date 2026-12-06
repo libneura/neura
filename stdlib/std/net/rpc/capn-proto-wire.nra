@@ -476,7 +476,7 @@ export let CapnProtoWire = module (
                 return Result<int64[list]>.Err(failure(byte_of(segment, word), "far pointer outside its segment"));
             }
             last landing = bits(byte_of(pad_segment as int, pad as int), 8);
-            if (not double) {
+            if (!double) {
                 if ((landing & 3) == 2 || (landing & 3) == 3) {
                     return Result<int64[list]>.Err(failure(byte_of(pad_segment as int, pad as int),
                         "a landing pad is not a struct or list pointer"));
@@ -791,7 +791,7 @@ export let CapnProtoWire = module (
                 body.append(bytes[i]);
             }
             last text = string.from_utf8(body);
-            return if (not text[0]) -> Result<string>.Err(failure(message.byte_of(segment, start), "text is not UTF-8"))
+            return if (!text[0]) -> Result<string>.Err(failure(message.byte_of(segment, start), "text is not UTF-8"))
                 else -> Result<string>.Ok(text[1]);
         };
 

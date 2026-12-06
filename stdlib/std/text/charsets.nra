@@ -169,7 +169,7 @@ export let Charsets = module (
                 return [65536 + ((unit - 55296) << 10) + (low - 56320), 4];
             }
         }
-        if (not scalars.is_valid(unit) || (charset == Charset.Ascii && unit > 127)) {
+        if (!scalars.is_valid(unit) || (charset == Charset.Ascii && unit > 127)) {
             return [InvalidScalar, width];
         }
         return [unit, width];

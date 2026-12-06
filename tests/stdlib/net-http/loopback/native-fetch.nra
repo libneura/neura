@@ -38,7 +38,7 @@ let NativeFetch = module:program.Entry (
                 match (problem) {
                     errors.Error.Io { kind, message: _, path } => {
                         // An origin outside the grant is the error's path.
-                        if (kind == errors.IoErrorKind.CapabilityDenied && not strings.contains(path, " ")) {
+                        if (kind == errors.IoErrorKind.CapabilityDenied && !strings.contains(path, " ")) {
                             return "Io:" .. kind.to_string() .. ":" .. path;
                         }
                         return "Io:" .. kind.to_string();

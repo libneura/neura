@@ -396,7 +396,7 @@ export let Uri = module (
         /// (a `%` zone separator becomes `%25`); other text is encoded with the RegName set, except that its
         /// non-ASCII bytes are kept, and build converts a host with non-ASCII with Idna.to_ascii.
         export let set_host = func(name: string) {
-            if (strings.contains(name, ":") && not strings.starts_with(name, "[")) {
+            if (strings.contains(name, ":") && !strings.starts_with(name, "[")) {
                 host_text = optional.Optional<string>.Some("[" .. strings.replace(name, "%", "%25") .. "]");
             } else if (has_non_ascii(name)) {
                 host_text = optional.Optional<string>.Some(encode_ireg_name(name));
@@ -532,9 +532,9 @@ export let Uri = module (
             }
             last text = compose(scheme_text, userinfo_text, host, port_value, path_text, query_text, fragment_text);
             last uri = parse(text)?;
-            if (not same(uri.scheme, scheme_text) || not same(uri.userinfo, userinfo_text) || not same(uri.host, host)
-                || not optional.equals<int>(uri.port, port_value) || uri.path != path_text
-                || not same(uri.query, query_text) || not same(uri.fragment, fragment_text)) {
+            if (!same(uri.scheme, scheme_text) || !same(uri.userinfo, userinfo_text) || !same(uri.host, host)
+                || !optional.equals<int>(uri.port, port_value) || uri.path != path_text
+                || !same(uri.query, query_text) || !same(uri.fragment, fragment_text)) {
                 return failed(ParseErrorKind.Syntax, 0,
                     "the components do not read back unchanged from \"" .. text .. "\"");
             }
@@ -588,7 +588,7 @@ export let Uri = module (
         for (let i = 0; i < end; i++) {
             last b = text.byte_at(i);
             last alpha = (b >= 65 && b <= 90) || (b >= 97 && b <= 122);
-            if (not alpha && (i == 0 || not ((b >= 48 && b <= 57) || b == 43 or 45 or 46))) {
+            if (!alpha && (i == 0 || !((b >= 48 && b <= 57) || b == 43 or 45 or 46))) {
                 return i;
             }
         }
@@ -602,7 +602,7 @@ export let Uri = module (
         while (i < end) {
             last b = text.byte_at(i);
             if (b == 37) {
-                if (i + 2 >= end || not percent.is_triplet(text, i)) {
+                if (i + 2 >= end || !percent.is_triplet(text, i)) {
                     return i;
                 }
                 i += 3;
@@ -833,7 +833,7 @@ export let Uri = module (
         if (base.is_relative()) {
             return failed(ParseErrorKind.Syntax, 0, "the base URI must have a scheme");
         }
-        if (not reference.is_relative()) {
+        if (!reference.is_relative()) {
             last path = guard_path(reference.host, remove_dot_segments(reference.path));
             return Result<Uri>.Ok(new Uri(Seal.Token, reference.scheme, reference.userinfo, reference.host,
                 reference.port, path, reference.query, reference.fragment));
@@ -876,7 +876,7 @@ export let Uri = module (
             }
         }
         let [valid, result] = string.from_utf8(output);
-        if (not valid) {
+        if (!valid) {
             trap_with_message("invalid state: lowercasing broke UTF-8");
         }
         return result;
@@ -940,7 +940,7 @@ export let Uri = module (
         last length = name.byte_length;
         for (let i = 0; i < length; i++) {
             last b = name.byte_at(i);
-            if (b < 128 && not percent.is_allowed(b, percent.EncodeSet.RegName)) {
+            if (b < 128 && !percent.is_allowed(b, percent.EncodeSet.RegName)) {
                 text ..= name.slice(start, i) .. percent.encode(name.slice(i, i + 1), percent.EncodeSet.RegName);
                 start = i + 1;
             }
@@ -973,7 +973,7 @@ export let Uri = module (
             port = optional.Optional<int>.None;
         }
         let path = percent.normalize(uri.path);
-        if (not uri.is_relative()) {
+        if (!uri.is_relative()) {
             path = guard_path(uri.host, remove_dot_segments(path));
         }
         if (optional.is_some<int>(defaults) && uri.has_authority() && path.byte_length == 0) {

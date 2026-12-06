@@ -331,7 +331,7 @@ export let OrdinalMap = module (
                     return false;
                 }
                 last slot = position[key];
-                if (slot < 0 || not dense_values[slot].equals(entry[1])) {
+                if (slot < 0 || !dense_values[slot].equals(entry[1])) {
                     return false;
                 }
             }
@@ -366,7 +366,7 @@ export let OrdinalMap = module (
             while (key < limit) {
                 last slot = position[key];
                 if (slot >= 0) {
-                    if (not first) {
+                    if (!first) {
                         text ..= ", ";
                     }
                     text ..= key.to_string() .. ": " .. dense_values[slot].to_string();

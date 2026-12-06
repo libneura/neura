@@ -63,7 +63,7 @@ export let HostsFile = module (
             if (other is not that: HostsEntry) {
                 return false;
             }
-            if (not ips.equals(address, that.address) || names.length != that.names.length) {
+            if (!ips.equals(address, that.address) || names.length != that.names.length) {
                 return false;
             }
             for (let i = 0; i < names.length; i++) {
@@ -303,11 +303,11 @@ export let HostsFile = module (
                 if (length > 63) {
                     return "label longer than 63 bytes";
                 }
-                if (not is_alnum(body.byte_at(label_start)) || not is_alnum(body.byte_at(i - 1))) {
+                if (!is_alnum(body.byte_at(label_start)) || !is_alnum(body.byte_at(i - 1))) {
                     return "label must begin and end with a letter or digit";
                 }
                 label_start = i + 1;
-            } else if (not is_alnum(body.byte_at(i)) && body.byte_at(i) != 45) {
+            } else if (!is_alnum(body.byte_at(i)) && body.byte_at(i) != 45) {
                 return "invalid character";
             }
         }

@@ -265,7 +265,7 @@ export let DnsCache = module (
 
         /// @brief Removes a key from the table and the recency list.
         let drop = func(key: string) {
-            if (not entries.delete(key)) {
+            if (!entries.delete(key)) {
                 return;
             }
             last kept: string[list] = new;

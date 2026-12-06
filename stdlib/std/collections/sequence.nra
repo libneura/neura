@@ -132,7 +132,7 @@ export let Sequence = module (
             last pull = next;
             last skipped = cell.of<bool>(false);
             let ready = new func(request: Pull) -> bool {
-                if (not skipped.value) {
+                if (!skipped.value) {
                     skipped.value = true;
                     let i = 0;
                     while (i < n && more(Pull.Next)) {
@@ -143,7 +143,7 @@ export let Sequence = module (
                 return more(Pull.Next);
             };
             return new Sequence<T>(ready, new func(request: Pull) -> T {
-                if (not ready(Pull.Next)) {
+                if (!ready(Pull.Next)) {
                     trap_with_message("no such element");
                 }
                 return pull(Pull.Next);
@@ -181,11 +181,11 @@ export let Sequence = module (
             last started = cell.of<bool>(false);
             last buffer: T[list] = new;
             return buffered<T>(buffer, new func(request: Pull) -> bool {
-                if (not started.value) {
+                if (!started.value) {
                     started.value = true;
                     while (more(Pull.Next)) {
                         last value = pull(Pull.Next);
-                        if (not test(value)) {
+                        if (!test(value)) {
                             buffer.append(value);
                             return true;
                         }
@@ -619,7 +619,7 @@ export let Sequence = module (
 
         /// @brief Returns the next output and advances. Traps with `no such element` at exhaustion.
         export let next = func -> T {
-            if (not more(Pull.Next)) {
+            if (!more(Pull.Next)) {
                 trap_with_message("no such element");
             }
             return pull(Pull.Next);
@@ -645,7 +645,7 @@ export let Sequence = module (
             return refill(Pull.Next);
         };
         return new Sequence<U>(more, new func(request: Pull) -> U {
-            if (not more(Pull.Next)) {
+            if (!more(Pull.Next)) {
                 trap_with_message("no such element");
             }
             last value = buffer[position.value];
@@ -667,7 +667,7 @@ export let Sequence = module (
             return position.value < items.length;
         };
         return new Sequence<T>(more, new func(request: Pull) -> T {
-            if (not more(Pull.Next)) {
+            if (!more(Pull.Next)) {
                 trap_with_message("no such element");
             }
             last value = items[position.value];
@@ -726,7 +726,7 @@ export let Sequence = module (
         last position = cell.of<int>(start);
         let more = new func(request: Pull) -> bool => position.value < end;
         return new Sequence<int>(more, new func(request: Pull) -> int {
-            if (not more(Pull.Next)) {
+            if (!more(Pull.Next)) {
                 trap_with_message("no such element");
             }
             last value = position.value;

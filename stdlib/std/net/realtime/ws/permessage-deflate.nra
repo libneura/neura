@@ -188,7 +188,7 @@ export let PermessageDeflate = module (
                     continue;
                 },
                 Result.Ok(offer) => {
-                    if (offer.server_max_window_bits > 0 && not config.accept_server_window_limit) {
+                    if (offer.server_max_window_bits > 0 && !config.accept_server_window_limit) {
                         continue;
                     }
                     let client_bits = 0;
@@ -374,7 +374,7 @@ export let PermessageDeflate = module (
                     return fail<DeflateParams>("server_max_window_bits needs a value from 8 to 15");
                 }
             } else if (param.name == "client_max_window_bits") {
-                if (offer && not is_some<string>(param.value)) {
+                if (offer && !is_some<string>(param.value)) {
                     client_bits = -1;
                 } else {
                     client_bits = window_bits(param.value);

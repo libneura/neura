@@ -244,7 +244,7 @@ export let WebSocket = module (
                             Result.Err(problem) => {
                                 // A read timeout leaves the connection open, so a caller can run the heartbeat
                                 // and read again.
-                                if (not is_timeout(problem)) {
+                                if (!is_timeout(problem)) {
                                     state = ReadyState.Closed;
                                     let _ = transport.close();
                                 }
@@ -339,7 +339,7 @@ export let WebSocket = module (
                 return Result<Unit>.Ok(Unit.Value);
             }
             last body = close_status.encode_body(code, reason)?;
-            if (not sent_close) {
+            if (!sent_close) {
                 sent_close = true;
                 state = ReadyState.Closing;
                 last written = write_frame(frames.of(frames.Close, body));
@@ -405,7 +405,7 @@ export let WebSocket = module (
                     last action = watch.poll(now);
                     match (action) {
                         heartbeat.HeartbeatAction.SendPing => {
-                            if (state == ReadyState.Open && not sent_close) {
+                            if (state == ReadyState.Open && !sent_close) {
                                 write_frame(frames.of(frames.Ping, strings.to_bytes(watch.pings.to_string())))?;
                             }
                         },
@@ -447,7 +447,7 @@ export let WebSocket = module (
                 Result.Ok(reason) => {
                     received_close = true;
                     peer_close = Optional<close_status.CloseReason>.Some(reason);
-                    if (not sent_close) {
+                    if (!sent_close) {
                         sent_close = true;
                         // Echo the status (section 5.5.1); a frame without a status is answered without one.
                         last echo: uint8[list] = new;
@@ -466,7 +466,7 @@ export let WebSocket = module (
 
         /// @brief Sends a close frame with the failure's status if none was sent, closes, and returns the failure.
         let fail_connection = func<T>(problem: errors.Error) -> Result<T> {
-            if (not sent_close) {
+            if (!sent_close) {
                 sent_close = true;
                 last status = close_status.status_of(problem);
                 match (close_status.encode_body(status, "")) {
@@ -664,7 +664,7 @@ export let WebSocket = module (
         -> Result<permessage.DeflateParams> {
         last refused = close_status.failure(close_status.MandatoryExtension,
             "the server agreed to extensions this connection does not implement: " .. answer);
-        if (not options.permessage_deflate) {
+        if (!options.permessage_deflate) {
             return Result<permessage.DeflateParams>.Err(refused);
         }
         last elements = exts.parse(answer)?;
@@ -677,7 +677,7 @@ export let WebSocket = module (
     /// @brief The permessage-deflate parameters a server agrees to for a client's offers, when the options enable
     /// it: it accepts a limit on its own window and asks nothing else. A malformed header is treated as no offer.
     let offered_deflate = func(offers: string, options: WebSocketOptions) -> Optional<permessage.DeflateParams> {
-        if (not options.permessage_deflate || offers.byte_length == 0) {
+        if (!options.permessage_deflate || offers.byte_length == 0) {
             return Optional<permessage.DeflateParams>.None;
         }
         return match (exts.parse(offers)) {

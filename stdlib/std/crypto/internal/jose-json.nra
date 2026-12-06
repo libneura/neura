@@ -160,7 +160,7 @@ export let JoseJson = module (
     /// @brief The required string member; absent or another type fails with the code.
     export let required_text = func(members: [string, json.JsonValue][list], name: string, code: string)
         -> Result<string> {
-        if (not has(members, name)) {
+        if (!has(members, name)) {
             return fail<string>(code, "member \"" .. name .. "\" is missing");
         }
         return text_member(members, name, code);

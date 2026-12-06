@@ -244,14 +244,14 @@ export let Transparency = module (
         last tbs = der.parse(certificate.tbs_bytes)?;
         let fields: uint8[list][list] = new;
         for (let field in tbs.children()?) {
-            if (not field.is_context(3)) {
+            if (!field.is_context(3)) {
                 fields.append(field.encoded());
                 continue;
             }
             let kept: uint8[list][list] = new;
             for (let ext in (field.explicit_inner()?).children()?) {
                 last id = ((ext.reader()).next()?).oid()?;
-                if (not id.matches(oids.SctList)) {
+                if (!id.matches(oids.SctList)) {
                     kept.append(ext.encoded());
                 }
             }
@@ -326,7 +326,7 @@ export let Transparency = module (
         issuer: Optional<Certificate>, log_key: SubjectPublicKeyInfo, verifier: SignatureVerifier) -> Result<Unit> {
         last read_sct = parse_sct(sct.encoded, 0)?;
         last read_key = public_keys.parse_der(log_key.der_bytes)?;
-        if (not same(sha2.sha256(read_key.der_bytes), read_sct.log_id)) {
+        if (!same(sha2.sha256(read_key.der_bytes), read_sct.log_id)) {
             return failure<Unit>("ct.log_id", "the SCT's log ID is not this log's key");
         }
         last data = signed_data(read_sct, entry, certificate, issuer)?;
@@ -393,7 +393,7 @@ export let Transparency = module (
         if (index < 0 || index > 2147483647 || tree_size < 0 || tree_size > 2147483647) {
             return failure<Unit>("ct.range", "tree sizes and indexes above 2^31 - 1 are not supported");
         }
-        if (not merkle.verify_inclusion<sha2.Sha256>(leaf_hash_bytes, index as int, tree_size as int, proof, root)) {
+        if (!merkle.verify_inclusion<sha2.Sha256>(leaf_hash_bytes, index as int, tree_size as int, proof, root)) {
             return failure<Unit>("ct.proof", "the audit path does not lead to the root");
         }
         return Result<Unit>.Ok(Unit.Value);
@@ -407,7 +407,7 @@ export let Transparency = module (
         if (old_size < 0 || old_size > 2147483647 || new_size < 0 || new_size > 2147483647) {
             return failure<Unit>("ct.range", "tree sizes above 2^31 - 1 are not supported");
         }
-        if (not merkle.verify_consistency<sha2.Sha256>(old_size as int, new_size as int, old_root, new_root, proof)) {
+        if (!merkle.verify_consistency<sha2.Sha256>(old_size as int, new_size as int, old_root, new_root, proof)) {
             return failure<Unit>("ct.proof", "the consistency proof does not hold");
         }
         return Result<Unit>.Ok(Unit.Value);

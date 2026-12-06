@@ -104,7 +104,7 @@ export let DnsTransport = module (
                     : extra.udp_payload_size,
                 Optional.None => messages.MaxUdpSize,
             };
-            if (not stream && bytes.length > limit) {
+            if (!stream && bytes.length > limit) {
                 last cut = messages.response_to(wire_query, response.header.rcode);
                 cut.header.authoritative = true;
                 cut.header.recursion_available = true;
@@ -139,7 +139,7 @@ export let DnsTransport = module (
                     return;
                 }
             }
-            if (not owner_known) {
+            if (!owner_known) {
                 response.header.rcode = messages.RcodeNameError;
             }
             match (soa) {

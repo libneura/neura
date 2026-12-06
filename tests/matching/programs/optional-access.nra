@@ -67,7 +67,7 @@ export let Main = module : program.Entry (
         let a: Owner = nil;
         let b: Owner = nil;
         last first = a ?? b ?? owned.owner;
-        if (not first) {
+        if (!first) {
             trap_with_message("expected an owner");
         }
         console.print_line(first.name);

@@ -140,7 +140,7 @@ export let ExtendedConnect = module (
                     known = true;
                 }
             }
-            if (not known) {
+            if (!known) {
                 return fail<handshake.ServerAcceptance>("the server chose a subprotocol the client did not offer: "
                     .. chosen);
             }
@@ -155,7 +155,7 @@ export let ExtendedConnect = module (
                     known = true;
                 }
             }
-            if (not known) {
+            if (!known) {
                 return fail<handshake.ServerAcceptance>("the server accepted an extension the client did not offer: "
                     .. name);
             }
@@ -195,7 +195,7 @@ export let ExtendedConnect = module (
     let open_on = func(client: h2.H2Client, path: string, protocols: string[list], random: Random,
         options: ws.WebSocketOptions, owns: bool) -> Result<ws.WebSocket> {
         client.await_settings()?;
-        if (not client.extended_connect()) {
+        if (!client.extended_connect()) {
             return fail<ws.WebSocket>("the server does not allow extended CONNECT (SETTINGS_ENABLE_CONNECT_PROTOCOL)");
         }
         last fields: [string, string][list] = new;

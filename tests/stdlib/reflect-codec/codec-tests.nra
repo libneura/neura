@@ -208,7 +208,7 @@ let CodecTests = module (
         new walks.WalkEngine().walk_mut(variants.of(first), new Upper());
         test.assert_equal_string("a!", first.name);
         last next = first.next;
-        if (not next) {
+        if (!next) {
             trap_with_message("the mutable walk removed the next node");
         }
         test.assert_equal_string("b!", next.name);

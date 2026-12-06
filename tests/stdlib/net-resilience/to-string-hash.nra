@@ -11,9 +11,9 @@ let ToStringHashTests = module (
         last a = decision(true, 4, 0);
         test.assert(a.equals(decision(true, 4, 0)));
         test.assert_equal_int64(a.hash_code() as int64, decision(true, 4, 0).hash_code() as int64);
-        test.assert(not a.equals(decision(false, 4, 0)));
-        test.assert(not a.equals(decision(true, 3, 0)));
-        test.assert(not a.equals(decision(true, 4, 5)));
+        test.assert(!a.equals(decision(false, 4, 0)));
+        test.assert(!a.equals(decision(true, 3, 0)));
+        test.assert(!a.equals(decision(true, 4, 5)));
         test.assert(a.to_string().byte_length > 0);
         test.assert_equal_string(a.to_string(), decision(true, 4, 0).to_string());
     };

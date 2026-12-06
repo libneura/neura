@@ -108,7 +108,7 @@ export let JweEcdh = module (
 
     export let parse = func(bytes: uint8[list], curve: ecdsa.Curve) -> Result<Parameters> {
         last members = jose.parse_object_bytes(bytes, InvalidJwe)?;
-        if (not unique_members(bytes, members)) {
+        if (!unique_members(bytes, members)) {
             return jose.fail<Parameters>(InvalidJwe, "repeated member name in the JWE protected header");
         }
         return parse_members(members, curve);

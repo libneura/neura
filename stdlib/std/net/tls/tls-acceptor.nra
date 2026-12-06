@@ -75,7 +75,7 @@ export let TlsAcceptor = module (
         export let accept = func -> Result<TlsStream> {
             return Result<TlsStream>.Err(bytes.closed("listener", bound.to_string())) unless open_now;
             last nanos = support.timeout_nanos(config.handshake_timeout);
-            last outcome = config.is_mutual() || not config.allows_both_versions() || config.kernel_offload
+            last outcome = config.is_mutual() || !config.allows_both_versions() || config.kernel_offload
                 ? host.tls_accept_mutual(id, config.certificate_file, config.key_file, config.alpn(), nanos,
                 tls_connector.version_code(config.min_version), tls_connector.version_code(config.max_version),
                 config.client_ca_file, config.kernel_offload)

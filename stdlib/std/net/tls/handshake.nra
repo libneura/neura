@@ -75,14 +75,14 @@ export let Handshake = module (
         };
 
         export let receive = func -> Result<Optional<uint8[list]>> {
-            if (not opened) {
+            if (!opened) {
                 return Result<Optional<uint8[list]>>.Err(bytes.closed("TLS stream", ""));
             }
             return process(ReadStep, new, duration.of_nanos(0));
         };
 
         export let send = func(data: uint8[list]) -> Result<Unit> {
-            if (not opened) {
+            if (!opened) {
                 return Result<Unit>.Err(bytes.closed("TLS stream", ""));
             }
             let from = 0;
@@ -180,7 +180,7 @@ export let Handshake = module (
         }
         last server = config.role == TlsRole.Server;
         let name = config.server_name;
-        if (not server && name.byte_length == 0) {
+        if (!server && name.byte_length == 0) {
             match (stream.peer_address()) {
                 Optional.Some(peer) => {
                     name = peer.host_text();
@@ -274,7 +274,7 @@ export let Handshake = module (
 
         let process = func(operation: int, message: uint8[list], timeout: duration.Duration)
             -> Result<Optional<uint8[list]>> {
-            if (not opened) {
+            if (!opened) {
                 return Result<Optional<uint8[list]>>.Err(bytes.closed("DTLS transport", peer.to_string()));
             }
             last original = wire.read_timeout();

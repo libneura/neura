@@ -364,7 +364,7 @@ let GrpcH2Tests = module (
                     let _ = stream.write(new([b]));
                     pause_for(150);
                 }
-                if (not finished) {
+                if (!finished) {
                     let _ = done.receive();
                 }
                 let _ = stream.close();

@@ -140,12 +140,12 @@ export let Query = module (
             for (let pair in entries) {
                 if (pair.key != key) {
                     replaced.append(pair);
-                } else if (not placed) {
+                } else if (!placed) {
                     replaced.append(new QueryPair(key, optional.Optional<string>.Some(value)));
                     placed = true;
                 }
             }
-            if (not placed) {
+            if (!placed) {
                 replaced.append(new QueryPair(key, optional.Optional<string>.Some(value)));
             }
             replace_entries(replaced);

@@ -650,7 +650,7 @@ export let Http = module (
         .NoDiscard
         export let without_body = func -> Response {
             last fields = headers.copy();
-            if (not streamed && not fields.contains("Content-Length") && not statuses.has_no_content(status)) {
+            if (!streamed && !fields.contains("Content-Length") && !statuses.has_no_content(status)) {
                 fields.set("Content-Length", content.length.to_string());
             }
             return new Response(status, fields, new uint8[list]());
@@ -1226,7 +1226,7 @@ export let Http = module (
                     break;
                 }
             }
-            if (not matched) {
+            if (!matched) {
                 last allowed: string[list] = new;
                 for (let t in candidates) {
                     t.root.collect_methods(segments, 0, allowed);
@@ -1285,11 +1285,11 @@ export let Http = module (
         /// @brief Validates and stores a route, recording any problem.
         let register = func(route: Route, group_layers: Layer[list]) {
             last label = route.method .. " " .. route.host .. route.pattern;
-            if (not header_maps.is_token(route.method)) {
+            if (!header_maps.is_token(route.method)) {
                 problems.append(label .. ": invalid method");
                 return;
             }
-            if (not is_valid_host_pattern(route.host)) {
+            if (!is_valid_host_pattern(route.host)) {
                 problems.append(label .. ": invalid host pattern");
                 return;
             }
@@ -1327,7 +1327,7 @@ export let Http = module (
         let trees_for = func(host: string) -> HostTree[list] {
             last chosen: HostTree[list] = new;
             for (let t in trees) {
-                if (t.host.byte_length > 0 && not strings.starts_with(t.host, "*.") && t.host == host) {
+                if (t.host.byte_length > 0 && !strings.starts_with(t.host, "*.") && t.host == host) {
                     chosen.append(t);
                 }
             }
@@ -1390,7 +1390,7 @@ export let Http = module (
             Optional.Some(v) => v,
             Optional.None => "",
         };
-        if (value.byte_length < 8 || not strings.starts_with(strings.to_ascii_lower(value), "bearer ")) {
+        if (value.byte_length < 8 || !strings.starts_with(strings.to_ascii_lower(value), "bearer ")) {
             return Optional<string>.None;
         }
         let start = 7;
@@ -1482,7 +1482,7 @@ export let Http = module (
         /// and no extra headers. "*", "null" or an empty origin traps with "invalid argument: origin".
         export let init = func(allowed_origins: string[list]) {
             for (let origin in allowed_origins) {
-                if (origin == "*" || origin == "null" || not strings.contains(origin, "://")) {
+                if (origin == "*" || origin == "null" || !strings.contains(origin, "://")) {
                     trap_with_message("invalid argument: origin");
                 }
                 origins.append(normalize_origin(origin));
@@ -1750,11 +1750,11 @@ export let Http = module (
         .NoDiscard
         export let send = func(request: ClientRequest) -> Result<Response> {
             last lower = strings.to_ascii_lower(request.url);
-            if (not strings.starts_with(lower, "http://") && not strings.starts_with(lower, "https://")) {
+            if (!strings.starts_with(lower, "http://") && !strings.starts_with(lower, "https://")) {
                 return Result<Response>.Err(io_error(errors.IoErrorKind.InvalidInput, "URL must be absolute http or https"));
             }
             for (let i = 0; i < defaults.size(); i++) {
-                if (not request.headers.contains(defaults.name_at(i))) {
+                if (!request.headers.contains(defaults.name_at(i))) {
                     request.headers.add(defaults.name_at(i), defaults.value_at(i));
                 }
             }
@@ -1817,11 +1817,11 @@ export let Http = module (
             request.deadline(), mode);
         last response = wire_request.send()?;
         last fields = new Headers();
-        if (not statuses.is_valid(response.status)) {
+        if (!statuses.is_valid(response.status)) {
             return Result<Response>.Err(io_error(errors.IoErrorKind.InvalidInput, "invalid HTTP response status"));
         }
         for (let pair in response.headers()) {
-            if (not header_maps.is_token(pair[0]) || not header_maps.is_valid_value(pair[1])) {
+            if (!header_maps.is_token(pair[0]) || !header_maps.is_valid_value(pair[1])) {
                 return Result<Response>.Err(io_error(errors.IoErrorKind.InvalidInput, "invalid HTTP response header"));
             }
             fields.add(pair[0], pair[1]);
@@ -1863,7 +1863,7 @@ export let Http = module (
 
     /// @brief Decodes escapes, optionally "+" as a space.
     let decode_escapes = func(text: string, plus_is_space: bool) -> string {
-        if (not strings.contains(text, "%") && not (plus_is_space && strings.contains(text, "+"))) {
+        if (!strings.contains(text, "%") && !(plus_is_space && strings.contains(text, "+"))) {
             return text;
         }
         last out: uint8[list] = new;
@@ -1909,7 +1909,7 @@ export let Http = module (
     let path_of = func(target: string) -> string {
         let start = 0;
         last scheme_end = strings.index_of(target, "://");
-        if (scheme_end > 0 && not strings.starts_with(target, "/")) {
+        if (scheme_end > 0 && !strings.starts_with(target, "/")) {
             last after = scheme_end + 3;
             last slash = strings.index_of_from(target, "/", after);
             if (slash < 0) {
@@ -1991,7 +1991,7 @@ export let Http = module (
         for (let i = 0; i < name.byte_length; i++) {
             last b = name.byte_at(i);
             last letter = (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || b == 95;
-            if (not letter && not (i > 0 && b >= 48 && b <= 57)) {
+            if (!letter && !(i > 0 && b >= 48 && b <= 57)) {
                 return false;
             }
         }
@@ -2055,7 +2055,7 @@ export let Http = module (
                     known = true;
                 }
             }
-            if (not known) {
+            if (!known) {
                 ordered.append(f);
             }
         }
@@ -2137,14 +2137,14 @@ export let Http = module (
 
     /// @brief Traps unless `method` is a token.
     let check_method = func(method: string) {
-        if (not header_maps.is_token(method)) {
+        if (!header_maps.is_token(method)) {
             trap_with_message("invalid argument: method");
         }
     };
 
     /// @brief Traps unless `code` is a status code.
     let check_status = func(code: int) {
-        if (not statuses.is_valid(code)) {
+        if (!statuses.is_valid(code)) {
             trap_with_message("invalid argument: status");
         }
     };

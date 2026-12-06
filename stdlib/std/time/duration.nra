@@ -218,7 +218,7 @@ export let Duration = module (
                     more = false;
                 }
             }
-        } else if (not has_days) {
+        } else if (!has_days) {
             scan.unexpected("digit or 'T'");
         }
         scan.finish();
@@ -240,7 +240,7 @@ export let Duration = module (
 
         /// @brief Adds value * unit + extra, or reports OutOfRange at `start`.
         export let add = func(scan: calendar.Scanner, start: int, value: uint64, unit: uint64, extra: uint64) {
-            if (not scan.ok()) {
+            if (!scan.ok()) {
                 return;
             }
             if (value > (limit - extra) / unit) {

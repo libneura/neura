@@ -156,7 +156,7 @@ export let Frozen = module (
             }
             let i = 0;
             while (i < count) {
-                if (not (storage[i] === that.get(i))) {
+                if (!(storage[i] === that.get(i))) {
                     return false;
                 }
                 i += 1;

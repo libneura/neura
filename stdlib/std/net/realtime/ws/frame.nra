@@ -130,7 +130,7 @@ export let Frame = module (
             return Result<uint8[list]>.Err(close_status.failure(close_status.ProtocolError,
                 "reserved opcode " .. code.to_string()));
         }
-        if (code >= 8 && (not frame.fin || frame.payload.length > MaxControlPayload)) {
+        if (code >= 8 && (!frame.fin || frame.payload.length > MaxControlPayload)) {
             return Result<uint8[list]>.Err(close_status.failure(close_status.ProtocolError,
                 "a control frame must be final and at most 125 bytes"));
         }
@@ -263,7 +263,7 @@ export let Frame = module (
             if ((code >= 3 && code <= 7) || code >= 11) {
                 return fail("reserved opcode " .. code.to_string(), close_status.ProtocolError);
             }
-            if (code >= 8 && (not fin || short_length > MaxControlPayload)) {
+            if (code >= 8 && (!fin || short_length > MaxControlPayload)) {
                 return fail("a control frame must be final and at most 125 bytes", close_status.ProtocolError);
             }
             match (receiver) {

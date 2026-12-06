@@ -3386,7 +3386,7 @@ NEURA_TEST(nir, payload_names_are_written_when_the_version_can_carry_them) {
     let pick = func(fast: bool) -> Mode => fast ? Mode.Fast : Mode.Slow { speed: 3 };
     export let DoubleInversion = law (
         for flag: bool;
-        claim: { (not (not flag)) == flag : bool };
+        claim: { (!(!flag)) == flag : bool };
     );
         | proof: {
             match (flag) {

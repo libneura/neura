@@ -52,13 +52,13 @@ export let GradientLimit = module (
             if (initial < minimum || initial > maximum) {
                 trap_with_message("invalid argument: initial_limit");
             }
-            if (not (weight > 0.0 && weight <= 1.0)) {
+            if (!(weight > 0.0 && weight <= 1.0)) {
                 trap_with_message("invalid argument: smoothing");
             }
-            if (not (rtt_tolerance >= 1.0)) {
+            if (!(rtt_tolerance >= 1.0)) {
                 trap_with_message("invalid argument: tolerance");
             }
-            if (not (backoff > 0.0 && backoff <= 1.0)) {
+            if (!(backoff > 0.0 && backoff <= 1.0)) {
                 trap_with_message("invalid argument: backoff_ratio");
             }
             if (floor < 1) {

@@ -141,7 +141,7 @@ export let HedgingFilter = module (
                         fired = waited == timers.TimerOutcome.Fired;
                     },
                 }
-                if (not fired || not budget.try_withdraw()) {
+                if (!fired || !budget.try_withdraw()) {
                     return settle(start, first.join());
                 }
                 hedged++;

@@ -252,7 +252,7 @@ export let Status = module (
         if (status.message.byte_length > 0) {
             out.add_raw(MessageHeader, encode_message(status.message));
         }
-        if (not status.is_ok() && status.details.length > 0) {
+        if (!status.is_ok() && status.details.length > 0) {
             last ignored = out.add_binary(DetailsHeader, status.details);
         }
         return out;
@@ -286,7 +286,7 @@ export let Status = module (
                     Result.Ok(parts) => parts.length == 1 ? parts[0] : new,
                     Result.Err(e) => new,
                 };
-                return if (details.length > 0 && not details_agree(details, number(code))) -> of(code, message)
+                return if (details.length > 0 && !details_agree(details, number(code))) -> of(code, message)
                     else -> new RpcStatus(code, message, details);
             },
         }

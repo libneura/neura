@@ -397,7 +397,7 @@ export let BitSet = module (
             let text = "{";
             let first = true;
             for (let value in to_list()) {
-                if (not first) {
+                if (!first) {
                     text ..= ", ";
                 }
                 text = text + value.to_string();

@@ -96,7 +96,7 @@ export let TreeSet = module (
         /// @return The number of removed elements.
         export let retain_if = func(keep: func(T) -> bool) -> int {
             return map.remove_if(func(value: T, ignored: unit.Unit) -> bool {
-                return not keep(value);
+                return !keep(value);
             });
         };
 

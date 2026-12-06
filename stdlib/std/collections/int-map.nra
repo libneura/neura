@@ -351,7 +351,7 @@ export let IntMap = module (
             while (i < count) {
                 let [key, value] = items[i];
                 last slot = find(key, spread(key.hash_code()));
-                if (slot < 0 || not (stored_values[core.index[slot]] === value)) {
+                if (slot < 0 || !(stored_values[core.index[slot]] === value)) {
                     return false;
                 }
                 i += 1;
@@ -491,7 +491,7 @@ export let IntMap = module (
                 trap_with_message("collection modified during iteration");
             }
             last live = core.live;
-            while (position < live.length && not live[position]) {
+            while (position < live.length && !live[position]) {
                 position += 1;
             }
             return position < live.length;
@@ -499,7 +499,7 @@ export let IntMap = module (
 
         /// @brief Returns the next live `[key, value]` tuple and advances. Traps with `collection modified during iteration` after a structural change. Traps with `no such element` at exhaustion.
         export let next = func -> [int, V] {
-            if (not has_next()) {
+            if (!has_next()) {
                 trap_with_message("no such element");
             }
             last item: [int, V] = [source_keys[position], source_values[position]];

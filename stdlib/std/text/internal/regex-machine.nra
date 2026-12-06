@@ -184,7 +184,7 @@ export let RegexMachine = module (
         let compile_repeat = func(item: parser.Node, min: int, max: int, greedy: bool) {
             last nullable = parser.nullable(item);
             let copies = min;
-            if (max < 0 && min > 0 && not nullable) {
+            if (max < 0 && min > 0 && !nullable) {
                 copies = min - 1;
             }
             let k = 0;
@@ -338,8 +338,8 @@ export let RegexMachine = module (
             first.append(false);
             k += 1;
         }
-        last anchored = not reaches_input(program.insts, first, false);
-        last can_skip = not reaches_input(program.insts, first, true);
+        last anchored = !reaches_input(program.insts, first, false);
+        last can_skip = !reaches_input(program.insts, first, true);
         program.first_bytes = first;
         program.can_skip = can_skip;
         program.anchored = anchored;
@@ -393,13 +393,13 @@ export let RegexMachine = module (
                     open = true;
                 },
                 Inst.Scalar(value) => {
-                    if (not through_start) {
+                    if (!through_start) {
                         open = true;
                     }
                     mark_range(first, value, value);
                 },
                 Inst.Class { ranges, negated, ascii: _ } => {
-                    if (not through_start) {
+                    if (!through_start) {
                         open = true;
                     }
                     if (negated) {
@@ -488,14 +488,14 @@ export let RegexMachine = module (
         let pos = start;
         let generation = program.generation + 1;
         do {
-            if (not found && (pos == start || mode != Whole)) {
+            if (!found && (pos == start || mode != Whole)) {
                 if (current_pcs.length == 0) {
                     if (anchored && pos > 0) {
                         break;
                     }
                     if (skip) {
                         last skipped_from = pos;
-                        while (pos < length && not first[input.byte_at(pos) as int]) {
+                        while (pos < length && !first[input.byte_at(pos) as int]) {
                             pos += 1;
                         }
                         if (pos == length) {
@@ -549,17 +549,17 @@ export let RegexMachine = module (
                 let advance = false;
                 match (insts[pc]) {
                     Inst.Scalar(expected) => {
-                        advance = value == expected && not at_end;
+                        advance = value == expected && !at_end;
                     },
                     Inst.Class { ranges, negated, ascii } => {
                         if (value < 128) {
-                            advance = not at_end && ((ascii[(value >> 5) as int] >> (value & 31)) & 1) != 0;
+                            advance = !at_end && ((ascii[(value >> 5) as int] >> (value & 31)) & 1) != 0;
                         } else {
                             advance = in_ranges(ranges, value) != negated;
                         }
                     },
                     Inst.Any => {
-                        advance = not at_end;
+                        advance = !at_end;
                     },
                     Inst.Match => {
                         if (mode != Whole || at_end) {
@@ -638,7 +638,7 @@ export let RegexMachine = module (
                     },
                 }
             }
-            if (not alive) {
+            if (!alive) {
                 last top = stack_pcs.length - 1;
                 if (top < 0) {
                     return;

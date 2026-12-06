@@ -17,14 +17,14 @@ let GenerationReseed = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         last generator = result.expect<drbg.ChaCha20Drbg>(drbg.fork_safe(), "initial seed failed");
         last reference = new drbg.ChaCha20Drbg(repeated(17));
-        if (not constant_time.ct_eq(generator.fill(19), reference.fill(19))) {
+        if (!constant_time.ct_eq(generator.fill(19), reference.fill(19))) {
             failure.trap("unexpected initial stream");
         }
         reference.reseed(repeated(34));
-        if (not constant_time.ct_eq(generator.fill(19), reference.fill(19))) {
+        if (!constant_time.ct_eq(generator.fill(19), reference.fill(19))) {
             failure.trap("generation change did not reseed");
         }
-        if (not constant_time.ct_eq(generator.fill(19), reference.fill(19))) {
+        if (!constant_time.ct_eq(generator.fill(19), reference.fill(19))) {
             failure.trap("stable generation changed stream");
         }
         return program.ExitCode.Ok;

@@ -302,7 +302,7 @@ export let Json = module (
 
         /// @brief Records only the first parse failure and returns the failure sentinel.
         let fail = func(kind: ParseErrorKind, offset: int, message: string) -> int {
-            if (not failed) {
+            if (!failed) {
                 failed = true;
                 failure_kind = kind;
                 failure_offset = offset;
@@ -743,7 +743,7 @@ export let Json = module (
         }
         if (i < count && text.byte_at(i) == 46) {
             i++;
-            if (i == count || not is_digit(text.byte_at(i))) {
+            if (i == count || !is_digit(text.byte_at(i))) {
                 return -1 - i;
             }
             i = digits_end(text, i + 1);
@@ -753,7 +753,7 @@ export let Json = module (
             if (i < count && (text.byte_at(i) == 43 || text.byte_at(i) == 45)) {
                 i++;
             }
-            if (i == count || not is_digit(text.byte_at(i))) {
+            if (i == count || !is_digit(text.byte_at(i))) {
                 return -1 - i;
             }
             i = digits_end(text, i + 1);
@@ -955,7 +955,7 @@ export let Json = module (
     /// @brief Text from bytes this module built from whole characters.
     let text_of = func(bytes: uint8[list]) -> string {
         let [valid, text] = string.from_utf8(bytes);
-        if (not valid) {
+        if (!valid) {
             trap_with_message("invalid state: built text is not UTF-8");
         }
         return text;
@@ -1367,7 +1367,7 @@ export let Json = module (
                 return -1;
             }
             let decoder = escaped_string;
-            if (not decoder) {
+            if (!decoder) {
                 decoder = new Parser();
                 escaped_string = decoder;
             }

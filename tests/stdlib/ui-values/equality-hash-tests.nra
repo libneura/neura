@@ -47,15 +47,15 @@ let EqualityHashTests = module (
 
     export let test_choice_and_row_agree = func() -> void {
         agree(new controls.Choice("a", "Alpha"), new controls.Choice("a", "Alpha"));
-        test.assert(not new controls.Choice("a", "Alpha").equals(new controls.Choice("a", "Beta")));
+        test.assert(!new controls.Choice("a", "Alpha").equals(new controls.Choice("a", "Beta")));
         test.assert_equal_string("a: Alpha", new controls.Choice("a", "Alpha").to_string());
         test.assert_equal_string("TableRow(k)", new controls.TableRow("k", frozen.of<string>("x")).to_string());
     };
 
     export let test_field_state_agrees = func() -> void {
         agree(field_state("x"), field_state("x"));
-        test.assert(not field_state("x").equals(field_state("y")));
-        test.assert(not field_state("x").equals(new controls.Choice("x", "bad")));
+        test.assert(!field_state("x").equals(field_state("y")));
+        test.assert(!field_state("x").equals(new controls.Choice("x", "bad")));
     };
 
     export let test_event_values_agree = func() -> void {
@@ -83,7 +83,7 @@ let EqualityHashTests = module (
         };
         last ctrl = model.modifiers(false, true, false, false);
         agree(ctrl, model.modifiers(false, true, false, false));
-        test.assert(not ctrl.equals(model.modifiers(true, true, false, false)));
+        test.assert(!ctrl.equals(model.modifiers(true, true, false, false)));
         test.assert_equal_string("Modifiers(alt=false, ctrl=true, meta=false, shift=false)", ctrl.to_string());
         session.host.click(1, session.top, click);
         session.host.click(1, session.top, click);
@@ -115,32 +115,32 @@ let EqualityHashTests = module (
         test.assert_equal_string("Modifiers(alt=false, ctrl=false, meta=false, shift=false)",
             clicks[0].modifiers.to_string());
         agree(clicks[0].modifiers, clicks[1].modifiers);
-        test.assert(not clicks[0].modifiers.equals(ctrl));
+        test.assert(!clicks[0].modifiers.equals(ctrl));
         agree(clicks[0], clicks[1]);
         agree(clicks[2], clicks[3]);
-        test.assert(not clicks[0].equals(clicks[2]));
+        test.assert(!clicks[0].equals(clicks[2]));
         test.assert_equal_string("ClickEvent(button=0, x=1.5, y=2.5, modifiers=" .. ctrl.to_string() .. ", detail=1)",
             clicks[2].to_string());
         test.assert_equal_int64(3, moves.length as int64);
         agree(moves[0], moves[1]);
-        test.assert(not moves[0].equals(moves[2]));
+        test.assert(!moves[0].equals(moves[2]));
         test.assert_equal_int64(3, inputs.length as int64);
         agree(inputs[0], inputs[1]);
-        test.assert(not inputs[0].equals(inputs[2]));
+        test.assert(!inputs[0].equals(inputs[2]));
         test.assert_equal_int64(5, keys_pressed.length as int64);
         agree(keys_pressed[0], keys_pressed[1]);
-        test.assert(not keys_pressed[0].equals(keys_pressed[2]));
-        test.assert(not keys_pressed[0].equals(keys_pressed[3]));
+        test.assert(!keys_pressed[0].equals(keys_pressed[2]));
+        test.assert(!keys_pressed[0].equals(keys_pressed[3]));
         // The physical code is part of the hash: these two differ only in it.
-        test.assert(not keys_pressed[0].equals(keys_pressed[4]));
+        test.assert(!keys_pressed[0].equals(keys_pressed[4]));
         test.assert(keys_pressed[0].hash_code() != keys_pressed[4].hash_code());
         test.assert_equal_int64(3, scrolls.length as int64);
         agree(scrolls[0], scrolls[1]);
-        test.assert(not scrolls[0].equals(scrolls[2]));
+        test.assert(!scrolls[0].equals(scrolls[2]));
         test.assert_equal_int64(2, submits.length as int64);
         test.assert_equal_string("SubmitEvent(submitter=)", submits[0].to_string());
         test.assert_equal_string("SubmitEvent(submitter=ok)", submits[1].to_string());
-        test.assert(not submits[0].equals(submits[1]));
+        test.assert(!submits[0].equals(submits[1]));
         test.assert_equal_string("FocusEvent", new ui.FocusEvent().to_string());
         agree(new ui.FocusEvent(), new ui.FocusEvent());
     };

@@ -42,7 +42,7 @@ export let RateLimitFilter = module (
             } else {
                 latest[0] = decision;
             }
-            if (not decision.allowed) {
+            if (!decision.allowed) {
                 return Result<Resp>.Err(errors.custom(LimitedCode,
                     "rate limit exceeded; retry after " .. decision.retry_after.to_string()));
             }

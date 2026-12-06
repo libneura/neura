@@ -200,7 +200,7 @@ export let MemoryKeyStore = module (
         export let resolve = func(label: string, version: uint32) -> Result<MemoryKeyHandle> {
             for (let entry in keys) {
                 if (entry.handle.label == label && entry.handle.version == version) {
-                    if (not crypto_policy.allows(entry.handle.algorithm)) {
+                    if (!crypto_policy.allows(entry.handle.algorithm)) {
                         return failure<MemoryKeyHandle>("crypto.policy", "the key algorithm is denied by the active policy");
                     }
                     return Result<MemoryKeyHandle>.Ok(entry.handle);

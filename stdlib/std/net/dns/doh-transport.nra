@@ -98,7 +98,7 @@ export let DohTransport = module (
                 .. response.status.to_string()));
         }
         last kind = strings.to_ascii_lower(strings.trim(content_type(response)));
-        if (kind != MediaType && not strings.starts_with(kind, MediaType .. ";")) {
+        if (kind != MediaType && !strings.starts_with(kind, MediaType .. ";")) {
             return Result<messages.Message>.Err(errors.custom("dns.doh_media_type", "DoH response is not "
                 .. MediaType));
         }

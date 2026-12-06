@@ -66,8 +66,8 @@ export let Cache = module (
             if (other is not that: StoredResponse) {
                 return false;
             }
-            if (status != that.status || not fields.equals(that.fields) || body.length != that.body.length
-                || not request_time.equals(that.request_time) || not response_time.equals(that.response_time)) {
+            if (status != that.status || !fields.equals(that.fields) || body.length != that.body.length
+                || !request_time.equals(that.request_time) || !response_time.equals(that.response_time)) {
                 return false;
             }
             for (let i = 0; i < body.length; i++) {
@@ -213,7 +213,7 @@ export let Cache = module (
             },
             Optional.None => {},
         }
-        if (not heuristic || not (statuses.is_heuristically_cacheable(stored.status) || directives.is_public())) {
+        if (!heuristic || !(statuses.is_heuristically_cacheable(stored.status) || directives.is_public())) {
             return Lifetime.Unknown;
         }
         return Lifetime.Unknown unless stored.fields.contains("Last-Modified");
@@ -271,14 +271,14 @@ export let Cache = module (
         if (cc.of_headers(request_fields).no_store()) {
             return "request no-store";
         }
-        if (response.no_store() && not response.must_understand()) {
+        if (response.no_store() && !response.must_understand()) {
             return "no-store";
         }
         if (shared && response.is_private()) {
             return "private";
         }
-        if (shared && request_fields.contains("Authorization") && not response.must_revalidate() && not response.is_public()
-            && not response.has("s-maxage")) {
+        if (shared && request_fields.contains("Authorization") && !response.must_revalidate() && !response.is_public()
+            && !response.has("s-maxage")) {
             return "authorization";
         }
         for (let name in response_fields.list_elements("Vary")) {
@@ -286,7 +286,7 @@ export let Cache = module (
                 return "vary *";
             }
         }
-        last explicit = response.is_public() || (not shared && response.is_private())
+        last explicit = response.is_public() || (!shared && response.is_private())
             || response_fields.contains("Expires") || response.has("max-age") || (shared && response.has("s-maxage"))
             || statuses.is_heuristically_cacheable(status);
         return "no freshness information" unless explicit;
@@ -339,7 +339,7 @@ export let Cache = module (
             for (let i = 0; i < vary_names.length; i++) {
                 last matched = match (request_fields.joined(vary_names[i])) {
                     Optional.Some(value) => vary_present[i] && value == vary_values[i],
-                    Optional.None => not vary_present[i],
+                    Optional.None => !vary_present[i],
                 };
                 return false unless matched;
             }
@@ -453,7 +453,7 @@ export let Cache = module (
             last forbidden = response.must_revalidate()
                 || (shared && (response.proxy_revalidate() || response.has("s-maxage")));
             last tolerated = match (request.max_stale()) {
-                Optional.Some(limit) => not forbidden && age - life <= limit,
+                Optional.Some(limit) => !forbidden && age - life <= limit,
                 Optional.None => false,
             };
             return tolerated ? Lookup.Fresh(stored) : Lookup.Stale(stored);

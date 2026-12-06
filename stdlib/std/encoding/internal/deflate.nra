@@ -1131,7 +1131,7 @@ export let Deflate = module (
 
     /// @brief The decoded bytes when the stream ended with a final block followed by exactly `trailer` bytes.
     let finish = func(inflater: Inflater, length: int, trailer: int, bytes: uint8[list]) -> Result<uint8[list]> {
-        if (not inflater.finished) {
+        if (!inflater.finished) {
             return Result<uint8[list]>.Err(malformed(length, "unexpected end of data"));
         }
         if (inflater.unused < trailer) {

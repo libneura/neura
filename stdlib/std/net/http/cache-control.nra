@@ -74,12 +74,12 @@ export let CacheControl = module (
         /// and with "invalid argument: directive argument" when the argument holds CR, LF, NUL or another
         /// control byte except tab.
         export let add = func(name: string, argument: Optional<string>) {
-            if (not headers.is_token(name)) {
+            if (!headers.is_token(name)) {
                 trap_with_message("invalid argument: directive name");
             }
             match (argument) {
                 Optional.Some(text) => {
-                    if (not headers.is_valid_value(text)) {
+                    if (!headers.is_valid_value(text)) {
                         trap_with_message("invalid argument: directive argument");
                     }
                 },
@@ -186,7 +186,7 @@ export let CacheControl = module (
         export let extensions = func -> Directive[list] {
             last found: Directive[list] = new;
             for (let d in directives) {
-                if (not is_known(d.name)) {
+                if (!is_known(d.name)) {
                     found.append(d);
                 }
             }
@@ -370,7 +370,7 @@ export let CacheControl = module (
     /// @brief An argument as written: quoted for the field lists of no-cache and private and for anything that
     /// is not a token.
     let write_argument = func(name: string, text: string) -> string {
-        return if (name == "no-cache" || name == "private" || not headers.is_token(text)) -> quote(text)
+        return if (name == "no-cache" || name == "private" || !headers.is_token(text)) -> quote(text)
             else -> text;
     };
 

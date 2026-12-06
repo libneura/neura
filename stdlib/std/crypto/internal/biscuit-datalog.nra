@@ -37,7 +37,7 @@ export let BiscuitDatalog = module (
                 return false;
             }
             for (let i = 0; i < terms.length; i++) {
-                if (not terms[i].equals(predicate.terms[i])) {
+                if (!terms[i].equals(predicate.terms[i])) {
                     return false;
                 }
             }
@@ -160,7 +160,7 @@ export let BiscuitDatalog = module (
             }
         }
         for (let code in query.expressions) {
-            if (not expr.valid(code, variables)) {
+            if (!expr.valid(code, variables)) {
                 return false;
             }
         }
@@ -169,7 +169,7 @@ export let BiscuitDatalog = module (
 
     export let safe_rule = func(rule: Rule) -> bool {
         for (let term in rule.head.terms) {
-            if (term.kind == expr.Kind.Variable && not contains_variable(rule.query, term.text)) {
+            if (term.kind == expr.Kind.Variable && !contains_variable(rule.query, term.text)) {
                 return false;
             }
         }
@@ -195,7 +195,7 @@ export let BiscuitDatalog = module (
             if (term.kind == expr.Kind.Variable) {
                 match (bound(bindings, term.text, budget)?) {
                     Optional.Some(value) => {
-                        if (not value.equals(actual)) {
+                        if (!value.equals(actual)) {
                             return Result<bool>.Ok(false);
                         }
                     },
@@ -203,7 +203,7 @@ export let BiscuitDatalog = module (
                         bindings.append([term.text, actual]);
                     },
                 }
-            } else if (not term.equals(actual)) {
+            } else if (!term.equals(actual)) {
                 return Result<bool>.Ok(false);
             }
         }
@@ -297,7 +297,7 @@ export let BiscuitDatalog = module (
         registry: externals.Registry) -> Result<bool> {
         for (let code in query.expressions) {
             last result = expr.evaluate(code, bindings, func -> Result<Unit> => budget.step(), registry)?;
-            if (not (expr.as_bool(result)?)) {
+            if (!(expr.as_bool(result)?)) {
                 return Result<bool>.Ok(false);
             }
         }
@@ -392,12 +392,12 @@ export let BiscuitDatalog = module (
             func(bindings: [string, expr.Term][list], origins: uint32) -> Result<bool> {
                 found[0] = true;
                 last condition = evaluate(query, bindings, budget, registry)?;
-                return Result<bool>.Ok(kind == CheckKind.All ? not condition : condition);
+                return Result<bool>.Ok(kind == CheckKind.All ? !condition : condition);
             }, budget)?;
         if (kind == CheckKind.All) {
-            return Result<bool>.Ok(found[0] && not stopped);
+            return Result<bool>.Ok(found[0] && !stopped);
         }
-        return Result<bool>.Ok(kind == CheckKind.Reject ? not stopped : stopped);
+        return Result<bool>.Ok(kind == CheckKind.Reject ? !stopped : stopped);
     };
 
     let matches = func(queries: Query[list], kind: CheckKind, facts: Fact[list], index: int, inherited: uint32,
@@ -405,7 +405,7 @@ export let BiscuitDatalog = module (
         for (let query in queries) {
             last visible = trust(query.scopes, inherited, index, blocks);
             last success = query_matches(query, kind, facts, visible, budget, registry)?;
-            if (kind == CheckKind.Reject && not success) {
+            if (kind == CheckKind.Reject && !success) {
                 return Result<bool>.Ok(false);
             }
             if (kind != CheckKind.Reject && success) {
@@ -419,7 +419,7 @@ export let BiscuitDatalog = module (
         registry: externals.Registry) -> Result<Unit> {
         last inherited = block_trust(block, index, blocks);
         for (let check in block.checks) {
-            if (not (matches(check.queries, check.kind, facts, index, inherited, blocks, budget, registry)?)) {
+            if (!(matches(check.queries, check.kind, facts, index, inherited, blocks, budget, registry)?)) {
                 return fail<Unit>("biscuit.check", "a Datalog check did not match");
             }
         }

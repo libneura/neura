@@ -819,7 +819,7 @@ export let Sql = module (
                 return false;
             }
             for (let i in 0 .. cells.length) {
-                if (header.names[i] != that.header.names[i] || not cells[i].equals(that.cells[i])) {
+                if (header.names[i] != that.header.names[i] || !cells[i].equals(that.cells[i])) {
                     return false;
                 }
             }
@@ -1347,7 +1347,7 @@ export let Sql = module (
         .NoDiscard
         export let fetch = func(max: int) -> Result<immutable.ImmutableList<Row>> {
             return Result<immutable.ImmutableList<Row>>.Err(closed("cursor", "fetch")) unless open_now;
-            if (not remaining) {
+            if (!remaining) {
                 last none: Row[list] = new;
                 return Result<immutable.ImmutableList<Row>>.Ok(new immutable.ImmutableList<Row>(none));
             }

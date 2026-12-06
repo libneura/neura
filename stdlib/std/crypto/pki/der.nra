@@ -218,7 +218,7 @@ export let Der = module (
         /// above `max` is an `OutOfRange` error.
         .NoDiscard
         export let small_integer = func(max: int64) -> Result<int64> {
-            if (not (is_universal(TagInteger) || is_universal(TagEnumerated))) {
+            if (!(is_universal(TagInteger) || is_universal(TagEnumerated))) {
                 return fail<int64>(offset, "expected an INTEGER");
             }
             let _ = integer_content()?;
@@ -345,7 +345,7 @@ export let Der = module (
             } else {
                 for (let i = at; i < end(); i++) {
                     last c = data[i];
-                    if (not allowed_byte(kind, c)) {
+                    if (!allowed_byte(kind, c)) {
                         return fail<string>(i, "invalid character in string");
                     }
                     append_utf8(bytes, c as uint32);
@@ -514,7 +514,7 @@ export let Der = module (
         /// @brief The next element, fully checked.
         .NoDiscard
         export let next = func -> Result<Element> {
-            last e = read_header(data, position, limit, depth, max_depth, not checked)?;
+            last e = read_header(data, position, limit, depth, max_depth, !checked)?;
             position = e.end();
             return Result<Element>.Ok(e);
         };
@@ -522,7 +522,7 @@ export let Der = module (
         /// @brief The next element, which must have the universal tag `number`.
         .NoDiscard
         export let next_universal = func(number: int, name: string) -> Result<Element> {
-            if (not peek_is(Universal, number)) {
+            if (!peek_is(Universal, number)) {
                 if (position >= limit) {
                     return truncated<Element>(position, "missing " .. name);
                 }
@@ -534,7 +534,7 @@ export let Der = module (
         /// @brief The next element if it has the context tag [number], else None.
         .NoDiscard
         export let optional_context = func(number: int) -> Result<Optional<Element>> {
-            if (not peek_is(ContextSpecific, number)) {
+            if (!peek_is(ContextSpecific, number)) {
                 return Result<Optional<Element>>.Ok(Optional<Element>.None);
             }
             last e = next()?;
@@ -544,7 +544,7 @@ export let Der = module (
         /// @brief The next element if it has the universal tag, else None.
         .NoDiscard
         export let optional_universal = func(number: int) -> Result<Optional<Element>> {
-            if (not peek_is(Universal, number)) {
+            if (!peek_is(Universal, number)) {
                 return Result<Optional<Element>>.Ok(Optional<Element>.None);
             }
             last e = next()?;
@@ -657,7 +657,7 @@ export let Der = module (
             return truncated<Element>(p, "content runs past the end of the input");
         }
         if (class_bits == Universal) {
-            if ((number == TagSequence || number == TagSet) && not is_constructed) {
+            if ((number == TagSequence || number == TagSet) && !is_constructed) {
                 return fail<Element>(at, "SEQUENCE and SET must be constructed");
             }
             if (number != TagSequence && number != TagSet && number != 8 && number != 11 && is_constructed) {

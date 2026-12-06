@@ -132,7 +132,7 @@ export let TcpServer = module (
             },
         }
         last server = new TcpServer(new socket.Handle(id, text), new SocketAddr(address.ip, port), options.multipath);
-        if (has_settings && not at_bind) {
+        if (has_settings && !at_bind) {
             match (support.apply(id, options, text)) {
                 Result.Ok(_) => {},
                 Result.Err(problem) => {

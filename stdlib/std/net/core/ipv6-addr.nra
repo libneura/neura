@@ -292,7 +292,7 @@ export let Ipv6Addr = module (
         if (compressed && count > 7) {
             return failed(ParseErrorKind.Syntax, end, "'::' with eight groups");
         }
-        if (not compressed && count != 8) {
+        if (!compressed && count != 8) {
             return failed(ParseErrorKind.Syntax, end, "an address needs eight groups or '::'");
         }
         last groups: int[list] = new;

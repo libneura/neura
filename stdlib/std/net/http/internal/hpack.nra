@@ -323,16 +323,16 @@ export let Hpack = module (
                     }
                 }
                 list_size += (name_octets as int64) + (value_octets as int64) + (EntryOverhead as int64);
-                if (not kept || list_size > (list_limit as int64)) {
+                if (!kept || list_size > (list_limit as int64)) {
                     over = true;
                 }
-                if (not name_good || not value_good) {
+                if (!name_good || !value_good) {
                     invalid = true;
                 }
                 if (indexing) {
                     insert(name, value, name_octets, value_octets, name_good, value_good);
                 }
-                if (not over && not invalid) {
+                if (!over && !invalid) {
                     fields.append([name, value]);
                 }
             }
@@ -484,7 +484,7 @@ export let Hpack = module (
         .NoDiscard
         export let encode = func(fields: [string, string][list]) -> uint8[list] {
             last out: uint8[list] = new;
-            if (not started) {
+            if (!started) {
                 started = true;
                 write_integer(out, 32, 5, 0);
             }
@@ -505,7 +505,7 @@ export let Hpack = module (
                 }
                 last sensitive = name == "authorization" || name == "proxy-authorization" || name == "cookie"
                     || name == "set-cookie";
-                if (full_index > 0 && not sensitive) {
+                if (full_index > 0 && !sensitive) {
                     write_integer(out, 128, 7, full_index);
                     continue;
                 }

@@ -175,7 +175,7 @@ export let Framing = module (
             Compression.Identity => true,
             _ => false,
         };
-        return Result<uint8[list]>.Ok(encode_message(compress(compression, payload)?, not identity));
+        return Result<uint8[list]>.Ok(encode_message(compress(compression, payload)?, !identity));
     };
 
     /// @brief The message bytes of a frame received on a call whose `grpc-encoding` is `compression`, at most
@@ -367,7 +367,7 @@ export let Framing = module (
             let length: uint64 = 0;
             let i = 0;
             let done = false;
-            while (not done) {
+            while (!done) {
                 if (i == proto.MaxVarintBytes) {
                     return fail(status.Code.Internal, "length varint longer than 10 bytes");
                 }

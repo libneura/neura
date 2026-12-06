@@ -140,7 +140,7 @@ export let Paseto = module (
             last tag = words.slice(body, body.length - 32, body.length);
             last key_bytes = material();
             last expected = authenticate(key_bytes, nonce, ciphertext, footer, implicit_assertion);
-            if (not constant_time.ct_eq(tag, expected)) {
+            if (!constant_time.ct_eq(tag, expected)) {
                 return jose.fail<OpenedToken>("crypto.authentication", "authentication failed");
             }
             return Result<OpenedToken>.Ok(new OpenedToken(crypt(key_bytes, nonce, ciphertext), footer));
@@ -245,7 +245,7 @@ export let Paseto = module (
             last message = words.slice(body, 0, body.length - 64);
             last signature = words.slice(body, body.length - 64, body.length);
             last input = pae(new([words.utf8(PublicHeader), message, footer, implicit_assertion]));
-            if (not verifier.verify(input, signature)) {
+            if (!verifier.verify(input, signature)) {
                 return jose.fail<OpenedToken>("crypto.authentication", "authentication failed");
             }
             return Result<OpenedToken>.Ok(new OpenedToken(message, footer));

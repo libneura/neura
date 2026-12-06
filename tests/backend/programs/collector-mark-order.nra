@@ -24,11 +24,11 @@ let CollectorMarkOrder = module:program.Entry (
 
     let sum = func(node: Node) -> int {
         last left = node.left;
-        if (not left) {
+        if (!left) {
             return node.weight;
         }
         last right = node.right;
-        if (not right) {
+        if (!right) {
             trap_with_message("expected both children");
         }
         return node.weight + sum(left) + sum(right);

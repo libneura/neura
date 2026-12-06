@@ -306,8 +306,8 @@ let reference=func(value:&int)->&int=>value;'''
     def test_negation_words_keep_their_spelling(self):
         # docs/design/Expressions030.md, Tooling: `not` and `!` stay as written.
         source = """let Shape=class();let Circle=class:Shape();
-let f=func(a:bool,b:bool,s:Shape)->bool=>not a||not(a&&b)||!not b||!a||s is   not Circle;
-let g=func(a:bool)->bool=>not   [a][0];"""
+let f=func(a:bool,b:bool,s:Shape)->bool=>!a||!(a&&b)||!!b||!a||s is   not Circle;
+let g=func(a:bool)->bool=>![a][0];"""
         formatted = self.formatted(source)
         self.assertIn('=> not a || not (a && b) || !not b || !a || s is not Circle;', formatted)
         self.assertIn('=> not [a][0];', formatted)

@@ -169,7 +169,7 @@ let CapnProtoTests = module (
         let reached = test.assert_ok<capnp.CapnpStruct>(capnp.read(b.to_bytes()));
         let depth = 0;
         let failed = false;
-        while (not failed && depth < 80) {
+        while (!failed && depth < 80) {
             match (reached.struct_at(0)) {
                 result.Result.Ok(optional.Optional.Some(next)) => {
                     reached = next;

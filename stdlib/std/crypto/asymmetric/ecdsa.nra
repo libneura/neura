@@ -581,7 +581,7 @@ export let Ecdsa = module (
             match (entropy.os_bytes(g.size)) {
                 Result.Ok(bytes) => {
                     clear_high_bits(g, bytes);
-                    if (not optional_is_none(g.scalar_in_range(bytes))) {
+                    if (!optional_is_none(g.scalar_in_range(bytes))) {
                         last key = new EcPrivateKey(curve, bytes);
                         words.wipe(bytes);
                         return Result<EcPrivateKey>.Ok(key);
@@ -599,7 +599,7 @@ export let Ecdsa = module (
         while (true) {
             let bytes = random.fill(g.size);
             clear_high_bits(g, bytes);
-            if (not optional_is_none(g.scalar_in_range(bytes))) {
+            if (!optional_is_none(g.scalar_in_range(bytes))) {
                 last key = new EcPrivateKey(curve, bytes);
                 words.wipe(bytes);
                 return Result<EcPrivateKey>.Ok(key);

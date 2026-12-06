@@ -81,7 +81,7 @@ export let SocketOptions = module (
 
         /// @brief True when no option is set and multipath is off, so applying needs no host call.
         .Pure
-        export let is_empty = func -> bool => pairs.length == 0 && not multipath;
+        export let is_empty = func -> bool => pairs.length == 0 && !multipath;
 
         /// @brief The value set for option number `option`, or -1 when it is not set.
         .Pure
@@ -235,7 +235,7 @@ export let SocketOptions = module (
         export let build = func(kind: SocketKind) -> Result<SocketOptions> {
             let option = 1;
             while (option <= MultipathSlot) {
-                if (present[option] && not applies(option, kind)) {
+                if (present[option] && !applies(option, kind)) {
                     return invalid(name_of(option) .. " does not apply to a " .. kind.to_string() .. " socket");
                 }
                 option++;

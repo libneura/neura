@@ -20,7 +20,7 @@ let InternalTests = module (
             last name = registry.at(i).name;
             test.assert(name != "CertificateParts" && name != "Ticket" && name != "Launch");
             // Nor a type that mentions one: a list of them, or a function value's signature.
-            test.assert(name != "Ticket[list]" && not name.contains("Launch"));
+            test.assert(name != "Ticket[list]" && !name.contains("Launch"));
         }
     };
 
@@ -30,26 +30,26 @@ let InternalTests = module (
     };
 
     export let test_internal_constructors_are_not_exported = func() -> void {
-        test.assert(not types.of<ui.Url>().constructors[0].exported);
-        test.assert(not types.of<ui.Modifiers>().constructors[0].exported);
-        test.assert(not types.of<frozen.FrozenList<string>>().constructors[0].exported);
+        test.assert(!types.of<ui.Url>().constructors[0].exported);
+        test.assert(!types.of<ui.Modifiers>().constructors[0].exported);
+        test.assert(!types.of<frozen.FrozenList<string>>().constructors[0].exported);
     };
 
     export let test_internal_fields_are_not_exported = func() -> void {
         last pass = types.of<ui.View>().field("pass");
-        test.assert(not pass.exported);
-        test.assert(not pass.writable());
-        test.assert(not types.of<ui.Url>().field("text").exported);
-        test.assert(not types.of<ui.Component>().field("dirty").exported);
+        test.assert(!pass.exported);
+        test.assert(!pass.writable());
+        test.assert(!types.of<ui.Url>().field("text").exported);
+        test.assert(!types.of<ui.Component>().field("dirty").exported);
     };
 
     export let test_internal_methods_are_not_exported = func() -> void {
         last render = types.of<ui.Component>().method("render_now");
-        test.assert(not render.exported);
-        test.assert(not render.invocable);
+        test.assert(!render.exported);
+        test.assert(!render.invocable);
         last wire = types.of<sql.Value>().method("wire_text");
-        test.assert(not wire.exported);
-        test.assert(not wire.invocable);
+        test.assert(!wire.exported);
+        test.assert(!wire.invocable);
     };
 
     export let test_public_members_stay_exported = func() -> void {

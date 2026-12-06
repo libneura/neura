@@ -19,7 +19,7 @@ export let Event = module (
         /// @brief Removes the registration. It takes effect from the next emission: a handler removed
         /// during an emission is still called by it. A second call does nothing.
         export let unsubscribe = func {
-            if (not attached) {
+            if (!attached) {
                 return;
             }
             attached = false;

@@ -413,7 +413,7 @@ export let ProtoWire = module (
         export let read_string = func -> Result<string> {
             last bytes = read_bytes()?;
             last decoded = string.from_utf8(bytes);
-            if (not decoded[0]) {
+            if (!decoded[0]) {
                 return Result<string>.Err(errors.Error.Encoding { offset: offset - bytes.length,
                     message: "string field is not UTF-8" });
             }

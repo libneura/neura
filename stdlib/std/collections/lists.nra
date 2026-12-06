@@ -140,6 +140,6 @@ export let Lists = module (
         while (left.has_next() && right.has_next()) {
             return false unless left.next().equals(right.next());
         }
-        return not left.has_next() && not right.has_next();
+        return !left.has_next() && !right.has_next();
     };
 );

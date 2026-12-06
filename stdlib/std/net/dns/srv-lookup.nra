@@ -146,7 +146,7 @@ export let SrvLookup = module (
                     known = true;
                 }
             }
-            if (not known) {
+            if (!known) {
                 priorities.append(target.priority);
             }
         }

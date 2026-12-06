@@ -83,6 +83,6 @@ export let SseEvent = module (
             Optional.Some(y) => x == y,
             Optional.None => false,
         },
-        Optional.None => not is_some<int64>(b),
+        Optional.None => !is_some<int64>(b),
     };
 );

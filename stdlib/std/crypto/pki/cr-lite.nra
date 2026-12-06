@@ -99,13 +99,13 @@ export let CrLite = module (
                         break;
                     }
                 }
-                if (not present) {
+                if (!present) {
                     break;
                 }
-                result = not result;
+                result = !result;
                 state.next_layer();
             }
-            return inverted ? not result : result;
+            return inverted ? !result : result;
         };
 
         export override let equals = func(other: class) -> bool {

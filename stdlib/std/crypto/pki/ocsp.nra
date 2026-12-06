@@ -412,7 +412,7 @@ export let Ocsp = module (
     };
 
     let parse_cert_id = func(e: der.Element) -> Result<CertId> {
-        if (not e.is_universal(der.TagSequence)) {
+        if (!e.is_universal(der.TagSequence)) {
             return fail<CertId>(e.offset, "CertID must be a SEQUENCE");
         }
         let r = e.reader();
@@ -426,7 +426,7 @@ export let Ocsp = module (
 
     let parse_extensions = func(e: der.Element) -> Result<Extension[list]> {
         last list = e.explicit_inner()?;
-        if (not list.is_universal(der.TagSequence)) {
+        if (!list.is_universal(der.TagSequence)) {
             return fail<Extension[list]>(list.offset, "Extensions must be a SEQUENCE");
         }
         let out: Extension[list] = new;
@@ -440,7 +440,7 @@ export let Ocsp = module (
     .[NoDiscard, Since("0.3.0")]
     export let parse_request = func(bytes: uint8[list]) -> Result<OcspRequest> {
         last top = der.parse(bytes)?;
-        if (not top.is_universal(der.TagSequence)) {
+        if (!top.is_universal(der.TagSequence)) {
             return fail<OcspRequest>(0, "OCSPRequest must be a SEQUENCE");
         }
         let r = top.reader();
@@ -461,7 +461,7 @@ export let Ocsp = module (
         last list = tr.next_universal(der.TagSequence, "requestList")?;
         let ids: CertId[list] = new;
         for (let request in list.children()?) {
-            if (not request.is_universal(der.TagSequence)) {
+            if (!request.is_universal(der.TagSequence)) {
                 return fail<OcspRequest>(request.offset, "Request must be a SEQUENCE");
             }
             let rr = request.reader();
@@ -491,7 +491,7 @@ export let Ocsp = module (
     .[NoDiscard, Since("0.3.0")]
     export let parse_response = func(bytes: uint8[list]) -> Result<OcspResponse> {
         last top = der.parse(bytes)?;
-        if (not top.is_universal(der.TagSequence)) {
+        if (!top.is_universal(der.TagSequence)) {
             return fail<OcspResponse>(0, "OCSPResponse must be a SEQUENCE");
         }
         let r = top.reader();
@@ -515,14 +515,14 @@ export let Ocsp = module (
         match (r.optional_context(0)?) {
             Optional.Some(x) => {
                 last body = x.explicit_inner()?;
-                if (not body.is_universal(der.TagSequence)) {
+                if (!body.is_universal(der.TagSequence)) {
                     return fail<OcspResponse>(body.offset, "ResponseBytes must be a SEQUENCE");
                 }
                 let br = body.reader();
                 last type = (br.next_universal(der.TagOid, "responseType")?).oid()?;
                 last inner = (br.next_universal(der.TagOctetString, "response")?).octet_string()?;
                 br.finish()?;
-                if (not type.matches(oids.OcspBasic)) {
+                if (!type.matches(oids.OcspBasic)) {
                     return failure<OcspResponse>("ocsp.status", "unsupported OCSP response type " .. type.dotted);
                 }
                 basic = Optional<BasicResponse>.Some(parse_basic(inner)?);
@@ -530,7 +530,7 @@ export let Ocsp = module (
             Optional.None => {},
         }
         r.finish()?;
-        if (status == ResponseStatus.Successful && not is_some(basic)) {
+        if (status == ResponseStatus.Successful && !is_some(basic)) {
             return fail<OcspResponse>(0, "a successful response needs responseBytes");
         }
         return Result<OcspResponse>.Ok(new OcspResponse(status, basic, top.encoded()));
@@ -549,7 +549,7 @@ export let Ocsp = module (
     };
 
     let generalized_time = func(e: der.Element) -> Result<instant.Instant> {
-        if (not e.is_universal(der.TagGeneralizedTime)) {
+        if (!e.is_universal(der.TagGeneralizedTime)) {
             return fail<instant.Instant>(e.offset, "expected GeneralizedTime");
         }
         return e.time();
@@ -557,7 +557,7 @@ export let Ocsp = module (
 
     let parse_basic = func(bytes: uint8[list]) -> Result<BasicResponse> {
         last top = der.parse(bytes)?;
-        if (not top.is_universal(der.TagSequence)) {
+        if (!top.is_universal(der.TagSequence)) {
             return fail<BasicResponse>(0, "BasicOCSPResponse must be a SEQUENCE");
         }
         let r = top.reader();
@@ -620,7 +620,7 @@ export let Ocsp = module (
     /// parsed again from its DER. The signature algorithm and the signature are the ones given.
     let as_signed = func(given: BasicResponse) -> Result<BasicResponse> {
         last tbs = der.parse(given.tbs_bytes)?;
-        if (not tbs.is_universal(der.TagSequence)) {
+        if (!tbs.is_universal(der.TagSequence)) {
             return fail<BasicResponse>(0, "tbsResponseData must be a SEQUENCE");
         }
         let certs: Certificate[list] = new;
@@ -632,7 +632,7 @@ export let Ocsp = module (
     };
 
     let parse_single = func(e: der.Element) -> Result<SingleResponse> {
-        if (not e.is_universal(der.TagSequence)) {
+        if (!e.is_universal(der.TagSequence)) {
             return fail<SingleResponse>(e.offset, "SingleResponse must be a SEQUENCE");
         }
         let r = e.reader();
@@ -725,7 +725,7 @@ export let Ocsp = module (
             },
             Optional.None => {},
         }
-        if (nonce.length > 0 && not same(basic.nonce(), nonce)) {
+        if (nonce.length > 0 && !same(basic.nonce(), nonce)) {
             return failure<SingleResponse>("ocsp.nonce", "the response does not echo the request's nonce");
         }
         return Result<SingleResponse>.Ok(single);
@@ -776,15 +776,15 @@ export let Ocsp = module (
             return Result<Certificate>.Ok(issuer);
         }
         for (let candidate in basic.certificates) {
-            if (not names_responder(basic, candidate)) {
+            if (!names_responder(basic, candidate)) {
                 continue;
             }
-            if (not candidate.issuer.equals(issuer.subject)) {
+            if (!candidate.issuer.equals(issuer.subject)) {
                 return failure<Certificate>("ocsp.responder", "the delegated responder was not issued by the CA");
             }
             match (candidate.extended_key_usage) {
                 Optional.Some(eku) => {
-                    if (not eku.has(oids.OcspSigning)) {
+                    if (!eku.has(oids.OcspSigning)) {
                         return failure<Certificate>("ocsp.responder", "the delegated responder lacks id-kp-OCSPSigning");
                     }
                 },
@@ -792,7 +792,7 @@ export let Ocsp = module (
                     return failure<Certificate>("ocsp.responder", "the delegated responder lacks id-kp-OCSPSigning");
                 },
             }
-            if (not candidate.is_valid_at(at)) {
+            if (!candidate.is_valid_at(at)) {
                 return failure<Certificate>("ocsp.responder", "the delegated responder certificate is not valid now");
             }
             last check = verifier.verify_signature(candidate.signature_algorithm, issuer.public_key, candidate.tbs_bytes,

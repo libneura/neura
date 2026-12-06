@@ -706,7 +706,7 @@ export let Character = module (
     /// not validate, a pair that is not one traps with "invalid argument: not a surrogate pair".
     .[Pure, ThreadSafe]
     export let to_code_point = func(high: uint32, low: uint32) -> uint32 {
-        if (not is_surrogate_pair(high, low)) {
+        if (!is_surrogate_pair(high, low)) {
             trap_with_message("invalid argument: not a surrogate pair");
         }
         return ((high - MinHighSurrogate) << 10) + (low - MinLowSurrogate) + MinSupplementaryCodePoint;
@@ -884,7 +884,7 @@ export let Character = module (
 
     /// @brief Traps unless the value is U+10000 through U+10FFFF.
     let check_supplementary = func(code_point: uint32) {
-        if (not is_supplementary(code_point)) {
+        if (!is_supplementary(code_point)) {
             trap_with_message("invalid argument: not a supplementary code point");
         }
     };

@@ -170,7 +170,7 @@ export let Routing = module (
             last self = instance;
             last created = ui.component<Location>(location, new func(at: Location) -> ui.View =>
                 outlet_view(ui.slot(self.page_for(at))));
-            if (not created) {
+            if (!created) {
                 trap_with_message("the router did not create an outlet component");
             }
             outlet = created;
@@ -280,7 +280,7 @@ export let Routing = module (
             last key = at.route .. " " .. at.to_string();
             if (page_made && key == page_key) {
                 last cached = page;
-                if (not cached) {
+                if (!cached) {
                     trap_with_message("the router did not cache a page component");
                 }
                 return cached;
@@ -298,7 +298,7 @@ export let Routing = module (
                 last make = fallback;
                 next = make(at.path);
             }
-            if (not next) {
+            if (!next) {
                 trap_with_message("the router did not create a page component for " .. at.path);
             }
             page = next;
@@ -353,7 +353,7 @@ export let Routing = module (
         }
         last pieces = strings.split(path.slice(1, path.byte_length), "/");
         for (let i = 0; i < pieces.length; i++) {
-            if (not (i == pieces.length - 1 && pieces[i] == "")) {
+            if (!(i == pieces.length - 1 && pieces[i] == "")) {
                 parts.append(pieces[i]);
             }
         }
@@ -376,7 +376,7 @@ export let Routing = module (
             }
             if (is_parameter(piece)) {
                 last name = piece.slice(1, piece.byte_length - 1);
-                if (not is_name(name)) {
+                if (!is_name(name)) {
                     trap_with_message("invalid route pattern '" .. pattern .. "': '" .. name .. "' is not a parameter name");
                 }
                 for (let j = 0; j < names.length; j++) {
@@ -408,7 +408,7 @@ export let Routing = module (
             last byte = name.byte_at(i);
             last letter = (byte >= 65 && byte <= 90) || (byte >= 97 && byte <= 122) || byte == 95;
             last digit = byte >= 48 && byte <= 57;
-            if (not letter && not (digit && i > 0)) {
+            if (!letter && !(digit && i > 0)) {
                 return false;
             }
         }
@@ -431,8 +431,8 @@ export let Routing = module (
     // A literal segment wins over a parameter at the first position where the two routes differ.
     let more_specific = func(candidate: Route, best: Route) -> bool {
         for (let i = 0; i < candidate.segments.length; i++) {
-            last literal = not is_parameter(candidate.segments[i]);
-            last other = not is_parameter(best.segments[i]);
+            last literal = !is_parameter(candidate.segments[i]);
+            last other = !is_parameter(best.segments[i]);
             if (literal != other) {
                 return literal;
             }

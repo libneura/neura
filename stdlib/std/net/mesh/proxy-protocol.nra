@@ -439,7 +439,7 @@ export let ProxyProtocol = module (
         }
         out.append((family * 16 + proto) as uint8);
         for (let t in header.tlvs) {
-            if (not with_crc || t.type_code != TypeCrc32c) {
+            if (!with_crc || t.type_code != TypeCrc32c) {
                 put_tlv(body, t);
             }
         }
@@ -848,7 +848,7 @@ export let ProxyProtocol = module (
         if (name.length == 0) {
             return Result<Optional<unixes.UnixAddr>>.Ok(Optional<unixes.UnixAddr>.None);
         }
-        if (not abstract_namespace && not terminated) {
+        if (!abstract_namespace && !terminated) {
             return Result<Optional<unixes.UnixAddr>>.Err(parse_failure(ParseErrorKind.Syntax, offset,
                 "PROXY v2: Unix path has no NUL in its 108 bytes"));
         }
@@ -938,7 +938,7 @@ export let ProxyProtocol = module (
                 k += best_length;
                 continue;
             }
-            if (text != "" && not strings.ends_with(text, ":")) {
+            if (text != "" && !strings.ends_with(text, ":")) {
                 text ..= ":";
             }
             text ..= hex_group(groups[k] as int);

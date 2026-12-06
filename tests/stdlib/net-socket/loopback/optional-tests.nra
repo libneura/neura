@@ -243,7 +243,7 @@ let OptionalSocketFeatures = module (
         test.assert_ok<unit.Unit>(client.send(new([4])));
         test.assert_ok<unit.Unit>(client.send(new([5, 6, 7, 8, 9])));
         check_bytes(new([1, 2, 3]), receive_one(served));
-        test.assert(not served.truncated);
+        test.assert(!served.truncated);
         check_bytes(new([4]), receive_one(served));
         last cut = test.assert_some<uint8[list]>(
             test.assert_ok<optional.Optional<uint8[list]>>(served.receive_record(2)));

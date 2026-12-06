@@ -829,16 +829,31 @@ def test_step_limit(args, image):
 
 
 def test_drain_completes_responses(args, image):
-    host = Host(args, image, "--drain-timeout", "10")
+    host = Host(args, image, "--drain-timeout", "10", "--admin-listen", "127.0.0.1:0")
     try:
         results = {}
 
         def nap():
             results["nap"] = request(host.port, "GET", "/nap")
 
+        # The drain is asked for once a worker has the request: before that
+        # the request is not in flight, and a loaded machine can take longer
+        # to start the client than any fixed wait. The startup check's worker
+        # holds its slot until it is reaped, so the count is zero first.
+        admin = host.ports["admin"]
+
+        def running(wanted, alive=lambda: True):
+            deadline = time.time() + 30
+            while time.time() < deadline and alive():
+                if wanted(metric(admin, "neura_workers_running")):
+                    return True
+                time.sleep(0.02)
+            return False
+
+        check(running(lambda count: count == 0), "no worker holds a slot before the request")
         thread = threading.Thread(target=nap)
         thread.start()
-        time.sleep(0.4)
+        check(running(lambda count: (count or 0) >= 1, thread.is_alive), "a worker has the request when the drain starts")
         host.process.send_signal(TERMINATE)
         thread.join()
         code = host.process.wait(15)

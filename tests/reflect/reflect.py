@@ -20,6 +20,7 @@ nameable.
 
 Usage: reflect.py <neura>
 """
+import os
 import pathlib
 import platform
 import re
@@ -80,7 +81,9 @@ APP_EXPECTED = ('{"owner":{"name":"Ada","age":36},"total":12,"pin":"<redacted>"}
 
 # A build or check that imports every public module lowers the whole library,
 # which takes minutes on a loaded runner: this limit is there to stop a hang.
-WHOLE_LIBRARY_TIMEOUT = 900
+# NEURA_TEST_TIMEOUT_SCALE comes from CMake (docs/ContinuousIntegration.md);
+# under the sanitizers one such build has passed 900 seconds.
+WHOLE_LIBRARY_TIMEOUT = 900 * int(os.environ.get('NEURA_TEST_TIMEOUT_SCALE', '1'))
 
 
 def run(*arguments, cwd=None, timeout=300):

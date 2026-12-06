@@ -303,14 +303,15 @@ let reference=func(value:&int)->&int=>value;'''
         self.assertIn('    } unless x > 2;', formatted)
         self.assertIn('    return if (x > 0) -> 1;\n    else -> 2;', formatted)
 
-    def test_negation_words_keep_their_spelling(self):
-        # docs/design/Expressions030.md, Tooling: `not` and `!` stay as written.
+    def test_negation_spacing(self):
+        # docs/lang/CoreLanguage.md, Operators: prefix '!' against its
+        # operand, and '!is' as one operator.
         source = """let Shape=class();let Circle=class:Shape();
 let f=func(a:bool,b:bool,s:Shape)->bool=>!a||!(a&&b)||!!b||!a||s !is   Circle;
 let g=func(a:bool)->bool=>![a][0];"""
         formatted = self.formatted(source)
-        self.assertIn('=> not a || not (a && b) || !not b || !a || s is not Circle;', formatted)
-        self.assertIn('=> not [a][0];', formatted)
+        self.assertIn('=> !a || !(a && b) || !!b || !a || s !is Circle;', formatted)
+        self.assertIn('=> ![a][0];', formatted)
 
     def test_narrowing_colon_spacing(self):
         # docs/design/Expressions030.md, Tooling: `x is y: T`, and `?:` unchanged.
@@ -318,7 +319,7 @@ let g=func(a:bool)->bool=>![a][0];"""
 let f=func(s:Shape,c:bool)->int{if(s is   c2 :Circle&&c2.radius>0){return c2.radius;}if(s !is c3:Circle){return 0;}if(c?s is Circle:c){return 1;}return 2;};"""
         formatted = self.formatted(source)
         self.assertIn('    if (s is c2: Circle && c2.radius > 0) {\n', formatted)
-        self.assertIn('    if (s is not c3: Circle) {\n', formatted)
+        self.assertIn('    if (s !is c3: Circle) {\n', formatted)
         self.assertIn('    if (c ? s is Circle : c) {\n', formatted)
 
     def test_character_literals_keep_their_spelling(self):
@@ -489,13 +490,13 @@ a,   b: float64, // after a group
         self.assertIn("// after a group", formatted)
         self.assertIn("a, b: float64,", formatted)
 
-    def test_typeof_and_not_after_the_rewrite(self):
+    def test_typeof_and_negation_after_the_rewrite(self):
         # docs/design/Expressions030.md: `typeof(x)` is written against its
-        # parenthesis like a call; `not` is a word and groups what follows.
-        formatted = self.formatted("let a=typeof (v).name;\nlet b=not(x);\nlet c=not [x];\n")
+        # parenthesis like a call; '!' is written against its operand.
+        formatted = self.formatted("let a=typeof (v).name;\nlet b=! (x);\nlet c=! [x];\n")
         self.assertIn("typeof(v).name", formatted)
-        self.assertIn("not (x)", formatted)
-        self.assertIn("not [x]", formatted)
+        self.assertIn("!(x)", formatted)
+        self.assertIn("![x]", formatted)
 
     def test_labels_defaults_interpolation_and_nameof(self):
         # docs/design/Calls030.md, Grammar: a label is written 'name: value',

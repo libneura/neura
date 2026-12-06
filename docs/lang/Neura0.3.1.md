@@ -77,7 +77,7 @@ let Entry = class (
 );
 
 let message_or_empty = func(val: Entry) -> string {
-    if (not val) {
+    if (!val) {
         return "";
     }
     return val.message;  // val is non-nil here

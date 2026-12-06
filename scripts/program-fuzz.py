@@ -1223,7 +1223,7 @@ let s${k}_run = func(size: int32, faults: int32) -> int64 {
 
 def section_expressions(p, k):
     """The 0.3.0 expression forms (docs/design/Expressions030.md): string chains and `..=` over runtime text,
-    escapes and a character literal, a stepped inclusive range, `not`, `is not`, a narrowing `if`, `!==`,
+    escapes and a character literal, a stepped inclusive range, `!`, `!is`, a narrowing `if`, `!==`,
     `typeof`, `return if` and `return ... unless`; on the fault path, a chain whose middle operand indexes past
     its array, so the operands after it never run."""
     p.feature("expressions", "text")
@@ -1246,7 +1246,7 @@ let s${k}_level = func(item: S${k}Base) -> int32 {
     if (item is leaf: S${k}Leaf && leaf.extra > 0) {
         return leaf.level + leaf.extra;
     }
-    return item is not S${k}Leaf ? item.level : -1;
+    return item !is S${k}Leaf ? item.level : -1;
 };
 
 let s${k}_run = func(size: int32, faults: int32) -> int64 {
@@ -1265,7 +1265,7 @@ let s${k}_run = func(size: int32, faults: int32) -> int64 {
         check = mix(check, s${k}_level(item) as int64);
         text = text .. "|" .. typeof(item).name;
     }
-    if (not (text.byte_length == 0) && typeof(items[0]) !== typeof(items[1])) {
+    if (!(text.byte_length == 0) && typeof(items[0]) !== typeof(items[1])) {
         check = mix(check, marker as int64);
     }
     if ($fault) {

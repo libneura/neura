@@ -13,9 +13,9 @@ help: narrow the reference with an if condition
 error[E0475]: 'source' is closed at the end of its 'using' block, and its 'close' may keep it
   --> $DIR/using-kept-by-a-part-at-close.nra:41:5
    |
-41 |     using (source = make()) {
+41 |     using (const source = make()) {
    |     ^^^^^
-   |            ------ 'close' runs on this resource when the block is left
+   |                  ------ 'close' runs on this resource when the block is left
    |
    = note: 'close' is the last call that receives the resource; like a call in the block, it may not store it or hand it to code that may keep it
    = help: make 'close' keep nothing of the resource

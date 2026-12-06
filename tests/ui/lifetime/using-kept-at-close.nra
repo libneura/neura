@@ -16,7 +16,7 @@ let Resource = class implements closeable.Closeable (
 );
 
 let work = func() -> Result<int> {
-    using (source = new Resource()) {
+    using (const source = new Resource()) {
     }
     return Result<int>.Ok(0);
 };

@@ -20,7 +20,7 @@ let find = func(present: bool) -> Resource {
 
 let UsingNil = module:program.Entry (
     let work = func(present: bool) -> Result<int> {
-        using (source = find(present)) {
+        using (const source = find(present)) {
             console.print_line("body");
             return Result<int>.Ok(1);
         }

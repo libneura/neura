@@ -660,7 +660,7 @@ let App = module:program.Entry (
         }
     };
     let used = func() -> Result<int> {
-        using (source = new Resource()) {
+        using (const source = new Resource()) {
             let label = "deferred";
             defer console.print_line(label);
             console.print_line("body");

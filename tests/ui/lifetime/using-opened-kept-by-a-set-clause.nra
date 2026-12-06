@@ -23,7 +23,7 @@ let Resource = class implements closeable.Closeable (
 let open = func() -> Resource => new Resource();
 
 let work = func() -> Result<int> {
-    using (source = open()) {
+    using (const source = open()) {
         source.flush();
     }
     return Result<int>.Ok(0);

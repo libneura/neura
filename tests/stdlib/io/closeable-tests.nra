@@ -64,7 +64,7 @@ let CloseableTests = module (
     // A `using` block applies the same rule to the value it returns (docs/design/Lifetime030.md, through
     // std/io/internal/close-outcome.nra): its result equals release's for each outcome and close.
     let used = func(resource: Resource, body_ok: bool) -> result.Result<int> {
-        using (held = resource) {
+        using (const held = resource) {
             if (body_ok) {
                 return result.Result<int>.Ok(5);
             }

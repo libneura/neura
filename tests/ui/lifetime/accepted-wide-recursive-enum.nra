@@ -19,7 +19,7 @@ let leaves = iterator() -> int {
 };
 
 let read = func() -> Result<Wide> {
-    using (source = new Resource()) {
+    using (const source = new Resource()) {
         return Result<Wide>.Ok(Wide.Leaf);
     }
 };

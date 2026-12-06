@@ -232,7 +232,7 @@ return Result<int>.Ok(0);
 };
 let run = func(log: Log) -> Result<int> {
     defer log.end();
-    using (source = open()) {
+    using (const source = open()) {
         using(source);
     }
     return Result<int>.Ok(0);

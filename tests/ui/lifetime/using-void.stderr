@@ -1,7 +1,7 @@
 error[E0473]: 'using' needs a function that returns 'Result<T>'
   --> $DIR/using-void.nra:11:5
    |
-11 |     using (source = open()) {
+11 |     using (const source = open()) {
    |     ^^^^^ the function returns no result
    |
    = note: a failed close returns its error from the function

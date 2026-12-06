@@ -187,13 +187,13 @@ let resource = func(present: bool) -> Resource {
 };
 
 let using_constructor = func() -> result.Result<bool> {
-    using (opened = new Resource()) {
+    using (const opened = new Resource()) {
         return result.Result<bool>.Ok(opened.condition);
     }
 };
 
 let using_maybe = func(present: bool) -> result.Result<bool> {
-    using (opened = resource(present)) {  // W0006 resource(present) inferred-return
+    using (const opened = resource(present)) {  // W0006 resource(present) inferred-return
         return result.Result<bool>.Ok(opened.condition);
     }
 };

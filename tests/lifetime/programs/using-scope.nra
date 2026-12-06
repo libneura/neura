@@ -29,7 +29,7 @@ let fill = func(log: Log, count: int) -> void {
 
 let UsingScope = module:program.Entry (
     let work = func() -> Result<int> {
-        using (log = new Log()) {
+        using (const log = new Log()) {
             scope {
                 defer console.print_line("deferred in the scope, before the join");
                 spawn fill(log, 300);

@@ -2697,7 +2697,7 @@ let show = func(text: string) -> void {
 
 let twice = func(value: int) -> Result<int> {
     defer show("deferred");
-    using (guard = new countdown.Guard()) {
+    using (const guard = new countdown.Guard()) {
         return Result<int>.Ok(value * 2 + guard.closes);
     }
 };

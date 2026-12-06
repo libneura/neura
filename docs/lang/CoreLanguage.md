@@ -481,7 +481,7 @@ import Std.Fs.Path as paths;
 import * from Std.Core.Result;
 
 let first_bytes = func(path: paths.Path) -> Result<int> {
-    using (source = files.open(path, files.OpenMode.Read)?) {
+    using (const source = files.open(path, files.OpenMode.Read)?) {
         let data = source.read(16)?;
         return Result<int>.Ok(data.length);
     }

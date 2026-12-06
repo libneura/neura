@@ -7,7 +7,7 @@ let Resource = class implements closeable.Closeable (
 );
 let Owner = class ( export let kept: Resource = nil; );
 let work = func(owner: Owner) -> Result<int> {
-    using (source = new Resource()) {
+    using (const source = new Resource()) {
         let stash = func() -> void {
             owner.kept = source;
         };

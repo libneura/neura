@@ -1,8 +1,8 @@
 error[E0220]: 'using' binds one resource: using (const name = value) { ... }
-  --> $DIR/using-two.nra:11:22
+  --> $DIR/using-two.nra:11:28
    |
-11 |     using (a = open(), b = open()) {
-   |                      ^ a second resource begins here
+11 |     using (const a = open(), b = open()) {
+   |                            ^ a second resource begins here
    |
    = help: nest a second 'using' for a second resource
 

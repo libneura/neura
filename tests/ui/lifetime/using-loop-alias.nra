@@ -9,7 +9,7 @@ let Owner = class (
     export let kept: Resource = nil;
 );
 let work = func(owner: Owner) -> Result<int> {
-    using (source = new Resource()) {
+    using (const source = new Resource()) {
         let alias: Resource = nil;
         for (let round = 0; round < 2; round++) {
             owner.kept = alias;

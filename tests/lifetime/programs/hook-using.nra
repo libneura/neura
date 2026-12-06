@@ -27,7 +27,7 @@ let Resource = class implements closeable.Closeable (
 );
 
 let work = func() -> Result<Unit> {
-    using (source = new Resource("first")) {
+    using (const source = new Resource("first")) {
         redirect = true;
         console.print_line("body " + source.name);
     }

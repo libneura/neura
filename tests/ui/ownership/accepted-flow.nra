@@ -46,7 +46,7 @@ let flow = func(flag: bool, kind: Kind, items: int64[]) -> Result<Unit> {
         let task = spawn work();
         let _ = task.join() + owner.with_read<int64>(func(point: Point) -> int64 => point.x);
     }
-    using (resource = new Resource()) {
+    using (const resource = new Resource()) {
         let _ = owner.to_string();
     }
     let later = make();

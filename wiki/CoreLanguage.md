@@ -362,7 +362,7 @@ The declaration is a `let` that binds one name or destructures, under the ordina
 
 ### Nil conditions
 
-A class or interface reference used as a condition is true when it refers to an instance and false when it is `nil`. `if (value)` is `if (value != nil)`, and `if (!value)` is `if (value == nil)`. The same test applies in `while`, in the condition of `? :`, and to an operand of `!`, whose result is a `bool`.
+A class or interface reference used as a condition is true when it refers to an instance and false when it is `nil`. `if (value)` is `if (value != nil)`, and `if (!value)` is `if (value == nil)`. The same test applies in `while`, in the condition of an `if` expression, and to an operand of `!`, whose result is a `bool`.
 
 <!-- example: check -->
 ```neura
@@ -735,7 +735,7 @@ Arithmetic operands must have the same type. Remainder applies to integers. Bool
 14. `||`
 15. `??`, which associates to the right
 16. `..` and `..=` with an optional step in [range expressions](Collections#ranges), and `..` in [string chains](#string-chains)
-17. `? :`
+17. the [`if` expression](#conditional-values) `if (c) a else b`
 
 Assignments are statements. `=` stores a value and `+=`, `-=`, `*=`, `/=`, `%=`, `&=`, `^=`, `|=`, `<<=`, and `>>=` apply the corresponding binary operator before storing its result. Each compound assignment evaluates the destination's receiver and index once, reads the old value, then evaluates the right operand and stores the result. An operation that traps leaves the final store unexecuted.
 
@@ -774,13 +774,25 @@ let Point = record (x: int, y: int);
 let moved = func(from: Point, to: Point) -> bool => from !== to;
 ```
 
-A conditional expression `condition ? when_true : when_false` evaluates its Boolean condition and then evaluates only the selected arm. Both arm types must be assignable to the expression's expected type when one is available. Otherwise the first arm supplies the type, with contextual typing from the second arm for a first-arm `nil` or a numeric literal paired with a nonliteral. The conditional operator associates to the right.
+### Conditional values
+
+An `if` expression, `if (condition) when_true else when_false`, evaluates its Boolean condition and then evaluates only the selected arm. Both arm types must be assignable to the expression's expected type when one is available. Otherwise the first arm supplies the type, with contextual typing from the second arm for a first-arm `nil` or a numeric literal paired with a nonliteral. It is the loosest form: an arm extends as far right as it can, so `if (c) a else b + 1` is `if (c) a else (b + 1)`, and `else if` nests to the right. Both arms are required (`E0204` without `else`).
+
+An `if` expression stands wherever an expression does, except at the start of a statement, where `if` begins an `if` statement: `if (c) { f(); } else { g(); }` is a statement and `let x = if (c) 1 else 2;` is an expression. An arm is an expression: one that begins with `{` would be a block that yields a value, which waits for the lifetime milestone's `yield` ([E0289](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0289.md)), so a braced range used as an arm is written in parentheses, `if (c) ({0 .. n}) else ...`.
+
+<!-- example: check -->
+```neura
+let larger = func(a: int32, b: int32) -> int32 => if (a > b) a else b;
+let grade = func(x: int32) -> string => if (x > 9) "high" else if (x > 4) "mid" else "low";
+```
+
+The conditional operator `c ? a : b` is retired: it is [E0278](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0278.md), and `neura check --fix` writes `if (c) a else b`, which builds the same program. A conditional used as a whole statement, `c ? f() : g();`, becomes `if (c) { f(); } else { g(); }`.
 
 ### String chains
 
 `a .. b .. c` with `string` operands joins their text in written order ([design](https://github.com/Kayyo321/neura/blob/main/docs/design/Expressions030.md#string-chains), implemented, proposed). The first operand decides the role of `..`: a `string` makes a chain, and an integer makes a [range](Collections#ranges). A chain has two or more operands, each a `string`; nothing is converted, so a value of another type is `E1100`, with the suggestion to call `to_string()`. The operands are evaluated once each, left to right, and a trap stops the chain before any later operand runs. Empty operands and every byte are kept.
 
-`..` binds more loosely than every binary operator and `??`, and more tightly than `? :`: `a .. b == c` is `a .. (b == c)` (`E1100` at the `bool`), so write `(a .. b) == c`, and `c ? a .. b : d` takes the chain as its middle arm. Parentheses group a chain but do not make it a separate join (see below). Adjacent string literals fold at compile time, so `"hi " .. "there"` is the constant `"hi there"`. A chain takes no step, braces do not group it, and `..=` does not join text in an expression (`E0263`); as a statement, `text ..= more;` appends to a string.
+`..` binds more loosely than every binary operator and `??`, and more tightly than an `if` expression: `a .. b == c` is `a .. (b == c)` (`E1100` at the `bool`), so write `(a .. b) == c`, and `if (c) a .. b else d` takes the chain as its first arm. Parentheses group a chain but do not make it a separate join (see below). Adjacent string literals fold at compile time, so `"hi " .. "there"` is the constant `"hi there"`. A chain takes no step, braces do not group it, and `..=` does not join text in an expression (`E0263`); as a statement, `text ..= more;` appends to a string.
 
 <!-- example: run -->
 ```neura
@@ -1004,7 +1016,7 @@ true
 
 ### Return forms
 
-`return if` returns the value of the first arm whose condition holds, and `return value unless guard;` returns unless the guard holds ([design](https://github.com/Kayyo321/neura/blob/main/docs/design/Expressions030.md#return-forms), implemented, proposed).
+`return if (c) a else b;` returns the value of an [`if` expression](#conditional-values), and `return value unless guard;` returns unless the guard holds ([design](https://github.com/Kayyo321/neura/blob/main/docs/design/Expressions030.md#return-forms), implemented, proposed).
 
 <!-- example: run -->
 ```neura
@@ -1012,9 +1024,9 @@ import Std.Io.Console as console;
 import Std.Program as program;
 
 let sign = func(x: int) -> string {
-    return if (x > 0) -> "Positive";
-    else if (x == 0) -> "Zero";
-    else -> "Negative";
+    return if (x > 0) "Positive"
+    else if (x == 0) "Zero"
+    else "Negative";
 };
 
 let label = func(name: string) -> string {
@@ -1036,11 +1048,11 @@ Positive Zero Negative anonymous Ada
 
 | Rule | Detail |
 | --- | --- |
-| `return if (c1) -> v1; else if (c2) -> v2; else -> v3;` | It returns the value of the conditional `c1 ? v1 : c2 ? v2 : v3`: the conditions are evaluated in order until one holds, and only the selected value is evaluated and returned. Each arm is checked against the function's result type, which is the conditional's type, so arms of two classes that share an interface the function returns are accepted. An arm that leaves the function itself, such as one with postfix `?`, leaves from inside the arm. It behaves as `if (c1) { return v1; } else if (c2) { return v2; } else { return v3; }`. The `;` after a non-final arm is optional, so `return if (c) -> a else -> b;` is the same statement. The final `else` is required. |
+| `return if (c1) v1 else if (c2) v2 else v3;` | It returns the value of the `if` expression: the conditions are evaluated in order until one holds, and only the selected value is evaluated and returned. Each arm is checked against the function's result type, which is the expression's type, so arms of two classes that share an interface the function returns are accepted. An arm that leaves the function itself, such as one with postfix `?`, leaves from inside the arm. An `else` that begins a line may stand at the statement's indent. |
 | `return v unless g;` | The `bool` guard is evaluated first; when it is true nothing happens, otherwise `v` is evaluated and returned. It is `if (!(g)) { return v; }`. The guard covers the whole value, including a `return if` or a `return match`. |
 | `unless` is a guard only after a complete return value. | It is a [reserved word](#reserved-words), so it names only a member. A bare `return;` takes no guard. |
 | A guarded return can fall through. | It does not end a function that returns a value (`E0405`); a `return if` with its final `else` always returns. |
-| Arms are `-> value`. | A missing `->`, a missing final `else`, and an arm written as a block are `E0264`. Arms written as blocks that `yield` a value wait for the lifetime milestone. |
+| `return if (c) -> a; else -> b;` is retired. | It is [E0279](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0279.md), and `neura check --fix` removes each `->` and each `;` between the arms. An old form that no `if` expression holds as written (no final `else`, a block arm) is `E0279` without a fix. |
 
 ### Comparison chains
 
@@ -1061,11 +1073,11 @@ A program is accepted or rejected by its text alone: the limits below are consta
 | Template elements inside one another | 255 | [E1015](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E1015.md) |
 | Generic specialization | 32 nested instances, 4,096 instances, 4,096 parts of one instance's type arguments | [E0808](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0808.md), see [Polymorphism](Polymorphism) |
 
-**Syntax nesting.** The parser counts one level for each expression, statement, declaration, type, pattern, tag argument, law proposition, proof step and template element that is inside another, and one more for each operator of a chain that it reads from left to right: each binary operator of `a + b + c`, each call, member access, optional access, index and postfix `?` of `a.b(c)[d]?`, each `as` and `is`, each `??`, and the `? :` of a conditional. A parenthesized expression counts as an expression, so the `1` of a file-level `let v = ((1));` is at level 5: its statement, its declaration, its initializer and one level for each parenthesis. For example, a file-level `let` holds at most 4,093 nested parentheses or a chain of 4,092 `+` operators, and the body of a program's `main` 4,090 nested calls, 1,363 nested lambdas called in place, or 2,045 chained `.to_string()` calls. The parser reports the first construct that would be level 4,097 and checks nothing after it. The holes of a template continue the count of the element that holds them. An [external template](HtmlFactories#external-templates) is counted as a file of its own: its outermost element is at level 1, where the same template written in the source file continues the count of the declaration that holds it.
+**Syntax nesting.** The parser counts one level for each expression, statement, declaration, type, pattern, tag argument, law proposition, proof step and template element that is inside another, and one more for each operator of a chain that it reads from left to right: each binary operator of `a + b + c`, each call, member access, optional access, index and postfix `?` of `a.b(c)[d]?`, each `as` and `is`, and each `??`. A parenthesized expression counts as an expression, so the `1` of a file-level `let v = ((1));` is at level 5: its statement, its declaration, its initializer and one level for each parenthesis. For example, a file-level `let` holds at most 4,093 nested parentheses or a chain of 4,092 `+` operators, and the body of a program's `main` 4,090 nested calls, 1,363 nested lambdas called in place, or 2,045 chained `.to_string()` calls. The parser reports the first construct that would be level 4,097 and checks nothing after it. The holes of a template continue the count of the element that holds them. An [external template](HtmlFactories#external-templates) is counted as a file of its own: its outermost element is at level 1, where the same template written in the source file continues the count of the declaration that holds it.
 
 **Lowering nesting.** Lowering counts one level for each expression, statement, type, pattern and law item it lowers inside another, one more for each `if`, and one for each declaration it lowers or resolves inside another. A declaration whose type or value is used before lowering has resolved it is resolved at its first use, inside the declaration that uses it, so a chain of such uses nests: in `let a = b; let b = c; ...`, or in enums declared before the enums they hold, each declaration of the chain is lowered inside the one before, and the levels of all of them count together. Declaring each declaration before its uses keeps the chain flat. A cycle of declarations, such as enums that hold one another, nests as deep as the cycle is long. The code that lowering produces may nest at most as deep, so the arms of one `match` and the comparisons of one comparison chain, which lower one inside the next, count one level each. For example, a chain of aliases `let A0 = A1; let A1 = A2; ...` declared before their targets may be 3,071 long, and so may a chain or a cycle of enums whose payloads name the next enum; a `match` may have 6,141 arms. Some statements lower into more levels than they parse into, so lowering's limit is the one they reach first: the body of `main` holds 3,070 nested `if` blocks, 3,069 nested `for` loops or 2,047 nested `match` expressions, and a chain of 3,070 `?.` accesses or `??` operators.
 
-**Guaranteed nesting.** The table gives the depth to which each construct can be relied on to nest, written in a file-level declaration or in the body of a function declared in a file-level module. Each number is the smallest boundary of its row, rounded down, so it holds on every platform and leaves room for the code around the construct; code that is itself nested deeply leaves fewer levels for what is inside it. Every construct in the table nests at least 1,000 deep. Constructs it does not name, such as array literals, index chains or `? :`, have no guaranteed depth beyond the syntax and lowering limits, and interpolated strings, template elements and generic instances keep the smaller limits of the first table.
+**Guaranteed nesting.** The table gives the depth to which each construct can be relied on to nest, written in a file-level declaration or in the body of a function declared in a file-level module. Each number is the smallest boundary of its row, rounded down, so it holds on every platform and leaves room for the code around the construct; code that is itself nested deeply leaves fewer levels for what is inside it. Every construct in the table nests at least 1,000 deep. Constructs it does not name, such as array literals, index chains or `if` expressions, have no guaranteed depth beyond the syntax and lowering limits, and interpolated strings, template elements and generic instances keep the smaller limits of the first table.
 
 | Construct | Guaranteed |
 | --- | --- |

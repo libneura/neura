@@ -188,6 +188,10 @@ Each statement makes the declaration that the expression form `import:Path` made
 
 The Boolean negation is `!`, and a negated type test is `x !is T`, which narrows as `if (x !is name: T)` the way `is not` did ([Expressions](CoreLanguage.md#expressions)). `!is` is one operator: `!` touches `is`. The words are retired: `not x` is [E0277](../diagnostics/E0277.md) and `x is not T` is [E0291](../diagnostics/E0291.md); `neura check --fix` writes `!x` and `x !is T`, and a program builds the same image with either spelling. The `not` of a law's proposition is not affected.
 
+## `if` expressions
+
+A conditional value is written `if (c) a else b` ([Conditional values](CoreLanguage.md#conditional-values)), and a returned one `return if (c) a else b;`. An `if` expression stands wherever an expression does but at the start of a statement, an arm extends as far right as it can, and an arm that begins with `{` is [E0289](../diagnostics/E0289.md). The conditional operator is retired: `c ? a : b` is [E0278](../diagnostics/E0278.md), and `return if (c) -> a; else -> b;` is [E0279](../diagnostics/E0279.md); `neura check --fix` writes the new forms, and a program builds the same image with either spelling. A conditional used as a whole statement becomes an `if` statement.
+
 ## Laws
 
 0.3.1 ships Phase 1 of [laws and mathematical proofs](../design/Laws031.md): module-level `law (...)` declarations with `| proof:` and `proof let`, checked at compile time and erased before optimization and circuit conversion. Phases 2 to 4 of that design stay on the roadmap. The design page records the grammar, the proof rules, the NeuraIR revision, the diagnostics, and what 0.3.1 must demonstrate.

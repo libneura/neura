@@ -235,7 +235,7 @@ let walk = func(limit: int32, names: string[list]) -> int32 {
 - Three-part `for`: the initializer may declare a binding visible in the loop only; `for (;;)` loops forever. The step cannot contain `break`, `continue`, or `return`.
 - For-each evaluates the source once. It accepts an array, a list, or any `Std.Collections.Iterable<T>` (every standard collection). The element binding cannot destructure: write `for (let entry in map) { entry[0] ... }` for a map's `[K, V]` tuples.
 - Appending to or removing from a list while a for-each visits it traps (reason 5), even through another alias. Assigning elements by index is fine.
-- `cond ? a : b` evaluates only the chosen arm and associates to the right.
+- `if (cond) a else b` is an expression wherever an expression stands but at the start of a statement; it evaluates only the chosen arm, and `else if` nests to the right. `return if (c) a else b;` returns its value. The conditional operator `cond ? a : b` and `return if (c) -> a; else -> b;` are retired (E0278, E0279).
 
 ## Operators
 
@@ -258,7 +258,7 @@ Precedence, tightest first:
 | 13 | `&&` |
 | 14 | `\|\|` |
 | 15 | `..` with optional `: step` |
-| 16 | `? :` |
+| 16 | `if (c) a else b` |
 
 - Assignments are statements, not expressions: `=`, `+=`, `-=`, `*=`, `/=`, `%=`, `&=`, `^=`, `|=`, `<<=`, `>>=`. A compound assignment evaluates the target's receiver and index once.
 - `++x` yields the new value, `x++` the old one. They need a mutable numeric binding, field, or element.

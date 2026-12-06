@@ -100,7 +100,10 @@ Errors about declarations, scopes, and name resolution.
 | [E0274](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0274.md) | modifier written twice or in a combination that does not apply |
 | [E0275](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0275.md) | retired import expression |
 | [E0277](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0277.md) | retired 'not' operator |
+| [E0278](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0278.md) | retired conditional operator |
+| [E0279](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0279.md) | retired 'return if' arrows |
 | [E0284](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0284.md) | reserved word used as a name |
+| [E0289](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0289.md) | block arm of an if expression |
 | [E0291](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0291.md) | retired 'is not' |
 | [E0294](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0294.md) | retired modifier tag |
 | [E0301](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0301.md) | duplicate local binding |

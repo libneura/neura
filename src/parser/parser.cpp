@@ -3863,11 +3863,12 @@ private:
     // A postfix `?` (docs/design/Matching030.md) is decided by the next
     // token alone: one that can begin an expression makes the `?` the
     // conditional operator's, `.` is an error, and anything else makes it
-    // propagation.
+    // propagation. `!` followed by `is` begins the negated type test (or,
+    // spaced, its E0201 form), so `x? !is T` tests the propagated value.
     Expr propagation(std::size_t start, Expr result) {
         while (at("?")) {
             const auto& next = tokens_[cursor_ + 1];
-            if (begins_expression(next)) break;
+            if (begins_expression(next) && !at_negated_is(1)) break;
             if (next.kind == TokenKind::Symbol && next.text == ".")
                 throw Diagnostic(current().span, "'?' is followed by '.'").with_code("E0232")
                     .label("a postfix '?' cannot take a member")

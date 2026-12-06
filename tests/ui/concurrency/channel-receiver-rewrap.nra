@@ -1,7 +1,7 @@
 // A program cannot wrap a channel's identity again as a receiving end of
 // another element type (E0407): only `open` makes an end, so a value received
 // always has the type the channel was opened with.
-let channels = import:Std.Concurrent.Channel;
+import Std.Concurrent.Channel as channels;
 let Colour = enum (Red, Green);
 let run = func() {
     let [out, incoming, closer] = channels.open<uint32>(4);

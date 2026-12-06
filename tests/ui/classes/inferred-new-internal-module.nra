@@ -1,7 +1,7 @@
 // A class of a standard library module that only the library imports is not constructed by a program,
 // with or without its name (E0525): Std.DynamicForeign.Arena's constructor takes a scope of
 // Std.DynamicForeign.Internal.Scope.
-let arenas = import:Std.DynamicForeign.Arena;
+import Std.DynamicForeign.Arena as arenas;
 
 let run = func -> void {
     last arena = new arenas.Arena(new(true));

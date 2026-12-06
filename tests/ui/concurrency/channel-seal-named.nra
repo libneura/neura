@@ -1,6 +1,6 @@
 // The seal that `open` passes to an end's constructor is internal to the
 // channel module, so a program cannot name it to make an end itself.
-let channels = import:Std.Concurrent.Channel;
+import Std.Concurrent.Channel as channels;
 let Colour = enum (Red, Green);
 let run = func() {
     let [out, incoming, closer] = channels.open<uint32>(4);

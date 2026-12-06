@@ -3,12 +3,12 @@
 // CertificateParts is internal to the standard library, so it is not in the reflection universe, and
 // Certificate's constructor, which takes one, cannot be called dynamically: a program cannot make a
 // Certificate that `parse` did not read.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let certificate = import:Std.Crypto.Pki.Certificate;
-let registry = import:Std.Reflect.Core.TypeRegistry;
-let types = import:Std.Reflect.Type.TypeDescriptor;
-let variants = import:Std.Reflect.Dynamic.Variant;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Crypto.Pki.Certificate as certificate;
+import Std.Reflect.Core.TypeRegistry as registry;
+import Std.Reflect.Type.TypeDescriptor as types;
+import Std.Reflect.Dynamic.Variant as variants;
 
 export let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

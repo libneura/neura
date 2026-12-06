@@ -281,8 +281,8 @@ std::vector<std::string> public_modules(const fs::path& library) {
 fs::path write_walk(const fs::path& directory, const std::vector<std::string>& modules) {
     const auto path = directory / "walk.nra";
     std::ofstream out(path);
-    out << "let program = import:Std.Program;\n";
-    for (std::size_t i = 0; i < modules.size(); ++i) out << "let m" << i << " = import:" << modules[i] << ";\n";
+    out << "import Std.Program as program;\n";
+    for (std::size_t i = 0; i < modules.size(); ++i) out << "import " << modules[i] << " as m" << i << ";\n";
     out << "\nexport let Main = module : program.Entry (\n"
            "    export override let main = func(args: string[]) -> program.ExitCode {\n"
            "        return program.ExitCode.Ok;\n"
@@ -341,8 +341,8 @@ constexpr const char* fixture_hidden = R"(export let Hidden = module (
 );
 )";
 
-constexpr const char* fixture_boundary = R"(let hidden = import:Std.Zz.Internal.Hidden;
-let.promote _ = import:Std.Core.Optional;
+constexpr const char* fixture_boundary = R"(import Std.Zz.Internal.Hidden as hidden;
+import * from Std.Core.Optional;
 
 export let Boundary = module (
     let Secret = class (

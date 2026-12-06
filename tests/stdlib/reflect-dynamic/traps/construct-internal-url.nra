@@ -3,11 +3,11 @@
 // Url's constructor is internal to the standard library; only Std.Ui.url builds one, after checking the
 // scheme. Reflection treats an internal declaration as a program does, so it cannot build a Url that
 // holds a `javascript:` URL either.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let types = import:Std.Reflect.Type.TypeDescriptor;
-let ui = import:Std.Ui;
-let variants = import:Std.Reflect.Dynamic.Variant;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Reflect.Type.TypeDescriptor as types;
+import Std.Ui as ui;
+import Std.Reflect.Dynamic.Variant as variants;
 
 export let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

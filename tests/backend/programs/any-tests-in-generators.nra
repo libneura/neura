@@ -3,8 +3,8 @@
 // subject a test saves is read only by the test and the unpack, so it stays
 // out of the generator's state; the binding, which the arm reads after a
 // `yield`, is kept there.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let Shape = class (
     export let sides: int = 0;

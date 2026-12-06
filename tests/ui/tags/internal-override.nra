@@ -1,6 +1,6 @@
 // An override uses the method it replaces: outside the library, overriding an .Internal method is E0911.
 // The library is acme/ (in internal-override.files), whose own class Heavy overrides the method.
-let kit = import:Acme.Kit;
+import Acme.Kit as kit;
 
 let heavy: int32 = new kit.Heavy().total();
 

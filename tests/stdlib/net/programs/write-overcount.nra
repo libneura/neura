@@ -6,16 +6,16 @@
 // are ordinary values, so the library must not trust them. Both writes are
 // version 4 of neura.net.write ([count, code] answers, no timeout set), which
 // both forms bind since the write timeout.
-let console = import:Std.Io.Console;
-let duration = import:Std.Time.Duration;
-let errors = import:Std.Core.Error;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
-let strings = import:Std.Text.Strings;
-let tcp_listener = import:Std.Net.TcpListener;
-let tcp_pending = import:Std.Net.TcpPending;
-let tcp_stream = import:Std.Net.TcpStream;
-let.promote _ = import:Std.Core.Unit;
+import Std.Io.Console as console;
+import Std.Time.Duration as duration;
+import Std.Core.Error as errors;
+import Std.Program as program;
+import Std.Core.Result as result;
+import Std.Text.Strings as strings;
+import Std.Net.TcpListener as tcp_listener;
+import Std.Net.TcpPending as tcp_pending;
+import Std.Net.TcpStream as tcp_stream;
+import * from Std.Core.Unit;
 
 let text_of = func(outcome: result.Result<Unit>) -> string => match (outcome) {
     result.Result.Ok(_) => "Ok",

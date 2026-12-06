@@ -1,8 +1,8 @@
 // A class with no constructor of its own may extend a library class only when
 // the library class's constructor takes no arguments; Stopwatch's needs a
 // clock.
-let program = import:Std.Program;
-let stopwatches = import:Std.Time.Stopwatch;
+import Std.Program as program;
+import Std.Time.Stopwatch as stopwatches;
 
 let Timed = class : stopwatches.Stopwatch (
     export let laps: int = 0;

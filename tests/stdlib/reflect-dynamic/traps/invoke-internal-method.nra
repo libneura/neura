@@ -2,10 +2,10 @@
 // stderr: reflection: method wire_text of Value is not exported
 // A method internal to the standard library is not exported to reflection, so a program cannot call it
 // dynamically.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let sql = import:Std.Data.Sql;
-let variants = import:Std.Reflect.Dynamic.Variant;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Data.Sql as sql;
+import Std.Reflect.Dynamic.Variant as variants;
 
 export let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

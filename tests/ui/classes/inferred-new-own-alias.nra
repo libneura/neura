@@ -2,7 +2,7 @@
 // can be named. A class of the program's own that is called the same, and a binding to it, do not name the
 // library's class: the `new` is E0525, here inside a function declared after them. The library is
 // acme/kit.nra (in inferred-new-own-alias.files).
-let kit = import:Acme.Kit;
+import Acme.Kit as kit;
 
 let Hidden = class ( );
 export let Open = Hidden;

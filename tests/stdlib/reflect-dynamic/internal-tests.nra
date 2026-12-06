@@ -1,13 +1,13 @@
 // Declarations internal to the standard library (docs/design/Reflect030.md, The descriptor model): reflection
 // treats them as a program does. A type tagged `.Internal` is not in the universe, and a field, constructor
 // or method tagged `.Internal` is listed as not exported, so the dynamic layer refuses it.
-let certificate = import:Std.Crypto.Pki.Certificate;
-let frozen = import:Std.Collections.Frozen;
-let registry = import:Std.Reflect.Core.TypeRegistry;
-let sql = import:Std.Data.Sql;
-let test = import:Std.Test;
-let types = import:Std.Reflect.Type.TypeDescriptor;
-let ui = import:Std.Ui;
+import Std.Crypto.Pki.Certificate as certificate;
+import Std.Collections.Frozen as frozen;
+import Std.Reflect.Core.TypeRegistry as registry;
+import Std.Data.Sql as sql;
+import Std.Test as test;
+import Std.Reflect.Type.TypeDescriptor as types;
+import Std.Ui as ui;
 
 let InternalTests = module (
     export let test_an_internal_type_is_not_in_the_universe = func() -> void {

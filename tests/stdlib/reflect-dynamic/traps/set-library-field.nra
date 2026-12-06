@@ -1,10 +1,10 @@
 // status: 134
 // stderr: reflection: field core of RsaPublicKey is not (writable|exported)
 // A `last` field tagged .Internal cannot be written dynamically (docs/design/Reflect030.md, Dynamic values).
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let rsa = import:Std.Crypto.Asymmetric.Rsa;
-let variants = import:Std.Reflect.Dynamic.Variant;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Crypto.Asymmetric.Rsa as rsa;
+import Std.Reflect.Dynamic.Variant as variants;
 
 export let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

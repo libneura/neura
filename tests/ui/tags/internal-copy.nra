@@ -1,6 +1,6 @@
 // `new with` constructs a record of its source's class, so an .Internal record is copied only inside its
 // library (E0911).
-let kit = import:Acme.Kit;
+import Acme.Kit as kit;
 
 let run = func -> int32 {
     last pair = kit.give_pair();

@@ -1,14 +1,14 @@
 // test-options: --gpu=off --deny-all --max-steps 2000000000
-let certs = import:Std.Crypto.Pki.Certificate;
-let hex = import:Std.Encoding.Hex;
-let int64s = import:Std.Core.Int64;
-let paths = import:Std.Crypto.Pki.PathValidation;
-let sev = import:Std.Crypto.Enclave.SevSnp;
-let test = import:Std.Test;
-let time = import:Std.Time.Instant;
-let uint64s = import:Std.Core.UInt64;
-let vectors = import:SevSnpVectors;
-let.promote _ = import:Std.Core.Error;
+import Std.Crypto.Pki.Certificate as certs;
+import Std.Encoding.Hex as hex;
+import Std.Core.Int64 as int64s;
+import Std.Crypto.Pki.PathValidation as paths;
+import Std.Crypto.Enclave.SevSnp as sev;
+import Std.Test as test;
+import Std.Time.Instant as time;
+import Std.Core.UInt64 as uint64s;
+import SevSnpVectors as vectors;
+import * from Std.Core.Error;
 
 let SevSnpTests = module (
     let decode = func(text: string) -> uint8[list] => test.assert_ok(hex.decode(text));

@@ -1,12 +1,12 @@
-let.promote _ = import:Std.Core.Error;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Crypto.Pki.Certificate;
-let certificates = import:Std.Crypto.Pki.Certificate;
-let constant_time = import:Std.Crypto.Core.ConstantTime;
-let der = import:Std.Crypto.Pki.Der;
-let hashing = import:Std.Core.Hash;
-let sha2 = import:Std.Crypto.Hash.Sha2;
-let words = import:Std.Crypto.Internal.Words;
+import * from Std.Core.Error;
+import * from Std.Core.Result;
+import * from Std.Crypto.Pki.Certificate;
+import Std.Crypto.Pki.Certificate as certificates;
+import Std.Crypto.Core.ConstantTime as constant_time;
+import Std.Crypto.Pki.Der as der;
+import Std.Core.Hash as hashing;
+import Std.Crypto.Hash.Sha2 as sha2;
+import Std.Crypto.Internal.Words as words;
 
 /// @brief CRLite revocation checking with Bloom-filter cascades in Mozilla's filter-cascade format (Stdlib.md
 /// section 20.9).

@@ -66,7 +66,7 @@ bringing any names into scope. For an ordinary value, `let _ = expression;`
 evaluates the expression once and discards the result. This works for local,
 file, and module bindings. Each occurrence has no name to read or redeclare.
 
-An import statement anywhere else, such as in a class body or a function body, is `E0704`. The forms are:
+An import statement anywhere else, such as in a class body or a function body, is `E0704`, and so is `import` written as a value, as in `let console = import Std.Io.Console;`. The forms are:
 
 | Statement | Binds |
 | --- | --- |
@@ -79,7 +79,7 @@ An import statement anywhere else, such as in a class body or a function body, i
 | `import { Duration, Zero as Nothing } from Std.Time.Duration;` | the listed exports |
 | `import extensions from App.Words;` | nothing; it enables the module's [extension functions](#extension-sets) |
 
-`import` and `as` are keywords. `c`, `from` and `extensions` are words only in these places: `c` directly after `import` and before `(`, `extensions` directly after `import` and before `from`, and `from` after the `*`, the `}` or `extensions` of an import. A module path segment that is a reserved word, a listed name imported bare that is one, and an alias that is one are `E0284`. The retired expression form `import:Path` is `E0275`, whose fix writes these statements.
+`import` and `as` are keywords. `c`, `from` and `extensions` are words only in these places: `c` directly after `import` and before `(`, `extensions` directly after `import` and before `from`, and `from` after the `*`, the `}` or `extensions` of an import. A module path segment that is a reserved word, a listed name imported bare that is one, and an alias that is one are `E0284`. `_` is an alias only after a module, an artifact or a C header: in a list it would bind nothing, and is `E0202`. The retired expression form `import:Path` is `E0275`, whose fix writes these statements.
 
 For project-local modules, the qualified-name and file layout convention is described in [Project structure](ProjectStructure). The [multi-file example](https://github.com/Kayyo321/neura/blob/main/examples/modules/multi-file/main.nra) shows a project module importing another project module.
 
@@ -165,7 +165,7 @@ let same = words.shout("ready", marks: 2);
 | --- | --- |
 | A file or module enables its own extension functions and those of the modules it names in `import extensions from`. | A plain `import` enables nothing. Enabling is not inherited by importers, not exported, and not available in a function body. A module without extension functions is still imported. |
 | `value.name(arguments)` looks for an extension function last. | On the static type of `value`: an accessible member of the type or its bases and an intrinsic member, then a function of the [primitive companion](Types#primitive-companions), then the enabled extension functions named `name` whose first parameter accepts the receiver: an equal type, a base class or interface of it, the referent of a `&T`, or a type that [inference](Polymorphism#type-argument-inference) solves. The first step that finds something wins, so a member of the same name hides an extension function, and a private member, which is not accessible outside its class, does not. |
-| Two enabled extension functions that accept the receiver are `E0315`. | Whatever the order of the imports and however the receiver types relate. The qualified call `alias.name(value, ...)` is the way out. The alternatives of one `or func` group are one function, chosen by the overload rules. Without a set that enables it, the member is unknown (`E0305`), with a help naming the set when an imported module exports one. |
+| Two enabled extension functions that accept the receiver are `E0315`. | Whatever the order of the imports and however the receiver types relate. The qualified call `alias.name(value, ...)` is the way out, through the alias of an import of the set's module; a set enabled without such an import needs one written beside it. The alternatives of one `or func` group are one function, chosen by the overload rules. Without a set that enables it, the member is unknown (`E0305`), with a help naming the set when an imported module exports one. |
 | The call is the ordinary call `name(value, arguments)`. | The receiver is evaluated first and once, and is the first argument; named arguments and defaults apply to the others. A nil receiver is passed, not trapped. To change a primitive receiver, the first parameter is `&T`, and the receiver obeys the borrow rules of a `&T` argument. |
 | An extension function has the access of any function of its module. | It reaches no private member of the receiver's class, adds no storage, overrides nothing, and satisfies no interface requirement. `value.name` without a call is `E0316`: an extension function is not a bound method. |
 | The forms are checked as they are written. | `extension` on something that is not a function, without a parameter, in a class or a block, or with `static`, are `E0228`. A first parameter that is variadic, a bare type parameter without a bound, `void`, or a function type is `E0488`. |

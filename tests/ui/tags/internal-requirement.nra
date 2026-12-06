@@ -1,6 +1,6 @@
 // An implementation uses the requirement it implements: an interface with an .Internal requirement is
 // implemented only inside its library (E0911).
-let kit = import:Acme.Kit;
+import Acme.Kit as kit;
 
 let Mine = class implements kit.Scale (
     export let weigh = func -> int32 => 40;

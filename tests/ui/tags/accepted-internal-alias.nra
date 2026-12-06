@@ -1,6 +1,6 @@
 // An alias that the library exports names an .Internal class for a program: `new` constructs it under the
 // alias, and so does a `new` that writes no class. The library is acme/ (in accepted-internal-alias.files).
-let kit = import:Acme.Kit;
+import Acme.Kit as kit;
 
 let named: int32 = kit.take(new kit.Open());
 let inferred: int32 = kit.take(new);

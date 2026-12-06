@@ -1,7 +1,7 @@
 // Only an alias that the class's library declares names an .Internal class for a program. A class of the
 // program's own that is called the same, and a binding to it, name nothing of the library's: the `new`
 // is E0911 as without them. The library is acme/ (in internal-inferred-new-own-alias.files).
-let kit = import:Acme.Kit;
+import Acme.Kit as kit;
 
 let total: int32 = kit.take(new);
 

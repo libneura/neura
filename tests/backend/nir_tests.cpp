@@ -4405,9 +4405,9 @@ IrProgram constructorless_timed(const VisibilityFixture& fixture) {
 // Functions that reach a member of the program's own class Box through
 // `box`; a forge gives each of them the library object it takes first as the
 // receiver instead.
-constexpr const char* member_receiver_library = R"nra(let random = import:Std.Random.Random;
-let ui = import:Std.Ui;
-let secret = import:Std.Crypto.Core.SecretBytes;
+constexpr const char* member_receiver_library = R"nra(import Std.Random.Random as random;
+import Std.Ui as ui;
+import Std.Crypto.Core.SecretBytes as secret;
 
 export let Lib = module (
     export let Box = class (
@@ -4432,12 +4432,12 @@ export let Lib = module (
 );
 )nra";
 
-constexpr const char* member_receiver_main = R"nra(let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let random = import:Std.Random.Random;
-let ui = import:Std.Ui;
-let secret = import:Std.Crypto.Core.SecretBytes;
-let lib = import:LIB;
+constexpr const char* member_receiver_main = R"nra(import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Random.Random as random;
+import Std.Ui as ui;
+import Std.Crypto.Core.SecretBytes as secret;
+import LIB as lib;
 
 export let Main = module : program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
@@ -4673,8 +4673,8 @@ NEURA_TEST(nir, a_derived_constructor_runs_its_base_constructor_first) {
     fs::remove_all(directory);
     fs::create_directories(directory);
     const auto library = fs::canonical(environment.source_dir / "stdlib");
-    std::ofstream(directory / "lib.nra") << R"nra(let sw = import:Std.Time.Stopwatch;
-let clocks = import:Std.Time.SystemClock;
+    std::ofstream(directory / "lib.nra") << R"nra(import Std.Time.Stopwatch as sw;
+import Std.Time.SystemClock as clocks;
 
 export let Lib = module (
     export let M = class : sw.Stopwatch (
@@ -4695,9 +4695,9 @@ export let Lib = module (
     export let make = func(n: int) -> D => new D(n);
 );
 )nra";
-    const std::string main_text = R"nra(let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let lib = import:LIB;
+    const std::string main_text = R"nra(import Std.Io.Console as console;
+import Std.Program as program;
+import LIB as lib;
 
 export let Main = module : program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
@@ -4827,9 +4827,9 @@ NEURA_TEST(nir, a_closure_environment_has_one_invoke) {
     };
 );
 )nra";
-    const std::string main_text = R"nra(let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let lib = import:LIB;
+    const std::string main_text = R"nra(import Std.Io.Console as console;
+import Std.Program as program;
+import LIB as lib;
 
 export let Main = module : program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
@@ -4920,7 +4920,7 @@ NEURA_TEST(nir, a_program_uses_no_member_tagged_internal) {
     fs::remove_all(directory);
     fs::create_directories(directory);
     const auto library = fs::canonical(environment.source_dir / "stdlib");
-    std::ofstream(directory / "lib.nra") << R"nra(let ui = import:Std.Ui;
+    std::ofstream(directory / "lib.nra") << R"nra(import Std.Ui as ui;
 
 export let Lib = module (
     export let describe = func(view: ui.View) -> string {
@@ -4931,10 +4931,10 @@ export let Lib = module (
     export let current = func(top: ui.Component) -> bool => top.current_view() == nil;
 );
 )nra";
-    const std::string main_text = R"nra(let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let ui = import:Std.Ui;
-let lib = import:LIB;
+    const std::string main_text = R"nra(import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Ui as ui;
+import LIB as lib;
 
 let labelled = html(label: string) {
     <p title={label}>{label}</p>
@@ -5294,13 +5294,13 @@ NEURA_TEST(nir, a_program_names_no_type_or_constructor_tagged_internal) {
          {}},
     };
     const auto module_text = [](const Case& item) {
-        return "let based = import:Std.Zz.Based;\nlet kinds = import:Std.Zz.Kinds;\n\nexport let Lib = module (\n    " +
+        return "import Std.Zz.Based as based;\nimport Std.Zz.Kinds as kinds;\n\nexport let Lib = module (\n    " +
                item.declarations + (item.declarations.empty() ? "" : "\n    ") +
                "export let run = func -> int {\n        " + item.run + "\n    };\n);\n";
     };
     const auto program_text = [](const std::string& import) {
-        return "let console = import:Std.Io.Console;\nlet program = import:Std.Program;\nlet lib = import:" + import +
-               ";\n\nexport let Main = module : program.Entry (\n"
+        return "import Std.Io.Console as console;\nimport Std.Program as program;\nimport " + import +
+               " as lib;\n\nexport let Main = module : program.Entry (\n"
                "    export override let main = func(args: string[]) -> program.ExitCode {\n"
                "        console.print_line(lib.run().to_string());\n        return program.ExitCode.Ok;\n    };\n);\n";
     };
@@ -5402,9 +5402,9 @@ NEURA_TEST(nir, nothing_in_a_derived_constructors_first_statement_leaves_it) {
     fs::remove_all(directory);
     fs::create_directories(directory);
     const auto library = fs::canonical(environment.source_dir / "stdlib");
-    std::ofstream(directory / "lib.nra") << R"nra(let sequence = import:Std.Collections.Sequence;
-let sw = import:Std.Time.Stopwatch;
-let clocks = import:Std.Time.SystemClock;
+    std::ofstream(directory / "lib.nra") << R"nra(import Std.Collections.Sequence as sequence;
+import Std.Time.Stopwatch as sw;
+import Std.Time.SystemClock as clocks;
 
 export let Lib = module (
     let clamp = func(n: int) -> int {
@@ -5497,9 +5497,9 @@ export let Lib = module (
     };
 );
 )nra";
-    const std::string main_text = R"nra(let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let lib = import:LIB;
+    const std::string main_text = R"nra(import Std.Io.Console as console;
+import Std.Program as program;
+import LIB as lib;
 
 export let Main = module : program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
@@ -5738,9 +5738,9 @@ NEURA_TEST(nir, the_root_class_and_reference_layouts_of_a_nir_are_the_compilers_
     };
 );
 )nra";
-    std::ofstream(directory / "imports.nra") << R"nra(let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let lib = import:"lib.nir".Lib;
+    std::ofstream(directory / "imports.nra") << R"nra(import Std.Io.Console as console;
+import Std.Program as program;
+import "lib.nir".Lib as lib;
 
 export let Main = module : program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
@@ -5851,7 +5851,7 @@ NEURA_TEST(nir, only_a_closure_construction_makes_a_closure_environment) {
     const auto copied = directory / "library";
     fs::copy(environment.source_dir / "stdlib", copied, fs::copy_options::recursive);
     fs::create_directories(copied / "std" / "zz");
-    std::ofstream(copied / "std" / "zz" / "guarded.nra") << R"nra(let console = import:Std.Io.Console;
+    std::ofstream(copied / "std" / "zz" / "guarded.nra") << R"nra(import Std.Io.Console as console;
 
 export let Guarded = module (
     export let Guard = class (
@@ -5862,8 +5862,8 @@ export let Guarded = module (
 );
 )nra";
     const auto library = fs::canonical(copied);
-    std::ofstream(directory / "lib.nra") << R"nra(let guarded = import:Std.Zz.Guarded;
-let console = import:Std.Io.Console;
+    std::ofstream(directory / "lib.nra") << R"nra(import Std.Zz.Guarded as guarded;
+import Std.Io.Console as console;
 
 export let Lib = module (
     export let Mark = class : guarded.Guard (
@@ -5894,9 +5894,9 @@ export let Lib = module (
     export let sub = func() -> Base => new Sub();
 );
 )nra";
-    const std::string main_text = R"nra(let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let lib = import:LIB;
+    const std::string main_text = R"nra(import Std.Io.Console as console;
+import Std.Program as program;
+import LIB as lib;
 
 export let Main = module : program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
@@ -5979,8 +5979,8 @@ NEURA_TEST(nir, closure_receivers_and_generic_allocations_state_what_the_class_r
     fs::remove_all(directory);
     fs::create_directories(directory);
     const auto library = fs::canonical(environment.source_dir / "stdlib");
-    std::ofstream(directory / "main.nra") << R"nra(let console = import:Std.Io.Console;
-let program = import:Std.Program;
+    std::ofstream(directory / "main.nra") << R"nra(import Std.Io.Console as console;
+import Std.Program as program;
 
 let G = class<T> (
     export let value: T;

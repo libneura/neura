@@ -4,9 +4,9 @@
 // arguments, then the class's field initializers. Down a chain of a program
 // class, a program class and the library class, each constructor runs once,
 // base first.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let walk = import:Std.Reflect.Codec.Walk;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Reflect.Codec.Walk as walk;
 
 let Plain = class : walk.WalkEngine (
     export let extra: int = 7;

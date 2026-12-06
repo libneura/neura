@@ -174,6 +174,20 @@ CATEGORIES = {
         skip=HISTORY + ("tests/ui/classes/override-interface-only*", "docs/diagnostics/E0591.md"),
         spelling=r"\boverride\s+",
     ),
+    # The retired 'import:' expression (E0275): a declaration whose whole
+    # value is 'import:', at file or module level, becomes one or two
+    # import statements (Modules.md, Imports). Its own tests keep the old
+    # form: the image identity rows of tests/imports, and the UI tests and
+    # pages of E0275.
+    "imports": Category(
+        codes=("E0275",),
+        skip=HISTORY + ("tests/imports/*", "tests/ui/parser/retired-import*", "docs/diagnostics/E0275.md",
+                        "docs/lang/Neura0.3.1.md"),
+        prose=r"\bimport:|\blet\.(?:promote|extensions)\b",
+        # From the declaration's introducer to its ';', after which a second
+        # statement is written.
+        spelling=r"\b(?:let|const)(?:\.(?:promote|extensions))?\s+\w+\s*=\s*import:[^;]*;",
+    ),
 }
 
 # Strings in tests that may hold Neura source, as (pattern, group, raw).
@@ -189,7 +203,7 @@ EMBEDDED = {
     ".cpp": [re.compile(r'R"([^(\s]*)\((.*?)\)\1"', re.DOTALL)],
     ".hpp": [re.compile(r'R"([^(\s]*)\((.*?)\)\1"', re.DOTALL)],
 }
-NEURA_HINT = re.compile(r"\b(let|func|import:|class|module|enum)\b")
+NEURA_HINT = re.compile(r"\b(let|func|import|class|module|enum)\b")
 
 
 @dataclasses.dataclass

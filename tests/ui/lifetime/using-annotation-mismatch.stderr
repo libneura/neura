@@ -1,0 +1,8 @@
+error[E0403]: expected Other, got Resource
+  --> $DIR/using-annotation-mismatch.nra:14:32
+   |
+14 |     using (const held: Other = new Resource()) {
+   |                                ^^^^^^^^^^^^^^ expected Other, found Resource
+   |                        ----- expected because of this type
+
+For more information about this error, try `neura explain E0403`.

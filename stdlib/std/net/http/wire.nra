@@ -115,7 +115,7 @@ export let Wire = module (
 
         /// @brief Equal when every limit and the known methods (in order) are equal.
         export override let equals = func(other: class) -> bool {
-            if (other is not limits: Limits) {
+            if (other !is limits: Limits) {
                 return false;
             }
             return max_head_bytes == limits.max_head_bytes && max_header_fields == limits.max_header_fields
@@ -183,7 +183,7 @@ export let Wire = module (
 
         /// @brief Equal parts and equal header maps.
         export override let equals = func(other: class) -> bool {
-            if (other is not head: RequestHead) {
+            if (other !is head: RequestHead) {
                 return false;
             }
             return method == head.method && target == head.target && version == head.version
@@ -241,7 +241,7 @@ export let Wire = module (
 
         /// @brief Equal parts and equal header maps.
         export override let equals = func(other: class) -> bool {
-            if (other is not head: ResponseHead) {
+            if (other !is head: ResponseHead) {
                 return false;
             }
             return version == head.version && status == head.status && reason == head.reason

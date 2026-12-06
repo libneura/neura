@@ -165,7 +165,7 @@ export let Headers = module (
 
         /// @brief Equal when both hold the same fields in the same order, names compared without case.
         export override let equals = func(other: class) -> bool {
-            if (other is not map: Headers) {
+            if (other !is map: Headers) {
                 return false;
             }
             if (map.size() != names.length) {

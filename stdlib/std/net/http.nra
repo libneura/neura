@@ -284,7 +284,7 @@ export let Http = module (
 
         /// @brief Equal subject, scheme and scopes.
         export override let equals = func(other: class) -> bool {
-            if (other is not p: Principal) {
+            if (other !is p: Principal) {
                 return false;
             }
             if (p.subject != subject || p.scheme != scheme) {
@@ -379,7 +379,7 @@ export let Http = module (
 
         /// @brief Equal pairs in equal order.
         export override let equals = func(other: class) -> bool {
-            if (other is not p: Params) {
+            if (other !is p: Params) {
                 return false;
             }
             if (p.size() != names.length) {

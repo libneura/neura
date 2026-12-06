@@ -52,7 +52,7 @@ export let AlgorithmIdentifier = module (
         };
 
         export override let equals = func(other: class) -> bool {
-            if (other is not that: AlgorithmIdentifier) {
+            if (other !is that: AlgorithmIdentifier) {
                 return false;
             }
             return same_bytes(der_bytes, that.der_bytes);
@@ -87,7 +87,7 @@ export let AlgorithmIdentifier = module (
         };
 
         export override let equals = func(other: class) -> bool {
-            if (other is not that: RsaPssParameters) {
+            if (other !is that: RsaPssParameters) {
                 return false;
             }
             return hash.equals(that.hash) && mask_generation.equals(that.mask_generation)

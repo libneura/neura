@@ -63,7 +63,7 @@ export let Cache = module (
 
         /// @brief Equal status, fields, content and times.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: StoredResponse) {
+            if (other !is that: StoredResponse) {
                 return false;
             }
             if (status != that.status || !fields.equals(that.fields) || body.length != that.body.length
@@ -131,7 +131,7 @@ export let Cache = module (
 
         /// @brief Equal terms.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: AgeTerms) {
+            if (other !is that: AgeTerms) {
                 return false;
             }
             return to_string() == that.to_string();

@@ -91,7 +91,7 @@ export let BiscuitKeys = module (
         };
 
         export override let equals = func(other: class) -> bool {
-            if (other is not key: PublicKey) {
+            if (other !is key: PublicKey) {
                 return false;
             }
             return algorithm == key.algorithm && constant_time.ct_eq(to_bytes(), key.to_bytes());

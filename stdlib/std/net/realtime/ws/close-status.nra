@@ -73,7 +73,7 @@ export let CloseStatus = module (
 
         /// @brief Equal when the code and reason are.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: CloseReason) {
+            if (other !is that: CloseReason) {
                 return false;
             }
             return code == that.code && reason == that.reason;
@@ -111,7 +111,7 @@ export let CloseStatus = module (
 
         /// @brief Equal when the status and message are.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: ProtocolFailure) {
+            if (other !is that: ProtocolFailure) {
                 return false;
             }
             return status == that.status && text == that.message();

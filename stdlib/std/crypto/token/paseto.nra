@@ -55,7 +55,7 @@ export let Paseto = module (
         /// @see [Std.Crypto.Token.Paseto](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Paseto)
         .Since("0.3.0")
         export override let equals = func(other: class) -> bool {
-            if (other is not that: OpenedToken) {
+            if (other !is that: OpenedToken) {
                 return false;
             }
             return constant_time.ct_eq(payload_bytes, that.payload_bytes)

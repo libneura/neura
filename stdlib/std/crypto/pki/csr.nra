@@ -43,7 +43,7 @@ export let Csr = module (
         export let encode = func -> uint8[list] => writer.sequence(new([writer.oid(type), writer.set(values)]));
 
         export override let equals = func(other: class) -> bool {
-            if (other is not Attribute) {
+            if (other !is Attribute) {
                 return false;
             }
             last a = encode();

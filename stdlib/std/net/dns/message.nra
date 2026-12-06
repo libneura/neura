@@ -88,7 +88,7 @@ export let Message = module (
 
         /// @brief Equal when code and bytes are.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: EdnsOption) {
+            if (other !is that: EdnsOption) {
                 return false;
             }
             return code == that.code && same_bytes(data, that.data);
@@ -137,7 +137,7 @@ export let Message = module (
 
         /// @brief Equal when every field and option is.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: Edns) {
+            if (other !is that: Edns) {
                 return false;
             }
             if (udp_payload_size != that.udp_payload_size || extended_rcode != that.extended_rcode
@@ -211,7 +211,7 @@ export let Message = module (
 
         /// @brief Equal when the name (ignoring case), type and class are.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: Question) {
+            if (other !is that: Question) {
                 return false;
             }
             return qtype == that.qtype && qclass == that.qclass && name.equals(that.name);
@@ -262,7 +262,7 @@ export let Message = module (
 
         /// @brief Equal when owner (ignoring case), type, class, TTL and data are.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: ResourceRecord) {
+            if (other !is that: ResourceRecord) {
                 return false;
             }
             return rtype == that.rtype && rclass == that.rclass && ttl == that.ttl && name.equals(that.name)

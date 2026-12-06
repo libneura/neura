@@ -54,7 +54,7 @@ export let Extensions = module (
         };
 
         export override let equals = func(other: class) -> bool {
-            if (other is not that: Extension) {
+            if (other !is that: Extension) {
                 return false;
             }
             return that.oid.equals(oid) && that.critical == critical && same(that.value, value);

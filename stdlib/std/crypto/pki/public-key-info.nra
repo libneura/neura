@@ -159,7 +159,7 @@ export let PublicKeyInfo = module (
         };
 
         export override let equals = func(other: class) -> bool {
-            if (other is not that: SubjectPublicKeyInfo) {
+            if (other !is that: SubjectPublicKeyInfo) {
                 return false;
             }
             if (that.der_bytes.length != der_bytes.length) {

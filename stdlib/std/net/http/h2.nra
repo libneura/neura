@@ -170,7 +170,7 @@ export let H2 = module (
 
         /// @brief Equal fields.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: FrameHeader) {
+            if (other !is that: FrameHeader) {
                 return false;
             }
             return length == that.length && frame_type == that.frame_type && flags == that.flags
@@ -221,7 +221,7 @@ export let H2 = module (
 
         /// @brief Equal settings in the same order.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: Settings) {
+            if (other !is that: Settings) {
                 return false;
             }
             return to_string() == that.to_string();

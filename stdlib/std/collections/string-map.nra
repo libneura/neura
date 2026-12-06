@@ -340,7 +340,7 @@ export let StringMap = module (
         /// @brief Another StringMap with the same size in which, for each of its
         /// entries, this map holds an equal value for the key.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: StringMap<V>) {
+            if (other !is that: StringMap<V>) {
                 return false;
             }
             if (that.size() != core.count) {

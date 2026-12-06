@@ -99,7 +99,7 @@ export let TraceParent = module (
 
         /// @brief Equal when the version, both ids and the flags are.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: TraceParent) {
+            if (other !is that: TraceParent) {
                 return false;
             }
             return version == that.version && flags == that.flags && same_bytes(trace_id, that.trace_id)

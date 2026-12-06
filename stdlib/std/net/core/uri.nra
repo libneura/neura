@@ -176,7 +176,7 @@ export let Uri = module (
 
         /// @brief Equal when every component is equal as written (not normalized).
         export override let equals = func(other: class) -> bool {
-            if (other is not that: Uri) {
+            if (other !is that: Uri) {
                 return false;
             }
             return to_string() == that.to_string();

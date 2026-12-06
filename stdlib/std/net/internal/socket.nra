@@ -20,7 +20,7 @@ export let Socket = module (
 
         /// @brief Equal when the identifier and the address text are equal.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: Handle) {
+            if (other !is that: Handle) {
                 return false;
             }
             return id == that.id && address == that.address;

@@ -94,7 +94,7 @@ export let LocalDate = module (
         /// @brief Tests whether the year, month, and day all agree.
         /// Reading the argument can run its class hook.
         export override let equals = func(other: class) -> bool {
-            if (other is not date: LocalDate) {
+            if (other !is date: LocalDate) {
                 return false;
             }
             return year == date.year && month == date.month && day == date.day;

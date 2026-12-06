@@ -251,7 +251,7 @@ export let Jwk = module (
         /// @see [Std.Crypto.Token.Jwk](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Jwk)
         .Since("0.3.0")
         export override let equals = func(other: class) -> bool {
-            if (other is not key: RsaKey) {
+            if (other !is key: RsaKey) {
                 return false;
             }
             return variant == key.variant && public_key.equals(key.public_key);

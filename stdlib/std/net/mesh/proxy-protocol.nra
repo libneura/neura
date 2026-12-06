@@ -112,7 +112,7 @@ export let ProxyProtocol = module (
 
         /// @brief Equal when the type and every value byte are.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: Tlv) {
+            if (other !is that: Tlv) {
                 return false;
             }
             return type_code == that.type_code && same_bytes(value, that.value);
@@ -207,7 +207,7 @@ export let ProxyProtocol = module (
 
         /// @brief Equal when the bits, the verify result and the sub-TLVs are.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: SslInfo) {
+            if (other !is that: SslInfo) {
                 return false;
             }
             return client == that.client && verify == that.verify && same_tlvs(subs, that.subs);
@@ -323,7 +323,7 @@ export let ProxyProtocol = module (
 
         /// @brief Equal when every field and TLV are.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: ProxyHeader) {
+            if (other !is that: ProxyHeader) {
                 return false;
             }
             return version == that.version && command == that.command && transport == that.transport

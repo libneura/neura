@@ -59,7 +59,7 @@ export let CidrBlock = module (
 
         /// @brief Tests whether another object is a `CidrBlock` with an equal network and prefix length.
         export override let equals = func(other: class) -> bool {
-            if (other is not block: CidrBlock) {
+            if (other !is block: CidrBlock) {
                 return false;
             }
             return prefix_length == block.prefix_length && ips.equals(network, block.network);

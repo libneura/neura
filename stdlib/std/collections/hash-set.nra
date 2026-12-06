@@ -195,7 +195,7 @@ export let HashSet = module (
         /// @brief Another HashSet of the same size whose elements this set all
         /// contains.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: HashSet<T>) {
+            if (other !is that: HashSet<T>) {
                 return false;
             }
             if (that.size() != core.count) {

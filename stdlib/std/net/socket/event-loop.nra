@@ -49,7 +49,7 @@ export let EventLoop = module (
 
         /// @brief Equal when the system and version are.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: Platform) {
+            if (other !is that: Platform) {
                 return false;
             }
             return system == that.system && major == that.major && minor == that.minor;

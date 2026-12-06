@@ -141,7 +141,7 @@ export let TraceState = module (
 
         /// @brief Equal when the members and their order are.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: TraceState) {
+            if (other !is that: TraceState) {
                 return false;
             }
             return to_header() == that.to_header();

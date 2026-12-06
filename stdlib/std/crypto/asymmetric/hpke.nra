@@ -215,7 +215,7 @@ export let Hpke = module (
         export let to_bytes = func -> uint8[list] => words.copy(encoded);
 
         export override let equals = func(other: class) -> bool {
-            if (other is not key: HpkePublicKey) {
+            if (other !is key: HpkePublicKey) {
                 return false;
             }
             return key.kem == kem && constant_time.ct_eq(encoded, key.to_bytes());
@@ -700,7 +700,7 @@ export let Hpke = module (
         /// @see [Std.Crypto.Asymmetric.Hpke](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Asymmetric-Hpke)
         .[NoDiscard, Since("0.3.0")]
         export override let equals = func(other: class) -> bool {
-            if (other is not that: SealedMessage) {
+            if (other !is that: SealedMessage) {
                 return false;
             }
             return constant_time.ct_eq(enc, that.enc) && constant_time.ct_eq(ciphertext, that.ciphertext);

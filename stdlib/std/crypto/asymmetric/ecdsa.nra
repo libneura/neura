@@ -113,7 +113,7 @@ export let Ecdsa = module (
         };
 
         export override let equals = func(other: class) -> bool {
-            if (other is not key: EcPublicKey) {
+            if (other !is key: EcPublicKey) {
                 return false;
             }
             return key.curve == curve && constant_time.ct_eq(encoded, key.to_sec1(false));

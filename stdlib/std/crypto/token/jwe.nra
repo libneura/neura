@@ -437,7 +437,7 @@ export let Jwe = module (
         /// @see [Std.Crypto.Token.Jwe](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Jwe)
         .Since("0.3.0")
         export override let equals = func(other: class) -> bool {
-            if (other is not right: RsaWrappingKey) {
+            if (other !is right: RsaWrappingKey) {
                 return false;
             }
             return encryption == right.encryption && public_key.equals(right.public_key);
@@ -599,7 +599,7 @@ export let Jwe = module (
         /// @see [Std.Crypto.Token.Jwe](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Jwe)
         .Since("0.3.0")
         export override let equals = func(other: class) -> bool {
-            if (other is not right: EcdhEncryptionKey) {
+            if (other !is right: EcdhEncryptionKey) {
                 return false;
             }
             return algorithm == right.algorithm && encryption == right.encryption && public_key.equals(right.public_key);

@@ -95,7 +95,7 @@ export let SessionTicket = module (
 
         /// @brief Equal when every field is.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: SessionTicket) {
+            if (other !is that: SessionTicket) {
                 return false;
             }
             return same_bytes(ticket, that.ticket) && server_name == that.server_name && alpn == that.alpn

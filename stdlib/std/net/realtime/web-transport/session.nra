@@ -54,7 +54,7 @@ export let Session = module (
 
         /// @brief Equal when the name and value are.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: Field) {
+            if (other !is that: Field) {
                 return false;
             }
             return name == that.name && value == that.value;
@@ -86,7 +86,7 @@ export let Session = module (
 
         /// @brief Equal when the authority, path and origin are.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: SessionRequest) {
+            if (other !is that: SessionRequest) {
                 return false;
             }
             return authority == that.authority && path == that.path && origin == that.origin;

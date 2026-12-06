@@ -101,7 +101,7 @@ export let TlsConfig = module (
 
         /// @brief Equal when every setting is.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: TlsConfig) {
+            if (other !is that: TlsConfig) {
                 return false;
             }
             return role == that.role && min_version == that.min_version && max_version == that.max_version

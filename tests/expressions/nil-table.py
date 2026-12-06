@@ -179,7 +179,7 @@ let Pair = record (left: Inner, right: Inner);
 # the tested value can be nil.
 check("pattern-binding", """
 let f = func(other: class) -> int {
-    if (other is not b: Box) {
+    if (other !is b: Box) {
         return 0;
     }
     return b.v;

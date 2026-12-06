@@ -46,7 +46,7 @@ export let UnixAddr = module (
 
         /// @brief Tests whether another object is a `UnixAddr` of the same kind and name.
         export override let equals = func(other: class) -> bool {
-            if (other is not address: UnixAddr) {
+            if (other !is address: UnixAddr) {
                 return false;
             }
             return is_abstract == address.is_abstract && path == address.path;

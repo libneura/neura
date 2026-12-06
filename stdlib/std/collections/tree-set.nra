@@ -200,7 +200,7 @@ export let TreeSet = module (
         /// @brief Another TreeSet of the same size whose elements this set all
         /// contains.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: TreeSet<T>) {
+            if (other !is that: TreeSet<T>) {
                 return false;
             }
             if (that.size() != map.size()) {

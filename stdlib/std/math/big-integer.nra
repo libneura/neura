@@ -271,7 +271,7 @@ export let BigInteger = module (
         /// @brief Tests whether another BigInteger has the same sign and magnitude.
         /// Reading the argument can run its class hook.
         export override let equals = func(other: class) -> bool {
-            if (other is not value: BigInteger) {
+            if (other !is value: BigInteger) {
                 return false;
             }
             return signum == value.signum && magnitude === value.magnitude;

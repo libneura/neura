@@ -51,7 +51,7 @@ export let CrLite = module (
         /// @see [Std.Crypto.Pki.CrLite](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Pki-CrLite)
         .[NoDiscard, Since("0.3.0")]
         export override let equals = func(other: class) -> bool {
-            if (other is not that: BloomLayer) {
+            if (other !is that: BloomLayer) {
                 return false;
             }
             return size == that.size && hash_count == that.hash_count && constant_time.ct_eq(bits, that.bits);
@@ -109,7 +109,7 @@ export let CrLite = module (
         };
 
         export override let equals = func(other: class) -> bool {
-            if (other is not that: FilterCascade) {
+            if (other !is that: FilterCascade) {
                 return false;
             }
             if (that.encoded.length != encoded.length) {

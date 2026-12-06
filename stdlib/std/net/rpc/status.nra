@@ -207,7 +207,7 @@ export let Status = module (
 
         /// @brief Equal when the code, message and details are.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: RpcStatus) {
+            if (other !is that: RpcStatus) {
                 return false;
             }
             if (number(code) != number(that.code) || message != that.message || details.length != that.details.length) {
@@ -326,7 +326,7 @@ export let Status = module (
 
         /// @brief Equal when the statuses are.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: RpcFailure) {
+            if (other !is that: RpcFailure) {
                 return false;
             }
             return status.equals(that.status);

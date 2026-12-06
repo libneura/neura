@@ -59,7 +59,7 @@ export let Reflection = module (
 
         /// @brief Equal when every part is.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: MethodDescriptor) {
+            if (other !is that: MethodDescriptor) {
                 return false;
             }
             return name == that.name && input_type == that.input_type && output_type == that.output_type

@@ -55,7 +55,7 @@ let unchanged = func(shape: Shape, c: bool) -> bool {
 };
 
 let guard = func(shape: Shape) -> string {
-    if (shape is not circle: Circle) {
+    if (shape !is circle: Circle) {
         return "not a circle";
     }
     return "circle";

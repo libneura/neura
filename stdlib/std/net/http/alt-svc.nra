@@ -81,7 +81,7 @@ export let AltSvc = module (
 
         /// @brief Equal written forms.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: Alternative) {
+            if (other !is that: Alternative) {
                 return false;
             }
             return to_string() == that.to_string();
@@ -132,7 +132,7 @@ export let AltSvc = module (
 
         /// @brief Equal field values.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: AltSvc) {
+            if (other !is that: AltSvc) {
                 return false;
             }
             return to_string() == that.to_string();

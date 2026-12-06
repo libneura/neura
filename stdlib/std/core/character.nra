@@ -90,7 +90,7 @@ export let Character = module (
 
         /// @brief Tests whether another Character holds the same code point.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: Character) {
+            if (other !is that: Character) {
                 return false;
             }
             return code_point == that.code_point;

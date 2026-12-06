@@ -60,7 +60,7 @@ export let LocalDateTime = module (
         /// @brief Tests whether both date and time components are equal.
         /// Reading the argument can run its class hook.
         export override let equals = func(other: class) -> bool {
-            if (other is not moment: LocalDateTime) {
+            if (other !is moment: LocalDateTime) {
                 return false;
             }
             return date === moment.date && time === moment.time;

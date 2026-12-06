@@ -110,7 +110,7 @@ export let Transparency = module (
         };
 
         export override let equals = func(other: class) -> bool {
-            if (other is not that: SignedTreeHead) {
+            if (other !is that: SignedTreeHead) {
                 return false;
             }
             return that.tree_size == tree_size && that.timestamp == timestamp && same(that.root_hash, root_hash)

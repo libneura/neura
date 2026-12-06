@@ -30,7 +30,7 @@ export let Pem = module (
         };
 
         export override let equals = func(other: class) -> bool {
-            if (other is not that: PemBlock) {
+            if (other !is that: PemBlock) {
                 return false;
             }
             if (that.label != label || that.der.length != der.length) {

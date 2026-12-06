@@ -99,7 +99,7 @@ export let Rsa = module (
         export let exponent = func -> uint8[list] => rsa_core.strip(mp.to_bytes_be(core.e, core.e.length * 4));
 
         export override let equals = func(other: class) -> bool {
-            if (other is not key: RsaPublicKey) {
+            if (other !is key: RsaPublicKey) {
                 return false;
             }
             return constant_time.ct_eq(modulus(), key.modulus()) && constant_time.ct_eq(exponent(), key.exponent());

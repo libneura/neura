@@ -292,7 +292,7 @@ export let Wire = module (
 
         /// @brief Equal when the code and message are.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: SessionClose) {
+            if (other !is that: SessionClose) {
                 return false;
             }
             return code == that.code && message == that.message;

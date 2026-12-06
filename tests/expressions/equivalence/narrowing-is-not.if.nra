@@ -12,7 +12,7 @@ let Circle = class : Shape (
 
 let describe = func(shape: Shape, limit: int) -> string {
     let text = "";
-    if (shape is not circle: Circle) {
+    if (shape !is circle: Circle) {
         text = "other";
     } else {
         text = "circle " + circle.radius.to_string();

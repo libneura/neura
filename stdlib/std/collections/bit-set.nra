@@ -361,7 +361,7 @@ export let BitSet = module (
         /// @brief Tests for another BitSet with the same members, ignoring trailing zero words.
         /// Reading the argument can run its class hook.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: BitSet) {
+            if (other !is that: BitSet) {
                 return false;
             }
             if (that.count != count) {

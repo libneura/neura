@@ -46,7 +46,7 @@ export let Query = module (
 
         /// @brief Pairs are equal when keys are equal and both values are absent or equal.
         export override let equals = func(other: class) -> bool {
-            if (other is not pair: QueryPair) {
+            if (other !is pair: QueryPair) {
                 return false;
             }
             return key == pair.key && optional.equals<string>(value, pair.value);
@@ -190,7 +190,7 @@ export let Query = module (
 
         /// @brief Two queries are equal when their pairs are equal in order.
         export override let equals = func(other: class) -> bool {
-            if (other is not query: QueryString) {
+            if (other !is query: QueryString) {
                 return false;
             }
             if (query.size() != entries.length) {

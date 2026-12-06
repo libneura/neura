@@ -41,7 +41,7 @@ export let IntRange = module (
         /// @brief Progressions compare by their defining bounds and step.
         /// Reading the argument can run its class hook.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: IntRange) {
+            if (other !is that: IntRange) {
                 return false;
             }
             return start == that.start && end == that.end && step == that.step;

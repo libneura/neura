@@ -181,7 +181,7 @@ export let Macaroon = module (
         /// @see [Std.Crypto.Token.Macaroon](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Macaroon)
         .Since("0.3.0")
         export override let equals = func(other: class) -> bool {
-            if (other is not Macaroon) {
+            if (other !is Macaroon) {
                 return false;
             }
             return constant_time.ct_eq(serialize_binary(WireFormat.V2),

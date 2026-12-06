@@ -148,7 +148,7 @@ export let PrivateKeyInfo = module (
         };
 
         export override let equals = func(other: class) -> bool {
-            if (other is not that: EncryptedPrivateKeyInfo) {
+            if (other !is that: EncryptedPrivateKeyInfo) {
                 return false;
             }
             if (that.der_bytes.length != der_bytes.length) {

@@ -346,7 +346,7 @@ export let ArrayList = module (
         /// @brief Another ArrayList with the same element type, size, and equal
         /// elements at each index.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: ArrayList<T>) {
+            if (other !is that: ArrayList<T>) {
                 return false;
             }
             return storage.equals(that.items());

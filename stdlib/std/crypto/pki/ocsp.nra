@@ -96,7 +96,7 @@ export let Ocsp = module (
         };
 
         export override let equals = func(other: class) -> bool {
-            if (other is not that: CertId) {
+            if (other !is that: CertId) {
                 return false;
             }
             return that.hash_algorithm.equals(hash_algorithm) && same(that.issuer_name_hash, issuer_name_hash)
@@ -134,7 +134,7 @@ export let Ocsp = module (
 
         /// @brief Equal when the CertID, status, reason and times are.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: SingleResponse) {
+            if (other !is that: SingleResponse) {
                 return false;
             }
             return that.cert_id.equals(cert_id) && that.status == status && that.revocation_reason == revocation_reason

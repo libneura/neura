@@ -42,7 +42,7 @@ export let SocketAddr = module (
 
         /// @brief Tests whether another object is a `SocketAddr` with an equal address and the same port.
         export override let equals = func(other: class) -> bool {
-            if (other is not address: SocketAddr) {
+            if (other !is address: SocketAddr) {
                 return false;
             }
             return port == address.port && ips.equals(ip, address.ip);

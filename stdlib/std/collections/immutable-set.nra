@@ -45,7 +45,7 @@ export let ImmutableSet = module (
         /// @brief Another ImmutableSet of the same size whose elements this set all
         /// contains.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: ImmutableSet<T>) {
+            if (other !is that: ImmutableSet<T>) {
                 return false;
             }
             if (that.size() != elements.size()) {

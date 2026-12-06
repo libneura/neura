@@ -45,7 +45,7 @@ export let Uuid = module (
         /// @brief Tests whether another UUID has the same two halves.
         /// Reading the argument can run its class hook.
         export override let equals = func(other: class) -> bool {
-            if (other is not id: Uuid) {
+            if (other !is id: Uuid) {
                 return false;
             }
             return high == id.high && low == id.low;

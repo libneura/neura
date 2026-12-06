@@ -89,7 +89,7 @@ export let Ipv4Addr = module (
 
         /// @brief Tests whether another address is an `Ipv4Addr` with the same value.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: Ipv4Addr) {
+            if (other !is that: Ipv4Addr) {
                 return false;
             }
             return bits == that.bits;

@@ -258,7 +258,7 @@ export let ProtoWire = module (
 
         /// @brief Equal when the number and wire type are.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: FieldKey) {
+            if (other !is that: FieldKey) {
                 return false;
             }
             return that.field == field && that.wire_type == wire_type;

@@ -115,7 +115,7 @@ export let SlhDsa = module (
         export let to_bytes = func -> uint8[list] => words.copy(encoded);
 
         export override let equals = func(other: class) -> bool {
-            if (other is not key: SlhDsaPublicKey) {
+            if (other !is key: SlhDsaPublicKey) {
                 return false;
             }
             if (key.parameter_set != parameter_set) {

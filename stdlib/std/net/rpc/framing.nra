@@ -115,7 +115,7 @@ export let Framing = module (
 
         /// @brief Equal when the flags and bytes are.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: Frame) {
+            if (other !is that: Frame) {
                 return false;
             }
             if (flags != that.flags || payload.length != that.payload.length) {

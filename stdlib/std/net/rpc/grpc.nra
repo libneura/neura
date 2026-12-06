@@ -1229,7 +1229,7 @@ export let Grpc = module (
 
         /// @brief Equal when the codes and messages are.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: PeerReset) {
+            if (other !is that: PeerReset) {
                 return false;
             }
             return that.engine_code == engine_code && that.error_code == error_code && that.text == text;

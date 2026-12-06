@@ -121,7 +121,7 @@ export let Ipv6Addr = module (
 
         /// @brief Tests whether another object is an `Ipv6Addr` with the same value and zone.
         export override let equals = func(other: class) -> bool {
-            if (other is not address: Ipv6Addr) {
+            if (other !is address: Ipv6Addr) {
                 return false;
             }
             return high == address.high && low == address.low && zone == address.zone;

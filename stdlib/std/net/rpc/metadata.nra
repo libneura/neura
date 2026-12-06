@@ -210,7 +210,7 @@ export let Metadata = module (
 
         /// @brief Equal when the entries are equal in order.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: Metadata) {
+            if (other !is that: Metadata) {
                 return false;
             }
             last pairs = that.entries();

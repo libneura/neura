@@ -89,7 +89,7 @@ export let Duration = module (
         /// @brief Tests equality of signed nanosecond counts.
         /// Reading the argument can run its class hook.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: Duration) {
+            if (other !is that: Duration) {
                 return false;
             }
             return total == that.total;

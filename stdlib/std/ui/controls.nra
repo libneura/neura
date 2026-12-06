@@ -24,7 +24,7 @@ export let Controls = module (
 
         /// @brief Another choice with the same value and label.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: Choice) {
+            if (other !is that: Choice) {
                 return false;
             }
             return value == that.value && label == that.label;
@@ -47,7 +47,7 @@ export let Controls = module (
 
         /// @brief Another row with the same key and cells.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: TableRow) {
+            if (other !is that: TableRow) {
                 return false;
             }
             return key == that.key && cells.equals(that.cells);

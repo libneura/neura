@@ -143,7 +143,7 @@ export let Sql = module (
         /// @brief Equal when kind, action and detail are.
         .Pure
         export override let equals = func(other: class) -> bool {
-            if (other is not that: SqlError) {
+            if (other !is that: SqlError) {
                 return false;
             }
             return kind == that.kind && action == that.action && detail == that.detail;
@@ -351,7 +351,7 @@ export let Sql = module (
         /// @brief Equal kinds and payloads; Floats compare by their bits, so NaN equals NaN.
         .Pure
         export override let equals = func(other: class) -> bool {
-            if (other is not that: Value) {
+            if (other !is that: Value) {
                 return false;
             }
             if (kind != that.kind || integer != that.integer || characters != that.characters) {
@@ -610,7 +610,7 @@ export let Sql = module (
         /// @brief Equal names in the same order.
         .Pure
         export override let equals = func(other: class) -> bool {
-            if (other is not that: Columns) {
+            if (other !is that: Columns) {
                 return false;
             }
             if (names.length != that.names.length) {
@@ -812,7 +812,7 @@ export let Sql = module (
         /// @brief Equal column names and values.
         .Pure
         export override let equals = func(other: class) -> bool {
-            if (other is not that: Row) {
+            if (other !is that: Row) {
                 return false;
             }
             if (cells.length != that.cells.length) {
@@ -993,7 +993,7 @@ export let Sql = module (
         /// @brief Equal names.
         .Pure
         export override let equals = func(other: class) -> bool {
-            if (other is not that: Pool) {
+            if (other !is that: Pool) {
                 return false;
             }
             return name == that.name;

@@ -552,7 +552,7 @@ export let LinkedList = module (
         /// @brief Another LinkedList with the same element type, size, and equal
         /// elements at each index.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: LinkedList<T>) {
+            if (other !is that: LinkedList<T>) {
                 return false;
             }
             if (that.size() != count) {

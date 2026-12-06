@@ -138,7 +138,7 @@ export let ResolvConf = module (
         /// @brief Equal when the servers, search list and options are equal (unknown options and problems are
         /// not compared).
         export override let equals = func(other: class) -> bool {
-            if (other is not that: ResolvConf) {
+            if (other !is that: ResolvConf) {
                 return false;
             }
             if (ndots != that.ndots || timeout_seconds != that.timeout_seconds || attempts != that.attempts

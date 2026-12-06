@@ -407,7 +407,7 @@ export let Handshake = module (
     /// from a transport returned by `dtls13`. A server without client verification returns PermissionDenied.
     .[NoDiscard, Since("0.3.1")]
     export let dtls_peer_certificate_chain = func(stream: Transport<uint8[list], uint8[list]>) -> Result<uint8[list][list]> {
-        if (stream is not datagram: DatagramTransport) {
+        if (stream !is datagram: DatagramTransport) {
             return Result<uint8[list][list]>.Err(host_error.io(4, "expected a DTLS transport", ""));
         }
         return datagram.verified_chain();

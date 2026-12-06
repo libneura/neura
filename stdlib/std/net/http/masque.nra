@@ -90,7 +90,7 @@ export let Masque = module (
 
         /// @brief Equal pseudo-header values and fields.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: ConnectRequest) {
+            if (other !is that: ConnectRequest) {
                 return false;
             }
             return to_string() == that.to_string() && fields.equals(that.fields);

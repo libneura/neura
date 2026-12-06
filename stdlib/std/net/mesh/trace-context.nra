@@ -64,7 +64,7 @@ export let TraceContext = module (
 
         /// @brief Equal when the parent, state and baggage are.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: TraceContext) {
+            if (other !is that: TraceContext) {
                 return false;
             }
             return to_string() == that.to_string() && baggage.equals(that.baggage);

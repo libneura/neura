@@ -424,7 +424,7 @@ let describe = func(shape: Shape) -> string {
 };
 
 let radius = func(shape: Shape) -> int {
-    if (shape is not circle: Circle) {
+    if (shape !is circle: Circle) {
         return 0;
     }
     return circle.radius;

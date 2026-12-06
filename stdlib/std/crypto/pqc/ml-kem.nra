@@ -103,7 +103,7 @@ export let MlKem = module (
         export let to_bytes = func -> uint8[list] => words.copy(encoded);
 
         export override let equals = func(other: class) -> bool {
-            if (other is not key: MlKemPublicKey) {
+            if (other !is key: MlKemPublicKey) {
                 return false;
             }
             if (key.parameter_set != parameter_set) {

@@ -67,7 +67,7 @@ export let Urn = module (
 
         /// @brief URN-equivalence (RFC 8141 section 3).
         export override let equals = func(other: class) -> bool {
-            if (other is not that: Urn) {
+            if (other !is that: Urn) {
                 return false;
             }
             return equivalence_key() == that.equivalence_key();

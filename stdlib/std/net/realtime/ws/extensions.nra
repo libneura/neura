@@ -31,7 +31,7 @@ export let Extensions = module (
 
         /// @brief Equal when the name and value are.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: ExtensionParam) {
+            if (other !is that: ExtensionParam) {
                 return false;
             }
             return name == that.name && optionals.equals<string>(value, that.value);
@@ -76,7 +76,7 @@ export let Extensions = module (
 
         /// @brief Equal when the names and parameter lists are.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: Extension) {
+            if (other !is that: Extension) {
                 return false;
             }
             if (name != that.name || params.length != that.params.length) {

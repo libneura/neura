@@ -53,7 +53,7 @@ export let Ed25519MlDsa65 = module (
         /// @see [Std.Crypto.Pqc.Ed25519MlDsa65](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Pqc-Ed25519MlDsa65)
         .Since("0.3.0")
         export override let equals = func(other: class) -> bool {
-            if (other is not that: CompositePublicKey) {
+            if (other !is that: CompositePublicKey) {
                 return false;
             }
             last bytes = that.to_bytes();

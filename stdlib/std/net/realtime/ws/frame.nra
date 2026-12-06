@@ -71,7 +71,7 @@ export let Frame = module (
 
         /// @brief Equal when every field and every payload byte are.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: Frame) {
+            if (other !is that: Frame) {
                 return false;
             }
             if (fin != that.fin || rsv1 != that.rsv1 || rsv2 != that.rsv2 || rsv3 != that.rsv3

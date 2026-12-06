@@ -46,7 +46,7 @@ export let GeneralName = module (
 
         /// @brief Equal when the encodings are equal.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: GeneralName) {
+            if (other !is that: GeneralName) {
                 return false;
             }
             if (that.der_bytes.length != der_bytes.length) {

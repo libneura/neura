@@ -507,7 +507,7 @@ export let Desktop = module (
 
         /// @brief Filters are equal when the label and the extensions, in order, are.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: FileFilter) {
+            if (other !is that: FileFilter) {
                 return false;
             }
             if (label != that.label || extensions.length != that.extensions.length) {
@@ -576,7 +576,7 @@ export let Desktop = module (
 
         /// @brief Entries are equal when every component, and every submenu entry in order, is.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: MenuItem) {
+            if (other !is that: MenuItem) {
                 return false;
             }
             if (kind != that.kind || id != that.id || label != that.label || accelerator != that.accelerator ||

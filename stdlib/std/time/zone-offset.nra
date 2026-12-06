@@ -32,7 +32,7 @@ export let ZoneOffset = module (
         /// @brief Tests equality of offsets in seconds.
         /// Reading the argument can run its class hook.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: ZoneOffset) {
+            if (other !is that: ZoneOffset) {
                 return false;
             }
             return total_seconds == that.total_seconds;

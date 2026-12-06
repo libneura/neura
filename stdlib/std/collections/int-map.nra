@@ -339,7 +339,7 @@ export let IntMap = module (
         /// @brief Another IntMap with the same size in which, for each of its
         /// entries, this map holds an equal value for the key.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: IntMap<V>) {
+            if (other !is that: IntMap<V>) {
                 return false;
             }
             if (that.size() != core.count) {

@@ -41,7 +41,7 @@ export let Regex = module (
         /// @brief Compares flags by their three Boolean values.
         /// Reading the argument can run its class hook.
         export override let equals = func(other: class) -> bool {
-            if (other is not flags: RegexFlags) {
+            if (other !is flags: RegexFlags) {
                 return false;
             }
             return ignore_ascii_case == flags.ignore_ascii_case &&
@@ -96,7 +96,7 @@ export let Regex = module (
         /// @brief Tests equality of input, capture offsets, and group names.
         /// Reading the argument can run its class hook.
         export override let equals = func(other: class) -> bool {
-            if (other is not found: RegexMatch) {
+            if (other !is found: RegexMatch) {
                 return false;
             }
             return input == found.input && slots === found.slots && names === found.names;
@@ -249,7 +249,7 @@ export let Regex = module (
         /// @brief Tests equality of the original pattern and recorded compilation options.
         /// Reading the argument can run its class hook.
         export override let equals = func(other: class) -> bool {
-            if (other is not expression: Regex) {
+            if (other !is expression: Regex) {
                 return false;
             }
             return pattern == expression.pattern && compile_options() == expression.compile_options();

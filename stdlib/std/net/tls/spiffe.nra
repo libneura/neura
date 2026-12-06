@@ -75,7 +75,7 @@ export let Spiffe = module (
 
         /// @brief Equal when the trust domain and path are.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: SpiffeId) {
+            if (other !is that: SpiffeId) {
                 return false;
             }
             return trust_domain == that.trust_domain && path == that.path;

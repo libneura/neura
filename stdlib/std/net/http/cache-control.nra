@@ -48,7 +48,7 @@ export let CacheControl = module (
 
         /// @brief Equal names and arguments.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: Directive) {
+            if (other !is that: Directive) {
                 return false;
             }
             return to_string() == that.to_string();
@@ -205,7 +205,7 @@ export let CacheControl = module (
 
         /// @brief Equal when both hold equal directives in the same order.
         export override let equals = func(other: class) -> bool {
-            if (other is not list: CacheControl) {
+            if (other !is list: CacheControl) {
                 return false;
             }
             if (list.size() != directives.length) {

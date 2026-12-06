@@ -108,7 +108,7 @@ export let PathValidation = module (
         export let anchor = func -> Certificate => chain[chain.length - 1];
 
         export override let equals = func(other: class) -> bool {
-            if (other is not that: ValidatedPath) {
+            if (other !is that: ValidatedPath) {
                 return false;
             }
             if (that.chain.length != chain.length) {

@@ -433,7 +433,7 @@ export let Der = module (
 
         /// @brief Equal when the encodings are equal.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: Element) {
+            if (other !is that: Element) {
                 return false;
             }
             if (that.end() - that.offset != end() - offset) {

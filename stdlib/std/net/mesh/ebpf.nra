@@ -79,7 +79,7 @@ export let Ebpf = module (
 
         /// @brief Equal when the name, attach point, license and bytecode are.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: EbpfProgram) {
+            if (other !is that: EbpfProgram) {
                 return false;
             }
             if (name != that.name || attach_point != that.attach_point || license != that.license
@@ -130,7 +130,7 @@ export let Ebpf = module (
 
         /// @brief Equal when every field is.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: RedirectMap) {
+            if (other !is that: RedirectMap) {
                 return false;
             }
             return name == that.name && kind == that.kind && key_size == that.key_size
@@ -161,7 +161,7 @@ export let Ebpf = module (
 
         /// @brief Equal when the handles are.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: LoadedProgram) {
+            if (other !is that: LoadedProgram) {
                 return false;
             }
             return handle == that.handle;
@@ -191,7 +191,7 @@ export let Ebpf = module (
 
         /// @brief Equal when the handles are.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: LoadedMap) {
+            if (other !is that: LoadedMap) {
                 return false;
             }
             return handle == that.handle;

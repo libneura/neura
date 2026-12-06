@@ -42,7 +42,7 @@ export let SrvLookup = module (
 
         /// @brief Equal when every field is.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: SrvTarget) {
+            if (other !is that: SrvTarget) {
                 return false;
             }
             return priority == that.priority && weight == that.weight && port == that.port

@@ -71,7 +71,7 @@ export let NaptrLookup = module (
 
         /// @brief Equal when every field is.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: NaptrRule) {
+            if (other !is that: NaptrRule) {
                 return false;
             }
             return order == that.order && preference == that.preference && flags == that.flags

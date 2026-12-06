@@ -55,7 +55,7 @@ export let Baggage = module (
 
         /// @brief Equal when the key and value are.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: Property) {
+            if (other !is that: Property) {
                 return false;
             }
             return to_header() == that.to_header();
@@ -112,7 +112,7 @@ export let Baggage = module (
 
         /// @brief Equal when the encoded members are.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: Entry) {
+            if (other !is that: Entry) {
                 return false;
             }
             return to_header() == that.to_header();
@@ -216,7 +216,7 @@ export let Baggage = module (
 
         /// @brief Equal when every member and the order are.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: Baggage) {
+            if (other !is that: Baggage) {
                 return false;
             }
             if (members.length != that.members.length) {

@@ -89,7 +89,7 @@ export let PermessageDeflate = module (
 
         /// @brief Equal when the four parameters are.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: DeflateParams) {
+            if (other !is that: DeflateParams) {
                 return false;
             }
             return server_no_context_takeover == that.server_no_context_takeover
@@ -136,7 +136,7 @@ export let PermessageDeflate = module (
 
         /// @brief Equal when the four settings are.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: ServerConfig) {
+            if (other !is that: ServerConfig) {
                 return false;
             }
             return accept_server_window_limit == that.accept_server_window_limit

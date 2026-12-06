@@ -306,7 +306,7 @@ let reference=func(value:&int)->&int=>value;'''
     def test_negation_words_keep_their_spelling(self):
         # docs/design/Expressions030.md, Tooling: `not` and `!` stay as written.
         source = """let Shape=class();let Circle=class:Shape();
-let f=func(a:bool,b:bool,s:Shape)->bool=>!a||!(a&&b)||!!b||!a||s is   not Circle;
+let f=func(a:bool,b:bool,s:Shape)->bool=>!a||!(a&&b)||!!b||!a||s !is   Circle;
 let g=func(a:bool)->bool=>![a][0];"""
         formatted = self.formatted(source)
         self.assertIn('=> not a || not (a && b) || !not b || !a || s is not Circle;', formatted)
@@ -315,7 +315,7 @@ let g=func(a:bool)->bool=>![a][0];"""
     def test_narrowing_colon_spacing(self):
         # docs/design/Expressions030.md, Tooling: `x is y: T`, and `?:` unchanged.
         source = """let Shape=class();let Circle=class:Shape(export let radius:int=1;);
-let f=func(s:Shape,c:bool)->int{if(s is   c2 :Circle&&c2.radius>0){return c2.radius;}if(s is not c3:Circle){return 0;}if(c?s is Circle:c){return 1;}return 2;};"""
+let f=func(s:Shape,c:bool)->int{if(s is   c2 :Circle&&c2.radius>0){return c2.radius;}if(s !is c3:Circle){return 0;}if(c?s is Circle:c){return 1;}return 2;};"""
         formatted = self.formatted(source)
         self.assertIn('    if (s is c2: Circle && c2.radius > 0) {\n', formatted)
         self.assertIn('    if (s is not c3: Circle) {\n', formatted)

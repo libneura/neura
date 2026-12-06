@@ -261,7 +261,7 @@ export let Oprf = module (
         /// @see [Std.Crypto.Advanced.Oprf](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Advanced-Oprf)
         .Since("0.3.0")
         export override let equals = func(other: class) -> bool {
-            if (other is not that: Evaluation) {
+            if (other !is that: Evaluation) {
                 return false;
             }
             if (elements.length != that.elements.length || !constant_time.ct_eq(proof, that.proof)) {

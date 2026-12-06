@@ -30,7 +30,7 @@ export let BiscuitDatalog = module (
         };
 
         export override let equals = func(other: class) -> bool {
-            if (other is not predicate: Predicate) {
+            if (other !is predicate: Predicate) {
                 return false;
             }
             if (name != predicate.name || terms.length != predicate.terms.length) {

@@ -97,7 +97,7 @@ export let SocketOptions = module (
 
         /// @brief Equal when the kind, the settings and the multipath flag are.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: SocketOptions) {
+            if (other !is that: SocketOptions) {
                 return false;
             }
             if (kind != that.kind || multipath != that.multipath || pairs.length != that.pairs.length) {

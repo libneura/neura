@@ -345,7 +345,7 @@ export let HashMap = module (
         /// @brief Another HashMap with the same size in which, for each of its
         /// entries, this map holds an equal value for the key.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: HashMap<K, V>) {
+            if (other !is that: HashMap<K, V>) {
                 return false;
             }
             if (that.size() != core.count) {

@@ -44,7 +44,7 @@ export let Argon2 = module (
         };
 
         export override let equals = func(other: class) -> bool {
-            if (other is not params: Argon2Params) {
+            if (other !is params: Argon2Params) {
                 return false;
             }
             return memory_kib == params.memory_kib && iterations == params.iterations

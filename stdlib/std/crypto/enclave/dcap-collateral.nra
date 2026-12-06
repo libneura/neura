@@ -103,7 +103,7 @@ export let DcapCollateral = module (
         /// @see [Std.Crypto.Enclave.DcapCollateral](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-DcapCollateral)
         .Since("0.3.0")
         export override let equals = func(other: class) -> bool {
-            if (other is not right: SignedJson) {
+            if (other !is right: SignedJson) {
                 return false;
             }
             return body == right.body && constant_time.ct_eq(raw_signature, right.signature_bytes())

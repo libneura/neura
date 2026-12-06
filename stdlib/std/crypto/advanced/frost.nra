@@ -181,7 +181,7 @@ export let Frost = module (
         /// @see [Std.Crypto.Advanced.Frost](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Advanced-Frost)
         .Since("0.3.0")
         export override let equals = func(other: class) -> bool {
-            if (other is not that: SignatureShare) {
+            if (other !is that: SignatureShare) {
                 return false;
             }
             return suite == that.suite && same(tag, that.tag) && same(encoding, that.encoding);
@@ -278,7 +278,7 @@ export let Frost = module (
         /// @see [Std.Crypto.Advanced.Frost](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Advanced-Frost)
         .Since("0.3.0")
         export override let equals = func(other: class) -> bool {
-            if (other is not that: SigningGroup) {
+            if (other !is that: SigningGroup) {
                 return false;
             }
             if (suite != that.suite || threshold != that.threshold || roster.length != that.roster.length
@@ -654,7 +654,7 @@ export let Frost = module (
         /// @see [Std.Crypto.Advanced.Frost](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Advanced-Frost)
         .Since("0.3.0")
         export override let equals = func(other: class) -> bool {
-            if (other is not that: SigningRound) {
+            if (other !is that: SigningRound) {
                 return false;
             }
             if (!group.equals(that.group) || !same(message_bytes, that.message_bytes) || parties.length != that.parties.length) {

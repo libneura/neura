@@ -52,7 +52,7 @@ export let BiscuitExpr = module (
         };
 
         export override let equals = func(other: class) -> bool {
-            if (other is not term: Term) {
+            if (other !is term: Term) {
                 return false;
             }
             if (kind != term.kind || text != term.text || items.length != term.items.length) {

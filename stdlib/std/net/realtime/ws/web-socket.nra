@@ -78,7 +78,7 @@ export let WebSocket = module (
 
         /// @brief Equal when the three limits and the compression setting are.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: WebSocketOptions) {
+            if (other !is that: WebSocketOptions) {
                 return false;
             }
             return max_frame_size == that.max_frame_size && max_message_size == that.max_message_size

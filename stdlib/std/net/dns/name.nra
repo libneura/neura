@@ -134,7 +134,7 @@ export let Name = module (
 
         /// @brief Equal when the labels match ignoring ASCII case.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: DnsName) {
+            if (other !is that: DnsName) {
                 return false;
             }
             if (that.label_count() != parts.length) {

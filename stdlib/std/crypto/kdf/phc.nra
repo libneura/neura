@@ -102,7 +102,7 @@ export let Phc = module (
         };
 
         export override let equals = func(other: class) -> bool {
-            if (other is not that: PhcString) {
+            if (other !is that: PhcString) {
                 return false;
             }
             return to_string() == that.to_string();

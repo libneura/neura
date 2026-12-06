@@ -45,7 +45,7 @@ export let Call = module (
 
         /// @brief Equal when the service and method are (case-sensitive).
         export override let equals = func(other: class) -> bool {
-            if (other is not that: MethodPath) {
+            if (other !is that: MethodPath) {
                 return false;
             }
             return that.service == service && that.method == method;

@@ -60,7 +60,7 @@ export let HostsFile = module (
 
         /// @brief Equal when the addresses are equal and the names are equal in order (case-sensitively).
         export override let equals = func(other: class) -> bool {
-            if (other is not that: HostsEntry) {
+            if (other !is that: HostsEntry) {
                 return false;
             }
             if (!ips.equals(address, that.address) || names.length != that.names.length) {
@@ -107,7 +107,7 @@ export let HostsFile = module (
 
         /// @brief Equal when the line number, text and reason are equal.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: HostsProblem) {
+            if (other !is that: HostsProblem) {
                 return false;
             }
             return line == that.line && text == that.text && reason == that.reason;
@@ -196,7 +196,7 @@ export let HostsFile = module (
 
         /// @brief Equal when the entries and the problems are equal, in order.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: HostsFile) {
+            if (other !is that: HostsFile) {
                 return false;
             }
             if (table.length != that.table.length || skipped.length != that.skipped.length) {

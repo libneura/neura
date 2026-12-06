@@ -68,7 +68,7 @@ export let Multipart = module (
 
         /// @brief Equal when every limit is equal.
         export override let equals = func(other: class) -> bool {
-            if (other is not limits: MultipartLimits) {
+            if (other !is limits: MultipartLimits) {
                 return false;
             }
             return max_parts == limits.max_parts && max_header_bytes == limits.max_header_bytes
@@ -138,7 +138,7 @@ export let Multipart = module (
 
         /// @brief Equal header maps and equal body bytes.
         export override let equals = func(other: class) -> bool {
-            if (other is not part: Part) {
+            if (other !is part: Part) {
                 return false;
             }
             if (!headers.equals(part.headers) || body.length != part.body.length) {

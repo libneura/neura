@@ -188,7 +188,7 @@ export let MemorySegment = module (
         /// @brief Segments are equal when their addresses and sizes are.
         /// Reading the argument can run its class hook.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: MemorySegment) {
+            if (other !is that: MemorySegment) {
                 return false;
             }
             return base == that.base && length == that.length;

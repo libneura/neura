@@ -38,7 +38,7 @@ export let Forms = module (
 
         /// @brief Another state with equal fields.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: FieldState) {
+            if (other !is that: FieldState) {
                 return false;
             }
             return draft == that.draft && touched == that.touched && valid == that.valid && message == that.message;
@@ -177,7 +177,7 @@ export let Forms = module (
 
         /// @brief Another state with equal fields.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: FormState) {
+            if (other !is that: FormState) {
                 return false;
             }
             return attempts == that.attempts && submitted == that.submitted && first_invalid == that.first_invalid;

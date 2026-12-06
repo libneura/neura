@@ -31,7 +31,7 @@ let Expressions = module (
     };
 
     /// @brief Whether the value is not a circle, written with `is not`.
-    export let is_plain = func(value: Shape) -> bool => value is not Circle;
+    export let is_plain = func(value: Shape) -> bool => value !is Circle;
 
     /// @brief Appends an exclamation mark with one allocation.
     export let shout = func(text: string) -> string {

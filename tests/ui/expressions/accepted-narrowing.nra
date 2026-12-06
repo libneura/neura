@@ -39,14 +39,14 @@ let third = func(shape: Shape, c: bool) -> bool {
     if (c ? shape is Circle : false) {
         return take(flag: shape is Circle, scale: 1);
     }
-    if (shape is not circle: Circle) {
+    if (shape !is circle: Circle) {
         return false;
     } else {
         return circle.radius > 0;
     }
 };
 let fourth = func(shape: Shape) -> int {
-    if (shape is not circle: Circle) {
+    if (shape !is circle: Circle) {
         return 0;
     }
     return circle.radius;

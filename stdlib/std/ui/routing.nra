@@ -51,7 +51,7 @@ export let Routing = module (
 
         /// @brief Other parameters with equal names and values in the same order.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: Params) {
+            if (other !is that: Params) {
                 return false;
             }
             return to_string() == that.to_string();
@@ -83,7 +83,7 @@ export let Routing = module (
 
         /// @brief Another location with the same path, query and route.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: Location) {
+            if (other !is that: Location) {
                 return false;
             }
             return path == that.path && query == that.query && route == that.route;

@@ -67,7 +67,7 @@ export let Client = module (
 
         /// @brief Equal when the URL, cursor and attempt number are equal.
         export override let equals = func(other: class) -> bool {
-            if (other is not request: SseRequest) {
+            if (other !is request: SseRequest) {
                 return false;
             }
             return url == request.url && last_event_id == request.last_event_id && attempt == request.attempt;

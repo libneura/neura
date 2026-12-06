@@ -77,7 +77,7 @@ export let Nitro = module (
         /// @see [Std.Crypto.Enclave.Nitro](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-Nitro)
         .Since("0.3.0")
         export override let equals = func(other: class) -> bool {
-            if (other is not right: Measurement) {
+            if (other !is right: Measurement) {
                 return false;
             }
             return index == right.index && constant_time.ct_eq(digest, right.to_bytes());
@@ -184,7 +184,7 @@ export let Nitro = module (
         /// @see [Std.Crypto.Enclave.Nitro](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-Nitro)
         .Since("0.3.0")
         export override let equals = func(other: class) -> bool {
-            if (other is not that: Document) {
+            if (other !is that: Document) {
                 return false;
             }
             return constant_time.ct_eq(encoded, that.to_bytes());

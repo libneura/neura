@@ -140,7 +140,7 @@ export let StringBuilder = module (
         /// @brief The current UTF-8 bytes determine equality and hashing.
         /// Reading the argument can run its class hook.
         export override let equals = func(other: class) -> bool {
-            if (other is not builder: StringBuilder) {
+            if (other !is builder: StringBuilder) {
                 return false;
             }
             return bytes === builder.bytes;

@@ -41,7 +41,7 @@ export let RateLimiter = module (
 
         /// @brief Equal when every part is equal.
         export override let equals = func(other: class) -> bool {
-            if (other is not decision: RateDecision) {
+            if (other !is decision: RateDecision) {
                 return false;
             }
             return allowed == decision.allowed && remaining == decision.remaining

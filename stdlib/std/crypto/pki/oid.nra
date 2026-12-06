@@ -31,7 +31,7 @@ export let Oid = module (
         export let matches = func(text: string) -> bool => dotted == text;
 
         export override let equals = func(other: class) -> bool {
-            if (other is not that: Oid) {
+            if (other !is that: Oid) {
                 return false;
             }
             return dotted == that.dotted;

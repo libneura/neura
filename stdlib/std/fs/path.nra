@@ -192,7 +192,7 @@ export let Path = module (
         /// @brief Tests equality of the normalized path text.
         /// Reading the argument can run its class hook.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: Path) {
+            if (other !is that: Path) {
                 return false;
             }
             return text == that.to_string();

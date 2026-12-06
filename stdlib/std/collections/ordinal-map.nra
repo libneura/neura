@@ -319,7 +319,7 @@ export let OrdinalMap = module (
 
         /// @brief Reports whether `other` is an OrdinalMap with the same value type and equal associations. The permitted key limits may differ.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: OrdinalMap<V>) {
+            if (other !is that: OrdinalMap<V>) {
                 return false;
             }
             if (that.size() != dense_keys.length) {

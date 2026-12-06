@@ -58,7 +58,7 @@ export let DynamicCertResolver = module (
 
         /// @brief Equal when the chain, key and trust bundle are.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: CertificateBundle) {
+            if (other !is that: CertificateBundle) {
                 return false;
             }
             return chain_pem == that.chain_pem && private_key_pem == that.private_key_pem

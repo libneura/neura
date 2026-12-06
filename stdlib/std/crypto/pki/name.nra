@@ -122,7 +122,7 @@ export let Name = module (
         };
 
         export override let equals = func(other: class) -> bool {
-            if (other is not that: Name) {
+            if (other !is that: Name) {
                 return false;
             }
             return that.rdns.length == rdns.length && starts_with(that);

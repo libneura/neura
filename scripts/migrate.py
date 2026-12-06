@@ -233,6 +233,15 @@ CATEGORIES = {
         # before an 'else'.
         spelling=r"\breturn\s+if\s*\([^\n]*?\)\s*->|\belse\s*->|;\s*(?=else\b)",
     ),
+    # The retired bare 'do { ... }' loop (E0281), a 'do' block that no
+    # 'while' follows, becomes 'loop { ... }'.
+    "loop": Category(
+        codes=("E0281",),
+        skip=HISTORY + ("tests/ui/expressions/retired-bare-do*", "docs/diagnostics/E0281.md", "docs/lang/Neura0.3.1.md"),
+        prose=r"`do \{(?![^`\n]*\bwhile\b)[^`\n]*`|\bbare `?do\b",
+        # The word 'do' before a block, which the fix replaces.
+        spelling=r"\bdo(?=\s*(?://[^\n]*\n\s*)?\{)",
+    ),
 }
 
 # Strings in tests that may hold Neura source, as (pattern, group, raw).

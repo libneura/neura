@@ -3309,6 +3309,32 @@ private:
         record(error.suggest("write an 'if' expression", std::move(edits), Applicability::MachineApplicable));
     }
 
+    // The retired `return v unless g;` (E0280). The fix writes `return
+    // unless (g) v;`, with no added parentheses when `g` is one
+    // parenthesised expression. The value and the guard move as they are
+    // written, line breaks and comments inside them included; a comment
+    // between them, or after the guard, would lose its place, so then the
+    // fix declines.
+    void retired_return_unless(const Span& word, const Expr& value, const Expr& guard) {
+        auto error = Diagnostic(word, "'return v unless g;' is retired; write 'return unless (g) v;'")
+                         .with_code("E0280").label("retired guard after the value");
+        const auto file = SourceMap::global().find(word.file);
+        const auto written_value = source_text(value.span);
+        auto written_guard = source_text(guard.span);
+        const auto value_end = value.span.offset + value.span.length;
+        const auto guard_end = guard.span.offset + guard.span.length;
+        const auto whole = source_span(word.file, value.span.offset, guard_end - value.span.offset);
+        const bool comment = file && guard.span.offset > value_end &&
+                             file->text().substr(value_end, guard.span.offset - value_end).find("//") != std::string::npos;
+        if (!file || !whole || !written_value || !written_guard || comment) {
+            record(error.help("write the guard first, as in 'return unless (ready) value;'"));
+            return;
+        }
+        const auto guard_text = guard.grouped ? *written_guard : "(" + *written_guard + ")";
+        record(error.suggest("write the guard first", *whole, "unless " + guard_text + " " + *written_value,
+                             Applicability::MachineApplicable));
+    }
+
     // The `if` a guarded return stands for: `if (!(guard)) { returned }`,
     // whose keyword is the word `unless` and whose negation has no token.
     Statement guarded_return(Statement returned, const Span& guard_word, Expr guard) {
@@ -3352,6 +3378,7 @@ private:
                 result.span = span_from(start);
                 const auto guard_word = advance().span;
                 auto guard = expression();
+                retired_return_unless(guard_word, result.expressions.front(), guard);
                 result = guarded_return(std::move(result), guard_word, std::move(guard));
             }
         } else if (match("break")) {

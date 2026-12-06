@@ -1,11 +1,11 @@
-let.promote _ = import:Std.Core.Comparable;
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Ordering;
-let data = import:Std.Core.Internal.UnicodeProperties;
-let lookup = import:Std.Core.Internal.UnicodeLookup;
-let ucd = import:Std.Core.Internal.UnicodeCharacter;
-let unicode_case = import:Std.Text.Internal.UnicodeCase;
-let unicode_names = import:Std.Core.Internal.UnicodeNameLookup;
+import * from Std.Core.Comparable;
+import * from Std.Core.Optional;
+import * from Std.Core.Ordering;
+import Std.Core.Internal.UnicodeProperties as data;
+import Std.Core.Internal.UnicodeLookup as lookup;
+import Std.Core.Internal.UnicodeCharacter as ucd;
+import Std.Text.Internal.UnicodeCase as unicode_case;
+import Std.Core.Internal.UnicodeNameLookup as unicode_names;
 
 /// @brief Unicode characters (Stdlib.md section 8.5): Java's Character over Unicode 17.0.0, in two shapes.
 ///

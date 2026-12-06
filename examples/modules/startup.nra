@@ -1,8 +1,8 @@
 // Startup blocks (Modules.md, Startup blocks): work that runs once, before
 // main, at its place in source order among the file's initializers, with
 // bindings of its own.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let greetings: string[] = ["hello", "bonjour", "hola"];
 

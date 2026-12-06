@@ -1,8 +1,8 @@
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Crypto.Pki.Extensions;
-let.promote _ = import:Std.Crypto.Pki.GeneralName;
-let host_name = import:Std.Crypto.Pki.HostName;
-let utf8 = import:Std.Encoding.Utf8;
+import * from Std.Core.Optional;
+import * from Std.Crypto.Pki.Extensions;
+import * from Std.Crypto.Pki.GeneralName;
+import Std.Crypto.Pki.HostName as host_name;
+import Std.Encoding.Utf8 as utf8;
 
 /// @brief Name-constraint matching for RFC 5280 path validation (sections 4.2.1.10 and 6.1.3 (b), (c)).
 /// Internal: only library source may import it.

@@ -1,10 +1,10 @@
-let messages = import:Std.Net.Dns.Message;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Net.Core.SocketAddr;
-let tcp_dns = import:Std.Net.Dns.TcpDnsTransport;
-let.promote _ = import:Std.Net.Tls.TlsConfig;
-let tls = import:Std.Net.Tls.TlsConnector;
-let transports = import:Std.Net.Dns.DnsTransport;
+import Std.Net.Dns.Message as messages;
+import * from Std.Core.Result;
+import * from Std.Net.Core.SocketAddr;
+import Std.Net.Dns.TcpDnsTransport as tcp_dns;
+import * from Std.Net.Tls.TlsConfig;
+import Std.Net.Tls.TlsConnector as tls;
+import Std.Net.Dns.DnsTransport as transports;
 
 /// @brief DNS over TLS (RFC 7858): the TCP framing of RFC 1035 section 4.2.2 inside a TLS stream to port 853.
 ///

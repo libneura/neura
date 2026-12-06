@@ -1,11 +1,11 @@
 // test-options: --gpu=off --deny-entropy --max-steps 2000000000
-let drbg = import:Std.Crypto.Random.ChaCha20Drbg;
-let hex = import:Std.Encoding.Hex;
-let int32 = import:Std.Core.Int32;
-let sss = import:Std.Crypto.Advanced.Sss;
-let strings = import:Std.Text.Strings;
-let test = import:Std.Test;
-let vectors = import:SssVectors;
+import Std.Crypto.Random.ChaCha20Drbg as drbg;
+import Std.Encoding.Hex as hex;
+import Std.Core.Int32 as int32;
+import Std.Crypto.Advanced.Sss as sss;
+import Std.Text.Strings as strings;
+import Std.Test as test;
+import SssVectors as vectors;
 
 // Shamir secret sharing over GF(2^8) against HashiCorp Vault's shamir package, and over the prime field
 // 2^521 - 1 against a Python reference (support/sss-vectors.nra, scripts/crypto-vectors/gen-advanced-sss.py).

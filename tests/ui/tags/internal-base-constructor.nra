@@ -1,6 +1,6 @@
 // `super.init(...)` uses the base class's constructor: an #Internal one is refused outside its library
 // (E0911). The library is acme/ (in internal-base-constructor.files).
-let shapes = import:Acme.Shapes;
+import Acme.Shapes as shapes;
 
 let Named = class:shapes.Point (
     export let init = func(x: int32) {

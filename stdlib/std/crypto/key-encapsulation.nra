@@ -1,6 +1,6 @@
-let.promote _ = import:Std.Core.Error;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Crypto.CryptographicPrimitive;
+import * from Std.Core.Error;
+import * from Std.Core.Result;
+import * from Std.Crypto.CryptographicPrimitive;
 
 /// @brief The contract of a key-encapsulation mechanism (Stdlib.md section 21.1).
 /// @see [Std.Crypto.KeyEncapsulation](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-KeyEncapsulation)

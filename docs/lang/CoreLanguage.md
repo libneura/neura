@@ -194,7 +194,7 @@ Join alternatives with `or func` in one file, module, or class declaration. Each
 
 <!-- example: check -->
 ```neura
-let console = import:Std.Io.Console;
+import Std.Io.Console as console;
 
 let write = func(text: string) {
     write(text, text.byte_length);
@@ -266,8 +266,8 @@ An argument written `name: value` is a named argument: it gives its value to the
 
 <!-- example: run -->
 ```neura
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let schedule = func(job: string, retries: int = 3, urgent: bool = false) -> string {
     return job + " " + retries.to_string() + " " + urgent.to_string();
@@ -446,7 +446,7 @@ The operand is one call of a function, a method, a static function, or a functio
 
 <!-- example: check -->
 ```neura
-let console = import:Std.Io.Console;
+import Std.Io.Console as console;
 
 let Audit = class (
     export let end_section = func(name: string) -> void {
@@ -476,9 +476,9 @@ The resource may not leave its block ([E0475](../diagnostics/E0475.md)): it is n
 
 <!-- example: check -->
 ```neura
-let files = import:Std.Fs.File;
-let paths = import:Std.Fs.Path;
-let.promote _ = import:Std.Core.Result;
+import Std.Fs.File as files;
+import Std.Fs.Path as paths;
+import * from Std.Core.Result;
 
 let first_bytes = func(path: paths.Path) -> Result<int> {
     using (source = files.open(path, files.OpenMode.Read)?) {
@@ -502,7 +502,7 @@ A generator that reads outer bindings keeps them in its state, which lives as lo
 
 <!-- example: check -->
 ```neura
-let sequence = import:Std.Collections.Sequence;
+import Std.Collections.Sequence as sequence;
 
 let squares = iterator(count: int) -> int {
     for (let index = 0; index < count; index++) {
@@ -532,7 +532,7 @@ Neura supports pre-test, post-test, infinite, three-part, and for-each loops. Th
 
 <!-- example: check -->
 ```neura
-let console = import:Std.Io.Console;
+import Std.Io.Console as console;
 
 let sum_to = func(limit: int32, names: string[list]) -> int32 {
     let total: int32 = 0;
@@ -606,7 +606,7 @@ The parent evaluates the callee, a method's receiver, and then the arguments fro
 
 <!-- example: check -->
 ```neura
-let console = import:Std.Io.Console;
+import Std.Io.Console as console;
 
 let say = func(text: string) -> int {
     console.print_line(text);
@@ -637,9 +637,9 @@ At the default quantum, `report()` prints `parent continues`, then `left task` a
 
 <!-- example: run -->
 ```neura
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let channels = import:Std.Concurrent.Channel;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Concurrent.Channel as channels;
 
 let drain = func(inbox: channels.Receiver<int>, spare: channels.Receiver<int>) {
     for (let round: int = 0; round < 3; round++) {
@@ -689,7 +689,7 @@ A `Task<T>` or `Scope`, and an array, list, or tuple of them, is *scope-bound* a
 
 <!-- example: check -->
 ```neura
-let cancellation = import:Std.Concurrent.Cancellation;
+import Std.Concurrent.Cancellation as cancellation;
 
 let count_until_stopped = func -> int {
     let laps = 0;
@@ -781,8 +781,8 @@ A conditional expression `condition ? when_true : when_false` evaluates its Bool
 
 <!-- example: run -->
 ```neura
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let greet = func(name: string, count: int) -> string =>
     "Hello, " .. name .. "! You have " .. count.to_string() .. " messages.";
@@ -821,8 +821,8 @@ A character outside ASCII, such as `'é'`, and a `\u{...}` escape above `\u{FF}`
 
 <!-- example: run -->
 ```neura
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let count = func(text: string, wanted: byte) -> int {
     let found = 0;
@@ -865,8 +865,8 @@ A string is UTF-8 text, so the bytes that a literal's `\x` escapes and character
 
 <!-- example: run -->
 ```neura
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 export let Main = module : program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
@@ -904,8 +904,8 @@ let owner_name = func(pet: Pet) -> string => pet?.owner?.name ?? "nobody";
 
 <!-- example: run -->
 ```neura
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let report = func(name: string, paid: float64, items: int) -> string {
     return $"{name}: {items:>4} items, {paid:.2f} paid, {{braces}}";
@@ -965,8 +965,8 @@ let kind = nameof(Invoice);          // "Invoice"
 
 <!-- example: run -->
 ```neura
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let Shape = class ( );
 let Circle = class : Shape ( );
@@ -1005,8 +1005,8 @@ true
 
 <!-- example: run -->
 ```neura
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let sign = func(x: int) -> string {
     return if (x > 0) -> "Positive";

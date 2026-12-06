@@ -1,6 +1,6 @@
-let bytes = import:Std.Io.Internal.Bytes;
-let.promote _ = import:Std.Core.Optional;
-let result = import:Std.Core.Result;
+import Std.Io.Internal.Bytes as bytes;
+import * from Std.Core.Optional;
+import Std.Core.Result as result;
 
 /// @brief Reads UTF-8 text from a byte source (Stdlib.md section 11.1), requesting up to 8,192 bytes at a time.
 /// Invalid UTF-8 fails with InvalidData.

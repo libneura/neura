@@ -1,16 +1,16 @@
-let config = import:Std.Net.Quic.QuicConfig;
-let connections = import:Std.Net.Quic.QuicConnection;
-let duration = import:Std.Time.Duration;
-let endpoints = import:Std.Net.Quic.QuicEndpoint;
-let error = import:Std.Core.Error;
-let instant = import:Std.Time.Instant;
-let optional = import:Std.Core.Optional;
-let result = import:Std.Core.Result;
-let socket_addr = import:Std.Net.Core.SocketAddr;
-let strings = import:Std.Text.Strings;
-let test = import:Std.Test;
-let ticket = import:Std.Net.Quic.SessionTicket;
-let tls = import:Std.Net.Tls.TlsConfig;
+import Std.Net.Quic.QuicConfig as config;
+import Std.Net.Quic.QuicConnection as connections;
+import Std.Time.Duration as duration;
+import Std.Net.Quic.QuicEndpoint as endpoints;
+import Std.Core.Error as error;
+import Std.Time.Instant as instant;
+import Std.Core.Optional as optional;
+import Std.Core.Result as result;
+import Std.Net.Core.SocketAddr as socket_addr;
+import Std.Text.Strings as strings;
+import Std.Test as test;
+import Std.Net.Quic.SessionTicket as ticket;
+import Std.Net.Tls.TlsConfig as tls;
 
 // What the pinned OpenSSL 4.1 QUIC stack cannot honour fails with Unsupported
 // in the library, before any host call. The client configurations have no

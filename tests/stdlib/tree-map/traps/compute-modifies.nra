@@ -1,9 +1,9 @@
 // status: 134
 // stderr: explicit program failure \(trap reason 3\): collection modified during iteration
-let int32 = import:Std.Core.Int32;
-let optional = import:Std.Core.Optional;
-let program = import:Std.Program;
-let tree_map = import:Std.Collections.TreeMap;
+import Std.Core.Int32 as int32;
+import Std.Core.Optional as optional;
+import Std.Program as program;
+import Std.Collections.TreeMap as tree_map;
 
 export let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

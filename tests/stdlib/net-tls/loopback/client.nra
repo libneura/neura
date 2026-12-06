@@ -1,17 +1,17 @@
-let acme = import:Std.Net.Tls.Acme;
-let config = import:Std.Net.Tls.TlsConfig;
-let console = import:Std.Io.Console;
-let duration = import:Std.Time.Duration;
-let errors = import:Std.Core.Error;
-let handshake = import:Std.Net.Tls.Handshake;
-let http = import:Std.Net.Http;
-let optional = import:Std.Core.Optional;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
-let socket_addr = import:Std.Net.Core.SocketAddr;
-let strings = import:Std.Text.Strings;
-let tcp = import:Std.Net.Socket.TcpSocket;
-let tcp_server = import:Std.Net.Socket.TcpServer;
+import Std.Net.Tls.Acme as acme;
+import Std.Net.Tls.TlsConfig as config;
+import Std.Io.Console as console;
+import Std.Time.Duration as duration;
+import Std.Core.Error as errors;
+import Std.Net.Tls.Handshake as handshake;
+import Std.Net.Http as http;
+import Std.Core.Optional as optional;
+import Std.Program as program;
+import Std.Core.Result as result;
+import Std.Net.Core.SocketAddr as socket_addr;
+import Std.Text.Strings as strings;
+import Std.Net.Socket.TcpSocket as tcp;
+import Std.Net.Socket.TcpServer as tcp_server;
 
 export let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

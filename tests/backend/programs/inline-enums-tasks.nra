@@ -2,13 +2,13 @@
 // word: the result of a spawned task and its join, a channel message, a select's send and join arms, a guard's
 // state, and the item and result of a parallel map. Each boundary boxes before and unboxes after, and every value
 // comes out as it went in, including the words a variant does not use.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let channels = import:Std.Concurrent.Channel;
-let guarded = import:Std.Concurrent.Guarded;
-let parallel = import:Std.Concurrent.Parallel;
-let error = import:Std.Core.Error;
-let optional = import:Std.Core.Optional;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Concurrent.Channel as channels;
+import Std.Concurrent.Guarded as guarded;
+import Std.Concurrent.Parallel as parallel;
+import Std.Core.Error as error;
+import Std.Core.Optional as optional;
 
 let Reading = enum (Missing, Value(int), Labelled(string, int), Real(float64), Nested(optional.Optional<int>));
 

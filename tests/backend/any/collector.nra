@@ -1,5 +1,5 @@
-let program = import:Std.Program;
-let console = import:Std.Io.Console;
+import Std.Program as program;
+import Std.Io.Console as console;
 
 let Payload = class (export let value: int = 39;);
 let Garbage = class (export let value: int = 0;);

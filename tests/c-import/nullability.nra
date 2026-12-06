@@ -1,11 +1,11 @@
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let arenas = import:Std.DynamicForeign.Arena;
-let descriptors = import:Std.DynamicForeign.FunctionDescriptor;
-let layouts = import:Std.DynamicForeign.ValueLayout;
-let linkers = import:Std.DynamicForeign.Linker;
-let values = import:Std.DynamicForeign.ForeignValue;
-let nullable = import:c("nullability.h");
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.DynamicForeign.Arena as arenas;
+import Std.DynamicForeign.FunctionDescriptor as descriptors;
+import Std.DynamicForeign.ValueLayout as layouts;
+import Std.DynamicForeign.Linker as linkers;
+import Std.DynamicForeign.ForeignValue as values;
+import c("nullability.h") as nullable;
 
 // Pointers and a function pointer qualified _Nonnull or _Nullable are
 // imported like plain ones: strlen takes a string, memchr returns an

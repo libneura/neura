@@ -1,10 +1,10 @@
 // Deadlock (Concurrency.md section 10.5): when no task is runnable, no timer is armed, and no host request is
 // pending, no event can wake a task. The run ends with a diagnostic, the wait chain, a task dump, and status 134.
 // Here the root waits for a task that waits for a value from a task that waits for the root's channel.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let channels = import:Std.Concurrent.Channel;
-let tasks = import:Std.Concurrent.Task;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Concurrent.Channel as channels;
+import Std.Concurrent.Task as tasks;
 
 let wait_for = func(name: string, incoming: channels.Receiver<int>, reply: channels.Sender<int>) -> int {
     console.print_line(name + " waits");

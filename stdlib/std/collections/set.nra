@@ -1,4 +1,4 @@
-let.promote _ = import:Std.Collections.Collection;
+import * from Std.Collections.Collection;
 
 /// @brief A read-only collection without duplicates (HashSet, TreeSet, BitSet,
 /// ImmutableSet).

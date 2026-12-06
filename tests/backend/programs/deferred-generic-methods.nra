@@ -1,5 +1,5 @@
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 // A method of a generic class whose signature names a larger instance of its
 // own class (Box<T>.pair() -> Box<[int, T]>) is specialized only when the

@@ -1,9 +1,9 @@
-let contexts = import:Std.Net.Mesh.TraceContext;
-let.promote _ = import:Std.Net.Filter;
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Random.Random;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Net.Service;
+import Std.Net.Mesh.TraceContext as contexts;
+import * from Std.Net.Filter;
+import * from Std.Core.Optional;
+import * from Std.Random.Random;
+import * from Std.Core.Result;
+import * from Std.Net.Service;
 
 /// @brief A filter that propagates the W3C trace context: it extracts `traceparent`, `tracestate` and `baggage`
 /// from each request, makes a child span id, and injects the headers into the request it passes on.

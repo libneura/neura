@@ -1,6 +1,6 @@
 // An image a web target cannot have: it reads the environment, a capability group that is "no" for `web`
 // (Apps030.md, "Capability groups"). bundle-check.py expects build-web-bundle.py to refuse it.
-let program = import:Std.Program;
+import Std.Program as program;
 
 export let Main = module : program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

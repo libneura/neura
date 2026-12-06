@@ -1,12 +1,12 @@
 // Std.Concurrent.Tasks (Concurrency.md section 4.2): all, all_ok, and first_ok. A call that is cancelled says so
 // from inside the call, and the helper returns only after every call has finished, so each of those lines
 // precedes the line that reports the helper's result.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let cancellation = import:Std.Concurrent.Cancellation;
-let error = import:Std.Core.Error;
-let result = import:Std.Core.Result;
-let tasks = import:Std.Concurrent.Tasks;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Concurrent.Cancellation as cancellation;
+import Std.Core.Error as error;
+import Std.Core.Result as result;
+import Std.Concurrent.Tasks as tasks;
 
 const Limit = 30000;
 

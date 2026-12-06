@@ -1,4 +1,4 @@
-let.promote _ = import:Std.Collections.Collection;
+import * from Std.Collections.Collection;
 
 /// @brief Structural changes common to lists and sets. Set insertion reports duplicates.
 /// @see [Std.Collections.MutableCollection](https://github.com/Kayyo321/neura/wiki/Stdlib-Collections-MutableCollection)

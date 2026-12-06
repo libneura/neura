@@ -1,9 +1,9 @@
-let limits = import:Std.Net.Resilience.AdaptiveLimit;
-let.promote _ = import:Std.Time.Clock;
-let errors = import:Std.Core.Error;
-let.promote _ = import:Std.Net.Filter;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Net.Service;
+import Std.Net.Resilience.AdaptiveLimit as limits;
+import * from Std.Time.Clock;
+import Std.Core.Error as errors;
+import * from Std.Net.Filter;
+import * from Std.Core.Result;
+import * from Std.Net.Service;
 
 /// @brief A filter that sheds load above an `AdaptiveLimit` and feeds the limit with latency samples.
 ///

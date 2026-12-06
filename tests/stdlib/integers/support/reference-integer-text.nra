@@ -1,8 +1,8 @@
 // Std.Core.Internal.IntegerText as the reference integer modules use it, kept unchanged (but for the
 // module's name): tests cannot import an Internal module.
 
-let.promote _ = import:Std.Core.Error;
-let.promote _ = import:Std.Core.Optional;
+import * from Std.Core.Error;
+import * from Std.Core.Optional;
 
 /// @brief Text helpers shared by the integer companion modules (Stdlib.md section 7.1): radix checks, digit
 /// bytes, padding, and the parsing grammar's syntax errors.

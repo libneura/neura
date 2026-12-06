@@ -1,8 +1,8 @@
-let calendar = import:Std.Time.Internal.Calendar;
-let.promote _ = import:Std.Core.Comparable;
-let hashing = import:Std.Core.Hash;
-let.promote _ = import:Std.Core.Ordering;
-let result = import:Std.Core.Result;
+import Std.Time.Internal.Calendar as calendar;
+import * from Std.Core.Comparable;
+import Std.Core.Hash as hashing;
+import * from Std.Core.Ordering;
+import Std.Core.Result as result;
 
 /// @brief A fixed offset from UTC in whole minutes, -18:00 through +18:00 (Stdlib.md section 12.1). There are
 /// no named zones and no daylight-saving rules.

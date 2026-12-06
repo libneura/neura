@@ -1,7 +1,7 @@
-let console = import:Std.Io.Console;
-let harness = import:Std.TestSupport.DeflateHarness;
-let program = import:Std.Program;
-let.promote _ = import:Std.Core.Result;
+import Std.Io.Console as console;
+import Std.TestSupport.DeflateHarness as harness;
+import Std.Program as program;
+import * from Std.Core.Result;
 
 // Runs the manifest named by the first argument through the DEFLATE harness and prints how many operations
 // ran (tests/backend/deflate.cmake).

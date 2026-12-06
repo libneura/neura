@@ -1,7 +1,7 @@
-let.promote _ = import:Std.Crypto.Algorithm;
-let crypto_policy = import:Std.Crypto.Core.CryptoPolicy;
-let keccak = import:Std.Crypto.Internal.Keccak;
-let words = import:Std.Crypto.Internal.Words;
+import * from Std.Crypto.Algorithm;
+import Std.Crypto.Core.CryptoPolicy as crypto_policy;
+import Std.Crypto.Internal.Keccak as keccak;
+import Std.Crypto.Internal.Words as words;
 
 /// @brief Merlin v1.0 transcript operations using STROBE-128 and Keccak-f[1600].
 /// @see [Std.Crypto.Advanced.Merlin](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Advanced-Merlin)

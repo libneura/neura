@@ -1,5 +1,5 @@
-let.promote _ = import:Std.Collections.MutableCollection;
-let.promote _ = import:Std.Collections.Set;
+import * from Std.Collections.MutableCollection;
+import * from Std.Collections.Set;
 
 /// @brief Interface for mutable collections that reject duplicate elements.
 /// @see [Std.Collections.MutableSet](https://github.com/Kayyo321/neura/wiki/Stdlib-Collections-MutableSet)

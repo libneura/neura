@@ -1,5 +1,5 @@
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 // The guard must admit side 181 and leave side 182 to the checked int16 arithmetic.
 let grid = func(values: int[list], n: int16) -> int {

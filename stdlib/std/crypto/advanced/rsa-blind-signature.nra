@@ -1,19 +1,19 @@
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Crypto.Algorithm;
-let.promote _ = import:Std.Crypto.Signer;
-let.promote _ = import:Std.Crypto.Verifier;
-let crypto_policy = import:Std.Crypto.Core.CryptoPolicy;
-let drbg = import:Std.Crypto.Random.ChaCha20Drbg;
-let entropy = import:Std.Crypto.Random.Entropy;
-let error = import:Std.Core.Error;
-let mp = import:Std.Crypto.Internal.Mp;
-let rsa = import:Std.Crypto.Asymmetric.Rsa;
-let blinding = import:Std.Crypto.Internal.RsaBlinding;
-let rsa_core = import:Std.Crypto.Internal.RsaCore;
-let rsa_pss = import:Std.Crypto.Asymmetric.RsaPss;
-let secret = import:Std.Crypto.Core.SecretBytes;
-let sha2 = import:Std.Crypto.Hash.Sha2;
-let words = import:Std.Crypto.Internal.Words;
+import * from Std.Core.Result;
+import * from Std.Crypto.Algorithm;
+import * from Std.Crypto.Signer;
+import * from Std.Crypto.Verifier;
+import Std.Crypto.Core.CryptoPolicy as crypto_policy;
+import Std.Crypto.Random.ChaCha20Drbg as drbg;
+import Std.Crypto.Random.Entropy as entropy;
+import Std.Core.Error as error;
+import Std.Crypto.Internal.Mp as mp;
+import Std.Crypto.Asymmetric.Rsa as rsa;
+import Std.Crypto.Internal.RsaBlinding as blinding;
+import Std.Crypto.Internal.RsaCore as rsa_core;
+import Std.Crypto.Asymmetric.RsaPss as rsa_pss;
+import Std.Crypto.Core.SecretBytes as secret;
+import Std.Crypto.Hash.Sha2 as sha2;
+import Std.Crypto.Internal.Words as words;
 
 /// @brief The four SHA-384/MGF1-SHA-384 variants of RFC 9474 RSA Blind Signatures (Stdlib.md section 21.13).
 ///

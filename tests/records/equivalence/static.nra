@@ -3,8 +3,8 @@
 // implementation found on a base, two bounds with one requirement, named
 // arguments in written order, a local that hides the type parameter, and a
 // class whose static initializer runs at the first call.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let Additive = interface<T> (
     static let zero = func() -> T;

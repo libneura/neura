@@ -3,8 +3,8 @@
 // default type, contextual integer typing (`1 + 'A'` takes the type of its
 // left operand, as two decimal literals do), ranges with character bounds,
 // overloads and inferred type arguments.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let identity = func<T>(value: T) -> T => value;
 

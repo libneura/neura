@@ -1,8 +1,8 @@
 // Integers and bool conform to Ordered and Parseable through their companions'
 // existing compare and parse (docs/design/Records030.md, Primitive
 // conformance and the contracts).
-let.promote _ = import:Std.Core.Arithmetic;
-let.promote _ = import:Std.Core.Ordering;
+import * from Std.Core.Arithmetic;
+import * from Std.Core.Ordering;
 let larger = func<T: Ordered<T>>(a: T, b: T) -> T => T.compare(a, b) == Ordering.Less ? b : a;
 let valid = func<T: Parseable<T>>(text: string) -> bool => true;
 let a = larger<int8>(3, 4);

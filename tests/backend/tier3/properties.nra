@@ -5,10 +5,10 @@
 // receiver whose trap inside the loop must match tier 0. The first argument
 // picks the case, the second the size. tests/backend/tier3_inline_tests.cpp
 // runs it at every tier.
-let console = import:Std.Io.Console;
-let int32s = import:Std.Core.Int32;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
+import Std.Io.Console as console;
+import Std.Core.Int32 as int32s;
+import Std.Program as program;
+import Std.Core.Result as result;
 
 let Tier3Properties = module:program.Entry (
     let Sized = interface (

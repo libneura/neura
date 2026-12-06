@@ -2,11 +2,11 @@
 // status: 134
 // run-options: --gpu=off
 // stderr: explicit program failure \(trap reason 3\): invalid argument: PASETO v4.local nonce must be 32 bytes
-let hex = import:Std.Encoding.Hex;
-let paseto = import:Std.Crypto.Token.Paseto;
-let program = import:Std.Program;
-let secret_key = import:Std.Crypto.Core.SecretKey;
-let test = import:Std.Test;
+import Std.Encoding.Hex as hex;
+import Std.Crypto.Token.Paseto as paseto;
+import Std.Program as program;
+import Std.Crypto.Core.SecretKey as secret_key;
+import Std.Test as test;
 
 let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

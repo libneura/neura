@@ -1,18 +1,18 @@
 // test-options: --max-steps 400000000
-let csr = import:Std.Crypto.Pki.Csr;
-let der = import:Std.Crypto.Pki.Der;
-let hex = import:Std.Encoding.Hex;
-let int64s = import:Std.Core.Int64;
-let keys = import:Std.Crypto.Pki.PrivateKeyInfo;
-let oid = import:Std.Crypto.Pki.Oid;
-let pem = import:Std.Crypto.Pki.Pem;
-let pkcs8_vectors = import:Pkcs8Vectors;
-let test = import:Std.Test;
-let utf8 = import:Std.Encoding.Utf8;
-let vectors = import:CertVectors;
-let.promote _ = import:Std.Core.Error;
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
+import Std.Crypto.Pki.Csr as csr;
+import Std.Crypto.Pki.Der as der;
+import Std.Encoding.Hex as hex;
+import Std.Core.Int64 as int64s;
+import Std.Crypto.Pki.PrivateKeyInfo as keys;
+import Std.Crypto.Pki.Oid as oid;
+import Std.Crypto.Pki.Pem as pem;
+import Pkcs8Vectors as pkcs8_vectors;
+import Std.Test as test;
+import Std.Encoding.Utf8 as utf8;
+import CertVectors as vectors;
+import * from Std.Core.Error;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
 
 // PKCS #10 requests against Python `cryptography`'s reading of the recorded openssl CSRs; PKCS #8 and PBES2
 // against `openssl pkey`/`openssl pkcs8 -v2` records and PBES2 built with hashlib and cryptography

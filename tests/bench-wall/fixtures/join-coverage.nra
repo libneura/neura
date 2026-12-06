@@ -1,11 +1,11 @@
 // Held-out join coverage with the fixed argument 2000. The two checksums
 // cover direct joins and the joins inside the string indentation functions.
-let console = import:Std.Io.Console;
-let int32s = import:Std.Core.Int32;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
-let strings = import:Std.Text.Strings;
-let text = import:Std.Core.String;
+import Std.Io.Console as console;
+import Std.Core.Int32 as int32s;
+import Std.Program as program;
+import Std.Core.Result as result;
+import Std.Text.Strings as strings;
+import Std.Core.String as text;
 
 export let JoinCoverage = module:program.Entry (
     const Mask: int64 = 1073741823;

@@ -1,8 +1,8 @@
 // Anonymous classes in type positions (Types.md, Anonymous classes): a
 // fields-only body is one class wherever its fields are written, and a body
 // with methods or a base is a class of its own.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let Shape = class (
     export let area = func() -> int => 0;

@@ -1,13 +1,13 @@
 // test-options: --allow-net
-let doq = import:Std.Net.Dns.DoqTransport;
-let duration = import:Std.Time.Duration;
-let errors = import:Std.Core.Error;
-let ipv4 = import:Std.Net.Core.Ipv4Addr;
-let mdns = import:Std.Net.Dns.Mdns;
-let messages = import:Std.Net.Dns.Message;
-let names = import:Std.Net.Dns.Name;
-let socket_addr = import:Std.Net.Core.SocketAddr;
-let test = import:Std.Test;
+import Std.Net.Dns.DoqTransport as doq;
+import Std.Time.Duration as duration;
+import Std.Core.Error as errors;
+import Std.Net.Core.Ipv4Addr as ipv4;
+import Std.Net.Dns.Mdns as mdns;
+import Std.Net.Dns.Message as messages;
+import Std.Net.Dns.Name as names;
+import Std.Net.Core.SocketAddr as socket_addr;
+import Std.Test as test;
 
 let DnsHostExtensions = module (
     let kind_of = func(error: errors.Error) -> errors.IoErrorKind => match (error) {

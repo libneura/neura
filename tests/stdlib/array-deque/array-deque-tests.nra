@@ -1,9 +1,9 @@
-let array_deque = import:Std.Collections.ArrayDeque;
-let cell = import:Std.Core.Cell;
-let collection = import:Std.Collections.Collection;
-let deque = import:Std.Collections.Deque;
-let queue = import:Std.Collections.Queue;
-let test = import:Std.Test;
+import Std.Collections.ArrayDeque as array_deque;
+import Std.Core.Cell as cell;
+import Std.Collections.Collection as collection;
+import Std.Collections.Deque as deque;
+import Std.Collections.Queue as queue;
+import Std.Test as test;
 
 let ArrayDequeTests = module (
     let Marker = class ();

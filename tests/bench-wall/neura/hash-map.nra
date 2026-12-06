@@ -4,11 +4,11 @@
 // order, into a checksum. The keys are i * 7919, which leave the int32 range
 // at the long size. The size is the first argument; java/HashMap.java prints
 // the same line with java.util.LinkedHashMap.
-let console = import:Std.Io.Console;
-let hash_map = import:Std.Collections.HashMap;
-let int32s = import:Std.Core.Int32;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
+import Std.Io.Console as console;
+import Std.Collections.HashMap as hash_map;
+import Std.Core.Int32 as int32s;
+import Std.Program as program;
+import Std.Core.Result as result;
 
 export let HashMapBenchmark = module:program.Entry (
     const Mask: int64 = 1073741823;

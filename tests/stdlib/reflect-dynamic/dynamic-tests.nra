@@ -1,10 +1,11 @@
 // Std.Reflect.Dynamic and Std.Reflect.Member (docs/design/Reflect030.md, Dynamic values): reading, writing,
 // constructing and invoking through Variants, cursors, and the values an any cannot hold.
-let.promote optional = import:Std.Core.Optional;
-let cursors = import:Std.Reflect.Member.ValueCursor;
-let types = import:Std.Reflect.Type.TypeDescriptor;
-let variants = import:Std.Reflect.Dynamic.Variant;
-let test = import:Std.Test;
+import Std.Core.Optional as optional;
+import * from Std.Core.Optional;
+import Std.Reflect.Member.ValueCursor as cursors;
+import Std.Reflect.Type.TypeDescriptor as types;
+import Std.Reflect.Dynamic.Variant as variants;
+import Std.Test as test;
 
 let Point = record (x: int32, y: int32);
 

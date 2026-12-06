@@ -1,9 +1,9 @@
 // run-options: --replay @AREA_DIR@/programs/formatted-writes.trace
 // stderr: ^error 7 = b, a
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let test = import:Std.Test;
-let unit = import:Std.Core.Unit;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Test as test;
+import Std.Core.Unit as unit;
 
 export let FormattedWrites = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

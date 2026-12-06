@@ -1,7 +1,7 @@
 // run-options: --max-heap-cells 26000
-let console = import:Std.Io.Console;
-let hash_set = import:Std.Collections.HashSet;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Collections.HashSet as hash_set;
+import Std.Program as program;
 
 // A hash set never holds more than max(size, 7) removed elements (Stdlib.md
 // section 9.6). The set keeps 8 elements in a table sized for 1,000; each

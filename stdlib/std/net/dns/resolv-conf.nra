@@ -1,11 +1,11 @@
-let filesystem = import:Std.Fs.Fs;
-let hashing = import:Std.Core.Hash;
-let ips = import:Std.Net.Core.IpAddr;
-let paths = import:Std.Fs.Path;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Net.Core.SocketAddr;
-let strings = import:Std.Text.Strings;
-let v4 = import:Std.Net.Core.Ipv4Addr;
+import Std.Fs.Fs as filesystem;
+import Std.Core.Hash as hashing;
+import Std.Net.Core.IpAddr as ips;
+import Std.Fs.Path as paths;
+import * from Std.Core.Result;
+import * from Std.Net.Core.SocketAddr;
+import Std.Text.Strings as strings;
+import Std.Net.Core.Ipv4Addr as v4;
 
 /// @brief The stub-resolver configuration file `resolv.conf`: name servers, the search list and options.
 ///

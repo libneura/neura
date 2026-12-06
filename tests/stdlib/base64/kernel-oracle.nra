@@ -1,10 +1,10 @@
-let base64s = import:Std.Encoding.Base64;
-let error = import:Std.Core.Error;
-let random = import:Std.Random.Random;
-let reference = import:ReferenceBase64;
-let result = import:Std.Core.Result;
-let strings = import:Std.Text.Strings;
-let test = import:Std.Test;
+import Std.Encoding.Base64 as base64s;
+import Std.Core.Error as error;
+import Std.Random.Random as random;
+import ReferenceBase64 as reference;
+import Std.Core.Result as result;
+import Std.Text.Strings as strings;
+import Std.Test as test;
 
 // The kernel oracle (CONTRIBUTING.md, "Kernel oracles"). Std.Encoding.Base64
 // runs the neura.encoding.base64_encode and base64_decode kernels;

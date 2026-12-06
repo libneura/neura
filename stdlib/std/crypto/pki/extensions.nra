@@ -1,14 +1,14 @@
-let.promote _ = import:Std.Core.Error;
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Crypto.Pki.BitString;
-let.promote _ = import:Std.Crypto.Pki.GeneralName;
-let.promote _ = import:Std.Crypto.Pki.Oid;
-let der = import:Std.Crypto.Pki.Der;
-let general_names = import:Std.Crypto.Pki.GeneralName;
-let hex = import:Std.Encoding.Hex;
-let oids = import:Std.Crypto.Pki.Oids;
-let writer = import:Std.Crypto.Pki.DerWriter;
+import * from Std.Core.Error;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
+import * from Std.Crypto.Pki.BitString;
+import * from Std.Crypto.Pki.GeneralName;
+import * from Std.Crypto.Pki.Oid;
+import Std.Crypto.Pki.Der as der;
+import Std.Crypto.Pki.GeneralName as general_names;
+import Std.Encoding.Hex as hex;
+import Std.Crypto.Pki.Oids as oids;
+import Std.Crypto.Pki.DerWriter as writer;
 
 /// @brief The X.509 v3 extensions of RFC 5280, section 4.2, as typed values (Stdlib.md section 21.10).
 ///

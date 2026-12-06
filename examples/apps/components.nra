@@ -1,10 +1,10 @@
 // State, a component with a handler, and a root's turns on the model host
 // (docs/apps/Components.md). Prints the renders, the click, and the host log.
-let console = import:Std.Io.Console;
-let model = import:Std.Ui.ModelHost;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
-let ui = import:Std.Ui;
+import Std.Io.Console as console;
+import Std.Ui.ModelHost as model;
+import Std.Program as program;
+import Std.Core.Result as result;
+import Std.Ui as ui;
 
 .Immutable
 let Stock = class (

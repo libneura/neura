@@ -2,12 +2,13 @@
 // A ForeignSymbol found in the default lookup and called through a CallFrame of Variants
 // (docs/design/Reflect030.md, The packages): C's abs and llabs from the C library. `int` and `long long` have
 // the same width on every supported target, so the declared target does not change the calls.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let.promote optional = import:Std.Core.Optional;
-let abi = import:Std.Reflect.Ffi.Abi;
-let calls = import:Std.Reflect.Ffi.ForeignCall;
-let variants = import:Std.Reflect.Dynamic.Variant;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Core.Optional as optional;
+import * from Std.Core.Optional;
+import Std.Reflect.Ffi.Abi as abi;
+import Std.Reflect.Ffi.ForeignCall as calls;
+import Std.Reflect.Dynamic.Variant as variants;
 
 export let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

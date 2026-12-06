@@ -1,6 +1,6 @@
 // A property read through a nil interface reference traps (edge case 75).
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let Named = interface (
     let name: string;

@@ -1,12 +1,12 @@
-let base64 = import:Std.Encoding.Base64;
-let errors = import:Std.Core.Error;
-let hashing = import:Std.Core.Hash;
-let.promote _ = import:Std.Core.Optional;
-let optionals = import:Std.Core.Optional;
-let.promote _ = import:Std.Random.Random;
-let.promote _ = import:Std.Core.Result;
-let sha1_digest = import:Std.Net.Realtime.Ws.Internal.Sha1;
-let strings = import:Std.Text.Strings;
+import Std.Encoding.Base64 as base64;
+import Std.Core.Error as errors;
+import Std.Core.Hash as hashing;
+import * from Std.Core.Optional;
+import Std.Core.Optional as optionals;
+import * from Std.Random.Random;
+import * from Std.Core.Result;
+import Std.Net.Realtime.Ws.Internal.Sha1 as sha1_digest;
+import Std.Text.Strings as strings;
 
 /// @brief The WebSocket opening handshake over HTTP/1.1 (RFC 6455 section 4), on plain header lists.
 ///

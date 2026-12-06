@@ -1,6 +1,6 @@
 // E0462: a task captures the lent target, even one joined inside the
 // callback.
-let.promote _ = import:Std.Core.Pointer;
+import * from Std.Core.Pointer;
 
 synchronized let Counter = class (
     let count: int64 = 0;

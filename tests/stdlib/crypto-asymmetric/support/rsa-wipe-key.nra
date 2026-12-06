@@ -1,7 +1,7 @@
-let hex = import:Std.Encoding.Hex;
-let rsa = import:Std.Crypto.Asymmetric.Rsa;
-let test = import:Std.Test;
-let vectors = import:RsaVectors;
+import Std.Encoding.Hex as hex;
+import Std.Crypto.Asymmetric.Rsa as rsa;
+import Std.Test as test;
+import RsaVectors as vectors;
 
 export let RsaWipeKey = module (
     let bytes = func(text: string) -> uint8[list] => test.assert_ok(hex.decode(text));

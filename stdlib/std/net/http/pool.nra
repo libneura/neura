@@ -1,14 +1,14 @@
-let clocks = import:Std.Time.Clock;
-let dates = import:Std.Net.Http.Date;
-let durations = import:Std.Time.Duration;
-let errors = import:Std.Core.Error;
-let http = import:Std.Net.Http;
-let instants = import:Std.Time.Instant;
-let methods = import:Std.Net.Http.Method;
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
-let services = import:Std.Net.Service;
-let strings = import:Std.Text.Strings;
+import Std.Time.Clock as clocks;
+import Std.Net.Http.Date as dates;
+import Std.Time.Duration as durations;
+import Std.Core.Error as errors;
+import Std.Net.Http as http;
+import Std.Time.Instant as instants;
+import Std.Net.Http.Method as methods;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
+import Std.Net.Service as services;
+import Std.Text.Strings as strings;
 
 /// @brief The client pool: per-host concurrency limits and idempotency-aware retries around an
 /// `Std.Net.Http.Transport`.

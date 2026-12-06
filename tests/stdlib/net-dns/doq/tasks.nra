@@ -5,18 +5,18 @@
 // waits; with the fourth argument "cancel" it then cancels the scope, which
 // ends the query with Cancelled, and with "late" it first sleeps half a
 // second, so the cancel reaches the query while it waits for the reply.
-let channels = import:Std.Concurrent.Channel;
-let console = import:Std.Io.Console;
-let doq = import:Std.Net.Dns.DoqTransport;
-let durations = import:Std.Time.Duration;
-let errors = import:Std.Core.Error;
-let ipv4 = import:Std.Net.Core.Ipv4Addr;
-let messages = import:Std.Net.Dns.Message;
-let names = import:Std.Net.Dns.Name;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
-let socket_addr = import:Std.Net.Core.SocketAddr;
-let system_clock = import:Std.Time.SystemClock;
+import Std.Concurrent.Channel as channels;
+import Std.Io.Console as console;
+import Std.Net.Dns.DoqTransport as doq;
+import Std.Time.Duration as durations;
+import Std.Core.Error as errors;
+import Std.Net.Core.Ipv4Addr as ipv4;
+import Std.Net.Dns.Message as messages;
+import Std.Net.Dns.Name as names;
+import Std.Program as program;
+import Std.Core.Result as result;
+import Std.Net.Core.SocketAddr as socket_addr;
+import Std.Time.SystemClock as system_clock;
 
 let ask = func(port: int, server_name: string, ca_file: string, ready: channels.Sender<string>) -> string {
     let transport = new doq.DoqTransport(socket_addr.of_v4(ipv4.localhost(), port), server_name, ca_file);

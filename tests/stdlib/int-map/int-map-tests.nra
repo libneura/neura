@@ -1,8 +1,8 @@
-let cell = import:Std.Core.Cell;
-let int_map = import:Std.Collections.IntMap;
-let mutable_map = import:Std.Collections.MutableMap;
-let optional = import:Std.Core.Optional;
-let test = import:Std.Test;
+import Std.Core.Cell as cell;
+import Std.Collections.IntMap as int_map;
+import Std.Collections.MutableMap as mutable_map;
+import Std.Core.Optional as optional;
+import Std.Test as test;
 
 let IntMapTests = module (
     let sample = func() -> int_map.IntMap<string> {

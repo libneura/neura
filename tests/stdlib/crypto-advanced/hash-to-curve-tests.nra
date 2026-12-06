@@ -1,10 +1,10 @@
 // test-options: --gpu=off --max-steps 2000000000
-let hash_to_curve = import:Std.Crypto.Advanced.HashToCurve;
-let hex = import:Std.Encoding.Hex;
-let int64s = import:Std.Core.Int64;
-let sha2 = import:Std.Crypto.Hash.Sha2;
-let test = import:Std.Test;
-let vectors = import:Ristretto255Vectors;
+import Std.Crypto.Advanced.HashToCurve as hash_to_curve;
+import Std.Encoding.Hex as hex;
+import Std.Core.Int64 as int64s;
+import Std.Crypto.Hash.Sha2 as sha2;
+import Std.Test as test;
+import Ristretto255Vectors as vectors;
 
 let HashToCurveTests = module (
     let decode = func(text: string) -> uint8[list] => test.assert_ok(hex.decode(text));

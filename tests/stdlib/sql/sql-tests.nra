@@ -1,12 +1,12 @@
 // test-options: --sql-pool main=sqlite::memory:
-let error = import:Std.Core.Error;
-let immutable = import:Std.Collections.ImmutableList;
-let sql = import:Std.Data.Sql;
-let strings = import:Std.Text.Strings;
-let test = import:Std.Test;
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Core.Unit;
+import Std.Core.Error as error;
+import Std.Collections.ImmutableList as immutable;
+import Std.Data.Sql as sql;
+import Std.Text.Strings as strings;
+import Std.Test as test;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
 
 // Std.Data.Sql against an in-memory SQLite pool of `neura test --sql-pool`. Every test makes its own table,
 // because the tests of one run share the database. tests/server/sql_host_test.py covers the server host and

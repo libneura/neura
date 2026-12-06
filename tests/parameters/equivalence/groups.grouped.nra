@@ -1,5 +1,5 @@
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let distance = func(a, b: float64, label: string) -> string {
     return label + (a + b).to_string();

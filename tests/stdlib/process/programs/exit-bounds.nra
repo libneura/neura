@@ -1,5 +1,5 @@
 // status: 255
-let program = import:Std.Program;
+import Std.Program as program;
 
 // The largest status.
 export let ExitBounds = module:program.Entry (

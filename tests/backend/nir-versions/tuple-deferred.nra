@@ -1,8 +1,8 @@
 // A deferred `last` tuple local: its words are slots that stay uninitialized until the first store. No source
 // construct reaches a read before the store, so the test deletes the store of one `pair` at a time in C++ and
 // checks that reading any word of it, alone or with the others, traps as an uninitialized slot.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let Deferred = module:program.Entry (
     let first = func() -> int32 {

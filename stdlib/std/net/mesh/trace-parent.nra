@@ -1,7 +1,7 @@
-let errors = import:Std.Core.Error;
-let hashing = import:Std.Core.Hash;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Random.Random;
+import Std.Core.Error as errors;
+import Std.Core.Hash as hashing;
+import * from Std.Core.Result;
+import * from Std.Random.Random;
 
 /// @brief The W3C Trace Context `traceparent` header: version, 16-byte trace id, 8-byte parent id and trace flags.
 ///

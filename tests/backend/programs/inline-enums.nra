@@ -3,12 +3,12 @@
 // an array or list element, a tuple element and the payload of another enum, through an interface, a function
 // value and a generic function. Variants of different shapes share pooled words, and a word that a variant does
 // not use holds zero, nil or empty text. The one-word runtime boundaries are exercised by inline-enums-tasks.nra.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let optional = import:Std.Core.Optional;
-let result = import:Std.Core.Result;
-let error = import:Std.Core.Error;
-let variadic = import:Std.Core.Variadic;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Core.Optional as optional;
+import Std.Core.Result as result;
+import Std.Core.Error as error;
+import Std.Core.Variadic as variadic;
 
 let Point = class (
     export last x: int;

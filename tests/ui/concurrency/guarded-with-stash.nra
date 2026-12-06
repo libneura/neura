@@ -1,7 +1,7 @@
 // A with body that stores the guarded state in a reassignable global (E0608):
 // Guarded is #ThreadSafe, so every exported method, with the bodies it calls,
 // must be task-safe.
-let guards = import:Std.Concurrent.Guarded;
+import Std.Concurrent.Guarded as guards;
 
 let Box = class (
     export let n: int = 0;

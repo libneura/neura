@@ -1,11 +1,11 @@
-let deflate = import:Std.Net.Realtime.Ws.PermessageDeflate;
-let exts = import:Std.Net.Realtime.Ws.Extensions;
-let frames = import:Std.Net.Realtime.Ws.Frame;
-let close_status = import:Std.Net.Realtime.Ws.CloseStatus;
-let hex = import:Std.Encoding.Hex;
-let optional = import:Std.Core.Optional;
-let strings = import:Std.Text.Strings;
-let test = import:Std.Test;
+import Std.Net.Realtime.Ws.PermessageDeflate as deflate;
+import Std.Net.Realtime.Ws.Extensions as exts;
+import Std.Net.Realtime.Ws.Frame as frames;
+import Std.Net.Realtime.Ws.CloseStatus as close_status;
+import Std.Encoding.Hex as hex;
+import Std.Core.Optional as optional;
+import Std.Text.Strings as strings;
+import Std.Test as test;
 
 // Sec-WebSocket-Extensions parsing and permessage-deflate negotiation (RFC 7692).
 let DeflateTests = module (

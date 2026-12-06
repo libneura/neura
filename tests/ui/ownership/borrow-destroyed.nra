@@ -1,6 +1,6 @@
 // E0462 (default-deny): an operation the check does not list, here destroy,
 // is not given the lent target.
-let.promote _ = import:Std.Core.Pointer;
+import * from Std.Core.Pointer;
 
 let Point = class (
     export let x: int64 = 0;

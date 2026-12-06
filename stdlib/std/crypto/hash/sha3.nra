@@ -1,12 +1,12 @@
-let.promote _ = import:Std.Core.Error;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Crypto.Algorithm;
-let crypto_policy = import:Std.Crypto.Core.CryptoPolicy;
-let.promote _ = import:Std.Crypto.ExtendableOutput;
-let keccak = import:Std.Crypto.Internal.Keccak;
-let sp800_185 = import:Std.Crypto.Internal.Sp800185;
-let.promote _ = import:Std.Crypto.StreamingDigest;
-let words = import:Std.Crypto.Internal.Words;
+import * from Std.Core.Error;
+import * from Std.Core.Result;
+import * from Std.Crypto.Algorithm;
+import Std.Crypto.Core.CryptoPolicy as crypto_policy;
+import * from Std.Crypto.ExtendableOutput;
+import Std.Crypto.Internal.Keccak as keccak;
+import Std.Crypto.Internal.Sp800185 as sp800_185;
+import * from Std.Crypto.StreamingDigest;
+import Std.Crypto.Internal.Words as words;
 
 /// @brief SHA-3 and its extendable-output functions: SHA3-224, SHA3-256, SHA3-384 and SHA3-512, SHAKE128 and
 /// SHAKE256 (FIPS 202), cSHAKE128 and cSHAKE256 (SP 800-185), and TurboSHAKE128 and TurboSHAKE256 (RFC 9861)

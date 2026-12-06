@@ -1,14 +1,14 @@
-let cc = import:Std.Net.Http.CacheControl;
-let.promote _ = import:Std.Time.Clock;
-let dates = import:Std.Net.Http.Date;
-let hashing = import:Std.Core.Hash;
-let header_map = import:Std.Net.Http.Headers;
-let instant = import:Std.Time.Instant;
-let methods = import:Std.Net.Http.Method;
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
-let statuses = import:Std.Net.Http.Status;
-let strings = import:Std.Text.Strings;
+import Std.Net.Http.CacheControl as cc;
+import * from Std.Time.Clock;
+import Std.Net.Http.Date as dates;
+import Std.Core.Hash as hashing;
+import Std.Net.Http.Headers as header_map;
+import Std.Time.Instant as instant;
+import Std.Net.Http.Method as methods;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
+import Std.Net.Http.Status as statuses;
+import Std.Text.Strings as strings;
 
 /// @brief HTTP caching (RFC 9111): stored responses, the freshness and age calculations of section 4.2, the
 /// storage rules of section 3, and an in-memory `ResponseCache`.

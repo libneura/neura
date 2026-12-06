@@ -1,6 +1,6 @@
 // Generic functions and classes behind scalar wrappers, compared against the
 // NeuraIR reference evaluator after specialization.
-let program = import:Std.Program;
+import Std.Program as program;
 
 let Generic = module (
     let Box = class<T> (

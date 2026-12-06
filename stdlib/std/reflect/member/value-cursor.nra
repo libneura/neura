@@ -1,4 +1,4 @@
-let model = import:Std.Reflect.Internal.Model;
+import Std.Reflect.Internal.Model as model;
 
 /// @brief Cursors over a value's structure (docs/design/Reflect030.md, The packages): a root value and a path of
 /// member indexes (a field of a class, an element of a collection or tuple, a payload of an enum). Neura has no

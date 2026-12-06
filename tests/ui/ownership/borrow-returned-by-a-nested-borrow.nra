@@ -1,6 +1,6 @@
 // E0462: a nested callback returns the outer callback's target, and the
 // outer callback returns what the nested call returned.
-let.promote _ = import:Std.Core.Pointer;
+import * from Std.Core.Pointer;
 
 let Point = class (
     export let x: int64 = 0;

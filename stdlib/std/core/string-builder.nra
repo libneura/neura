@@ -1,5 +1,6 @@
-let.promote cell = import:Std.Core.Cell;
-let hash_kernels = import:Std.Internal.Kernels.Hash;
+import Std.Core.Cell as cell;
+import * from Std.Core.Cell;
+import Std.Internal.Kernels.Hash as hash_kernels;
 
 /// @brief Accumulates UTF-8 text (Stdlib.md section 8.2).
 ///

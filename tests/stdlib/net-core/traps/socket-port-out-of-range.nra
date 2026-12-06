@@ -1,10 +1,10 @@
 // status: 134
 // stderr: SocketAddr: port outside 0 to 65535
 // SocketAddr traps on a port outside 0 to 65535.
-let console = import:Std.Io.Console;
-let v4 = import:Std.Net.Core.Ipv4Addr;
-let program = import:Std.Program;
-let sockets = import:Std.Net.Core.SocketAddr;
+import Std.Io.Console as console;
+import Std.Net.Core.Ipv4Addr as v4;
+import Std.Program as program;
+import Std.Net.Core.SocketAddr as sockets;
 
 let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

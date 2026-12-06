@@ -1,12 +1,12 @@
-let errors = import:Std.Core.Error;
-let hashing = import:Std.Core.Hash;
-let ips = import:Std.Net.Core.IpAddr;
-let messages = import:Std.Net.Dns.Message;
-let names = import:Std.Net.Dns.Name;
-let.promote _ = import:Std.Random.Random;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Net.Core.SocketAddr;
-let resolvers = import:Std.Net.Dns.StubResolver;
+import Std.Core.Error as errors;
+import Std.Core.Hash as hashing;
+import Std.Net.Core.IpAddr as ips;
+import Std.Net.Dns.Message as messages;
+import Std.Net.Dns.Name as names;
+import * from Std.Random.Random;
+import * from Std.Core.Result;
+import * from Std.Net.Core.SocketAddr;
+import Std.Net.Dns.StubResolver as resolvers;
 
 /// @brief SRV service discovery (RFC 2782) over a `StubResolver`, with target ordering by priority and weighted
 /// random selection from an injected `Random`.

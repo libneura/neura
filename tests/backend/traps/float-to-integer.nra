@@ -1,7 +1,7 @@
 // status: 136
 // stderr: source arithmetic failure \(trap reason 1\) .* at float-to-integer\.nra:8:16
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let Truncate = module:program.Entry (
     let whole = func(value: float64) -> int8 {

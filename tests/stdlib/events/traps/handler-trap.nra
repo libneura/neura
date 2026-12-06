@@ -2,9 +2,9 @@
 // stderr: arithmetic failure
 // A trap in a handler ends the run; later handlers are not called
 // (docs/design/Lifetime030.md, Events).
-let console = import:Std.Io.Console;
-let events = import:Std.Events.Event;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Events.Event as events;
+import Std.Program as program;
 
 let HandlerTrap = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

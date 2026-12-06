@@ -777,7 +777,7 @@ let h = func(values: int[list]) -> int {
 );
 '''
     def test_islands_shift_indentation_only(self):
-        source = """let ui = import:Std.Ui;
+        source = """import Std.Ui as ui;
 
 let part_row = html(name: string, count: int32) {
         <li class="part" title="two
@@ -803,7 +803,7 @@ let Inner = module (
 };
 );
 """
-        expected = """let ui = import:Std.Ui;
+        expected = """import Std.Ui as ui;
 
 let part_row = html(name: string, count: int32) {
     <li class="part" title="two

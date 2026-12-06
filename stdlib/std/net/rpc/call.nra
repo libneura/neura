@@ -1,13 +1,14 @@
-let.promote _ = import:Std.Time.Duration;
-let errors = import:Std.Core.Error;
-let framing = import:Std.Net.Rpc.Framing;
-let hashing = import:Std.Core.Hash;
-let meta = import:Std.Net.Rpc.Metadata;
-let.promote optional = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
-let statuses = import:Std.Net.Rpc.Status;
-let strings = import:Std.Text.Strings;
-let timeouts = import:Std.Net.Rpc.Timeout;
+import * from Std.Time.Duration;
+import Std.Core.Error as errors;
+import Std.Net.Rpc.Framing as framing;
+import Std.Core.Hash as hashing;
+import Std.Net.Rpc.Metadata as meta;
+import Std.Core.Optional as optional;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
+import Std.Net.Rpc.Status as statuses;
+import Std.Text.Strings as strings;
+import Std.Net.Rpc.Timeout as timeouts;
 
 /// @brief The gRPC call model: method paths, requests and responses, and their HTTP form (PROTOCOL-HTTP2.md
 /// "Requests" and "Responses").

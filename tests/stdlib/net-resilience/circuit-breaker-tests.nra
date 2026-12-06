@@ -1,14 +1,14 @@
-let breakers = import:Std.Net.Resilience.CircuitBreaker;
-let breaker_filters = import:Std.Net.Resilience.CircuitBreakerFilter;
-let durations = import:Std.Time.Duration;
-let errors = import:Std.Core.Error;
-let filters = import:Std.Net.Filter;
-let fixed_clock = import:Std.Time.FixedClock;
-let instant = import:Std.Time.Instant;
-let result = import:Std.Core.Result;
-let services = import:Std.Net.Service;
-let test = import:Std.Test;
-let unit = import:Std.Core.Unit;
+import Std.Net.Resilience.CircuitBreaker as breakers;
+import Std.Net.Resilience.CircuitBreakerFilter as breaker_filters;
+import Std.Time.Duration as durations;
+import Std.Core.Error as errors;
+import Std.Net.Filter as filters;
+import Std.Time.FixedClock as fixed_clock;
+import Std.Time.Instant as instant;
+import Std.Core.Result as result;
+import Std.Net.Service as services;
+import Std.Test as test;
+import Std.Core.Unit as unit;
 
 // Sliding-window circuit breakers over a fixed clock. Expected states follow the rule stated in
 // Std.Net.Resilience.CircuitBreaker: open when calls >= minimum and failures * 100 >= threshold * calls.

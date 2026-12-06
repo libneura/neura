@@ -1,8 +1,8 @@
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let arenas = import:Std.DynamicForeign.Arena;
-let layouts = import:Std.DynamicForeign.ValueLayout;
-let mathops = import:c("mathops.h", "libmathops.a");
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.DynamicForeign.Arena as arenas;
+import Std.DynamicForeign.ValueLayout as layouts;
+import c("mathops.h", "libmathops.a") as mathops;
 
 // A C header and a static library imported together: functions, structs by
 // value, macros, enumerators, globals, out-parameters, strings, variadic

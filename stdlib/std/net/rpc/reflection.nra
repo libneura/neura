@@ -1,13 +1,13 @@
-let calls = import:Std.Net.Rpc.Call;
-let grpc = import:Std.Net.Rpc.Grpc;
-let hashing = import:Std.Core.Hash;
-let optional = import:Std.Core.Optional;
-let proto = import:Std.Net.Rpc.ProtoWire;
-let.promote _ = import:Std.Core.Result;
-let sorting = import:Std.Collections.Sorting;
-let statuses = import:Std.Net.Rpc.Status;
-let strings = import:Std.Text.Strings;
-let.promote _ = import:Std.Core.Unit;
+import Std.Net.Rpc.Call as calls;
+import Std.Net.Rpc.Grpc as grpc;
+import Std.Core.Hash as hashing;
+import Std.Core.Optional as optional;
+import Std.Net.Rpc.ProtoWire as proto;
+import * from Std.Core.Result;
+import Std.Collections.Sorting as sorting;
+import Std.Net.Rpc.Status as statuses;
+import Std.Text.Strings as strings;
+import * from Std.Core.Unit;
 
 /// @brief gRPC server reflection (`grpc.reflection.v1.ServerReflection`; grpc/grpc-proto
 /// grpc/reflection/v1/reflection.proto, fetched to std-net/rfc/grpc-reflection-v1.proto): a registry of

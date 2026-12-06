@@ -1,11 +1,11 @@
-let.promote _ = import:Std.Core.Error;
-let hashing = import:Std.Core.Hash;
-let idna = import:Std.Net.Core.Idna;
-let optional = import:Std.Core.Optional;
-let percent = import:Std.Net.Core.PercentEncoding;
-let queries = import:Std.Net.Core.Query;
-let.promote _ = import:Std.Core.Result;
-let strings = import:Std.Text.Strings;
+import * from Std.Core.Error;
+import Std.Core.Hash as hashing;
+import Std.Net.Core.Idna as idna;
+import Std.Core.Optional as optional;
+import Std.Net.Core.PercentEncoding as percent;
+import Std.Net.Core.Query as queries;
+import * from Std.Core.Result;
+import Std.Text.Strings as strings;
 
 /// @brief URI references (RFC 3986): parsing by the appendix A grammar, reference resolution (section 5.2),
 /// normalization (section 6.2.2 and, for http and https, 6.2.3), recomposition (section 5.3), and a builder

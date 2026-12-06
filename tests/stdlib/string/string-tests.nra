@@ -1,7 +1,7 @@
-let text = import:Std.Core.String;
-let test = import:Std.Test;
-let string_builder = import:Std.Core.StringBuilder;
-let variadic = import:Std.Core.Variadic;
+import Std.Core.String as text;
+import Std.Test as test;
+import Std.Core.StringBuilder as string_builder;
+import Std.Core.Variadic as variadic;
 
 let StringTests = module (
     export let test_utf8_search_and_slices = func {

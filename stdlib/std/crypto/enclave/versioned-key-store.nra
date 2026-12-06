@@ -1,5 +1,5 @@
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Crypto.KeyStoreProvider;
+import * from Std.Core.Result;
+import * from Std.Crypto.KeyStoreProvider;
 
 /// @brief Versioned lookup for providers used by envelope encryption (Stdlib.md section 21.12).
 /// @see [Std.Crypto.Enclave.VersionedKeyStore](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-VersionedKeyStore)

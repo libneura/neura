@@ -1,8 +1,8 @@
-let cell = import:Std.Core.Cell;
-let iterators = import:Std.Collections.Iterator;
-let optional = import:Std.Core.Optional;
-let ordering = import:Std.Core.Ordering;
-let.promote _ = import:Std.Collections.Queue;
+import Std.Core.Cell as cell;
+import Std.Collections.Iterator as iterators;
+import Std.Core.Optional as optional;
+import Std.Core.Ordering as ordering;
+import * from Std.Collections.Queue;
 
 /// @brief Binary min-heaps that dequeue a least element under the supplied comparator.
 /// Equal-priority elements have no FIFO guarantee. The comparator must leave the queue structure

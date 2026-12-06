@@ -1,7 +1,7 @@
-let.promote _ = import:Std.Core.Error;
-let huffman = import:Std.Net.Http.Internal.Huffman;
-let.promote _ = import:Std.Core.Result;
-let strings = import:Std.Text.Strings;
+import * from Std.Core.Error;
+import Std.Net.Http.Internal.Huffman as huffman;
+import * from Std.Core.Result;
+import Std.Text.Strings as strings;
 
 /// @brief HPACK (RFC 7541), the field compression of HTTP/2: a stateful decoder and a stateless encoder.
 /// Library-internal: `Std.Net.Http.H2` uses it on both sides of a connection.

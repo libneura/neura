@@ -1,5 +1,5 @@
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Net.Service;
+import * from Std.Core.Result;
+import * from Std.Net.Service;
 
 /// @brief A service over a function value that a task may run, the form of service `HedgingFilter` can race.
 ///

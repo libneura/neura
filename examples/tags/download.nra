@@ -1,8 +1,8 @@
 // Tags together with `last` fields, accessors, and anonymous classes
 // (docs/lang/Tags.md, docs/lang/Types.md). The tags go above a declaration;
 // a field's accessor clauses stay indented under it.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 /// The settings of one download.
 .Since("0.2.0")

@@ -1,9 +1,9 @@
 // test-options: --gpu=off --deny-entropy --max-steps 2000000000
-let drbg = import:Std.Crypto.Random.ChaCha20Drbg;
-let hex = import:Std.Encoding.Hex;
-let oprf = import:Std.Crypto.Advanced.Oprf;
-let test = import:Std.Test;
-let vectors = import:OprfVectors;
+import Std.Crypto.Random.ChaCha20Drbg as drbg;
+import Std.Encoding.Hex as hex;
+import Std.Crypto.Advanced.Oprf as oprf;
+import Std.Test as test;
+import OprfVectors as vectors;
 
 let OprfTests = module (
     let decode = func(text: string) -> uint8[list] => test.assert_ok(hex.decode(text));

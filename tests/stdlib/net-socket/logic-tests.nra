@@ -1,11 +1,11 @@
-let datagrams = import:Std.Net.Socket.DatagramSocket;
-let event_loop = import:Std.Net.Socket.EventLoop;
-let error = import:Std.Core.Error;
-let offload = import:Std.Net.Socket.Offload;
-let optional = import:Std.Core.Optional;
-let socket_addr = import:Std.Net.Core.SocketAddr;
-let test = import:Std.Test;
-let unix_addr = import:Std.Net.Core.UnixAddr;
+import Std.Net.Socket.DatagramSocket as datagrams;
+import Std.Net.Socket.EventLoop as event_loop;
+import Std.Core.Error as error;
+import Std.Net.Socket.Offload as offload;
+import Std.Core.Optional as optional;
+import Std.Net.Core.SocketAddr as socket_addr;
+import Std.Test as test;
+import Std.Net.Core.UnixAddr as unix_addr;
 
 // The pure parts of Std.Net.Socket: UDP segmentation rules, event-loop backend selection, and datagram values.
 let LogicTests = module (

@@ -1,10 +1,10 @@
 // status: 134
 // stderr: reflection: new Point takes 2 argument\(s\)
 // The constructor is not called with the wrong number of arguments (docs/design/Reflect030.md, edge case 7).
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let types = import:Std.Reflect.Type.TypeDescriptor;
-let variants = import:Std.Reflect.Dynamic.Variant;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Reflect.Type.TypeDescriptor as types;
+import Std.Reflect.Dynamic.Variant as variants;
 
 let Point = record (x: int32, y: int32);
 

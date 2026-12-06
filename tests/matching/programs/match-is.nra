@@ -1,7 +1,7 @@
 // match.is over classes, interfaces, `class`, scalars and strings
 // (docs/design/Matching030.md, edge cases 1, 5, 15, 19, 20 and 22).
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let Named = interface (
     let name = func -> string;

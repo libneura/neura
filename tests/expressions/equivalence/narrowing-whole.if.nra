@@ -1,7 +1,7 @@
 // A narrowing `if` (docs/design/Expressions030.md, Narrowing): the whole condition, with an else branch.
 // Built against narrowing-whole.expanded.nra, the same program written with match.is.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let Shape = class (
     export let sides: int = 0;

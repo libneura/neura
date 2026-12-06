@@ -1,14 +1,14 @@
 // A small portfolio site: a router with a deep link and a parameter, and a contact form with
 // validation. It runs on the model host, which scripts the visitor's clicks and typing and records
 // what the root asks of it; a browser host shows the same components in a page.
-let console = import:Std.Io.Console;
-let controls = import:Std.Ui.Controls;
-let forms = import:Std.Ui.Forms;
-let model = import:Std.Ui.ModelHost;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
-let routing = import:Std.Ui.Routing;
-let ui = import:Std.Ui;
+import Std.Io.Console as console;
+import Std.Ui.Controls as controls;
+import Std.Ui.Forms as forms;
+import Std.Ui.ModelHost as model;
+import Std.Program as program;
+import Std.Core.Result as result;
+import Std.Ui.Routing as routing;
+import Std.Ui as ui;
 
 let shell_view = html(home: ui.Url, go_home: func(ui.ClickEvent) -> void, contact: ui.Url,
     go_contact: func(ui.ClickEvent) -> void, page: ui.View) {

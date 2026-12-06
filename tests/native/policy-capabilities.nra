@@ -1,16 +1,16 @@
-let arenas = import:Std.DynamicForeign.Arena;
-let console = import:Std.Io.Console;
-let error = import:Std.Core.Error;
-let fs = import:Std.Fs.Fs;
-let instant = import:Std.Time.Instant;
-let lookups = import:Std.DynamicForeign.SymbolLookup;
-let path = import:Std.Fs.Path;
-let program = import:Std.Program;
-let randoms = import:Std.Random.Random;
-let result = import:Std.Core.Result;
-let system_clock = import:Std.Time.SystemClock;
-let tcp_listener = import:Std.Net.TcpListener;
-let unit = import:Std.Core.Unit;
+import Std.DynamicForeign.Arena as arenas;
+import Std.Io.Console as console;
+import Std.Core.Error as error;
+import Std.Fs.Fs as fs;
+import Std.Time.Instant as instant;
+import Std.DynamicForeign.SymbolLookup as lookups;
+import Std.Fs.Path as path;
+import Std.Program as program;
+import Std.Random.Random as randoms;
+import Std.Core.Result as result;
+import Std.Time.SystemClock as system_clock;
+import Std.Net.TcpListener as tcp_listener;
+import Std.Core.Unit as unit;
 
 let PolicyCapabilities = module:program.Entry (
     let denied = func(failure: error.Error) -> string {

@@ -1,7 +1,7 @@
 // A zero step traps in a `..=` range as in a `..` range, even when the
 // range is empty (docs/design/Expressions030.md, edge case 33).
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 export let Main = module : program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

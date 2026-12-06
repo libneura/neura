@@ -1,6 +1,6 @@
-let int32s = import:Std.Core.Int32;
-let int64s = import:Std.Core.Int64;
-let test = import:Std.Test;
+import Std.Core.Int32 as int32s;
+import Std.Core.Int64 as int64s;
+import Std.Test as test;
 
 // floor_div recovers the remainder by multiplication and floor_mod uses the
 // quotient, so both share one divider circuit. These cases pin the results

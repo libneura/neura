@@ -1,7 +1,7 @@
-let floats = import:Std.Core.Float16;
-let hashing = import:Std.Core.Hash;
-let result = import:Std.Core.Result;
-let test = import:Std.Test;
+import Std.Core.Float16 as floats;
+import Std.Core.Hash as hashing;
+import Std.Core.Result as result;
+import Std.Test as test;
 
 // Every float16 bit pattern (Stdlib.md sections 7.5 and 17): to_string then
 // parse returns the same value (every NaN parses to NaN), and the digest of

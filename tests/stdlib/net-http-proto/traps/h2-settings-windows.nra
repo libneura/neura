@@ -1,7 +1,7 @@
 // status: 134
 // stderr: invalid argument: h2 settings
-let h2 = import:Std.Net.Http.H2;
-let program = import:Std.Program;
+import Std.Net.Http.H2 as h2;
+import Std.Program as program;
 
 // 100 streams with 65,535-octet windows could be granted 6.5 MB, more than a 4 MiB connection buffer holds: the
 // windows a connection grants must fit its buffer.

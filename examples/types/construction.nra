@@ -1,8 +1,8 @@
 // Target-typed new, typed destructuring, and anonymous classes.
 // backend-cli builds and runs it; see docs/lang/ObjectLifecycle.md and
 // docs/lang/Types.md.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let Account = class (
     export let owner: string = "nobody";

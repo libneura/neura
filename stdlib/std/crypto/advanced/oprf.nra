@@ -1,16 +1,16 @@
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Crypto.Algorithm;
-let.promote _ = import:Std.Crypto.PrivateKey;
-let constant_time = import:Std.Crypto.Core.ConstantTime;
-let crypto_policy = import:Std.Crypto.Core.CryptoPolicy;
-let drbg = import:Std.Crypto.Random.ChaCha20Drbg;
-let entropy = import:Std.Crypto.Random.Entropy;
-let error = import:Std.Core.Error;
-let mp = import:Std.Crypto.Internal.Mp;
-let groups = import:Std.Crypto.Internal.OprfGroup;
-let secret = import:Std.Crypto.Core.SecretBytes;
-let words = import:Std.Crypto.Internal.Words;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
+import * from Std.Crypto.Algorithm;
+import * from Std.Crypto.PrivateKey;
+import Std.Crypto.Core.ConstantTime as constant_time;
+import Std.Crypto.Core.CryptoPolicy as crypto_policy;
+import Std.Crypto.Random.ChaCha20Drbg as drbg;
+import Std.Crypto.Random.Entropy as entropy;
+import Std.Core.Error as error;
+import Std.Crypto.Internal.Mp as mp;
+import Std.Crypto.Internal.OprfGroup as groups;
+import Std.Crypto.Core.SecretBytes as secret;
+import Std.Crypto.Internal.Words as words;
 
 /// @brief Oblivious PRFs in RFC 9497 with five prime-order ciphersuites and batched evaluation.
 /// Context and wire data are bound to the selected mode. Bind a verifiable client to an authenticated

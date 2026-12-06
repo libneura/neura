@@ -1,6 +1,6 @@
 // The parent admits task arguments. The child receives both saved values.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 let log: string = "";
 .Immutable
 let Session = class (

@@ -1,6 +1,6 @@
 // A with body that wraps the guarded state in a second guard (E0602): the
 // second guard would be transferable and reach the state without the first.
-let guards = import:Std.Concurrent.Guarded;
+import Std.Concurrent.Guarded as guards;
 
 let Box = class (
     export let n: int = 0;

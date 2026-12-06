@@ -1,7 +1,7 @@
 // status: 134
 // stderr: collection modified during iteration \(trap reason 5\) .* at for-each-append\.nra:12:9
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 // Appending to a list while a for-each loop visits it fails at the loop
 // before the next element is visited.

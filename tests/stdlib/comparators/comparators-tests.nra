@@ -1,9 +1,9 @@
-let bools = import:Std.Core.Bool;
-let cell = import:Std.Core.Cell;
-let comparators = import:Std.Core.Comparators;
-let int32s = import:Std.Core.Int32;
-let ordering = import:Std.Core.Ordering;
-let test = import:Std.Test;
+import Std.Core.Bool as bools;
+import Std.Core.Cell as cell;
+import Std.Core.Comparators as comparators;
+import Std.Core.Int32 as int32s;
+import Std.Core.Ordering as ordering;
+import Std.Test as test;
 
 let ComparatorsTests = module (
     // Insertion sort by a comparator, so the tests see the order it defines.

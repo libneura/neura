@@ -1,12 +1,12 @@
 // test-options: --gpu=off --deny-entropy --max-steps 20000000000
-let bulletproofs = import:Std.Crypto.Advanced.Bulletproofs;
-let hex = import:Std.Encoding.Hex;
-let merlin = import:Std.Crypto.Advanced.Merlin;
-let test = import:Std.Test;
-let uint64s = import:Std.Core.UInt64;
-let utf8 = import:Std.Encoding.Utf8;
-let vectors = import:BulletproofsVectors;
-let.promote _ = import:Std.Core.Error;
+import Std.Crypto.Advanced.Bulletproofs as bulletproofs;
+import Std.Encoding.Hex as hex;
+import Std.Crypto.Advanced.Merlin as merlin;
+import Std.Test as test;
+import Std.Core.UInt64 as uint64s;
+import Std.Encoding.Utf8 as utf8;
+import BulletproofsVectors as vectors;
+import * from Std.Core.Error;
 
 let BulletproofsTests = module (
     let decode = func(text: string) -> uint8[list] => test.assert_ok(hex.decode(text));

@@ -1,6 +1,6 @@
 // A state that is not transferable, given to Guarded's constructor (E0602):
 // the caller keeps an alias and could change it while a task holds the guard.
-let guards = import:Std.Concurrent.Guarded;
+import Std.Concurrent.Guarded as guards;
 
 let Box = class (
     export let n: int = 0;

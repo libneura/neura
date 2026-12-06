@@ -1,8 +1,8 @@
 // status: 134
 // stderr: explicit program failure \(trap reason 3\): invalid argument: pad is not one scalar value
-let console = import:Std.Io.Console;
-let uint64s = import:Std.Core.UInt64;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Core.UInt64 as uint64s;
+import Std.Program as program;
 
 export let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

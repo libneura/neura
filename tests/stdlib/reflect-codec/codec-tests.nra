@@ -1,16 +1,19 @@
 // Std.Reflect.Codec (docs/design/Reflect030.md, edge cases 9 and 10): the JSON bridge, the walk engine and the
 // schema builder, all driven by descriptors.
-let.promote errors = import:Std.Core.Error;
-let.promote optional = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
-let.promote json = import:Std.Encoding.Json;
-let bridge = import:Std.Reflect.Codec.JsonBridge;
-let schemas = import:Std.Reflect.Codec.SchemaBuilder;
-let walks = import:Std.Reflect.Codec.Walk;
-let members = import:Std.Reflect.Member.Members;
-let types = import:Std.Reflect.Type.TypeDescriptor;
-let variants = import:Std.Reflect.Dynamic.Variant;
-let test = import:Std.Test;
+import Std.Core.Error as errors;
+import * from Std.Core.Error;
+import Std.Core.Optional as optional;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
+import Std.Encoding.Json as json;
+import * from Std.Encoding.Json;
+import Std.Reflect.Codec.JsonBridge as bridge;
+import Std.Reflect.Codec.SchemaBuilder as schemas;
+import Std.Reflect.Codec.Walk as walks;
+import Std.Reflect.Member.Members as members;
+import Std.Reflect.Type.TypeDescriptor as types;
+import Std.Reflect.Dynamic.Variant as variants;
+import Std.Test as test;
 
 let Address = record (city: string, zip: int32);
 let User = record (id: int64, name: string, score: float64, active: bool, span: [int32, int32], home: Address,
@@ -51,7 +54,7 @@ let Row = class (
     export let tiny: int8 = 0;
 );
 
-let policies = import:Std.Reflect.Core.ReflectPolicy;
+import Std.Reflect.Core.ReflectPolicy as policies;
 
 let Vault = class implements policies.Layout (
     export let name: string = "v";

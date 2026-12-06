@@ -1,8 +1,8 @@
 // The copies of copy.record.nra, written out: the source once, the read of
 // its first field as the nil check, the replacements in written order, the
 // other fields, and the constructor.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let User = record (id: int64, name: string, active: bool);
 

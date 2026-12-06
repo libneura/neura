@@ -1,7 +1,7 @@
 // status: 134
 // stderr: invalid argument: h2 settings
-let h2 = import:Std.Net.Http.H2;
-let program = import:Std.Program;
+import Std.Net.Http.H2 as h2;
+import Std.Program as program;
 
 // A connection buffer smaller than the body limit could never hold one whole request, so a client refused
 // with REFUSED_STREAM would retry without end: H2Settings refuses it.

@@ -3,8 +3,8 @@
 // console lines, so the run spends almost all of its steps in a loop that
 // regions and native code take over. The tests run it in slices of several
 // sizes and compare every run with one that is not sliced.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let mix = func(rounds: int) -> int {
     let total = 0;

@@ -86,8 +86,8 @@ export let Library = module (
     assert state(run("emit-ir", "--no-optimize", module).stdout, "wrap") == "unknown"
     consumer = work / "consumer.nra"
     consumer.write_text("""
-let program = import:Std.Program;
-let library = import:"library.nir".Library;
+import Std.Program as program;
+import "library.nir".Library as library;
 let Derived = class:library.Base (
     export override let make = func() -> library.Entry => nil;
 );

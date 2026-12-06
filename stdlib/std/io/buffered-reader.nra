@@ -1,6 +1,6 @@
-let bytes = import:Std.Io.Internal.Bytes;
-let errors = import:Std.Core.Error;
-let.promote _ = import:Std.Core.Result;
+import Std.Io.Internal.Bytes as bytes;
+import Std.Core.Error as errors;
+import * from Std.Core.Result;
 
 /// @brief Buffers a byte source (Stdlib.md section 11.1).
 ///

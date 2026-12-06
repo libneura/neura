@@ -1,13 +1,13 @@
-let console = import:Std.Io.Console;
-let duration = import:Std.Time.Duration;
-let fixed_clock = import:Std.Time.FixedClock;
-let instant = import:Std.Time.Instant;
-let local_date = import:Std.Time.LocalDate;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
-let stopwatch = import:Std.Time.Stopwatch;
-let unit = import:Std.Core.Unit;
-let zone_offset = import:Std.Time.ZoneOffset;
+import Std.Io.Console as console;
+import Std.Time.Duration as duration;
+import Std.Time.FixedClock as fixed_clock;
+import Std.Time.Instant as instant;
+import Std.Time.LocalDate as local_date;
+import Std.Program as program;
+import Std.Core.Result as result;
+import Std.Time.Stopwatch as stopwatch;
+import Std.Core.Unit as unit;
+import Std.Time.ZoneOffset as zone_offset;
 
 // A program over the time types; its image also round-trips through the
 // assembler.

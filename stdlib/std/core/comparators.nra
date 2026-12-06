@@ -1,4 +1,4 @@
-let.promote _ = import:Std.Core.Ordering;
+import * from Std.Core.Ordering;
 
 /// @brief Comparator combinators (Stdlib.md section 5.3). A comparator is a native function value of type (T,
 /// T) -> Ordering that defines a total order.

@@ -53,8 +53,8 @@ Everything else stays a method, notably `size()` and `is_empty()` of every colle
 
 <!-- example: run -->
 ```neura
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
@@ -92,10 +92,10 @@ first before second
 
 <!-- example: run -->
 ```neura
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let strings = import:Std.Text.Strings;
-let builders = import:Std.Core.StringBuilder;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Text.Strings as strings;
+import Std.Core.StringBuilder as builders;
 
 let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
@@ -144,11 +144,11 @@ ello
 
 <!-- example: run -->
 ```neura
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let error = import:Std.Core.Error;
-let optional = import:Std.Core.Optional;
-let result = import:Std.Core.Result;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Core.Error as error;
+import Std.Core.Optional as optional;
+import Std.Core.Result as result;
 
 let parse_port = func(text: string) -> result.Result<int> {
     match (int32.parse(text)) {
@@ -208,17 +208,17 @@ ada true
 
 <!-- example: run -->
 ```neura
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let array_lists = import:Std.Collections.ArrayList;
-let maps = import:Std.Collections.HashMap;
-let sets = import:Std.Collections.HashSet;
-let tree_maps = import:Std.Collections.TreeMap;
-let sorting = import:Std.Collections.Sorting;
-let lists = import:Std.Collections.Lists;
-let optional = import:Std.Core.Optional;
-let ordering = import:Std.Core.Ordering;
-let strings = import:Std.Text.Strings;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Collections.ArrayList as array_lists;
+import Std.Collections.HashMap as maps;
+import Std.Collections.HashSet as sets;
+import Std.Collections.TreeMap as tree_maps;
+import Std.Collections.Sorting as sorting;
+import Std.Collections.Lists as lists;
+import Std.Core.Optional as optional;
+import Std.Core.Ordering as ordering;
+import Std.Text.Strings as strings;
 
 let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
@@ -286,9 +286,9 @@ set size 1
 
 <!-- example: check -->
 ```neura
-let math = import:Std.Math.Math;
-let int32s = import:Std.Core.Int32;
-let bigs = import:Std.Math.BigInteger;
+import Std.Math.Math as math;
+import Std.Core.Int32 as int32s;
+import Std.Math.BigInteger as bigs;
 
 let hypotenuse = math.sqrt(3.0 * 3.0 + 4.0 * 4.0);   // float64 functions (an fdlibm port)
 let angle = math.atan2(1.0, 1.0);
@@ -307,13 +307,13 @@ Every sized number type has a companion module in `Std.Core`. The integer compan
 
 <!-- example: check -->
 ```neura
-let console = import:Std.Io.Console;
-let error = import:Std.Core.Error;
-let fs = import:Std.Fs.Fs;
-let files = import:Std.Fs.File;
-let path = import:Std.Fs.Path;
-let result = import:Std.Core.Result;
-let unit = import:Std.Core.Unit;
+import Std.Io.Console as console;
+import Std.Core.Error as error;
+import Std.Fs.Fs as fs;
+import Std.Fs.File as files;
+import Std.Fs.Path as path;
+import Std.Core.Result as result;
+import Std.Core.Unit as unit;
 
 let copy_upper = func(source: string, target: string) -> result.Result<unit.Unit> {
     match (fs.read_text(path.of(source))) {
@@ -354,11 +354,11 @@ let first_bytes = func(location: string) -> result.Result<uint8[list]> {
 
 <!-- example: run -->
 ```neura
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let json = import:Std.Encoding.Json;
-let optional = import:Std.Core.Optional;
-let result = import:Std.Core.Result;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Encoding.Json as json;
+import Std.Core.Optional as optional;
+import Std.Core.Result as result;
 
 let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
@@ -404,10 +404,10 @@ name: "Ada"
 
 <!-- example: check -->
 ```neura
-let durations = import:Std.Time.Duration;
-let system_clocks = import:Std.Time.SystemClock;
-let stopwatches = import:Std.Time.Stopwatch;
-let result = import:Std.Core.Result;
+import Std.Time.Duration as durations;
+import Std.Time.SystemClock as system_clocks;
+import Std.Time.Stopwatch as stopwatches;
+import Std.Core.Result as result;
 
 let timeout = durations.of_seconds(30).plus(durations.of_millis(500));
 let millis = timeout.to_millis();
@@ -429,9 +429,9 @@ let wait_a_bit = func {
 
 <!-- example: run -->
 ```neura
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let randoms = import:Std.Random.Random;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Random.Random as randoms;
 
 let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
@@ -458,9 +458,9 @@ true
 
 <!-- example: check -->
 ```neura
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let loggers = import:Std.Log.Logger;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Log.Logger as loggers;
 
 let home = func -> string {
     return match (program.Environment.get("HOME")) {
@@ -485,9 +485,9 @@ A test is an exported, zero-argument, `void` function whose name starts with `te
 
 <!-- example: test -->
 ```neura
-let test = import:Std.Test;
-let optional = import:Std.Core.Optional;
-let result = import:Std.Core.Result;
+import Std.Test as test;
+import Std.Core.Optional as optional;
+import Std.Core.Result as result;
 
 let MathTests = module (
     export let test_arithmetic = func {

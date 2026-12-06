@@ -1,5 +1,5 @@
-let durations = import:Std.Time.Duration;
-let randoms = import:Std.Random.Random;
+import Std.Time.Duration as durations;
+import Std.Random.Random as randoms;
 
 /// @brief Exponential backoff with optional jitter, drawn from an injected random source.
 ///

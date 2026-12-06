@@ -1,8 +1,8 @@
-let.promote _ = import:Std.Crypto.Pki.AlgorithmIdentifier;
-let.promote _ = import:Std.Crypto.Pki.PublicKeyInfo;
-let.promote _ = import:Std.Crypto.Pki.SignatureVerifier;
-let hex = import:Std.Encoding.Hex;
-let sha2 = import:Std.Crypto.Hash.Sha2;
+import * from Std.Crypto.Pki.AlgorithmIdentifier;
+import * from Std.Crypto.Pki.PublicKeyInfo;
+import * from Std.Crypto.Pki.SignatureVerifier;
+import Std.Encoding.Hex as hex;
+import Std.Crypto.Hash.Sha2 as sha2;
 
 // Test doubles for the signature step of Std.Crypto.Pki (phase 1: the public-key algorithms are not wired yet).
 // They live with the tests, never in the library: a verifier that accepts everything is not a result.

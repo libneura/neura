@@ -1,7 +1,7 @@
-let optional = import:Std.Core.Optional;
-let result = import:Std.Core.Result;
-let unit = import:Std.Core.Unit;
-let closeable = import:Std.Io.Closeable;
+import Std.Core.Optional as optional;
+import Std.Core.Result as result;
+import Std.Core.Unit as unit;
+import Std.Io.Closeable as closeable;
 
 let Entry = class (
     export let ready = true;

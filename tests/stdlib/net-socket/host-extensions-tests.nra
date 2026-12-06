@@ -1,21 +1,21 @@
 // test-options: --allow-net
 // host-dependent-heap: test_readiness_backend_change runs a connecting task beside an accepting one, and the order in which the host completes their accept, connect, write and read decides how long both tasks' frames, and the peer text that the accept's answer holds since neura.net.accept version 3, are live together, so the peak heap cells of two live runs can differ while their output and steps agree
-let duration = import:Std.Time.Duration;
-let errors = import:Std.Core.Error;
-let event_loop = import:Std.Net.Socket.EventLoop;
-let net_address = import:Std.Net.Core.NetAddress;
-let options = import:Std.Net.Socket.SocketOptions;
-let raw = import:Std.Net.Socket.RawSocket;
-let result = import:Std.Core.Result;
-let socket_addr = import:Std.Net.Core.SocketAddr;
-let streams = import:Std.Net.Socket.StreamSocket;
-let tcp = import:Std.Net.Socket.TcpSocket;
-let server = import:Std.Net.Socket.TcpServer;
-let test = import:Std.Test;
-let udp = import:Std.Net.Socket.UdpSocket;
-let unit = import:Std.Core.Unit;
-let unix_addr = import:Std.Net.Core.UnixAddr;
-let unix_datagram = import:Std.Net.Socket.UnixDatagram;
+import Std.Time.Duration as duration;
+import Std.Core.Error as errors;
+import Std.Net.Socket.EventLoop as event_loop;
+import Std.Net.Core.NetAddress as net_address;
+import Std.Net.Socket.SocketOptions as options;
+import Std.Net.Socket.RawSocket as raw;
+import Std.Core.Result as result;
+import Std.Net.Core.SocketAddr as socket_addr;
+import Std.Net.Socket.StreamSocket as streams;
+import Std.Net.Socket.TcpSocket as tcp;
+import Std.Net.Socket.TcpServer as server;
+import Std.Test as test;
+import Std.Net.Socket.UdpSocket as udp;
+import Std.Core.Unit as unit;
+import Std.Net.Core.UnixAddr as unix_addr;
+import Std.Net.Socket.UnixDatagram as unix_datagram;
 
 let SocketHostExtensions = module (
     let loopback = func -> socket_addr.SocketAddr =>

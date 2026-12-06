@@ -28,16 +28,16 @@ if NATIVE:
         ("tier 3 native", "native", ["--tier=2", "--jit=on"]),
     ]
 
-POINTER = """let cell = import:Std.Core.Cell;
-let.promote _ = import:Std.Core.Pointer;
+POINTER = """import Std.Core.Cell as cell;
+import * from Std.Core.Pointer;
 """
-ENTRY = """let program = import:Std.Program;
-let console = import:Std.Io.Console;
+ENTRY = """import Std.Program as program;
+import Std.Io.Console as console;
 """
-FOREIGN = """let descriptor = import:Std.DynamicForeign.FunctionDescriptor;
-let layouts = import:Std.DynamicForeign.ValueLayout;
-let segments = import:Std.DynamicForeign.MemorySegment;
-let methods = import:Std.DynamicForeign.MethodHandle;
+FOREIGN = """import Std.DynamicForeign.FunctionDescriptor as descriptor;
+import Std.DynamicForeign.ValueLayout as layouts;
+import Std.DynamicForeign.MemorySegment as segments;
+import Std.DynamicForeign.MethodHandle as methods;
 
 let native = func -> methods.MethodHandle {
     return new(segments.of_address(1), descriptor.of_void(layouts.Address), -1);
@@ -407,7 +407,7 @@ let invoke_generic = func<T>(value: T) {
             self.assertFalse(any("monitor" in item for item in diagnostic["notes"]), result.stderr)
         return diagnostic
 
-    KINDS_HEADER = POINTER + """let parallel = import:Std.Concurrent.Parallel;
+    KINDS_HEADER = POINTER + """import Std.Concurrent.Parallel as parallel;
 .Immutable
 let Fixed = class (
     export last n: int = 0;
@@ -1390,8 +1390,8 @@ let Keeper = class (
         # not shared with another task, whatever its value type.
         view_note = "a ConstPointer reads storage that a Pointer in its task can still change"
         declarations = POINTER + ENTRY + '''
-let channels = import:Std.Concurrent.Channel;
-let parallel = import:Std.Concurrent.Parallel;
+import Std.Concurrent.Channel as channels;
+import Std.Concurrent.Parallel as parallel;
 let consume = func(view: ConstPointer<int64>) -> int64 => view.read();
 '''
         cases = (
@@ -1457,7 +1457,7 @@ let reject = func(view: ConstPointer<int64>, out: channels.Sender<ConstPointer<i
 
     def test_const_pointer_with_frozen_list_stays_in_its_task(self):
         declarations = '''
-let frozen = import:Std.Collections.Frozen;
+import Std.Collections.Frozen as frozen;
 let consume = func(view: ConstPointer<frozen.FrozenList<int>>) {
     console.println("{}", view.read().get(0));
 };
@@ -1772,7 +1772,7 @@ let reject = func {
 };
 ''', "spawn read"),
             ("E0602", "not transferable", '''
-let parallel = import:Std.Concurrent.Parallel;
+import Std.Concurrent.Parallel as parallel;
 let read = func(view: ConstPointer<int>) -> int => view.read();
 let reject = func(views: ConstPointer<int>[]) {
     let _ = parallel.map<ConstPointer<int>, int>(views, read, parallel.limits(1000, 1000));

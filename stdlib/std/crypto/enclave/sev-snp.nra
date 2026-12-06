@@ -1,16 +1,16 @@
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Crypto.Algorithm;
-let certs = import:Std.Crypto.Pki.Certificate;
-let constant_time = import:Std.Crypto.Core.ConstantTime;
-let der = import:Std.Crypto.Pki.Der;
-let ecdsa = import:Std.Crypto.Asymmetric.Ecdsa;
-let error = import:Std.Core.Error;
-let extensions = import:Std.Crypto.Pki.Extensions;
-let keys = import:Std.Crypto.Pki.PublicKeyInfo;
-let paths = import:Std.Crypto.Pki.PathValidation;
-let time = import:Std.Time.Instant;
-let words = import:Std.Crypto.Internal.Words;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
+import * from Std.Crypto.Algorithm;
+import Std.Crypto.Pki.Certificate as certs;
+import Std.Crypto.Core.ConstantTime as constant_time;
+import Std.Crypto.Pki.Der as der;
+import Std.Crypto.Asymmetric.Ecdsa as ecdsa;
+import Std.Core.Error as error;
+import Std.Crypto.Pki.Extensions as extensions;
+import Std.Crypto.Pki.PublicKeyInfo as keys;
+import Std.Crypto.Pki.PathValidation as paths;
+import Std.Time.Instant as time;
+import Std.Crypto.Internal.Words as words;
 
 /// @brief Verifies AMD SEV-SNP version 2 reports signed by a Milan VCEK at an explicit time.
 /// The caller provisions the trusted AMD root, the expected challenge data and launch measurement,

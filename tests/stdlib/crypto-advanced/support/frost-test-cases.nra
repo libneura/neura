@@ -1,7 +1,7 @@
-let frost = import:Std.Crypto.Advanced.Frost;
-let hex = import:Std.Encoding.Hex;
-let test = import:Std.Test;
-let vectors = import:FrostVectors;
+import Std.Crypto.Advanced.Frost as frost;
+import Std.Encoding.Hex as hex;
+import Std.Test as test;
+import FrostVectors as vectors;
 
 export let FrostTestCases = module (
     export let bytes = func(text: string) -> uint8[list] => test.assert_ok(hex.decode(text));

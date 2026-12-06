@@ -1,7 +1,7 @@
 // A narrowing `if` (docs/design/Expressions030.md, Narrowing): `is not` with an else branch, whose true branch completes.
 // Built against narrowing-is-not.expanded.nra, the same program written with match.is.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let Shape = class (
     export let sides: int = 0;

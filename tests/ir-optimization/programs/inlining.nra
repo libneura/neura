@@ -1,8 +1,8 @@
 // Calls that the optimizer inlines, in statements, conditions, loops, and
 // short-circuit operands, next to calls it keeps. tests/ir-optimization/cli.cmake
 // builds it with and without optimization and compares the runs.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let Inlined = module:program.Entry (
     let seen: bool = false;

@@ -1,9 +1,9 @@
-let cell = import:Std.Core.Cell;
-let closeable = import:Std.Io.Closeable;
-let guarded = import:Std.Concurrent.Guarded;
-let optional = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Core.Unit;
+import Std.Core.Cell as cell;
+import Std.Io.Closeable as closeable;
+import Std.Concurrent.Guarded as guarded;
+import Std.Core.Optional as optional;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
 
 /// @brief Managed storage references and checked collection views.
 .Since("0.3.1")

@@ -1,18 +1,18 @@
 // test-options: --allow-net
-let connector = import:Std.Net.Connector;
-let duration = import:Std.Time.Duration;
-let error = import:Std.Core.Error;
-let listener = import:Std.Net.Listener;
-let optional = import:Std.Core.Optional;
-let result = import:Std.Core.Result;
-let socket_addr = import:Std.Net.Core.SocketAddr;
-let stream_socket = import:Std.Net.Socket.StreamSocket;
-let tcp_connector = import:Std.Net.Socket.TcpConnector;
-let tcp_server = import:Std.Net.Socket.TcpServer;
-let tcp_socket = import:Std.Net.Socket.TcpSocket;
-let test = import:Std.Test;
-let transport = import:Std.Net.Transport;
-let unit = import:Std.Core.Unit;
+import Std.Net.Connector as connector;
+import Std.Time.Duration as duration;
+import Std.Core.Error as error;
+import Std.Net.Listener as listener;
+import Std.Core.Optional as optional;
+import Std.Core.Result as result;
+import Std.Net.Core.SocketAddr as socket_addr;
+import Std.Net.Socket.StreamSocket as stream_socket;
+import Std.Net.Socket.TcpConnector as tcp_connector;
+import Std.Net.Socket.TcpServer as tcp_server;
+import Std.Net.Socket.TcpSocket as tcp_socket;
+import Std.Test as test;
+import Std.Net.Transport as transport;
+import Std.Core.Unit as unit;
 
 // TcpSocket, TcpServer and TcpConnector over real sockets on the loopback interface.
 let TcpTests = module (

@@ -1,6 +1,6 @@
 // The calls of inferred.inferred.nra with their type arguments written.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let identity = func<T>(value: T) -> T => value;
 let pair = func<A, B>(a: A, b: B) -> B => b;

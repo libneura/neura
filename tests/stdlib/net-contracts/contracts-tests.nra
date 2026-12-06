@@ -1,13 +1,13 @@
-let endpoint = import:Std.Net.Endpoint;
-let filters = import:Std.Net.Filter;
-let framed = import:Std.Net.FramedTransport;
-let int32s = import:Std.Core.Int32;
-let listeners = import:Std.Net.Listener;
-let optional = import:Std.Core.Optional;
-let result = import:Std.Core.Result;
-let services = import:Std.Net.Service;
-let test = import:Std.Test;
-let unit = import:Std.Core.Unit;
+import Std.Net.Endpoint as endpoint;
+import Std.Net.Filter as filters;
+import Std.Net.FramedTransport as framed;
+import Std.Core.Int32 as int32s;
+import Std.Net.Listener as listeners;
+import Std.Core.Optional as optional;
+import Std.Core.Result as result;
+import Std.Net.Service as services;
+import Std.Test as test;
+import Std.Core.Unit as unit;
 
 // The Std.Net contract tree: services and filters, and in-memory
 // implementations of the endpoint and transport contracts.

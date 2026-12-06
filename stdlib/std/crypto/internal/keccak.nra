@@ -1,4 +1,4 @@
-let words = import:Std.Crypto.Internal.Words;
+import Std.Crypto.Internal.Words as words;
 
 /// @brief The Keccak-p[1600] sponge of FIPS 202 with a chosen rate, domain-separation byte and round count
 /// (24 for SHA-3, SHAKE and SP 800-185, 12 for TurboSHAKE). Internal. The round constants and rotation offsets

@@ -1,9 +1,9 @@
-let calendar = import:Std.Time.Internal.Calendar;
-let.promote _ = import:Std.Core.Comparable;
-let weekdays = import:Std.Time.DayOfWeek;
-let hashing = import:Std.Core.Hash;
-let.promote _ = import:Std.Core.Ordering;
-let result = import:Std.Core.Result;
+import Std.Time.Internal.Calendar as calendar;
+import * from Std.Core.Comparable;
+import Std.Time.DayOfWeek as weekdays;
+import Std.Core.Hash as hashing;
+import * from Std.Core.Ordering;
+import Std.Core.Result as result;
 
 /// @brief A date in the proleptic Gregorian calendar, years -999,999 through 999,999 (Stdlib.md section 12.1).
 /// Day counts are days since 1970-01-01.

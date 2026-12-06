@@ -1,11 +1,11 @@
 // test-options: --gpu=off --max-steps 1500000000 --deny-entropy
-let.promote _ = import:Std.Crypto.Algorithm;
-let frost = import:Std.Crypto.Advanced.Frost;
-let cases = import:FrostTestCases;
-let drbg = import:Std.Crypto.Random.ChaCha20Drbg;
-let hex = import:Std.Encoding.Hex;
-let test = import:Std.Test;
-let vectors = import:FrostVectors;
+import * from Std.Crypto.Algorithm;
+import Std.Crypto.Advanced.Frost as frost;
+import FrostTestCases as cases;
+import Std.Crypto.Random.ChaCha20Drbg as drbg;
+import Std.Encoding.Hex as hex;
+import Std.Test as test;
+import FrostVectors as vectors;
 
 let FrostTests = module (
     let bytes = func(text: string) -> uint8[list] => cases.bytes(text);

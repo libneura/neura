@@ -1,11 +1,12 @@
-let hashing = import:Std.Core.Hash;
-let.promote optional = import:Std.Core.Optional;
-let intrinsics = import:Std.Reflect.Internal.Intrinsics;
-let layouts = import:Std.Reflect.Core.MemoryLayout;
-let policies = import:Std.Reflect.Core.ReflectPolicy;
-let type_ids = import:Std.Reflect.Core.TypeId;
-let type_info = import:Std.Reflect.Core.TypeInfo;
-let kinds = import:Std.Reflect.Type.TypeKind;
+import Std.Core.Hash as hashing;
+import Std.Core.Optional as optional;
+import * from Std.Core.Optional;
+import Std.Reflect.Internal.Intrinsics as intrinsics;
+import Std.Reflect.Core.MemoryLayout as layouts;
+import Std.Reflect.Core.ReflectPolicy as policies;
+import Std.Reflect.Core.TypeId as type_ids;
+import Std.Reflect.Core.TypeInfo as type_info;
+import Std.Reflect.Type.TypeKind as kinds;
 
 /// @brief The descriptors of Std.Reflect and the dynamic value, in one module because they refer to each other
 /// (docs/design/Reflect030.md). The public modules re-export these classes under the names of the

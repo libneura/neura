@@ -1,15 +1,15 @@
 // test-options: --gpu=off --max-steps 4000000000
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Crypto.Algorithm;
-let.promote _ = import:Std.Crypto.Signer;
-let.promote _ = import:Std.Crypto.Verifier;
-let crypto_policy = import:Std.Crypto.Core.CryptoPolicy;
-let drbg = import:Std.Crypto.Random.ChaCha20Drbg;
-let error = import:Std.Core.Error;
-let ml_dsa = import:Std.Crypto.Pqc.MlDsa;
-let ml_kem = import:Std.Crypto.Pqc.MlKem;
-let slh_dsa = import:Std.Crypto.Pqc.SlhDsa;
-let test = import:Std.Test;
+import * from Std.Core.Result;
+import * from Std.Crypto.Algorithm;
+import * from Std.Crypto.Signer;
+import * from Std.Crypto.Verifier;
+import Std.Crypto.Core.CryptoPolicy as crypto_policy;
+import Std.Crypto.Random.ChaCha20Drbg as drbg;
+import Std.Core.Error as error;
+import Std.Crypto.Pqc.MlDsa as ml_dsa;
+import Std.Crypto.Pqc.MlKem as ml_kem;
+import Std.Crypto.Pqc.SlhDsa as slh_dsa;
+import Std.Test as test;
 
 // The API around the known answers: round trips through the contracts, the data errors (Result or false),
 // printing and equality of keys, the policy, and use from spawned tasks.

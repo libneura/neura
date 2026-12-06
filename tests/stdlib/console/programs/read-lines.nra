@@ -1,9 +1,9 @@
 // run-options: --replay @AREA_DIR@/programs/read-lines.trace
-let console = import:Std.Io.Console;
-let error = import:Std.Core.Error;
-let optional = import:Std.Core.Optional;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
+import Std.Io.Console as console;
+import Std.Core.Error as error;
+import Std.Core.Optional as optional;
+import Std.Program as program;
+import Std.Core.Result as result;
 
 // Reads lines until the end of input: CR LF and LF endings, an empty line, a
 // line that is not UTF-8, and a final line without LF. Replays

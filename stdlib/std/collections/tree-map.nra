@@ -1,9 +1,9 @@
-let cell = import:Std.Core.Cell;
-let iterators = import:Std.Collections.Iterator;
-let.promote _ = import:Std.Collections.MutableMap;
-let optional = import:Std.Core.Optional;
-let ordering = import:Std.Core.Ordering;
-let.promote _ = import:Std.Collections.SortedMap;
+import Std.Core.Cell as cell;
+import Std.Collections.Iterator as iterators;
+import * from Std.Collections.MutableMap;
+import Std.Core.Optional as optional;
+import Std.Core.Ordering as ordering;
+import * from Std.Collections.SortedMap;
 
 /// @brief Sorted maps implemented as AVL trees. The comparator defines key identity and order and
 /// takes the probe key first during lookup. Iteration follows the in-order successor without

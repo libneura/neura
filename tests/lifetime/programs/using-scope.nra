@@ -1,11 +1,11 @@
 // A `using` around a `scope` block closes only after the scope's children
 // are joined, and a deferred call inside the scope runs before the join
 // (docs/design/Lifetime030.md, "Exit order", edge case 45).
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let closeable = import:Std.Io.Closeable;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Core.Unit;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Io.Closeable as closeable;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
 
 synchronized let Log = class implements closeable.Closeable (
     let lines: int = 0;

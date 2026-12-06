@@ -46,10 +46,10 @@ SPECIFICATIONS = [
     '>8.3', 'x8', '#?', '+s', ' d', '-f', '^#x', '=8',
 ]
 
-PRELUDE = '''let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let errors = import:Std.Core.Error;
-let result = import:Std.Core.Result;
+PRELUDE = '''import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Core.Error as errors;
+import Std.Core.Result as result;
 
 let Label = class (
     export override let to_string = func -> string => "label";

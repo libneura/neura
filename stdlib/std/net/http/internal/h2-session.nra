@@ -1,11 +1,11 @@
-let bytes = import:Std.Io.Internal.Bytes;
-let.promote _ = import:Std.Core.Error;
-let hpack = import:Std.Net.Http.Internal.Hpack;
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
-let strings = import:Std.Text.Strings;
-let.promote _ = import:Std.Net.Transport;
-let.promote _ = import:Std.Core.Unit;
+import Std.Io.Internal.Bytes as bytes;
+import * from Std.Core.Error;
+import Std.Net.Http.Internal.Hpack as hpack;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
+import Std.Text.Strings as strings;
+import * from Std.Net.Transport;
+import * from Std.Core.Unit;
 
 /// @brief The HTTP/2 connection engine (RFC 9113) behind `Std.Net.Http.H2`'s client and server: framing, the
 /// stream states, flow control, HPACK, field checks and connection errors, over any byte

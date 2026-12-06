@@ -1,7 +1,7 @@
 // Arrays and lists with checked indexing. Lengths are not used: their type,
 // int, has no specified width.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let Collections = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

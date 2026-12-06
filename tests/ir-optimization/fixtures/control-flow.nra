@@ -1,5 +1,5 @@
 // Branches, loops, loop control, and unreachable statements.
-let test = import:Std.Test;
+import Std.Test as test;
 
 let ControlFlow = module (
     export let select_then = func(value: int32) -> int32 {

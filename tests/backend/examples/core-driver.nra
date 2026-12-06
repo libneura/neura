@@ -1,8 +1,8 @@
 // Exercises examples/guide/core.nra, a library without an entry point.
 // Build with -I examples/guide.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let core = import:Core;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Core as core;
 
 let CoreDriver = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

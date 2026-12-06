@@ -1,7 +1,7 @@
 // character-literals.chars.nra written with decimal literals and the `byte`
 // type that its character literals have without an expected type.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let identity = func<T>(value: T) -> T => value;
 

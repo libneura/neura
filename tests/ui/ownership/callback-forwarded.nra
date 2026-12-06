@@ -1,6 +1,6 @@
 // E0464: a function value passed in is not a callback written at the call,
 // so the compiler cannot check what it does with the target.
-let.promote _ = import:Std.Core.Pointer;
+import * from Std.Core.Pointer;
 
 let Point = class (
     export let x: int64 = 0;

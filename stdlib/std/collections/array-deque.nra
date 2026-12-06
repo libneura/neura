@@ -1,7 +1,7 @@
-let cell = import:Std.Core.Cell;
-let.promote _ = import:Std.Collections.Deque;
-let iterators = import:Std.Collections.Iterator;
-let optional = import:Std.Core.Optional;
+import Std.Core.Cell as cell;
+import * from Std.Collections.Deque;
+import Std.Collections.Iterator as iterators;
+import Std.Core.Optional as optional;
 
 /// @brief Double-ended queues backed by two built-in lists used as stacks.
 /// Removal drops the vacated slot, and equality and hashing use identity.

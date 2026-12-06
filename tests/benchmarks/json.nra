@@ -2,11 +2,11 @@
 // scaling: 2.2
 // Builds a JSON document of n records (about 100 bytes each), writes it,
 // parses the text back, and writes it again.
-let console = import:Std.Io.Console;
-let int32s = import:Std.Core.Int32;
-let json = import:Std.Encoding.Json;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
+import Std.Io.Console as console;
+import Std.Core.Int32 as int32s;
+import Std.Encoding.Json as json;
+import Std.Program as program;
+import Std.Core.Result as result;
 
 export let JsonBenchmark = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

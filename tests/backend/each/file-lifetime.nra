@@ -1,7 +1,7 @@
-let file = import:Std.Fs.File;
-let path = import:Std.Fs.Path;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
+import Std.Fs.File as file;
+import Std.Fs.Path as path;
+import Std.Program as program;
+import Std.Core.Result as result;
 
 let FileLifetime = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

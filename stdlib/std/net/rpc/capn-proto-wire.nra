@@ -1,8 +1,8 @@
-let errors = import:Std.Core.Error;
-let.promote _ = import:Std.Core.Optional;
-let proto = import:Std.Net.Rpc.ProtoWire;
-let.promote _ = import:Std.Core.Result;
-let strings = import:Std.Text.Strings;
+import Std.Core.Error as errors;
+import * from Std.Core.Optional;
+import Std.Net.Rpc.ProtoWire as proto;
+import * from Std.Core.Result;
+import Std.Text.Strings as strings;
 
 /// @brief The Cap'n Proto encoding without a schema compiler: a `CapnpBuilder` that writes a message, and a
 /// reader over a framed message (`read`), as Cap'n Proto 1.5.0's `doc/encoding.md` specifies.

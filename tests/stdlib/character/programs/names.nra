@@ -1,7 +1,7 @@
-let character = import:Std.Core.Character;
-let console = import:Std.Io.Console;
-let optional = import:Std.Core.Optional;
-let program = import:Std.Program;
+import Std.Core.Character as character;
+import Std.Io.Console as console;
+import Std.Core.Optional as optional;
+import Std.Program as program;
 
 // Prints Java's name and the Unicode name of a few code points, then finds code points by name. The expected
 // names are those of OpenJDK 17.0.21's Character.getName and of DerivedName.txt 17.0.0.

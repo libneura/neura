@@ -1,11 +1,11 @@
 // run-options: --allow-fs=record-data --record recorded.trace
 // status: 3
-let console = import:Std.Io.Console;
-let fs = import:Std.Fs.Fs;
-let path = import:Std.Fs.Path;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
-let unit = import:Std.Core.Unit;
+import Std.Io.Console as console;
+import Std.Fs.Fs as fs;
+import Std.Fs.Path as path;
+import Std.Program as program;
+import Std.Core.Result as result;
+import Std.Core.Unit as unit;
 
 // Recording uses the real services: the program sees and prints the same as
 // a plain run.

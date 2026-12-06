@@ -1,20 +1,20 @@
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Unit;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Crypto.Algorithm;
-let crypto_policy = import:Std.Crypto.Core.CryptoPolicy;
-let ecdsa = import:Std.Crypto.Asymmetric.Ecdsa;
-let ed448 = import:Std.Crypto.Asymmetric.Ed448;
-let ed25519 = import:Std.Crypto.Asymmetric.Ed25519;
-let hmac = import:Std.Crypto.Mac.Hmac;
-let jose = import:Std.Crypto.Internal.JoseJson;
-let json = import:Std.Encoding.Json;
-let pkcs1 = import:Std.Crypto.Asymmetric.RsaPkcs1v15;
-let pss = import:Std.Crypto.Asymmetric.RsaPss;
-let rsa = import:Std.Crypto.Asymmetric.Rsa;
-let secret = import:Std.Crypto.Core.SecretBytes;
-let sha2 = import:Std.Crypto.Hash.Sha2;
-let words = import:Std.Crypto.Internal.Words;
+import * from Std.Core.Optional;
+import * from Std.Core.Unit;
+import * from Std.Core.Result;
+import * from Std.Crypto.Algorithm;
+import Std.Crypto.Core.CryptoPolicy as crypto_policy;
+import Std.Crypto.Asymmetric.Ecdsa as ecdsa;
+import Std.Crypto.Asymmetric.Ed448 as ed448;
+import Std.Crypto.Asymmetric.Ed25519 as ed25519;
+import Std.Crypto.Mac.Hmac as hmac;
+import Std.Crypto.Internal.JoseJson as jose;
+import Std.Encoding.Json as json;
+import Std.Crypto.Asymmetric.RsaPkcs1v15 as pkcs1;
+import Std.Crypto.Asymmetric.RsaPss as pss;
+import Std.Crypto.Asymmetric.Rsa as rsa;
+import Std.Crypto.Core.SecretBytes as secret;
+import Std.Crypto.Hash.Sha2 as sha2;
+import Std.Crypto.Internal.Words as words;
 
 /// @brief JSON Web Keys for JWS verification and octet signing (RFC 7517, 7518, 8037 and 9864).
 /// @see [Std.Crypto.Token.Jwk](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Jwk)

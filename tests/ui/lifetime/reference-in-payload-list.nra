@@ -1,5 +1,5 @@
 // A list is heap storage: an element that holds a borrow of a local outlives its frame (E0452).
-let program = import:Std.Program;
+import Std.Program as program;
 
 let Slot = enum (Empty, Borrow(&int));
 

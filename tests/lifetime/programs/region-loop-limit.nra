@@ -1,6 +1,6 @@
 // Repeated loop regions are released after each deferred reader.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 let total = 0;
 let accumulate = func(values: int[]) {
     total += values[0];

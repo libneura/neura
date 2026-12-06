@@ -1,8 +1,8 @@
 // status: 134
 // stderr: explicit program failure \(trap reason 3\): invalid argument: UTCTime year out of range
-let instant = import:Std.Time.Instant;
-let program = import:Std.Program;
-let writer = import:Std.Crypto.Pki.DerWriter;
+import Std.Time.Instant as instant;
+import Std.Program as program;
+import Std.Crypto.Pki.DerWriter as writer;
 
 let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

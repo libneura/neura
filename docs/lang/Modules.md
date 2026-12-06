@@ -18,7 +18,7 @@ Use `import:ModuleName` to bring a module into scope, normally under a short loc
 
 <!-- example: check -->
 ```neura
-let console = import:Std.Io.Console;
+import Std.Io.Console as console;
 console.print_line("Hello");
 ```
 
@@ -30,8 +30,9 @@ Use `_` to omit the alias.
 
 <!-- example: check -->
 ```neura
-let.promote clock = import:Std.Time.Clock;
-let.promote _ = import:Std.Time.Duration;
+import Std.Time.Clock as clock;
+import * from Std.Time.Clock;
+import * from Std.Time.Duration;
 
 let zero: Duration = Zero;
 let current_clock: Clock = nil;
@@ -58,8 +59,8 @@ For project-local modules, the qualified-name and file layout convention is desc
 
 <!-- example: fragment: imports mathops.h and libmathops.a, which the page does not provide -->
 ```neura
-let mathops = import:c("mathops.h", "libmathops.a");
-let clib = import:c("stdlib.h");
+import c("mathops.h", "libmathops.a") as mathops;
+import c("stdlib.h") as clib;
 ```
 
 ### Prebuilt NeuraIR modules
@@ -68,8 +69,8 @@ Use a quoted path to import a module from a prebuilt `.nir` artifact. Select a t
 
 <!-- example: fragment: imports lib/stats.nir, a prebuilt module the page does not provide -->
 ```neura
-let stats = import:"lib/stats.nir";
-let helpers = import:"lib/stats.nir".Helpers;
+import "lib/stats.nir" as stats;
+import "lib/stats.nir".Helpers as helpers;
 ```
 
 Without a selector, the compiler chooses the module whose source filename convention matches the artifact's filename. If none matches, it uses the sole top-level project module when there is exactly one. Relative paths are searched beside the importing file and in its `-I` roots. More than one candidate is an error. For a named project import such as `import:Stats`, the compiler looks for `stats.nra` first and falls back to `stats.nir` if there is no source candidate. Wildcard imports enumerate source modules.
@@ -123,7 +124,8 @@ let Words = module (
 );
 
 // In a file that uses it:
-let.extensions words = import:App.Words;
+import App.Words as words;
+import extensions from App.Words;
 
 let loud = "ready".shout();
 let same = words.shout("ready", marks: 2);
@@ -162,7 +164,7 @@ Use `override let` or `override const` when defining an inherited member, includ
 
 <!-- example: check -->
 ```neura
-let program = import:Std.Program;
+import Std.Program as program;
 
 let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
@@ -192,8 +194,8 @@ A module that overrides `main` can leave work to the modules that inherit it, as
 
 <!-- example: run -->
 ```neura
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let Server = module:program.Entry (
     export let serve = func(path: string) -> string;
@@ -270,8 +272,8 @@ rules](Types.md#static-initialization).
 
 <!-- example: fragment: imports Settings, which needs a second source file, settings.nra, that the page describes in prose -->
 ```neura
-let console = import:Std.Io.Console;
-let settings = import:Settings;   // settings.nra initializes first
+import Std.Io.Console as console;
+import Settings as settings;   // settings.nra initializes first
 
 console.print_line("starting");               // runs second
 let banner: string = "[" + settings.label + "]";  // runs third
@@ -292,8 +294,8 @@ global.
 
 <!-- example: run -->
 ```neura
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let names: string[] = ["ada", "grace"];
 

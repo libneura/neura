@@ -1,14 +1,14 @@
-let bbr = import:Std.Net.Quic.Bbr;
-let.promote _ = import:Std.Net.Quic.CongestionController;
-let.promote _ = import:Std.Time.Duration;
-let cubic = import:Std.Net.Quic.Cubic;
-let errors = import:Std.Core.Error;
-let ledbat = import:Std.Net.Quic.Ledbat;
-let new_reno = import:Std.Net.Quic.NewReno;
-let.promote _ = import:Std.Core.Result;
-let stream_ids = import:Std.Net.Quic.StreamId;
-let tls = import:Std.Net.Tls.TlsConfig;
-let varint = import:Std.Net.Quic.VarInt;
+import Std.Net.Quic.Bbr as bbr;
+import * from Std.Net.Quic.CongestionController;
+import * from Std.Time.Duration;
+import Std.Net.Quic.Cubic as cubic;
+import Std.Core.Error as errors;
+import Std.Net.Quic.Ledbat as ledbat;
+import Std.Net.Quic.NewReno as new_reno;
+import * from Std.Core.Result;
+import Std.Net.Quic.StreamId as stream_ids;
+import Std.Net.Tls.TlsConfig as tls;
+import Std.Net.Quic.VarInt as varint;
 
 /// @brief The settings of a QUIC endpoint: TLS, transport parameters, and the congestion controller.
 ///

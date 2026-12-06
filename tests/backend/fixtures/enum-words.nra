@@ -1,8 +1,8 @@
 // Payload enums as value words (tests/backend/conversion_tests.cpp): each function here takes or returns an enum,
 // and none of them allocates.
-let optional = import:Std.Core.Optional;
-let result = import:Std.Core.Result;
-let error = import:Std.Core.Error;
+import Std.Core.Optional as optional;
+import Std.Core.Result as result;
+import Std.Core.Error as error;
 
 export let Words = module (
     export let Token = enum (Empty, Count(int), Name(string), Items(int[list]));
@@ -26,7 +26,7 @@ export let Words = module (
     };
 );
 
-let program = import:Std.Program;
+import Std.Program as program;
 
 let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode => program.ExitCode.Ok;

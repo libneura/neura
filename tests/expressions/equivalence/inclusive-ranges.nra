@@ -1,8 +1,8 @@
 // Inclusive ranges (docs/design/Expressions030.md, Ranges with `..=`, edge
 // cases 29 to 31 and 33): the elements of each form, bounds at the ends of
 // a type's domain, braces, lists, for-each sources and `??` in the stop.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let show = func(values: int[]) -> string {
     let text = values.length.to_string() + ":";

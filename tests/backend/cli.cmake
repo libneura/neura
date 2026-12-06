@@ -625,17 +625,17 @@ same_bytes("startup blocks from .nir" "${TEST_DIR}/startup.nvr" "${TEST_DIR}/sta
 file(MAKE_DIRECTORY "${TEST_DIR}/startup-nir")
 neura(emit "${TEST_DIR}" emit-ir "${tests}/startup/registry.nra" -o "${TEST_DIR}/startup-nir/registry.nir")
 write_text("${TEST_DIR}/startup-nir/user.nra" [=[
-let registry = import:"registry.nir";
+import "registry.nir" as registry;
 export let User = module (
     export let count = func() -> int32 => registry.count;
 );
 ]=])
 neura(emit "${TEST_DIR}/startup-nir" emit-ir "${TEST_DIR}/startup-nir/user.nra" -o "${TEST_DIR}/startup-nir/user.nir")
 write_text("${TEST_DIR}/startup-nir/app.nra" [=[
-let registry = import:"registry.nir";
-let user = import:"user.nir";
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import "registry.nir" as registry;
+import "user.nir" as user;
+import Std.Io.Console as console;
+import Std.Program as program;
 let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line((registry.count + user.count()).to_string());

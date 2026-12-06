@@ -1,7 +1,7 @@
 // test-options: --gpu=off --max-steps 30000000000
-let algorithm_verifier = import:Std.Crypto.Pki.AlgorithmVerifier;
-let cases = import:SignatureTestCases;
-let vectors = import:SignatureVectors;
+import Std.Crypto.Pki.AlgorithmVerifier as algorithm_verifier;
+import SignatureTestCases as cases;
+import SignatureVectors as vectors;
 
 let SignatureEcTests = module (
     export let test_ecdsa_sha2 = func {

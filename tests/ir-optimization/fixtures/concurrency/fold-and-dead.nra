@@ -2,8 +2,8 @@
 // a condition that folds, a while (false) loop, and code after a return that
 // sits beside a scope. The optimizer may remove what can never run and must
 // keep every spawn, join, scope, and poll that can.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let work = func(label: string, steps: int) -> int {
     let total = 0;

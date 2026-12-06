@@ -1,8 +1,8 @@
-let error = import:Std.Core.Error;
-let frozen = import:Std.Collections.Frozen;
-let result = import:Std.Core.Result;
-let strings = import:Std.Text.Strings;
-let ui = import:Std.Ui;
+import Std.Core.Error as error;
+import Std.Collections.Frozen as frozen;
+import Std.Core.Result as result;
+import Std.Text.Strings as strings;
+import Std.Ui as ui;
 
 /// @brief The router: path patterns mapped to components, a location kept in a `ui.State`, and the
 /// document's history through the root's `ui.HistoryHost`.

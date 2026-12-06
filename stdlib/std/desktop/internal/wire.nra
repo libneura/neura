@@ -1,5 +1,5 @@
-let bytes = import:Std.Io.Internal.Bytes;
-let.promote _ = import:Std.Core.Optional;
+import Std.Io.Internal.Bytes as bytes;
+import * from Std.Core.Optional;
 
 /// @brief The frames of the channel between the desktop window host and its native child
 /// (docs/design/Desktop030.md, Bridge): a four-byte little-endian length that counts the kind byte and the body,

@@ -1,6 +1,6 @@
-let hashing = import:Std.Core.Hash;
-let.promote _ = import:Std.Core.Optional;
-let strings = import:Std.Text.Strings;
+import Std.Core.Hash as hashing;
+import * from Std.Core.Optional;
+import Std.Text.Strings as strings;
 
 /// @brief One server-sent event (WHATWG HTML section 9.2), as the parser dispatches it and the emitter writes it.
 ///

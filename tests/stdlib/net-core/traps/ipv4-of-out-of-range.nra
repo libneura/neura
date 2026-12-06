@@ -1,9 +1,9 @@
 // status: 134
 // stderr: Ipv4Addr[.]of: a part is outside 0 to 255
 // Ipv4Addr.of traps on a part outside 0 to 255.
-let console = import:Std.Io.Console;
-let v4 = import:Std.Net.Core.Ipv4Addr;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Net.Core.Ipv4Addr as v4;
+import Std.Program as program;
 
 let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

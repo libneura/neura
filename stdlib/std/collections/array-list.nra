@@ -1,9 +1,9 @@
-let.promote _ = import:Std.Collections.Iterator;
-let.promote _ = import:Std.Collections.MutableList;
-let optional = import:Std.Core.Optional;
-let ordering = import:Std.Core.Ordering;
-let sequences = import:Std.Collections.Sequence;
-let sorting = import:Std.Collections.Sorting;
+import * from Std.Collections.Iterator;
+import * from Std.Collections.MutableList;
+import Std.Core.Optional as optional;
+import Std.Core.Ordering as ordering;
+import Std.Collections.Sequence as sequences;
+import Std.Collections.Sorting as sorting;
 
 /// @brief Resizable lists backed by a built-in list. Iterators check the backing list's structural version,
 /// including changes made through `items()` or a wrapped alias.

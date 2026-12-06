@@ -1,8 +1,8 @@
 // A generator may yield inside a for-each over a range literal: the loop
 // builds no array that would have to survive the yield (the previous
 // compiler rejected it with E0477). Docs: docs/lang/CoreLanguage.md, Loops.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let values = iterator(count: int) -> int {
     for (let index in 0 .. count) {

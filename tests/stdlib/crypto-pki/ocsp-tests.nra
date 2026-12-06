@@ -1,16 +1,16 @@
-let certificate = import:Std.Crypto.Pki.Certificate;
-let der = import:Std.Crypto.Pki.Der;
-let hex = import:Std.Encoding.Hex;
-let instant = import:Std.Time.Instant;
-let int64s = import:Std.Core.Int64;
-let ocsp = import:Std.Crypto.Pki.Ocsp;
-let test = import:Std.Test;
-let vectors = import:OcspVectors;
-let verifiers = import:TestVerifiers;
-let.promote _ = import:Std.Core.Error;
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Crypto.Pki.Certificate;
+import Std.Crypto.Pki.Certificate as certificate;
+import Std.Crypto.Pki.Der as der;
+import Std.Encoding.Hex as hex;
+import Std.Time.Instant as instant;
+import Std.Core.Int64 as int64s;
+import Std.Crypto.Pki.Ocsp as ocsp;
+import Std.Test as test;
+import OcspVectors as vectors;
+import TestVerifiers as verifiers;
+import * from Std.Core.Error;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
+import * from Std.Crypto.Pki.Certificate;
 
 // OCSP against `openssl ocsp` records, their fields read by `openssl ocsp -req_text` and Python `cryptography`,
 // CertID hashes from hashlib, and the signature truth table (support/ocsp-vectors.nra, gen-pki-ocsp.py).

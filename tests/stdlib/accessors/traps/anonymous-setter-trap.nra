@@ -2,9 +2,9 @@
 // stderr: explicit program failure \(trap reason 3\): non_zero must not be zero in function [0-9]+ block [0-9]+ at std/core/failure[.]nra:[0-9]+:[0-9]+
 // The setter of a field of an anonymous class runs for an assignment from
 // outside the class body, and its trap ends the run (Types.md, Accessors).
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let failure = import:Std.Core.Failure;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Core.Failure as failure;
 
 let my_data: class (
     export let non_zero = 18000;

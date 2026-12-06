@@ -3,8 +3,8 @@
 // interface, the base accessor called statically inside an override, an
 // inherited getter beside an overridden setter, and a compound assignment
 // with a dispatched getter and setter.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let Labelled = interface (
     let label: string;

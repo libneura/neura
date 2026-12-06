@@ -1,9 +1,9 @@
-let externals = import:Std.Crypto.Internal.BiscuitExternals;
-let expr = import:Std.Crypto.Internal.BiscuitExpr;
-let errors = import:Std.Core.Error;
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Core.Unit;
+import Std.Crypto.Internal.BiscuitExternals as externals;
+import Std.Crypto.Internal.BiscuitExpr as expr;
+import Std.Core.Error as errors;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
 
 /// @brief The bounded Datalog engine used by Biscuit v3. Internal.
 export let BiscuitDatalog = module (

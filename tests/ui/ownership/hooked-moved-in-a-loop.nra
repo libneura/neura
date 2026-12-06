@@ -1,6 +1,6 @@
 // E0460 in a loop of a program with class hooks, which the hook elaboration
 // checks.
-let.promote _ = import:Std.Core.Pointer;
+import * from Std.Core.Pointer;
 
 let Point = class (
     export let x: int64 = 0;

@@ -1,6 +1,6 @@
 // Return expression transfers its array while deferred work still sees it.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 let show = func(values: int[]) {
     console.println("cleanup {}", values[1]);
 };

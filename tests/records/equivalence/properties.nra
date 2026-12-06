@@ -2,8 +2,8 @@
 // 74, 75 and 76): dispatch to fields, adapters and accessors; the order of a
 // compound assignment through an interface; a getter's side effect on each
 // read; and a nil receiver.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let Named = interface (
     let name: string;

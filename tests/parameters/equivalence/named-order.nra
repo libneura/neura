@@ -1,8 +1,8 @@
 // The events of named calls, one line each, in the order they happen
 // (docs/design/Calls030.md, Order of evaluation): the receiver first, then
 // each written argument in written order, then the call.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let note = func(text: string, value: int) -> int {
     console.print_line("evaluate " + text);

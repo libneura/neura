@@ -1,9 +1,9 @@
 // test-options: --gpu=off --allow-entropy
-let.promote _ = import:Std.Core.Error;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Crypto.Core.SecretBytes;
-let.promote _ = import:Std.Crypto.Core.SecretKey;
-let test = import:Std.Test;
+import * from Std.Core.Error;
+import * from Std.Core.Result;
+import * from Std.Crypto.Core.SecretBytes;
+import * from Std.Crypto.Core.SecretKey;
+import Std.Test as test;
 
 let Marker = class (
     export override let to_string = func -> string => "Marker";

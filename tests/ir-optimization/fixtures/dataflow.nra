@@ -1,6 +1,6 @@
 // Copy and constant propagation, common subexpressions, loop invariants, and
 // dead stores, each next to the cases where the rewrite must not apply.
-let console = import:Std.Io.Console;
+import Std.Io.Console as console;
 
 let Dataflow = module (
     export let trace: int64 = 0;

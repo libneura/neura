@@ -363,7 +363,7 @@ let f = func(bag: Bag) -> void {
 };
 ]=] "6:22" "for-each requires an array or list or Iterable<T>, got Bag")
 check_rejection(for-each-iterable-element-type [=[
-let ranges = import:Std.Core.IntRange;
+import Std.Core.IntRange as ranges;
 let f = func(r: ranges.IntRange) -> void {
     for (let item: string in r) {
     }
@@ -529,7 +529,7 @@ check_rejection(missing-discard-value "let _: int;" "2:1" "requires a value init
 check_rejection(invalid-promotion "let.promote x = 3;" "2:1" "let[.]promote requires")
 check_rejection(named-wildcard "let.promote time = import:Std.Time.*;" "2:20" "wildcard imports require")
 check_rejection(ambiguous-promoted-name [=[
-let.promote _ = import:Std.Time.*;
+import * from Std.Time.*;
 let parse_time = parse;
 ]=] "3:18" "ambiguous promoted name 'parse'")
 check_rejection(static-receiver [=[
@@ -1161,7 +1161,7 @@ check_rejection(tag-pure-kernel-state "let sha = import:Std.Digest.Sha256;\n.Pur
 # passes it objects of its own, and makes impure one that passes its own
 # parameter or a value stored into one of its objects.
 file(WRITE "${TEST_DIR}/tag-pure-fresh.nra" [=[
-let sorting = import:Std.Collections.Sorting;
+import Std.Collections.Sorting as sorting;
 
 let Box = class (
     export let items: int64[list] = new;
@@ -1193,7 +1193,7 @@ check_rejection(tag-pure-stored-argument "let Box = class (\n    export let inne
 # when the program is built: a call through a type parameter reaches the type
 # argument's member.
 file(WRITE "${TEST_DIR}/tag-pure-generic.nra" [=[
-let program = import:Std.Program;
+import Std.Program as program;
 
 let counter: int64 = 0;
 
@@ -1231,7 +1231,7 @@ foreach(command IN ITEMS check build)
     endif()
 endforeach()
 file(WRITE "${TEST_DIR}/tag-pure-generic-pure.nra" [=[
-let program = import:Std.Program;
+import Std.Program as program;
 
 let Lib = module (
     .Pure
@@ -1272,8 +1272,8 @@ check_rejection(tag-not-thread-safe-monitor-base "synchronized let Counter = cla
 # program that spawns other tasks: only what a spawned call or a parallel
 # worker can reach is restricted.
 file(WRITE "${TEST_DIR}/tag-not-thread-safe-own.nra" [=[
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 .NotThreadSafe
 let Bag = class (
@@ -1364,7 +1364,7 @@ let Core = module (
 );
 ]=])
 file(WRITE "${TEST_DIR}/tag-library/acme/report.nra" [=[
-let core = import:Acme.Core;
+import Acme.Core as core;
 let Report = module (
     export let total = func() -> int32 {
         return core.raw() + core.cooked();
@@ -1372,8 +1372,8 @@ let Report = module (
 );
 ]=])
 file(WRITE "${TEST_DIR}/tag-library/app.nra" [=[
-let report = import:Acme.Report;
-let core = import:Acme.Core;
+import Acme.Report as report;
+import Acme.Core as core;
 let total: int32 = report.total() + core.cooked();
 ]=])
 run_success(unused check -I tag-library tag-library/acme/report.nra)
@@ -1487,8 +1487,8 @@ endif()
 # given on every host (file(WRITE) writes CR LF on Windows).
 set(line_endings_program [=[
 /// Prints a sum whose expression spans lines.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 // The text of a stylesheet, line breaks included, is part of the image.
 const sheet = css {
@@ -1571,7 +1571,7 @@ endif()
 # header includes, does not.
 if(CMAKE_HOST_WIN32)
     file(WRITE "${TEST_DIR}/vcruntime-string.nra" [=[
-let cstr = import:c("string.h");
+import c("string.h") as cstr;
 
 let copy = func(target: string, source: string) -> void {
     cstr.memset(nil, 0, 0);
@@ -1584,7 +1584,7 @@ let copy = func(target: string, source: string) -> void {
 ]=])
     run_success(unused check vcruntime-string.nra)
     file(WRITE "${TEST_DIR}/vcruntime-header.nra" [=[
-let cstr = import:c("string.h");
+import c("string.h") as cstr;
 
 let cookie = func() -> void {
     cstr.__security_init_cookie();
@@ -1600,7 +1600,7 @@ let cookie = func() -> void {
     # and does not export them, so stdio.h cannot provide them; the note says
     # why.
     file(WRITE "${TEST_DIR}/ucrt-printf.nra" [=[
-let cio = import:c("stdio.h");
+import c("stdio.h") as cio;
 
 let greet = func() -> void {
     cio.printf("hello\n");

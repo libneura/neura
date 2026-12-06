@@ -1,6 +1,6 @@
-let durations = import:Std.Time.Duration;
-let optional = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
+import Std.Time.Duration as durations;
+import Std.Core.Optional as optional;
+import * from Std.Core.Result;
 
 /// @brief The distributed hook of `GcraLimiter`: a store of one int64 per key (the GCRA theoretical arrival time,
 /// in nanoseconds since the Unix epoch) with an atomic compare-and-set.

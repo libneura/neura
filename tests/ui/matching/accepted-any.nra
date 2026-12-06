@@ -1,5 +1,5 @@
 // Edge cases 42, 43, 47, 50, 52 to 58, 63 and 64: any forms that are accepted. They are checked; executing them needs the converter step.
-let.promote _ = import:Std.Core.Optional;
+import * from Std.Core.Optional;
 let Shape = class ( export let sides: int = 0; );
 let Wrapper = class ( export let items: int[list] = new int[list](); );
 let Holder = class ( export let value: any = nil; );

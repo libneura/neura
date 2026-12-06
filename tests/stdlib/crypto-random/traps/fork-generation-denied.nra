@@ -1,8 +1,8 @@
 // status: 134
 // run-options: --deny-entropy
 // stderr: explicit program failure \(trap reason 3\): process generation failed, host code 14
-let entropy = import:Std.Crypto.Random.Entropy;
-let program = import:Std.Program;
+import Std.Crypto.Random.Entropy as entropy;
+import Std.Program as program;
 
 export let ForkGenerationDenied = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

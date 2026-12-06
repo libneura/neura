@@ -3,8 +3,8 @@
 // stderr: step limit exceeded: 1000 steps
 // An empty endless loop compiles to a block that only jumps to itself; jump
 // threading keeps such a cycle, so the run still reaches the step limit.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let EmptyLoop = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

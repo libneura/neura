@@ -1,5 +1,5 @@
-let.promote _ = import:Std.DynamicForeign.MemoryLayout;
-let.promote _ = import:Std.Core.Optional;
+import * from Std.DynamicForeign.MemoryLayout;
+import * from Std.Core.Optional;
 
 /// @brief The C signature of a native function (ForeignInterop.md), the counterpart of Java's
 /// FunctionDescriptor: an optional result layout and the argument layouts.

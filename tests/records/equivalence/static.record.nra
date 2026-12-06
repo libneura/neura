@@ -1,7 +1,7 @@
 // A record declared as a static member of a class; the expanded form is
 // static.expanded.nra.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let Holder = class (
     export static let Inner = record (value: int, flag: bool);

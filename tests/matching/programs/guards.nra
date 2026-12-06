@@ -1,7 +1,7 @@
 // Guards, nested and tuple patterns in match (docs/design/Matching030.md).
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let.promote _ = import:Std.Core.Optional;
+import Std.Io.Console as console;
+import Std.Program as program;
+import * from Std.Core.Optional;
 
 let Shape = enum (Dot, Line(int), Box { size: [int, int], label: Optional<string> });
 let Link = class (

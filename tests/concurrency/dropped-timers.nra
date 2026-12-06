@@ -6,11 +6,11 @@
 // spawns, so its loops have polls; it runs under --virtual-time, and each
 // pass waits one millisecond, so short deadlines expire and long ones pile
 // up. Arguments: the passes, and each timer's deadline in milliseconds.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let durations = import:Std.Time.Duration;
-let result = import:Std.Core.Result;
-let timers = import:Std.Concurrent.Timer;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Time.Duration as durations;
+import Std.Core.Result as result;
+import Std.Concurrent.Timer as timers;
 
 let nothing = func {};
 

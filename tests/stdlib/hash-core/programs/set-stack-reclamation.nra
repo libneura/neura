@@ -1,7 +1,7 @@
 // run-options: --max-heap-cells 7500
-let console = import:Std.Io.Console;
-let hash_set = import:Std.Collections.HashSet;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Collections.HashSet as hash_set;
+import Std.Program as program;
 
 // Releasing the last entry removes it and the dead entries before it, so a
 // set used as a stack retains no removed element (Stdlib.md section 9.6).

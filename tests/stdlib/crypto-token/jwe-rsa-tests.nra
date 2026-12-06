@@ -1,14 +1,14 @@
 // test-options: --gpu=off --deny-entropy --max-steps 800000000
-let base64 = import:Std.Encoding.Base64;
-let drbg = import:Std.Crypto.Random.ChaCha20Drbg;
-let error = import:Std.Core.Error;
-let hex = import:Std.Encoding.Hex;
-let jwe = import:Std.Crypto.Token.Jwe;
-let rsa = import:Std.Crypto.Asymmetric.Rsa;
-let strings = import:Std.Text.Strings;
-let test = import:Std.Test;
-let utf8 = import:Std.Encoding.Utf8;
-let vectors = import:JweRsaVectors;
+import Std.Encoding.Base64 as base64;
+import Std.Crypto.Random.ChaCha20Drbg as drbg;
+import Std.Core.Error as error;
+import Std.Encoding.Hex as hex;
+import Std.Crypto.Token.Jwe as jwe;
+import Std.Crypto.Asymmetric.Rsa as rsa;
+import Std.Text.Strings as strings;
+import Std.Test as test;
+import Std.Encoding.Utf8 as utf8;
+import JweRsaVectors as vectors;
 
 let JweRsaTests = module (
     let bytes = func(text: string) -> uint8[list] => test.assert_ok(hex.decode(text));

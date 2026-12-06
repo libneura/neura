@@ -1,7 +1,7 @@
 // test-options: --gpu=off
-let errors = import:Std.Core.Error;
-let.promote _ = import:Std.Crypto.Core.Secret;
-let test = import:Std.Test;
+import Std.Core.Error as errors;
+import * from Std.Crypto.Core.Secret;
+import Std.Test as test;
 
 // Codec validation is independent of host locked-memory availability.
 let GenericCodecTests = module (

@@ -1,9 +1,9 @@
 // status: 134
 // stderr: explicit program failure \(trap reason 3\): invalid argument: maximum count below 1
-let buffered_reader = import:Std.Io.BufferedReader;
-let buffered_writer = import:Std.Io.BufferedWriter;
-let byte_buffer = import:Std.Io.ByteBuffer;
-let program = import:Std.Program;
+import Std.Io.BufferedReader as buffered_reader;
+import Std.Io.BufferedWriter as buffered_writer;
+import Std.Io.ByteBuffer as byte_buffer;
+import Std.Program as program;
 
 export let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

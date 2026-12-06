@@ -1,8 +1,8 @@
 // run-options: --replay @AREA_DIR@/programs/partial-writes.trace
 // stderr: ^abc
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Core.Result as result;
 
 // The console service may store only part of a request; the library repeats
 // the request with the remaining bytes. The trace's counts are written by

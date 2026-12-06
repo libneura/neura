@@ -1,7 +1,7 @@
 // `last` bindings: assigned once, with a value or later on every path, and
 // `last` still an ordinary identifier where no declaration can start.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let Shape = enum(Circle(int), Square(int), Dot);
 

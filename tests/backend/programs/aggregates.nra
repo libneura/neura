@@ -1,6 +1,6 @@
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let test = import:Std.Test;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Test as test;
 
 let [default_code, default_weight] = [4, 1.5 as float];
 

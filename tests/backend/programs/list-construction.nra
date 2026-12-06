@@ -1,7 +1,7 @@
 // A list is constructed with `new` in every accepted form (Storage030.md,
 // Construction). Elements and range bounds are evaluated once, in written order.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let Bag = class (
     export let items: int[list] = new([1, 2, 3]);

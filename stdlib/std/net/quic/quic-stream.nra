@@ -1,12 +1,12 @@
-let bytes = import:Std.Io.Internal.Bytes;
-let.promote _ = import:Std.Time.Duration;
-let errors = import:Std.Core.Error;
-let host = import:Std.Net.Quic.Internal.HostCalls;
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
-let stream_ids = import:Std.Net.Quic.StreamId;
-let support = import:Std.Net.Socket.Internal.Support;
-let.promote _ = import:Std.Core.Unit;
+import Std.Io.Internal.Bytes as bytes;
+import * from Std.Time.Duration;
+import Std.Core.Error as errors;
+import Std.Net.Quic.Internal.HostCalls as host;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
+import Std.Net.Quic.StreamId as stream_ids;
+import Std.Net.Socket.Internal.Support as support;
+import * from Std.Core.Unit;
 
 /// @brief One stream of a `QuicConnection`, as an immutable handle that any task may hold.
 ///

@@ -5,8 +5,8 @@
 // Before the fix the program built, and each spawn trapped at run time with
 // "transferred handle has an unmarked layout": the image's transferable
 // layouts (TRNS) came from the same wrong answer.
-let program = import:Std.Program;
-let console = import:Std.Io.Console;
+import Std.Program as program;
+import Std.Io.Console as console;
 
 let E = enum (Nil, X(func() -> int), Y(int[list]));
 

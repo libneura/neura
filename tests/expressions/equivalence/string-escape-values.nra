@@ -1,7 +1,7 @@
 // String and character escapes (docs/design/Expressions030.md, Escapes, edge
 // case 56): values in strings, interpolated strings and character literals.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 export let Main = module : program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

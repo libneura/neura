@@ -1,9 +1,9 @@
-let channels = import:Std.Concurrent.Channel;
-let hashing = import:Std.Core.Hash;
-let.promote _ = import:Std.Net.Filter;
-let.promote _ = import:Std.Random.Random;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Net.Service;
+import Std.Concurrent.Channel as channels;
+import Std.Core.Hash as hashing;
+import * from Std.Net.Filter;
+import * from Std.Random.Random;
+import * from Std.Core.Result;
+import * from Std.Net.Service;
 
 /// @brief Traffic mirroring: a filter that copies a configurable share of requests to a shadow service and answers
 /// from the primary service only.

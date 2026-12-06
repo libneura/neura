@@ -1,6 +1,6 @@
 // Case 25: the saved receiver is read at registration, not at exit.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 let log: string = "";
 
 let Item = class (

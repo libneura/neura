@@ -1,8 +1,8 @@
 // status: 134
 // stderr: explicit program failure \(trap reason 3\): invalid argument: capacity
-let console = import:Std.Io.Console;
-let groups = import:Std.Concurrent.WorkerGroup;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Concurrent.WorkerGroup as groups;
+import Std.Program as program;
 
 let work = func(job: int) -> void { };
 

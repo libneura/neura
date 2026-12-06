@@ -1,8 +1,8 @@
-let error = import:Std.Core.Error;
-let hashing = import:Std.Core.Hash;
-let ordering = import:Std.Core.Ordering;
-let test = import:Std.Test;
-let zone_offset = import:Std.Time.ZoneOffset;
+import Std.Core.Error as error;
+import Std.Core.Hash as hashing;
+import Std.Core.Ordering as ordering;
+import Std.Test as test;
+import Std.Time.ZoneOffset as zone_offset;
 
 let ZoneOffsetTests = module (
     let check_error = func(text: string, kind: error.ParseErrorKind, offset: int) -> void {

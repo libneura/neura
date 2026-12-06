@@ -1,5 +1,5 @@
-let.promote _ = import:Std.Core.Optional;
-let headers = import:Std.Net.Http.Headers;
+import * from Std.Core.Optional;
+import Std.Net.Http.Headers as headers;
 
 /// @brief HTTP request methods (RFC 9110 section 9) and their safety and idempotence (sections 9.2.1, 9.2.2).
 ///

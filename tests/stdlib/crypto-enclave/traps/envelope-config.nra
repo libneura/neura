@@ -2,10 +2,10 @@
 // status: 134
 // run-options: --gpu=off --deny-entropy
 // stderr: explicit program failure \(trap reason 3\): invalid argument: invalid envelope label, key version or DEK use limit
-let.promote _ = import:Std.Crypto.Algorithm;
-let envelope = import:Std.Crypto.Enclave.Envelope;
-let memory = import:Std.Crypto.Enclave.MemoryKeyStore;
-let program = import:Std.Program;
+import * from Std.Crypto.Algorithm;
+import Std.Crypto.Enclave.Envelope as envelope;
+import Std.Crypto.Enclave.MemoryKeyStore as memory;
+import Std.Program as program;
 
 let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

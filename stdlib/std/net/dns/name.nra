@@ -1,7 +1,7 @@
-let errors = import:Std.Core.Error;
-let hashing = import:Std.Core.Hash;
-let.promote _ = import:Std.Core.Result;
-let strings = import:Std.Text.Strings;
+import Std.Core.Error as errors;
+import Std.Core.Hash as hashing;
+import * from Std.Core.Result;
+import Std.Text.Strings as strings;
 
 /// @brief Domain names (RFC 1035 sections 2.3.4, 3.1 and 5.1): a sequence of labels of 1 to 63 bytes whose wire
 /// form, length bytes and the final root byte included, is at most 255 bytes.

@@ -119,7 +119,7 @@ let Main = module:program.Entry (
 
 // A site in a generic body instantiated at two types, written before the
 // code that instantiates it. VARY is a site with two different fixes.
-constexpr std::string_view generic_program = R"(let program = import:Std.Program;
+constexpr std::string_view generic_program = R"(import Std.Program as program;
 
 let twice = func<T>(value: T) -> int => retired_value;
 let retired_value = 1;

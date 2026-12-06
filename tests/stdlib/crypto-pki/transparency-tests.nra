@@ -1,16 +1,16 @@
-let certificate = import:Std.Crypto.Pki.Certificate;
-let der = import:Std.Crypto.Pki.Der;
-let hex = import:Std.Encoding.Hex;
-let int64s = import:Std.Core.Int64;
-let public_keys = import:Std.Crypto.Pki.PublicKeyInfo;
-let test = import:Std.Test;
-let transparency = import:Std.Crypto.Pki.Transparency;
-let utf8 = import:Std.Encoding.Utf8;
-let vectors = import:CtVectors;
-let verifiers = import:TestVerifiers;
-let.promote _ = import:Std.Core.Error;
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
+import Std.Crypto.Pki.Certificate as certificate;
+import Std.Crypto.Pki.Der as der;
+import Std.Encoding.Hex as hex;
+import Std.Core.Int64 as int64s;
+import Std.Crypto.Pki.PublicKeyInfo as public_keys;
+import Std.Test as test;
+import Std.Crypto.Pki.Transparency as transparency;
+import Std.Encoding.Utf8 as utf8;
+import CtVectors as vectors;
+import TestVerifiers as verifiers;
+import * from Std.Core.Error;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
 
 // RFC 6962 against real SCTs of the letsencrypt.org certificate (recorded 2026-11-17) and a generated RSA log
 // (support/ct-vectors.nra, scripts/crypto-vectors/gen-pki-ct.py).

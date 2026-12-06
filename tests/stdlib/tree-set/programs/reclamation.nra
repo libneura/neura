@@ -1,8 +1,8 @@
 // run-options: --max-heap-cells 6000
-let console = import:Std.Io.Console;
-let ordering = import:Std.Core.Ordering;
-let program = import:Std.Program;
-let tree_set = import:Std.Collections.TreeSet;
+import Std.Io.Console as console;
+import Std.Core.Ordering as ordering;
+import Std.Program as program;
+import Std.Collections.TreeSet as tree_set;
 
 // A removed element's node becomes unreachable at once (Stdlib.md section
 // 9.7). The set keeps 8 elements; each round adds an element holding 2,000

@@ -1,11 +1,13 @@
-let.promote big_integer = import:Std.Math.BigInteger;
-let.promote _ = import:Std.Core.Comparable;
-let.promote _ = import:Std.Core.Error;
-let hashing = import:Std.Core.Hash;
-let optional = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Ordering;
-let.promote result = import:Std.Core.Result;
-let rounding = import:Std.Math.Internal.FloatRounding;
+import Std.Math.BigInteger as big_integer;
+import * from Std.Math.BigInteger;
+import * from Std.Core.Comparable;
+import * from Std.Core.Error;
+import Std.Core.Hash as hashing;
+import Std.Core.Optional as optional;
+import * from Std.Core.Ordering;
+import Std.Core.Result as result;
+import * from Std.Core.Result;
+import Std.Math.Internal.FloatRounding as rounding;
 
 /// @brief An immutable decimal number: an unscaled BigInteger and an int scale, representing unscaled *
 /// 10^(-scale) (Stdlib.md section 10.3).

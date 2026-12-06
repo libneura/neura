@@ -1,6 +1,6 @@
-let float_text = import:Std.Core.Internal.FloatText;
-let.promote _ = import:Std.Core.Ordering;
-let.promote _ = import:Std.Core.Result;
+import Std.Core.Internal.FloatText as float_text;
+import * from Std.Core.Ordering;
+import * from Std.Core.Result;
 
 /// @brief Companion functions for float64 (Stdlib.md section 7.3).
 ///

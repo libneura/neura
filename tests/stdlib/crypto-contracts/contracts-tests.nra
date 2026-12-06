@@ -1,18 +1,18 @@
-let.promote _ = import:Std.Core.Error;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Core.Unit;
-let.promote _ = import:Std.Crypto.AeadCipher;
-let.promote _ = import:Std.Crypto.Algorithm;
-let.promote _ = import:Std.Crypto.ExtendableOutput;
-let.promote _ = import:Std.Crypto.KeyEncapsulation;
-let.promote _ = import:Std.Crypto.KeyStoreProvider;
-let.promote _ = import:Std.Crypto.PrivateKey;
-let.promote _ = import:Std.Crypto.Signer;
-let.promote _ = import:Std.Crypto.StreamingDigest;
-let.promote _ = import:Std.Crypto.SymmetricKey;
-let.promote _ = import:Std.Crypto.Verifier;
-let error = import:Std.Core.Error;
-let test = import:Std.Test;
+import * from Std.Core.Error;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
+import * from Std.Crypto.AeadCipher;
+import * from Std.Crypto.Algorithm;
+import * from Std.Crypto.ExtendableOutput;
+import * from Std.Crypto.KeyEncapsulation;
+import * from Std.Crypto.KeyStoreProvider;
+import * from Std.Crypto.PrivateKey;
+import * from Std.Crypto.Signer;
+import * from Std.Crypto.StreamingDigest;
+import * from Std.Crypto.SymmetricKey;
+import * from Std.Crypto.Verifier;
+import Std.Core.Error as error;
+import Std.Test as test;
 
 // Toy implementations that show each contract of Std.Crypto can be implemented and used through its
 // interface. None of them is cryptography.

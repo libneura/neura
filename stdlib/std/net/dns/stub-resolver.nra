@@ -1,18 +1,18 @@
-let caches = import:Std.Net.Dns.DnsCache;
-let errors = import:Std.Core.Error;
-let hosts_files = import:Std.Net.Dns.HostsFile;
-let ips = import:Std.Net.Core.IpAddr;
-let messages = import:Std.Net.Dns.Message;
-let names = import:Std.Net.Dns.Name;
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Random.Random;
-let resolv_confs = import:Std.Net.Dns.ResolvConf;
-let.promote _ = import:Std.Core.Result;
-let strings = import:Std.Text.Strings;
-let durations = import:Std.Time.Duration;
-let tcp_dns = import:Std.Net.Dns.TcpDnsTransport;
-let transports = import:Std.Net.Dns.DnsTransport;
-let udp_dns = import:Std.Net.Dns.UdpDnsTransport;
+import Std.Net.Dns.DnsCache as caches;
+import Std.Core.Error as errors;
+import Std.Net.Dns.HostsFile as hosts_files;
+import Std.Net.Core.IpAddr as ips;
+import Std.Net.Dns.Message as messages;
+import Std.Net.Dns.Name as names;
+import * from Std.Core.Optional;
+import * from Std.Random.Random;
+import Std.Net.Dns.ResolvConf as resolv_confs;
+import * from Std.Core.Result;
+import Std.Text.Strings as strings;
+import Std.Time.Duration as durations;
+import Std.Net.Dns.TcpDnsTransport as tcp_dns;
+import Std.Net.Dns.DnsTransport as transports;
+import Std.Net.Dns.UdpDnsTransport as udp_dns;
 
 /// @brief A stub resolver in Neura: the hosts table, then the cache, then the network, with search-list expansion,
 /// CNAME chasing, response matching, truncation fallback, retries, rotation and split-horizon routing.

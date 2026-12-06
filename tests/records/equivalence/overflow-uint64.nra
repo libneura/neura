@@ -1,9 +1,9 @@
 // A sum through Std.Core.Arithmetic traps on overflow at the width of uint64, at
 // the same element in every build and tier (docs/design/Records030.md, edge
 // case 101).
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let.promote _ = import:Std.Core.Arithmetic;
+import Std.Io.Console as console;
+import Std.Program as program;
+import * from Std.Core.Arithmetic;
 
 let sum = func<T: Additive<T>>(items: T[]) -> T {
     let total = T.zero();

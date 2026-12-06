@@ -1,8 +1,8 @@
-let ebpf = import:Std.Net.Mesh.Ebpf;
-let errors = import:Std.Core.Error;
-let strings = import:Std.Text.Strings;
-let test = import:Std.Test;
-let.promote _ = import:Std.Core.Unit;
+import Std.Net.Mesh.Ebpf as ebpf;
+import Std.Core.Error as errors;
+import Std.Text.Strings as strings;
+import Std.Test as test;
+import * from Std.Core.Unit;
 
 // eBPF socket interception: the types, the validation that runs before any host call, and the capability check.
 // `neura test` does not grant the ebpf group, so every host operation fails with CapabilityDenied here; the

@@ -1,6 +1,6 @@
 // status: 139
-let program = import:Std.Program;
-let console = import:Std.Io.Console;
+import Std.Program as program;
+import Std.Io.Console as console;
 
 export let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

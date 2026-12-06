@@ -1,8 +1,8 @@
 // `a !== b` (docs/design/Expressions030.md, Value inequality, edge case 46),
 // built against value-inequality.expanded.nra, the same program written with
 // `!(a === b)`.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let Point = record (x: int, y: int);
 

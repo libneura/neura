@@ -3,7 +3,7 @@
 // section is built from this program: the same checked int64 add, compare and
 // increment, compiled the way the converter compiles them
 // (tests/backend/fixtures.cpp, multi_result_image).
-let program = import:Std.Program;
+import Std.Program as program;
 
 // The forms name image types by index, so this program's types must be the
 // fixtures' (text, text[], int32, uint32, void, bool, int64). Program start

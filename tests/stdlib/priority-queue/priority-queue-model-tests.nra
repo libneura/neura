@@ -1,7 +1,7 @@
-let model_random = import:ModelRandom;
-let ordering = import:Std.Core.Ordering;
-let priority_queue = import:Std.Collections.PriorityQueue;
-let test = import:Std.Test;
+import ModelRandom as model_random;
+import Std.Core.Ordering as ordering;
+import Std.Collections.PriorityQueue as priority_queue;
+import Std.Test as test;
 
 // Drives a PriorityQueue and a trivially correct model (a count per value
 // from 0 to 99) with the same seeded operations. After every operation it

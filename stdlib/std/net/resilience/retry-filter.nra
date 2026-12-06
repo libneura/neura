@@ -1,9 +1,9 @@
-let backoffs = import:Std.Net.Resilience.Backoff;
-let.promote _ = import:Std.Time.Clock;
-let.promote _ = import:Std.Net.Filter;
-let.promote _ = import:Std.Core.Result;
-let budgets = import:Std.Net.Resilience.RetryBudget;
-let.promote _ = import:Std.Net.Service;
+import Std.Net.Resilience.Backoff as backoffs;
+import * from Std.Time.Clock;
+import * from Std.Net.Filter;
+import * from Std.Core.Result;
+import Std.Net.Resilience.RetryBudget as budgets;
+import * from Std.Net.Service;
 
 /// @brief A filter that retries a request while the result matches a retry predicate, with exponential backoff
 /// and a retry budget.

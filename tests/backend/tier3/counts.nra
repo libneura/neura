@@ -4,10 +4,10 @@
 // a phi that is not a constant flows into one that would be if it were. The
 // argument is the size. tests/backend/tier3_native_tests.cpp runs it at
 // every tier.
-let console = import:Std.Io.Console;
-let int32s = import:Std.Core.Int32;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
+import Std.Io.Console as console;
+import Std.Core.Int32 as int32s;
+import Std.Program as program;
+import Std.Core.Result as result;
 
 let Counts = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

@@ -1,8 +1,8 @@
 // status: 134
 // stderr: explicit program failure \(trap reason 3\): invalid argument: byte length out of range
-let builders = import:Std.Core.StringBuilder;
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Core.StringBuilder as builders;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 export let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

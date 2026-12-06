@@ -1,8 +1,8 @@
-let app = import:Std.App;
-let header_maps = import:Std.Net.Http.Headers;
-let http = import:Std.Net.Http;
-let.promote _ = import:Std.Core.Result;
-let strings = import:Std.Text.Strings;
+import Std.App as app;
+import Std.Net.Http.Headers as header_maps;
+import Std.Net.Http as http;
+import * from Std.Core.Result;
+import Std.Text.Strings as strings;
 
 /// @brief A `Std.Net.Http.Router` as a `Std.App.Handler`, so `context.serve(...)` can dispatch through it
 /// (docs/design/Backend030.md, "Handler interface for `Std.Net.Http`").

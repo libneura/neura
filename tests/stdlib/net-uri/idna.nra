@@ -1,7 +1,7 @@
-let errors = import:Std.Core.Error;
-let idna = import:Std.Net.Core.Idna;
-let strings = import:Std.Text.Strings;
-let test = import:Std.Test;
+import Std.Core.Error as errors;
+import Std.Net.Core.Idna as idna;
+import Std.Text.Strings as strings;
+import Std.Test as test;
 
 // IDNA domain-name conversion: Python-generated vectors, dot variants, length and hyphen rules.
 let IdnaTests = module (

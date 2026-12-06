@@ -1,6 +1,6 @@
 // status: 134
 // stderr: explicit program failure \(trap reason 3\): rejected: café.*message-trap[.]nra:
-let program = import:Std.Program;
+import Std.Program as program;
 
 let Main = module:program.Entry (
     let stop = func(reason: string) -> int {

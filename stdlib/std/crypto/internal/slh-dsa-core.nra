@@ -1,6 +1,6 @@
-let digest_sha256 = import:Std.Digest.Sha256;
-let pqc_keccak = import:Std.Crypto.Internal.PqcKeccak;
-let words = import:Std.Crypto.Internal.Words;
+import Std.Digest.Sha256 as digest_sha256;
+import Std.Crypto.Internal.PqcKeccak as pqc_keccak;
+import Std.Crypto.Internal.Words as words;
 
 /// @brief The algorithms of FIPS 205 (SLH-DSA) over byte lists, for the twelve parameter sets, without policy
 /// checks or key objects. Internal: Std.Crypto.Pqc.SlhDsa wraps it. Addresses are 32-byte lists changed in

@@ -1,4 +1,4 @@
-let program = import:Std.Program;
+import Std.Program as program;
 let reads: int = 0;
 let admissions: int = 0;
 let Session = class(

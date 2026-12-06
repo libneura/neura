@@ -1,14 +1,14 @@
-let bytes = import:Std.Io.Internal.Bytes;
-let console = import:Std.Io.Console;
-let errors = import:Std.Core.Error;
-let host_error = import:Std.Core.Internal.HostError;
-let program = import:Std.Program;
-let server = import:Std.Net.Internal.HttpServer;
-let sql = import:Std.Data.Sql;
-let strings = import:Std.Text.Strings;
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Core.Unit;
+import Std.Io.Internal.Bytes as bytes;
+import Std.Io.Console as console;
+import Std.Core.Error as errors;
+import Std.Core.Internal.HostError as host_error;
+import Std.Program as program;
+import Std.Net.Internal.HttpServer as server;
+import Std.Data.Sql as sql;
+import Std.Text.Strings as strings;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
 
 /// @brief The entry and context of a server image (docs/design/Backend030.md).
 ///

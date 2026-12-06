@@ -1,11 +1,11 @@
-let hex = import:Std.Encoding.Hex;
-let int32s = import:Std.Core.Int32;
-let merkle = import:Std.Crypto.Hash.MerkleTree;
-let sha2 = import:Std.Crypto.Hash.Sha2;
-let sha3 = import:Std.Crypto.Hash.Sha3;
-let.promote _ = import:Std.Crypto.StreamingDigest;
-let test = import:Std.Test;
-let vectors = import:MerkleVectors;
+import Std.Encoding.Hex as hex;
+import Std.Core.Int32 as int32s;
+import Std.Crypto.Hash.MerkleTree as merkle;
+import Std.Crypto.Hash.Sha2 as sha2;
+import Std.Crypto.Hash.Sha3 as sha3;
+import * from Std.Crypto.StreamingDigest;
+import Std.Test as test;
+import MerkleVectors as vectors;
 
 // Merkle trees against an independent Python reference of RFC 6962, section 2.1 (no standard vectors exist;
 // support/merkle-vectors.nra, scripts/crypto-vectors/gen-merkle.py).

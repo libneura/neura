@@ -1,11 +1,11 @@
 // run-options: --replay @AREA_DIR@/programs/partial-file-writes.trace
-let console = import:Std.Io.Console;
-let error = import:Std.Core.Error;
-let file = import:Std.Fs.File;
-let path = import:Std.Fs.Path;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
-let unit = import:Std.Core.Unit;
+import Std.Io.Console as console;
+import Std.Core.Error as error;
+import Std.Fs.File as file;
+import Std.Fs.Path as path;
+import Std.Program as program;
+import Std.Core.Result as result;
+import Std.Core.Unit as unit;
 
 // The trace, edited by hand from a recording, stores only part of each
 // write; File.write repeats with the remaining bytes. A write that stores

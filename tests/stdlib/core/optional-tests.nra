@@ -1,8 +1,8 @@
-let cell = import:Std.Core.Cell;
-let error = import:Std.Core.Error;
-let optional = import:Std.Core.Optional;
-let result = import:Std.Core.Result;
-let test = import:Std.Test;
+import Std.Core.Cell as cell;
+import Std.Core.Error as error;
+import Std.Core.Optional as optional;
+import Std.Core.Result as result;
+import Std.Test as test;
 
 let OptionalTests = module (
     let Node = class (

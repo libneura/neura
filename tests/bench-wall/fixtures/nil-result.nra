@@ -1,7 +1,7 @@
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let int32s = import:Std.Core.Int32;
-let result = import:Std.Core.Result;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Core.Int32 as int32s;
+import Std.Core.Result as result;
 
 let Item = class (
     export last value: int;

@@ -1,9 +1,9 @@
 // status: 134
 // stderr: explicit program failure \(trap reason 3\): invalid argument: not a Unicode character name
 // The block form names only code points without a Java name; U+0080 is PADDING CHARACTER.
-let character = import:Std.Core.Character;
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Core.Character as character;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 export let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

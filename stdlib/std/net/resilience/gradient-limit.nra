@@ -1,7 +1,7 @@
-let limits = import:Std.Net.Resilience.AdaptiveLimit;
-let durations = import:Std.Time.Duration;
-let float64s = import:Std.Core.Float64;
-let maths = import:Std.Math.Math;
+import Std.Net.Resilience.AdaptiveLimit as limits;
+import Std.Time.Duration as durations;
+import Std.Core.Float64 as float64s;
+import Std.Math.Math as maths;
 
 /// @brief A gradient concurrency limit after `GradientLimit` in Netflix's concurrency-limits library.
 ///

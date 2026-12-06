@@ -1,8 +1,8 @@
 // test-options: --gpu=off --max-steps 200000000000
-let hex = import:Std.Encoding.Hex;
-let hpke = import:Std.Crypto.Asymmetric.Hpke;
-let test = import:Std.Test;
-let vectors = import:HpkeVectors;
+import Std.Encoding.Hex as hex;
+import Std.Crypto.Asymmetric.Hpke as hpke;
+import Std.Test as test;
+import HpkeVectors as vectors;
 
 // HPKE (RFC 9180) for DHKEM(P-256), DHKEM(P-384) and DHKEM(P-521) against the official test vectors and, for P-384 and HKDF-SHA384, an
 // independent reference checked against them (support/hpke-vectors.nra, scripts/crypto-vectors/gen-asymmetric-hpke.py).

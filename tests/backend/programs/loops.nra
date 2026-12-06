@@ -1,8 +1,8 @@
 // for and for-each loops: scope, continue running the step, nested loops,
 // early exits, empty collections, a collection expression evaluated once,
 // and element writes that the loop observes.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let Loops = module:program.Entry (
     let report = func(holds: bool, label: string) -> void {

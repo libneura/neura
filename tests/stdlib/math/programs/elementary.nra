@@ -1,6 +1,6 @@
-let console = import:Std.Io.Console;
-let math = import:Std.Math.Math;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Math.Math as math;
+import Std.Program as program;
 
 // A program using Std.Math end to end: the image runs optimized and
 // unoptimized and round-trips through disassemble and assemble.

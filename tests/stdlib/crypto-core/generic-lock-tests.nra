@@ -1,6 +1,6 @@
 // test-options: --gpu=off --allow-entropy
-let.promote _ = import:Std.Crypto.Core.Secret;
-let test = import:Std.Test;
+import * from Std.Crypto.Core.Secret;
+import Std.Test as test;
 
 let Pair = class (
     export let first: uint8;

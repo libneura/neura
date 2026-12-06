@@ -1,9 +1,9 @@
-let argon2 = import:Std.Crypto.Kdf.Argon2;
-let.promote _ = import:Std.Core.Error;
-let.promote _ = import:Std.Core.Ordering;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Time.Clock;
-let.promote _ = import:Std.Time.Duration;
+import Std.Crypto.Kdf.Argon2 as argon2;
+import * from Std.Core.Error;
+import * from Std.Core.Ordering;
+import * from Std.Core.Result;
+import * from Std.Time.Clock;
+import * from Std.Time.Duration;
 
 /// @brief Tunes Argon2id parameters to a target verification time on this machine (Stdlib.md section 21.6).
 ///

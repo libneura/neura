@@ -1,4 +1,4 @@
-let json = import:Std.Encoding.Json;
+import Std.Encoding.Json as json;
 
 let Records = module (
     /// A point in the plane.

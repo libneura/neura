@@ -1,6 +1,6 @@
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let strings = import:Std.Text.Strings;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Text.Strings as strings;
 
 export let TextSplitEdge = module:program.Entry (
     let show = func(value: string, separator: string) {

@@ -1,5 +1,5 @@
-let builders = import:Std.Core.StringBuilder;
-let test = import:Std.Test;
+import Std.Core.StringBuilder as builders;
+import Std.Test as test;
 
 let StringBuilderTests = module (
     let Point = class (

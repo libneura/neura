@@ -1,9 +1,9 @@
 // The trapping item: with several, the lowest index is reported, as the
 // sequential map would reach it first. An item that exceeds its own limits
 // traps as that item. The first argument selects the case.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let parallel = import:Std.Concurrent.Parallel;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Concurrent.Parallel as parallel;
 
 let divide = func(by: int) -> int => 100 / (by - 3);
 

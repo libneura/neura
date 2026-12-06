@@ -2,8 +2,8 @@
 // 38, 39 and 42): the text of each chain, empty and multibyte operands,
 // literal folding, parenthesized inner chains, the order of effects, and
 // chains as arguments, conditional arms and range-like contexts.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let note = func(text: string) -> string {
     console.print_line("eval " + text);

@@ -1,7 +1,7 @@
-let program = import:Std.Program;
-let console = import:Std.Io.Console;
-let unit = import:Std.Core.Unit;
-let result = import:Std.Core.Result;
+import Std.Program as program;
+import Std.Io.Console as console;
+import Std.Core.Unit as unit;
+import Std.Core.Result as result;
 
 export let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

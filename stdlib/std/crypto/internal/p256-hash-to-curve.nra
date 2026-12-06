@@ -1,5 +1,5 @@
-let common = import:Std.Crypto.Internal.WeierstrassHashToCurve;
-let weierstrass = import:Std.Crypto.Internal.Weierstrass;
+import Std.Crypto.Internal.WeierstrassHashToCurve as common;
+import Std.Crypto.Internal.Weierstrass as weierstrass;
 
 /// @brief RFC 9380 P256_XMD:SHA-256_SSWU_RO_. Internal.
 .Since("0.3.0")

@@ -1,7 +1,7 @@
-let.promote _ = import:Std.Core.Error;
-let.promote _ = import:Std.Core.Result;
-let base64 = import:Std.Encoding.Base64;
-let builders = import:Std.Core.StringBuilder;
+import * from Std.Core.Error;
+import * from Std.Core.Result;
+import Std.Encoding.Base64 as base64;
+import Std.Core.StringBuilder as builders;
 
 /// @brief Strict PEM, the textual encoding of RFC 7468 (Stdlib.md section 21.10).
 ///

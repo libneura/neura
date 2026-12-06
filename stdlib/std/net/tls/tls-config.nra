@@ -1,10 +1,10 @@
-let.promote _ = import:Std.Time.Duration;
-let errors = import:Std.Core.Error;
-let hashing = import:Std.Core.Hash;
-let ips = import:Std.Net.Core.IpAddr;
-let.promote _ = import:Std.Core.Result;
-let strings = import:Std.Text.Strings;
-let.promote _ = import:Std.Core.Unit;
+import * from Std.Time.Duration;
+import Std.Core.Error as errors;
+import Std.Core.Hash as hashing;
+import Std.Net.Core.IpAddr as ips;
+import * from Std.Core.Result;
+import Std.Text.Strings as strings;
+import * from Std.Core.Unit;
 
 /// @brief TLS configuration: a builder that validates a client or server configuration, and the immutable
 /// `TlsConfig` that `TlsConnector` and `TlsAcceptor` use.

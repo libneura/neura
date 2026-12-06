@@ -1,7 +1,7 @@
 // status: 134
 // stderr: invalid class cast
 
-let program = import:Std.Program;
+import Std.Program as program;
 
 let InvalidClassCast = module:program.Entry (
     let First = class ();

@@ -9,8 +9,8 @@
 //   call    a call of a function with 300 parameters
 //   all     every case above
 // tests/backend/tier_programs_tests.cpp runs it at every tier.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let WideOperands = module:program.Entry (
     let report = func(label: string, value: int64) {

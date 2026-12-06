@@ -13,21 +13,21 @@
 //   close     the writing stream closed while the write is part done: Closed
 //   continue  a cancelled partial write, then a plain write of "TAIL": the
 //             peer holds the prefix the cancel reported, followed by "TAIL"
-let channels = import:Std.Concurrent.Channel;
-let console = import:Std.Io.Console;
-let duration = import:Std.Time.Duration;
-let errors = import:Std.Core.Error;
-let hex = import:Std.Encoding.Hex;
-let int32 = import:Std.Core.Int32;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
-let strings = import:Std.Text.Strings;
-let system_clock = import:Std.Time.SystemClock;
-let tcp_listener = import:Std.Net.TcpListener;
-let tcp_pending = import:Std.Net.TcpPending;
-let tcp_stream = import:Std.Net.TcpStream;
-let timers = import:Std.Concurrent.Timer;
-let.promote _ = import:Std.Core.Unit;
+import Std.Concurrent.Channel as channels;
+import Std.Io.Console as console;
+import Std.Time.Duration as duration;
+import Std.Core.Error as errors;
+import Std.Encoding.Hex as hex;
+import Std.Core.Int32 as int32;
+import Std.Program as program;
+import Std.Core.Result as result;
+import Std.Text.Strings as strings;
+import Std.Time.SystemClock as system_clock;
+import Std.Net.TcpListener as tcp_listener;
+import Std.Net.TcpPending as tcp_pending;
+import Std.Net.TcpStream as tcp_stream;
+import Std.Concurrent.Timer as timers;
+import * from Std.Core.Unit;
 
 const Size = 4194304;
 

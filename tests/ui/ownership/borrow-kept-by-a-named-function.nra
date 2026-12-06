@@ -1,5 +1,5 @@
 // E0462: a named function given as the callback keeps its parameter.
-let.promote _ = import:Std.Core.Pointer;
+import * from Std.Core.Pointer;
 
 let Point = class (
     export let x: int64 = 0;

@@ -1,6 +1,6 @@
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let library = import:Library;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Library as library;
 
 let Override = class:library.Base (
     export override let pick = func -> library.Node => nil;

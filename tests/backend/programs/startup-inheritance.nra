@@ -1,7 +1,7 @@
 // A module that inherits another does not run the base's startup blocks again
 // (Modules.md, Startup blocks).
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 let Base = module (
     export let value: int32 = 1;
     static scope {

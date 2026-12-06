@@ -1,7 +1,7 @@
-let cc = import:Std.Net.Http.CacheControl;
-let headers = import:Std.Net.Http.Headers;
-let optional = import:Std.Core.Optional;
-let test = import:Std.Test;
+import Std.Net.Http.CacheControl as cc;
+import Std.Net.Http.Headers as headers;
+import Std.Core.Optional as optional;
+import Std.Test as test;
 
 // Std.Net.Http.CacheControl. The argument examples 'max-age=5', 'max-stale=10', 'min-fresh=20' and
 // 's-maxage=10' are RFC 9111 sections 5.2.1.1, 5.2.1.2, 5.2.1.3 and 5.2.2.10; the 2147483648 clamp is RFC 9111

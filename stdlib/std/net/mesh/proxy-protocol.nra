@@ -1,14 +1,14 @@
-let.promote _ = import:Std.Core.Error;
-let crcs = import:Std.Net.Mesh.Crc32c;
-let hashing = import:Std.Core.Hash;
-let ips = import:Std.Net.Core.IpAddr;
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
-let sockets = import:Std.Net.Core.SocketAddr;
-let strings = import:Std.Text.Strings;
-let unixes = import:Std.Net.Core.UnixAddr;
-let v4 = import:Std.Net.Core.Ipv4Addr;
-let v6 = import:Std.Net.Core.Ipv6Addr;
+import * from Std.Core.Error;
+import Std.Net.Mesh.Crc32c as crcs;
+import Std.Core.Hash as hashing;
+import Std.Net.Core.IpAddr as ips;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
+import Std.Net.Core.SocketAddr as sockets;
+import Std.Text.Strings as strings;
+import Std.Net.Core.UnixAddr as unixes;
+import Std.Net.Core.Ipv4Addr as v4;
+import Std.Net.Core.Ipv6Addr as v6;
 
 /// @brief The HAProxy PROXY protocol, versions 1 and 2 (proxy-protocol.txt, HAProxy 2.9): the header an L4 load
 /// balancer such as HAProxy or an AWS Network Load Balancer puts before a relayed connection's data so the

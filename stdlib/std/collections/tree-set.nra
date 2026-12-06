@@ -1,10 +1,10 @@
-let.promote _ = import:Std.Collections.Iterator;
-let.promote _ = import:Std.Collections.MutableSet;
-let optional = import:Std.Core.Optional;
-let ordering = import:Std.Core.Ordering;
-let.promote _ = import:Std.Collections.SortedSet;
-let tree_map = import:Std.Collections.TreeMap;
-let unit = import:Std.Core.Unit;
+import * from Std.Collections.Iterator;
+import * from Std.Collections.MutableSet;
+import Std.Core.Optional as optional;
+import Std.Core.Ordering as ordering;
+import * from Std.Collections.SortedSet;
+import Std.Collections.TreeMap as tree_map;
+import Std.Core.Unit as unit;
 
 /// @brief A sorted set: a TreeMap<T, Unit> ordered by the comparator given at
 /// construction (Stdlib.md section 9.7). Two elements are the same element

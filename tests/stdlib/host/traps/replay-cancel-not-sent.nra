@@ -3,12 +3,12 @@
 // run-options: --deny-all --replay @AREA_DIR@/traps/replay-cancel-not-sent.trace
 // An image without tasks never cancels a request, so a trace that answers
 // one with error 15 (Cancelled) is refused, and the program never sees it.
-let console = import:Std.Io.Console;
-let duration = import:Std.Time.Duration;
-let errors = import:Std.Core.Error;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
-let tcp_stream = import:Std.Net.TcpStream;
+import Std.Io.Console as console;
+import Std.Time.Duration as duration;
+import Std.Core.Error as errors;
+import Std.Program as program;
+import Std.Core.Result as result;
+import Std.Net.TcpStream as tcp_stream;
 
 export let ReplayCancelNotSent = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

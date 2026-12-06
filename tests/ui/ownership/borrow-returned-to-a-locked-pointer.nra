@@ -1,7 +1,7 @@
 // E0462 (review should-fix): only with_read's callback is trusted to return
 // what its callback returns; LockedPointer's update keeps what its callback
 // returns, so a function value that returns the target may not go there.
-let.promote _ = import:Std.Core.Pointer;
+import * from Std.Core.Pointer;
 
 synchronized let Counter = class (
     let count: int64 = 0;

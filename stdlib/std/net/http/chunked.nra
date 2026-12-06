@@ -1,8 +1,8 @@
-let errors = import:Std.Core.Error;
-let http_headers = import:Std.Net.Http.Headers;
-let.promote _ = import:Std.Core.Result;
-let strings = import:Std.Text.Strings;
-let wire = import:Std.Net.Http.Wire;
+import Std.Core.Error as errors;
+import Std.Net.Http.Headers as http_headers;
+import * from Std.Core.Result;
+import Std.Text.Strings as strings;
+import Std.Net.Http.Wire as wire;
 
 /// @brief The chunked transfer coding of HTTP/1.1 (RFC 9112 section 7.1): encoding and an incremental decoder.
 ///

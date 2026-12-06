@@ -1,8 +1,8 @@
 // Generated value members of recursive enums (tests/backend/decompiler_tests.cpp): `===`, `hash_code` and
 // `to_string` walk a spine, the last payload of the enum's own type, with a loop (docs/lang/Types.md, "Recursive
 // enums"). The program calls only those members on its enums, so a loop is the only way the image can walk them.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let Ints = enum (Nil, Cons(int, Ints));
 let Chain = enum (End, Link { value: int, next: Chain });

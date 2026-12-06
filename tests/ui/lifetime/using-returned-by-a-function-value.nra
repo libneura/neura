@@ -1,8 +1,8 @@
 // E0475 (review, RULINGS-10 Q4): a function value that returns the resource is
 // given to a function that keeps what it returns.
-let closeable = import:Std.Io.Closeable;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Core.Unit;
+import Std.Io.Closeable as closeable;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
 
 let Log = class implements closeable.Closeable (
     export let write = func() -> void {};

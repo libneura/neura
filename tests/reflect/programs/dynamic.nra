@@ -1,8 +1,8 @@
 // Descriptors, field reads and writes, invocation and construction (docs/design/Reflect030.md, edge cases 1-8).
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let types = import:Std.Reflect.Type.TypeDescriptor;
-let variants = import:Std.Reflect.Dynamic.Variant;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Reflect.Type.TypeDescriptor as types;
+import Std.Reflect.Dynamic.Variant as variants;
 
 let Point = record (x: int32, y: int32);
 let Shape = class (

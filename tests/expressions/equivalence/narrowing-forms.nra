@@ -3,8 +3,8 @@
 // plain conjunct, a string subject, nested generic types, an else if on an
 // interface, unchanged '?:' and named arguments, an 'is not' guard clause and
 // a snapshot binding.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let Shape = class (
     export let sides: int = 0;

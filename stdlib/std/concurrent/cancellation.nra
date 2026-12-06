@@ -1,7 +1,7 @@
-let duration = import:Std.Time.Duration;
-let optional = import:Std.Core.Optional;
-let result = import:Std.Core.Result;
-let system_clock = import:Std.Time.SystemClock;
+import Std.Time.Duration as duration;
+import Std.Core.Optional as optional;
+import Std.Core.Result as result;
+import Std.Time.SystemClock as system_clock;
 
 /// @brief What the running task can ask about its own cancellation (Concurrency.md section 7). Cancellation is
 /// cooperative: a running task is never interrupted, so a loop that computes for long asks.

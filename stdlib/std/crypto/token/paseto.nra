@@ -1,17 +1,17 @@
-let.promote _ = import:Std.Crypto.Algorithm;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Crypto.Signer;
-let.promote _ = import:Std.Crypto.SymmetricKey;
-let.promote _ = import:Std.Crypto.Verifier;
-let blake2b = import:Std.Crypto.Internal.Blake2b;
-let chacha20 = import:Std.Crypto.Symmetric.ChaCha20;
-let constant_time = import:Std.Crypto.Core.ConstantTime;
-let crypto_policy = import:Std.Crypto.Core.CryptoPolicy;
-let ed25519 = import:Std.Crypto.Asymmetric.Ed25519;
-let entropy = import:Std.Crypto.Random.Entropy;
-let hashing = import:Std.Core.Hash;
-let jose = import:Std.Crypto.Internal.JoseJson;
-let words = import:Std.Crypto.Internal.Words;
+import * from Std.Crypto.Algorithm;
+import * from Std.Core.Result;
+import * from Std.Crypto.Signer;
+import * from Std.Crypto.SymmetricKey;
+import * from Std.Crypto.Verifier;
+import Std.Crypto.Internal.Blake2b as blake2b;
+import Std.Crypto.Symmetric.ChaCha20 as chacha20;
+import Std.Crypto.Core.ConstantTime as constant_time;
+import Std.Crypto.Core.CryptoPolicy as crypto_policy;
+import Std.Crypto.Asymmetric.Ed25519 as ed25519;
+import Std.Crypto.Random.Entropy as entropy;
+import Std.Core.Hash as hashing;
+import Std.Crypto.Internal.JoseJson as jose;
+import Std.Crypto.Internal.Words as words;
 
 /// @brief PASETO version 4 (Stdlib.md section 21.11).
 ///

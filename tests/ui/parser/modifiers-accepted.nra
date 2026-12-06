@@ -1,6 +1,6 @@
 // A declaration's modifiers stand before 'let', 'const' or 'last' in any
 // order; `neura fmt` writes them in the canonical order.
-let program = import:Std.Program;
+import Std.Program as program;
 
 export extension let shout = func(text: string) -> string => text + "!";
 

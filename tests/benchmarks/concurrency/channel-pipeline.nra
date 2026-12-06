@@ -2,9 +2,9 @@
 // producer, four workers, and a collector joined by two bounded channels,
 // moving 200,000 messages. With the argument "sequential" the same work runs
 // in a plain loop on the root task, which is the baseline.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let channels = import:Std.Concurrent.Channel;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Concurrent.Channel as channels;
 
 const messages: int = 200000;
 

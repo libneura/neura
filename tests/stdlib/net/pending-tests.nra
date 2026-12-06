@@ -1,13 +1,13 @@
 // test-options: --allow-net
-let channels = import:Std.Concurrent.Channel;
-let duration = import:Std.Time.Duration;
-let error = import:Std.Core.Error;
-let tcp_listener = import:Std.Net.TcpListener;
-let tcp_pending = import:Std.Net.TcpPending;
-let tcp_stream = import:Std.Net.TcpStream;
-let test = import:Std.Test;
-let unit = import:Std.Core.Unit;
-let result = import:Std.Core.Result;
+import Std.Concurrent.Channel as channels;
+import Std.Time.Duration as duration;
+import Std.Core.Error as error;
+import Std.Net.TcpListener as tcp_listener;
+import Std.Net.TcpPending as tcp_pending;
+import Std.Net.TcpStream as tcp_stream;
+import Std.Test as test;
+import Std.Core.Unit as unit;
+import Std.Core.Result as result;
 
 // The started TCP operations of Std.Net.TcpPending (Concurrency.md section
 // 6.1) against real sockets on the loopback interface.

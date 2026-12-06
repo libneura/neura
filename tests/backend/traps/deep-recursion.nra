@@ -1,8 +1,8 @@
 // status: 139
 // run-options: --max-frames 100
 // stderr: frame depth limit exceeded
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let Recursion = module:program.Entry (
     let depth = func(n: uint32) -> uint32 {

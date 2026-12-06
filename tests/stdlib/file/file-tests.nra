@@ -1,16 +1,16 @@
 // test-options: --allow-fs=file-work
-let buffered_reader = import:Std.Io.BufferedReader;
-let closeable = import:Std.Io.Closeable;
-let error = import:Std.Core.Error;
-let file = import:Std.Fs.File;
-let fs = import:Std.Fs.Fs;
-let path = import:Std.Fs.Path;
-let result = import:Std.Core.Result;
-let test = import:Std.Test;
-let unit = import:Std.Core.Unit;
-let utf8_reader = import:Std.Io.Utf8Reader;
-let utf8_writer = import:Std.Io.Utf8Writer;
-let optional = import:Std.Core.Optional;
+import Std.Io.BufferedReader as buffered_reader;
+import Std.Io.Closeable as closeable;
+import Std.Core.Error as error;
+import Std.Fs.File as file;
+import Std.Fs.Fs as fs;
+import Std.Fs.Path as path;
+import Std.Core.Result as result;
+import Std.Test as test;
+import Std.Core.Unit as unit;
+import Std.Io.Utf8Reader as utf8_reader;
+import Std.Io.Utf8Writer as utf8_writer;
+import Std.Core.Optional as optional;
 
 // Runs against the real file system in file-work/ below the test's working
 // directory, the only path the capability grants.

@@ -1,5 +1,5 @@
-let.promote _ = import:Std.Core.Ordering;
-let.promote _ = import:Std.Core.Result;
+import * from Std.Core.Ordering;
+import * from Std.Core.Result;
 
 /// @brief Static contracts of arithmetic, ordering and parsing (Stdlib.md section 6.6).
 ///

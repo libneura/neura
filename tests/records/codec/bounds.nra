@@ -1,11 +1,11 @@
 // Integer bounds, the input bound, nesting and two independent codecs of one
 // record (docs/design/Records030.md, edge cases 128, 133 and 136).
-let json = import:Std.Encoding.Json;
-let errors = import:Std.Core.Error;
-let strings = import:Std.Text.Strings;
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let.promote _ = import:Std.Core.Result;
+import Std.Encoding.Json as json;
+import Std.Core.Error as errors;
+import Std.Text.Strings as strings;
+import Std.Io.Console as console;
+import Std.Program as program;
+import * from Std.Core.Result;
 
 let Wide = record (low: int64, high: int64, zero: uint64, top: uint64, small: int8);
 let WideJson = derive json.Codec<Wide>;

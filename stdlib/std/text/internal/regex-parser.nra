@@ -1,6 +1,6 @@
-let error = import:Std.Core.Error;
-let scalar_values = import:Std.Text.Scalars;
-let strings = import:Std.Text.Strings;
+import Std.Core.Error as error;
+import Std.Text.Scalars as scalar_values;
+import Std.Text.Strings as strings;
 
 /// @brief The regular expression parser (Stdlib.md section 8.4): a recursive-descent parser from pattern text
 /// to a syntax tree.

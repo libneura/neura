@@ -1,8 +1,8 @@
 // Program initialization across two files: the imported file's statements and
 // initializers run first, each file in source order, then main.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let settings = import:Settings;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Settings as settings;
 
 console.print_line("main: top-level statement");
 

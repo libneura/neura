@@ -1,13 +1,13 @@
 // The 1,000-row keyed list of budget B-W5 as one `Std.Ui.Controls.list` component, measured in a browser by
 // tests/apps/web/bench-web.py: a click on a row's button changes that row, and the whole list renders again.
-let console = import:Std.Io.Console;
-let controls = import:Std.Ui.Controls;
-let error = import:Std.Core.Error;
-let frozen = import:Std.Collections.Frozen;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
-let ui = import:Std.Ui;
-let web = import:Std.Web;
+import Std.Io.Console as console;
+import Std.Ui.Controls as controls;
+import Std.Core.Error as error;
+import Std.Collections.Frozen as frozen;
+import Std.Program as program;
+import Std.Core.Result as result;
+import Std.Ui as ui;
+import Std.Web as web;
 
 .Immutable
 let Row = class (

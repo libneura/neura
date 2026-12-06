@@ -1,8 +1,8 @@
-let.promote _ = import:Std.Crypto.Algorithm;
-let asym_hash = import:Std.Crypto.Internal.AsymHash;
-let constant_time = import:Std.Crypto.Core.ConstantTime;
-let mp = import:Std.Crypto.Internal.Mp;
-let words = import:Std.Crypto.Internal.Words;
+import * from Std.Crypto.Algorithm;
+import Std.Crypto.Internal.AsymHash as asym_hash;
+import Std.Crypto.Core.ConstantTime as constant_time;
+import Std.Crypto.Internal.Mp as mp;
+import Std.Crypto.Internal.Words as words;
 
 /// @brief The RSA arithmetic and encodings of PKCS #1 v2.2 (RFC 8017) shared by Std.Crypto.Asymmetric.Rsa,
 /// RsaPss, RsaOaep and RsaPkcs1v15, and later by RSA blind signatures (RFC 9474). Internal.

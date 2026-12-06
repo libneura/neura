@@ -1,8 +1,8 @@
 // Literal folding in string chains (docs/design/Expressions030.md, String
 // chains, edge case 35), built against string-folding.expanded.nra, where
 // each folded chain is written as the one literal it folds to.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let greeting = func() -> string => "hi " .. "there" .. "!";
 

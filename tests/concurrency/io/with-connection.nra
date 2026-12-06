@@ -4,14 +4,14 @@
 // side observes the close as the end of the stream. When the connection
 // cannot be opened, the body does not run. Needs the net and clock
 // capabilities.
-let channels = import:Std.Concurrent.Channel;
-let console = import:Std.Io.Console;
-let durations = import:Std.Time.Duration;
-let errors = import:Std.Core.Error;
-let listeners = import:Std.Net.TcpListener;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
-let streams = import:Std.Net.TcpStream;
+import Std.Concurrent.Channel as channels;
+import Std.Io.Console as console;
+import Std.Time.Duration as durations;
+import Std.Core.Error as errors;
+import Std.Net.TcpListener as listeners;
+import Std.Program as program;
+import Std.Core.Result as result;
+import Std.Net.TcpStream as streams;
 
 let describe = func(problem: errors.Error) -> string {
     return match (problem) {

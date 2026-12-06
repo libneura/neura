@@ -1,5 +1,5 @@
 // E0467: a with_read callback calls a method that writes the target.
-let.promote _ = import:Std.Core.Pointer;
+import * from Std.Core.Pointer;
 
 let Point = class (
     export let x: int64 = 0;

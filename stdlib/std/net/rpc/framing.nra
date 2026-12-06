@@ -1,11 +1,11 @@
-let core = import:Std.Encoding.Internal.Deflate;
-let errors = import:Std.Core.Error;
-let hashing = import:Std.Core.Hash;
-let.promote _ = import:Std.Core.Optional;
-let proto = import:Std.Net.Rpc.ProtoWire;
-let.promote _ = import:Std.Core.Result;
-let status = import:Std.Net.Rpc.Status;
-let.promote _ = import:Std.Core.Unit;
+import Std.Encoding.Internal.Deflate as core;
+import Std.Core.Error as errors;
+import Std.Core.Hash as hashing;
+import * from Std.Core.Optional;
+import Std.Net.Rpc.ProtoWire as proto;
+import * from Std.Core.Result;
+import Std.Net.Rpc.Status as status;
+import * from Std.Core.Unit;
 
 /// @brief RPC wire framing, separate from codecs: gRPC length-prefixed messages (PROTOCOL-HTTP2.md
 /// "Length-Prefixed-Message"), varint-delimited messages, and the compressed-message flag.

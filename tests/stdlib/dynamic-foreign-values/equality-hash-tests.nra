@@ -1,8 +1,8 @@
-let arenas = import:Std.DynamicForeign.Arena;
-let layouts = import:Std.DynamicForeign.MemoryLayout;
-let segments = import:Std.DynamicForeign.MemorySegment;
-let descriptors = import:Std.DynamicForeign.FunctionDescriptor;
-let test = import:Std.Test;
+import Std.DynamicForeign.Arena as arenas;
+import Std.DynamicForeign.MemoryLayout as layouts;
+import Std.DynamicForeign.MemorySegment as segments;
+import Std.DynamicForeign.FunctionDescriptor as descriptors;
+import Std.Test as test;
 
 let EqualityHashTests = module (
     let agree = func(a: class, b: class) -> void {

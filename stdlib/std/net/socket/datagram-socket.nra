@@ -1,7 +1,7 @@
-let.promote _ = import:Std.Io.Closeable;
-let.promote _ = import:Std.Time.Duration;
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
+import * from Std.Io.Closeable;
+import * from Std.Time.Duration;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
 
 /// @brief The unified datagram-socket contract: unconnected, message-oriented sockets that send to and receive
 /// from addresses of type `Addr`.

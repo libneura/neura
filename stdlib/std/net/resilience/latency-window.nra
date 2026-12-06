@@ -1,5 +1,5 @@
-let durations = import:Std.Time.Duration;
-let optional = import:Std.Core.Optional;
+import Std.Time.Duration as durations;
+import Std.Core.Optional as optional;
 
 /// @brief A sliding window of the last N latency samples with nearest-rank percentiles.
 ///

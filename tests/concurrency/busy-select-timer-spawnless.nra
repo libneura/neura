@@ -5,11 +5,11 @@
 // but it uses a select and a timer, so its loop has polls (section 10.2). The
 // number of spins depends on the clock, so only the output is checked; the
 // spin limit bounds the run in case the arm never fires.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let durations = import:Std.Time.Duration;
-let result = import:Std.Core.Result;
-let timers = import:Std.Concurrent.Timer;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Time.Duration as durations;
+import Std.Core.Result as result;
+import Std.Concurrent.Timer as timers;
 
 let spin_until_fired = func(timer: timers.Timer) -> bool {
     let spins = 0;

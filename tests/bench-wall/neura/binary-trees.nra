@@ -3,10 +3,10 @@
 // than n, a long-lived tree of depth n, and many short-lived trees of each
 // depth from 4 to n in steps of 2, printing each node count. The size is the
 // first argument; java/BinaryTrees.java prints the same lines.
-let console = import:Std.Io.Console;
-let int32s = import:Std.Core.Int32;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
+import Std.Io.Console as console;
+import Std.Core.Int32 as int32s;
+import Std.Program as program;
+import Std.Core.Result as result;
 
 export let BinaryTrees = module:program.Entry (
     const MinDepth: int = 4;

@@ -1,8 +1,9 @@
 // Postfix `?` (docs/design/Matching030.md, edge cases 86, 89, 90 and 92 to 98).
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let.promote _ = import:Std.Core.Result;
-let.promote errors = import:Std.Core.Error;
+import Std.Io.Console as console;
+import Std.Program as program;
+import * from Std.Core.Result;
+import Std.Core.Error as errors;
+import * from Std.Core.Error;
 
 let failure = errors.custom("E1", "bad input");
 

@@ -1,7 +1,7 @@
-let duration = import:Std.Time.Duration;
-let instant = import:Std.Time.Instant;
-let result = import:Std.Core.Result;
-let system_clock = import:Std.Time.SystemClock;
+import Std.Time.Duration as duration;
+import Std.Time.Instant as instant;
+import Std.Core.Result as result;
+import Std.Time.SystemClock as system_clock;
 
 /// @brief A one-shot timer on the monotonic clock (Concurrency.md section 9). Its wait is selectable, which is
 /// how a select gives up on its other arms after a time.

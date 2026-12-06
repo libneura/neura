@@ -5,8 +5,8 @@
 // read and the write and lose an update, so the exact total shows that the
 // guard serializes the methods under every quantum. add_twice calls add on its
 // own receiver while it holds the guard, which re-enters it.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 /// One contribution: immutable, so tasks may share it.
 .Immutable

@@ -1,7 +1,7 @@
-let certificate = import:Std.Crypto.Pki.Certificate;
-let hex = import:Std.Encoding.Hex;
-let signature = import:Std.Crypto.Pki.SignatureVerifier;
-let test = import:Std.Test;
+import Std.Crypto.Pki.Certificate as certificate;
+import Std.Encoding.Hex as hex;
+import Std.Crypto.Pki.SignatureVerifier as signature;
+import Std.Test as test;
 
 /// Helpers for the recorded signature certificates.
 export let SignatureTestCases = module (

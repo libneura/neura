@@ -2,11 +2,11 @@
 // run-options: --gpu=off
 // status: 134
 // stderr: explicit program failure \(trap reason 3\): invalid argument: hybrid KEM encapsulation seed must be 64 bytes
-let hex = import:Std.Encoding.Hex;
-let program = import:Std.Program;
-let test = import:Std.Test;
-let tls = import:Std.Crypto.Pqc.X25519MlKem768;
-let vectors = import:HybridKemVectors;
+import Std.Encoding.Hex as hex;
+import Std.Program as program;
+import Std.Test as test;
+import Std.Crypto.Pqc.X25519MlKem768 as tls;
+import HybridKemVectors as vectors;
 
 let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

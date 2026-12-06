@@ -61,7 +61,7 @@ export let NetworkBuffer = class (
 Both enum type names and their variants must use `PascalCase`:
 <!-- example: check -->
 ```neura
-let program = import:Std.Program;
+import Std.Program as program;
 
 let HttpMethod = enum (Get, Post, Delete);
 
@@ -81,7 +81,7 @@ const DefaultTimeoutMs = 5000;
 All function definitions, exported routines, and class methods must use `snake_case`:
 <!-- example: check -->
 ```neura
-let program = import:Std.Program;
+import Std.Program as program;
 
 let Logging = module (
     export let log = func(message: string) -> void;
@@ -128,8 +128,8 @@ let describe = func(config: Config) -> string {
 An import alias shares its file's scope with the members the file declares. Choose an alias that no member of the file uses, such as `hashing` for `Std.Core.Hash` in a module that exports its own `hash` function:
 <!-- example: check -->
 ```neura
-let hashing = import:Std.Core.Hash;
-let optional = import:Std.Core.Optional;
+import Std.Core.Hash as hashing;
+import Std.Core.Optional as optional;
 ```
 
 #### Function Parameters (`snake_case`)
@@ -181,7 +181,7 @@ let format_log = func(log_message: string, log_level: int) -> string {
 - **Statement blocks take no `;`**: the bodies of `if`, `else`, `while`, `for`, `do`, `match` statements, `scope`, `select`, and a bare `{ }` block end at `}`.
   <!-- example: check -->
   ```neura
-  let console = import:Std.Io.Console;
+  import Std.Io.Console as console;
 
   let Report = module (
       export let print_all = func(lines: string[]) {
@@ -374,7 +374,7 @@ let timeout_ms = func(retrying: bool, attempts: int) -> int {
 - Place comments above the relevant code or inline with a single space after code:
   <!-- example: check -->
   ```neura
-  let program = import:Std.Program;
+  import Std.Program as program;
 
   let HelloWorld = module:program.Entry ( // Inherits from Std.Program.Entry
       // Implementation of entrypoint
@@ -392,8 +392,8 @@ Here is a complete example demonstrating the coding style conventions:
 
 <!-- example: run -->
 ```neura
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 // Constants: PascalCase
 const DefaultPort = "8080";

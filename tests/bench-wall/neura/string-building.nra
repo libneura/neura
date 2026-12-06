@@ -2,11 +2,11 @@
 // Builds one string from n pieces "item <i>;" with a StringBuilder, then
 // folds its bytes into a checksum: the byte length and the checksum. The
 // size is the first argument; java/StringBuilding.java prints the same line.
-let builders = import:Std.Core.StringBuilder;
-let console = import:Std.Io.Console;
-let int32s = import:Std.Core.Int32;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
+import Std.Core.StringBuilder as builders;
+import Std.Io.Console as console;
+import Std.Core.Int32 as int32s;
+import Std.Program as program;
+import Std.Core.Result as result;
 
 export let StringBuilding = module:program.Entry (
     const Mask: int64 = 1073741823;

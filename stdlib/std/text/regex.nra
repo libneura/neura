@@ -1,9 +1,9 @@
-let error = import:Std.Core.Error;
-let hashing = import:Std.Core.Hash;
-let machine = import:Std.Text.Internal.RegexMachine;
-let optional = import:Std.Core.Optional;
-let parser = import:Std.Text.Internal.RegexParser;
-let result = import:Std.Core.Result;
+import Std.Core.Error as error;
+import Std.Core.Hash as hashing;
+import Std.Text.Internal.RegexMachine as machine;
+import Std.Core.Optional as optional;
+import Std.Text.Internal.RegexParser as parser;
+import Std.Core.Result as result;
 
 /// @brief Regular expressions (Stdlib.md section 8.4).
 ///

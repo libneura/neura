@@ -10,23 +10,23 @@
 // live from the take to the end, so that each run's peak is reached there. With --max-held-answer-cells
 // below the answer, `take` traps HeapLimit at its wait and `leave` ends
 // normally: an over-limit answer that nobody looks at only drops.
-let config = import:Std.Net.Quic.QuicConfig;
-let connections = import:Std.Net.Quic.QuicConnection;
-let console = import:Std.Io.Console;
-let durations = import:Std.Time.Duration;
-let endpoints = import:Std.Net.Quic.QuicEndpoint;
-let ip = import:Std.Net.Core.IpAddr;
-let ipv4 = import:Std.Net.Core.Ipv4Addr;
-let optional = import:Std.Core.Optional;
-let pending = import:Std.Concurrent.Pending;
-let program = import:Std.Program;
-let quic_pending = import:Std.Net.Quic.QuicPending;
-let result = import:Std.Core.Result;
-let socket_addr = import:Std.Net.Core.SocketAddr;
-let streams = import:Std.Net.Quic.QuicStream;
-let tickets = import:Std.Net.Quic.SessionTicket;
-let tls = import:Std.Net.Tls.TlsConfig;
-let.promote _ = import:Std.Core.Unit;
+import Std.Net.Quic.QuicConfig as config;
+import Std.Net.Quic.QuicConnection as connections;
+import Std.Io.Console as console;
+import Std.Time.Duration as durations;
+import Std.Net.Quic.QuicEndpoint as endpoints;
+import Std.Net.Core.IpAddr as ip;
+import Std.Net.Core.Ipv4Addr as ipv4;
+import Std.Core.Optional as optional;
+import Std.Concurrent.Pending as pending;
+import Std.Program as program;
+import Std.Net.Quic.QuicPending as quic_pending;
+import Std.Core.Result as result;
+import Std.Net.Core.SocketAddr as socket_addr;
+import Std.Net.Quic.QuicStream as streams;
+import Std.Net.Quic.SessionTicket as tickets;
+import Std.Net.Tls.TlsConfig as tls;
+import * from Std.Core.Unit;
 
 const Size = 65536;
 

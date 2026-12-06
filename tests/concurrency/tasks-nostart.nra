@@ -1,8 +1,8 @@
 // A task program that starts no host request: `--record` with an explicit --max-held-answer-cells
 // writes its trace as before (version 3, without the limit, which no held
 // answer exercised), and the trace replays.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let work = func(x: int) -> int => x * 2;
 

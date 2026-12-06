@@ -1,10 +1,10 @@
-let errors = import:Std.Core.Error;
-let hashing = import:Std.Core.Hash;
-let host_error = import:Std.Core.Internal.HostError;
-let.promote _ = import:Std.Core.Result;
-let strings = import:Std.Text.Strings;
-let tcp = import:Std.Net.Socket.TcpSocket;
-let.promote _ = import:Std.Core.Unit;
+import Std.Core.Error as errors;
+import Std.Core.Hash as hashing;
+import Std.Core.Internal.HostError as host_error;
+import * from Std.Core.Result;
+import Std.Text.Strings as strings;
+import Std.Net.Socket.TcpSocket as tcp;
+import * from Std.Core.Unit;
 
 /// @brief eBPF socket interception: programs for the sockops, sk_msg and sk_lookup attach points and the socket
 /// redirect maps they use, for transparent capture and redirection of a host's traffic.

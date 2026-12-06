@@ -1,14 +1,14 @@
-let errors = import:Std.Core.Error;
-let hashing = import:Std.Core.Hash;
-let.promote _ = import:Std.Net.Core.Ipv4Addr;
-let ipv4 = import:Std.Net.Core.Ipv4Addr;
-let.promote _ = import:Std.Net.Core.Ipv6Addr;
-let ipv6 = import:Std.Net.Core.Ipv6Addr;
-let names = import:Std.Net.Dns.Name;
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
-let strings = import:Std.Text.Strings;
-let wire = import:Std.Net.Dns.Wire;
+import Std.Core.Error as errors;
+import Std.Core.Hash as hashing;
+import * from Std.Net.Core.Ipv4Addr;
+import Std.Net.Core.Ipv4Addr as ipv4;
+import * from Std.Net.Core.Ipv6Addr;
+import Std.Net.Core.Ipv6Addr as ipv6;
+import Std.Net.Dns.Name as names;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
+import Std.Text.Strings as strings;
+import Std.Net.Dns.Wire as wire;
 
 /// @brief DNS messages (RFC 1035 section 4): the header, questions, resource records, and the codec.
 ///

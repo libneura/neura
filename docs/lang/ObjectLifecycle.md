@@ -33,8 +33,8 @@ For a derived class, `super.init(...)` must be the first statement of each decla
 
 <!-- example: run -->
 ```neura
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let Point = class (
     export last x: int;

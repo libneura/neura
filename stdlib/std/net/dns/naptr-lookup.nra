@@ -1,10 +1,10 @@
-let errors = import:Std.Core.Error;
-let hashing = import:Std.Core.Hash;
-let messages = import:Std.Net.Dns.Message;
-let names = import:Std.Net.Dns.Name;
-let.promote _ = import:Std.Core.Result;
-let resolvers = import:Std.Net.Dns.StubResolver;
-let strings = import:Std.Text.Strings;
+import Std.Core.Error as errors;
+import Std.Core.Hash as hashing;
+import Std.Net.Dns.Message as messages;
+import Std.Net.Dns.Name as names;
+import * from Std.Core.Result;
+import Std.Net.Dns.StubResolver as resolvers;
+import Std.Text.Strings as strings;
 
 /// @brief NAPTR lookups (RFC 3403, the DNS database of the DDDS algorithm, RFC 3402) over a `StubResolver`.
 ///

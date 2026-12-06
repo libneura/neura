@@ -1,12 +1,12 @@
-let duration = import:Std.Time.Duration;
-let error = import:Std.Core.Error;
-let hashing = import:Std.Core.Hash;
-let local_date = import:Std.Time.LocalDate;
-let local_date_time = import:Std.Time.LocalDateTime;
-let local_time = import:Std.Time.LocalTime;
-let ordering = import:Std.Core.Ordering;
-let test = import:Std.Test;
-let zone_offset = import:Std.Time.ZoneOffset;
+import Std.Time.Duration as duration;
+import Std.Core.Error as error;
+import Std.Core.Hash as hashing;
+import Std.Time.LocalDate as local_date;
+import Std.Time.LocalDateTime as local_date_time;
+import Std.Time.LocalTime as local_time;
+import Std.Core.Ordering as ordering;
+import Std.Test as test;
+import Std.Time.ZoneOffset as zone_offset;
 
 let LocalDateTimeTests = module (
     let check_error = func(text: string, kind: error.ParseErrorKind, offset: int) -> void {

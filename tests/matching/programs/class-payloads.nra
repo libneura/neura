@@ -1,8 +1,8 @@
 // Nested patterns over class payloads in a loop and in a recursive
 // function, with enough allocation to collect (docs/design/Matching030.md,
 // edge cases 39 and 41).
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let Owner = class (
     export let name: string = "";

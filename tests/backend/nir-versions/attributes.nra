@@ -1,8 +1,8 @@
 // NeuraIR 1.10 fixture. No source construct produces attributes yet, so the
 // tests attach them to these declarations in C++ and turn `total` and `step`
 // into deferred bindings. The program prints the same lines either way.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let Attributes = module:program.Entry (
     let Point = class (

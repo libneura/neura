@@ -1,8 +1,8 @@
-let channels = import:Std.Concurrent.Channel;
-let error = import:Std.Core.Error;
-let reconcile = import:Std.Ui.Internal.Reconcile;
-let result = import:Std.Core.Result;
-let ui = import:Std.Ui;
+import Std.Concurrent.Channel as channels;
+import Std.Core.Error as error;
+import Std.Ui.Internal.Reconcile as reconcile;
+import Std.Core.Result as result;
+import Std.Ui as ui;
 
 /// @brief A UI host in memory, for tests of state, components and turns without a browser.
 /// A test scripts events in batches; each `wait` of a root posts the next batch, and a root's

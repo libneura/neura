@@ -17,24 +17,24 @@
 //   itself blocks: it sends 64 KiB messages until one fails, and prints how many went (not bounded: the plain TCP
 //   write has no timeout).
 // - tls-send: tcp-send over TLS, whose writes the deadline bounds; with CA, the peer's certificate authority.
-let calls = import:Std.Net.Rpc.Call;
-let config = import:Std.Net.Tls.TlsConfig;
-let connectors = import:Std.Net.Tls.TlsConnector;
-let console = import:Std.Io.Console;
-let duration = import:Std.Time.Duration;
-let errors = import:Std.Core.Error;
-let grpc = import:Std.Net.Rpc.Grpc;
-let int64s = import:Std.Core.Int64;
-let h2 = import:Std.Net.Http.H2;
-let meta = import:Std.Net.Rpc.Metadata;
-let optional = import:Std.Core.Optional;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
-let socket_addr = import:Std.Net.Core.SocketAddr;
-let statuses = import:Std.Net.Rpc.Status;
-let strings = import:Std.Text.Strings;
-let system_clock = import:Std.Time.SystemClock;
-let tls_streams = import:Std.Net.Tls.TlsStream;
+import Std.Net.Rpc.Call as calls;
+import Std.Net.Tls.TlsConfig as config;
+import Std.Net.Tls.TlsConnector as connectors;
+import Std.Io.Console as console;
+import Std.Time.Duration as duration;
+import Std.Core.Error as errors;
+import Std.Net.Rpc.Grpc as grpc;
+import Std.Core.Int64 as int64s;
+import Std.Net.Http.H2 as h2;
+import Std.Net.Rpc.Metadata as meta;
+import Std.Core.Optional as optional;
+import Std.Program as program;
+import Std.Core.Result as result;
+import Std.Net.Core.SocketAddr as socket_addr;
+import Std.Net.Rpc.Status as statuses;
+import Std.Text.Strings as strings;
+import Std.Time.SystemClock as system_clock;
+import Std.Net.Tls.TlsStream as tls_streams;
 
 // The most messages tcp-send and tls-send send: 256 of 64 KiB, 16 MiB in all, more than the socket buffers hold.
 let FLOOD = 256;

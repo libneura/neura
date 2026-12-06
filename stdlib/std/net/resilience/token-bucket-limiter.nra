@@ -1,10 +1,10 @@
-let.promote _ = import:Std.Time.Clock;
-let durations = import:Std.Time.Duration;
-let hash_maps = import:Std.Collections.HashMap;
-let optional = import:Std.Core.Optional;
-let limiters = import:Std.Net.Resilience.RateLimiter;
-let.promote _ = import:Std.Core.Result;
-let buckets = import:Std.Net.Resilience.TokenBucket;
+import * from Std.Time.Clock;
+import Std.Time.Duration as durations;
+import Std.Collections.HashMap as hash_maps;
+import Std.Core.Optional as optional;
+import Std.Net.Resilience.RateLimiter as limiters;
+import * from Std.Core.Result;
+import Std.Net.Resilience.TokenBucket as buckets;
 
 /// @brief An in-memory keyed rate limiter with one `TokenBucket` per key, all with the same capacity and refill
 /// rate and created full on a key's first request. Buckets are never evicted: `forget` drops one, `clear` drops all.

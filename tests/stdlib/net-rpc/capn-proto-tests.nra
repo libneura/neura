@@ -1,9 +1,9 @@
-let capnp = import:Std.Net.Rpc.CapnProtoWire;
-let errors = import:Std.Core.Error;
-let hex = import:Std.Encoding.Hex;
-let optional = import:Std.Core.Optional;
-let result = import:Std.Core.Result;
-let test = import:Std.Test;
+import Std.Net.Rpc.CapnProtoWire as capnp;
+import Std.Core.Error as errors;
+import Std.Encoding.Hex as hex;
+import Std.Core.Optional as optional;
+import Std.Core.Result as result;
+import Std.Test as test;
 
 // The Cap'n Proto encoding beside programs/capn-proto-conformance.nra, which checks the reference's own messages:
 // defaults stored XORed, schema evolution, a damaged message that never traps, and named malformed messages built

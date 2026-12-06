@@ -1,9 +1,9 @@
-let desktop = import:Std.Desktop;
-let hex = import:Std.Encoding.Hex;
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
-let strings = import:Std.Text.Strings;
-let test = import:Std.Test;
+import Std.Desktop as desktop;
+import Std.Encoding.Hex as hex;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
+import Std.Text.Strings as strings;
+import Std.Test as test;
 
 // The native side of the desktop channel without a host: the registry text and digest, and the dispatcher.
 // tests/desktop/bridge_test.js covers the frame codec against the window host with the real child.

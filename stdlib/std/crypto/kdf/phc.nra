@@ -1,8 +1,8 @@
-let builders = import:Std.Core.StringBuilder;
-let base64 = import:Std.Encoding.Base64;
-let.promote _ = import:Std.Core.Error;
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
+import Std.Core.StringBuilder as builders;
+import Std.Encoding.Base64 as base64;
+import * from Std.Core.Error;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
 
 /// @brief The PHC string format for password hashes (Stdlib.md section 21.6):
 /// `$<id>[$v=<version>][$<name>=<value>(,<name>=<value>)*][$<salt>[$<hash>]]`, as in

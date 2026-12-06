@@ -1,6 +1,6 @@
-let.promote _ = import:Std.Core.Comparable;
-let optional = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Ordering;
+import * from Std.Core.Comparable;
+import Std.Core.Optional as optional;
+import * from Std.Core.Ordering;
 
 /// @brief A file system path held as normalized text (Stdlib.md section 11.2).
 ///

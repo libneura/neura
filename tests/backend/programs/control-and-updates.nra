@@ -1,5 +1,5 @@
-let program = import:Std.Program;
-let test = import:Std.Test;
+import Std.Program as program;
+import Std.Test as test;
 
 let Point = class (
     export let x = 0;

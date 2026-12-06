@@ -1,7 +1,7 @@
-let.promote _ = import:Std.Crypto.Algorithm;
-let constant_time = import:Std.Crypto.Core.ConstantTime;
-let crypto_policy = import:Std.Crypto.Core.CryptoPolicy;
-let.promote _ = import:Std.Crypto.StreamingDigest;
+import * from Std.Crypto.Algorithm;
+import Std.Crypto.Core.ConstantTime as constant_time;
+import Std.Crypto.Core.CryptoPolicy as crypto_policy;
+import * from Std.Crypto.StreamingDigest;
 
 /// @brief An append-only Merkle tree with inclusion and consistency proofs, hashed as in RFC 6962 and RFC 9162,
 /// section 2.1, over any digest (Stdlib.md section 21.4).

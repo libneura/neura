@@ -1,7 +1,7 @@
-let ristretto = import:Std.Crypto.Internal.Ristretto255Core;
-let weierstrass = import:Std.Crypto.Internal.Weierstrass;
-let nist = import:Std.Crypto.Internal.WeierstrassHashToCurve;
-let xmd = import:Std.Crypto.Internal.HashToCurveXmd;
+import Std.Crypto.Internal.Ristretto255Core as ristretto;
+import Std.Crypto.Internal.Weierstrass as weierstrass;
+import Std.Crypto.Internal.WeierstrassHashToCurve as nist;
+import Std.Crypto.Internal.HashToCurveXmd as xmd;
 
 /// @brief RFC 9380 hash-to-curve suites for ristretto255, P-256, P-384, and P-521, plus SHA-512 XMD.
 /// The NIST mappings uses branch-free field selection in source; the runtime does not guarantee constant time.

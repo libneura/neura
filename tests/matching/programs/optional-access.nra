@@ -1,9 +1,9 @@
 // Optional access and coalescing: skipped receivers, arguments and
 // fallbacks print nothing (docs/design/Matching030.md, edge cases 70 to 72,
 // 78 to 82).
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let.promote _ = import:Std.Core.Optional;
+import Std.Io.Console as console;
+import Std.Program as program;
+import * from Std.Core.Optional;
 
 let Owner = class (
     export let name: string = "";

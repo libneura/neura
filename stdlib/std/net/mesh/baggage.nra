@@ -1,11 +1,11 @@
-let errors = import:Std.Core.Error;
-let hashing = import:Std.Core.Hash;
-let headers = import:Std.Net.Http.Headers;
-let.promote _ = import:Std.Core.Optional;
-let percent = import:Std.Net.Core.PercentEncoding;
-let.promote _ = import:Std.Core.Result;
-let strings = import:Std.Text.Strings;
-let utf8 = import:Std.Encoding.Utf8;
+import Std.Core.Error as errors;
+import Std.Core.Hash as hashing;
+import Std.Net.Http.Headers as headers;
+import * from Std.Core.Optional;
+import Std.Net.Core.PercentEncoding as percent;
+import * from Std.Core.Result;
+import Std.Text.Strings as strings;
+import Std.Encoding.Utf8 as utf8;
 
 /// @brief The W3C `baggage` header: application key/value pairs with optional properties.
 ///

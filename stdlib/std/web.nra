@@ -1,11 +1,11 @@
-let channels = import:Std.Concurrent.Channel;
-let error = import:Std.Core.Error;
-let.promote _ = import:Std.Core.Error;
-let host = import:Std.Ui.Internal.Host;
-let reconcile = import:Std.Ui.Internal.Reconcile;
-let result = import:Std.Core.Result;
-let scopes = import:Std.Concurrent.Scope;
-let ui = import:Std.Ui;
+import Std.Concurrent.Channel as channels;
+import Std.Core.Error as error;
+import * from Std.Core.Error;
+import Std.Ui.Internal.Host as host;
+import Std.Ui.Internal.Reconcile as reconcile;
+import Std.Core.Result as result;
+import Std.Concurrent.Scope as scopes;
+import Std.Ui as ui;
 
 /// @brief Mounting components in a browser document, over the `neura.ui.*` host services of the browser
 /// runtime (docs/runtime/Providers.md, "UI services"). `mount` opens a root on an element, reconciles each turn's

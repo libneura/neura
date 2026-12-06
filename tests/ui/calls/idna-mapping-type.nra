@@ -1,3 +1,3 @@
-let idna = import:Std.Net.Core.Idna;
+import Std.Net.Core.Idna as idna;
 
 export let wrong_type = func -> string => idna.map_uts46(42);

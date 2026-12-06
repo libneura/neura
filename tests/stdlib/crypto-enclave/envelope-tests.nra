@@ -1,16 +1,16 @@
 // test-options: --gpu=off --max-steps 200000000 --deny-entropy
-let.promote _ = import:Std.Core.Error;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Core.Unit;
-let.promote _ = import:Std.Crypto.Algorithm;
-let drbg = import:Std.Crypto.Random.ChaCha20Drbg;
-let policy = import:Std.Crypto.Core.CryptoPolicy;
-let envelope = import:Std.Crypto.Enclave.Envelope;
-let hex = import:Std.Encoding.Hex;
-let memory = import:Std.Crypto.Enclave.MemoryKeyStore;
-let test = import:Std.Test;
-let vectors = import:EnvelopeVectors;
-let versioned = import:Std.Crypto.Enclave.VersionedKeyStore;
+import * from Std.Core.Error;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
+import * from Std.Crypto.Algorithm;
+import Std.Crypto.Random.ChaCha20Drbg as drbg;
+import Std.Crypto.Core.CryptoPolicy as policy;
+import Std.Crypto.Enclave.Envelope as envelope;
+import Std.Encoding.Hex as hex;
+import Std.Crypto.Enclave.MemoryKeyStore as memory;
+import Std.Test as test;
+import EnvelopeVectors as vectors;
+import Std.Crypto.Enclave.VersionedKeyStore as versioned;
 
 let EnvelopeTests = module (
     .NotThreadSafe

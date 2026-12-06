@@ -1,8 +1,8 @@
-let.promote _ = import:Std.Time.Clock;
-let.promote _ = import:Std.Time.Duration;
-let instant = import:Std.Time.Instant;
-let result = import:Std.Core.Result;
-let.promote _ = import:Std.Core.Unit;
+import * from Std.Time.Clock;
+import * from Std.Time.Duration;
+import Std.Time.Instant as instant;
+import Std.Core.Result as result;
+import * from Std.Core.Unit;
 
 /// @brief A Clock for tests (Stdlib.md section 12.1): it reads an instant that only set, advance, and sleep
 /// change, and it never fails.

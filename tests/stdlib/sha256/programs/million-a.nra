@@ -1,7 +1,7 @@
-let console = import:Std.Io.Console;
-let hex = import:Std.Encoding.Hex;
-let program = import:Std.Program;
-let sha256s = import:Std.Digest.Sha256;
+import Std.Io.Console as console;
+import Std.Encoding.Hex as hex;
+import Std.Program as program;
+import Std.Digest.Sha256 as sha256s;
 
 // The FIPS 180-4 one-million-'a' message, added in 1,000 updates of 1,000
 // bytes. About 14 million NVM steps.

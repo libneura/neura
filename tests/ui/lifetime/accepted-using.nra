@@ -1,11 +1,11 @@
 // Edge cases 27, 28, 32, 34, 43, 45 and 46 (docs/design/Lifetime030.md):
 // the forms of `using`, and `using` as a member's name elsewhere.
-let console = import:Std.Io.Console;
-let closeable = import:Std.Io.Closeable;
-let files = import:Std.Fs.File;
-let paths = import:Std.Fs.Path;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Core.Unit;
+import Std.Io.Console as console;
+import Std.Io.Closeable as closeable;
+import Std.Fs.File as files;
+import Std.Fs.Path as paths;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
 
 let first_bytes = func(path: paths.Path) -> Result<int> {
     using (source = files.open(path, files.OpenMode.Read)?) {

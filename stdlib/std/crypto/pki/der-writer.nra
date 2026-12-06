@@ -1,9 +1,9 @@
-let.promote _ = import:Std.Crypto.Pki.BitString;
-let.promote _ = import:Std.Crypto.Pki.Oid;
-let der_time = import:Std.Crypto.Internal.DerTime;
-let instant = import:Std.Time.Instant;
-let strings = import:Std.Text.Strings;
-let utf8 = import:Std.Encoding.Utf8;
+import * from Std.Crypto.Pki.BitString;
+import * from Std.Crypto.Pki.Oid;
+import Std.Crypto.Internal.DerTime as der_time;
+import Std.Time.Instant as instant;
+import Std.Text.Strings as strings;
+import Std.Encoding.Utf8 as utf8;
 
 /// @brief A DER writer: each function returns one complete encoding (Stdlib.md section 21.10).
 ///

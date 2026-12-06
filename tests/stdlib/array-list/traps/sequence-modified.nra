@@ -1,7 +1,7 @@
 // status: 134
 // stderr: explicit program failure \(trap reason 3\): collection modified during iteration
-let array_list = import:Std.Collections.ArrayList;
-let program = import:Std.Program;
+import Std.Collections.ArrayList as array_list;
+import Std.Program as program;
 
 // A structural change while a sequence over the list runs traps.
 export let Main = module:program.Entry (

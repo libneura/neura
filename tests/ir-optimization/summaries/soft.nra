@@ -1,8 +1,8 @@
 // The runtime clears a soft pointer's cell when an allocation would exceed the
 // heap limit (docs/runtime/NVM.md, soft pointers), so the effect summary of
 // every allocation counts as writing the cell's fields, and of nothing else.
-let.promote _ = import:Std.Core.Pointer;
-let program = import:Std.Program;
+import * from Std.Core.Pointer;
+import Std.Program as program;
 
 let Soft = module (
     // Allocates a list: it writes the soft cell fields.

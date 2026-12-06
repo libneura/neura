@@ -5,9 +5,9 @@
 // only if collection reclaims them while the slot keeps its current target.
 // With "tasks", four tasks do the same on one slot, so polls fall between the
 // operations too. The run prints a digest of what every load saw.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let.promote _ = import:Std.Core.Pointer;
+import Std.Io.Console as console;
+import Std.Program as program;
+import * from Std.Core.Pointer;
 
 .Immutable
 let Version = class (

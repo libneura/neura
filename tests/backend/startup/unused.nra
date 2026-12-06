@@ -1,5 +1,5 @@
 // Imported by main.nra, which uses nothing it declares: its block still runs.
-let console = import:Std.Io.Console;
+import Std.Io.Console as console;
 
 export let Unused = module (
     export let value: int32 = 0;

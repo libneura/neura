@@ -130,11 +130,11 @@ endif()
 
 # What the compiler refuses, each at the program's own call.
 set(prelude [=[
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let parallel = import:Std.Concurrent.Parallel;
-let guards = import:Std.Concurrent.Guarded;
-let maps = import:Std.Collections.HashMap;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Concurrent.Parallel as parallel;
+import Std.Concurrent.Guarded as guards;
+import Std.Collections.HashMap as maps;
 ]=])
 function(check_rejection name declarations body location message_pattern)
     file(WRITE "${TEST_DIR}/${name}.nra" "${prelude}${declarations}export let Main = module : program.Entry (\n    export override let main = func(args: string[]) -> program.ExitCode {\n${body}        return program.ExitCode.Ok;\n    };\n);\n")

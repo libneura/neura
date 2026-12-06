@@ -3,13 +3,13 @@
 // overlap: the whole program takes about one second, not three. The bound on
 // the elapsed time is generous, because the machine may be busy; the point is
 // that it is well below the sum of the sleeps. Needs the clock capability.
-let channels = import:Std.Concurrent.Channel;
-let console = import:Std.Io.Console;
-let durations = import:Std.Time.Duration;
-let errors = import:Std.Core.Error;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
-let system_clock = import:Std.Time.SystemClock;
+import Std.Concurrent.Channel as channels;
+import Std.Io.Console as console;
+import Std.Time.Duration as durations;
+import Std.Core.Error as errors;
+import Std.Program as program;
+import Std.Core.Result as result;
+import Std.Time.SystemClock as system_clock;
 
 let sleeper = func(label: int, out: channels.Sender<int>) {
     match (system_clock.create().sleep(durations.of_millis(1000))) {

@@ -3,16 +3,16 @@
 // data. Then a started write of 4 MiB to a peer task that reads everything
 // completes as one host request, and the peer receives every byte. tcp-started.py runs it in every tier setting,
 // recorded and replayed.
-let console = import:Std.Io.Console;
-let duration = import:Std.Time.Duration;
-let errors = import:Std.Core.Error;
-let hex = import:Std.Encoding.Hex;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
-let tcp_listener = import:Std.Net.TcpListener;
-let tcp_pending = import:Std.Net.TcpPending;
-let tcp_stream = import:Std.Net.TcpStream;
-let.promote _ = import:Std.Core.Unit;
+import Std.Io.Console as console;
+import Std.Time.Duration as duration;
+import Std.Core.Error as errors;
+import Std.Encoding.Hex as hex;
+import Std.Program as program;
+import Std.Core.Result as result;
+import Std.Net.TcpListener as tcp_listener;
+import Std.Net.TcpPending as tcp_pending;
+import Std.Net.TcpStream as tcp_stream;
+import * from Std.Core.Unit;
 
 const Size = 4194304;
 

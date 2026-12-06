@@ -1,17 +1,17 @@
-let bytes = import:Std.Io.Internal.Bytes;
-let host = import:Std.Net.Socket.Internal.HostCalls;
-let host_error = import:Std.Core.Internal.HostError;
-let ips = import:Std.Net.Core.IpAddr;
-let.promote _ = import:Std.Net.Listener;
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
-let socket = import:Std.Net.Internal.Socket;
-let.promote _ = import:Std.Net.Core.SocketAddr;
-let.promote _ = import:Std.Net.Socket.SocketOptions;
-let support = import:Std.Net.Socket.Internal.Support;
-let.promote _ = import:Std.Net.TcpListener;
-let.promote _ = import:Std.Net.Socket.TcpSocket;
-let.promote _ = import:Std.Core.Unit;
+import Std.Io.Internal.Bytes as bytes;
+import Std.Net.Socket.Internal.HostCalls as host;
+import Std.Core.Internal.HostError as host_error;
+import Std.Net.Core.IpAddr as ips;
+import * from Std.Net.Listener;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
+import Std.Net.Internal.Socket as socket;
+import * from Std.Net.Core.SocketAddr;
+import * from Std.Net.Socket.SocketOptions;
+import Std.Net.Socket.Internal.Support as support;
+import * from Std.Net.TcpListener;
+import * from Std.Net.Socket.TcpSocket;
+import * from Std.Core.Unit;
 
 /// @brief A `Std.Net.Listener` of `TcpSocket`s over the host's TCP listener (`Std.Net.TcpListener`). Needs the
 /// net capability.

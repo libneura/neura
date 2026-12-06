@@ -1,10 +1,10 @@
-let.promote _ = import:Std.Core.Error;
-let h3 = import:Std.Net.Http.H3;
-let hashing = import:Std.Core.Hash;
-let header_map = import:Std.Net.Http.Headers;
-let.promote _ = import:Std.Core.Result;
-let strings = import:Std.Text.Strings;
-let.promote _ = import:Std.Core.Unit;
+import * from Std.Core.Error;
+import Std.Net.Http.H3 as h3;
+import Std.Core.Hash as hashing;
+import Std.Net.Http.Headers as header_map;
+import * from Std.Core.Result;
+import Std.Text.Strings as strings;
+import * from Std.Core.Unit;
 
 /// @brief MASQUE proxying over HTTP: the extended CONNECT requests of CONNECT-UDP (RFC 9298) and CONNECT-IP
 /// (RFC 9484), their default URI templates, and the UDP proxying datagram format. Tunnel operations return

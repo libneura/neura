@@ -1,7 +1,7 @@
 // Accepted: the receiver of a deferred with_mut is borrowed until the block of
 // the defer ends, so the owner can still be borrowed before then and moved
 // after it.
-let.promote _ = import:Std.Core.Pointer;
+import * from Std.Core.Pointer;
 
 let Point = class (
     export let x: int64 = 0;

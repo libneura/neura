@@ -1,11 +1,11 @@
 // Shared state across tasks: an atomic counter, a semaphore that bounds how
 // many tasks hold a permit, and a map behind a guard.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let atomics = import:Std.Concurrent.AtomicInt64;
-let semaphores = import:Std.Concurrent.Semaphore;
-let guards = import:Std.Concurrent.Guarded;
-let maps = import:Std.Collections.HashMap;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Concurrent.AtomicInt64 as atomics;
+import Std.Concurrent.Semaphore as semaphores;
+import Std.Concurrent.Guarded as guards;
+import Std.Collections.HashMap as maps;
 
 let bump = func(counter: atomics.AtomicInt64, rounds: int) {
     for (let i: int = 0; i < rounds; i++) {

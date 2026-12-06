@@ -1,8 +1,8 @@
 // status: 134
 // stderr: explicit program failure \(trap reason 3\): no such element
-let array_list = import:Std.Collections.ArrayList;
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Collections.ArrayList as array_list;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 export let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

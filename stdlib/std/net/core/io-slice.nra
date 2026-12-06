@@ -1,5 +1,5 @@
-let.promote _ = import:Std.Core.Error;
-let.promote _ = import:Std.Core.Result;
+import * from Std.Core.Error;
+import * from Std.Core.Result;
 
 /// @brief Byte views (`IoSlice`) and gather lists (`IoSliceList`) for parsing and for writev-style output.
 ///

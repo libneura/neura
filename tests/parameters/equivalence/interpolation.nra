@@ -2,8 +2,8 @@
 // every hole is evaluated once, in written order, before any text is
 // formatted; an object's to_string runs while formatting, after every hole,
 // and sees what earlier formatting did.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let note = func(text: string, value: int) -> int {
     console.print_line("evaluate " + text);

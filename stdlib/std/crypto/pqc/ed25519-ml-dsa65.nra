@@ -1,18 +1,18 @@
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Crypto.Algorithm;
-let.promote _ = import:Std.Crypto.PrivateKey;
-let.promote _ = import:Std.Crypto.Signer;
-let.promote _ = import:Std.Crypto.Verifier;
-let composite = import:Std.Crypto.Internal.CompositeMlDsa65;
-let crypto_policy = import:Std.Crypto.Core.CryptoPolicy;
-let drbg = import:Std.Crypto.Random.ChaCha20Drbg;
-let ed25519 = import:Std.Crypto.Asymmetric.Ed25519;
-let entropy = import:Std.Crypto.Random.Entropy;
-let error = import:Std.Core.Error;
-let hashing = import:Std.Core.Hash;
-let ml_dsa = import:Std.Crypto.Pqc.MlDsa;
-let secret = import:Std.Crypto.Core.SecretBytes;
-let words = import:Std.Crypto.Internal.Words;
+import * from Std.Core.Result;
+import * from Std.Crypto.Algorithm;
+import * from Std.Crypto.PrivateKey;
+import * from Std.Crypto.Signer;
+import * from Std.Crypto.Verifier;
+import Std.Crypto.Internal.CompositeMlDsa65 as composite;
+import Std.Crypto.Core.CryptoPolicy as crypto_policy;
+import Std.Crypto.Random.ChaCha20Drbg as drbg;
+import Std.Crypto.Asymmetric.Ed25519 as ed25519;
+import Std.Crypto.Random.Entropy as entropy;
+import Std.Core.Error as error;
+import Std.Core.Hash as hashing;
+import Std.Crypto.Pqc.MlDsa as ml_dsa;
+import Std.Crypto.Core.SecretBytes as secret;
+import Std.Crypto.Internal.Words as words;
 
 /// @brief The ML-DSA-65 and Ed25519 composite signature suite of draft-ietf-lamps-pq-composite-sigs-19.
 /// @see [Std.Crypto.Pqc.Ed25519MlDsa65](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Pqc-Ed25519MlDsa65)

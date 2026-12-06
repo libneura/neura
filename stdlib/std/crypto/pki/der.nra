@@ -1,13 +1,13 @@
-let.promote _ = import:Std.Core.Error;
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Core.Unit;
-let.promote _ = import:Std.Crypto.Pki.BitString;
-let.promote _ = import:Std.Crypto.Pki.Oid;
-let der_time = import:Std.Crypto.Internal.DerTime;
-let instant = import:Std.Time.Instant;
-let oids = import:Std.Crypto.Pki.Oid;
-let utf8 = import:Std.Encoding.Utf8;
+import * from Std.Core.Error;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
+import * from Std.Crypto.Pki.BitString;
+import * from Std.Crypto.Pki.Oid;
+import Std.Crypto.Internal.DerTime as der_time;
+import Std.Time.Instant as instant;
+import Std.Crypto.Pki.Oid as oids;
+import Std.Encoding.Utf8 as utf8;
 
 /// @brief A strict DER reader (ITU-T X.690, Distinguished Encoding Rules) over a byte list (Stdlib.md section
 /// 21.10).

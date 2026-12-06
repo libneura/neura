@@ -1,13 +1,13 @@
-let error = import:Std.Core.Error;
-let.promote _ = import:Std.Core.Error;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Core.Unit;
-let.promote _ = import:Std.Crypto.Algorithm;
-let chacha = import:Std.Crypto.Internal.ChaCha20;
-let crypto_policy = import:Std.Crypto.Core.CryptoPolicy;
-let entropy = import:Std.Crypto.Random.Entropy;
-let sha2 = import:Std.Crypto.Hash.Sha2;
-let words = import:Std.Crypto.Internal.Words;
+import Std.Core.Error as error;
+import * from Std.Core.Error;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
+import * from Std.Crypto.Algorithm;
+import Std.Crypto.Internal.ChaCha20 as chacha;
+import Std.Crypto.Core.CryptoPolicy as crypto_policy;
+import Std.Crypto.Random.Entropy as entropy;
+import Std.Crypto.Hash.Sha2 as sha2;
+import Std.Crypto.Internal.Words as words;
 
 /// @brief A deterministic random bit generator built on ChaCha20 with fast key erasure (Stdlib.md section 21.3).
 ///

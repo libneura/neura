@@ -12,8 +12,8 @@ import subprocess
 import sys
 import tempfile
 
-PROGRAM = """let console = import:Std.Io.Console;
-let program = import:Std.Program;
+PROGRAM = """import Std.Io.Console as console;
+import Std.Program as program;
 let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line("library identity");

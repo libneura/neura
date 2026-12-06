@@ -1,7 +1,7 @@
 // status: 134
 // stderr: explicit program failure \(trap reason 3\): no such element: config value
-let program = import:Std.Program;
-let optional = import:Std.Core.Optional;
+import Std.Program as program;
+import Std.Core.Optional as optional;
 
 export let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

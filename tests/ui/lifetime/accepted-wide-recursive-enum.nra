@@ -2,9 +2,9 @@
 // lives across a `yield` and in a `using` result (E0477 and E0473 do not
 // apply). Whether a type holds frame storage is answered once per enum, not
 // by following each payload to a fixed depth, which took minutes here.
-let closeable = import:Std.Io.Closeable;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Core.Unit;
+import Std.Io.Closeable as closeable;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
 
 let Wide = enum (Leaf, Node(Wide, Wide, Wide, Wide, Wide, Wide, Wide, Wide, Wide, Wide, Wide, Wide));
 

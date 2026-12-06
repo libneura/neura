@@ -1,10 +1,10 @@
 // E0475 (RULINGS-14, the reviewer's p08): close reads a part whose get clause
 // keeps the part, which refers back to the resource.
-let closeable = import:Std.Io.Closeable;
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Core.Unit;
+import Std.Io.Closeable as closeable;
+import Std.Io.Console as console;
+import Std.Program as program;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
 
 let kept_any: any = nil;
 let stored: bool = false;

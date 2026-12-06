@@ -1,9 +1,9 @@
 // status: 134
 // stderr: UnixAddr: name longer than 107 bytes
 // UnixAddr.of_path traps on a path that does not fit sun_path (108 bytes with the NUL).
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let unix = import:Std.Net.Core.UnixAddr;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Net.Core.UnixAddr as unix;
 
 let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

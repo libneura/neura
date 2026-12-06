@@ -1,6 +1,6 @@
-let hash_core = import:Std.Collections.Internal.HashCore;
-let.promote _ = import:Std.Collections.Iterator;
-let.promote _ = import:Std.Collections.MutableSet;
+import Std.Collections.Internal.HashCore as hash_core;
+import * from Std.Collections.Iterator;
+import * from Std.Collections.MutableSet;
 
 /// @brief Insertion-ordered hash sets with built-in or caller-supplied element operations.
 /// Removing and reinserting an element moves it to the end. At most `max(size(), 7)`

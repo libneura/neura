@@ -1,6 +1,6 @@
-let error = import:Std.Core.Error;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Core.Unit;
+import Std.Core.Error as error;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
 
 /// @brief Byte-list helpers shared by Std.Io, Std.Fs, and Std.Net.
 export let Bytes = module (

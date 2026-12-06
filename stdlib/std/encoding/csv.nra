@@ -1,7 +1,7 @@
-let builders = import:Std.Core.StringBuilder;
-let.promote _ = import:Std.Core.Error;
-let.promote _ = import:Std.Core.Result;
-let strings = import:Std.Text.Strings;
+import Std.Core.StringBuilder as builders;
+import * from Std.Core.Error;
+import * from Std.Core.Result;
+import Std.Text.Strings as strings;
 
 /// @brief Comma-separated values (RFC 4180; Stdlib.md section 13.1).
 ///

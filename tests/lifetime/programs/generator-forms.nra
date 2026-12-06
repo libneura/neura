@@ -4,8 +4,8 @@
 // yields in a match arm and in both branches of an if, a capture, an
 // assigned parameter, and a deferred call or an array in a block that ends
 // before the next yield.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let say = func(text: string) -> void {
     console.print_line(text);

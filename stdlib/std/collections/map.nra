@@ -1,5 +1,5 @@
-let.promote _ = import:Std.Collections.Iterable;
-let optional = import:Std.Core.Optional;
+import * from Std.Collections.Iterable;
+import Std.Core.Optional as optional;
 
 /// @brief A read-only association of keys to values (HashMap, TreeMap, IntMap,
 /// StringMap, OrdinalMap, ImmutableMap). Iteration yields [K, V] entries.

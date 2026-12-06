@@ -27,8 +27,8 @@ import time
 
 NEURA = str(pathlib.Path(sys.argv[1]).resolve())
 
-PROGRAM = """let program = import:Std.Program;
-let parallel = import:Std.Concurrent.Parallel;
+PROGRAM = """import Std.Program as program;
+import Std.Concurrent.Parallel as parallel;
 
 let build = func(count: int) -> int {
     let values: int[list] = new;

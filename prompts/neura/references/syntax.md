@@ -138,7 +138,7 @@ Join alternatives with `or func`. They share the name and visibility. The group 
 
 <!-- example: check -->
 ```neura
-let console = import:Std.Io.Console;
+import Std.Io.Console as console;
 
 let write = func(text: string) {
     write(text, text.byte_length);
@@ -186,7 +186,7 @@ let handlers: (func(int) -> int)[] = [add_two, func(x: int) -> int => x - 1];
 
 <!-- example: check -->
 ```neura
-let console = import:Std.Io.Console;
+import Std.Io.Console as console;
 
 let walk = func(limit: int32, names: string[list]) -> int32 {
     let total: int32 = 0;

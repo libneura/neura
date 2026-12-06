@@ -1,8 +1,8 @@
-let errors = import:Std.Core.Error;
-let.promote _ = import:Std.Core.Optional;
-let proto = import:Std.Net.Rpc.ProtoWire;
-let.promote _ = import:Std.Core.Result;
-let strings = import:Std.Text.Strings;
+import Std.Core.Error as errors;
+import * from Std.Core.Optional;
+import Std.Net.Rpc.ProtoWire as proto;
+import * from Std.Core.Result;
+import Std.Text.Strings as strings;
 
 /// @brief The FlatBuffers binary format without a schema compiler: a `FlatBuilder` that writes tables, strings
 /// and vectors, and a `FlatTable` reader over a finished buffer.

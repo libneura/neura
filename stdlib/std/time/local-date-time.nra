@@ -1,13 +1,13 @@
-let calendar = import:Std.Time.Internal.Calendar;
-let.promote _ = import:Std.Core.Comparable;
-let duration = import:Std.Time.Duration;
-let hashing = import:Std.Core.Hash;
-let instant = import:Std.Time.Instant;
-let local_date = import:Std.Time.LocalDate;
-let local_time = import:Std.Time.LocalTime;
-let.promote _ = import:Std.Core.Ordering;
-let result = import:Std.Core.Result;
-let zone_offset = import:Std.Time.ZoneOffset;
+import Std.Time.Internal.Calendar as calendar;
+import * from Std.Core.Comparable;
+import Std.Time.Duration as duration;
+import Std.Core.Hash as hashing;
+import Std.Time.Instant as instant;
+import Std.Time.LocalDate as local_date;
+import Std.Time.LocalTime as local_time;
+import * from Std.Core.Ordering;
+import Std.Core.Result as result;
+import Std.Time.ZoneOffset as zone_offset;
 
 /// @brief A date and a time of day without an offset (Stdlib.md section 12.1).
 /// @see [Std.Time.LocalDateTime](https://github.com/Kayyo321/neura/wiki/Stdlib-Time-LocalDateTime)

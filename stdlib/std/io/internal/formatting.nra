@@ -1,10 +1,10 @@
-let errors = import:Std.Core.Error;
-let floating = import:Std.Core.Float64;
-let.promote _ = import:Std.Core.Result;
-let string_builder = import:Std.Core.StringBuilder;
-let strings = import:Std.Text.Strings;
-let unsigned = import:Std.Core.UInt64;
-let.promote _ = import:Std.Core.Variadic;
+import Std.Core.Error as errors;
+import Std.Core.Float64 as floating;
+import * from Std.Core.Result;
+import Std.Core.StringBuilder as string_builder;
+import Std.Text.Strings as strings;
+import Std.Core.UInt64 as unsigned;
+import * from Std.Core.Variadic;
 
 /// @brief Formatting stays in the program. Console sends only the completed UTF-8 string to its existing write
 /// services.

@@ -2,8 +2,8 @@
 // task does (Concurrency.md section 4.2): no other task runs afterwards, so the
 // guard the trapping task held is never waited on again. The diagnostic names
 // the trapping task and its spawn site.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 synchronized let Budget = class (
     let left: int8 = 120;

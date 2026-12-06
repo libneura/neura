@@ -1,7 +1,7 @@
 // status: 134
 // stderr: explicit program failure \(trap reason 3\): denied: Rsa1024 is not allowed under the Modern policy
-let program = import:Std.Program;
-let rsa = import:Std.Crypto.Asymmetric.Rsa;
+import Std.Program as program;
+import Std.Crypto.Asymmetric.Rsa as rsa;
 
 let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

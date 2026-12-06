@@ -1,8 +1,8 @@
 // status: 136
 // stderr: source arithmetic failure \(trap reason 1\) in function [0-9]+ block [0-9]+ at std/core/int8[.]nra
-let console = import:Std.Io.Console;
-let int8s = import:Std.Core.Int8;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Core.Int8 as int8s;
+import Std.Program as program;
 
 export let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

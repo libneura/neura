@@ -1,6 +1,6 @@
 // Order of deferred calls (docs/design/Lifetime030.md, `defer`).
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let Log = class (
     let lines: string[list];

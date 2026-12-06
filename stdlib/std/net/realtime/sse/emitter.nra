@@ -1,10 +1,10 @@
-let errors = import:Std.Core.Error;
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
-let sse_event = import:Std.Net.Realtime.Sse.SseEvent;
-let.promote _ = import:Std.Net.Realtime.Sse.SseEvent;
-let strings = import:Std.Text.Strings;
-let.promote _ = import:Std.Core.Unit;
+import Std.Core.Error as errors;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
+import Std.Net.Realtime.Sse.SseEvent as sse_event;
+import * from Std.Net.Realtime.Sse.SseEvent;
+import Std.Text.Strings as strings;
+import * from Std.Core.Unit;
 
 /// @brief Writes `text/event-stream` text (WHATWG HTML section 9.2.5), plain or typed.
 ///

@@ -1,7 +1,7 @@
 // status: 134
 // stderr: explicit program failure \(trap reason 3\): invalid argument: negative count
-let lists = import:Std.Collections.Lists;
-let program = import:Std.Program;
+import Std.Collections.Lists as lists;
+import Std.Program as program;
 
 export let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

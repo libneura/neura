@@ -1,7 +1,7 @@
 // status: 134
 // stderr: explicit program failure \(trap reason 3\): invalid argument: Argon2 salt must be at least 8 bytes
-let argon2 = import:Std.Crypto.Kdf.Argon2;
-let program = import:Std.Program;
+import Std.Crypto.Kdf.Argon2 as argon2;
+import Std.Program as program;
 
 let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

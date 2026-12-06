@@ -1,9 +1,9 @@
 // test-options: --gpu=off --max-steps 1000000000
-let error = import:Std.Core.Error;
-let hex = import:Std.Encoding.Hex;
-let jwe = import:Std.Crypto.Token.Jwe;
-let strings = import:Std.Text.Strings;
-let test = import:Std.Test;
+import Std.Core.Error as error;
+import Std.Encoding.Hex as hex;
+import Std.Crypto.Token.Jwe as jwe;
+import Std.Text.Strings as strings;
+import Std.Test as test;
 
 // JWE compression, "zip":"DEF" (RFC 7516 section 4.1.3): raw DEFLATE before encryption, inflation only after the
 // tag check. The independent tokens come from Node 24 (zlib.deflateRawSync and OpenSSL AES-256-GCM through

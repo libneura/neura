@@ -1,13 +1,14 @@
-let.promote optional = import:Std.Core.Optional;
-let descriptors = import:Std.DynamicForeign.FunctionDescriptor;
-let foreign_values = import:Std.DynamicForeign.ForeignValue;
-let linkers = import:Std.DynamicForeign.Linker;
-let lookups = import:Std.DynamicForeign.SymbolLookup;
-let memory_layouts = import:Std.DynamicForeign.MemoryLayout;
-let segments = import:Std.DynamicForeign.MemorySegment;
-let value_layouts = import:Std.DynamicForeign.ValueLayout;
-let abi = import:Std.Reflect.Ffi.Abi;
-let model = import:Std.Reflect.Internal.Model;
+import Std.Core.Optional as optional;
+import * from Std.Core.Optional;
+import Std.DynamicForeign.FunctionDescriptor as descriptors;
+import Std.DynamicForeign.ForeignValue as foreign_values;
+import Std.DynamicForeign.Linker as linkers;
+import Std.DynamicForeign.SymbolLookup as lookups;
+import Std.DynamicForeign.MemoryLayout as memory_layouts;
+import Std.DynamicForeign.MemorySegment as segments;
+import Std.DynamicForeign.ValueLayout as value_layouts;
+import Std.Reflect.Ffi.Abi as abi;
+import Std.Reflect.Internal.Model as model;
 
 /// @brief Dynamic foreign calls from reflected values (docs/design/Reflect030.md, The packages): a
 /// `ForeignSymbol` is a native function found by name with its C signature, and a `CallFrame` collects

@@ -2,12 +2,12 @@
 // the number of workers. The items carry scalars, text, tuples, payload
 // enums, and a function value with a transferable capture. Items and tasks
 // may call kernel-backed library code: a kernel call is not a host request.
-let console = import:Std.Io.Console;
-let crc32s = import:Std.Digest.Crc32;
-let sha256s = import:Std.Digest.Sha256;
-let strings = import:Std.Text.Strings;
-let program = import:Std.Program;
-let parallel = import:Std.Concurrent.Parallel;
+import Std.Io.Console as console;
+import Std.Digest.Crc32 as crc32s;
+import Std.Digest.Sha256 as sha256s;
+import Std.Text.Strings as strings;
+import Std.Program as program;
+import Std.Concurrent.Parallel as parallel;
 
 let Shape = enum (Dot, Circle(int), Box { width: int, height: int });
 

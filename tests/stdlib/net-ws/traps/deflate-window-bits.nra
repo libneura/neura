@@ -1,7 +1,7 @@
 // status: 134
 // stderr: invalid argument: window bits
-let deflate = import:Std.Net.Realtime.Ws.PermessageDeflate;
-let program = import:Std.Program;
+import Std.Net.Realtime.Ws.PermessageDeflate as deflate;
+import Std.Program as program;
 
 // A server policy may ask for a client window of 8 to 15 bits only.
 export let Main = module:program.Entry (

@@ -1,6 +1,6 @@
 // A recursive enum whose `Next` payload is boxed. storage_tests corrupts the
 // construct's payload order and expects the storage check to stop.
-let program = import:Std.Program;
+import Std.Program as program;
 
 let Rows = enum (Row(int), Next(Rows));
 

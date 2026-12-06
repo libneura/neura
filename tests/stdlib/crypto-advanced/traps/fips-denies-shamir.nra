@@ -1,8 +1,8 @@
 // status: 134
 // stderr: explicit program failure \(trap reason 3\): denied: Shamir is not allowed under the Fips140_3 policy
-let crypto_policy = import:Std.Crypto.Core.CryptoPolicy;
-let program = import:Std.Program;
-let sss = import:Std.Crypto.Advanced.Sss;
+import Std.Crypto.Core.CryptoPolicy as crypto_policy;
+import Std.Program as program;
+import Std.Crypto.Advanced.Sss as sss;
 
 let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

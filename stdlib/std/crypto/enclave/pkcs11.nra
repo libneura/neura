@@ -1,6 +1,6 @@
-let.promote _ = import:Std.Core.Result;
-let error = import:Std.Core.Error;
-let versioned = import:Std.Crypto.Enclave.VersionedKeyStore;
+import * from Std.Core.Result;
+import Std.Core.Error as error;
+import Std.Crypto.Enclave.VersionedKeyStore as versioned;
 
 /// @brief A PKCS #11 token-backed key store provider.
 /// @see [Std.Crypto.Enclave.Pkcs11](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-Pkcs11)

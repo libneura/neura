@@ -1,5 +1,5 @@
-let.promote _ = import:Std.Net.Quic.CongestionController;
-let.promote _ = import:Std.Time.Duration;
+import * from Std.Net.Quic.CongestionController;
+import * from Std.Time.Duration;
 
 /// @brief LEDBAT, Low Extra Delay Background Transport (RFC 6817 section 2.4.2), as a QUIC congestion
 /// controller for background transfers that yield to other traffic.

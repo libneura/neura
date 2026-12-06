@@ -1,14 +1,14 @@
-let.promote _ = import:Std.Core.Error;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Crypto.AeadCipher;
-let.promote _ = import:Std.Crypto.Algorithm;
-let.promote _ = import:Std.Crypto.SymmetricKey;
-let aead = import:Std.Crypto.Internal.Aead;
-let aes = import:Std.Crypto.Internal.Aes;
-let constant_time = import:Std.Crypto.Core.ConstantTime;
-let crypto_policy = import:Std.Crypto.Core.CryptoPolicy;
-let gf128 = import:Std.Crypto.Internal.Gf128;
-let words = import:Std.Crypto.Internal.Words;
+import * from Std.Core.Error;
+import * from Std.Core.Result;
+import * from Std.Crypto.AeadCipher;
+import * from Std.Crypto.Algorithm;
+import * from Std.Crypto.SymmetricKey;
+import Std.Crypto.Internal.Aead as aead;
+import Std.Crypto.Internal.Aes as aes;
+import Std.Crypto.Core.ConstantTime as constant_time;
+import Std.Crypto.Core.CryptoPolicy as crypto_policy;
+import Std.Crypto.Internal.Gf128 as gf128;
+import Std.Crypto.Internal.Words as words;
 
 /// @brief AES-GCM of NIST SP 800-38D with 96-bit nonces and 128-bit tags (Stdlib.md section 21.7).
 ///

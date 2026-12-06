@@ -1,11 +1,11 @@
 // Recursive enums through reflection (docs/lang/Types.md, "Recursive enums"): a boxed payload is one reference
 // word in the descriptor's layout, its payload descriptor names the enum itself, and a dynamic value reads,
 // builds and encodes through the boxes as a program does.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let types = import:Std.Reflect.Type.TypeDescriptor;
-let variants = import:Std.Reflect.Dynamic.Variant;
-let bridge = import:Std.Reflect.Codec.JsonBridge;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Reflect.Type.TypeDescriptor as types;
+import Std.Reflect.Dynamic.Variant as variants;
+import Std.Reflect.Codec.JsonBridge as bridge;
 
 let Ints = enum (Nil, Cons(int32, Ints));
 let Tree = enum (Leaf(int32), Node { left: Tree, right: Tree });

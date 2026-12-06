@@ -1,7 +1,8 @@
-let.promote json = import:Std.Encoding.Json;
-let attributes = import:Std.Reflect.Attribute.Attributes;
-let model = import:Std.Reflect.Internal.Model;
-let kinds = import:Std.Reflect.Type.TypeKind;
+import Std.Encoding.Json as json;
+import * from Std.Encoding.Json;
+import Std.Reflect.Attribute.Attributes as attributes;
+import Std.Reflect.Internal.Model as model;
+import Std.Reflect.Type.TypeKind as kinds;
 
 /// @brief Schemas from type descriptors (docs/design/Reflect030.md, The packages): the JSON Schema (draft 2020-12)
 /// of the JSON that `Std.Reflect.Codec.JsonBridge` writes for a type, a Protocol Buffers (proto3) definition, and a

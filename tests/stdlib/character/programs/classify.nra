@@ -1,8 +1,8 @@
-let character = import:Std.Core.Character;
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let string = import:Std.Core.String;
-let unicode_script = import:Std.Core.UnicodeScript;
+import Std.Core.Character as character;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Core.String as string;
+import Std.Core.UnicodeScript as unicode_script;
 
 // Prints the category, script, and case mappings of each character of a
 // mixed-script string.

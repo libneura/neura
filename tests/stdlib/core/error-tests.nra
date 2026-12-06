@@ -1,5 +1,5 @@
-let error = import:Std.Core.Error;
-let test = import:Std.Test;
+import Std.Core.Error as error;
+import Std.Test as test;
 
 let ErrorTests = module (
     let Declined = class:error.ErrorDetail (

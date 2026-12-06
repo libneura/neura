@@ -1,7 +1,7 @@
-let console = import:Std.Io.Console;
-let errors = import:Std.Core.Error;
-let test = import:Std.Test;
-let variadic = import:Std.Core.Variadic;
+import Std.Io.Console as console;
+import Std.Core.Error as errors;
+import Std.Test as test;
+import Std.Core.Variadic as variadic;
 
 let FormattingTests = module (
     let Label = class (

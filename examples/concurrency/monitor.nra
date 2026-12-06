@@ -3,8 +3,8 @@
 // functions. The compiler checks each promise: an exported method left out of
 // synchronized, a let field in the #Immutable class, or a write to a module
 // binding in a #Pure function is a compile-time error.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 /// A reading taken by one sensor. Nothing in it changes after construction,
 /// so tasks may share it.

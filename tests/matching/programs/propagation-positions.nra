@@ -2,10 +2,11 @@
 // expression-bodied function that may be inlined, in a loop condition, on the
 // right of `&&` and in a for loop's step; and a lambda in an arm that captures a
 // binding of a nested pattern (docs/design/Matching030.md).
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let.promote _ = import:Std.Core.Result;
-let.promote errors = import:Std.Core.Error;
+import Std.Io.Console as console;
+import Std.Program as program;
+import * from Std.Core.Result;
+import Std.Core.Error as errors;
+import * from Std.Core.Error;
 let failure = errors.custom("E1", "bad");
 let calls = 0;
 let parse = func(t: string) -> Result<int> => t == "bad" ? Result<int>.Err(failure) : Result<int>.Ok(1);

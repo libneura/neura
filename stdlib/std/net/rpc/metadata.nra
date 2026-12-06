@@ -1,10 +1,10 @@
-let base64 = import:Std.Encoding.Base64;
-let errors = import:Std.Core.Error;
-let hashing = import:Std.Core.Hash;
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
-let strings = import:Std.Text.Strings;
-let.promote _ = import:Std.Core.Unit;
+import Std.Encoding.Base64 as base64;
+import Std.Core.Error as errors;
+import Std.Core.Hash as hashing;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
+import Std.Text.Strings as strings;
+import * from Std.Core.Unit;
 
 /// @brief gRPC call metadata: ASCII headers and binary `-bin` headers (gRPC over HTTP/2, "Custom-Metadata";
 /// doc/PROTOCOL-HTTP2.md in grpc/grpc, fetched to std-net/rfc/grpc-PROTOCOL-HTTP2.md).

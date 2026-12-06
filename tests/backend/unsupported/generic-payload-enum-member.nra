@@ -1,6 +1,6 @@
 // expect: 13:20 type V has no member 'to_string' in this specialization
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let Main = module:program.Entry (
     let V = enum (Null, Value(any));

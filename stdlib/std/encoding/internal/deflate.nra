@@ -1,6 +1,6 @@
-let.promote _ = import:Std.Core.Error;
-let.promote _ = import:Std.Core.Result;
-let kernels = import:Std.Internal.Kernels.Digest;
+import * from Std.Core.Error;
+import * from Std.Core.Result;
+import Std.Internal.Kernels.Digest as kernels;
 
 /// @brief DEFLATE compression and decompression (RFC 1951), raw and inside the zlib (RFC 1950) and gzip
 /// (RFC 1952) formats. Internal: only library source may import it. It is meant for

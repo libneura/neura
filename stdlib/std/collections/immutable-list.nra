@@ -1,8 +1,8 @@
-let.promote _ = import:Std.Collections.Iterator;
-let.promote _ = import:Std.Collections.List;
-let optional = import:Std.Core.Optional;
-let ordering = import:Std.Core.Ordering;
-let sorting = import:Std.Collections.Sorting;
+import * from Std.Collections.Iterator;
+import * from Std.Collections.List;
+import Std.Core.Optional as optional;
+import Std.Core.Ordering as ordering;
+import Std.Collections.Sorting as sorting;
 
 /// @brief Lists with a shallow copy of the supplied elements in read-only storage.
 /// The positions are fixed at construction, so iterators need no modification check.

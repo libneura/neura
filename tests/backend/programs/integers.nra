@@ -1,8 +1,8 @@
 // Integer semantics: truncating division and remainder, checked conversions,
 // the int and byte aliases, collection length, and boundary literals. Each
 // check prints its label when the computed value matches.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let Integers = module:program.Entry (
     let report = func(holds: bool, label: string) -> void {

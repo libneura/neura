@@ -1,6 +1,6 @@
-let program = import:Std.Program;
-let channels = import:Std.Concurrent.Channel;
-let guarded = import:Std.Concurrent.Guarded;
+import Std.Program as program;
+import Std.Concurrent.Channel as channels;
+import Std.Concurrent.Guarded as guarded;
 
 .Immutable
 let Session = class(

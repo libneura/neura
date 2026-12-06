@@ -1,13 +1,13 @@
 // Deadlines and timers (Concurrency.md sections 6 and 7). They read the run's monotonic clock, so the run needs
 // --allow-clock, and the output never contains a duration: only which operation ended and how.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let cancellation = import:Std.Concurrent.Cancellation;
-let channels = import:Std.Concurrent.Channel;
-let durations = import:Std.Time.Duration;
-let optional = import:Std.Core.Optional;
-let result = import:Std.Core.Result;
-let timers = import:Std.Concurrent.Timer;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Concurrent.Cancellation as cancellation;
+import Std.Concurrent.Channel as channels;
+import Std.Time.Duration as durations;
+import Std.Core.Optional as optional;
+import Std.Core.Result as result;
+import Std.Concurrent.Timer as timers;
 
 let received = func(r: channels.Received<int>) -> string => match (r) {
     channels.Received.Value(value) => "value " + value.to_string(),

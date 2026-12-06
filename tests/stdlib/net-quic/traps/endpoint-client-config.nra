@@ -1,14 +1,14 @@
 // status: 134
 // stderr: invalid argument: a QUIC endpoint needs a server configuration
 // Binding an endpoint with a client configuration is a programming error.
-let config = import:Std.Net.Quic.QuicConfig;
-let connections = import:Std.Net.Quic.QuicConnection;
-let duration = import:Std.Time.Duration;
-let endpoint = import:Std.Net.Quic.QuicEndpoint;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
-let socket_addr = import:Std.Net.Core.SocketAddr;
-let tls = import:Std.Net.Tls.TlsConfig;
+import Std.Net.Quic.QuicConfig as config;
+import Std.Net.Quic.QuicConnection as connections;
+import Std.Time.Duration as duration;
+import Std.Net.Quic.QuicEndpoint as endpoint;
+import Std.Program as program;
+import Std.Core.Result as result;
+import Std.Net.Core.SocketAddr as socket_addr;
+import Std.Net.Tls.TlsConfig as tls;
 
 export let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

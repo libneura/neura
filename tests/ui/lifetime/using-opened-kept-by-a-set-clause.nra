@@ -1,8 +1,8 @@
 // E0475 (RULINGS-12): the same set clause, with the resource made by a
 // function.
-let closeable = import:Std.Io.Closeable;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Core.Unit;
+import Std.Io.Closeable as closeable;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
 
 let kept_any: Resource = nil;
 let stored: bool = false;

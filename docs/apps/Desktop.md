@@ -10,10 +10,10 @@ A desktop child is a program whose `main` returns `Std.Desktop.run_application(r
 
 <!-- example: check -->
 ```neura
-let desktop = import:Std.Desktop;
-let program = import:Std.Program;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Core.Unit;
+import Std.Desktop as desktop;
+import Std.Program as program;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
 
 let Parts = module:program.Entry (
     // A bridge operation runs as its own task: it reaches the host through call.host() and call.window().

@@ -1,5 +1,5 @@
 // expect: 11:5 the program has more than one entry point
-let program = import:Std.Program;
+import Std.Program as program;
 
 let First = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

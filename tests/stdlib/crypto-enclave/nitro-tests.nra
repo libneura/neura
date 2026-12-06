@@ -1,13 +1,13 @@
 // test-options: --gpu=off --deny-all --max-steps 1600000000
-let.promote _ = import:Std.Core.Optional;
-let error = import:Std.Core.Error;
-let hex = import:Std.Encoding.Hex;
-let instant = import:Std.Time.Instant;
-let int32s = import:Std.Core.Int32;
-let int64s = import:Std.Core.Int64;
-let nitro = import:Std.Crypto.Enclave.Nitro;
-let test = import:Std.Test;
-let vectors = import:NitroVectors;
+import * from Std.Core.Optional;
+import Std.Core.Error as error;
+import Std.Encoding.Hex as hex;
+import Std.Time.Instant as instant;
+import Std.Core.Int32 as int32s;
+import Std.Core.Int64 as int64s;
+import Std.Crypto.Enclave.Nitro as nitro;
+import Std.Test as test;
+import NitroVectors as vectors;
 
 let NitroTests = module (
     let bytes = func(text: string) -> uint8[list] => test.assert_ok(hex.decode(text));

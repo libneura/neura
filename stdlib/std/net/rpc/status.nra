@@ -1,10 +1,10 @@
-let errors = import:Std.Core.Error;
-let hashing = import:Std.Core.Hash;
-let metadata = import:Std.Net.Rpc.Metadata;
-let.promote _ = import:Std.Core.Optional;
-let proto = import:Std.Net.Rpc.ProtoWire;
-let.promote _ = import:Std.Core.Result;
-let strings = import:Std.Text.Strings;
+import Std.Core.Error as errors;
+import Std.Core.Hash as hashing;
+import Std.Net.Rpc.Metadata as metadata;
+import * from Std.Core.Optional;
+import Std.Net.Rpc.ProtoWire as proto;
+import * from Std.Core.Result;
+import Std.Text.Strings as strings;
 
 /// @brief gRPC status: the 17 canonical codes, the HTTP mappings, the `grpc-status`, `grpc-message` and
 /// `grpc-status-details-bin` trailers, and the bridge to `Std.Core.Error`.

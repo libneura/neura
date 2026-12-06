@@ -4,8 +4,8 @@
 // 40 s; the search now refuses a block whose sets pass a limit
 // (src/lift/recognize.cpp, BlockModel), and the block runs by reference.
 // tests/backend/cli.cmake runs it with tier statistics.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let WideSum = module:program.Entry (
     let add_all = func(

@@ -1,4 +1,4 @@
-let list = import:Std.Collections.List;
+import Std.Collections.List as list;
 
 /// @brief Helpers for built-in lists (Stdlib.md section 9.11) and the comparison of
 /// list collections of different classes (section 9.10). An index outside a

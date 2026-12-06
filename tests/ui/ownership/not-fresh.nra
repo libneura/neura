@@ -1,5 +1,5 @@
 // E0465: a UniquePointer takes a value that nothing else refers to.
-let.promote _ = import:Std.Core.Pointer;
+import * from Std.Core.Pointer;
 
 let Point = class (
     export let x: int64 = 0;

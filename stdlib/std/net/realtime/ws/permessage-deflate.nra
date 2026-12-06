@@ -1,11 +1,11 @@
-let close_status = import:Std.Net.Realtime.Ws.CloseStatus;
-let core = import:Std.Encoding.Internal.Deflate;
-let errors = import:Std.Core.Error;
-let exts = import:Std.Net.Realtime.Ws.Extensions;
-let.promote _ = import:Std.Net.Realtime.Ws.Frame;
-let hashing = import:Std.Core.Hash;
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
+import Std.Net.Realtime.Ws.CloseStatus as close_status;
+import Std.Encoding.Internal.Deflate as core;
+import Std.Core.Error as errors;
+import Std.Net.Realtime.Ws.Extensions as exts;
+import * from Std.Net.Realtime.Ws.Frame;
+import Std.Core.Hash as hashing;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
 
 /// @brief The permessage-deflate extension (RFC 7692): negotiation and message compression.
 ///

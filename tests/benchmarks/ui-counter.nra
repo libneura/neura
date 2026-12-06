@@ -3,12 +3,12 @@
 // Budget B-W8 on the model host: n clicks on a mounted counter component, each a turn that updates
 // its state, renders it once and commits. The figures cover the Neura side of a turn only: the
 // model host does not reconcile views against a document.
-let console = import:Std.Io.Console;
-let int32s = import:Std.Core.Int32;
-let model = import:Std.Ui.ModelHost;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
-let ui = import:Std.Ui;
+import Std.Io.Console as console;
+import Std.Core.Int32 as int32s;
+import Std.Ui.ModelHost as model;
+import Std.Program as program;
+import Std.Core.Result as result;
+import Std.Ui as ui;
 
 let counter_view = html(count: int32, on_add: func(ui.ClickEvent) -> void) {
     <button type="button" on:click={on_add}>{count}</button>

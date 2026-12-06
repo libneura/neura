@@ -1,8 +1,8 @@
-let.promote _ = import:Std.Crypto.Algorithm;
-let blake2b = import:Std.Crypto.Internal.Blake2b;
-let crypto_policy = import:Std.Crypto.Core.CryptoPolicy;
-let hashing = import:Std.Core.Hash;
-let words = import:Std.Crypto.Internal.Words;
+import * from Std.Crypto.Algorithm;
+import Std.Crypto.Internal.Blake2b as blake2b;
+import Std.Crypto.Core.CryptoPolicy as crypto_policy;
+import Std.Core.Hash as hashing;
+import Std.Crypto.Internal.Words as words;
 
 /// @brief Argon2id, version 0x13, of RFC 9106 (Stdlib.md section 21.6).
 ///

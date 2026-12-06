@@ -1,7 +1,7 @@
 // Case 75: a returned capturing generator without new requires E0479.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let sequence = import:Std.Collections.Sequence;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Collections.Sequence as sequence;
 let make = func(base: int) -> func() -> sequence.Sequence<int> {
     return iterator() -> int {
         yield base;

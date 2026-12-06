@@ -1,10 +1,10 @@
 // test-options: --gpu=off --max-steps 1000000000
-let algorithms = import:Std.Crypto.Algorithm;
-let ed25519 = import:Std.Crypto.Asymmetric.Ed25519;
-let hex = import:Std.Encoding.Hex;
-let paseto = import:Std.Crypto.Token.Paseto;
-let test = import:Std.Test;
-let vectors = import:PasetoVectors;
+import Std.Crypto.Algorithm as algorithms;
+import Std.Crypto.Asymmetric.Ed25519 as ed25519;
+import Std.Encoding.Hex as hex;
+import Std.Crypto.Token.Paseto as paseto;
+import Std.Test as test;
+import PasetoVectors as vectors;
 
 let PasetoPublicTests = module (
     let bytes = func(text: string) -> uint8[list] => test.assert_ok(hex.decode(text));

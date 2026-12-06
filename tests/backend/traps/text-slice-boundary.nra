@@ -1,7 +1,7 @@
 // status: 132
 // stderr: text slice endpoints must be on UTF-8 boundaries.*text-slice-boundary[.]nra:
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

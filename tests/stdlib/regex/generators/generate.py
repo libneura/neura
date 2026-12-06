@@ -15,11 +15,11 @@ def run(script):
                          text=True, check=True).stdout
     return out.rstrip('\n').split('\n')
 
-SUPPORT = r'''let error = import:Std.Core.Error;
-let optional = import:Std.Core.Optional;
-let regex = import:Std.Text.Regex;
-let result = import:Std.Core.Result;
-let test = import:Std.Test;
+SUPPORT = r'''import Std.Core.Error as error;
+import Std.Core.Optional as optional;
+import Std.Text.Regex as regex;
+import Std.Core.Result as result;
+import Std.Test as test;
 
 // Shared checks for the regex tests. `check` compares find_all with an
 // expected list holding, per match, the start and end byte offsets of group

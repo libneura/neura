@@ -1,9 +1,9 @@
-let errors = import:Std.Core.Error;
-let optional = import:Std.Core.Optional;
-let parser = import:Std.Net.Realtime.Sse.Parser;
-let sse_event = import:Std.Net.Realtime.Sse.SseEvent;
-let strings = import:Std.Text.Strings;
-let test = import:Std.Test;
+import Std.Core.Error as errors;
+import Std.Core.Optional as optional;
+import Std.Net.Realtime.Sse.Parser as parser;
+import Std.Net.Realtime.Sse.SseEvent as sse_event;
+import Std.Text.Strings as strings;
+import Std.Test as test;
 
 // The event-stream parser. The example streams marked "WHATWG" are copied from WHATWG HTML, section 9.2
 // ("Server-sent events"; sections 9.2.1 and 9.2.6), Living Standard fetched 2026-11-17.

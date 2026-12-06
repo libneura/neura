@@ -1,5 +1,5 @@
-let ui = import:Std.Ui;
-let storage = import:Std.Ui.Internal.Storage;
+import Std.Ui as ui;
+import Std.Ui.Internal.Storage as storage;
 
 /// @brief Constructs a view from typed slot values in render order.
 ///

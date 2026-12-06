@@ -1,7 +1,7 @@
-let hash_map = import:Std.Collections.HashMap;
-let.promote _ = import:Std.Collections.Iterator;
-let.promote _ = import:Std.Collections.Map;
-let optional = import:Std.Core.Optional;
+import Std.Collections.HashMap as hash_map;
+import * from Std.Collections.Iterator;
+import * from Std.Collections.Map;
+import Std.Core.Optional as optional;
 
 /// @brief Maps whose associations are fixed at construction. Keys use `equals` and
 /// `hash_code`. Iteration follows the order of entries supplied to `of`.

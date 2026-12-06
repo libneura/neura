@@ -1,6 +1,6 @@
 // Only an interface can be proxied (E1300).
-let proxies = import:Std.Reflect.Proxy.DynamicProxy;
-let variants = import:Std.Reflect.Dynamic.Variant;
+import Std.Reflect.Proxy.DynamicProxy as proxies;
+import Std.Reflect.Dynamic.Variant as variants;
 
 let Plain = class ( );
 

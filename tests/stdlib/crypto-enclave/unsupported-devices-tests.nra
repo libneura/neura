@@ -1,12 +1,12 @@
 // test-options: --gpu=off --deny-fs --deny-net --deny-native --deny-entropy
-let cloud_kms = import:Std.Crypto.Enclave.CloudKms;
-let dcap = import:Std.Crypto.Enclave.Dcap;
-let error = import:Std.Core.Error;
-let nitro = import:Std.Crypto.Enclave.Nitro;
-let pkcs11 = import:Std.Crypto.Enclave.Pkcs11;
-let sev_snp = import:Std.Crypto.Enclave.SevSnp;
-let test = import:Std.Test;
-let tpm = import:Std.Crypto.Enclave.Tpm;
+import Std.Crypto.Enclave.CloudKms as cloud_kms;
+import Std.Crypto.Enclave.Dcap as dcap;
+import Std.Core.Error as error;
+import Std.Crypto.Enclave.Nitro as nitro;
+import Std.Crypto.Enclave.Pkcs11 as pkcs11;
+import Std.Crypto.Enclave.SevSnp as sev_snp;
+import Std.Test as test;
+import Std.Crypto.Enclave.Tpm as tpm;
 
 let UnsupportedDevicesTests = module (
     let assert_unsupported = func(cause: error.Error, expected_message: string) {

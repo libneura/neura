@@ -1,8 +1,8 @@
 // Runs examples/guide/errors.nra against a missing file. With files granted
 // it also reads a real one; with --deny-fs, the read is denied.
-let console = import:Std.Io.Console;
-let errors = import:Errors;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Errors as errors;
+import Std.Program as program;
 
 export let ErrorsDriver = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

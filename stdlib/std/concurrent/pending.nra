@@ -1,10 +1,10 @@
-let started = import:Std.Concurrent.Internal.Started;
-let host_error = import:Std.Core.Internal.HostError;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Core.Unit;
-let.promote _ = import:Std.Time.Duration;
-let closeable = import:Std.Io.Closeable;
-let reflect_policy = import:Std.Reflect.Core.ReflectPolicy;
+import Std.Concurrent.Internal.Started as started;
+import Std.Core.Internal.HostError as host_error;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
+import * from Std.Time.Duration;
+import Std.Io.Closeable as closeable;
+import Std.Reflect.Core.ReflectPolicy as reflect_policy;
 
 /// @brief A host operation that was started rather than awaited (Concurrency.md section 6): its task goes on,
 /// and `wait()` or a `select` arm `p.wait()` collects the result later. Only the library makes one: each

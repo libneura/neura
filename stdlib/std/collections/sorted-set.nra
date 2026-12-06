@@ -1,5 +1,5 @@
-let optional = import:Std.Core.Optional;
-let.promote _ = import:Std.Collections.Set;
+import Std.Core.Optional as optional;
+import * from Std.Collections.Set;
 
 /// @brief A set ordered by its comparator (TreeSet). Positions are by the
 /// comparator, never by equals.

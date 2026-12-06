@@ -1,4 +1,4 @@
-let kernels = import:Std.Internal.Kernels.Digest;
+import Std.Internal.Kernels.Digest as kernels;
 
 /// @brief SHA-256 (FIPS 180-4; Stdlib.md section 13.2).
 ///

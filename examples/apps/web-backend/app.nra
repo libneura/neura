@@ -3,15 +3,15 @@
 // server echoes with POST /api/echo. A reverse proxy serves the bundle and passes /api/ to neura-server-host, so
 // the page and the server share one origin. Each call runs as a command, so the page keeps taking input while it
 // waits, and its outcome is shown in the status line.
-let commands = import:Std.Ui.Commands;
-let console = import:Std.Io.Console;
-let error = import:Std.Core.Error;
-let http = import:Std.Net.Http.Fetch;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
-let strings = import:Std.Text.Strings;
-let ui = import:Std.Ui;
-let web = import:Std.Web;
+import Std.Ui.Commands as commands;
+import Std.Io.Console as console;
+import Std.Core.Error as error;
+import Std.Net.Http.Fetch as http;
+import Std.Program as program;
+import Std.Core.Result as result;
+import Std.Text.Strings as strings;
+import Std.Ui as ui;
+import Std.Web as web;
 
 const PageStyles = css {
     .page { font-family: system-ui, sans-serif; max-width: 30rem; margin: 3rem auto; }

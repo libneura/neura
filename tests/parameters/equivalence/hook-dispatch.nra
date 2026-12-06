@@ -1,6 +1,6 @@
 // Object casts, constructor shorthand and a virtual method use written order.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 let log: string = "";
 
 let Session = class (

@@ -1,7 +1,7 @@
 // A payload that holds its own enum is boxed, and a box is heap storage: like a class field, it cannot keep an array
 // (E0451), a global one included. The error is at the construction that boxes the payload. A list is the owned
 // alternative, so boxing one is accepted.
-let program = import:Std.Program;
+import Std.Program as program;
 
 let Rows = enum (Row(int[]), Items(int[list]), Next(Rows));
 

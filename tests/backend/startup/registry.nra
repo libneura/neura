@@ -1,5 +1,5 @@
 // Imported by main.nra and by helper.nra: its startup block runs once.
-let console = import:Std.Io.Console;
+import Std.Io.Console as console;
 
 export let Registry = module (
     export let count: int32 = 2;

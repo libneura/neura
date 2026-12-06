@@ -469,10 +469,10 @@ NEURA_TEST(heap, compiled_paths_declare_element_widths) {
     // text), collection literals, and the launch arguments.
     const auto path = fs::temp_directory_path() / "neura-heap-tests" / "widths.nra";
     fs::create_directories(path.parent_path());
-    std::ofstream(path) << R"(let console = import:Std.Io.Console;
-let sha256s = import:Std.Digest.Sha256;
-let program = import:Std.Program;
-let parallel = import:Std.Concurrent.Parallel;
+    std::ofstream(path) << R"(import Std.Io.Console as console;
+import Std.Digest.Sha256 as sha256s;
+import Std.Program as program;
+import Std.Concurrent.Parallel as parallel;
 
 let twice = func(x: int) -> int => x + x;
 let echo = func(text: string) -> string => text + "!";

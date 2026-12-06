@@ -1,4 +1,4 @@
-let native = import:Std.DynamicForeign.Internal.Native;
+import Std.DynamicForeign.Internal.Native as native;
 
 /// @brief The lifetime shared by an arena and the segments and libraries it owns (ForeignInterop.md).
 ///

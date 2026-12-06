@@ -1,7 +1,7 @@
 // Edge case 69: an any for an untyped variadic parameter.
-let.promote _ = import:Std.Core.Optional;
+import * from Std.Core.Optional;
 let Shape = class ( export let sides: int = 0; );
-let console = import:Std.Io.Console;
+import Std.Io.Console as console;
 let show = func(v: any) {
     console.println("{}", v);
 };

@@ -1,13 +1,13 @@
 // test-options: --allow-net
-let closeable = import:Std.Io.Closeable;
-let duration = import:Std.Time.Duration;
-let error = import:Std.Core.Error;
-let result = import:Std.Core.Result;
-let strings = import:Std.Text.Strings;
-let tcp_listener = import:Std.Net.TcpListener;
-let tcp_stream = import:Std.Net.TcpStream;
-let test = import:Std.Test;
-let unit = import:Std.Core.Unit;
+import Std.Io.Closeable as closeable;
+import Std.Time.Duration as duration;
+import Std.Core.Error as error;
+import Std.Core.Result as result;
+import Std.Text.Strings as strings;
+import Std.Net.TcpListener as tcp_listener;
+import Std.Net.TcpStream as tcp_stream;
+import Std.Test as test;
+import Std.Core.Unit as unit;
 
 // Runs against real sockets on the loopback interface.
 let NetTests = module (

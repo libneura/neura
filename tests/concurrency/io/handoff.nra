@@ -5,16 +5,16 @@
 // connections accept_handle fails without taking a connection; of two tasks
 // adopting one handle exactly one gets the stream; adopting a connection again
 // or after it closed fails; and close releases a connection no task serves.
-let accepted = import:Std.Net.AcceptedConnection;
-let channels = import:Std.Concurrent.Channel;
-let console = import:Std.Io.Console;
-let durations = import:Std.Time.Duration;
-let errors = import:Std.Core.Error;
-let listeners = import:Std.Net.TcpListener;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
-let streams = import:Std.Net.TcpStream;
-let unit = import:Std.Core.Unit;
+import Std.Net.AcceptedConnection as accepted;
+import Std.Concurrent.Channel as channels;
+import Std.Io.Console as console;
+import Std.Time.Duration as durations;
+import Std.Core.Error as errors;
+import Std.Net.TcpListener as listeners;
+import Std.Program as program;
+import Std.Core.Result as result;
+import Std.Net.TcpStream as streams;
+import Std.Core.Unit as unit;
 
 let bytes_of = func(text: string) -> uint8[list] {
     let out: uint8[list] = new;

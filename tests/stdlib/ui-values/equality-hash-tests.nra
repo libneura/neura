@@ -1,11 +1,11 @@
-let controls = import:Std.Ui.Controls;
-let error = import:Std.Core.Error;
-let forms = import:Std.Ui.Forms;
-let frozen = import:Std.Collections.Frozen;
-let model = import:Std.Ui.ModelHost;
-let result = import:Std.Core.Result;
-let test = import:Std.Test;
-let ui = import:Std.Ui;
+import Std.Ui.Controls as controls;
+import Std.Core.Error as error;
+import Std.Ui.Forms as forms;
+import Std.Collections.Frozen as frozen;
+import Std.Ui.ModelHost as model;
+import Std.Core.Result as result;
+import Std.Test as test;
+import Std.Ui as ui;
 
 let button_view = html(on_press: func(ui.ClickEvent) -> void) {
     <button type="button" on:click={on_press}>x</button>

@@ -1,12 +1,12 @@
-let errors = import:Std.Core.Error;
-let hex = import:Std.Encoding.Hex;
-let ipv4 = import:Std.Net.Core.Ipv4Addr;
-let ipv6 = import:Std.Net.Core.Ipv6Addr;
-let messages = import:Std.Net.Dns.Message;
-let names = import:Std.Net.Dns.Name;
-let optional = import:Std.Core.Optional;
-let result = import:Std.Core.Result;
-let test = import:Std.Test;
+import Std.Core.Error as errors;
+import Std.Encoding.Hex as hex;
+import Std.Net.Core.Ipv4Addr as ipv4;
+import Std.Net.Core.Ipv6Addr as ipv6;
+import Std.Net.Dns.Message as messages;
+import Std.Net.Dns.Name as names;
+import Std.Core.Optional as optional;
+import Std.Core.Result as result;
+import Std.Test as test;
 
 // The message codec (RFC 1035 section 4) with every supported record type.
 //

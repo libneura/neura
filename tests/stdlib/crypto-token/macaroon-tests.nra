@@ -1,9 +1,9 @@
 // test-options: --gpu=off --max-steps 200000000 --deny-entropy
-let base64 = import:Std.Encoding.Base64;
-let hex = import:Std.Encoding.Hex;
-let macaroons = import:Std.Crypto.Token.Macaroon;
-let test = import:Std.Test;
-let vectors = import:MacaroonVectors;
+import Std.Encoding.Base64 as base64;
+import Std.Encoding.Hex as hex;
+import Std.Crypto.Token.Macaroon as macaroons;
+import Std.Test as test;
+import MacaroonVectors as vectors;
 
 let MacaroonTests = module (
     let bytes = func(text: string) -> uint8[list] => test.assert_ok(hex.decode(text));

@@ -1,9 +1,9 @@
-let.promote _ = import:Std.Core.Error;
-let hashing = import:Std.Core.Hash;
-let header_map = import:Std.Net.Http.Headers;
-let.promote _ = import:Std.Core.Result;
-let strings = import:Std.Text.Strings;
-let.promote _ = import:Std.Core.Unit;
+import * from Std.Core.Error;
+import Std.Core.Hash as hashing;
+import Std.Net.Http.Headers as header_map;
+import * from Std.Core.Result;
+import Std.Text.Strings as strings;
+import * from Std.Core.Unit;
 
 /// @brief HTTP/3 (RFC 9114) wire data: QUIC variable-length integers (RFC 9000 section 16), frame and stream
 /// types, settings and error codes, and the frame header and SETTINGS payload codecs. Connection and QPACK

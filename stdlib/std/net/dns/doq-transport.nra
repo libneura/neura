@@ -1,12 +1,12 @@
-let errors = import:Std.Core.Error;
-let host_error = import:Std.Core.Internal.HostError;
-let messages = import:Std.Net.Dns.Message;
-let optional = import:Std.Core.Optional;
-let quic = import:Std.Net.Quic.Internal.HostCalls;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Net.Core.SocketAddr;
-let tcp_dns = import:Std.Net.Dns.TcpDnsTransport;
-let transports = import:Std.Net.Dns.DnsTransport;
+import Std.Core.Error as errors;
+import Std.Core.Internal.HostError as host_error;
+import Std.Net.Dns.Message as messages;
+import Std.Core.Optional as optional;
+import Std.Net.Quic.Internal.HostCalls as quic;
+import * from Std.Core.Result;
+import * from Std.Net.Core.SocketAddr;
+import Std.Net.Dns.TcpDnsTransport as tcp_dns;
+import Std.Net.Dns.DnsTransport as transports;
 
 /// @brief DNS over QUIC (RFC 9250): one query per bidirectional QUIC stream, the message with DNS ID 0 behind a
 /// two-byte length (section 4.2), ALPN "doq", port 853.

@@ -1,4 +1,4 @@
-let channels = import:Std.Concurrent.Channel;
+import Std.Concurrent.Channel as channels;
 
 /// @brief A counting semaphore that tasks may share (Concurrency.md section 8). It bounds how many tasks do
 /// something at once.

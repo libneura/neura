@@ -1,13 +1,13 @@
-let certificate = import:Std.Crypto.Pki.Certificate;
-let console = import:Std.Io.Console;
-let hex = import:Std.Encoding.Hex;
-let host_name = import:Std.Crypto.Pki.HostName;
-let instant = import:Std.Time.Instant;
-let int64s = import:Std.Core.Int64;
-let paths = import:Std.Crypto.Pki.PathValidation;
-let verifiers = import:TestVerifiers;
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
+import Std.Crypto.Pki.Certificate as certificate;
+import Std.Io.Console as console;
+import Std.Encoding.Hex as hex;
+import Std.Crypto.Pki.HostName as host_name;
+import Std.Time.Instant as instant;
+import Std.Core.Int64 as int64s;
+import Std.Crypto.Pki.PathValidation as paths;
+import TestVerifiers as verifiers;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
 
 // Runs selected C2SP x509-limbo cases (support/limbo-vectors-*.nra, scripts/crypto-vectors/gen-pki-paths.py)
 // through PathValidation with the generator's signature truth table, and lists every case whose outcome differs

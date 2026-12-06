@@ -1,11 +1,11 @@
-let caches = import:Std.Net.Dns.DnsCache;
-let duration = import:Std.Time.Duration;
-let fixed_clock = import:Std.Time.FixedClock;
-let instant = import:Std.Time.Instant;
-let ipv4 = import:Std.Net.Core.Ipv4Addr;
-let messages = import:Std.Net.Dns.Message;
-let names = import:Std.Net.Dns.Name;
-let test = import:Std.Test;
+import Std.Net.Dns.DnsCache as caches;
+import Std.Time.Duration as duration;
+import Std.Time.FixedClock as fixed_clock;
+import Std.Time.Instant as instant;
+import Std.Net.Core.Ipv4Addr as ipv4;
+import Std.Net.Dns.Message as messages;
+import Std.Net.Dns.Name as names;
+import Std.Test as test;
 
 // The TTL cache: clamps, aging, RFC 2308 negative caching and LRU eviction, over a FixedClock.
 let CacheTests = module (

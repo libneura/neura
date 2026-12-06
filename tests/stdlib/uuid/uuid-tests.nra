@@ -1,8 +1,8 @@
-let error = import:Std.Core.Error;
-let ordering = import:Std.Core.Ordering;
-let randoms = import:Std.Random.Random;
-let test = import:Std.Test;
-let uuids = import:Std.Random.Uuid;
+import Std.Core.Error as error;
+import Std.Core.Ordering as ordering;
+import Std.Random.Random as randoms;
+import Std.Test as test;
+import Std.Random.Uuid as uuids;
 
 let UuidTests = module (
     // Expected text and hash from Python: the generator's fill_bytes(16)

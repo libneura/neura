@@ -1,12 +1,12 @@
-let durations = import:Std.Time.Duration;
-let errors = import:Std.Core.Error;
-let fixed_clocks = import:Std.Time.FixedClock;
-let http = import:Std.Net.Http;
-let instants = import:Std.Time.Instant;
-let pool = import:Std.Net.Http.Pool;
-let result = import:Std.Core.Result;
-let strings = import:Std.Text.Strings;
-let test = import:Std.Test;
+import Std.Time.Duration as durations;
+import Std.Core.Error as errors;
+import Std.Time.FixedClock as fixed_clocks;
+import Std.Net.Http as http;
+import Std.Time.Instant as instants;
+import Std.Net.Http.Pool as pool;
+import Std.Core.Result as result;
+import Std.Text.Strings as strings;
+import Std.Test as test;
 
 // Std.Net.Http.Client over a scripted transport, and the client pool (Std.Net.Http.Pool): per-origin limits,
 // idempotency-aware retries (RFC 9110 sections 9.2.2 and 10.2.3).

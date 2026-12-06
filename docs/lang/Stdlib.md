@@ -491,7 +491,7 @@ A primitive conforms only through its companion module, which declares `module i
 
 <!-- example: check -->
 ```neura
-let.promote _ = import:Std.Core.Arithmetic;
+import * from Std.Core.Arithmetic;
 
 let sum = func<T: Additive<T>>(items: T[]) -> T {
     let total = T.zero();
@@ -740,8 +740,8 @@ A class holding a compiled regular expression. Needs T1 only: its types are all 
 
 <!-- example: check -->
 ```neura
-let character = import:Std.Core.Character;
-let unicode_script = import:Std.Core.UnicodeScript;
+import Std.Core.Character as character;
+import Std.Core.UnicodeScript as unicode_script;
 
 let sigma = character.of(931);
 let lower = sigma.to_lower();                        // σ, U+03C3
@@ -1869,10 +1869,10 @@ Limits: an array lives in its region and has no dynamic value (E1301 where one i
 
 <!-- example: check -->
 ```neura
-let console = import:Std.Io.Console;
-let bridge = import:Std.Reflect.Codec.JsonBridge;
-let types = import:Std.Reflect.Type.TypeDescriptor;
-let variants = import:Std.Reflect.Dynamic.Variant;
+import Std.Io.Console as console;
+import Std.Reflect.Codec.JsonBridge as bridge;
+import Std.Reflect.Type.TypeDescriptor as types;
+import Std.Reflect.Dynamic.Variant as variants;
 
 let Point = record (x: int32, y: int32);
 

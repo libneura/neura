@@ -1,6 +1,6 @@
-let errors = import:Std.Core.Error;
-let.promote _ = import:Std.Net.Quic.CongestionController;
-let.promote _ = import:Std.Core.Result;
+import Std.Core.Error as errors;
+import * from Std.Net.Quic.CongestionController;
+import * from Std.Core.Result;
 
 /// @brief BBR version 3: not available, as a typed `Unsupported`.
 ///

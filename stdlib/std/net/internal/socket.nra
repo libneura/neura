@@ -1,5 +1,5 @@
-let hashing = import:Std.Core.Hash;
-let strings = import:Std.Text.Strings;
+import Std.Core.Hash as hashing;
+import Std.Text.Strings as strings;
 
 /// @brief The host ID of an open socket and the address text it was opened with. Only Std.Net creates one; the
 /// ID never leaves the library.

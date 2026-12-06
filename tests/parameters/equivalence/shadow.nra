@@ -1,7 +1,7 @@
 // A parameter named like the receiver cannot redirect the shorthand's store;
 // the written-out form has no spelling for this, so the test checks the result.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let Shadow = class (
     export let instance: int = 0;

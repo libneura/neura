@@ -1,6 +1,6 @@
-let hash_set = import:Std.Collections.HashSet;
-let.promote _ = import:Std.Collections.Iterator;
-let.promote _ = import:Std.Collections.Set;
+import Std.Collections.HashSet as hash_set;
+import * from Std.Collections.Iterator;
+import * from Std.Collections.Set;
 
 /// @brief Sets whose membership is fixed at construction. Elements use `equals` and
 /// `hash_code`. Iteration follows the order of first occurrence.

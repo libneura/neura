@@ -2,10 +2,10 @@
 // Collatz chain lengths for every start from 1 to n: the longest chain, the
 // start that gives it, and the total length of all chains. The size is the
 // first argument; java/Collatz.java prints the same line.
-let console = import:Std.Io.Console;
-let int32s = import:Std.Core.Int32;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
+import Std.Io.Console as console;
+import Std.Core.Int32 as int32s;
+import Std.Program as program;
+import Std.Core.Result as result;
 
 export let Collatz = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

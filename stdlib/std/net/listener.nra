@@ -1,6 +1,6 @@
-let.promote _ = import:Std.Io.Closeable;
-let.promote _ = import:Std.Net.Endpoint;
-let.promote _ = import:Std.Core.Result;
+import * from Std.Io.Closeable;
+import * from Std.Net.Endpoint;
+import * from Std.Core.Result;
 
 /// @brief An endpoint that accepts inbound connections (docs/design/Net030.md).
 ///

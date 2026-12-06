@@ -1,9 +1,9 @@
 // status: 134
 // stderr: reflection: field x of Point is not writable
 // A record's fields are `last`: Variant.set_field traps (docs/design/Reflect030.md, edge case 6).
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let variants = import:Std.Reflect.Dynamic.Variant;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Reflect.Dynamic.Variant as variants;
 
 let Point = record (x: int32, y: int32);
 

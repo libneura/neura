@@ -1,11 +1,11 @@
-let.promote _ = import:Std.Net.Connector;
-let.promote _ = import:Std.Core.Error;
-let.promote _ = import:Std.Net.Listener;
-let.promote _ = import:Std.Core.Optional;
-let pp = import:Std.Net.Mesh.ProxyProtocol;
-let.promote _ = import:Std.Core.Result;
-let sockets = import:Std.Net.Core.SocketAddr;
-let.promote _ = import:Std.Core.Unit;
+import * from Std.Net.Connector;
+import * from Std.Core.Error;
+import * from Std.Net.Listener;
+import * from Std.Core.Optional;
+import Std.Net.Mesh.ProxyProtocol as pp;
+import * from Std.Core.Result;
+import Std.Net.Core.SocketAddr as sockets;
+import * from Std.Core.Unit;
 
 /// @brief PROXY protocol listeners and connectors: a `Std.Net.Listener` wrapper that reads and removes the
 /// header a load balancer sends first and reports the real client address, and a `Std.Net.Connector` wrapper that

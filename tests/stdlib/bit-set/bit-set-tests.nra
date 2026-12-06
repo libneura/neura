@@ -1,8 +1,8 @@
-let bit_set = import:Std.Collections.BitSet;
-let cell = import:Std.Core.Cell;
-let collection = import:Std.Collections.Collection;
-let mutable_set = import:Std.Collections.MutableSet;
-let test = import:Std.Test;
+import Std.Collections.BitSet as bit_set;
+import Std.Core.Cell as cell;
+import Std.Collections.Collection as collection;
+import Std.Collections.MutableSet as mutable_set;
+import Std.Test as test;
 
 let BitSetTests = module (
     export let test_members_across_words = func() -> void {

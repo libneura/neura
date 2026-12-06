@@ -1,9 +1,9 @@
 // Event ordering in every execution mode (docs/design/Lifetime030.md,
 // Events, edge cases 80 to 83 and 87). An account commits its state, then
 // emits the old and new values it accepted.
-let console = import:Std.Io.Console;
-let events = import:Std.Events.Event;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Events.Event as events;
+import Std.Program as program;
 
 let Account = class (
     let balance: int = 0;

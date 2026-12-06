@@ -1,6 +1,6 @@
-let.promote _ = import:Std.Core.Optional;
-let mp = import:Std.Crypto.Internal.Mp;
-let words = import:Std.Crypto.Internal.Words;
+import * from Std.Core.Optional;
+import Std.Crypto.Internal.Mp as mp;
+import Std.Crypto.Internal.Words as words;
 
 /// @brief The edwards25519 group of RFC 8032, section 5.1: points, the scalar field modulo L, the 32-byte point
 /// and scalar encodings, and equality. Internal: Ed25519, and later ristretto255 and FROST, build on it.

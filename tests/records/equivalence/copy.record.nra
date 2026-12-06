@@ -1,7 +1,7 @@
 // A copy builds the image of the constructor call it stands for, written out
 // in copy.expanded.nra (docs/design/Records030.md, Copy construction).
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let User = record (id: int64, name: string, active: bool);
 

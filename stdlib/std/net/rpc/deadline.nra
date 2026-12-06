@@ -1,12 +1,12 @@
-let calls = import:Std.Net.Rpc.Call;
-let.promote _ = import:Std.Time.Clock;
-let.promote _ = import:Std.Time.Duration;
-let.promote _ = import:Std.Net.Filter;
-let optional = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Net.Service;
-let statuses = import:Std.Net.Rpc.Status;
-let timeouts = import:Std.Net.Rpc.Timeout;
+import Std.Net.Rpc.Call as calls;
+import * from Std.Time.Clock;
+import * from Std.Time.Duration;
+import * from Std.Net.Filter;
+import Std.Core.Optional as optional;
+import * from Std.Core.Result;
+import * from Std.Net.Service;
+import Std.Net.Rpc.Status as statuses;
+import Std.Net.Rpc.Timeout as timeouts;
 
 /// @brief Deadline propagation: a point on a clock's monotonic time line by which a call must finish, and a
 /// `Filter` that passes the remaining budget on as `grpc-timeout` and refuses expired calls with

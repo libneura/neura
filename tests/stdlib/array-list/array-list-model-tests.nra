@@ -1,8 +1,8 @@
-let array_list = import:Std.Collections.ArrayList;
-let model_random = import:ModelRandom;
-let optional = import:Std.Core.Optional;
-let ordering = import:Std.Core.Ordering;
-let test = import:Std.Test;
+import Std.Collections.ArrayList as array_list;
+import ModelRandom as model_random;
+import Std.Core.Optional as optional;
+import Std.Core.Ordering as ordering;
+import Std.Test as test;
 
 // Drives an ArrayList and a plain built-in list with the same seeded
 // operations and compares sizes, contents, iteration order, and results

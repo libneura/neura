@@ -1,5 +1,5 @@
 // E0462: a with_read callback returns the target it borrows.
-let.promote _ = import:Std.Core.Pointer;
+import * from Std.Core.Pointer;
 
 let Point = class (
     export let x: int64 = 0;

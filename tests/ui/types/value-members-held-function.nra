@@ -1,8 +1,8 @@
 // `M` holds `P`, which holds `K`, which holds `J`, which holds a function value, so `to_string` of `H<J, M>` is
 // E0305. Deciding the argument `J` first once left `M` marked as supporting value members, and this program passed
 // `neura check` (lane lang RULINGS-04).
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let J = enum (A(K), B(M), C(func() -> int));
 let K = enum (A(P), B(J));

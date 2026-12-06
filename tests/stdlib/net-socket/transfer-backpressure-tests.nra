@@ -1,12 +1,12 @@
 // test-options: --allow-net
 // host-dependent-counts: TCP can deliver the same stream in different prefix sizes.
-let duration = import:Std.Time.Duration;
-let options = import:Std.Net.Socket.SocketOptions;
-let socket_addr = import:Std.Net.Core.SocketAddr;
-let tcp = import:Std.Net.Socket.TcpSocket;
-let server = import:Std.Net.Socket.TcpServer;
-let test = import:Std.Test;
-let unit = import:Std.Core.Unit;
+import Std.Time.Duration as duration;
+import Std.Net.Socket.SocketOptions as options;
+import Std.Net.Core.SocketAddr as socket_addr;
+import Std.Net.Socket.TcpSocket as tcp;
+import Std.Net.Socket.TcpServer as server;
+import Std.Test as test;
+import Std.Core.Unit as unit;
 
 let TransferBackpressure = module (
     let listen = func -> server.TcpServer {

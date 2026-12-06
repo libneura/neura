@@ -3,20 +3,20 @@
 // just ends, which leaves the flushing to the run's end, or computes until it
 // is killed, which leaves the sending to the driver's background work between
 // slices of the computation.
-let config = import:Std.Net.Quic.QuicConfig;
-let connections = import:Std.Net.Quic.QuicConnection;
-let console = import:Std.Io.Console;
-let durations = import:Std.Time.Duration;
-let errors = import:Std.Core.Error;
-let ip = import:Std.Net.Core.IpAddr;
-let ipv4 = import:Std.Net.Core.Ipv4Addr;
-let optional = import:Std.Core.Optional;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
-let socket_addr = import:Std.Net.Core.SocketAddr;
-let streams = import:Std.Net.Quic.QuicStream;
-let tickets = import:Std.Net.Quic.SessionTicket;
-let tls = import:Std.Net.Tls.TlsConfig;
+import Std.Net.Quic.QuicConfig as config;
+import Std.Net.Quic.QuicConnection as connections;
+import Std.Io.Console as console;
+import Std.Time.Duration as durations;
+import Std.Core.Error as errors;
+import Std.Net.Core.IpAddr as ip;
+import Std.Net.Core.Ipv4Addr as ipv4;
+import Std.Core.Optional as optional;
+import Std.Program as program;
+import Std.Core.Result as result;
+import Std.Net.Core.SocketAddr as socket_addr;
+import Std.Net.Quic.QuicStream as streams;
+import Std.Net.Quic.SessionTicket as tickets;
+import Std.Net.Tls.TlsConfig as tls;
 
 export let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

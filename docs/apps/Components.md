@@ -4,11 +4,11 @@
 
 <!-- example: run -->
 ```neura
-let console = import:Std.Io.Console;
-let model = import:Std.Ui.ModelHost;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
-let ui = import:Std.Ui;
+import Std.Io.Console as console;
+import Std.Ui.ModelHost as model;
+import Std.Program as program;
+import Std.Core.Result as result;
+import Std.Ui as ui;
 
 .Immutable
 let Stock = class (
@@ -103,13 +103,13 @@ A handler should finish within its turn. Work that waits, such as a call to a se
 
 <!-- example: run -->
 ```neura
-let commands = import:Std.Ui.Commands;
-let console = import:Std.Io.Console;
-let error = import:Std.Core.Error;
-let model = import:Std.Ui.ModelHost;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
-let ui = import:Std.Ui;
+import Std.Ui.Commands as commands;
+import Std.Io.Console as console;
+import Std.Core.Error as error;
+import Std.Ui.ModelHost as model;
+import Std.Program as program;
+import Std.Core.Result as result;
+import Std.Ui as ui;
 
 let status_view = html(text: string, on_load: func(ui.ClickEvent) -> void) {
     <p role="status">{text}</p>
@@ -175,12 +175,12 @@ render 5 parts
 
 <!-- example: run -->
 ```neura
-let console = import:Std.Io.Console;
-let model = import:Std.Ui.ModelHost;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
-let routing = import:Std.Ui.Routing;
-let ui = import:Std.Ui;
+import Std.Io.Console as console;
+import Std.Ui.ModelHost as model;
+import Std.Program as program;
+import Std.Core.Result as result;
+import Std.Ui.Routing as routing;
+import Std.Ui as ui;
 
 let page_view = html(title: string) {
     <h1>{title}</h1>
@@ -233,13 +233,13 @@ render Part 7
 
 <!-- example: run -->
 ```neura
-let console = import:Std.Io.Console;
-let controls = import:Std.Ui.Controls;
-let forms = import:Std.Ui.Forms;
-let model = import:Std.Ui.ModelHost;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
-let ui = import:Std.Ui;
+import Std.Io.Console as console;
+import Std.Ui.Controls as controls;
+import Std.Ui.Forms as forms;
+import Std.Ui.ModelHost as model;
+import Std.Program as program;
+import Std.Core.Result as result;
+import Std.Ui as ui;
 
 let order_view = html(name: ui.View, count: ui.View, send: ui.View) {
     {name}{count}{send}

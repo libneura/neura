@@ -1,8 +1,8 @@
-let errors = import:Std.Core.Error;
-let messages = import:Std.Net.Dns.Message;
-let names = import:Std.Net.Dns.Name;
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
+import Std.Core.Error as errors;
+import Std.Net.Dns.Message as messages;
+import Std.Net.Dns.Name as names;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
 
 /// @brief The contract of a DNS transport (a query message in, the response message out) and `MemoryTransport`,
 /// an in-memory authoritative fake for tests.

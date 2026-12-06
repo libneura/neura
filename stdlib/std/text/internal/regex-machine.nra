@@ -1,4 +1,4 @@
-let parser = import:Std.Text.Internal.RegexParser;
+import Std.Text.Internal.RegexParser as parser;
 
 /// @brief The regular expression compiler and Pike machine (Stdlib.md section 8.4).
 ///

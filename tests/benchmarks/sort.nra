@@ -1,11 +1,11 @@
 // sizes: 1000 2000
 // scaling: 2.4
 // Sorts n pseudo-random int32 values with Sorting.sort and Int32.compare.
-let console = import:Std.Io.Console;
-let int32s = import:Std.Core.Int32;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
-let sorting = import:Std.Collections.Sorting;
+import Std.Io.Console as console;
+import Std.Core.Int32 as int32s;
+import Std.Program as program;
+import Std.Core.Result as result;
+import Std.Collections.Sorting as sorting;
 
 export let SortBenchmark = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

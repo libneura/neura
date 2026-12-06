@@ -1,6 +1,6 @@
 // E0466: a task's result is the type argument of its Task, so a task cannot
 // return a UniquePointer in 0.3.1.
-let.promote _ = import:Std.Core.Pointer;
+import * from Std.Core.Pointer;
 
 let Point = class (
     export let x: int64 = 0;

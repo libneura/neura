@@ -1,23 +1,23 @@
 // test-options: --allow-net
 // host-dependent-counts: the client and the server exchange bytes over a real loopback socket
-let h2 = import:Std.Net.Http.H2;
-let headers = import:Std.Net.Http.Headers;
-let http = import:Std.Net.Http;
-let listeners = import:Std.Net.TcpListener;
-let messages = import:Std.Net.Http.Message;
-let methods = import:Std.Net.Http.Method;
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
-let strings = import:Std.Text.Strings;
-let streams = import:Std.Net.TcpStream;
-let test = import:Std.Test;
-let timers = import:Std.Concurrent.Timer;
-let durations = import:Std.Time.Duration;
-let errors = import:Std.Core.Error;
-let accepted = import:Std.Net.AcceptedConnection;
-let extended = import:Std.Net.Realtime.Ws.ExtendedConnect;
-let random = import:Std.Random.Random;
-let ws = import:Std.Net.Realtime.Ws.WebSocket;
+import Std.Net.Http.H2 as h2;
+import Std.Net.Http.Headers as headers;
+import Std.Net.Http as http;
+import Std.Net.TcpListener as listeners;
+import Std.Net.Http.Message as messages;
+import Std.Net.Http.Method as methods;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
+import Std.Text.Strings as strings;
+import Std.Net.TcpStream as streams;
+import Std.Test as test;
+import Std.Concurrent.Timer as timers;
+import Std.Time.Duration as durations;
+import Std.Core.Error as errors;
+import Std.Net.AcceptedConnection as accepted;
+import Std.Net.Realtime.Ws.ExtendedConnect as extended;
+import Std.Random.Random as random;
+import Std.Net.Realtime.Ws.WebSocket as ws;
 
 // An HTTP/2 client and server of Std.Net.Http.H2 talking h2c over loopback: a task serves the
 // connection it adopted while the test's task is the client.

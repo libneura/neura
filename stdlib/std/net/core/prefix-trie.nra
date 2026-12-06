@@ -1,6 +1,6 @@
-let cidr = import:Std.Net.Core.CidrBlock;
-let ips = import:Std.Net.Core.IpAddr;
-let.promote _ = import:Std.Core.Optional;
+import Std.Net.Core.CidrBlock as cidr;
+import Std.Net.Core.IpAddr as ips;
+import * from Std.Core.Optional;
 
 /// @brief A map from CIDR blocks to values with longest-prefix match: the routing-table lookup of RFC 4632
 /// section 5.1, for IPv4 and IPv6 blocks in one table.

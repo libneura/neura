@@ -860,13 +860,13 @@ NEURA_TEST(host, trace_files_round_trip) {
 NEURA_TEST(host, library_programs_record_and_replay) {
     TemporaryDirectory dir("record");
     const auto source = dir.path() / "files.nra";
-    write_text_file(source, R"(let console = import:Std.Io.Console;
-let file = import:Std.Fs.File;
-let fs = import:Std.Fs.Fs;
-let path = import:Std.Fs.Path;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
-let unit = import:Std.Core.Unit;
+    write_text_file(source, R"(import Std.Io.Console as console;
+import Std.Fs.File as file;
+import Std.Fs.Fs as fs;
+import Std.Fs.Path as path;
+import Std.Program as program;
+import Std.Core.Result as result;
+import Std.Core.Unit as unit;
 
 export let Files = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
@@ -938,10 +938,10 @@ export let Files = module:program.Entry (
 NEURA_TEST(host, a_forged_replay_completion_larger_than_the_request_allowed_is_an_ordinary_value) {
     TemporaryDirectory dir("forged-completion");
     const auto source = dir.path() / "forged.nra";
-    write_text_file(source, R"(let file = import:Std.Fs.File;
-let path = import:Std.Fs.Path;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
+    write_text_file(source, R"(import Std.Fs.File as file;
+import Std.Fs.Path as path;
+import Std.Program as program;
+import Std.Core.Result as result;
 
 export let Forged = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
@@ -1017,10 +1017,10 @@ export let Forged = module:program.Entry (
 NEURA_TEST(host, a_forged_replay_completion_shorter_than_the_library_assumes_ends_on_the_index_check) {
     TemporaryDirectory dir("forged-short");
     const auto source = dir.path() / "short.nra";
-    write_text_file(source, R"(let file = import:Std.Fs.File;
-let path = import:Std.Fs.Path;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
+    write_text_file(source, R"(import Std.Fs.File as file;
+import Std.Fs.Path as path;
+import Std.Program as program;
+import Std.Core.Result as result;
 
 export let Short = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
@@ -1067,11 +1067,11 @@ export let Short = module:program.Entry (
 NEURA_TEST(host, library_bindings_match_the_providers) {
     TemporaryDirectory dir("bindings");
     const auto source = dir.path() / "all.nra";
-    std::string imports = R"(let console = import:Std.Io.Console;
-let file = import:Std.Fs.File;
-let fs = import:Std.Fs.Fs;
-let path = import:Std.Fs.Path;
-let program = import:Std.Program;
+    std::string imports = R"(import Std.Io.Console as console;
+import Std.Fs.File as file;
+import Std.Fs.Fs as fs;
+import Std.Fs.Path as path;
+import Std.Program as program;
 )";
     std::string uses = R"(
         console.print("x");
@@ -2067,9 +2067,9 @@ NEURA_TEST(host, internal_socket_and_server_bindings_match_the_providers) {
     TemporaryDirectory dir("internal-bindings");
     const auto library = dir.path() / "stdlib";
     fs::copy(environment.source_dir / "stdlib", library, fs::copy_options::recursive);
-    write_text_file(library / "std/binding-check.nra", R"(let server = import:Std.Net.Internal.HttpServer;
-let sockets = import:Std.Net.Internal.Sockets;
-let locked = import:Std.Crypto.Internal.LockedMemory;
+    write_text_file(library / "std/binding-check.nra", R"(import Std.Net.Internal.HttpServer as server;
+import Std.Net.Internal.Sockets as sockets;
+import Std.Crypto.Internal.LockedMemory as locked;
 
 export let BindingCheck = module (
     export let run = func() {
@@ -2104,8 +2104,8 @@ export let BindingCheck = module (
 );
 )");
     const auto source = dir.path() / "check.nra";
-    write_text_file(source, R"(let check = import:Std.BindingCheck;
-let program = import:Std.Program;
+    write_text_file(source, R"(import Std.BindingCheck as check;
+import Std.Program as program;
 
 export let Check = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
@@ -3175,8 +3175,8 @@ NEURA_TEST(host, tls_accept_default_bounds_a_stalled_handshake) {
 NEURA_TEST(host, a_run_ended_by_a_clamped_parallel_item_records_and_replays) {
     TemporaryDirectory dir("clamped-item");
     const auto source = dir.path() / "clamped.nra";
-    write_text_file(source, R"(let program = import:Std.Program;
-let parallel = import:Std.Concurrent.Parallel;
+    write_text_file(source, R"(import Std.Program as program;
+import Std.Concurrent.Parallel as parallel;
 
 let spin = func(start: int) -> int {
     let total = start;
@@ -3221,8 +3221,8 @@ let Main = module : program.Entry (
 NEURA_TEST(host, a_run_ended_by_a_clamped_parallel_items_heap_records_and_replays) {
     TemporaryDirectory dir("clamped-heap");
     const auto source = dir.path() / "clamped-heap.nra";
-    write_text_file(source, R"(let program = import:Std.Program;
-let parallel = import:Std.Concurrent.Parallel;
+    write_text_file(source, R"(import Std.Program as program;
+import Std.Concurrent.Parallel as parallel;
 
 let build = func(count: int) -> int {
     let values: int[list] = new;

@@ -8,11 +8,11 @@ import tempfile
 
 
 compiler = Path(sys.argv[1]).resolve()
-imports = """let program = import:Std.Program;
-let descriptor = import:Std.DynamicForeign.FunctionDescriptor;
-let layouts = import:Std.DynamicForeign.ValueLayout;
-let segments = import:Std.DynamicForeign.MemorySegment;
-let methods = import:Std.DynamicForeign.MethodHandle;
+imports = """import Std.Program as program;
+import Std.DynamicForeign.FunctionDescriptor as descriptor;
+import Std.DynamicForeign.ValueLayout as layouts;
+import Std.DynamicForeign.MemorySegment as segments;
+import Std.DynamicForeign.MethodHandle as methods;
 """
 
 direct_program = imports + """

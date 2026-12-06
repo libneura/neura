@@ -1,6 +1,6 @@
-let frozen = import:Std.Collections.Frozen;
-let model_random = import:ModelRandom;
-let test = import:Std.Test;
+import Std.Collections.Frozen as frozen;
+import ModelRandom as model_random;
+import Std.Test as test;
 
 .Immutable
 let Stock = class (

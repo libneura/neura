@@ -1,8 +1,8 @@
 // typeof edge cases (docs/design/Expressions030.md, typeof): an anonymous
 // class held as its base, a nil interface value, a class constructed only in a
 // static initializer, and a singleton held as an interface and as class.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let Named = interface ( export let label = func -> string; );
 let Base = class ( export let n: int = 0; );

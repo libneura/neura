@@ -1,9 +1,9 @@
 // E0475 (RULINGS-11 item 3): reading a resource of a class with a get clause
 // runs the clause with the resource as `instance`, and this one keeps it past
 // the block's close.
-let closeable = import:Std.Io.Closeable;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Core.Unit;
+import Std.Io.Closeable as closeable;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
 
 let kept: Resource = nil;
 

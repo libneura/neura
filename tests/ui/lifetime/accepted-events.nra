@@ -1,7 +1,7 @@
 // Edge cases 80 to 83 compile, and an event emitted after the guard is
 // left is accepted (docs/design/Lifetime030.md, Events).
-let events = import:Std.Events.Event;
-let guards = import:Std.Concurrent.Guarded;
+import Std.Events.Event as events;
+import Std.Concurrent.Guarded as guards;
 
 let update = func(state: guards.Guarded<int>, event: events.Event<int>) {
     last next = state.with<int>(func(value: int) -> int => value + 1);

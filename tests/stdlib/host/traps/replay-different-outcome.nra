@@ -1,7 +1,7 @@
 // status: 1
 // stderr: diverged: the run ended with completion with status 0 instead of completion with status 3
 // run-options: --replay @AREA_DIR@/traps/replay-different-outcome.trace
-let program = import:Std.Program;
+import Std.Program as program;
 
 export let ReplayDifferentOutcome = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

@@ -1,17 +1,17 @@
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Crypto.Algorithm;
-let crypto_policy = import:Std.Crypto.Core.CryptoPolicy;
-let decaf = import:Std.Crypto.Internal.Decaf448Core;
-let ed448 = import:Std.Crypto.Internal.Edwards448;
-let edwards = import:Std.Crypto.Internal.Edwards25519;
-let mp = import:Std.Crypto.Internal.Mp;
-let hash_to_curve = import:Std.Crypto.Internal.WeierstrassHashToCurve;
-let words = import:Std.Crypto.Internal.Words;
-let ristretto = import:Std.Crypto.Internal.Ristretto255Core;
-let sha2 = import:Std.Crypto.Hash.Sha2;
-let sha3 = import:Std.Crypto.Hash.Sha3;
-let weierstrass = import:Std.Crypto.Internal.Weierstrass;
-let xmd = import:Std.Crypto.Internal.HashToCurveXmd;
+import * from Std.Core.Optional;
+import * from Std.Crypto.Algorithm;
+import Std.Crypto.Core.CryptoPolicy as crypto_policy;
+import Std.Crypto.Internal.Decaf448Core as decaf;
+import Std.Crypto.Internal.Edwards448 as ed448;
+import Std.Crypto.Internal.Edwards25519 as edwards;
+import Std.Crypto.Internal.Mp as mp;
+import Std.Crypto.Internal.WeierstrassHashToCurve as hash_to_curve;
+import Std.Crypto.Internal.Words as words;
+import Std.Crypto.Internal.Ristretto255Core as ristretto;
+import Std.Crypto.Hash.Sha2 as sha2;
+import Std.Crypto.Hash.Sha3 as sha3;
+import Std.Crypto.Internal.Weierstrass as weierstrass;
+import Std.Crypto.Internal.HashToCurveXmd as xmd;
 
 /// @brief RFC 9497 ciphersuite operations for the shared OPRF protocol. Internal.
 /// Points are opaque to the caller and come from one selected group. Scalars are ordinary limbs.

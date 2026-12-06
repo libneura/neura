@@ -4,8 +4,8 @@
 // payload of its own type, with a loop, so they cost no frames either. Recursion through the program's own
 // functions, or through a payload of the enum's type that is not the last, is bounded by the frame limit as
 // always; recursive-enum-depth.nra and value-member-location.nra in tests/backend/traps show that trap.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let Ints = enum (Nil, Cons(int, Ints));
 let Tree = enum (Leaf(int), Node(Tree, Tree));

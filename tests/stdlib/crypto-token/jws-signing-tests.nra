@@ -1,14 +1,14 @@
 // test-options: --gpu=off --deny-entropy --max-steps 5000000000
-let base64 = import:Std.Encoding.Base64;
-let ecdsa = import:Std.Crypto.Asymmetric.Ecdsa;
-let ed448 = import:Std.Crypto.Asymmetric.Ed448;
-let hex = import:Std.Encoding.Hex;
-let jwk = import:Std.Crypto.Token.Jwk;
-let jws = import:Std.Crypto.Token.Jws;
-let strings = import:Std.Text.Strings;
-let test = import:Std.Test;
-let cases = import:JwsSigningTestCases;
-let vectors = import:JwsSigningVectors;
+import Std.Encoding.Base64 as base64;
+import Std.Crypto.Asymmetric.Ecdsa as ecdsa;
+import Std.Crypto.Asymmetric.Ed448 as ed448;
+import Std.Encoding.Hex as hex;
+import Std.Crypto.Token.Jwk as jwk;
+import Std.Crypto.Token.Jws as jws;
+import Std.Text.Strings as strings;
+import Std.Test as test;
+import JwsSigningTestCases as cases;
+import JwsSigningVectors as vectors;
 
 let JwsSigningTests = module (
     let hmac_algorithm = func(name: string) -> jwk.HmacAlgorithm {

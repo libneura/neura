@@ -1,11 +1,11 @@
 // sizes: quick 300000 full 3000000 long 140000000
 // Sieve of Eratosthenes over 2 to n: the number of primes and their sum. The
 // size is the first argument; java/Sieve.java prints the same line.
-let console = import:Std.Io.Console;
-let int32s = import:Std.Core.Int32;
-let lists = import:Std.Collections.Lists;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
+import Std.Io.Console as console;
+import Std.Core.Int32 as int32s;
+import Std.Collections.Lists as lists;
+import Std.Program as program;
+import Std.Core.Result as result;
 
 export let Sieve = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

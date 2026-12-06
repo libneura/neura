@@ -1,7 +1,7 @@
-let cell = import:Std.Core.Cell;
-let iterators = import:Std.Collections.Iterator;
-let.promote _ = import:Std.Collections.MutableMap;
-let optional = import:Std.Core.Optional;
+import Std.Core.Cell as cell;
+import Std.Collections.Iterator as iterators;
+import * from Std.Collections.MutableMap;
+import Std.Core.Optional as optional;
 
 /// @brief Maps for a fixed range of integer keys from zero through the limit minus one.
 /// A dense key list and a dense value list hold occupied entries. `position[key]` is the

@@ -1,6 +1,6 @@
-let.promote _ = import:Std.Core.Error;
-let.promote _ = import:Std.Core.Result;
-let varint = import:Std.Net.Quic.VarInt;
+import * from Std.Core.Error;
+import * from Std.Core.Result;
+import Std.Net.Quic.VarInt as varint;
 
 /// @brief QUIC DATAGRAM frames (RFC 9221): unreliable application datagrams inside QUIC packets.
 ///

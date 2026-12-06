@@ -6,11 +6,11 @@
 // reconstructs the path. Every 64th query closes a road and reopens the
 // previous one. held-out/java/RoutePlanner.java and
 // held-out/csharp/RoutePlanner.cs print the same line.
-let console = import:Std.Io.Console;
-let int32s = import:Std.Core.Int32;
-let lists = import:Std.Collections.Lists;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
+import Std.Io.Console as console;
+import Std.Core.Int32 as int32s;
+import Std.Collections.Lists as lists;
+import Std.Program as program;
+import Std.Core.Result as result;
 
 export let RoutePlanner = module:program.Entry (
     const Width = 110;

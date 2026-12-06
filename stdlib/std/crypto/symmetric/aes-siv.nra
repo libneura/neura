@@ -1,14 +1,14 @@
-let.promote _ = import:Std.Core.Error;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Crypto.AeadCipher;
-let.promote _ = import:Std.Crypto.Algorithm;
-let.promote _ = import:Std.Crypto.SymmetricKey;
-let aead = import:Std.Crypto.Internal.Aead;
-let aes = import:Std.Crypto.Internal.Aes;
-let aes_cmac = import:Std.Crypto.Mac.AesCmac;
-let constant_time = import:Std.Crypto.Core.ConstantTime;
-let crypto_policy = import:Std.Crypto.Core.CryptoPolicy;
-let words = import:Std.Crypto.Internal.Words;
+import * from Std.Core.Error;
+import * from Std.Core.Result;
+import * from Std.Crypto.AeadCipher;
+import * from Std.Crypto.Algorithm;
+import * from Std.Crypto.SymmetricKey;
+import Std.Crypto.Internal.Aead as aead;
+import Std.Crypto.Internal.Aes as aes;
+import Std.Crypto.Mac.AesCmac as aes_cmac;
+import Std.Crypto.Core.ConstantTime as constant_time;
+import Std.Crypto.Core.CryptoPolicy as crypto_policy;
+import Std.Crypto.Internal.Words as words;
 
 /// @brief AES-SIV of RFC 5297: deterministic and nonce-based authenticated encryption (Stdlib.md section 21.7).
 ///

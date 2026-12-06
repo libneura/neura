@@ -3,11 +3,11 @@
 // Int32.compare, checks the order, and folds the sorted values into a
 // checksum. The size is the first argument; java/Sort.java prints the same
 // line with a port of the same stable sort.
-let console = import:Std.Io.Console;
-let int32s = import:Std.Core.Int32;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
-let sorting = import:Std.Collections.Sorting;
+import Std.Io.Console as console;
+import Std.Core.Int32 as int32s;
+import Std.Program as program;
+import Std.Core.Result as result;
+import Std.Collections.Sorting as sorting;
 
 export let Sort = module:program.Entry (
     const Mask: int64 = 1073741823;

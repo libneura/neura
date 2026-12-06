@@ -1,9 +1,9 @@
 // Accepted (RULINGS-11 item 3): a resource of a class whose get clause only
 // returns `instance` may be used in its block: the walk after hook
 // elaboration finds that the clause keeps nothing.
-let closeable = import:Std.Io.Closeable;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Core.Unit;
+import Std.Io.Closeable as closeable;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
 
 let Resource = class implements closeable.Closeable (
     | get: instance;

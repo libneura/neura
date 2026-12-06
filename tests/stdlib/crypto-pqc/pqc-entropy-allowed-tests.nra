@@ -1,11 +1,11 @@
 // test-options: --gpu=off --allow-entropy --max-steps 400000000
 // host-dependent-counts: the operating system's bytes change how often the samplers reject
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Crypto.Algorithm;
-let ml_dsa = import:Std.Crypto.Pqc.MlDsa;
-let ml_kem = import:Std.Crypto.Pqc.MlKem;
-let slh_dsa = import:Std.Crypto.Pqc.SlhDsa;
-let test = import:Std.Test;
+import * from Std.Core.Result;
+import * from Std.Crypto.Algorithm;
+import Std.Crypto.Pqc.MlDsa as ml_dsa;
+import Std.Crypto.Pqc.MlKem as ml_kem;
+import Std.Crypto.Pqc.SlhDsa as slh_dsa;
+import Std.Test as test;
 
 // With the entropy capability, the convenience entries draw from the operating system. The values are not
 // reproducible, so the tests check round trips and lengths.

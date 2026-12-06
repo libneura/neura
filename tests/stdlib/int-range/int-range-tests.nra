@@ -1,5 +1,5 @@
-let ranges = import:Std.Core.IntRange;
-let test = import:Std.Test;
+import Std.Core.IntRange as ranges;
+import Std.Test as test;
 
 let IntRangeTests = module (
     let check_values = func(r: ranges.IntRange, expected: string) -> void {

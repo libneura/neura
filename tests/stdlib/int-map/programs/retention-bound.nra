@@ -1,7 +1,7 @@
 // run-options: --max-heap-cells 26000
-let console = import:Std.Io.Console;
-let int_map = import:Std.Collections.IntMap;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Collections.IntMap as int_map;
+import Std.Program as program;
 
 // A removed value stays reachable only until the next compaction, and a hash
 // map never holds more than max(size, 7) removed entries (Stdlib.md section

@@ -1,7 +1,7 @@
 // status: 134
 // stderr: explicit program failure \(trap reason 3\): invalid argument: Ed25519 context must be 1 to 255 bytes
-let ed25519 = import:Std.Crypto.Asymmetric.Ed25519;
-let program = import:Std.Program;
+import Std.Crypto.Asymmetric.Ed25519 as ed25519;
+import Std.Program as program;
 
 let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

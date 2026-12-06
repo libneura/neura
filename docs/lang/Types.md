@@ -441,7 +441,7 @@ An exported instance field can have a getter and a setter. Each is an accessor c
 
 <!-- example: check -->
 ```neura
-let failure = import:Std.Core.Failure;
+import Std.Core.Failure as failure;
 
 let MyData = class (
     export let data: string = "";
@@ -499,7 +499,7 @@ A class hook clause is a rule about every reference of a class: a `get` clause r
 
 <!-- example: check -->
 ```neura
-let failure = import:Std.Core.Failure;
+import Std.Core.Failure as failure;
 
 let Session = class (
     | get: instance;
@@ -567,7 +567,7 @@ let text = describe(origin);
 
 <!-- example: check -->
 ```neura
-let failure = import:Std.Core.Failure;
+import Std.Core.Failure as failure;
 
 let my_data: class (
     export let data: string = "";
@@ -694,8 +694,8 @@ enums, so a tree needs no link class:
 
 <!-- example: run -->
 ```neura
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let Tree = enum (Empty, Leaf(int), Branch { left: Tree, right: Tree });
 
@@ -853,7 +853,7 @@ A file or module can declare a JSON codec for an acyclic record or enum. The res
 
 <!-- example: check -->
 ```neura
-let json = import:Std.Encoding.Json;
+import Std.Encoding.Json as json;
 let Account = record (id: uint64, label: string);
 let AccountJson = derive json.Codec<Account> {
     field Account.label: "display_name";

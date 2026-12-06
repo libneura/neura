@@ -1,10 +1,10 @@
-let base64 = import:Std.Encoding.Base64;
-let errors = import:Std.Core.Error;
-let http = import:Std.Net.Http;
-let messages = import:Std.Net.Dns.Message;
-let.promote _ = import:Std.Core.Result;
-let strings = import:Std.Text.Strings;
-let transports = import:Std.Net.Dns.DnsTransport;
+import Std.Encoding.Base64 as base64;
+import Std.Core.Error as errors;
+import Std.Net.Http as http;
+import Std.Net.Dns.Message as messages;
+import * from Std.Core.Result;
+import Std.Text.Strings as strings;
+import Std.Net.Dns.DnsTransport as transports;
 
 /// @brief DNS over HTTPS (RFC 8484) over `Std.Net.Http.Client`.
 ///

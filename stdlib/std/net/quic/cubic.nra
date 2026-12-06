@@ -1,4 +1,4 @@
-let.promote _ = import:Std.Net.Quic.CongestionController;
+import * from Std.Net.Quic.CongestionController;
 
 /// @brief The CUBIC congestion controller of RFC 9438 for QUIC, in exact integer arithmetic.
 ///

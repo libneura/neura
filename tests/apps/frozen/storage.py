@@ -58,7 +58,7 @@ TEMPLATE = """export let Leak = module (
 );
 """
 
-USER = """let leak = import:Std.Ui.Leak;
+USER = """import Std.Ui.Leak as leak;
 let box = new leak.Box<int32>(new([1]));
 """
 

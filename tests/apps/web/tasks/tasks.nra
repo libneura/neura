@@ -3,16 +3,16 @@
 // follows a link and goes back with the browser's history; each must render at once. Then the load completes, a
 // second load is cancelled, and back and forward work again with no command in flight. Each render of the status
 // and each page the router shows is printed, so the journey can check the order of turns.
-let commands = import:Std.Ui.Commands;
-let console = import:Std.Io.Console;
-let durations = import:Std.Time.Duration;
-let error = import:Std.Core.Error;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
-let routing = import:Std.Ui.Routing;
-let system_clock = import:Std.Time.SystemClock;
-let ui = import:Std.Ui;
-let web = import:Std.Web;
+import Std.Ui.Commands as commands;
+import Std.Io.Console as console;
+import Std.Time.Duration as durations;
+import Std.Core.Error as error;
+import Std.Program as program;
+import Std.Core.Result as result;
+import Std.Ui.Routing as routing;
+import Std.Time.SystemClock as system_clock;
+import Std.Ui as ui;
+import Std.Web as web;
 
 let shell_view = html(count: int32, on_add: func(ui.ClickEvent) -> void, status: ui.View, home: ui.Url,
                       go_home: func(ui.ClickEvent) -> void, other: ui.Url, go_other: func(ui.ClickEvent) -> void,

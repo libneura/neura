@@ -1,10 +1,10 @@
-let channels = import:Std.Concurrent.Channel;
-let durations = import:Std.Time.Duration;
-let pending = import:Std.Concurrent.Pending;
-let result = import:Std.Core.Result;
-let test = import:Std.Test;
-let timers = import:Std.Concurrent.Timer;
-let.promote _ = import:Std.Core.Unit;
+import Std.Concurrent.Channel as channels;
+import Std.Time.Duration as durations;
+import Std.Concurrent.Pending as pending;
+import Std.Core.Result as result;
+import Std.Test as test;
+import Std.Concurrent.Timer as timers;
+import * from Std.Core.Unit;
 
 // A started request racing a channel (Concurrency.md section 6), under
 // --virtual-time and schedule exploration: one task sends after 5 ms while

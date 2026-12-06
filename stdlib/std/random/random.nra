@@ -1,8 +1,8 @@
-let.promote _ = import:Std.Core.Error;
-let host_error = import:Std.Core.Internal.HostError;
-let maths = import:Std.Math.Math;
-let.promote _ = import:Std.Core.Result;
-let uint64s = import:Std.Core.UInt64;
+import * from Std.Core.Error;
+import Std.Core.Internal.HostError as host_error;
+import Std.Math.Math as maths;
+import * from Std.Core.Result;
+import Std.Core.UInt64 as uint64s;
 
 /// @brief A seeded pseudo-random generator: xoshiro256** over four uint64 words, seeded by SplitMix64
 /// (Stdlib.md section 12.2).

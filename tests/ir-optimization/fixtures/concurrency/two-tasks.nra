@@ -2,8 +2,8 @@
 // schedule can be derived by hand from Concurrency.md section 10.2: the root
 // parks at the first join and tasks 1 and 2 run in spawn order, then the
 // root, which task 1's finish woke, takes its turn.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let say = func(label: string) -> int {
     console.print_line(label);

@@ -2,7 +2,7 @@
 // as a call of such a function does. The library's Pointer has no constructor: its implicit one uses Dial's, and
 // that use is the library's, so it warns once at the base in Pointer's header, in the library, and
 // `new gauges.Pointer()` gives no warning. The library is acme/ (in constructor-warnings.files).
-let gauges = import:Acme.Gauges;
+import Acme.Gauges as gauges;
 
 let dial = new gauges.Dial();
 let meter = new gauges.Meter();

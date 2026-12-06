@@ -1,7 +1,7 @@
 // The base program of tests/backend/hooks/operations.py, which writes the
 // class hook operations of NVR 1.8 into `touch` by editing its disassembly.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 let Session = class (
     export let id: int32 = 0;
 );

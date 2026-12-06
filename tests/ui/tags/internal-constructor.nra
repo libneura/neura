@@ -1,8 +1,8 @@
 // A `new` uses the class's constructor, so an #Internal init makes the class constructible only inside its
 // library (E0911). The library is acme/ (in internal-constructor.files): its own files construct the class,
 // and a program gets one from the library's functions.
-let points = import:Acme.Points;
-let shapes = import:Acme.Shapes;
+import Acme.Points as points;
+import Acme.Shapes as shapes;
 
 let made: shapes.Point = shapes.make(3);
 let unit: shapes.Point = points.unit();

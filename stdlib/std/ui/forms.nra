@@ -1,7 +1,7 @@
-let error = import:Std.Core.Error;
-let result = import:Std.Core.Result;
-let strings = import:Std.Text.Strings;
-let ui = import:Std.Ui;
+import Std.Core.Error as error;
+import Std.Core.Result as result;
+import Std.Text.Strings as strings;
+import Std.Ui as ui;
 
 /// @brief Form fields with validation: a `Field<T>` pairs the text a person typed (its draft) with
 /// the function that parses it, and a `Form` validates its fields on submit and moves the focus to

@@ -1,7 +1,7 @@
-let.promote _ = import:Std.Time.Clock;
-let durations = import:Std.Time.Duration;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Core.Unit;
+import * from Std.Time.Clock;
+import Std.Time.Duration as durations;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
 
 /// @brief A sliding-window failure-rate circuit breaker with Closed, Open, and HalfOpen states.
 ///

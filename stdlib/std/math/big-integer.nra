@@ -1,10 +1,10 @@
-let.promote _ = import:Std.Core.Comparable;
-let hashing = import:Std.Core.Hash;
-let integer_text = import:Std.Core.Internal.IntegerText;
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Ordering;
-let.promote _ = import:Std.Core.Result;
-let rounding = import:Std.Math.Internal.FloatRounding;
+import * from Std.Core.Comparable;
+import Std.Core.Hash as hashing;
+import Std.Core.Internal.IntegerText as integer_text;
+import * from Std.Core.Optional;
+import * from Std.Core.Ordering;
+import * from Std.Core.Result;
+import Std.Math.Internal.FloatRounding as rounding;
 
 /// @brief An immutable arbitrary-precision integer (Stdlib.md section 10.2).
 ///

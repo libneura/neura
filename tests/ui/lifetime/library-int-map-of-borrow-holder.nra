@@ -1,7 +1,7 @@
 // IntMap<S>, a list-like container keyed by integers, keeps S values: E0452 at the program's use.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let im = import:Std.Collections.IntMap;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Collections.IntMap as im;
 
 let S = enum (Empty, Borrow(&int));
 

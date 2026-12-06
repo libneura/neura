@@ -20,9 +20,10 @@ EXPRESSIONS_MINOR = 15
 ANY_MINOR = 12
 NARROWING_MINOR = 16
 
-SCOPED = '''let program = import:Std.Program;
-let.promote _ = import:Std.Core.Result;
-let.promote errors = import:Std.Core.Error;
+SCOPED = '''import Std.Program as program;
+import * from Std.Core.Result;
+import Std.Core.Error as errors;
+import * from Std.Core.Error;
 
 let failure = errors.custom("E1", "bad input");
 

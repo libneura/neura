@@ -1,9 +1,9 @@
-let.promote _ = import:Std.Crypto.Algorithm;
-let crypto_policy = import:Std.Crypto.Core.CryptoPolicy;
-let keccak = import:Std.Crypto.Internal.Keccak;
-let sha3 = import:Std.Crypto.Hash.Sha3;
-let sp800_185 = import:Std.Crypto.Internal.Sp800185;
-let words = import:Std.Crypto.Internal.Words;
+import * from Std.Crypto.Algorithm;
+import Std.Crypto.Core.CryptoPolicy as crypto_policy;
+import Std.Crypto.Internal.Keccak as keccak;
+import Std.Crypto.Hash.Sha3 as sha3;
+import Std.Crypto.Internal.Sp800185 as sp800_185;
+import Std.Crypto.Internal.Words as words;
 
 /// @brief TupleHash128 and TupleHash256 of NIST SP 800-185, section 5, and their XOF forms (Stdlib.md section
 /// 20.4).

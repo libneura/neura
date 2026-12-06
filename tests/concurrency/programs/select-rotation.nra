@@ -1,9 +1,9 @@
 // select (Concurrency.md section 6): rotating preference among ready arms, and a select parked on several arms
 // that is woken by each kind of arm: a receive, a send, and a join.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let channels = import:Std.Concurrent.Channel;
-let tasks = import:Std.Concurrent.Task;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Concurrent.Channel as channels;
+import Std.Concurrent.Task as tasks;
 
 const Rounds = 1000;
 

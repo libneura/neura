@@ -1,8 +1,8 @@
-let error = import:Std.Core.Error;
-let hex = import:Std.Encoding.Hex;
-let result = import:Std.Core.Result;
-let strings = import:Std.Text.Strings;
-let test = import:Std.Test;
+import Std.Core.Error as error;
+import Std.Encoding.Hex as hex;
+import Std.Core.Result as result;
+import Std.Text.Strings as strings;
+import Std.Test as test;
 
 // Base 16. The expected text of the seeded byte sequences and of every byte
 // value comes from python3's bytes.hex().

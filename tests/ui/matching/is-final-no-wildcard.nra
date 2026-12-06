@@ -1,5 +1,5 @@
 // Edge case 2: a #Final class subject still needs '_'.
-let.promote _ = import:Std.Core.Optional;
+import * from Std.Core.Optional;
 let Shape = class ( export let sides: int = 0; );
 .Final
 let Leaf = class ( export let value: int = 0; );

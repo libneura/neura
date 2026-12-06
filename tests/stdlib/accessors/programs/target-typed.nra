@@ -3,8 +3,8 @@
 // `new(...)`, a setter given `new` (the field's type is the expected type, and
 // the setter runs once), typed destructuring of two `new` values updated
 // through accessors, and an anonymous class with `const` and `last` fields.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let Account = class (
     export let name: string = "";

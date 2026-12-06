@@ -1,10 +1,10 @@
 // status: 134
 // stderr: explicit program failure \(trap reason 3\): invalid argument: negative duration
-let console = import:Std.Io.Console;
-let duration = import:Std.Time.Duration;
-let fixed_clock = import:Std.Time.FixedClock;
-let instant = import:Std.Time.Instant;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Time.Duration as duration;
+import Std.Time.FixedClock as fixed_clock;
+import Std.Time.Instant as instant;
+import Std.Program as program;
 
 export let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

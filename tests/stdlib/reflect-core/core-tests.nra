@@ -1,15 +1,16 @@
 // Std.Reflect.Core and Std.Reflect.Type (docs/design/Reflect030.md): type identity, layout, policy, the registry,
 // and descriptors of every type kind.
-let.promote optional = import:Std.Core.Optional;
-let layouts = import:Std.Reflect.Core.MemoryLayout;
-let policies = import:Std.Reflect.Core.ReflectPolicy;
-let registry = import:Std.Reflect.Core.TypeRegistry;
-let type_ids = import:Std.Reflect.Core.TypeId;
-let members = import:Std.Reflect.Member.Members;
-let attributes = import:Std.Reflect.Attribute.Attributes;
-let types = import:Std.Reflect.Type.TypeDescriptor;
-let kinds = import:Std.Reflect.Type.TypeKind;
-let test = import:Std.Test;
+import Std.Core.Optional as optional;
+import * from Std.Core.Optional;
+import Std.Reflect.Core.MemoryLayout as layouts;
+import Std.Reflect.Core.ReflectPolicy as policies;
+import Std.Reflect.Core.TypeRegistry as registry;
+import Std.Reflect.Core.TypeId as type_ids;
+import Std.Reflect.Member.Members as members;
+import Std.Reflect.Attribute.Attributes as attributes;
+import Std.Reflect.Type.TypeDescriptor as types;
+import Std.Reflect.Type.TypeKind as kinds;
+import Std.Test as test;
 
 let Point = record (x: int32, y: int32);
 
@@ -56,7 +57,7 @@ let Box = class<T> (
     };
 );
 
-let reflectables = import:Std.Reflect.Core.Reflectable;
+import Std.Reflect.Core.Reflectable as reflectables;
 
 let Holder = class (
     export static let kept: Base = new Base();

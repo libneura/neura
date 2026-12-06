@@ -1,6 +1,6 @@
-let kernel_status = import:Std.Core.Internal.KernelStatus;
-let kernels = import:Std.Internal.Kernels.Encoding;
-let.promote _ = import:Std.Core.Result;
+import Std.Core.Internal.KernelStatus as kernel_status;
+import Std.Internal.Kernels.Encoding as kernels;
+import * from Std.Core.Result;
 
 /// @brief Base 16 (Stdlib.md section 13.1). The encoder writes lowercase digits; the decoder accepts either
 /// case.

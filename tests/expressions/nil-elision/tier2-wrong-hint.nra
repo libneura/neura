@@ -1,4 +1,4 @@
-let program = import:Std.Program;
+import Std.Program as program;
 
 let Node = class (
     export last value: int = 17;

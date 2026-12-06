@@ -1,10 +1,13 @@
 // Extension functions that are accepted (docs/design/Calls030.md, edge cases
 // 57, 59, 60, 61, 62, 63, 68 and 69). The sets are in app/ of
 // accepted-extensions.files.
-let.extensions words = import:App.Words;
-let.extensions shapes = import:App.Shapes;
-let.extensions plain = import:App.Plain;
-let path = import:Std.Fs.Path;
+import App.Words as words;
+import extensions from App.Words;
+import App.Shapes as shapes;
+import extensions from App.Shapes;
+import App.Plain as plain;
+import extensions from App.Plain;
+import Std.Fs.Path as path;
 
 let Local = module (
     extension let twice = func(value: int) -> int => value * 2;

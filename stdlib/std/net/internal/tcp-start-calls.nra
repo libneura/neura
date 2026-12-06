@@ -1,4 +1,4 @@
-let started = import:Std.Concurrent.Internal.Started;
+import Std.Concurrent.Internal.Started as started;
 
 /// @brief The starting forms of the waiting TCP host calls (Concurrency.md section 6.1). Library use only.
 ///

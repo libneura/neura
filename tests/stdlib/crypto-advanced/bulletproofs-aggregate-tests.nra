@@ -1,11 +1,11 @@
 // test-options: --gpu=off --deny-all --max-steps 20000000000
-let bulletproofs = import:Std.Crypto.Advanced.Bulletproofs;
-let hex = import:Std.Encoding.Hex;
-let merlin = import:Std.Crypto.Advanced.Merlin;
-let strings = import:Std.Text.Strings;
-let test = import:Std.Test;
-let uint64s = import:Std.Core.UInt64;
-let vectors = import:BulletproofsAggregateVectors;
+import Std.Crypto.Advanced.Bulletproofs as bulletproofs;
+import Std.Encoding.Hex as hex;
+import Std.Crypto.Advanced.Merlin as merlin;
+import Std.Text.Strings as strings;
+import Std.Test as test;
+import Std.Core.UInt64 as uint64s;
+import BulletproofsAggregateVectors as vectors;
 
 let BulletproofsAggregateTests = module (
     let bytes = func(text: string) -> uint8[list] => test.assert_ok(hex.decode(text));

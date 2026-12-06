@@ -1,10 +1,10 @@
-let.promote _ = import:Std.Core.Error;
-let hashing = import:Std.Core.Hash;
-let ips = import:Std.Net.Core.IpAddr;
-let v4 = import:Std.Net.Core.Ipv4Addr;
-let v6 = import:Std.Net.Core.Ipv6Addr;
-let.promote _ = import:Std.Net.Core.NetAddress;
-let.promote _ = import:Std.Core.Result;
+import * from Std.Core.Error;
+import Std.Core.Hash as hashing;
+import Std.Net.Core.IpAddr as ips;
+import Std.Net.Core.Ipv4Addr as v4;
+import Std.Net.Core.Ipv6Addr as v6;
+import * from Std.Net.Core.NetAddress;
+import * from Std.Core.Result;
 
 /// @brief CIDR blocks (RFC 4632 for IPv4, RFC 4291 section 2.3 for IPv6): a network address and a prefix
 /// length, with membership tests. `PrefixTrie` maps blocks to values by longest-prefix match.

@@ -1,7 +1,7 @@
 // status: 134
 // stderr: invalid argument: max_size
-let framing = import:Std.Net.Rpc.Framing;
-let program = import:Std.Program;
+import Std.Net.Rpc.Framing as framing;
+import Std.Program as program;
 
 // A message decoder needs a limit of zero or more.
 export let Main = module:program.Entry (

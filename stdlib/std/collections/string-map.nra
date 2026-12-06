@@ -1,7 +1,7 @@
-let hash_core = import:Std.Collections.Internal.HashCore;
-let.promote _ = import:Std.Collections.Iterator;
-let.promote _ = import:Std.Collections.MutableMap;
-let optional = import:Std.Core.Optional;
+import Std.Collections.Internal.HashCore as hash_core;
+import * from Std.Collections.Iterator;
+import * from Std.Collections.MutableMap;
+import Std.Core.Optional as optional;
 
 /// @brief Insertion-ordered hash maps with string keys.
 /// Keys are compared byte for byte and hashed by folding their bytes from zero.

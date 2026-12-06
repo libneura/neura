@@ -3,8 +3,8 @@
 // stderr: frame depth limit exceeded
 // A recursive function over a 5,000-deep recursive enum reaches the frame limit, the same trap at the same place in
 // every tier. Building and walking the value by loops costs no frames (tests/backend/programs/recursive-enums-deep.nra).
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let Tree = enum (Leaf(int), Node(Tree, Tree));
 

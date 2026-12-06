@@ -1,5 +1,5 @@
-let alpn = import:Std.Net.Http.Alpn;
-let test = import:Std.Test;
+import Std.Net.Http.Alpn as alpn;
+import Std.Test as test;
 
 // Std.Net.Http.Alpn. Identifier bytes: "http/1.1" is RFC 7301 section 6 (0x68 0x74 0x74 0x70 0x2f 0x31 0x2e
 // 0x31), "h2" is RFC 9113 section 3 (0x68 0x32), "h3" is RFC 9114 section 11.1 (0x68 0x33). Wire vectors from:

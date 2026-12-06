@@ -1,7 +1,7 @@
 // A payload enum is stored inline, and a payload that holds its own enum, here through a tuple, is boxed: the enum
 // keeps one word for it (docs/lang/Types.md, "Recursive enums"). Until 0.3.1 this program was rejected (E0448).
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let Expression = enum (Number(int), Sum([Expression, Expression]));
 

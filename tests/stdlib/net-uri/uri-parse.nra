@@ -1,9 +1,9 @@
-let errors = import:Std.Core.Error;
-let optional = import:Std.Core.Optional;
-let query = import:Std.Net.Core.Query;
-let strings = import:Std.Text.Strings;
-let test = import:Std.Test;
-let uris = import:Std.Net.Core.Uri;
+import Std.Core.Error as errors;
+import Std.Core.Optional as optional;
+import Std.Net.Core.Query as query;
+import Std.Text.Strings as strings;
+import Std.Test as test;
+import Std.Net.Core.Uri as uris;
 
 // Uri parsing (RFC 3986 appendix A), accessors, recomposition, and the builder.
 let UriParseTests = module (

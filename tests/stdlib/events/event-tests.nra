@@ -1,8 +1,8 @@
 // Std.Events.Event (docs/design/Lifetime030.md, Events, edge cases 80 to 83
 // and 87): retention, snapshot delivery, nested emission, idempotent
 // unsubscribe and an emission with no handlers.
-let events = import:Std.Events.Event;
-let test = import:Std.Test;
+import Std.Events.Event as events;
+import Std.Test as test;
 
 let Log = class (
     export let text: string = "";

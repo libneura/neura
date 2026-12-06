@@ -2,9 +2,9 @@
 // status: 134
 // run-options: --gpu=off --deny-entropy
 // stderr: explicit program failure \(trap reason 3\): denied: Frost is not allowed under the Fips140_3 policy
-let crypto_policy = import:Std.Crypto.Core.CryptoPolicy;
-let frost = import:Std.Crypto.Advanced.Frost;
-let program = import:Std.Program;
+import Std.Crypto.Core.CryptoPolicy as crypto_policy;
+import Std.Crypto.Advanced.Frost as frost;
+import Std.Program as program;
 
 let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

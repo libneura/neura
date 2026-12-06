@@ -5,11 +5,11 @@
 // traps, at every tier, after the same steps. The arguments are the
 // distance below the largest value at which each loop starts and whether
 // the last, trapping, loop runs (1) or not (0).
-let console = import:Std.Io.Console;
-let int32s = import:Std.Core.Int32;
-let int64s = import:Std.Core.Int64;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
+import Std.Io.Console as console;
+import Std.Core.Int32 as int32s;
+import Std.Core.Int64 as int64s;
+import Std.Program as program;
+import Std.Core.Result as result;
 
 let RegionCounters = module:program.Entry (
     let up = func(start: int32, limit: int32) -> int32 {

@@ -1,12 +1,12 @@
-let cell = import:Std.Core.Cell;
-let.promote _ = import:Std.Collections.Deque;
-let hashing = import:Std.Core.Hash;
-let iterators = import:Std.Collections.Iterator;
-let.promote _ = import:Std.Collections.MutableList;
-let optional = import:Std.Core.Optional;
-let ordering = import:Std.Core.Ordering;
-let sequences = import:Std.Collections.Sequence;
-let sorting = import:Std.Collections.Sorting;
+import Std.Core.Cell as cell;
+import * from Std.Collections.Deque;
+import Std.Core.Hash as hashing;
+import Std.Collections.Iterator as iterators;
+import * from Std.Collections.MutableList;
+import Std.Core.Optional as optional;
+import Std.Core.Ordering as ordering;
+import Std.Collections.Sequence as sequences;
+import Std.Collections.Sorting as sorting;
 
 /// @brief A doubly linked list of separately allocated nodes (Stdlib.md section
 /// 9.5) following both the list and the deque contracts. Missing neighbors

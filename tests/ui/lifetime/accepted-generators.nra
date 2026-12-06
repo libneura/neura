@@ -1,8 +1,8 @@
 // Edge cases 50, 51, 52, 53, 55, 58, 60 and 76 (docs/design/Lifetime030.md):
 // the forms of generators, `yield` as an ordinary name elsewhere, and
 // `iterator` as a member's name.
-let sequences = import:Std.Collections.Sequence;
-let lists = import:Std.Collections.ArrayList;
+import Std.Collections.Sequence as sequences;
+import Std.Collections.ArrayList as lists;
 
 let evens = iterator(limit: int) -> int {
     for (let value = 0; value < limit; value = value + 2) {
@@ -58,9 +58,9 @@ let more_names = func(limit: int) -> bool {
 };
 
 // A lambda in a generator body that returns a Result may hold a `using`.
-let closeable = import:Std.Io.Closeable;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Core.Unit;
+import Std.Io.Closeable as closeable;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
 let Resource = class implements closeable.Closeable (
     export let close = func -> Result<Unit> => Result<Unit>.Ok(Unit.Value);
 );

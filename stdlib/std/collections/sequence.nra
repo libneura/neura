@@ -1,12 +1,12 @@
-let array_list = import:Std.Collections.ArrayList;
-let cell = import:Std.Core.Cell;
-let hash_map = import:Std.Collections.HashMap;
-let hash_set = import:Std.Collections.HashSet;
-let.promote _ = import:Std.Collections.Iterable;
-let.promote _ = import:Std.Collections.Iterator;
-let optional = import:Std.Core.Optional;
-let ordering = import:Std.Core.Ordering;
-let sorting = import:Std.Collections.Sorting;
+import Std.Collections.ArrayList as array_list;
+import Std.Core.Cell as cell;
+import Std.Collections.HashMap as hash_map;
+import Std.Collections.HashSet as hash_set;
+import * from Std.Collections.Iterable;
+import * from Std.Collections.Iterator;
+import Std.Core.Optional as optional;
+import Std.Core.Ordering as ordering;
+import Std.Collections.Sorting as sorting;
 
 /// @brief Lazy, single-use pipelines composed from an availability check and an element pull.
 /// Traversal is sequential and pull-based. An intermediate operation claims its input immediately

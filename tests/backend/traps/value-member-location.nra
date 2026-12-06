@@ -3,8 +3,8 @@
 // The generated to_string of a tree nested 20,000 levels deep through its first payload calls itself once per level
 // and reaches the frame limit inside a generated function, which has no source line of its own: the trap names the
 // line of the nearest frame that has one, the call of to_string, as the caller's.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let Tree = enum (Leaf(int), Node(Tree, Tree));
 

@@ -1,7 +1,7 @@
-let errors = import:Std.Core.Error;
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Core.Unit;
+import Std.Core.Error as errors;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
 
 /// @brief The opt-in application function registry for Biscuit Datalog. Internal.
 export let BiscuitExternals = module (

@@ -1,6 +1,6 @@
 // `=> set` calls the base's constructor with no arguments first: an #Internal one is refused outside its
 // library (E0911). The library is acme/ (in internal-set-constructor.files).
-let shapes = import:Acme.Shapes;
+import Acme.Shapes as shapes;
 
 let Labelled = class:shapes.Origin (
     export last label: string;

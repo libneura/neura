@@ -1,14 +1,14 @@
 // test-options: --allow-net --allow-fs=file-transfer-work
 // host-dependent-counts: TCP can deliver the same stream in different prefix sizes.
-let duration = import:Std.Time.Duration;
-let fs = import:Std.Fs.Fs;
-let options = import:Std.Net.Socket.SocketOptions;
-let path = import:Std.Fs.Path;
-let socket_addr = import:Std.Net.Core.SocketAddr;
-let tcp = import:Std.Net.Socket.TcpSocket;
-let server = import:Std.Net.Socket.TcpServer;
-let test = import:Std.Test;
-let unit = import:Std.Core.Unit;
+import Std.Time.Duration as duration;
+import Std.Fs.Fs as fs;
+import Std.Net.Socket.SocketOptions as options;
+import Std.Fs.Path as path;
+import Std.Net.Core.SocketAddr as socket_addr;
+import Std.Net.Socket.TcpSocket as tcp;
+import Std.Net.Socket.TcpServer as server;
+import Std.Test as test;
+import Std.Core.Unit as unit;
 
 // Runs against the real file system in file-transfer-work/ below the test's
 // working directory, the only path the capability grants.

@@ -2,8 +2,8 @@
 // stderr: trap: read of an uninitialized global: .*startup-early-read[.]nra:
 // Case 74: a startup block that reads, through a function, a global written
 // below it fails as an uninitialized read.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 let read = func() -> string {
     return current;
 };

@@ -3,8 +3,8 @@
 // inlined call. The argument count selects the case and how large the
 // operands are. tests/ir-optimization/cli.cmake compares the trap text of
 // optimized and unoptimized builds.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let Traps = module:program.Entry (
     let is_small = func(value: int16) -> bool {

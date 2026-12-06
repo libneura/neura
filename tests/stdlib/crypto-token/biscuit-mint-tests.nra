@@ -1,10 +1,10 @@
 // test-options: --gpu=off --deny-entropy --max-steps 4000000000
-let biscuit = import:Std.Crypto.Token.Biscuit;
-let ed25519 = import:Std.Crypto.Asymmetric.Ed25519;
-let hex = import:Std.Encoding.Hex;
-let test = import:Std.Test;
-let samples = import:BiscuitMintVectors;
-let.promote _ = import:Std.Core.Error;
+import Std.Crypto.Token.Biscuit as biscuit;
+import Std.Crypto.Asymmetric.Ed25519 as ed25519;
+import Std.Encoding.Hex as hex;
+import Std.Test as test;
+import BiscuitMintVectors as samples;
+import * from Std.Core.Error;
 
 let BiscuitMintTests = module (
     let decode = func(text: string) -> uint8[list] => test.assert_ok(hex.decode(text));

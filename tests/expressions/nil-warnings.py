@@ -120,7 +120,7 @@ def check_summaries(neura, directory):
     if source_listing != artifact_listing:
         raise AssertionError("NeuraIR round-trip changed the nullability summaries")
     consumer = directory / "consumer.nra"
-    consumer.write_text("""let library = import:"library.nir".Library;
+    consumer.write_text("""import "library.nir".Library as library;
 let known = func() -> bool => library.present().ready;
 let maybe = func() -> bool => library.absent().ready;
 """, encoding="utf-8")

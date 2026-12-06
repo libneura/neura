@@ -1,6 +1,6 @@
 // The second written admission traps: the final argument and call are skipped.
-let failure = import:Std.Core.Failure;
-let program = import:Std.Program;
+import Std.Core.Failure as failure;
+import Std.Program as program;
 
 let log: string = "";
 let record_ = func(line: string) { log += line + "\n"; };

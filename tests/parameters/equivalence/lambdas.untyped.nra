@@ -1,8 +1,8 @@
 // Lambdas with untyped parameters, and calls whose type arguments they help
 // infer: the same image as lambdas.expanded.nra, which writes every type
 // (docs/design/Calls030.md).
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let transform = func<T, U>(items: T[list], convert: func(T) -> U) -> U[list] {
     let result: U[list] = new;

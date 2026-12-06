@@ -1,6 +1,6 @@
 // Two int32 products of variables share one multiplier graph.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let Shared = module:program.Entry (
     let area = func(width: int32, height: int32) -> int32 {

@@ -1,9 +1,9 @@
-let baggages = import:Std.Net.Mesh.Baggage;
-let.promote _ = import:Std.Core.Optional;
-let parents = import:Std.Net.Mesh.TraceParent;
-let.promote _ = import:Std.Random.Random;
-let.promote _ = import:Std.Core.Result;
-let states = import:Std.Net.Mesh.TraceState;
+import Std.Net.Mesh.Baggage as baggages;
+import * from Std.Core.Optional;
+import Std.Net.Mesh.TraceParent as parents;
+import * from Std.Random.Random;
+import * from Std.Core.Result;
+import Std.Net.Mesh.TraceState as states;
 
 /// @brief The W3C trace context carried by a request: `traceparent`, `tracestate` and `baggage`, with extraction
 /// from and injection into any request type through two header functions.

@@ -1,12 +1,12 @@
 // test-options: --gpu=off
-let.promote _ = import:Std.Crypto.Algorithm;
-let constant_time = import:Std.Crypto.Core.ConstantTime;
-let crypto_policy = import:Std.Crypto.Core.CryptoPolicy;
-let.promote _ = import:Std.Crypto.Core.Secret;
-let.promote _ = import:Std.Crypto.Core.SecretBytes;
-let.promote _ = import:Std.Crypto.Core.SecretKey;
-let.promote _ = import:Std.Crypto.SymmetricKey;
-let test = import:Std.Test;
+import * from Std.Crypto.Algorithm;
+import Std.Crypto.Core.ConstantTime as constant_time;
+import Std.Crypto.Core.CryptoPolicy as crypto_policy;
+import * from Std.Crypto.Core.Secret;
+import * from Std.Crypto.Core.SecretBytes;
+import * from Std.Crypto.Core.SecretKey;
+import * from Std.Crypto.SymmetricKey;
+import Std.Test as test;
 
 // A primitive class used only as a key's algorithm type.
 let Marker = class (

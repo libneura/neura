@@ -1,6 +1,6 @@
 // States of deeply immutable values and a component (Components030 cases 1 to 3).
-let frozen = import:Std.Collections.Frozen;
-let ui = import:Std.Ui;
+import Std.Collections.Frozen as frozen;
+import Std.Ui as ui;
 
 .Immutable
 let Stock = class (

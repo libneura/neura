@@ -1,4 +1,4 @@
-let.promote _ = import:Std.Core.Result;
+import * from Std.Core.Result;
 
 /// @brief A Finagle-style request-to-response function shared by RPC and HTTP (docs/design/Net030.md).
 ///

@@ -1,8 +1,8 @@
 // Counts Collatz steps for one positive int64 argument.
-let console = import:Std.Io.Console;
-let int64s = import:Std.Core.Int64;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
+import Std.Io.Console as console;
+import Std.Core.Int64 as int64s;
+import Std.Program as program;
+import Std.Core.Result as result;
 
 let Collatz = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

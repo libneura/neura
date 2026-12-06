@@ -1,9 +1,9 @@
 // status: 134
 // stderr: reflection: field secret of Box is not exported
 // Dynamic access reaches only exported members (docs/design/Reflect030.md, Dynamic values).
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let variants = import:Std.Reflect.Dynamic.Variant;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Reflect.Dynamic.Variant as variants;
 
 let Box = class (
     let secret: int32 = 7;

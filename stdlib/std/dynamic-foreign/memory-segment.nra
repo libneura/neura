@@ -1,8 +1,8 @@
-let float32s = import:Std.Core.Float32;
-let float64s = import:Std.Core.Float64;
-let uint64s = import:Std.Core.UInt64;
-let native = import:Std.DynamicForeign.Internal.Native;
-let scopes = import:Std.DynamicForeign.Internal.Scope;
+import Std.Core.Float32 as float32s;
+import Std.Core.Float64 as float64s;
+import Std.Core.UInt64 as uint64s;
+import Std.DynamicForeign.Internal.Native as native;
+import Std.DynamicForeign.Internal.Scope as scopes;
 
 /// @brief A bounded view of native memory (ForeignInterop.md), the counterpart of Java's MemorySegment.
 ///

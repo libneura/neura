@@ -886,16 +886,16 @@ NEURA_TEST(nir, a_nir_program_body_constructing_a_pending_is_refused) {
     fs::create_directories(program_dir);
     fs::copy(environment.source_dir / "stdlib" / "std", library / "std",
              fs::copy_options::recursive | fs::copy_options::skip_existing);
-    std::ofstream(library / "std" / "zz" / "forge.nra", std::ios::binary) << R"(let pending = import:Std.Concurrent.Pending;
-let started = import:Std.Concurrent.Internal.Started;
+    std::ofstream(library / "std" / "zz" / "forge.nra", std::ios::binary) << R"(import Std.Concurrent.Pending as pending;
+import Std.Concurrent.Internal.Started as started;
 export let Forge = module (
     export let forge = func(handle: uint64) -> pending.Pending<int> =>
         new pending.Pending<int>(started.Seal.Library, handle, func -> int => 0);
 );
 )";
     const auto main = fs::path(program_dir) / "main.nra";
-    std::ofstream(main, std::ios::binary) << R"(let program = import:Std.Program;
-let forge = import:Std.Zz.Forge;
+    std::ofstream(main, std::ios::binary) << R"(import Std.Program as program;
+import Std.Zz.Forge as forge;
 export let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         forge.forge(2u64).cancel();
@@ -1115,7 +1115,7 @@ NEURA_TEST(nir, linking_coalesces_shared_definitions_and_preserves_metadata) {
     };
     auto first = make_unit("left.nra", "let shared = import:Shared; let x = new shared.Numeric();");
     auto second = make_unit("right.nra", R"(
-        let shared = import:Shared;
+        import Shared as shared;
         let Alpha = class ();
         let Beta = class ();
         let y = shared.echo(8);
@@ -2067,9 +2067,9 @@ NEURA_TEST(nir, an_artifact_may_add_only_conformance_facts_the_library_could_sta
     const auto directory = fs::temp_directory_path() / "neura-nir-derived-conformance";
     fs::create_directories(directory);
     const auto source = directory / "sum.nra";
-    std::ofstream(source) << R"(let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let.promote _ = import:Std.Core.Arithmetic;
+    std::ofstream(source) << R"(import Std.Io.Console as console;
+import Std.Program as program;
+import * from Std.Core.Arithmetic;
 
 let sum = func<T: Additive<T>>(items: T[]) -> T {
     let total = T.zero();
@@ -2182,10 +2182,10 @@ export let Main = module : program.Entry (
     std::ofstream(shadowed / "std" / "core" / "shadow.nra")
         << "export let Shadow = module (\n    export let add = func(left: int16, right: int16) -> int16 => left + right;\n);\n";
     const auto shadow_source = directory / "shadow.nra";
-    std::ofstream(shadow_source) << R"(let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let shadow = import:Std.Core.Shadow;
-let.promote _ = import:Std.Core.Arithmetic;
+    std::ofstream(shadow_source) << R"(import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Core.Shadow as shadow;
+import * from Std.Core.Arithmetic;
 
 let sum = func<T: Additive<T>>(items: T[]) -> T {
     let total = T.zero();
@@ -2396,9 +2396,9 @@ NEURA_TEST(nir, a_ui_descriptor_is_paired_by_its_template_and_not_by_its_number)
     const auto directory = fs::temp_directory_path() / "neura-nir-ui-descriptor";
     fs::create_directories(directory);
     const auto source = directory / "page.nra";
-    std::ofstream(source) << R"(let program = import:Std.Program;
-let routing = import:Std.Ui.Routing;
-let ui = import:Std.Ui;
+    std::ofstream(source) << R"(import Std.Program as program;
+import Std.Ui.Routing as routing;
+import Std.Ui as ui;
 
 let page_view = html(title: string) {
     <h1>{title}</h1>
@@ -2610,10 +2610,10 @@ NEURA_TEST(nir, a_generator_in_a_library_file_is_paired_by_its_declaration_and_n
         "    };\n"
         ");\n";
     const auto source = directory / "use.nra";
-    std::ofstream(source) << R"(let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let countdown = import:Std.Core.Countdown;
-let.promote _ = import:Std.Core.Result;
+    std::ofstream(source) << R"(import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Core.Countdown as countdown;
+import * from Std.Core.Result;
 
 let local = iterator(count: int) -> int {
     for (let i = 0; i < count; i++) {
@@ -3327,7 +3327,7 @@ NEURA_TEST(nir, payload_names_are_written_when_the_version_can_carry_them) {
 );
 )";
     const auto with_library = directory / "breaker.nra";
-    std::ofstream(with_library) << R"(let breaker = import:Std.Net.Resilience.CircuitBreaker;
+    std::ofstream(with_library) << R"(import Std.Net.Resilience.CircuitBreaker as breaker;
 
 let HiddenLibraryNames = module (
     let closed = func() -> bool => true;
@@ -3405,13 +3405,13 @@ struct VisibilityFixture {
         fs::remove_all(directory);
         fs::create_directories(directory);
         source = directory / "honest.nra";
-        std::ofstream(source) << R"(let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let random = import:Std.Random.Random;
-let string_maps = import:Std.Collections.StringMap;
-let stopwatches = import:Std.Time.Stopwatch;
-let clocks = import:Std.Time.Clock;
-let.promote _ = import:Std.Core.Optional;
+        std::ofstream(source) << R"(import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Random.Random as random;
+import Std.Collections.StringMap as string_maps;
+import Std.Time.Stopwatch as stopwatches;
+import Std.Time.Clock as clocks;
+import * from Std.Core.Optional;
 
 let work = func(x: int) -> int => x + 1;
 
@@ -4234,15 +4234,15 @@ NEURA_TEST(nir, program_bodies_reach_the_library_only_as_source_can) {
 namespace {
 
 bool write_forged_artifact(const fs::path& directory, const fs::path& library) {
-    std::ofstream(directory / "lib.nra") << R"(let random = import:Std.Random.Random;
+    std::ofstream(directory / "lib.nra") << R"(import Std.Random.Random as random;
 
 export let Lib = module (
     export let make = func -> random.Random => random.seeded(7);
 );
 )";
-    std::ofstream(directory / "main.nra") << R"(let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let lib = import:"lib.nir".Lib;
+    std::ofstream(directory / "main.nra") << R"(import Std.Io.Console as console;
+import Std.Program as program;
+import "lib.nir".Lib as lib;
 
 export let Main = module : program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

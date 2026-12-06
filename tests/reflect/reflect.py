@@ -182,13 +182,13 @@ export let Main = module:program.Entry (
 
 # Imports the public types whose constructors take a shared seal, and prints any seal descriptor, each constructor
 # with a parameter named seal, and the constructors of each Pending instance.
-SEAL_WALK = '''let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let registry = import:Std.Reflect.Core.TypeRegistry;
-let pending = import:Std.Concurrent.Pending;
-let quic_connection = import:Std.Net.Quic.QuicConnection;
-let quic_endpoint = import:Std.Net.Quic.QuicEndpoint;
-let quic_stream = import:Std.Net.Quic.QuicStream;
+SEAL_WALK = '''import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Reflect.Core.TypeRegistry as registry;
+import Std.Concurrent.Pending as pending;
+import Std.Net.Quic.QuicConnection as quic_connection;
+import Std.Net.Quic.QuicEndpoint as quic_endpoint;
+import Std.Net.Quic.QuicStream as quic_stream;
 
 let held: pending.Pending<int>[list] = new;
 
@@ -247,9 +247,9 @@ class ReflectBoundaryTests(unittest.TestCase):
     def test_reading_a_function_value_dynamically_traps(self):
         # Before, a program whose universe had a function-typed field or element did not build when it read any
         # field or element dynamically; now it builds, and only the read of the function value traps.
-        source = '''let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let variants = import:Std.Reflect.Dynamic.Variant;
+        source = '''import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Reflect.Dynamic.Variant as variants;
 let Button = class (
     export last press: func() -> int32;
     export let init = func(press: func() -> int32) => set;
@@ -280,9 +280,9 @@ let App = module:program.Entry (
         # A method that returns a function is not invocable, and an interface method that takes one cannot be
         # called through a proxy: each call traps naming the method, as the descriptor says.
         cases = {
-            'invoke': ('''let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let variants = import:Std.Reflect.Dynamic.Variant;
+            'invoke': ('''import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Reflect.Dynamic.Variant as variants;
 let Button = class (
     export last press: func() -> int32;
     export let init = func(press: func() -> int32) => set;
@@ -297,10 +297,10 @@ let App = module:program.Entry (
     };
 );
 ''', 'reflection: method handler of Button cannot be invoked dynamically'),
-            'proxy': ('''let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let proxies = import:Std.Reflect.Proxy.DynamicProxy;
-let variants = import:Std.Reflect.Dynamic.Variant;
+            'proxy': ('''import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Reflect.Proxy.DynamicProxy as proxies;
+import Std.Reflect.Dynamic.Variant as variants;
 let Clicks = interface (
     export let on_click = func(handler: func() -> int32) -> int32;
 );

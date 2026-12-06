@@ -4,8 +4,8 @@
 // native code compiled for the first class leaves at a class test while
 // deferred calls are pending; the saved values are frame slots, and the
 // frame states rebuild them.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let Shape = class (
     export let area = func() -> int {

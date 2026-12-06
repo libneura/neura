@@ -1,5 +1,5 @@
-let model = import:Std.Reflect.Internal.Model;
-let kinds = import:Std.Reflect.Type.TypeKind;
+import Std.Reflect.Internal.Model as model;
+import Std.Reflect.Type.TypeKind as kinds;
 
 /// @brief Structural traversal (docs/design/Reflect030.md, The packages). `WalkEngine` walks a value depth first:
 /// the exported fields a Variant can hold of a class or record, the elements of a list or tuple, and the payloads of an enum's active variant.

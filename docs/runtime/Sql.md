@@ -8,8 +8,8 @@ Windows includes SQLite. PostgreSQL on Windows is a limit of 0.3.1: configuring 
 
 <!-- example: check -->
 ```neura
-let sql = import:Std.Data.Sql;
-let.promote _ = import:Std.Core.Result;
+import Std.Data.Sql as sql;
+import * from Std.Core.Result;
 
 let Parts = module (
     /// @brief The quantity of the part with `code`, or an error of kind NotFound.

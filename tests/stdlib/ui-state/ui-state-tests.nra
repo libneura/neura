@@ -1,8 +1,8 @@
-let frozen = import:Std.Collections.Frozen;
-let model = import:Std.Ui.ModelHost;
-let result = import:Std.Core.Result;
-let test = import:Std.Test;
-let ui = import:Std.Ui;
+import Std.Collections.Frozen as frozen;
+import Std.Ui.ModelHost as model;
+import Std.Core.Result as result;
+import Std.Test as test;
+import Std.Ui as ui;
 
 .Immutable
 let Stock = class (

@@ -205,8 +205,8 @@ The browser enforces CORS: a cross-origin backend must answer the request (and i
 
 <!-- example: check -->
 ```neura
-let http = import:Std.Net.Http.Fetch;
-let result = import:Std.Core.Result;
+import Std.Net.Http.Fetch as http;
+import Std.Core.Result as result;
 
 let load_projects = func -> string {
     return match (http.request("GET", "https://api.example.com/projects")

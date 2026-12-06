@@ -1,5 +1,5 @@
 // Edge case 85: an event is not emitted in a #Synchronized method.
-let events = import:Std.Events.Event;
+import Std.Events.Event as events;
 
 synchronized let Account = class (
     let balance: int = 0;

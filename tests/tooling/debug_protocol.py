@@ -118,8 +118,8 @@ class DebugProtocol(unittest.TestCase):
         return stack[0]
 
     def test_breakpoint_step_locals_condition_and_source(self):
-        source = '''let program = import:Std.Program;
-let console = import:Std.Io.Console;
+        source = '''import Std.Program as program;
+import Std.Io.Console as console;
 let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         let counter: int32 = 1;
@@ -182,8 +182,8 @@ let App = module:program.Entry (
     def test_crlf_source_breakpoints_and_checksum(self):
         # W08: the compiler reads a CR LF file as LF, and the file is unchanged
         # since compilation while only its line endings differ from that text.
-        source = '''let program = import:Std.Program;
-let console = import:Std.Io.Console;
+        source = '''import Std.Program as program;
+import Std.Io.Console as console;
 let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         let counter: int32 = 1;
@@ -225,8 +225,8 @@ let App = module:program.Entry (
         # raw, and a field with a getter or a virtual accessor shows its
         # stored value; inspecting runs no getter, override, adapter or
         # to_string (the getter and the override would print).
-        path = self.source('records.nra', '''let console = import:Std.Io.Console;
-let program = import:Std.Program;
+        path = self.source('records.nra', '''import Std.Io.Console as console;
+import Std.Program as program;
 let User = record (id: int64, name: string);
 let Badge = class (
     export let label: string = "stored";
@@ -282,8 +282,8 @@ let App = module:program.Entry (
         self.assertEqual(outputs, 'ada\n')
 
     def test_hooked_nil_inspection_uses_raw_storage(self):
-        source = '''let program = import:Std.Program;
-let console = import:Std.Io.Console;
+        source = '''import Std.Program as program;
+import Std.Io.Console as console;
 let log: string = "";
 let Session = class (
     | get: { log += "g"; return instance; };
@@ -347,7 +347,7 @@ let App = module:program.Entry (
         self.assertIn(before.strip('"') + '\n', output)
 
     def test_any_reads_named_words_without_hooks_or_steps(self):
-        source = r'''let program = import:Std.Program;
+        source = r'''import Std.Program as program;
 let counter: int = 0;
 let Session = class (
     | get: { counter += 1; return instance; };
@@ -478,8 +478,8 @@ let App = module:program.Entry (
         self.client.event('terminated')
 
     def test_any_prebuilt_artifacts_with_marked_legacy_and_missing_names(self):
-        source = '''let program = import:Std.Program;
-let console = import:Std.Io.Console;
+        source = '''import Std.Program as program;
+import Std.Io.Console as console;
 let erased: any = 42;
 let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
@@ -542,8 +542,8 @@ let App = module:program.Entry (
                     client.close()
 
     def test_hook_step_and_trapping_admission_preserve_previous_field(self):
-        source = '''let program = import:Std.Program;
-let failure = import:Std.Core.Failure;
+        source = '''import Std.Program as program;
+import Std.Core.Failure as failure;
 let Session = class (
     | get: instance;
     | set: value;
@@ -598,8 +598,8 @@ let App = module:program.Entry (
         self.assertEqual(self.client.event('exited')['exitCode'], 134)
 
     def test_breakpoint_in_a_startup_block_stops_before_main(self):
-        source = '''let program = import:Std.Program;
-let console = import:Std.Io.Console;
+        source = '''import Std.Program as program;
+import Std.Io.Console as console;
 let first = 4;
 static scope {
     let doubled = first * 2;
@@ -644,11 +644,11 @@ let App = module:program.Entry (
         # by its source names with its flags, inspecting it advances nothing,
         # and a cleanup stops at its `defer` and at the closing brace of its
         # `using` block.
-        source = """let console = import:Std.Io.Console;
-let closeable = import:Std.Io.Closeable;
-let program = import:Std.Program;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Core.Unit;
+        source = """import Std.Io.Console as console;
+import Std.Io.Closeable as closeable;
+import Std.Program as program;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
 let Resource = class implements closeable.Closeable (
     export let close = func -> Result<Unit> => Result<Unit>.Ok(Unit.Value);
 );
@@ -715,8 +715,8 @@ let App = module:program.Entry (
         # docs/design/Lifetime030.md, Tooling: a local whose scope contains a
         # `yield` lives in the generator's state, and a condition or an
         # evaluation in the `$resume` frame reads it by its source name.
-        path = self.source('moved.nra', """let console = import:Std.Io.Console;
-let program = import:Std.Program;
+        path = self.source('moved.nra', """import Std.Io.Console as console;
+import Std.Program as program;
 let App = module:program.Entry (
     let squares = iterator(count: int) -> int {
         for (let index = 0; index < count; index++) {
@@ -752,7 +752,7 @@ let App = module:program.Entry (
         self.assertEqual(outputs, '0\n1\n4\n9\n16\n')
 
     def test_pending_breakpoint_keeps_id_and_condition_short_circuits(self):
-        path = self.source('pending.nra', """let program = import:Std.Program;
+        path = self.source('pending.nra', """import Std.Program as program;
 let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         let counter: int32 = 1;
@@ -780,8 +780,8 @@ let App = module:program.Entry (
         self.client.event('terminated')
 
     def test_breakpoint_locations_use_utf16_columns(self):
-        source = """let program = import:Std.Program;
-let console = import:Std.Io.Console;
+        source = """import Std.Program as program;
+import Std.Io.Console as console;
 let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line("😀"); let marker: int32 = 1;
@@ -814,8 +814,8 @@ let App = module:program.Entry (
         # The debugger builds through its own pipeline (src/tooling/debug.cpp),
         # which boxes a recursive enum's payloads as `neura build` does
         # (docs/lang/Types.md, "Recursive enums").
-        source = """let program = import:Std.Program;
-let console = import:Std.Io.Console;
+        source = """import Std.Program as program;
+import Std.Io.Console as console;
 let Tree = enum (Leaf(int), Node(Tree, Tree));
 let sum = func(tree: Tree) -> int => match (tree) {
     Tree.Leaf(value) => value,
@@ -846,8 +846,8 @@ let App = module:program.Entry (
         outputs = [e['body']['output'] for e in self.client.events if e.get('event') == 'output']
         self.assertIn('12 Node(Leaf(1), Node(Leaf(2), Leaf(3)))\n', ''.join(outputs))
 
-    VALUE_MEMBERS = """let program = import:Std.Program;
-let console = import:Std.Io.Console;
+    VALUE_MEMBERS = """import Std.Program as program;
+import Std.Io.Console as console;
 let Tree = enum (Leaf(int), Node(Tree, Tree));
 let Flat = enum (Leaf(int), Pair(int, int));
 let sum = func(tree: Tree) -> int => match (tree) {
@@ -963,8 +963,8 @@ let App = module:program.Entry (
         # A generated to_string has no source line of its own: the trap names
         # the nearest frame that has one, as the caller's, and its frames in
         # the stack trace have no source and line 0.
-        source = """let program = import:Std.Program;
-let console = import:Std.Io.Console;
+        source = """import Std.Program as program;
+import Std.Io.Console as console;
 let Tree = enum (Leaf(int), Node(Tree, Tree));
 let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
@@ -1000,8 +1000,8 @@ let App = module:program.Entry (
         # to_string (line 5). A breakpoint there stops once; a step out of it
         # ends on the line that called the generated member, not in it; a step
         # in from that line reaches the class's to_string.
-        source = """let program = import:Std.Program;
-let console = import:Std.Io.Console;
+        source = """import Std.Program as program;
+import Std.Io.Console as console;
 let Label = class (
     export let text: string = "";
     export override let to_string = func -> string => "<" + text + ">";
@@ -1039,7 +1039,7 @@ let App = module:program.Entry (
                 self.assertEqual(self.client.event('exited')['exitCode'], 0)
 
     def test_trap_inspection_and_no_reverse_debug_claim(self):
-        path = self.source('trap.nra', '''let program = import:Std.Program;
+        path = self.source('trap.nra', '''import Std.Program as program;
 let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         let value: int32 = 0;
@@ -1060,8 +1060,8 @@ let App = module:program.Entry (
         self.client.event('terminated')
 
     def test_spawned_task_has_real_threads_frames_and_values(self):
-        source = """let program = import:Std.Program;
-let console = import:Std.Io.Console;
+        source = """import Std.Program as program;
+import Std.Io.Console as console;
 let do_work = func(input: int32) -> int32 {
     let result = input + 1;
     return result;
@@ -1110,12 +1110,12 @@ let App = module:program.Entry (
                 self.started_request_session(millis)
 
     def started_request_session(self, millis):
-        source = """let program = import:Std.Program;
-let console = import:Std.Io.Console;
-let durations = import:Std.Time.Duration;
-let pending = import:Std.Concurrent.Pending;
-let result = import:Std.Core.Result;
-let.promote _ = import:Std.Core.Unit;
+        source = """import Std.Program as program;
+import Std.Io.Console as console;
+import Std.Time.Duration as durations;
+import Std.Concurrent.Pending as pending;
+import Std.Core.Result as result;
+import * from Std.Core.Unit;
 let sleep_once = func(millis: int64) -> string {
     last sleeping = pending.start_sleep(durations.of_millis(millis));
     let marker = millis + 1;
@@ -1161,8 +1161,8 @@ let App = module:program.Entry (
         self.assertIn(f'slept {millis + 2}', outputs)
 
     def test_stdin_is_separate_from_protocol_and_wait_is_cancellable(self):
-        path = self.source('input.nra', """let program = import:Std.Program;
-let console = import:Std.Io.Console;
+        path = self.source('input.nra', """import Std.Program as program;
+import Std.Io.Console as console;
 let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         last line = console.read_line();
@@ -1193,8 +1193,8 @@ let App = module:program.Entry (
         finally:
             del os.environ['NEURA_DAP_REMOVED']
         self.client.request('initialize', {'adapterID': 'neura', 'linesStartAt1': True, 'columnsStartAt1': True})
-        path = self.source('environment.nra', """let console = import:Std.Io.Console;
-let program = import:Std.Program;
+        path = self.source('environment.nra', """import Std.Io.Console as console;
+import Std.Program as program;
 let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         for (let name in args) {
@@ -1233,7 +1233,7 @@ let App = module:program.Entry (
                 self.assertIn(message, failed['message'])
 
     def test_http_client_scope(self):
-        path = self.source('http-scope.nra', """let program = import:Std.Program;
+        path = self.source('http-scope.nra', """import Std.Program as program;
 let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         return program.ExitCode.Ok;
@@ -1251,7 +1251,7 @@ let App = module:program.Entry (
         self.client.event('terminated')
 
     def test_pause_and_disconnect_in_running_loop(self):
-        path = self.source('loop.nra', '''let program = import:Std.Program;
+        path = self.source('loop.nra', '''import Std.Program as program;
 let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         let counter: int32 = 0;

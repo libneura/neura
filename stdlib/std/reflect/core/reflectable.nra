@@ -1,5 +1,5 @@
-let model = import:Std.Reflect.Internal.Model;
-let cursors = import:Std.Reflect.Member.ValueCursor;
+import Std.Reflect.Internal.Model as model;
+import Std.Reflect.Member.ValueCursor as cursors;
 
 /// @brief The root contract of reflection (docs/design/Reflect030.md, The packages). Every type of a program is
 /// reflectable without declaring anything: the compiler describes each type the program reaches, so this module

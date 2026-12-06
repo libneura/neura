@@ -1,7 +1,7 @@
-let errors = import:Std.Core.Error;
-let hashing = import:Std.Core.Hash;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Core.Unit;
+import Std.Core.Error as errors;
+import Std.Core.Hash as hashing;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
 
 /// @brief The protobuf wire format: base-128 varints, zigzag, fixed32/64, length-delimited fields and field tags,
 /// with a `ProtoWriter` and a `ProtoReader`.

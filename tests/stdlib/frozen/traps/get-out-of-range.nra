@@ -1,9 +1,9 @@
 // status: 139
 // stderr: index out of bounds
 // Components030 case 43: get(length) traps as a list index does.
-let console = import:Std.Io.Console;
-let frozen = import:Std.Collections.Frozen;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Collections.Frozen as frozen;
+import Std.Program as program;
 
 export let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

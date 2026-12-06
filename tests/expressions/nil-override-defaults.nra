@@ -1,5 +1,5 @@
-let program = import:Std.Program;
-let console = import:Std.Io.Console;
+import Std.Program as program;
+import Std.Io.Console as console;
 
 let Entry = class (
     export last ready = true;

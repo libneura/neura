@@ -1,6 +1,6 @@
-let multipart = import:Std.Net.Http.Multipart;
-let test = import:Std.Test;
-let variant = import:Std.Reflect.Dynamic.Variant;
+import Std.Net.Http.Multipart as multipart;
+import Std.Test as test;
+import Std.Reflect.Dynamic.Variant as variant;
 
 // Multipart linked together with the reflect model (Std.Reflect.Dynamic.Variant). The #ThreadSafe class
 // MultipartLimits must stay task-safe: its to_string once went through Console.vformat, whose object arm makes

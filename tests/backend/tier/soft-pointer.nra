@@ -2,9 +2,9 @@
 // shadow's comparison of the soft-cell registry and the evictions (NVR
 // 1.13): under a small heap limit the runtime clears the armed cells, and
 // the shadow compares the registry and the eviction count with the run's.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let.promote _ = import:Std.Core.Pointer;
+import Std.Io.Console as console;
+import Std.Program as program;
+import * from Std.Core.Pointer;
 
 let Blob = class (
     export last values: int64[list];

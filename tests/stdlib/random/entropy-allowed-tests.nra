@@ -1,6 +1,6 @@
 // test-options: --allow-entropy
-let randoms = import:Std.Random.Random;
-let test = import:Std.Test;
+import Std.Random.Random as randoms;
+import Std.Test as test;
 
 // With --allow-entropy, from_entropy seeds a working generator. Its values
 // are not reproducible, so only their ranges are checked, with members whose

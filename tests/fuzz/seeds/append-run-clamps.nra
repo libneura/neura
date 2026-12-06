@@ -3,11 +3,11 @@
 // append_runs_stop_where_the_element_wise_loop_stops): a repeat of a scalar
 // and of a reference (Lists.filled), a text range (StringBuilder.append) and
 // a byte range of four-byte groups (Strings.join).
-let builders = import:Std.Core.StringBuilder;
-let console = import:Std.Io.Console;
-let lists = import:Std.Collections.Lists;
-let program = import:Std.Program;
-let strings = import:Std.Text.Strings;
+import Std.Core.StringBuilder as builders;
+import Std.Io.Console as console;
+import Std.Collections.Lists as lists;
+import Std.Program as program;
+import Std.Text.Strings as strings;
 
 let AppendRunClamps = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

@@ -1,12 +1,12 @@
-let errors = import:Std.Core.Error;
-let filters = import:Std.Net.Filter;
-let http = import:Std.Net.Http;
-let optional = import:Std.Core.Optional;
-let result = import:Std.Core.Result;
-let services = import:Std.Net.Service;
-let strings = import:Std.Text.Strings;
-let test = import:Std.Test;
-let unit = import:Std.Core.Unit;
+import Std.Core.Error as errors;
+import Std.Net.Filter as filters;
+import Std.Net.Http as http;
+import Std.Core.Optional as optional;
+import Std.Core.Result as result;
+import Std.Net.Service as services;
+import Std.Text.Strings as strings;
+import Std.Test as test;
+import Std.Core.Unit as unit;
 
 // Std.Net.Http routing and middleware: the Backend030 "HTTP" rules and the edge cases named in its list
 // (case numbers from docs/design/Backend030.md, "Edge cases").

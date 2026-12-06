@@ -695,8 +695,8 @@ NEURA_TEST(vm, list_versions_count_structural_changes) {
           "the version fixture traps with reason 5");
     const auto path = fs::temp_directory_path() / "neura-vm-tests" / "versions.nra";
     fs::create_directories(path.parent_path());
-    std::ofstream(path) << R"(let console = import:Std.Io.Console;
-let program = import:Std.Program;
+    std::ofstream(path) << R"(import Std.Io.Console as console;
+import Std.Program as program;
 let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         let values: int32[list] = new([1, 2]);
@@ -787,8 +787,8 @@ NEURA_TEST(vm, string_chains_allocate_once) {
 NEURA_TEST(vm, string_chain_heap_budget_traps_after_operands) {
     const auto path = fs::temp_directory_path() / "neura-vm-tests" / "text-chain-budget.nra";
     fs::create_directories(path.parent_path());
-    std::ofstream(path) << R"(let console = import:Std.Io.Console;
-let program = import:Std.Program;
+    std::ofstream(path) << R"(import Std.Io.Console as console;
+import Std.Program as program;
 
 let note = func(text: string, label: string) -> string {
     console.print_line(label);
@@ -1530,7 +1530,7 @@ NEURA_TEST(vm, parallel_items_inside_their_heap_clamp_but_over_the_run_limit_tra
     // Control: three items each build a text of 300 bytes inside what the run has left when they start
     // and return it; the run's limit one cell below its peak is passed when the results are imported,
     // and the trap is the run's own, as before.
-    const auto path = ParallelProgram::write("parallel-heap-sum", R"(let strings = import:Std.Text.Strings;
+    const auto path = ParallelProgram::write("parallel-heap-sum", R"(import Std.Text.Strings as strings;
 
 let make = func(count: int) -> string {
     let text = "";

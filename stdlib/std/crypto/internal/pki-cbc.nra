@@ -1,5 +1,5 @@
-let.promote _ = import:Std.Core.Optional;
-let aes = import:Std.Crypto.Internal.Aes;
+import * from Std.Core.Optional;
+import Std.Crypto.Internal.Aes as aes;
 
 /// @brief AES-CBC with PKCS #7 padding, for PBES2 (RFC 8018, section 6.2) only. Internal: CBC is not public
 /// API, because unauthenticated CBC invites padding-oracle misuse (Crypto030.md: raw ECB and CBC are not exposed).

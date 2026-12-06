@@ -1,12 +1,12 @@
 // test-options: --allow-net
-let accepted = import:Std.Net.AcceptedConnection;
-let duration = import:Std.Time.Duration;
-let result = import:Std.Core.Result;
-let unit = import:Std.Core.Unit;
-let strings = import:Std.Text.Strings;
-let tcp_listener = import:Std.Net.TcpListener;
-let tcp_stream = import:Std.Net.TcpStream;
-let test = import:Std.Test;
+import Std.Net.AcceptedConnection as accepted;
+import Std.Time.Duration as duration;
+import Std.Core.Result as result;
+import Std.Core.Unit as unit;
+import Std.Text.Strings as strings;
+import Std.Net.TcpListener as tcp_listener;
+import Std.Net.TcpStream as tcp_stream;
+import Std.Test as test;
 
 // Part 4 of the 0.3.0 stdlib pass: TcpListener and TcpStream describe themselves, on loopback sockets.
 let ToStringTests = module (

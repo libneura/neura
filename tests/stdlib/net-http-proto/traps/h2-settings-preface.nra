@@ -1,8 +1,8 @@
 // status: 134
 // stderr: invalid argument: h2 settings
-let duration = import:Std.Time.Duration;
-let h2 = import:Std.Net.Http.H2;
-let program = import:Std.Program;
+import Std.Time.Duration as duration;
+import Std.Net.Http.H2 as h2;
+import Std.Program as program;
 
 // A server must give up on a silent client: a preface timeout of zero is refused.
 export let Main = module:program.Entry (

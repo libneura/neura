@@ -28,8 +28,8 @@ Neura has structured concurrency with no `async`/`await`. A call runs as a *task
 
 <!-- example: run -->
 ```neura
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let say = func(text: string) -> int {
     console.print_line(text);
@@ -70,9 +70,9 @@ right task
 
 <!-- example: run -->
 ```neura
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let channels = import:Std.Concurrent.Channel;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Concurrent.Channel as channels;
 
 let produce = func(out: channels.Sender<int>, closer: channels.Closer<int>, count: int) {
     for (let i in 0 .. count) {
@@ -115,8 +115,8 @@ total 30
 
 <!-- example: check -->
 ```neura
-let console = import:Std.Io.Console;
-let channels = import:Std.Concurrent.Channel;
+import Std.Io.Console as console;
+import Std.Concurrent.Channel as channels;
 
 let drain = func(inbox: channels.Receiver<int>, spare: channels.Receiver<int>) {
     for (let round: int = 0; round < 3; round++) {
@@ -150,10 +150,10 @@ let drain = func(inbox: channels.Receiver<int>, spare: channels.Receiver<int>) {
 
 <!-- example: check -->
 ```neura
-let cancellation = import:Std.Concurrent.Cancellation;
-let durations = import:Std.Time.Duration;
-let timers = import:Std.Concurrent.Timer;
-let result = import:Std.Core.Result;
+import Std.Concurrent.Cancellation as cancellation;
+import Std.Time.Duration as durations;
+import Std.Concurrent.Timer as timers;
+import Std.Core.Result as result;
 
 let count_until_stopped = func -> int {
     let laps = 0;
@@ -211,10 +211,10 @@ Prefer one task owning state and serving requests over a channel (send a reply `
 
 <!-- example: check -->
 ```neura
-let guards = import:Std.Concurrent.Guarded;
-let atomics = import:Std.Concurrent.AtomicInt64;
-let semaphores = import:Std.Concurrent.Semaphore;
-let maps = import:Std.Collections.HashMap;
+import Std.Concurrent.Guarded as guards;
+import Std.Concurrent.AtomicInt64 as atomics;
+import Std.Concurrent.Semaphore as semaphores;
+import Std.Collections.HashMap as maps;
 
 let count_visit = func(visits: guards.Guarded<maps.HashMap<string, int>>, page: string) {
     visits.with<bool>(func(table: maps.HashMap<string, int>) -> bool {   // exclusive access
@@ -247,8 +247,8 @@ A *monitor* is a class whose instances tasks share and whose methods exclude one
 
 <!-- example: run -->
 ```neura
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 /// A running total that tasks share.
 synchronized let Tally = class (
@@ -332,10 +332,10 @@ let report = func -> string {
 
 <!-- example: run -->
 ```neura
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let parallel = import:Std.Concurrent.Parallel;
-let tasks = import:Std.Concurrent.Tasks;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Concurrent.Parallel as parallel;
+import Std.Concurrent.Tasks as tasks;
 
 let square = func(value: int) -> int => value * value;
 let one = func -> int => 1;

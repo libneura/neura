@@ -27,8 +27,8 @@ import time
 NEURA = str(pathlib.Path(sys.argv[1]).resolve())
 SOURCE = pathlib.Path(sys.argv[2]).resolve()
 
-PROGRAM = """let program = import:Std.Program;
-let parallel = import:Std.Concurrent.Parallel;
+PROGRAM = """import Std.Program as program;
+import Std.Concurrent.Parallel as parallel;
 
 let spin = func(start: int) -> int {
     let total = start;

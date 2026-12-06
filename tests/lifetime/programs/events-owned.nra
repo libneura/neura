@@ -1,7 +1,7 @@
 // Case 84: the event retains an explicitly owned closure and its object.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let events = import:Std.Events.Event;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Events.Event as events;
 let Counter = class (
     export let total: int = 0;
 );

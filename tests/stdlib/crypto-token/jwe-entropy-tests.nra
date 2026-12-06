@@ -1,8 +1,8 @@
 // test-options: --gpu=off --deny-entropy
-let drbg = import:Std.Crypto.Random.ChaCha20Drbg;
-let hex = import:Std.Encoding.Hex;
-let jwe = import:Std.Crypto.Token.Jwe;
-let test = import:Std.Test;
+import Std.Crypto.Random.ChaCha20Drbg as drbg;
+import Std.Encoding.Hex as hex;
+import Std.Crypto.Token.Jwe as jwe;
+import Std.Test as test;
 
 let JweEntropyTests = module (
     let seed = func(count: int) -> uint8[list] {

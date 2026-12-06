@@ -1,6 +1,6 @@
 // status: 134
 // stderr: a singleton cannot be destroyed
-let program = import:Std.Program;
+import Std.Program as program;
 
 let service = singleton (
     let value = 1;

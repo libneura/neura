@@ -1,9 +1,9 @@
 // status: 134
 // stderr: reflection: field count of Counter takes int32
 // A value of another type traps naming both types; nothing is converted (docs/design/Reflect030.md, edge case 6).
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let variants = import:Std.Reflect.Dynamic.Variant;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Reflect.Dynamic.Variant as variants;
 
 let Counter = class (
     export let count: int32 = 0;

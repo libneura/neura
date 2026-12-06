@@ -1,5 +1,5 @@
 // Runs until the step limit: the SIGQUIT task dump is taken from it.
-let program = import:Std.Program;
+import Std.Program as program;
 
 let spin = func -> int {
     let count = 0;

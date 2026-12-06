@@ -1,5 +1,5 @@
-let atomics = import:Std.Concurrent.AtomicInt64;
-let.promote _ = import:Std.Crypto.Algorithm;
+import Std.Concurrent.AtomicInt64 as atomics;
+import * from Std.Crypto.Algorithm;
 
 /// @brief The process-wide policy that every primitive of Std.Crypto consults (Stdlib.md section 21.2).
 ///

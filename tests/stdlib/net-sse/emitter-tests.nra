@@ -1,12 +1,12 @@
-let emitter = import:Std.Net.Realtime.Sse.Emitter;
-let errors = import:Std.Core.Error;
-let optional = import:Std.Core.Optional;
-let parser = import:Std.Net.Realtime.Sse.Parser;
-let result = import:Std.Core.Result;
-let sse_event = import:Std.Net.Realtime.Sse.SseEvent;
-let strings = import:Std.Text.Strings;
-let test = import:Std.Test;
-let unit = import:Std.Core.Unit;
+import Std.Net.Realtime.Sse.Emitter as emitter;
+import Std.Core.Error as errors;
+import Std.Core.Optional as optional;
+import Std.Net.Realtime.Sse.Parser as parser;
+import Std.Core.Result as result;
+import Std.Net.Realtime.Sse.SseEvent as sse_event;
+import Std.Text.Strings as strings;
+import Std.Test as test;
+import Std.Core.Unit as unit;
 
 // The event-stream emitter, the writers, and round trips through the parser.
 let EmitterTests = module (

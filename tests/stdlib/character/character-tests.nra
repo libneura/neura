@@ -1,12 +1,12 @@
-let character = import:Std.Core.Character;
-let hash_set = import:Std.Collections.HashSet;
-let.promote _ = import:Std.Core.Optional;
-let optional = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Ordering;
-let string = import:Std.Core.String;
-let test = import:Std.Test;
-let unicode_block = import:Std.Core.UnicodeBlock;
-let unicode_script = import:Std.Core.UnicodeScript;
+import Std.Core.Character as character;
+import Std.Collections.HashSet as hash_set;
+import * from Std.Core.Optional;
+import Std.Core.Optional as optional;
+import * from Std.Core.Ordering;
+import Std.Core.String as string;
+import Std.Test as test;
+import Std.Core.UnicodeBlock as unicode_block;
+import Std.Core.UnicodeScript as unicode_script;
 
 // Targeted cases of Std.Core.Character (Stdlib.md section 8.5). The expected
 // values were printed from the Unicode 17.0.0 data by the per-code-point

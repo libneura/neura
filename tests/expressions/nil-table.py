@@ -191,7 +191,7 @@ let g = func() -> int => f(nil);
 # instances: `Optional<Box>` is an instance, and a record's members may be
 # copied under another name.
 check("optional-specialized", """
-let.promote _ = import:Std.Core.Optional;
+import * from Std.Core.Optional;
 let f = func(o: Optional<Box>) -> int => 0;
 let g = func() -> int => f(Optional<Box>.Some(new Box()));
 """, {"parameter o": ("optional", None, None, None)}, optimize=True)
@@ -225,7 +225,7 @@ let g = func() -> bool {
 # Reflection's expansion reads an argument of a dynamic call as the
 # parameter's class or nil; that nil is generated, not the program's.
 check("reflection-generated", """
-let variants = import:Std.Reflect.Dynamic.Variant;
+import Std.Reflect.Dynamic.Variant as variants;
 let Holder = class (
     export let keep = func(b: Box) -> int => b.v;
 );
@@ -246,7 +246,7 @@ let f = func() { let b = new Box(); let c = b; };
 """, {"local b": ("present", None, None, None), "local c": ("present", None, None, None)})
 
 check("optional", """
-let.promote _ = import:Std.Core.Optional;
+import * from Std.Core.Optional;
 let f = func(o: Optional<Box>) -> int => 0;
 """, {"parameter o": ("optional", None, None, None)})
 

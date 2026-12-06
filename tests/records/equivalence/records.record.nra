@@ -1,7 +1,7 @@
 // A record builds the image of the class written out in records.expanded.nra
 // (docs/design/Records030.md, Gate and acceptance: generated bodies conform).
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let Node = record (value: int, next: Node);
 let User = record (id: int64, name: string, score: float64, pair: [int, bool], owner: Node);

@@ -1,9 +1,9 @@
-let cell = import:Std.Core.Cell;
-let map = import:Std.Collections.Map;
-let mutable_map = import:Std.Collections.MutableMap;
-let optional = import:Std.Core.Optional;
-let ordinal_map = import:Std.Collections.OrdinalMap;
-let test = import:Std.Test;
+import Std.Core.Cell as cell;
+import Std.Collections.Map as map;
+import Std.Collections.MutableMap as mutable_map;
+import Std.Core.Optional as optional;
+import Std.Collections.OrdinalMap as ordinal_map;
+import Std.Test as test;
 
 let OrdinalMapTests = module (
     let Light = enum (Red, Yellow, Green);

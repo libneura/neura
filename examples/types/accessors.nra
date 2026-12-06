@@ -1,9 +1,9 @@
 // Getters and setters for exported instance fields (Types.md, Accessors).
 // Code outside the class reads and writes the fields as ordinary members,
 // and the compiler routes each access through the field's accessors.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let failure = import:Std.Core.Failure;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Core.Failure as failure;
 
 let MyData = class (
     // Read and written from anywhere.

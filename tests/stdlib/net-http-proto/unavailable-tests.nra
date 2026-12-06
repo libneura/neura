@@ -1,9 +1,9 @@
 // test-options: --gpu=off --deny-net --max-steps 100000
-let.promote _ = import:Std.Core.Error;
-let h3 = import:Std.Net.Http.H3;
-let header_map = import:Std.Net.Http.Headers;
-let masque = import:Std.Net.Http.Masque;
-let test = import:Std.Test;
+import * from Std.Core.Error;
+import Std.Net.Http.H3 as h3;
+import Std.Net.Http.Headers as header_map;
+import Std.Net.Http.Masque as masque;
+import Std.Test as test;
 
 // The runtime's DNS-over-QUIC provider is not a general HTTP/3 transport.
 // These calls must finish with a typed error even without network capability.

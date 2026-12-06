@@ -1,8 +1,8 @@
-let duration = import:Std.Time.Duration;
-let error = import:Std.Core.Error;
-let options = import:Std.Net.Socket.SocketOptions;
-let result = import:Std.Core.Result;
-let test = import:Std.Test;
+import Std.Time.Duration as duration;
+import Std.Core.Error as error;
+import Std.Net.Socket.SocketOptions as options;
+import Std.Core.Result as result;
+import Std.Test as test;
 
 // Std.Net.Socket.SocketOptions: building and validating option sets. Applying them needs the host's option
 // service and is not exercised here.

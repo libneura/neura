@@ -11,19 +11,19 @@
 //                    acceptor's one-second handshake timeout, in the adopting task.
 //   badkey CERT KEY  The key file does not exist: the adoption fails and closes
 //                    the connection, which the client sees end.
-let accepted = import:Std.Net.AcceptedConnection;
-let acceptors = import:Std.Net.Tls.TlsAcceptor;
-let channels = import:Std.Concurrent.Channel;
-let config = import:Std.Net.Tls.TlsConfig;
-let console = import:Std.Io.Console;
-let duration = import:Std.Time.Duration;
-let errors = import:Std.Core.Error;
-let optional = import:Std.Core.Optional;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
-let socket_addr = import:Std.Net.Core.SocketAddr;
-let streams = import:Std.Net.Tls.TlsStream;
-let tcp_streams = import:Std.Net.TcpStream;
+import Std.Net.AcceptedConnection as accepted;
+import Std.Net.Tls.TlsAcceptor as acceptors;
+import Std.Concurrent.Channel as channels;
+import Std.Net.Tls.TlsConfig as config;
+import Std.Io.Console as console;
+import Std.Time.Duration as duration;
+import Std.Core.Error as errors;
+import Std.Core.Optional as optional;
+import Std.Program as program;
+import Std.Core.Result as result;
+import Std.Net.Core.SocketAddr as socket_addr;
+import Std.Net.Tls.TlsStream as streams;
+import Std.Net.TcpStream as tcp_streams;
 
 let describe = func(failure: errors.Error) -> string => match (failure) {
     errors.Error.Custom(detail) => detail.code(),

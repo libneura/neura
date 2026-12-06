@@ -1,5 +1,5 @@
-let.promote _ = import:Std.Core.Error;
-let.promote _ = import:Std.Core.Result;
+import * from Std.Core.Error;
+import * from Std.Core.Result;
 
 /// @brief QUIC variable-length integers (RFC 9000 section 16): the two most significant bits of the first byte
 /// give the length (1, 2, 4 or 8 bytes) and the remaining 6, 14, 30 or 62 bits hold the value in network byte

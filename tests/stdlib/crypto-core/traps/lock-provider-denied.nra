@@ -2,8 +2,8 @@
 // status: 134
 // run-options: --gpu=off --deny-entropy
 // stderr: explicit program failure \(trap reason 3\): secret lock failed: .*host code 14
-let.promote _ = import:Std.Crypto.Core.SecretBytes;
-let program = import:Std.Program;
+import * from Std.Crypto.Core.SecretBytes;
+import Std.Program as program;
 
 let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

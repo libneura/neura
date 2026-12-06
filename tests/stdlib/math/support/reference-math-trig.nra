@@ -21,7 +21,7 @@
 // k_tan.c: Copyright 2004 Sun Microsystems, Inc. All Rights Reserved.
 // Permission to use, copy, modify, and distribute this software is freely
 // granted, provided that this notice is preserved.
-let words = import:ReferenceMathWords;
+import ReferenceMathWords as words;
 
 /// @brief Evaluates fdlibm trigonometric kernels and reduces arguments modulo pi over two.
 export let ReferenceMathTrig = module (

@@ -16,9 +16,9 @@ Neura separates **expected failures**, which are ordinary return values (`Result
 
 <!-- example: check -->
 ```neura
-let error = import:Std.Core.Error;
-let result = import:Std.Core.Result;
-let failure = import:Std.Core.Failure;
+import Std.Core.Error as error;
+import Std.Core.Result as result;
+import Std.Core.Failure as failure;
 
 export let Validation = enum (Ok, Empty, TooLong { limit: int });
 

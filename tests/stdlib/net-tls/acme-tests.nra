@@ -1,18 +1,18 @@
 // test-options: --gpu=off --deny-all --max-steps 2000000000
-let vectors = import:SpiffeVectors;
-let algorithm = import:Std.Crypto.Algorithm;
-let base64 = import:Std.Encoding.Base64;
-let ecdsa = import:Std.Crypto.Asymmetric.Ecdsa;
-let http = import:Std.Net.Http;
-let json = import:Std.Encoding.Json;
-let jwk = import:Std.Crypto.Token.Jwk;
-let jws = import:Std.Crypto.Token.Jws;
-let optional = import:Std.Core.Optional;
-let result = import:Std.Core.Result;
-let strings = import:Std.Text.Strings;
-let acme = import:Std.Net.Tls.Acme;
-let error = import:Std.Core.Error;
-let test = import:Std.Test;
+import SpiffeVectors as vectors;
+import Std.Crypto.Algorithm as algorithm;
+import Std.Encoding.Base64 as base64;
+import Std.Crypto.Asymmetric.Ecdsa as ecdsa;
+import Std.Net.Http as http;
+import Std.Encoding.Json as json;
+import Std.Crypto.Token.Jwk as jwk;
+import Std.Crypto.Token.Jws as jws;
+import Std.Core.Optional as optional;
+import Std.Core.Result as result;
+import Std.Text.Strings as strings;
+import Std.Net.Tls.Acme as acme;
+import Std.Core.Error as error;
+import Std.Test as test;
 
 // Std.Net.Tls.Acme: the challenge computations of RFC 8555, RFC 7638 and RFC 8737.
 let AcmeTests = module (

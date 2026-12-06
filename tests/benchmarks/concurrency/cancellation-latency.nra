@@ -4,10 +4,10 @@
 // default) or, with the argument "running", loops and asks between steps
 // whether it is cancelled. The latency is the time from the cancel event to
 // the last finish event in the trace (--trace-events with --trace-wall-time).
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let cancellation = import:Std.Concurrent.Cancellation;
-let channels = import:Std.Concurrent.Channel;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Concurrent.Cancellation as cancellation;
+import Std.Concurrent.Channel as channels;
 
 const tasks: int = 1000;
 

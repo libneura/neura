@@ -1,16 +1,16 @@
 // run-options: --allow-native
 // args: @NATIVE_DIR@/libmathops.so
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
-let arenas = import:Std.DynamicForeign.Arena;
-let descriptors = import:Std.DynamicForeign.FunctionDescriptor;
-let layouts = import:Std.DynamicForeign.ValueLayout;
-let linkers = import:Std.DynamicForeign.Linker;
-let lookups = import:Std.DynamicForeign.SymbolLookup;
-let methods = import:Std.DynamicForeign.MethodHandle;
-let descriptor_types = import:Std.DynamicForeign.FunctionDescriptor;
-let values = import:Std.DynamicForeign.ForeignValue;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Core.Result as result;
+import Std.DynamicForeign.Arena as arenas;
+import Std.DynamicForeign.FunctionDescriptor as descriptors;
+import Std.DynamicForeign.ValueLayout as layouts;
+import Std.DynamicForeign.Linker as linkers;
+import Std.DynamicForeign.SymbolLookup as lookups;
+import Std.DynamicForeign.MethodHandle as methods;
+import Std.DynamicForeign.FunctionDescriptor as descriptor_types;
+import Std.DynamicForeign.ForeignValue as values;
 
 // Scalars of every width, strings, out-parameters, a variadic call, and a
 // global variable.

@@ -1,5 +1,5 @@
 // A class named Row, like the program's own.
-let box = import:Box;
+import Box as box;
 
 export let Shelf = module (
     export let Row = class (

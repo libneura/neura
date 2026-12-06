@@ -1,8 +1,8 @@
 // Channel ordering (Concurrency.md section 6): a rendezvous, values and parked senders and receivers served
 // first come first served, the outcomes of try_send and try_receive, and close with parked senders.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let channels = import:Std.Concurrent.Channel;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Concurrent.Channel as channels;
 
 let received = func(r: channels.Received<int>) -> string => match (r) {
     channels.Received.Value(value) => "value " + value.to_string(),

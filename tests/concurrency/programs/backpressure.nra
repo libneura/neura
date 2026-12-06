@@ -1,10 +1,10 @@
 // Backpressure (Concurrency.md section 6): a full buffer parks its senders, so a slow consumer slows its
 // producers. Each producer counts how often its send found the buffer full and had to wait; the run's statistics
 // (checked by programs.cmake) show the buffer never held more than its capacity.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let channels = import:Std.Concurrent.Channel;
-let tasks = import:Std.Concurrent.Task;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Concurrent.Channel as channels;
+import Std.Concurrent.Task as tasks;
 
 const Capacity = 2;
 const Producers = 3;

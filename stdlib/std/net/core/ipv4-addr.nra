@@ -1,9 +1,9 @@
-let.promote _ = import:Std.Core.Comparable;
-let.promote _ = import:Std.Core.Error;
-let hashing = import:Std.Core.Hash;
-let.promote _ = import:Std.Net.Core.NetAddress;
-let.promote _ = import:Std.Core.Ordering;
-let.promote _ = import:Std.Core.Result;
+import * from Std.Core.Comparable;
+import * from Std.Core.Error;
+import Std.Core.Hash as hashing;
+import * from Std.Net.Core.NetAddress;
+import * from Std.Core.Ordering;
+import * from Std.Core.Result;
 
 /// @brief IPv4 addresses (RFC 791): the 32-bit value, dotted-decimal text, and the special-purpose ranges of
 /// RFC 1918, RFC 3927, RFC 5737 and RFC 5771.

@@ -1,7 +1,7 @@
-let optional = import:Std.Core.Optional;
-let ordering = import:Std.Core.Ordering;
-let path = import:Std.Fs.Path;
-let test = import:Std.Test;
+import Std.Core.Optional as optional;
+import Std.Core.Ordering as ordering;
+import Std.Fs.Path as path;
+import Std.Test as test;
 
 let PathTests = module (
     let present = func(p: path.Path = nil) -> path.Path {

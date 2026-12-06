@@ -1,4 +1,4 @@
-let test = import:Std.Test;
+import Std.Test as test;
 
 // Schedule exploration of a monitor (Concurrency.md sections 8.1 and 14.4).
 // Each task reads the count, makes a call that is a scheduling point, and

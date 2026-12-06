@@ -1,13 +1,13 @@
-let.promote _ = import:Std.Core.Error;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Crypto.Pki.Oid;
-let der = import:Std.Crypto.Pki.Der;
-let hex = import:Std.Encoding.Hex;
-let oid_module = import:Std.Crypto.Pki.Oid;
-let oids = import:Std.Crypto.Pki.Oids;
-let text_case = import:Std.Core.String;
-let utf8 = import:Std.Encoding.Utf8;
-let writer = import:Std.Crypto.Pki.DerWriter;
+import * from Std.Core.Error;
+import * from Std.Core.Result;
+import * from Std.Crypto.Pki.Oid;
+import Std.Crypto.Pki.Der as der;
+import Std.Encoding.Hex as hex;
+import Std.Crypto.Pki.Oid as oid_module;
+import Std.Crypto.Pki.Oids as oids;
+import Std.Core.String as text_case;
+import Std.Encoding.Utf8 as utf8;
+import Std.Crypto.Pki.DerWriter as writer;
 
 /// @brief X.500 distinguished names as X.509 uses them (RFC 5280, section 4.1.2.4) (Stdlib.md section 21.10).
 ///

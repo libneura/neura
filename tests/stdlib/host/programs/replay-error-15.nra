@@ -1,10 +1,10 @@
 // run-options: --deny-all --replay @AREA_DIR@/programs/replay-error-15.trace
-let console = import:Std.Io.Console;
-let error = import:Std.Core.Error;
-let fs = import:Std.Fs.Fs;
-let path = import:Std.Fs.Path;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
+import Std.Io.Console as console;
+import Std.Core.Error as error;
+import Std.Fs.Fs as fs;
+import Std.Fs.Path as path;
+import Std.Program as program;
+import Std.Core.Result as result;
 
 // Error 15 is a cancel only for a cancellable service. neura.fs.remove is
 // not one, so a replay takes its error 15 as recorded, although the run

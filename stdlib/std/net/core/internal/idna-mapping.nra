@@ -1,5 +1,5 @@
-let data = import:Std.Net.Core.Internal.IdnaData;
-let strings = import:Std.Text.Strings;
+import Std.Net.Core.Internal.IdnaData as data;
+import Std.Text.Strings as strings;
 
 /// @brief Internal Unicode 17.0.0 nontransitional mapping and canonical composition.
 export let IdnaMapping = module (

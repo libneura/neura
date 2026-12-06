@@ -1,8 +1,8 @@
 // run-options: --max-heap-cells 20000
-let console = import:Std.Io.Console;
-let optional = import:Std.Core.Optional;
-let ordinal_map = import:Std.Collections.OrdinalMap;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Core.Optional as optional;
+import Std.Collections.OrdinalMap as ordinal_map;
+import Std.Program as program;
 
 // Stores and removes 2,000 values of 100 cells each by every kind of
 // removal. If removed values stayed reachable the loop would need about

@@ -5,13 +5,13 @@
 // 10.4). A listener and a stream are class instances, which do not cross a
 // spawn (section 5.1), so each connection is served by the task that owns its
 // listener; the ports and the results cross through channels.
-let channels = import:Std.Concurrent.Channel;
-let console = import:Std.Io.Console;
-let durations = import:Std.Time.Duration;
-let listeners = import:Std.Net.TcpListener;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
-let streams = import:Std.Net.TcpStream;
+import Std.Concurrent.Channel as channels;
+import Std.Io.Console as console;
+import Std.Time.Duration as durations;
+import Std.Net.TcpListener as listeners;
+import Std.Program as program;
+import Std.Core.Result as result;
+import Std.Net.TcpStream as streams;
 
 let bytes_of = func(text: string) -> uint8[list] {
     let out: uint8[list] = new;

@@ -1,6 +1,6 @@
 // A value that holds a borrow of a local cannot be sent to a task: the task's closure would capture the borrow
 // (E0452), as for `&T`.
-let program = import:Std.Program;
+import Std.Program as program;
 
 let S = enum (Empty, Borrow(&int));
 

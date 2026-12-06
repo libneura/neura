@@ -4,20 +4,20 @@
 // recorded: a client connects to 127.0.0.1:4433, opens a stream, and both
 // `neura.net.quic.stream_read` answers hold 8 bytes for a maximum of 4. A
 // trace's answers are ordinary values, so the library must not trust them.
-let config = import:Std.Net.Quic.QuicConfig;
-let connections = import:Std.Net.Quic.QuicConnection;
-let console = import:Std.Io.Console;
-let durations = import:Std.Time.Duration;
-let errors = import:Std.Core.Error;
-let ipv4 = import:Std.Net.Core.Ipv4Addr;
-let optional = import:Std.Core.Optional;
-let program = import:Std.Program;
-let quic_pending = import:Std.Net.Quic.QuicPending;
-let result = import:Std.Core.Result;
-let socket_addr = import:Std.Net.Core.SocketAddr;
-let streams = import:Std.Net.Quic.QuicStream;
-let tickets = import:Std.Net.Quic.SessionTicket;
-let tls = import:Std.Net.Tls.TlsConfig;
+import Std.Net.Quic.QuicConfig as config;
+import Std.Net.Quic.QuicConnection as connections;
+import Std.Io.Console as console;
+import Std.Time.Duration as durations;
+import Std.Core.Error as errors;
+import Std.Net.Core.Ipv4Addr as ipv4;
+import Std.Core.Optional as optional;
+import Std.Program as program;
+import Std.Net.Quic.QuicPending as quic_pending;
+import Std.Core.Result as result;
+import Std.Net.Core.SocketAddr as socket_addr;
+import Std.Net.Quic.QuicStream as streams;
+import Std.Net.Quic.SessionTicket as tickets;
+import Std.Net.Tls.TlsConfig as tls;
 
 let text_of = func(outcome: result.Result<optional.Optional<uint8[list]>>) -> string => match (outcome) {
     result.Result.Ok(_) => "Ok",

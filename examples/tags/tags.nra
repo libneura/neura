@@ -1,7 +1,7 @@
 // Tags tell the compiler how to treat the declaration below them
 // (docs/lang/Tags.md). `neura tags` lists every tag.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 /// Geometry helpers for the example.
 .[Since("0.2.0"), Stable, Owner("examples")]

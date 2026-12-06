@@ -1,12 +1,12 @@
 // status: 134
 // stderr: invalid argument: failure_rate_threshold
 // A circuit breaker rejects a failure-rate threshold outside 1 through 100 at construction.
-let breakers = import:Std.Net.Resilience.CircuitBreaker;
-let console = import:Std.Io.Console;
-let durations = import:Std.Time.Duration;
-let fixed_clock = import:Std.Time.FixedClock;
-let instant = import:Std.Time.Instant;
-let program = import:Std.Program;
+import Std.Net.Resilience.CircuitBreaker as breakers;
+import Std.Io.Console as console;
+import Std.Time.Duration as durations;
+import Std.Time.FixedClock as fixed_clock;
+import Std.Time.Instant as instant;
+import Std.Program as program;
 
 let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

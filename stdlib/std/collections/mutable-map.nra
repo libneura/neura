@@ -1,5 +1,5 @@
-let map = import:Std.Collections.Map;
-let optional = import:Std.Core.Optional;
+import Std.Collections.Map as map;
+import Std.Core.Optional as optional;
 
 /// @brief Mutation operations for maps. Replacing an existing key's value preserves iterator validity.
 /// Member callbacks must leave the map structure unchanged.

@@ -4,8 +4,8 @@
 // build the image of what they stand for: `return if` the return of a
 // conditional, `unless` an `if` around the return; `unless` stays an
 // ordinary name elsewhere.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let sign = func(x: int) -> string {
     return if (x > 0) -> "Positive"; else if (x == 0) -> "Zero"; else -> "Negative";

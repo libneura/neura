@@ -1,7 +1,7 @@
-let forms = import:Std.Ui.Forms;
-let frozen = import:Std.Collections.Frozen;
-let optional = import:Std.Core.Optional;
-let ui = import:Std.Ui;
+import Std.Ui.Forms as forms;
+import Std.Collections.Frozen as frozen;
+import Std.Core.Optional as optional;
+import Std.Ui as ui;
 
 /// @brief Controls over the platform's own elements: text inputs, checkboxes, selects, buttons, forms,
 /// lists, tables and dialogs. Each control that keeps state is a component over a `ui.State`, so it

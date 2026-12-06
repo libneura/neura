@@ -1,7 +1,7 @@
-let.promote _ = import:Std.Crypto.Algorithm;
-let chacha = import:Std.Crypto.Internal.ChaCha20;
-let crypto_policy = import:Std.Crypto.Core.CryptoPolicy;
-let words = import:Std.Crypto.Internal.Words;
+import * from Std.Crypto.Algorithm;
+import Std.Crypto.Internal.ChaCha20 as chacha;
+import Std.Crypto.Core.CryptoPolicy as crypto_policy;
+import Std.Crypto.Internal.Words as words;
 
 /// @brief The raw ChaCha20 stream cipher of RFC 8439, XChaCha20, and HChaCha20 (Stdlib.md section 21.7). Building
 /// blocks, not authenticated encryption.

@@ -1,8 +1,8 @@
 // nameof strings are program data (docs/design/Calls030.md, nameof): the
 // program prints the same names when it is built without names and source
 // maps, and nothing in an operand is evaluated: a nil receiver is not read.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let Invoice = class (
     export let total: int64 = 0;

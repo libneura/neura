@@ -1,20 +1,20 @@
-let caches = import:Std.Net.Dns.DnsCache;
-let errors = import:Std.Core.Error;
-let fixed_clock = import:Std.Time.FixedClock;
-let hosts_files = import:Std.Net.Dns.HostsFile;
-let instant = import:Std.Time.Instant;
-let ips = import:Std.Net.Core.IpAddr;
-let ipv4 = import:Std.Net.Core.Ipv4Addr;
-let messages = import:Std.Net.Dns.Message;
-let names = import:Std.Net.Dns.Name;
-let random = import:Std.Random.Random;
-let resolv_confs = import:Std.Net.Dns.ResolvConf;
-let resolvers = import:Std.Net.Dns.StubResolver;
-let result = import:Std.Core.Result;
-let tcp_dns = import:Std.Net.Dns.TcpDnsTransport;
-let test = import:Std.Test;
-let transports = import:Std.Net.Dns.DnsTransport;
-let unit = import:Std.Core.Unit;
+import Std.Net.Dns.DnsCache as caches;
+import Std.Core.Error as errors;
+import Std.Time.FixedClock as fixed_clock;
+import Std.Net.Dns.HostsFile as hosts_files;
+import Std.Time.Instant as instant;
+import Std.Net.Core.IpAddr as ips;
+import Std.Net.Core.Ipv4Addr as ipv4;
+import Std.Net.Dns.Message as messages;
+import Std.Net.Dns.Name as names;
+import Std.Random.Random as random;
+import Std.Net.Dns.ResolvConf as resolv_confs;
+import Std.Net.Dns.StubResolver as resolvers;
+import Std.Core.Result as result;
+import Std.Net.Dns.TcpDnsTransport as tcp_dns;
+import Std.Test as test;
+import Std.Net.Dns.DnsTransport as transports;
+import Std.Core.Unit as unit;
 
 // The stub resolver over in-memory transports.
 let ResolverTests = module (

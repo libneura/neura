@@ -2,11 +2,11 @@
 // hook runs on each read of the reference, here the user's argument and the library's three reads of its
 // parameter (of_value, pack, ordinal), the same count in every build; the class tests that select the type read
 // nothing.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let bridge = import:Std.Reflect.Codec.JsonBridge;
-let types = import:Std.Reflect.Type.TypeDescriptor;
-let variants = import:Std.Reflect.Dynamic.Variant;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Reflect.Codec.JsonBridge as bridge;
+import Std.Reflect.Type.TypeDescriptor as types;
+import Std.Reflect.Dynamic.Variant as variants;
 
 let reads = 0;
 

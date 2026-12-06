@@ -1,5 +1,5 @@
-let errors = import:Std.Core.Error;
-let.promote _ = import:Std.Core.Result;
+import Std.Core.Error as errors;
+import * from Std.Core.Result;
 
 /// @brief QUIC stream identifiers (RFC 9000 section 2.1) and their allocation.
 ///

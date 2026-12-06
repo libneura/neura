@@ -1,12 +1,12 @@
 // The stock desktop child: one window over the web bundle and the native operation parts.export, which
 // answers the starting parts as CSV (Std.Encoding.Csv).
-let csv = import:Std.Encoding.Csv;
-let desktop = import:Std.Desktop;
-let parts = import:Contracts.Parts;
-let program = import:Std.Program;
-let strings = import:Std.Text.Strings;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Core.Unit;
+import Std.Encoding.Csv as csv;
+import Std.Desktop as desktop;
+import Contracts.Parts as parts;
+import Std.Program as program;
+import Std.Text.Strings as strings;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
 
 let Main = module:program.Entry (
     /// @brief The starting parts as CSV with a header row.

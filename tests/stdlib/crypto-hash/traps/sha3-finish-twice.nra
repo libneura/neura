@@ -1,7 +1,7 @@
 // status: 134
 // stderr: explicit program failure \(trap reason 3\): invalid state: digest finished
-let program = import:Std.Program;
-let sha3 = import:Std.Crypto.Hash.Sha3;
+import Std.Program as program;
+import Std.Crypto.Hash.Sha3 as sha3;
 
 let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

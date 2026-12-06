@@ -1,14 +1,14 @@
-let config = import:Std.Net.Tls.TlsConfig;
-let console = import:Std.Io.Console;
-let duration = import:Std.Time.Duration;
-let errors = import:Std.Core.Error;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
-let socket_addr = import:Std.Net.Core.SocketAddr;
-let stream_socket = import:Std.Net.Socket.StreamSocket;
-let strings = import:Std.Text.Strings;
-let tls_connector = import:Std.Net.Tls.TlsConnector;
-let tls_stream = import:Std.Net.Tls.TlsStream;
+import Std.Net.Tls.TlsConfig as config;
+import Std.Io.Console as console;
+import Std.Time.Duration as duration;
+import Std.Core.Error as errors;
+import Std.Program as program;
+import Std.Core.Result as result;
+import Std.Net.Core.SocketAddr as socket_addr;
+import Std.Net.Socket.StreamSocket as stream_socket;
+import Std.Text.Strings as strings;
+import Std.Net.Tls.TlsConnector as tls_connector;
+import Std.Net.Tls.TlsStream as tls_stream;
 
 // Executed by ktls_refusal.offload_reports_unsupported_and_the_stream_stays_usable on a host without kernel
 // TLS. The client requests offload through the public API, which must report Unsupported and leave the stream

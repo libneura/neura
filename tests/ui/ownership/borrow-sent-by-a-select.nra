@@ -1,7 +1,7 @@
 // E0462 (review finding 6): a select's send arm sends the target on a
 // channel.
-let.promote _ = import:Std.Core.Pointer;
-let channels = import:Std.Concurrent.Channel;
+import * from Std.Core.Pointer;
+import Std.Concurrent.Channel as channels;
 
 synchronized let Counter = class (
     let count: int64 = 0;

@@ -1,17 +1,17 @@
-let certificate = import:Std.Crypto.Pki.Certificate;
-let der = import:Std.Crypto.Pki.Der;
-let hex = import:Std.Encoding.Hex;
-let host_name = import:Std.Crypto.Pki.HostName;
-let instant = import:Std.Time.Instant;
-let oids = import:Std.Crypto.Pki.Oids;
-let paths = import:Std.Crypto.Pki.PathValidation;
-let test = import:Std.Test;
-let vectors = import:PathVectors;
-let verifiers = import:TestVerifiers;
-let.promote _ = import:Std.Core.Error;
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Crypto.Pki.Certificate;
+import Std.Crypto.Pki.Certificate as certificate;
+import Std.Crypto.Pki.Der as der;
+import Std.Encoding.Hex as hex;
+import Std.Crypto.Pki.HostName as host_name;
+import Std.Time.Instant as instant;
+import Std.Crypto.Pki.Oids as oids;
+import Std.Crypto.Pki.PathValidation as paths;
+import Std.Test as test;
+import PathVectors as vectors;
+import TestVerifiers as verifiers;
+import * from Std.Core.Error;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
+import * from Std.Crypto.Pki.Certificate;
 
 // RFC 5280 path validation over the recorded openssl chains, with the signature truth table that Python
 // `cryptography` computed, and policy cases whose expected result is `openssl verify -policy_check`

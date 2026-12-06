@@ -1,6 +1,6 @@
 // The program of value-inequality.operator.nra written with `!(a === b)`.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let Point = record (x: int, y: int);
 

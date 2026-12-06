@@ -3,11 +3,11 @@
 // model host. retained.py builds it with 100 and with 10,000 cycles and compares
 // the runs. The host records no commit lines (stop_logging), so the run measures the
 // library's turns rather than the host's log.
-let console = import:Std.Io.Console;
-let model = import:Std.Ui.ModelHost;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
-let ui = import:Std.Ui;
+import Std.Io.Console as console;
+import Std.Ui.ModelHost as model;
+import Std.Program as program;
+import Std.Core.Result as result;
+import Std.Ui as ui;
 
 let counter_view = html(count: int32, on_add: func(ui.ClickEvent) -> void) {
     <button type="button" on:click={on_add}>{count}</button>

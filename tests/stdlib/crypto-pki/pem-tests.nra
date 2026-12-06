@@ -1,10 +1,10 @@
-let der = import:Std.Crypto.Pki.Der;
-let hex = import:Std.Encoding.Hex;
-let pem = import:Std.Crypto.Pki.Pem;
-let test = import:Std.Test;
-let vectors = import:DerVectors;
-let.promote _ = import:Std.Core.Error;
-let.promote _ = import:Std.Core.Result;
+import Std.Crypto.Pki.Der as der;
+import Std.Encoding.Hex as hex;
+import Std.Crypto.Pki.Pem as pem;
+import Std.Test as test;
+import DerVectors as vectors;
+import * from Std.Core.Error;
+import * from Std.Core.Result;
 
 // Strict RFC 7468 PEM against `openssl x509 -outform PEM` output (support/der-vectors.nra).
 let PemTests = module (

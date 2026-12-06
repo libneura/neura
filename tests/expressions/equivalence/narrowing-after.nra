@@ -1,8 +1,8 @@
 // The binding of 'x is not y: T' after an 'if' whose true branch cannot
 // complete (docs/design/Expressions030.md, Narrowing, edge cases 12 and 13):
 // a return, a return with an else branch, and a continue.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let Shape = class (
     export let sides: int = 0;

@@ -1,8 +1,8 @@
-let breakers = import:Std.Net.Resilience.CircuitBreaker;
-let errors = import:Std.Core.Error;
-let.promote _ = import:Std.Net.Filter;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Net.Service;
+import Std.Net.Resilience.CircuitBreaker as breakers;
+import Std.Core.Error as errors;
+import * from Std.Net.Filter;
+import * from Std.Core.Result;
+import * from Std.Net.Service;
 
 /// @brief A filter that guards a service with a `CircuitBreaker` and fails fast while the breaker is open.
 ///

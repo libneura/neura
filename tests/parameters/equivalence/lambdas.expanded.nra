@@ -1,6 +1,6 @@
 // The lambdas and calls of lambdas.untyped.nra with every type written.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let transform = func<T, U>(items: T[list], convert: func(T) -> U) -> U[list] {
     let result: U[list] = new;

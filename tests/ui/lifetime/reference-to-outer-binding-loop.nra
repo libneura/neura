@@ -1,6 +1,6 @@
 // A borrow of a local of a loop body kept in a binding outside the loop (E0452; review a11).
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let S = enum (Empty, Borrow(&int));
 

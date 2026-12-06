@@ -1,7 +1,7 @@
-let.promote _ = import:Std.Time.Clock;
-let.promote _ = import:Std.Time.Duration;
-let.promote _ = import:Std.Core.Result;
-let sha256 = import:Std.Digest.Sha256;
+import * from Std.Time.Clock;
+import * from Std.Time.Duration;
+import * from Std.Core.Result;
+import Std.Digest.Sha256 as sha256;
 
 /// @brief A Bloom filter that rejects replayed 0-RTT data (RFC 9001 section 9.2, RFC 8446 section 8): a server
 /// records each ClientHello or ticket identity it accepts early data for, and refuses early data for one it

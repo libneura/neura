@@ -101,10 +101,10 @@ class RecordBoundaryTests(unittest.TestCase):
         # and a derived module's functions carry its name; nothing claims
         # the `record` or `derive` spelling. Without names none is shown.
         (self.directory / 'decompiled.nra').write_text('''
-let console = import:Std.Io.Console;
-let json = import:Std.Encoding.Json;
-let program = import:Std.Program;
-let.promote _ = import:Std.Core.Result;
+import Std.Io.Console as console;
+import Std.Encoding.Json as json;
+import Std.Program as program;
+import * from Std.Core.Result;
 
 let Named = interface (
     let name: string;
@@ -217,7 +217,7 @@ let Main = module:program.Entry (
 
     def test_exported_wrapper_retains_its_trusted_generic_payload(self):
         library = self.directory / 'envelope.nra'
-        library.write_text("""let errors = import:Std.Core.Error;
+        library.write_text("""import Std.Core.Error as errors;
 export let Envelope = module (
     export let Box = enum<T> (Item(T));
     export let sample = func() -> Box<errors.Error> =>
@@ -231,9 +231,9 @@ export let Envelope = module (
         chained = 'concat_text' in run('emit-ir', module, cwd=self.directory).stdout
         self.assertEqual(module.read_bytes()[6:8], bytes([15 if chained else 13, 0]))
         app = self.directory / 'wrapper-app.nra'
-        app.write_text("""let wrap = import:"envelope.nir".Envelope;
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+        app.write_text("""import "envelope.nir".Envelope as wrap;
+import Std.Io.Console as console;
+import Std.Program as program;
 let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line(wrap.sample().to_string());
@@ -465,7 +465,7 @@ class StaticRequirementTests(unittest.TestCase):
         # companion, and lowering loads both for the bound; source and .nir
         # build the same image.
         library = '''
-let.promote _ = import:Std.Core.Arithmetic;
+import * from Std.Core.Arithmetic;
 export let Totals = module (
     export let sum = func<T: Additive<T>>(items: T[]) -> T {
         let total = T.zero();

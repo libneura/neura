@@ -2,7 +2,7 @@
 // blocks at file level and in a module, a block after a line break or a
 // comment, a lambda's return, loop control inside a loop, the unchanged uses
 // of `static` and `scope`, and a library with no entry point.
-let console = import:Std.Io.Console;
+import Std.Io.Console as console;
 
 static scope { }
 

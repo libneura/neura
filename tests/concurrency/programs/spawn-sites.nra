@@ -1,9 +1,9 @@
 // Three spawn sites with known task counts, for the trace events and the task profile (Concurrency.md section 14):
 // a loop that spawns five tasks, a call that spawns two, and a single spawn. Each task of the first two sites
 // sends one value that the root receives, so the tasks park and wake.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let channels = import:Std.Concurrent.Channel;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Concurrent.Channel as channels;
 
 let report = func(out: channels.Sender<int>, value: int) -> void {
     out.send(value);

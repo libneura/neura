@@ -1,7 +1,7 @@
-let cancellation = import:Std.Concurrent.Cancellation;
-let channels = import:Std.Concurrent.Channel;
-let groups = import:Std.Concurrent.WorkerGroup;
-let test = import:Std.Test;
+import Std.Concurrent.Cancellation as cancellation;
+import Std.Concurrent.Channel as channels;
+import Std.Concurrent.WorkerGroup as groups;
+import Std.Test as test;
 
 // Std.Concurrent.WorkerGroup: every job runs once, submit parks on a full queue, try_submit sheds load,
 // close_and_drain finishes the queue, and cancellation stops the workers with jobs left unprocessed.

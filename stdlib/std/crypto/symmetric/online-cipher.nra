@@ -1,11 +1,11 @@
-let.promote _ = import:Std.Core.Error;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Core.Unit;
-let.promote _ = import:Std.Crypto.AeadCipher;
-let crypto_policy = import:Std.Crypto.Core.CryptoPolicy;
-let error = import:Std.Core.Error;
-let words = import:Std.Crypto.Internal.Words;
-let.promote _ = import:Std.Crypto.Algorithm;
+import * from Std.Core.Error;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
+import * from Std.Crypto.AeadCipher;
+import Std.Crypto.Core.CryptoPolicy as crypto_policy;
+import Std.Core.Error as error;
+import Std.Crypto.Internal.Words as words;
+import * from Std.Crypto.Algorithm;
 
 /// @brief Streaming authenticated encryption: the STREAM construction of Hoang, Reyhanitabar, Rogaway and Vizar
 /// over any AEAD with a nonce of at least 12 bytes (Stdlib.md section 21.7).

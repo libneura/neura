@@ -1,6 +1,6 @@
 // A named constructor admits arguments in written order before init.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 let log: string = "";
 let record_ = func(line: string) {
     if (log != "") { log += "\n"; }

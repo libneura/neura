@@ -1,4 +1,4 @@
-let durations = import:Std.Time.Duration;
+import Std.Time.Duration as durations;
 
 /// @brief The contract of an adaptive concurrency limit: an estimate of how many requests may be in flight, updated
 /// from latency samples.

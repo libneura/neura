@@ -1,12 +1,12 @@
 // Tier 3 deoptimization inside a `close` and between a `using` and its
 // exit (docs/design/Lifetime030.md, "Optimization and tiers"). The token
 // and the carried result are frame slots, so the frame states list them.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let closeable = import:Std.Io.Closeable;
-let error = import:Std.Core.Error;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Core.Unit;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Io.Closeable as closeable;
+import Std.Core.Error as error;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
 
 let Counter = class implements closeable.Closeable (
     export let closes: int = 0;

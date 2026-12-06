@@ -3,8 +3,8 @@
 // the next resume enters them again, so a temporary array before and after
 // a `yield`, also in a loop, is read from a live region and the peak heap
 // stays bounded.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 let make_array = func(n: int) -> int[] {
     return [n, n + 1, n + 2];
 };

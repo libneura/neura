@@ -3,8 +3,8 @@
 // (property.requirement, generated), a virtual accessor and its override
 // (accessor.virtual), and a static requirement with its implementation and a
 // conformance call (static.implements, NeuraIR 1.13).
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let Records = module:program.Entry (
     let Point = record (x: int32, y: int32);

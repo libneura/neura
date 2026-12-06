@@ -1,15 +1,15 @@
-let bytes = import:Std.Io.Internal.Bytes;
-let.promote _ = import:Std.Time.Duration;
-let errors = import:Std.Core.Error;
-let host = import:Std.Net.Socket.Internal.HostCalls;
-let host_error = import:Std.Core.Internal.HostError;
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Net.Socket.SeqPacketSocket;
-let support = import:Std.Net.Socket.Internal.Support;
-let.promote _ = import:Std.Net.Core.UnixAddr;
-let unix_addrs = import:Std.Net.Core.UnixAddr;
-let.promote _ = import:Std.Core.Unit;
+import Std.Io.Internal.Bytes as bytes;
+import * from Std.Time.Duration;
+import Std.Core.Error as errors;
+import Std.Net.Socket.Internal.HostCalls as host;
+import Std.Core.Internal.HostError as host_error;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
+import * from Std.Net.Socket.SeqPacketSocket;
+import Std.Net.Socket.Internal.Support as support;
+import * from Std.Net.Core.UnixAddr;
+import Std.Net.Core.UnixAddr as unix_addrs;
+import * from Std.Core.Unit;
 
 /// @brief A connected Unix-domain sequenced-packet socket (`AF_UNIX`, `SOCK_SEQPACKET`): a
 /// `SeqPacketSocket<UnixAddr>`, reliable and ordered, whose records keep their boundaries. Linux only; on other

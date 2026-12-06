@@ -1,7 +1,7 @@
 // A trap in any task ends the run with that trap's status; the diagnostic
 // names the task and its spawn site, and no later effect happens.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let divide = func(value: int, by: int) -> int => value / by;
 

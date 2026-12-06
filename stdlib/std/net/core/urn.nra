@@ -1,9 +1,9 @@
-let.promote _ = import:Std.Core.Error;
-let hashing = import:Std.Core.Hash;
-let optional = import:Std.Core.Optional;
-let percent = import:Std.Net.Core.PercentEncoding;
-let.promote _ = import:Std.Core.Result;
-let strings = import:Std.Text.Strings;
+import * from Std.Core.Error;
+import Std.Core.Hash as hashing;
+import Std.Core.Optional as optional;
+import Std.Net.Core.PercentEncoding as percent;
+import * from Std.Core.Result;
+import Std.Text.Strings as strings;
 
 /// @brief Uniform Resource Names (RFC 8141): parsing of `urn:<NID>:<NSS>` with the optional r-component
 /// (`?+`), q-component (`?=`) and f-component (`#`), and URN-equivalence (RFC 8141 section 3).

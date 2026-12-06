@@ -82,8 +82,8 @@ The result is a `ForeignValue`. A pointer result is an `Address` segment of size
 
 <!-- example: fragment: imports mathops.h and libmathops.a, which the page does not provide -->
 ```neura
-let mathops = import:c("mathops.h", "libmathops.a");
-let clib = import:c("stdlib.h");
+import c("mathops.h", "libmathops.a") as mathops;
+import c("stdlib.h") as clib;
 
 let sum = mathops.add(5, 3);                        // int add(int, int)
 let point = mathops.make_point(3, 4);               // a struct returned by value

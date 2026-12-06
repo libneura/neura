@@ -3,10 +3,10 @@
 // with 50 iterations: the number of points inside and a checksum of the
 // bitmap in row order. The size is the first argument; java/Mandelbrot.java
 // prints the same line.
-let console = import:Std.Io.Console;
-let int32s = import:Std.Core.Int32;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
+import Std.Io.Console as console;
+import Std.Core.Int32 as int32s;
+import Std.Program as program;
+import Std.Core.Result as result;
 
 export let Mandelbrot = module:program.Entry (
     const Iterations: int = 50;

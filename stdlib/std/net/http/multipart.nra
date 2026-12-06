@@ -1,10 +1,10 @@
-let errors = import:Std.Core.Error;
-let hashing = import:Std.Core.Hash;
-let http_headers = import:Std.Net.Http.Headers;
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
-let strings = import:Std.Text.Strings;
-let wire = import:Std.Net.Http.Wire;
+import Std.Core.Error as errors;
+import Std.Core.Hash as hashing;
+import Std.Net.Http.Headers as http_headers;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
+import Std.Text.Strings as strings;
+import Std.Net.Http.Wire as wire;
 
 /// @brief Multipart bodies (RFC 2046 section 5.1) and `multipart/form-data` (RFC 7578): the boundary parameter, a
 /// streaming parser and form parts.

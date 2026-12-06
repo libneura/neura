@@ -1,9 +1,9 @@
-let errors = import:Std.Core.Error;
-let hex = import:Std.Encoding.Hex;
-let session = import:Std.Net.Realtime.WebTransport.Session;
-let strings = import:Std.Text.Strings;
-let test = import:Std.Test;
-let wire = import:Std.Net.Realtime.WebTransport.Wire;
+import Std.Core.Error as errors;
+import Std.Encoding.Hex as hex;
+import Std.Net.Realtime.WebTransport.Session as session;
+import Std.Text.Strings as strings;
+import Std.Test as test;
+import Std.Net.Realtime.WebTransport.Wire as wire;
 
 // The pure parts of Std.Net.Realtime.WebTransport: wire rules and the session request.
 let WebTransportTests = module (

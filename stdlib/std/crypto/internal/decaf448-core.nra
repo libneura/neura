@@ -1,7 +1,7 @@
-let.promote _ = import:Std.Core.Optional;
-let edwards = import:Std.Crypto.Internal.Edwards448;
-let mp = import:Std.Crypto.Internal.Mp;
-let words = import:Std.Crypto.Internal.Words;
+import * from Std.Core.Optional;
+import Std.Crypto.Internal.Edwards448 as edwards;
+import Std.Crypto.Internal.Mp as mp;
+import Std.Crypto.Internal.Words as words;
 
 /// @brief RFC 9496 decaf448 group arithmetic and 56-byte codec. Internal.
 /// Points use the existing Edwards448 representation. Only this group's constructors supply representatives.

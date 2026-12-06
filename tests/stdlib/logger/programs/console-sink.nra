@@ -1,6 +1,6 @@
-let console = import:Std.Io.Console;
-let logger = import:Std.Log.Logger;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Log.Logger as logger;
+import Std.Program as program;
 
 // Console.print_line is a sink: each accepted record is one line.
 export let ConsoleSink = module:program.Entry (

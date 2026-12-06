@@ -13,9 +13,10 @@
 //   aarch64 linux: same v; pair [2 x double]; mixed [2 x i64]; three [3 x float]; big ptr; longs [2 x i64]
 //   x86_64 windows: v = 16 8 4 8 | 8 4 4 | 20 4 2 8; pair, mixed, three, big ptr; longs i64
 //   wasm32: v as windows; every struct byval ptr
-let.promote optional = import:Std.Core.Optional;
-let abi = import:Std.Reflect.Ffi.Abi;
-let test = import:Std.Test;
+import Std.Core.Optional as optional;
+import * from Std.Core.Optional;
+import Std.Reflect.Ffi.Abi as abi;
+import Std.Test as test;
 
 let target = func(triple: string) -> abi.Target => optional.expect(abi.target(triple), triple);
 

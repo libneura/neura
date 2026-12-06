@@ -1,10 +1,10 @@
-let.promote _ = import:Std.Crypto.Algorithm;
-let.promote _ = import:Std.Crypto.Verifier;
-let asym_hash = import:Std.Crypto.Internal.AsymHash;
-let constant_time = import:Std.Crypto.Core.ConstantTime;
-let crypto_policy = import:Std.Crypto.Core.CryptoPolicy;
-let rsa = import:Std.Crypto.Asymmetric.Rsa;
-let rsa_core = import:Std.Crypto.Internal.RsaCore;
+import * from Std.Crypto.Algorithm;
+import * from Std.Crypto.Verifier;
+import Std.Crypto.Internal.AsymHash as asym_hash;
+import Std.Crypto.Core.ConstantTime as constant_time;
+import Std.Crypto.Core.CryptoPolicy as crypto_policy;
+import Std.Crypto.Asymmetric.Rsa as rsa;
+import Std.Crypto.Internal.RsaCore as rsa_core;
 
 /// @brief Verification of RSASSA-PKCS1-v1_5 signatures (RFC 8017, section 8.2.2), for legacy uses only: X.509
 /// certificate chains and JWS `RS256`/`RS384`/`RS512` (Stdlib.md section 21.8).

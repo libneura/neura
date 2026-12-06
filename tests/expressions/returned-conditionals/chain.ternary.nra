@@ -1,6 +1,6 @@
 // An else-if chain whose arms have effects, as one returned conditional.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let note = func(text: string, value: int) -> int {
     console.print_line(text);

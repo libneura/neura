@@ -4,12 +4,12 @@
 // deadline gone, the run is a deadlock at once, with no clock reading at
 // 60 s. Argument "handed": the task gives the timer to the root before it
 // returns, and the root's wait arms it again, so it fires at 60 s.
-let channels = import:Std.Concurrent.Channel;
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let durations = import:Std.Time.Duration;
-let result = import:Std.Core.Result;
-let timers = import:Std.Concurrent.Timer;
+import Std.Concurrent.Channel as channels;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Time.Duration as durations;
+import Std.Core.Result as result;
+import Std.Concurrent.Timer as timers;
 
 let arm_and_return = func(out: channels.Sender<timers.Timer>, hand_over: bool) -> bool {
     match (timers.after(durations.of_seconds(60))) {

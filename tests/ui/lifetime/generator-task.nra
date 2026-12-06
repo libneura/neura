@@ -1,5 +1,5 @@
 // Edge case 79: a generator's sequence cannot be given to a task.
-let sequences = import:Std.Collections.Sequence;
+import Std.Collections.Sequence as sequences;
 let numbers = iterator() -> int {
     yield 1;
 };

@@ -1,10 +1,10 @@
-let big_decimals = import:Std.Math.BigDecimal;
-let error = import:Std.Core.Error;
-let json = import:Std.Encoding.Json;
-let optional = import:Std.Core.Optional;
-let result = import:Std.Core.Result;
-let strings = import:Std.Text.Strings;
-let test = import:Std.Test;
+import Std.Math.BigDecimal as big_decimals;
+import Std.Core.Error as error;
+import Std.Encoding.Json as json;
+import Std.Core.Optional as optional;
+import Std.Core.Result as result;
+import Std.Text.Strings as strings;
+import Std.Test as test;
 
 // JSON (RFC 8259) as Stdlib.md section 13.1 specifies it. The y_ and n_
 // tests follow JSONTestSuite's categories (must accept, must reject) with

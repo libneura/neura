@@ -1,9 +1,9 @@
 // test-options: --max-steps 400000000
-let der = import:Std.Crypto.Pki.Der;
-let hex = import:Std.Encoding.Hex;
-let test = import:Std.Test;
-let vectors = import:DerVectors;
-let.promote _ = import:Std.Core.Result;
+import Std.Crypto.Pki.Der as der;
+import Std.Encoding.Hex as hex;
+import Std.Test as test;
+import DerVectors as vectors;
+import * from Std.Core.Result;
 
 // Hostile inputs derived from the recorded certificates: every truncation, single-byte mutations at every
 // position, and huge or overlong lengths spliced in. Each must give a Result (Ok or a Parse error), never a

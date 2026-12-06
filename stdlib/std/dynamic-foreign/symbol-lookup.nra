@@ -1,10 +1,10 @@
-let.promote _ = import:Std.Core.Error;
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.DynamicForeign.Arena;
-let.promote _ = import:Std.DynamicForeign.MemorySegment;
-let native = import:Std.DynamicForeign.Internal.Native;
-let scopes = import:Std.DynamicForeign.Internal.Scope;
+import * from Std.Core.Error;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
+import * from Std.DynamicForeign.Arena;
+import * from Std.DynamicForeign.MemorySegment;
+import Std.DynamicForeign.Internal.Native as native;
+import Std.DynamicForeign.Internal.Scope as scopes;
 
 /// @brief Finds the addresses of native symbols (ForeignInterop.md), the counterpart of Java's SymbolLookup.
 ///

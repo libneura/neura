@@ -35,7 +35,7 @@ def copy_tools(bin_dir: Path) -> None:
 BATCHES = Path(__file__).resolve().parent / "batches.json"
 ENV = dict(os.environ, NEURA_GPU="off")
 
-SHIM = """let reconcile = import:Std.Ui.Internal.Reconcile;
+SHIM = """import Std.Ui.Internal.Reconcile as reconcile;
 
 /// Test access to the reconciler; present only in the layout of tests/apps/ui-ops/reconcile.py.
 export let Testing = module (
@@ -45,13 +45,14 @@ export let Testing = module (
 """
 
 PROGRAM = r"""
-let console = import:Std.Io.Console;
-let model = import:Std.Ui.ModelHost;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
-let ui = import:Std.Ui;
-let testing = import:Std.Ui.Testing;
-let.promote optional = import:Std.Core.Optional;
+import Std.Io.Console as console;
+import Std.Ui.ModelHost as model;
+import Std.Program as program;
+import Std.Core.Result as result;
+import Std.Ui as ui;
+import Std.Ui.Testing as testing;
+import Std.Core.Optional as optional;
+import * from Std.Core.Optional;
 
 let clicks: int[list] = new();
 let record_ = new func(event: ui.ClickEvent) { clicks.append(event.detail); };

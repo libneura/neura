@@ -1,7 +1,7 @@
-let.promote _ = import:Std.Crypto.Algorithm;
-let crypto_policy = import:Std.Crypto.Core.CryptoPolicy;
-let.promote _ = import:Std.Crypto.ExtendableOutput;
-let words = import:Std.Crypto.Internal.Words;
+import * from Std.Crypto.Algorithm;
+import Std.Crypto.Core.CryptoPolicy as crypto_policy;
+import * from Std.Crypto.ExtendableOutput;
+import Std.Crypto.Internal.Words as words;
 
 /// @brief BLAKE3: hashing, keyed hashing, key derivation and extendable output (Stdlib.md section 21.4).
 ///

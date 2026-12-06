@@ -26,9 +26,9 @@ import tempfile
 
 NEURA = pathlib.Path(sys.argv[1]).resolve()
 
-USING = '''let closeable = import:Std.Io.Closeable;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Core.Unit;
+USING = '''import Std.Io.Closeable as closeable;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
 let Resource = class implements closeable.Closeable (
     export let close = func -> Result<Unit> => Result<Unit>.Ok(Unit.Value);
 );
@@ -50,7 +50,7 @@ let touch = func() {
     keep_b(new Resource());
     keep_c(new Resource());
 };
-let program = import:Std.Program;
+import Std.Program as program;
 let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         let outcome = work();
@@ -60,7 +60,7 @@ let App = module:program.Entry (
 );
 '''
 
-GUARD = '''let events = import:Std.Events.Event;
+GUARD = '''import Std.Events.Event as events;
 let note_a = func(event: events.Event<int>, value: int) {
     event.emit(value);
 };
@@ -82,7 +82,7 @@ let touch = func(changed: events.Event<int>) {
     note_b(changed, 1);
     note_c(changed, 1);
 };
-let program = import:Std.Program;
+import Std.Program as program;
 let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         let changed = new events.Event<int>();

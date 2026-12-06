@@ -1,7 +1,7 @@
 // A trap in a deferred call ends the run; the deferred calls registered
 // before it do not run (docs/design/Lifetime030.md, edge case 21).
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let say = func(text: string) -> void {
     console.print_line(text);

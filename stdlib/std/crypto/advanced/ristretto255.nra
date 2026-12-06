@@ -1,9 +1,9 @@
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
-let edwards = import:Std.Crypto.Internal.Edwards25519;
-let errors = import:Std.Core.Error;
-let mp = import:Std.Crypto.Internal.Mp;
-let ristretto = import:Std.Crypto.Internal.Ristretto255Core;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
+import Std.Crypto.Internal.Edwards25519 as edwards;
+import Std.Core.Error as errors;
+import Std.Crypto.Internal.Mp as mp;
+import Std.Crypto.Internal.Ristretto255Core as ristretto;
 
 /// @brief The prime-order ristretto255 group of RFC 9496.
 /// @see [Std.Crypto.Advanced.Ristretto255](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Advanced-Ristretto255)

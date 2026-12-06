@@ -1,7 +1,7 @@
 // '?.' without a member name.
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Core.Error;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
+import * from Std.Core.Error;
 let Owner = class (
     export let name: string = "";
 );

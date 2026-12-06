@@ -5,8 +5,8 @@
 // that call's slots alone, and the slower tier reports the trap. The state
 // is an object whose fields are stored before `$resume` returns, so the
 // values printed before the trap are the same in every mode.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let GeneratorResumeDeopt = module:program.Entry (
     let ratios = iterator(count: int) -> int {

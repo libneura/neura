@@ -1,4 +1,4 @@
-let hashing = import:Std.Core.Hash;
+import Std.Core.Hash as hashing;
 
 /// @brief Returned failures (Stdlib.md section 6.3). An Error is an ordinary value read with match; adding a
 /// variant is a major-version change.

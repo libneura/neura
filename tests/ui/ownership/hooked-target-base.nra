@@ -1,6 +1,6 @@
 // E0466 (RULINGS-10 item 7): a get clause on the target's base class also
 // rules the target out.
-let.promote _ = import:Std.Core.Pointer;
+import * from Std.Core.Pointer;
 
 let kept: Base = nil;
 

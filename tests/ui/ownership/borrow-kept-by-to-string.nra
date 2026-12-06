@@ -1,6 +1,6 @@
 // E0462 (review finding 5): a tuple's to_string runs the target's own
 // to_string override, which keeps a part of the target.
-let.promote _ = import:Std.Core.Pointer;
+import * from Std.Core.Pointer;
 
 let kept: Point = nil;
 

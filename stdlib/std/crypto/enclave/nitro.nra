@@ -1,19 +1,19 @@
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Core.Unit;
-let.promote _ = import:Std.Crypto.Algorithm;
-let certificate = import:Std.Crypto.Pki.Certificate;
-let constant_time = import:Std.Crypto.Core.ConstantTime;
-let crypto_policy = import:Std.Crypto.Core.CryptoPolicy;
-let ecdsa = import:Std.Crypto.Asymmetric.Ecdsa;
-let error = import:Std.Core.Error;
-let extensions = import:Std.Crypto.Pki.Extensions;
-let hashing = import:Std.Core.Hash;
-let instant = import:Std.Time.Instant;
-let path = import:Std.Crypto.Pki.PathValidation;
-let public_keys = import:Std.Crypto.Pki.PublicKeyInfo;
-let utf8 = import:Std.Encoding.Utf8;
-let words = import:Std.Crypto.Internal.Words;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
+import * from Std.Crypto.Algorithm;
+import Std.Crypto.Pki.Certificate as certificate;
+import Std.Crypto.Core.ConstantTime as constant_time;
+import Std.Crypto.Core.CryptoPolicy as crypto_policy;
+import Std.Crypto.Asymmetric.Ecdsa as ecdsa;
+import Std.Core.Error as error;
+import Std.Crypto.Pki.Extensions as extensions;
+import Std.Core.Hash as hashing;
+import Std.Time.Instant as instant;
+import Std.Crypto.Pki.PathValidation as path;
+import Std.Crypto.Pki.PublicKeyInfo as public_keys;
+import Std.Encoding.Utf8 as utf8;
+import Std.Crypto.Internal.Words as words;
 
 /// @brief Parses and verifies the AWS Nitro Enclaves COSE_Sign1 attestation document.
 ///

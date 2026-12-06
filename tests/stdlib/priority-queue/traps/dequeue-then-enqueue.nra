@@ -1,9 +1,9 @@
 // status: 134
 // stderr: explicit program failure \(trap reason 3\): collection modified during iteration
-let console = import:Std.Io.Console;
-let ordering = import:Std.Core.Ordering;
-let priority_queue = import:Std.Collections.PriorityQueue;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Core.Ordering as ordering;
+import Std.Collections.PriorityQueue as priority_queue;
+import Std.Program as program;
 
 export let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

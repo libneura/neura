@@ -1,8 +1,8 @@
 // The caller works only on integer bits. Its callee must use the reference
 // square root when the console service changes the host's rounding mode.
-let console = import:Std.Io.Console;
-let math = import:Std.Math.Math;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Math.Math as math;
+import Std.Program as program;
 
 export let FloatCallee = module:program.Entry (
     .NoInline

@@ -1,6 +1,6 @@
-let kernels = import:Std.Internal.Kernels.Encoding;
-let.promote _ = import:Std.Core.Result;
-let strings = import:Std.Text.Strings;
+import Std.Internal.Kernels.Encoding as kernels;
+import * from Std.Core.Result;
+import Std.Text.Strings as strings;
 
 /// @brief UTF-8 (Stdlib.md section 13.1) with the validity rules of section 8.1: shortest form only, no
 /// surrogates, nothing above U+10FFFF.

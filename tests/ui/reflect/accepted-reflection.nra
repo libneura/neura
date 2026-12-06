@@ -1,8 +1,8 @@
 // Descriptors of arrays, lists of records, proxies of plain interfaces and Strip classes are accepted.
-let policies = import:Std.Reflect.Core.ReflectPolicy;
-let proxies = import:Std.Reflect.Proxy.DynamicProxy;
-let types = import:Std.Reflect.Type.TypeDescriptor;
-let variants = import:Std.Reflect.Dynamic.Variant;
+import Std.Reflect.Core.ReflectPolicy as policies;
+import Std.Reflect.Proxy.DynamicProxy as proxies;
+import Std.Reflect.Type.TypeDescriptor as types;
+import Std.Reflect.Dynamic.Variant as variants;
 
 let Point = record (x: int32, y: int32);
 let Secret = class implements policies.Strip ( );

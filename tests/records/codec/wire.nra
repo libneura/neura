@@ -1,9 +1,9 @@
-let json = import:Std.Encoding.Json;
-let errors = import:Std.Core.Error;
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
+import Std.Encoding.Json as json;
+import Std.Core.Error as errors;
+import Std.Io.Console as console;
+import Std.Program as program;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
 
 let Key = record (id: uint64);
 let Entry = record (key: Key, low: int64, note: Optional<string>);

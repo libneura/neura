@@ -3,10 +3,10 @@
 // A sequence pipeline fed by a generator (docs/design/Lifetime030.md, Gate
 // and acceptance): the generator yields n values, `filter` keeps the odd
 // ones, `map` squares them, and `fold` sums them.
-let console = import:Std.Io.Console;
-let int32s = import:Std.Core.Int32;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
+import Std.Io.Console as console;
+import Std.Core.Int32 as int32s;
+import Std.Program as program;
+import Std.Core.Result as result;
 
 let GeneratorPipeline = module:program.Entry (
     let naturals = iterator(count: int) -> int {

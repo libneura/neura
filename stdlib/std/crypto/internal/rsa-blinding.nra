@@ -1,8 +1,8 @@
-let.promote _ = import:Std.Core.Result;
-let error = import:Std.Core.Error;
-let mp = import:Std.Crypto.Internal.Mp;
-let rsa_core = import:Std.Crypto.Internal.RsaCore;
-let words = import:Std.Crypto.Internal.Words;
+import * from Std.Core.Result;
+import Std.Core.Error as error;
+import Std.Crypto.Internal.Mp as mp;
+import Std.Crypto.Internal.RsaCore as rsa_core;
+import Std.Crypto.Internal.Words as words;
 
 /// @brief Independent RSA message blinding and public fault checks for private operations. Internal.
 export let RsaBlinding = module (

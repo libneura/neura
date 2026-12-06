@@ -1,11 +1,11 @@
-let.promote _ = import:Std.Crypto.StreamingDigest;
-let.promote _ = import:Std.Crypto.Algorithm;
-let crypto_policy = import:Std.Crypto.Core.CryptoPolicy;
-let mp = import:Std.Crypto.Internal.Mp;
-let sha2 = import:Std.Crypto.Hash.Sha2;
-let weierstrass = import:Std.Crypto.Internal.Weierstrass;
-let words = import:Std.Crypto.Internal.Words;
-let xmd = import:Std.Crypto.Internal.HashToCurveXmd;
+import * from Std.Crypto.StreamingDigest;
+import * from Std.Crypto.Algorithm;
+import Std.Crypto.Core.CryptoPolicy as crypto_policy;
+import Std.Crypto.Internal.Mp as mp;
+import Std.Crypto.Hash.Sha2 as sha2;
+import Std.Crypto.Internal.Weierstrass as weierstrass;
+import Std.Crypto.Internal.Words as words;
+import Std.Crypto.Internal.HashToCurveXmd as xmd;
 
 /// @brief RFC 9380 XMD SSWU random-oracle suites for the three NIST Weierstrass curves. Internal.
 /// Field and point arithmetic are in Montgomery form.

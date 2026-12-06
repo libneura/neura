@@ -4,9 +4,9 @@
 // stack while the task waits and back when it runs again, and its return must
 // find its caller as it was. tests/backend/tier_programs_tests.cpp runs it
 // under task quanta 1 to 4 and under heap limits.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let channels = import:Std.Concurrent.Channel;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Concurrent.Channel as channels;
 
 let mix = func(value: int) -> int => (value * 31 + 7) % 1009;
 

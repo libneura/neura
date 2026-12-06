@@ -1,8 +1,8 @@
 // Borrows in enum payloads that stay within their owners' lifetimes: a borrow of a local used in its frame and
 // passed to a call that does not keep it, and borrows of a global stored in a field, a boxed payload and a
 // returned value, through a wrapper.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let Slot = enum (Empty, Borrow(&int));
 let Chain = enum (Empty, Borrow(&int), Wrap(Chain));

@@ -1,5 +1,5 @@
-let.promote _ = import:Std.Program;
-let term = import:Std.Io.Console;
+import * from Std.Program;
+import Std.Io.Console as term;
 
 let PrimitiveReferences = module (
     export let add = func(value: &int, amount: int) {

@@ -1,11 +1,11 @@
-let.promote _ = import:Std.Core.Error;
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Crypto.Pki.Oid;
-let der = import:Std.Crypto.Pki.Der;
-let oid_module = import:Std.Crypto.Pki.Oid;
-let oids = import:Std.Crypto.Pki.Oids;
-let writer = import:Std.Crypto.Pki.DerWriter;
+import * from Std.Core.Error;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
+import * from Std.Crypto.Pki.Oid;
+import Std.Crypto.Pki.Der as der;
+import Std.Crypto.Pki.Oid as oid_module;
+import Std.Crypto.Pki.Oids as oids;
+import Std.Crypto.Pki.DerWriter as writer;
 
 /// @brief The X.509 AlgorithmIdentifier and the RSASSA-PSS parameters of RFC 4055 (Stdlib.md section 21.10).
 /// @see [Std.Crypto.Pki.AlgorithmIdentifier](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Pki-AlgorithmIdentifier)

@@ -1,9 +1,9 @@
 // Class hook clauses (docs/design/Hooks030.md, Class hook clauses): a rule
 // about every reference of a class, where an accessor is a rule about one
 // field. The administrator's nil keeps its policy when stored in Desk.current.
-let console = import:Std.Io.Console;
-let failure = import:Std.Core.Failure;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Core.Failure as failure;
+import Std.Program as program;
 
 let Session = class (
     | get: instance;

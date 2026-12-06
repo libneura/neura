@@ -1,6 +1,6 @@
 // A trap in a replacement prevents the later ones (edge case 52).
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let User = record (id: int64, name: string);
 

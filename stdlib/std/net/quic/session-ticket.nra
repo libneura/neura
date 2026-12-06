@@ -1,7 +1,7 @@
-let errors = import:Std.Core.Error;
-let hashing = import:Std.Core.Hash;
-let instants = import:Std.Time.Instant;
-let.promote _ = import:Std.Core.Result;
+import Std.Core.Error as errors;
+import Std.Core.Hash as hashing;
+import Std.Time.Instant as instants;
+import * from Std.Core.Result;
 
 /// @brief A TLS 1.3 session ticket kept by a QUIC client for resumption and 0-RTT (RFC 8446 section 4.6.1,
 /// RFC 9001 section 4.6).

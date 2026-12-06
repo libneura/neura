@@ -1,7 +1,7 @@
 // status: 134
 // stderr: collection modified during iteration \(trap reason 5\) .* at for-each-last\.nra:11:9
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 // The check also runs before the advance that would end the loop, so a
 // change made while visiting the last element still fails.

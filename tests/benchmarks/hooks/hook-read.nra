@@ -1,10 +1,10 @@
 // sizes: 1000 2000
 // scaling: 2.1
 // Observe one getter call per iteration on the same object.
-let console = import:Std.Io.Console;
-let int32s = import:Std.Core.Int32;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
+import Std.Io.Console as console;
+import Std.Core.Int32 as int32s;
+import Std.Program as program;
+import Std.Core.Result as result;
 
 let reads: int = 0;
 let Counted = class (

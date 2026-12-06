@@ -1,6 +1,6 @@
-let.promote _ = import:Std.Crypto.StreamingDigest;
-let sha2 = import:Std.Crypto.Hash.Sha2;
-let words = import:Std.Crypto.Internal.Words;
+import * from Std.Crypto.StreamingDigest;
+import Std.Crypto.Hash.Sha2 as sha2;
+import Std.Crypto.Internal.Words as words;
 
 /// @brief RFC 9380 expand_message_xmd over a fixed-length streaming digest. Internal.
 export let HashToCurveXmd = module (

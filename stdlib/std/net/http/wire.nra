@@ -1,11 +1,11 @@
-let builders = import:Std.Core.StringBuilder;
-let errors = import:Std.Core.Error;
-let hashing = import:Std.Core.Hash;
-let http_headers = import:Std.Net.Http.Headers;
-let http_status = import:Std.Net.Http.Status;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Core.Unit;
-let strings = import:Std.Text.Strings;
+import Std.Core.StringBuilder as builders;
+import Std.Core.Error as errors;
+import Std.Core.Hash as hashing;
+import Std.Net.Http.Headers as http_headers;
+import Std.Net.Http.Status as http_status;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
+import Std.Text.Strings as strings;
 
 /// @brief HTTP/1.1 message syntax (RFC 9112): request and response heads, their limits, incremental head reading,
 /// body framing and head serialization.

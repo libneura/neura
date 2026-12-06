@@ -1,11 +1,11 @@
 // run-options: --replay @AREA_DIR@/programs/replayed-clock.trace
-let console = import:Std.Io.Console;
-let duration = import:Std.Time.Duration;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
-let system_clock = import:Std.Time.SystemClock;
-let instant = import:Std.Time.Instant;
-let unit = import:Std.Core.Unit;
+import Std.Io.Console as console;
+import Std.Time.Duration as duration;
+import Std.Program as program;
+import Std.Core.Result as result;
+import Std.Time.SystemClock as system_clock;
+import Std.Time.Instant as instant;
+import Std.Core.Unit as unit;
 
 // Clock readings answered from a trace: the wall time, the monotonic time
 // across a sleep, and a sleep's requested nanoseconds. The wall reading was

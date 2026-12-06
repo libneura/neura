@@ -1,8 +1,8 @@
-let error = import:Std.Core.Error;
-let hosts = import:Std.Net.Dns.HostsFile;
-let ips = import:Std.Net.Core.IpAddr;
-let result = import:Std.Core.Result;
-let test = import:Std.Test;
+import Std.Core.Error as error;
+import Std.Net.Dns.HostsFile as hosts;
+import Std.Net.Core.IpAddr as ips;
+import Std.Core.Result as result;
+import Std.Test as test;
 
 // The /etc/hosts parser: comments, several names per line, both families, lookups, and skipped lines.
 let HostsTests = module (

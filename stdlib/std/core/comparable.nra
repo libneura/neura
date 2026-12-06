@@ -1,4 +1,4 @@
-let.promote _ = import:Std.Core.Ordering;
+import * from Std.Core.Ordering;
 
 /// @brief Natural order for value classes such as BigInteger, Duration, and Path. Sorted collections never
 /// require it: they always take a comparator.

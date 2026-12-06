@@ -1,18 +1,18 @@
 // test-options: --allow-net
 // host-dependent-counts: the client and the server exchange bytes over a real loopback socket
-let channels = import:Std.Concurrent.Channel;
-let duration = import:Std.Time.Duration;
-let errors = import:Std.Core.Error;
-let grpc = import:Std.Net.Rpc.Grpc;
-let health = import:Std.Net.Rpc.Health;
-let health_server = import:Std.Net.Rpc.HealthServer;
-let listeners = import:Std.Net.TcpListener;
-let optional = import:Std.Core.Optional;
-let result = import:Std.Core.Result;
-let serving = import:Std.Net.Rpc.GrpcServer;
-let statuses = import:Std.Net.Rpc.Status;
-let test = import:Std.Test;
-let unit = import:Std.Core.Unit;
+import Std.Concurrent.Channel as channels;
+import Std.Time.Duration as duration;
+import Std.Core.Error as errors;
+import Std.Net.Rpc.Grpc as grpc;
+import Std.Net.Rpc.Health as health;
+import Std.Net.Rpc.HealthServer as health_server;
+import Std.Net.TcpListener as listeners;
+import Std.Core.Optional as optional;
+import Std.Core.Result as result;
+import Std.Net.Rpc.GrpcServer as serving;
+import Std.Net.Rpc.Status as statuses;
+import Std.Test as test;
+import Std.Core.Unit as unit;
 
 // Std.Net.Rpc.HealthServer: a health registry that tasks share, its subscribers, and one registry captured by a
 // GrpcServer.serve_on factory, so that each connection's server answers Check from it.

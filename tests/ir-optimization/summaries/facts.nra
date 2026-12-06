@@ -1,9 +1,9 @@
 // Functions that each show one effect or retention fact of a summary
 // (docs/design/Representation030.md, "Effect and retention summaries"), and
 // the nearest function that does not have it.
-let sorting = import:Std.Collections.Sorting;
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Collections.Sorting as sorting;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let Shape = interface (
     let area = func() -> int64;

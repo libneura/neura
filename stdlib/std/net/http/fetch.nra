@@ -1,9 +1,9 @@
-let.promote _ = import:Std.Core.Error;
-let host_error = import:Std.Core.Internal.HostError;
-let optional = import:Std.Core.Optional;
-let result = import:Std.Core.Result;
-let strings = import:Std.Text.Strings;
-let.promote _ = import:Std.Time.Duration;
+import * from Std.Core.Error;
+import Std.Core.Internal.HostError as host_error;
+import Std.Core.Optional as optional;
+import Std.Core.Result as result;
+import Std.Text.Strings as strings;
+import * from Std.Time.Duration;
 
 /// @brief HTTP requests through the host's `neura.http.fetch` service, version 2 (docs/runtime/Providers.md,
 /// "HTTP fetch"). In a browser the request is the browser's own `fetch`, so the browser decides origins, CORS,

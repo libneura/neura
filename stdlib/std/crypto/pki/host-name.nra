@@ -1,7 +1,7 @@
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Crypto.Pki.Certificate;
-let.promote _ = import:Std.Crypto.Pki.GeneralName;
-let utf8 = import:Std.Encoding.Utf8;
+import * from Std.Core.Optional;
+import * from Std.Crypto.Pki.Certificate;
+import * from Std.Crypto.Pki.GeneralName;
+import Std.Encoding.Utf8 as utf8;
 
 /// @brief Matching a server's identity against a certificate, as RFC 9525 says (Stdlib.md section 21.10).
 ///

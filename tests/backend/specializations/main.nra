@@ -1,10 +1,10 @@
 // Two classes named Row in different modules, each the type argument of the
 // same generic functions (IRtoNeuronConversion resolves each specialization
 // by its symbol, not by its name).
-let box = import:Box;
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let shelf = import:Shelf;
+import Box as box;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Shelf as shelf;
 
 let Row = class (
     export last key: string;

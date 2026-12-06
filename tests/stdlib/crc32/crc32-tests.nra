@@ -1,6 +1,6 @@
-let crc32s = import:Std.Digest.Crc32;
-let strings = import:Std.Text.Strings;
-let test = import:Std.Test;
+import Std.Digest.Crc32 as crc32s;
+import Std.Text.Strings as strings;
+import Std.Test as test;
 
 // CRC-32 (IEEE 802.3). The expected values were computed with python3's
 // zlib.crc32; the seeded byte sequences come from the same linear

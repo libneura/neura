@@ -28,8 +28,8 @@ MESSAGE = "cannot start the compiler's thread with a stack of 2 GiB"
 RAISE = "ulimit -v"
 SKIPPED = 77
 
-PROGRAM = """let console = import:Std.Io.Console;
-let program = import:Std.Program;
+PROGRAM = """import Std.Io.Console as console;
+import Std.Program as program;
 
 let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

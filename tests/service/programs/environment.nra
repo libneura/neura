@@ -1,6 +1,6 @@
 // Prints each named environment variable as NAME=value, or NAME unset.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 export let Environment = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

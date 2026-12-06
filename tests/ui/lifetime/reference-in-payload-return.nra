@@ -1,5 +1,5 @@
 // A borrow of a local held in an enum payload and returned outlives its frame (E0452), as a returned borrow does.
-let program = import:Std.Program;
+import Std.Program as program;
 
 let Slot = enum (Empty, Borrow(&int));
 

@@ -1,6 +1,6 @@
-let.promote _ = import:Std.Core.Optional;
-let mp = import:Std.Crypto.Internal.Mp;
-let words = import:Std.Crypto.Internal.Words;
+import * from Std.Core.Optional;
+import Std.Crypto.Internal.Mp as mp;
+import Std.Crypto.Internal.Words as words;
 
 /// @brief The prime-order short Weierstrass groups P-256, P-384, P-521 (FIPS 186-5, SP 800-186) and secp256k1
 /// (SEC 2): points, the scalar field modulo n, and the SEC1 point codec. Internal: ECDSA, ECDH, HPKE, and later

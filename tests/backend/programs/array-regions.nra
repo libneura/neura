@@ -1,5 +1,5 @@
-let program = import:Std.Program;
-let test = import:Std.Test;
+import Std.Program as program;
+import Std.Test as test;
 
 let Holder = class (
     export static last seed: int[] = [17];

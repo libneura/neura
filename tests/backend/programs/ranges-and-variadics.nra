@@ -1,6 +1,6 @@
-let program = import:Std.Program;
-let test = import:Std.Test;
-let variadic = import:Std.Core.Variadic;
+import Std.Program as program;
+import Std.Test as test;
+import Std.Core.Variadic as variadic;
 
 let sum = func(first: int, rest: ...int) -> int {
     let total = first;

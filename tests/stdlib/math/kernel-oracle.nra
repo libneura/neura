@@ -1,7 +1,7 @@
-let math = import:Std.Math.Math;
-let random = import:Std.Random.Random;
-let reference = import:ReferenceMath;
-let test = import:Std.Test;
+import Std.Math.Math as math;
+import Std.Random.Random as random;
+import ReferenceMath as reference;
+import Std.Test as test;
 
 // The kernel oracle (CONTRIBUTING.md, "Kernel oracles"). Std.Math.Math runs
 // the neura.math.* kernels; ReferenceMath (support/) is the Neura port of

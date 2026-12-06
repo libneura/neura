@@ -1,12 +1,12 @@
 // Under --virtual-time: a task-free sleep moves the clock exactly, and two
 // tasks with timers of one and three hours finish in timer order at once.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let channels = import:Std.Concurrent.Channel;
-let clocks = import:Std.Time.SystemClock;
-let durations = import:Std.Time.Duration;
-let result = import:Std.Core.Result;
-let timers = import:Std.Concurrent.Timer;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Concurrent.Channel as channels;
+import Std.Time.SystemClock as clocks;
+import Std.Time.Duration as durations;
+import Std.Core.Result as result;
+import Std.Concurrent.Timer as timers;
 
 let nanos = func(reading: result.Result<durations.Duration>) -> int64 => match (reading) {
     result.Result.Ok(elapsed) => elapsed.to_nanos(),

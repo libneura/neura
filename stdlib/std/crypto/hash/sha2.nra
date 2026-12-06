@@ -1,8 +1,8 @@
-let.promote _ = import:Std.Crypto.Algorithm;
-let crypto_policy = import:Std.Crypto.Core.CryptoPolicy;
-let digest_sha256 = import:Std.Digest.Sha256;
-let sha2_core = import:Std.Crypto.Internal.Sha2Core;
-let.promote _ = import:Std.Crypto.StreamingDigest;
+import * from Std.Crypto.Algorithm;
+import Std.Crypto.Core.CryptoPolicy as crypto_policy;
+import Std.Digest.Sha256 as digest_sha256;
+import Std.Crypto.Internal.Sha2Core as sha2_core;
+import * from Std.Crypto.StreamingDigest;
 
 /// @brief The SHA-2 family of FIPS 180-4: SHA-224, SHA-256, SHA-384, SHA-512 and SHA-512/256 (Stdlib.md section
 /// 20.4).

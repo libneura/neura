@@ -1,7 +1,7 @@
 // A function value passed through the program's own generic function to Variant.of: the error is at the
 // program's call that started the chain of instances.
-let program = import:Std.Program;
-let variant = import:Std.Reflect.Dynamic.Variant;
+import Std.Program as program;
+import Std.Reflect.Dynamic.Variant as variant;
 let describe = func<T>(value: T) -> variant.Variant => variant.of(value);
 export let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

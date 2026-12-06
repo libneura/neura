@@ -1,8 +1,8 @@
 // An interface proxy and its handler (docs/design/Reflect030.md, Proxies).
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let proxies = import:Std.Reflect.Proxy.DynamicProxy;
-let variants = import:Std.Reflect.Dynamic.Variant;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Reflect.Proxy.DynamicProxy as proxies;
+import Std.Reflect.Dynamic.Variant as variants;
 
 let Greeter = interface (
     export let greet = func(name: string, times: int32) -> string;

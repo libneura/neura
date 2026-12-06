@@ -1,7 +1,7 @@
 // Spawns whose handle is discarded next to spawns that are joined: the
 // scope still waits for the discarded tasks, and their numbers are used.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let tick = func(label: string, repeat: int) {
     for (let i: int = 0; i < repeat; i++) {

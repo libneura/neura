@@ -1,8 +1,8 @@
 // Scoped tasks through generics, function values, a list of handles, nested
 // scopes, and loops whose break and continue leave a scope.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let tasks = import:Std.Concurrent.Task;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Concurrent.Task as tasks;
 
 let Counter = module (
     export let count_to = func(label: string, limit: int) -> int {

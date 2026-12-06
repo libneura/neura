@@ -1,10 +1,10 @@
-let filesystem = import:Std.Fs.Fs;
-let hashing = import:Std.Core.Hash;
-let ips = import:Std.Net.Core.IpAddr;
-let.promote _ = import:Std.Net.Core.NetAddress;
-let paths = import:Std.Fs.Path;
-let.promote _ = import:Std.Core.Result;
-let strings = import:Std.Text.Strings;
+import Std.Fs.Fs as filesystem;
+import Std.Core.Hash as hashing;
+import Std.Net.Core.IpAddr as ips;
+import * from Std.Net.Core.NetAddress;
+import Std.Fs.Path as paths;
+import * from Std.Core.Result;
+import Std.Text.Strings as strings;
 
 /// @brief The static host table (`/etc/hosts` on Linux and macOS): parsing, forward lookup and reverse lookup.
 ///

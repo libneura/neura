@@ -3,10 +3,10 @@
 // The test turns the loop's back edge into an edge to block 0, so that the
 // dispatcher can arrive at block 0 with the temporaries initialized. The
 // first argument is the size.
-let console = import:Std.Io.Console;
-let int32s = import:Std.Core.Int32;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
+import Std.Io.Console as console;
+import Std.Core.Int32 as int32s;
+import Std.Program as program;
+import Std.Core.Result as result;
 
 let EntryFlags = module:program.Entry (
     let spin = func(count: int, total: int) -> int {

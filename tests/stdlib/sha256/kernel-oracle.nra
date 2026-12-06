@@ -1,8 +1,8 @@
-let hex = import:Std.Encoding.Hex;
-let random = import:Std.Random.Random;
-let reference = import:ReferenceSha256;
-let sha256s = import:Std.Digest.Sha256;
-let test = import:Std.Test;
+import Std.Encoding.Hex as hex;
+import Std.Random.Random as random;
+import ReferenceSha256 as reference;
+import Std.Digest.Sha256 as sha256s;
+import Std.Test as test;
 
 // The kernel oracle (CONTRIBUTING.md, "Kernel oracles"). Std.Digest.Sha256
 // runs the neura.digest.sha256* kernels; ReferenceSha256 (support/) is the

@@ -1,7 +1,7 @@
 // status: 134
 // stderr: invalid state: secret codec cannot reenter the same secret
-let program = import:Std.Program;
-let.promote _ = import:Std.Crypto.Core.Secret;
+import Std.Program as program;
+import * from Std.Crypto.Core.Secret;
 
 export let CodecReentry = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

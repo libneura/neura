@@ -1,10 +1,10 @@
 // test-options: --deny-fs
-let error = import:Std.Core.Error;
-let fs = import:Std.Fs.Fs;
-let path = import:Std.Fs.Path;
-let result = import:Std.Core.Result;
-let test = import:Std.Test;
-let unit = import:Std.Core.Unit;
+import Std.Core.Error as error;
+import Std.Fs.Fs as fs;
+import Std.Fs.Path as path;
+import Std.Core.Result as result;
+import Std.Test as test;
+import Std.Core.Unit as unit;
 
 // With --deny-fs every operation fails with CapabilityDenied.
 let FsDeniedTests = module (

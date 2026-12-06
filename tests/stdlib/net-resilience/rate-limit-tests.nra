@@ -1,19 +1,19 @@
-let buckets = import:Std.Net.Resilience.TokenBucket;
-let bucket_limiters = import:Std.Net.Resilience.TokenBucketLimiter;
-let durations = import:Std.Time.Duration;
-let errors = import:Std.Core.Error;
-let filters = import:Std.Net.Filter;
-let fixed_clock = import:Std.Time.FixedClock;
-let gcra = import:Std.Net.Resilience.GcraLimiter;
-let instant = import:Std.Time.Instant;
-let limiters = import:Std.Net.Resilience.RateLimiter;
-let memory_stores = import:Std.Net.Resilience.InMemoryRateStore;
-let optional = import:Std.Core.Optional;
-let rate_filters = import:Std.Net.Resilience.RateLimitFilter;
-let result = import:Std.Core.Result;
-let services = import:Std.Net.Service;
-let stores = import:Std.Net.Resilience.RateStore;
-let test = import:Std.Test;
+import Std.Net.Resilience.TokenBucket as buckets;
+import Std.Net.Resilience.TokenBucketLimiter as bucket_limiters;
+import Std.Time.Duration as durations;
+import Std.Core.Error as errors;
+import Std.Net.Filter as filters;
+import Std.Time.FixedClock as fixed_clock;
+import Std.Net.Resilience.GcraLimiter as gcra;
+import Std.Time.Instant as instant;
+import Std.Net.Resilience.RateLimiter as limiters;
+import Std.Net.Resilience.InMemoryRateStore as memory_stores;
+import Std.Core.Optional as optional;
+import Std.Net.Resilience.RateLimitFilter as rate_filters;
+import Std.Core.Result as result;
+import Std.Net.Service as services;
+import Std.Net.Resilience.RateStore as stores;
+import Std.Test as test;
 
 // Token-bucket and GCRA limiters over a fixed clock. Every expected decision is computed by hand from the
 // definitions in the module documentation (token-period units for the bucket; TAT, T, and tau for GCRA).

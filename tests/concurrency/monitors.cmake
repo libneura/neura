@@ -199,9 +199,9 @@ foreach(attribute IN ITEMS "\"Synchronized\"" "@class.shareable\\(true\\)" "@syn
     endif()
 endforeach()
 file(WRITE "${TEST_DIR}/app.nra" [=[
-let lib = import:"lib.nir";
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import "lib.nir" as lib;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 .Pure
 let quadruple = func(value: int64) -> int64 => lib.double(lib.double(value));
@@ -279,7 +279,7 @@ endif()
 # An #Immutable class's instances are shared by tasks; a parallel item gets a
 # copy, but a monitor cannot enter one.
 file(WRITE "${TEST_DIR}/items.nra" [=[
-let parallel = import:Std.Concurrent.Parallel;
+import Std.Concurrent.Parallel as parallel;
 
 synchronized let Counter = class (
     let count: int64 = 0;

@@ -1,9 +1,9 @@
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.DynamicForeign.Arena;
-let.promote _ = import:Std.DynamicForeign.ForeignValue;
-let.promote _ = import:Std.DynamicForeign.FunctionDescriptor;
-let.promote _ = import:Std.DynamicForeign.MemoryLayout;
-let codec = import:Std.DynamicForeign.Internal.Codec;
+import * from Std.Core.Optional;
+import * from Std.DynamicForeign.Arena;
+import * from Std.DynamicForeign.ForeignValue;
+import * from Std.DynamicForeign.FunctionDescriptor;
+import * from Std.DynamicForeign.MemoryLayout;
+import Std.DynamicForeign.Internal.Codec as codec;
 
 /// @brief The registry of upcall stubs and the callback through which native code reaches them
 /// (ForeignInterop.md, Upcalls).

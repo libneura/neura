@@ -1,9 +1,9 @@
 // status: 134
 // stderr: reflection: argument 1 of Counter.add must be int32
 // Arguments are checked before the call (docs/design/Reflect030.md, edge case 8).
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let variants = import:Std.Reflect.Dynamic.Variant;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Reflect.Dynamic.Variant as variants;
 
 let Counter = class (
     export let count: int32 = 0;

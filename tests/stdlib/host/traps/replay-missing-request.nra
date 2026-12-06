@@ -1,8 +1,8 @@
 // status: 1
 // stderr: diverged: the run made 1 of 2 recorded requests; the run ended with completion with status 0
 // run-options: --replay @AREA_DIR@/traps/replay-missing-request.trace
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 export let ReplayMissingRequest = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

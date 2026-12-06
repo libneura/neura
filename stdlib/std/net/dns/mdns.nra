@@ -1,12 +1,12 @@
-let durations = import:Std.Time.Duration;
-let host_error = import:Std.Core.Internal.HostError;
-let.promote _ = import:Std.Net.Core.Ipv4Addr;
-let ipv4 = import:Std.Net.Core.Ipv4Addr;
-let.promote _ = import:Std.Net.Core.Ipv6Addr;
-let ipv6 = import:Std.Net.Core.Ipv6Addr;
-let messages = import:Std.Net.Dns.Message;
-let names = import:Std.Net.Dns.Name;
-let.promote _ = import:Std.Core.Result;
+import Std.Time.Duration as durations;
+import Std.Core.Internal.HostError as host_error;
+import * from Std.Net.Core.Ipv4Addr;
+import Std.Net.Core.Ipv4Addr as ipv4;
+import * from Std.Net.Core.Ipv6Addr;
+import Std.Net.Core.Ipv6Addr as ipv6;
+import Std.Net.Dns.Message as messages;
+import Std.Net.Dns.Name as names;
+import * from Std.Core.Result;
 
 /// @brief Multicast DNS (RFC 6762) messages and a querier on the local IPv4 link.
 ///

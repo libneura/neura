@@ -1,11 +1,11 @@
 // Tier 3 preheaders around float64 list reads and fixed-width element writes.
 // Arguments are the case, the initial index, and the exclusive loop bound.
 // Normal cases warm update before the last call. The osr case enters it once.
-let console = import:Std.Io.Console;
-let int32s = import:Std.Core.Int32;
-let lists = import:Std.Collections.Lists;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
+import Std.Io.Console as console;
+import Std.Core.Int32 as int32s;
+import Std.Collections.Lists as lists;
+import Std.Program as program;
+import Std.Core.Result as result;
 
 export let GuardedPreheader = module:program.Entry (
     let Buffer = class (

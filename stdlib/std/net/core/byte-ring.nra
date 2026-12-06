@@ -1,4 +1,4 @@
-let slices = import:Std.Net.Core.IoSlice;
+import Std.Net.Core.IoSlice as slices;
 
 /// @brief A fixed-capacity byte ring buffer for socket I/O: bytes are written at the tail and read from the
 /// head, and the readable bytes are exposed as one or two `IoSlice` views for a gather write.

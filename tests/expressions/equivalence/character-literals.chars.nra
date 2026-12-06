@@ -2,8 +2,8 @@
 // built against character-literals.expanded.nra, the same program written
 // with decimal literals: a character literal folds like an integer literal,
 // and without an expected type it is a `byte`.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let identity = func<T>(value: T) -> T => value;
 

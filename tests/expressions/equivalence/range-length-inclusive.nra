@@ -1,8 +1,8 @@
 // A `..=` range over the whole uint32 domain (docs/design/Expressions030.md,
 // edge case 32) fails as an over-long `..` range does (range-length-exclusive),
 // not with an overflow of the element count.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 export let Main = module : program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

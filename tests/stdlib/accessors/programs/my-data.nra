@@ -1,7 +1,7 @@
 // The accessor example of Types.md, Accessors, as a named class.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let failure = import:Std.Core.Failure;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Core.Failure as failure;
 
 let MyData = class (
     export let data: string = "";

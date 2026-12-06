@@ -1,7 +1,7 @@
 // status: 134
 // stderr: explicit program failure \(trap reason 3\): invalid argument: scrypt parameters
-let program = import:Std.Program;
-let scrypt = import:Std.Crypto.Kdf.Scrypt;
+import Std.Program as program;
+import Std.Crypto.Kdf.Scrypt as scrypt;
 
 let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

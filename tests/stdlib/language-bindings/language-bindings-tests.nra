@@ -1,6 +1,7 @@
-let.promote checks = import:Std.Test;
-let.promote _ = import:Std.Time.*;
-let.promote _ = import:Startup.*;
+import Std.Test as checks;
+import * from Std.Test;
+import * from Std.Time.*;
+import * from Startup.*;
 
 let effects = 0;
 let record_ = func -> int => ++effects;

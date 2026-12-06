@@ -1,11 +1,11 @@
-let alpn = import:Std.Net.Http.Alpn;
-let cc = import:Std.Net.Http.CacheControl;
-let.promote _ = import:Std.Core.Error;
-let hashing = import:Std.Core.Hash;
-let header_map = import:Std.Net.Http.Headers;
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
-let strings = import:Std.Text.Strings;
+import Std.Net.Http.Alpn as alpn;
+import Std.Net.Http.CacheControl as cc;
+import * from Std.Core.Error;
+import Std.Core.Hash as hashing;
+import Std.Net.Http.Headers as header_map;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
+import Std.Text.Strings as strings;
 
 /// @brief The `Alt-Svc` field (RFC 7838 section 3): alternative services an origin advertises, and choosing
 /// the preferred one a client supports.

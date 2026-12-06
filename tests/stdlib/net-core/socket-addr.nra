@@ -1,10 +1,10 @@
-let errors = import:Std.Core.Error;
-let ips = import:Std.Net.Core.IpAddr;
-let v4 = import:Std.Net.Core.Ipv4Addr;
-let v6 = import:Std.Net.Core.Ipv6Addr;
-let net = import:Std.Net.Core.NetAddress;
-let sockets = import:Std.Net.Core.SocketAddr;
-let test = import:Std.Test;
+import Std.Core.Error as errors;
+import Std.Net.Core.IpAddr as ips;
+import Std.Net.Core.Ipv4Addr as v4;
+import Std.Net.Core.Ipv6Addr as v6;
+import Std.Net.Core.NetAddress as net;
+import Std.Net.Core.SocketAddr as sockets;
+import Std.Test as test;
 
 // IpAddr (either family) and SocketAddr (address and port, RFC 5952 section 6 bracket form).
 let SocketAddrTests = module (

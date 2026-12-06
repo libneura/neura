@@ -2,11 +2,11 @@
 // and unboxed after (inline-enums-tasks.nra). Its own payload boxes go with it. In one heap, a spawn, a join and a
 // channel share them, which nothing can observe because a box never changes after it is built (Concurrency.md 8.1).
 // A parallel item copies them into the worker's heap and back, keeping the sharing inside the value.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let channels = import:Std.Concurrent.Channel;
-let guarded = import:Std.Concurrent.Guarded;
-let parallel = import:Std.Concurrent.Parallel;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Concurrent.Channel as channels;
+import Std.Concurrent.Guarded as guarded;
+import Std.Concurrent.Parallel as parallel;
 
 let Tree = enum (Leaf(int), Node(Tree, Tree));
 let A = enum (Stop, X(B));

@@ -6,9 +6,9 @@ Each type has its own module, named after it: `Std.Collections.ArrayList` is `st
 
 <!-- example: run -->
 ```neura
-let array_list = import:Std.Collections.ArrayList;
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Collections.ArrayList as array_list;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 export let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
@@ -126,7 +126,7 @@ An [interpolated string](CoreLanguage.md#interpolated-strings), `$"{name}: {coun
 
 <!-- example: check -->
 ```neura
-let console = import:Std.Io.Console;
+import Std.Io.Console as console;
 
 console.println("{}, {}", "hello", "Neura");           // hello, Neura
 console.println("{{{1}}}: {0:#06x}", 42, "value");     // {value}: 0x002a
@@ -152,7 +152,7 @@ Format strings are checked at runtime and may come from any string expression. I
 
 <!-- example: check -->
 ```neura
-let channels = import:Std.Concurrent.Channel;
+import Std.Concurrent.Channel as channels;
 
 let [jobs, next_job, jobs_closer] = channels.open<int>(64);
 ```

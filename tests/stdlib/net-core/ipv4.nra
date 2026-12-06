@@ -1,8 +1,8 @@
-let errors = import:Std.Core.Error;
-let v4 = import:Std.Net.Core.Ipv4Addr;
-let net = import:Std.Net.Core.NetAddress;
-let ordering = import:Std.Core.Ordering;
-let test = import:Std.Test;
+import Std.Core.Error as errors;
+import Std.Net.Core.Ipv4Addr as v4;
+import Std.Net.Core.NetAddress as net;
+import Std.Core.Ordering as ordering;
+import Std.Test as test;
 
 // Ipv4Addr: parsing, text, octets, the special ranges, ordering and equality.
 let Ipv4Tests = module (

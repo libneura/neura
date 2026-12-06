@@ -8,12 +8,12 @@
 // The first expression has 32 nested additions. Values stay in [0, Modulus).
 // held-out/java/ExpressionInterpreter.java and
 // held-out/csharp/ExpressionInterpreter.cs print the same line.
-let builders = import:Std.Core.StringBuilder;
-let console = import:Std.Io.Console;
-let hash_map = import:Std.Collections.HashMap;
-let int32s = import:Std.Core.Int32;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
+import Std.Core.StringBuilder as builders;
+import Std.Io.Console as console;
+import Std.Collections.HashMap as hash_map;
+import Std.Core.Int32 as int32s;
+import Std.Program as program;
+import Std.Core.Result as result;
 
 export let ExpressionInterpreter = module:program.Entry (
     const StatementCount = 240;

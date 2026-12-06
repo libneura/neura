@@ -1,7 +1,7 @@
 // A cast and a subclass field read on a path the loop never takes. LICM's
 // preflight may hoist the kind check (and the field read) to the preheader.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let Cell = class (
     export let value: int = 1;

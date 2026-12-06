@@ -1,8 +1,8 @@
 // A task traps inside a generated to_string, which has no source line of its
 // own: the trap and --task-dump name the line of the nearest calling frame
 // that has one, as the caller's ("called from"). programs.cmake runs it.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let Tree = enum (Leaf(int), Node(Tree, Tree));
 

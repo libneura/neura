@@ -1,9 +1,9 @@
-let errors = import:Std.Core.Error;
-let hashing = import:Std.Core.Hash;
-let.promote _ = import:Std.Core.Optional;
-let optionals = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
-let strings = import:Std.Text.Strings;
+import Std.Core.Error as errors;
+import Std.Core.Hash as hashing;
+import * from Std.Core.Optional;
+import Std.Core.Optional as optionals;
+import * from Std.Core.Result;
+import Std.Text.Strings as strings;
 
 /// @brief The Sec-WebSocket-Extensions header value (RFC 6455 section 9.1).
 ///

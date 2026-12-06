@@ -1,4 +1,5 @@
-let.promote optional = import:Std.Core.Optional;
+import Std.Core.Optional as optional;
+import * from Std.Core.Optional;
 
 /// @brief C layouts and argument classification for a declared target (docs/design/Reflect030.md, The
 /// packages). Everything is computed from the target triple the program names, never from the machine that

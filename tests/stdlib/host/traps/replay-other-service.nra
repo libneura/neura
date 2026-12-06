@@ -1,8 +1,8 @@
 // status: 1
 // stderr: diverged: request 0 differs: the run requested neura\.console\.write version 1 where the trace recorded neura\.console\.write_line version 1
 // run-options: --replay @AREA_DIR@/traps/replay-other-service.trace
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 export let ReplayOtherService = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

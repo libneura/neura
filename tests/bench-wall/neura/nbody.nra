@@ -3,11 +3,11 @@
 // integrator: the system's energy before and after n steps, as float64 bit
 // patterns. The size is the first argument; java/NBody.java prints the same
 // line.
-let console = import:Std.Io.Console;
-let int32s = import:Std.Core.Int32;
-let math = import:Std.Math.Math;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
+import Std.Io.Console as console;
+import Std.Core.Int32 as int32s;
+import Std.Math.Math as math;
+import Std.Program as program;
+import Std.Core.Result as result;
 
 export let NBody = module:program.Entry (
     const Bodies: int = 5;

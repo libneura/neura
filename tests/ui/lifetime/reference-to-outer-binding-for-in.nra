@@ -1,6 +1,6 @@
 // A borrow of a `for-in` variable kept in a binding outside the loop (E0452; review c10).
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let S = enum (Empty, Borrow(&int));
 

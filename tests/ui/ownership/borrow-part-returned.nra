@@ -1,6 +1,6 @@
 // E0462: a part of the borrowed target that can refer to objects is
 // returned.
-let.promote _ = import:Std.Core.Pointer;
+import * from Std.Core.Pointer;
 
 let Point = class (
     export let x: int64 = 0;

@@ -2,8 +2,8 @@
 // Constant defaults): every kind of literal, a default before a required
 // parameter, a default between written arguments, and a method called
 // through a base reference.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let Light = enum (Red, Yellow, Green);
 let Choice = enum (None, Some(int));

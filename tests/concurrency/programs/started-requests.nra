@@ -1,14 +1,14 @@
 // Started host requests through Std.Concurrent.Pending (Concurrency.md
 // sections 6, 7 and 10.4), under --virtual-time so every order is exact. A
 // fixture of the programs harness: each case runs in a task of its own scope.
-let channels = import:Std.Concurrent.Channel;
-let console = import:Std.Io.Console;
-let errors = import:Std.Core.Error;
-let program = import:Std.Program;
-let durations = import:Std.Time.Duration;
-let result = import:Std.Core.Result;
-let pending = import:Std.Concurrent.Pending;
-let.promote _ = import:Std.Core.Unit;
+import Std.Concurrent.Channel as channels;
+import Std.Io.Console as console;
+import Std.Core.Error as errors;
+import Std.Program as program;
+import Std.Time.Duration as durations;
+import Std.Core.Result as result;
+import Std.Concurrent.Pending as pending;
+import * from Std.Core.Unit;
 
 let text_of = func(outcome: result.Result<Unit>) -> string => match (outcome) {
     result.Result.Ok(_) => "Ok",

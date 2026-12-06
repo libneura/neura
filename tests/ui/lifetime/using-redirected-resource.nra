@@ -1,8 +1,8 @@
 // Accepted (RULINGS-13): a resource whose get clause keeps nothing of
 // `instance`, though it returns another object, may be used in its block.
-let closeable = import:Std.Io.Closeable;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Core.Unit;
+import Std.Io.Closeable as closeable;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
 
 let spare: Resource = nil;
 

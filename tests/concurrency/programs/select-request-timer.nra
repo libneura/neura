@@ -8,13 +8,13 @@
 // result was already taken is ready at once, and a second wait returns the
 // same result. A fixture of the programs harness, so it opens a scope and
 // spawns.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let durations = import:Std.Time.Duration;
-let result = import:Std.Core.Result;
-let pending = import:Std.Concurrent.Pending;
-let timers = import:Std.Concurrent.Timer;
-let.promote _ = import:Std.Core.Unit;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Time.Duration as durations;
+import Std.Core.Result as result;
+import Std.Concurrent.Pending as pending;
+import Std.Concurrent.Timer as timers;
+import * from Std.Core.Unit;
 
 let text_of = func(outcome: result.Result<Unit>) -> string => match (outcome) {
     result.Result.Ok(_) => "Ok",

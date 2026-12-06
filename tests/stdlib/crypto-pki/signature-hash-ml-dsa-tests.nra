@@ -1,11 +1,11 @@
 // test-options: --gpu=off --max-steps 4000000000
-let algorithm_ids = import:Std.Crypto.Pki.AlgorithmIdentifier;
-let algorithm_verifier = import:Std.Crypto.Pki.AlgorithmVerifier;
-let hex = import:Std.Encoding.Hex;
-let public_keys = import:Std.Crypto.Pki.PublicKeyInfo;
-let signature = import:Std.Crypto.Pki.SignatureVerifier;
-let test = import:Std.Test;
-let vectors = import:PqcSignatureVectors;
+import Std.Crypto.Pki.AlgorithmIdentifier as algorithm_ids;
+import Std.Crypto.Pki.AlgorithmVerifier as algorithm_verifier;
+import Std.Encoding.Hex as hex;
+import Std.Crypto.Pki.PublicKeyInfo as public_keys;
+import Std.Crypto.Pki.SignatureVerifier as signature;
+import Std.Test as test;
+import PqcSignatureVectors as vectors;
 
 let SignatureHashMlDsaTests = module (
     let decode = func(text: string) -> uint8[list] => test.assert_ok(hex.decode(text));

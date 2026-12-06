@@ -1,7 +1,7 @@
 // status: 139
 // stderr: index out of bounds: index 2 for length 2
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let Bounds = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

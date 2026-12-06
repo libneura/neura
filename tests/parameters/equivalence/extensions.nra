@@ -2,9 +2,10 @@
 // is evaluated first and once, a member or a primitive companion function
 // of the same name wins, a private member does not, a nil receiver is
 // passed, and a '&int' receiver is bound to its local.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let.extensions texts = import:App.Texts;
+import Std.Io.Console as console;
+import Std.Program as program;
+import App.Texts as texts;
+import extensions from App.Texts;
 
 let note = func(text: string) -> string {
     console.print_line("evaluate receiver");

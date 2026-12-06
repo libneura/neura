@@ -1,4 +1,4 @@
-let model = import:Std.Reflect.Internal.Model;
+import Std.Reflect.Internal.Model as model;
 
 /// @brief Type-erased values (docs/design/Reflect030.md, Dynamic values): a `Variant` holds a value of any type
 /// of the program's reflection universe with its type, and reads, writes, constructs and invokes through checked

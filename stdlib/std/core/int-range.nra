@@ -1,6 +1,6 @@
-let hashing = import:Std.Core.Hash;
-let iterables = import:Std.Collections.Iterable;
-let iterators = import:Std.Collections.Iterator;
+import Std.Core.Hash as hashing;
+import Std.Collections.Iterable as iterables;
+import Std.Collections.Iterator as iterators;
 
 /// @brief An immutable arithmetic progression of int values (Stdlib.md section 6.5): `start` inclusive, `end`
 /// exclusive, and a nonzero `step`.

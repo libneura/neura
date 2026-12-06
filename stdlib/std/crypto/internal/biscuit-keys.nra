@@ -1,16 +1,16 @@
-let constant_time = import:Std.Crypto.Core.ConstantTime;
-let crypto_policy = import:Std.Crypto.Core.CryptoPolicy;
-let ecdsa = import:Std.Crypto.Asymmetric.Ecdsa;
-let ed25519 = import:Std.Crypto.Asymmetric.Ed25519;
-let entropy = import:Std.Crypto.Random.Entropy;
-let errors = import:Std.Core.Error;
-let hex = import:Std.Encoding.Hex;
-let mp = import:Std.Crypto.Internal.Mp;
-let strings = import:Std.Text.Strings;
-let weierstrass = import:Std.Crypto.Internal.Weierstrass;
-let words = import:Std.Crypto.Internal.Words;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Crypto.Algorithm;
+import Std.Crypto.Core.ConstantTime as constant_time;
+import Std.Crypto.Core.CryptoPolicy as crypto_policy;
+import Std.Crypto.Asymmetric.Ecdsa as ecdsa;
+import Std.Crypto.Asymmetric.Ed25519 as ed25519;
+import Std.Crypto.Random.Entropy as entropy;
+import Std.Core.Error as errors;
+import Std.Encoding.Hex as hex;
+import Std.Crypto.Internal.Mp as mp;
+import Std.Text.Strings as strings;
+import Std.Crypto.Internal.Weierstrass as weierstrass;
+import Std.Crypto.Internal.Words as words;
+import * from Std.Core.Result;
+import * from Std.Crypto.Algorithm;
 
 /// @brief Ed25519 and ECDSA P-256 key dispatch for the Biscuit wire format. Internal.
 export let BiscuitKeys = module (

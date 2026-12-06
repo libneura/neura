@@ -1,8 +1,8 @@
 // status: 134
 // stderr: explicit program failure \(trap reason 3\): invalid argument: radix outside 2 through 36
-let console = import:Std.Io.Console;
-let uint8s = import:Std.Core.UInt8;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Core.UInt8 as uint8s;
+import Std.Program as program;
 
 export let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

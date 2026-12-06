@@ -1,7 +1,7 @@
 // status: 134
 // stderr: explicit program failure \(trap reason 3\): invalid argument: SLH-DSA-SHA2-128s public key must be 32 bytes
-let slh_dsa = import:Std.Crypto.Pqc.SlhDsa;
-let program = import:Std.Program;
+import Std.Crypto.Pqc.SlhDsa as slh_dsa;
+import Std.Program as program;
 
 let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

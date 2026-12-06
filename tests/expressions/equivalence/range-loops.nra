@@ -5,8 +5,8 @@
 // reversed and stepped ranges, and with `break`, `continue`, closures and
 // bounds evaluated once. range-loops.expected was produced by the compiler
 // that built every range, before the counted loop.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let Log = class (
     export let text: string = "";

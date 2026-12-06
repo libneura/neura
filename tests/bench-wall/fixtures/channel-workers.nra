@@ -1,11 +1,11 @@
 // A bounded worker queue distributes jobs to three workers. Each worker
 // sends a result over a second bounded channel to a single collector.
-let channels = import:Std.Concurrent.Channel;
-let groups = import:Std.Concurrent.WorkerGroup;
-let console = import:Std.Io.Console;
-let int32s = import:Std.Core.Int32;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
+import Std.Concurrent.Channel as channels;
+import Std.Concurrent.WorkerGroup as groups;
+import Std.Io.Console as console;
+import Std.Core.Int32 as int32s;
+import Std.Program as program;
+import Std.Core.Result as result;
 
 export let ChannelWorkers = module:program.Entry (
     const Workers = 3;

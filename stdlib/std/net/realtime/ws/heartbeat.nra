@@ -1,4 +1,4 @@
-let.promote _ = import:Std.Time.Duration;
+import * from Std.Time.Duration;
 
 /// @brief Ping/pong heartbeat supervision as a state machine over monotonic time (RFC 6455 sections 5.5.2 and
 /// 5.5.3).

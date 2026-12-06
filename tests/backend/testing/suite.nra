@@ -1,7 +1,7 @@
 // Test runner behavior: passing and failing assertions, a failure that ends
 // its test, a runtime trap, and isolation of module state between tests.
-let console = import:Std.Io.Console;
-let test = import:Std.Test;
+import Std.Io.Console as console;
+import Std.Test as test;
 
 let Suite = module (
     let counter: int32 = 0;

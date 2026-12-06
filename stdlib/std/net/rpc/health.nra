@@ -1,13 +1,13 @@
-let calls = import:Std.Net.Rpc.Call;
-let.promote _ = import:Std.Time.Duration;
-let grpc = import:Std.Net.Rpc.Grpc;
-let meta = import:Std.Net.Rpc.Metadata;
-let optional = import:Std.Core.Optional;
-let proto = import:Std.Net.Rpc.ProtoWire;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Net.Service;
-let.promote _ = import:Std.Core.Unit;
-let statuses = import:Std.Net.Rpc.Status;
+import Std.Net.Rpc.Call as calls;
+import * from Std.Time.Duration;
+import Std.Net.Rpc.Grpc as grpc;
+import Std.Net.Rpc.Metadata as meta;
+import Std.Core.Optional as optional;
+import Std.Net.Rpc.ProtoWire as proto;
+import * from Std.Core.Result;
+import * from Std.Net.Service;
+import * from Std.Core.Unit;
+import Std.Net.Rpc.Status as statuses;
 
 /// @brief The gRPC health checking protocol `grpc.health.v1` (grpc/grpc doc/health-checking.md, fetched to
 /// std-net/rfc/grpc-health-checking.md).

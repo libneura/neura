@@ -1,6 +1,6 @@
 // status: 139
 // stderr: invalid reference handle
-let program = import:Std.Program;
+import Std.Program as program;
 
 let Owner = class (
     export let value: int = 7;

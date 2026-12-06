@@ -1,12 +1,12 @@
 // test-options: --gpu=off --max-steps 100000000
-let base64 = import:Std.Encoding.Base64;
-let error = import:Std.Core.Error;
-let hex = import:Std.Encoding.Hex;
-let jwe = import:Std.Crypto.Token.Jwe;
-let strings = import:Std.Text.Strings;
-let test = import:Std.Test;
-let utf8 = import:Std.Encoding.Utf8;
-let vectors = import:JweVectors;
+import Std.Encoding.Base64 as base64;
+import Std.Core.Error as error;
+import Std.Encoding.Hex as hex;
+import Std.Crypto.Token.Jwe as jwe;
+import Std.Text.Strings as strings;
+import Std.Test as test;
+import Std.Encoding.Utf8 as utf8;
+import JweVectors as vectors;
 
 let JweTests = module (
     let bytes = func(text: string) -> uint8[list] => test.assert_ok(hex.decode(text));

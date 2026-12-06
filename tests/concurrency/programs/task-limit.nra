@@ -1,6 +1,6 @@
 // The live-task limit is checked before a spawn changes anything.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let wait = func(depth: int) -> int {
     if (depth == 0) {

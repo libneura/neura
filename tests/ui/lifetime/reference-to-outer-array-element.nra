@@ -1,6 +1,6 @@
 // A borrow of a local of an inner block stored in an element of an array of an outer block (E0452; review d01).
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let S = enum (Empty, Borrow(&int));
 

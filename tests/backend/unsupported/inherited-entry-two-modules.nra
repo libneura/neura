@@ -1,5 +1,5 @@
 // expect: 16:1 the program has more than one entry point
-let program = import:Std.Program;
+import Std.Program as program;
 
 let Server = module:program.Entry (
     export let serve = func(path: string) -> string;

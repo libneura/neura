@@ -44,9 +44,9 @@ A runnable program is a module that inherits `Std.Program.Entry` and overrides `
 
 <!-- example: run -->
 ```neura
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let lists = import:Std.Collections.ArrayList;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Collections.ArrayList as lists;
 
 /// A to-do item; its title is fixed and its state changes only through `finish`.
 .Final

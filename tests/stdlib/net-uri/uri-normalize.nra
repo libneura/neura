@@ -1,7 +1,7 @@
-let idna = import:Std.Net.Core.Idna;
-let strings = import:Std.Text.Strings;
-let test = import:Std.Test;
-let uris = import:Std.Net.Core.Uri;
+import Std.Net.Core.Idna as idna;
+import Std.Text.Strings as strings;
+import Std.Test as test;
+import Std.Net.Core.Uri as uris;
 
 // Uri normalization (RFC 3986 sections 6.2.2 and 6.2.3) and equivalence.
 let UriNormalizeTests = module (

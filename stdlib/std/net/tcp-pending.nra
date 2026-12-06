@@ -1,11 +1,11 @@
-let bytes = import:Std.Io.Internal.Bytes;
-let calls = import:Std.Net.Internal.TcpStartCalls;
-let pending = import:Std.Concurrent.Pending;
-let started = import:Std.Concurrent.Internal.Started;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Net.TcpListener;
-let.promote _ = import:Std.Net.TcpStream;
-let.promote _ = import:Std.Core.Unit;
+import Std.Io.Internal.Bytes as bytes;
+import Std.Net.Internal.TcpStartCalls as calls;
+import Std.Concurrent.Pending as pending;
+import Std.Concurrent.Internal.Started as started;
+import * from Std.Core.Result;
+import * from Std.Net.TcpListener;
+import * from Std.Net.TcpStream;
+import * from Std.Core.Unit;
 
 /// @brief The started forms of the waiting TCP operations (Concurrency.md section 6.1): each starts the operation
 /// and returns a `Std.Concurrent.Pending` of what the blocking form returns, so a task goes on, or waits in a

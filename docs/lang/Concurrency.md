@@ -217,8 +217,8 @@ A payload enum that holds itself, directly or through tuples and other enums, is
 
 <!-- example: check -->
 ```neura
-let error = import:Std.Core.Error;
-let channels = import:Std.Concurrent.Channel;
+import Std.Core.Error as error;
+import Std.Concurrent.Channel as channels;
 
 let report = func(failure: error.Error, failures: channels.Sender<error.PortableError>) {
     failures.send(error.to_portable(failure));
@@ -311,7 +311,7 @@ Isolation means there is nothing else to order: two tasks have no other common s
 
 <!-- example: fragment: one statement that opens a channel of Job values; Job and the channels import are not defined here -->
 ```neura
-let channels = import:Std.Concurrent.Channel;
+import Std.Concurrent.Channel as channels;
 
 let [jobs, next_job, jobs_closer] = channels.open<Job>(64);
 ```
@@ -388,8 +388,8 @@ A host operation that would park its task can instead be **started**. It then ru
 
 <!-- example: fragment: a select over a started sleep and a channel; inbox and handle are not defined -->
 ```neura
-let pending = import:Std.Concurrent.Pending;
-let durations = import:Std.Time.Duration;
+import Std.Concurrent.Pending as pending;
+import Std.Time.Duration as durations;
 
 last sleeping = pending.start_sleep(durations.of_millis(100));
 select {
@@ -504,8 +504,8 @@ A *monitor* is a class whose instances tasks share and whose methods exclude one
 
 <!-- example: run -->
 ```neura
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 /// A running total that tasks share.
 synchronized let Tally = class (

@@ -1,10 +1,10 @@
-let errors = import:Std.Core.Error;
-let v4 = import:Std.Net.Core.Ipv4Addr;
-let v6 = import:Std.Net.Core.Ipv6Addr;
-let net = import:Std.Net.Core.NetAddress;
-let optional = import:Std.Core.Optional;
-let ordering = import:Std.Core.Ordering;
-let test = import:Std.Test;
+import Std.Core.Error as errors;
+import Std.Net.Core.Ipv4Addr as v4;
+import Std.Net.Core.Ipv6Addr as v6;
+import Std.Net.Core.NetAddress as net;
+import Std.Core.Optional as optional;
+import Std.Core.Ordering as ordering;
+import Std.Test as test;
 
 // Ipv6Addr: RFC 4291 section 2.2 text forms, RFC 5952 canonical text, zones, octets, ranges and ordering.
 let Ipv6Tests = module (

@@ -8,16 +8,16 @@
 // the driver's client then reads a close_notify, not an end of the
 // connection without one. The stream is still open for reading afterwards:
 // it reads the "ping" the client sent.
-let acceptors = import:Std.Net.Tls.TlsAcceptor;
-let config = import:Std.Net.Tls.TlsConfig;
-let console = import:Std.Io.Console;
-let duration = import:Std.Time.Duration;
-let errors = import:Std.Core.Error;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
-let socket_addr = import:Std.Net.Core.SocketAddr;
-let stream_socket = import:Std.Net.Socket.StreamSocket;
-let streams = import:Std.Net.Tls.TlsStream;
+import Std.Net.Tls.TlsAcceptor as acceptors;
+import Std.Net.Tls.TlsConfig as config;
+import Std.Io.Console as console;
+import Std.Time.Duration as duration;
+import Std.Core.Error as errors;
+import Std.Program as program;
+import Std.Core.Result as result;
+import Std.Net.Core.SocketAddr as socket_addr;
+import Std.Net.Socket.StreamSocket as stream_socket;
+import Std.Net.Tls.TlsStream as streams;
 
 let describe = func(failure: errors.Error) -> string => match (failure) {
     errors.Error.Io { kind, message: _, path: _ } => kind.to_string(),

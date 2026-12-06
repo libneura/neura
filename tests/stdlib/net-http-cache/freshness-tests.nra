@@ -1,7 +1,7 @@
-let cache = import:Std.Net.Http.Cache;
-let headers = import:Std.Net.Http.Headers;
-let instant = import:Std.Time.Instant;
-let test = import:Std.Test;
+import Std.Net.Http.Cache as cache;
+import Std.Net.Http.Headers as headers;
+import Std.Time.Instant as instant;
+import Std.Test as test;
 
 // Std.Net.Http.Cache: the freshness lifetime rules of RFC 9111 section 4.2.1, the heuristic of section 4.2.2
 // and the age terms of section 4.2.3, with the 2^31 saturation of section 1.2.2.

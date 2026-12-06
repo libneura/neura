@@ -1,5 +1,5 @@
 // Edge case 60: a spawned function that returns any.
-let.promote _ = import:Std.Core.Optional;
+import * from Std.Core.Optional;
 let Shape = class ( export let sides: int = 0; );
 let work = func() -> any => 1;
 let run = func() {

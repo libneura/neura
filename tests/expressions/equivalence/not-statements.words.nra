@@ -1,8 +1,8 @@
 // `not` in conditions, a conditional and a return (docs/design/
 // Expressions030.md, Negation words), built against
 // not-statements.expanded.nra, the same program written with `!`.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let Shape = class (
     export let sides: int = 0;

@@ -1,5 +1,5 @@
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let GenericClosures = module:program.Entry (
     let apply = func<T, U>(transform: func(T) -> U, value: T) -> U {

@@ -1,8 +1,8 @@
-let.promote _ = import:Std.Core.Error;
-let mapping = import:Std.Net.Core.Internal.IdnaMapping;
-let punycode = import:Std.Net.Core.Punycode;
-let.promote _ = import:Std.Core.Result;
-let strings = import:Std.Text.Strings;
+import * from Std.Core.Error;
+import Std.Net.Core.Internal.IdnaMapping as mapping;
+import Std.Net.Core.Punycode as punycode;
+import * from Std.Core.Result;
+import Std.Text.Strings as strings;
 
 /// @brief Internationalized domain names: conversion between Unicode labels and their ASCII `xn--` form
 /// (RFC 5890 and RFC 5891, and the mapping and normalization steps of UTS 46).

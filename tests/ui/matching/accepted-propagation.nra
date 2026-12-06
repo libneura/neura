@@ -1,7 +1,8 @@
 // Edge cases 86, 87, 89, 90 and 95 to 98: postfix '?' forms that are accepted.
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
-let.promote errors = import:Std.Core.Error;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
+import Std.Core.Error as errors;
+import * from Std.Core.Error;
 let parse = func(text: string) -> Result<int> => Result<int>.Ok(1);
 let check = func() -> Result<bool> => Result<bool>.Ok(true);
 let nested = func() -> Result<Result<int>> => Result<Result<int>>.Ok(Result<int>.Ok(1));

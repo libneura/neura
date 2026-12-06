@@ -1,6 +1,6 @@
 // The class that records.record.nra declares as a record, written out.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 .[Final, Immutable]
 let Node = class (

@@ -1,13 +1,13 @@
-let errors = import:Std.Core.Error;
-let http = import:Std.Net.Http;
-let json = import:Std.Encoding.Json;
-let messages = import:Std.Net.Http.Message;
-let methods = import:Std.Net.Http.Method;
-let optional = import:Std.Core.Optional;
-let result = import:Std.Core.Result;
-let strings = import:Std.Text.Strings;
-let test = import:Std.Test;
-let unit = import:Std.Core.Unit;
+import Std.Core.Error as errors;
+import Std.Net.Http as http;
+import Std.Encoding.Json as json;
+import Std.Net.Http.Message as messages;
+import Std.Net.Http.Method as methods;
+import Std.Core.Optional as optional;
+import Std.Core.Result as result;
+import Std.Text.Strings as strings;
+import Std.Test as test;
+import Std.Core.Unit as unit;
 
 // Std.Net.Http requests and responses with in-memory bodies, and the message conversions.
 let RequestTests = module (

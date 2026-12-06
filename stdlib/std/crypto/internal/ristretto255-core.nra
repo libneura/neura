@@ -1,10 +1,10 @@
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Crypto.Algorithm;
-let crypto_policy = import:Std.Crypto.Core.CryptoPolicy;
-let edwards = import:Std.Crypto.Internal.Edwards25519;
-let mp = import:Std.Crypto.Internal.Mp;
-let words = import:Std.Crypto.Internal.Words;
-let xmd = import:Std.Crypto.Internal.HashToCurveXmd;
+import * from Std.Core.Optional;
+import * from Std.Crypto.Algorithm;
+import Std.Crypto.Core.CryptoPolicy as crypto_policy;
+import Std.Crypto.Internal.Edwards25519 as edwards;
+import Std.Crypto.Internal.Mp as mp;
+import Std.Crypto.Internal.Words as words;
+import Std.Crypto.Internal.HashToCurveXmd as xmd;
 
 /// @brief RFC 9496 ristretto255 over the shared Edwards25519 implementation. Internal.
 export let Ristretto255Core = module (

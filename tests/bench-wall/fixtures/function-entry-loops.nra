@@ -1,6 +1,6 @@
-let console = import:Std.Io.Console;
-let math = import:Std.Math.Math;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Math.Math as math;
+import Std.Program as program;
 
 let sum_roots = func(values: float64[], left: int, right: int, rounds: int, report: bool) -> uint64 {
     let total = -0.0;

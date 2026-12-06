@@ -1,10 +1,10 @@
 // status: 134
 // stderr: explicit program failure \(trap reason 3\): denied: Argon2id is not allowed under the Fips140_3 policy
-let argon2 = import:Std.Crypto.Kdf.Argon2;
-let crypto_policy = import:Std.Crypto.Core.CryptoPolicy;
-let pbkdf2 = import:Std.Crypto.Kdf.Pbkdf2;
-let program = import:Std.Program;
-let sha2 = import:Std.Crypto.Hash.Sha2;
+import Std.Crypto.Kdf.Argon2 as argon2;
+import Std.Crypto.Core.CryptoPolicy as crypto_policy;
+import Std.Crypto.Kdf.Pbkdf2 as pbkdf2;
+import Std.Program as program;
+import Std.Crypto.Hash.Sha2 as sha2;
 
 let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

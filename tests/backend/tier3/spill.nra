@@ -8,10 +8,10 @@
 // its state, which gives `fresh`'s slot the new value: `copy` can have that
 // slot as its home only if the slow path's write-back is taken into
 // account.
-let console = import:Std.Io.Console;
-let int32s = import:Std.Core.Int32;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
+import Std.Io.Console as console;
+import Std.Core.Int32 as int32s;
+import Std.Program as program;
+import Std.Core.Result as result;
 
 let Tier3Spill = module:program.Entry (
     const Mask: int64 = 1048575;

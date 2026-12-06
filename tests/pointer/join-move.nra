@@ -1,7 +1,7 @@
-let cell = import:Std.Core.Cell;
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let.promote _ = import:Std.Core.Pointer;
+import Std.Core.Cell as cell;
+import Std.Io.Console as console;
+import Std.Program as program;
+import * from Std.Core.Pointer;
 
 let make_pointer = func(value: int64) -> Pointer<int64> => new(cell.of<int64>(value));
 

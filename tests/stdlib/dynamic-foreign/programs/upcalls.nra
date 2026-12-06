@@ -1,15 +1,15 @@
 // run-options: --allow-native
 // args: @NATIVE_DIR@/libmathops.so
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
-let arenas = import:Std.DynamicForeign.Arena;
-let descriptors = import:Std.DynamicForeign.FunctionDescriptor;
-let layouts = import:Std.DynamicForeign.ValueLayout;
-let linkers = import:Std.DynamicForeign.Linker;
-let lookups = import:Std.DynamicForeign.SymbolLookup;
-let values = import:Std.DynamicForeign.ForeignValue;
-let segments = import:Std.DynamicForeign.MemorySegment;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Core.Result as result;
+import Std.DynamicForeign.Arena as arenas;
+import Std.DynamicForeign.FunctionDescriptor as descriptors;
+import Std.DynamicForeign.ValueLayout as layouts;
+import Std.DynamicForeign.Linker as linkers;
+import Std.DynamicForeign.SymbolLookup as lookups;
+import Std.DynamicForeign.ForeignValue as values;
+import Std.DynamicForeign.MemorySegment as segments;
 
 // Upcalls: qsort from the C library and sort_ints from libmathops call a
 // Neura comparator through a stub; the comparator prints from inside the

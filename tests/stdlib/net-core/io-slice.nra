@@ -1,7 +1,7 @@
-let errors = import:Std.Core.Error;
-let io = import:Std.Net.Core.IoSlice;
-let.promote _ = import:Std.Core.Result;
-let test = import:Std.Test;
+import Std.Core.Error as errors;
+import Std.Net.Core.IoSlice as io;
+import * from Std.Core.Result;
+import Std.Test as test;
 
 // IoSlice views over one backing list, IoSliceList, and the writev-style gather write with short writes.
 let IoSliceTests = module (

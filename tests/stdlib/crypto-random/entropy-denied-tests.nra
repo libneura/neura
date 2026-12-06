@@ -1,8 +1,8 @@
 // test-options: --gpu=off --deny-entropy
-let drbg = import:Std.Crypto.Random.ChaCha20Drbg;
-let entropy = import:Std.Crypto.Random.Entropy;
-let error = import:Std.Core.Error;
-let test = import:Std.Test;
+import Std.Crypto.Random.ChaCha20Drbg as drbg;
+import Std.Crypto.Random.Entropy as entropy;
+import Std.Core.Error as error;
+import Std.Test as test;
 
 // With --deny-entropy, the operating system's bytes fail with CapabilityDenied, and so does a generator seeded
 // from them.

@@ -1,7 +1,7 @@
 // One instantiation whose type argument has 4,031 parts, within the limit of 4,096: accepted.
 // type-arguments-over-limit.nra goes past it.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 let Holder = class<T> (
     export let count: int = 0;
 );

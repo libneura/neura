@@ -1,8 +1,8 @@
 // value_or<S> returns the value it is given, which holds a borrow: E0452 at the call, even for a borrow of a
 // global (the rule is per type, not per value).
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let optional = import:Std.Core.Optional;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Core.Optional as optional;
 
 let S = enum (Empty, Borrow(&int));
 

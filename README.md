@@ -46,8 +46,8 @@ Save this as `hello.nra`:
 
 <!-- example: run -->
 ```neura
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let HelloWorld = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
@@ -85,8 +85,8 @@ The `.nvr` image contains the circuit and execution information needed by the Ne
 
 <!-- example: run -->
 ```neura
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 /// An account whose balance only its own methods change.
 .Final

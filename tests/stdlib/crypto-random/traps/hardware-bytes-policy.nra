@@ -1,8 +1,8 @@
 // status: 134
 // stderr: explicit program failure \(trap reason 3\): denied: HardwareEntropy is not allowed under the Fips140_3 policy
-let policy = import:Std.Crypto.Core.CryptoPolicy;
-let entropy = import:Std.Crypto.Random.Entropy;
-let program = import:Std.Program;
+import Std.Crypto.Core.CryptoPolicy as policy;
+import Std.Crypto.Random.Entropy as entropy;
+import Std.Program as program;
 
 let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

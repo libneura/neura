@@ -1,19 +1,19 @@
-let pem = import:Std.Crypto.Pki.Pem;
-let config = import:Std.Net.Tls.TlsConfig;
-let console = import:Std.Io.Console;
-let duration = import:Std.Time.Duration;
-let errors = import:Std.Core.Error;
-let fs = import:Std.Fs.Fs;
-let path = import:Std.Fs.Path;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
-let socket_addr = import:Std.Net.Core.SocketAddr;
-let spiffe = import:Std.Net.Tls.Spiffe;
-let stream_socket = import:Std.Net.Socket.StreamSocket;
-let strings = import:Std.Text.Strings;
-let tls_acceptor = import:Std.Net.Tls.TlsAcceptor;
-let tls_connector = import:Std.Net.Tls.TlsConnector;
-let tls_stream = import:Std.Net.Tls.TlsStream;
+import Std.Crypto.Pki.Pem as pem;
+import Std.Net.Tls.TlsConfig as config;
+import Std.Io.Console as console;
+import Std.Time.Duration as duration;
+import Std.Core.Error as errors;
+import Std.Fs.Fs as fs;
+import Std.Fs.Path as path;
+import Std.Program as program;
+import Std.Core.Result as result;
+import Std.Net.Core.SocketAddr as socket_addr;
+import Std.Net.Tls.Spiffe as spiffe;
+import Std.Net.Socket.StreamSocket as stream_socket;
+import Std.Text.Strings as strings;
+import Std.Net.Tls.TlsAcceptor as tls_acceptor;
+import Std.Net.Tls.TlsConnector as tls_connector;
+import Std.Net.Tls.TlsStream as tls_stream;
 
 // Executed by host.tls_public_endpoints_verify_live_svid. Both endpoints use
 // the public wrappers with TLS 1.3 only and required client authentication.

@@ -26,15 +26,15 @@
 //   trailing     a byte after the reply (closed 2)           InvalidInput
 //   truncated    FIN inside the reply (closed 2)             UnexpectedEnd
 //   valid        the reply and its FIN                       the reply
-let console = import:Std.Io.Console;
-let doq = import:Std.Net.Dns.DoqTransport;
-let errors = import:Std.Core.Error;
-let ipv4 = import:Std.Net.Core.Ipv4Addr;
-let messages = import:Std.Net.Dns.Message;
-let names = import:Std.Net.Dns.Name;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
-let socket_addr = import:Std.Net.Core.SocketAddr;
+import Std.Io.Console as console;
+import Std.Net.Dns.DoqTransport as doq;
+import Std.Core.Error as errors;
+import Std.Net.Core.Ipv4Addr as ipv4;
+import Std.Net.Dns.Message as messages;
+import Std.Net.Dns.Name as names;
+import Std.Program as program;
+import Std.Core.Result as result;
+import Std.Net.Core.SocketAddr as socket_addr;
 
 export let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

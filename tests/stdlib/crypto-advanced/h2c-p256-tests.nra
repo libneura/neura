@@ -1,10 +1,10 @@
 // test-options: --gpu=off --max-steps 200000000
-let crypto_policy = import:Std.Crypto.Core.CryptoPolicy;
-let ecdsa = import:Std.Crypto.Asymmetric.Ecdsa;
-let hash_to_curve = import:Std.Crypto.Advanced.HashToCurve;
-let hex = import:Std.Encoding.Hex;
-let test = import:Std.Test;
-let vectors = import:H2cP256Vectors;
+import Std.Crypto.Core.CryptoPolicy as crypto_policy;
+import Std.Crypto.Asymmetric.Ecdsa as ecdsa;
+import Std.Crypto.Advanced.HashToCurve as hash_to_curve;
+import Std.Encoding.Hex as hex;
+import Std.Test as test;
+import H2cP256Vectors as vectors;
 
 let H2cP256Tests = module (
     let bytes = func(value: string) -> uint8[list] => test.assert_ok(hex.decode(value));

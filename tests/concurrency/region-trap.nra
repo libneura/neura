@@ -2,8 +2,8 @@
 // long enough to run in a tier 2 region: --task-dump must print one dump,
 // the same at every tier (docs/runtime/NVM.md, "Why the result does not
 // depend on the tier"). programs.cmake runs it.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let work = func(n: int) -> int {
     let values: int[list] = new;

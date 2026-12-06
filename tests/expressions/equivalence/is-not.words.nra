@@ -1,8 +1,8 @@
 // `x is not T` (docs/design/Expressions030.md, Negation words, edge case
 // 3), built against is-not.expanded.nra, the same program written with
 // `!(x is T)`.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let Shape = class (
     export let sides: int = 0;

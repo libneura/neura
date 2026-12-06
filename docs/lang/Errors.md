@@ -27,7 +27,7 @@ A `?` is decided by the token after it: one that can begin an expression makes i
 
 <!-- example: check -->
 ```neura
-let.promote _ = import:Std.Core.Result;
+import * from Std.Core.Result;
 
 let parse_pair = func(left: string, right: string) -> Result<int> {
     let a = int32.parse(left)?;

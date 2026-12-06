@@ -1,8 +1,8 @@
-let cache = import:Std.Net.Http.Cache;
-let fixed = import:Std.Time.FixedClock;
-let headers = import:Std.Net.Http.Headers;
-let instant = import:Std.Time.Instant;
-let test = import:Std.Test;
+import Std.Net.Http.Cache as cache;
+import Std.Time.FixedClock as fixed;
+import Std.Net.Http.Headers as headers;
+import Std.Time.Instant as instant;
+import Std.Test as test;
 
 // Std.Net.Http.Cache.ResponseCache: the storage rules of RFC 9111 section 3 and 3.5, request directives of
 // section 5.2.1, serving stale responses (section 4.2.4), Vary (section 4.1) and invalidation (section 4.4).

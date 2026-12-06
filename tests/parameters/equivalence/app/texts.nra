@@ -1,5 +1,5 @@
 // The extension set of extensions.nra (docs/design/Calls030.md).
-let console = import:Std.Io.Console;
+import Std.Io.Console as console;
 
 let Texts = module (
     export let Box = class (

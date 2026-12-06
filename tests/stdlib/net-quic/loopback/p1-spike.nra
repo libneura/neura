@@ -11,23 +11,23 @@
 //    quic.busy; a write on it meanwhile succeeds.
 // 3. A stream handle of a closed connection fails with Closed, also after a
 //    new connection reused the closed one's provider slot.
-let channels = import:Std.Concurrent.Channel;
-let config = import:Std.Net.Quic.QuicConfig;
-let connections = import:Std.Net.Quic.QuicConnection;
-let console = import:Std.Io.Console;
-let durations = import:Std.Time.Duration;
-let endpoints = import:Std.Net.Quic.QuicEndpoint;
-let errors = import:Std.Core.Error;
-let ip = import:Std.Net.Core.IpAddr;
-let ipv4 = import:Std.Net.Core.Ipv4Addr;
-let optional = import:Std.Core.Optional;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
-let socket_addr = import:Std.Net.Core.SocketAddr;
-let streams = import:Std.Net.Quic.QuicStream;
-let strings = import:Std.Text.Strings;
-let tickets = import:Std.Net.Quic.SessionTicket;
-let tls = import:Std.Net.Tls.TlsConfig;
+import Std.Concurrent.Channel as channels;
+import Std.Net.Quic.QuicConfig as config;
+import Std.Net.Quic.QuicConnection as connections;
+import Std.Io.Console as console;
+import Std.Time.Duration as durations;
+import Std.Net.Quic.QuicEndpoint as endpoints;
+import Std.Core.Error as errors;
+import Std.Net.Core.IpAddr as ip;
+import Std.Net.Core.Ipv4Addr as ipv4;
+import Std.Core.Optional as optional;
+import Std.Program as program;
+import Std.Core.Result as result;
+import Std.Net.Core.SocketAddr as socket_addr;
+import Std.Net.Quic.QuicStream as streams;
+import Std.Text.Strings as strings;
+import Std.Net.Quic.SessionTicket as tickets;
+import Std.Net.Tls.TlsConfig as tls;
 
 let describe = func(failure: errors.Error) -> string => match (failure) {
     errors.Error.Io { kind, message: _, path: _ } => errors.io_kind_name(kind),

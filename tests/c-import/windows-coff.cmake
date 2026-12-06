@@ -70,7 +70,7 @@ string(REPLACE "${linked_import}"
     "let widths = import:c(\"coff-widths.h\");\nlet bridge = import:CoffPromotionBridge;" late_source "${source}")
 string(REPLACE "widths.coff_signed_long(signed_value)" "bridge.signed_long(signed_value)" late_source "${late_source}")
 file(WRITE "${work}/coff-late.nra" "${late_source}")
-file(WRITE "${work}/coff-promotion-bridge.nra" [=[let linked = import:CoffPromotionInput;
+file(WRITE "${work}/coff-promotion-bridge.nra" [=[import CoffPromotionInput as linked;
 
 export let CoffPromotionBridge = module (
     export let signed_long = func(value: int32) -> int32 {
@@ -78,7 +78,7 @@ export let CoffPromotionBridge = module (
     };
 );
 ]=])
-file(WRITE "${work}/coff-promotion-input.nra" [=[let widths = import:c("coff-widths.h", "coff-widths.lib");
+file(WRITE "${work}/coff-promotion-input.nra" [=[import c("coff-widths.h", "coff-widths.lib") as widths;
 
 export let CoffPromotionInput = module (
     export let signed_long = func(value: int32) -> int32 {
@@ -102,9 +102,9 @@ invoke("verify PE export and CRT dependencies" "${PYTHON}" "${fixtures}/check-pe
 # A header-only shim exports its wrapper. Its external declaration keeps
 # using the default library lookup even though the image embeds a DLL.
 file(WRITE "${work}/inline.h" "int abs(int value);\nstatic inline long coff_inline(long value) { return value + 7; }\n")
-file(WRITE "${work}/coff-inline.nra" [=[let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let header = import:c("inline.h");
+file(WRITE "${work}/coff-inline.nra" [=[import Std.Io.Console as console;
+import Std.Program as program;
+import c("inline.h") as header;
 
 export let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
@@ -136,7 +136,7 @@ run_program("run the external-only import" coff-external.nvr "9\n")
 
 # Both positive inputs above supply definitions for exactly this header. A
 # similarly named DLL import library may only describe another binary.
-set(entry [=[let program = import:Std.Program;
+set(entry [=[import Std.Program as program;
 export let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         widths.coff_signed_long(1);

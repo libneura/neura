@@ -3,10 +3,10 @@
 // Record equality and hashing (docs/design/Records030.md, Gate and
 // acceptance): n records compared with an equal copy and with a different
 // one, and hashed.
-let console = import:Std.Io.Console;
-let int32s = import:Std.Core.Int32;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
+import Std.Io.Console as console;
+import Std.Core.Int32 as int32s;
+import Std.Program as program;
+import Std.Core.Result as result;
 
 let Point = record (x: int, y: int, label: string);
 

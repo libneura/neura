@@ -1,7 +1,7 @@
-let bytes = import:Std.Io.Internal.Bytes;
-let cell = import:Std.Core.Cell;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Core.Unit;
+import Std.Io.Internal.Bytes as bytes;
+import Std.Core.Cell as cell;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
 
 /// @brief An in-memory byte accumulator (Stdlib.md section 11.1). Its bound write method is a byte sink.
 /// @see [Std.Io.ByteBuffer](https://github.com/Kayyo321/neura/wiki/Stdlib-Io-ByteBuffer)

@@ -56,9 +56,9 @@ let where = Geometry.Quadrant.First;
 
 <!-- example: check -->
 ```neura
-let console = import:Std.Io.Console;          // standard library module
-let maps = import:Std.Collections.HashMap;    // module named after its type
-let program = import:Std.Program;
+import Std.Io.Console as console;          // standard library module
+import Std.Collections.HashMap as maps;    // module named after its type
+import Std.Program as program;
 
 let greet = func {
     console.print_line("Hello");
@@ -79,10 +79,11 @@ let greet = func {
 
 <!-- example: check -->
 ```neura
-let.promote clock = import:Std.Time.Clock;       // promote and keep the alias
-let.promote _ = import:Std.Time.Duration;        // promote without an alias
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
+import Std.Time.Clock as clock;
+import * from Std.Time.Clock;       // promote and keep the alias
+import * from Std.Time.Duration;        // promote without an alias
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
 
 let zero: Duration = Zero;                        // was duration.Zero
 let wait = of_seconds(3);                         // was duration.of_seconds(3)
@@ -95,8 +96,9 @@ Both `Std.Core.Optional` and `Std.Core.Result` export `value_or`, `expect`, `map
 
 <!-- example: rejected: ambiguous promoted name 'value_or' -->
 ```neura
-let.promote optional = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
+import Std.Core.Optional as optional;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
 
 let maybe: Optional<int> = Optional<int>.Some(2);
 let fallback = value_or<int>(maybe, 0);
@@ -108,8 +110,9 @@ Wildcards promote every module directly inside a namespace directory:
 
 <!-- example: check -->
 ```neura
-let.promote _ = import:Std.Time.*;               // Duration, Instant, Clock, LocalDate, ...
-let.promote maps = import:Std.Collections.HashMap;
+import * from Std.Time.*;               // Duration, Instant, Clock, LocalDate, ...
+import Std.Collections.HashMap as maps;
+import * from Std.Collections.HashMap;
 
 let span: Duration = of_minutes(5);
 let table: HashMap<string, int> = maps.create<string, int>();
@@ -129,8 +132,8 @@ A bodyless function signature in a module is a *requirement*. Another module inh
 
 <!-- example: run -->
 ```neura
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let Logger = module (
     export let default_level: string = "INFO";
@@ -228,9 +231,9 @@ let Greeter = module (
 
 <!-- example: fragment: src/main.nra of the project above, which needs greeter.nra beside it -->
 ```neura
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let greeter = import:Acme.Text.Greeter;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Acme.Text.Greeter as greeter;
 
 let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
@@ -242,8 +245,8 @@ let App = module:program.Entry (
 
 <!-- example: fragment: tests/greeter-tests.nra of the project above, run with -I src -->
 ```neura
-let test = import:Std.Test;
-let greeter = import:Acme.Text.Greeter;
+import Std.Test as test;
+import Acme.Text.Greeter as greeter;
 
 let GreeterTests = module (
     export let test_greet = func {
@@ -330,8 +333,8 @@ neura emit-ir stats.nra -o lib/stats.nir
 
 <!-- example: fragment: imports lib/stats.nir, a prebuilt artifact this page does not provide -->
 ```neura
-let stats = import:"lib/stats.nir";              // the module that matches the file name
-let helpers = import:"lib/stats.nir".Helpers;    // pick one module of several
+import "lib/stats.nir" as stats;              // the module that matches the file name
+import "lib/stats.nir".Helpers as helpers;    // pick one module of several
 ```
 
 Relative paths are searched beside the importing file and in `-I` roots. For a named import such as `import:Stats`, the compiler tries `stats.nra`, then `stats.nir`. The artifact carries its dependencies; a library meant to be imported must not define its own entry override when the consumer does.

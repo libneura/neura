@@ -1,5 +1,5 @@
-let cancellation = import:Std.Concurrent.Cancellation;
-let channels = import:Std.Concurrent.Channel;
+import Std.Concurrent.Cancellation as cancellation;
+import Std.Concurrent.Channel as channels;
 
 /// @brief A fixed number of workers over a bounded queue of jobs (Concurrency.md section 9). A service bounds
 /// its in-flight work with a group and a queue long before it reaches the run-wide limits of section 10.3.

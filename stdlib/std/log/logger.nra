@@ -1,5 +1,5 @@
-let.promote _ = import:Std.Time.Clock;
-let.promote _ = import:Std.Core.Result;
+import * from Std.Time.Clock;
+import * from Std.Core.Result;
 
 /// @brief Leveled logging to a sink function (Stdlib.md section 14.1).
 ///

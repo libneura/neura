@@ -1,8 +1,8 @@
 // typeof of a reference to a class with a get hook (docs/design/
 // Expressions030.md, typeof): the hook runs once, when the operand is read,
 // however many class tests describe the value.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let reads = 0;
 

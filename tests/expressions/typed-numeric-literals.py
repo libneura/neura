@@ -144,8 +144,8 @@ let page = html() {
 
 
 def check_rounding(binary, root, fixture):
-    fixture.write_text("""let console = import:Std.Io.Console;
-let program = import:Std.Program;
+    fixture.write_text("""import Std.Io.Console as console;
+import Std.Program as program;
 
 let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

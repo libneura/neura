@@ -1,11 +1,11 @@
-let.promote _ = import:Std.Crypto.Algorithm;
-let.promote _ = import:Std.Crypto.Mac.Authenticator;
-let constant_time = import:Std.Crypto.Core.ConstantTime;
-let crypto_policy = import:Std.Crypto.Core.CryptoPolicy;
-let keccak = import:Std.Crypto.Internal.Keccak;
-let sha3 = import:Std.Crypto.Hash.Sha3;
-let sp800_185 = import:Std.Crypto.Internal.Sp800185;
-let words = import:Std.Crypto.Internal.Words;
+import * from Std.Crypto.Algorithm;
+import * from Std.Crypto.Mac.Authenticator;
+import Std.Crypto.Core.ConstantTime as constant_time;
+import Std.Crypto.Core.CryptoPolicy as crypto_policy;
+import Std.Crypto.Internal.Keccak as keccak;
+import Std.Crypto.Hash.Sha3 as sha3;
+import Std.Crypto.Internal.Sp800185 as sp800_185;
+import Std.Crypto.Internal.Words as words;
 
 /// @brief KMAC128 and KMAC256 of NIST SP 800-185, section 4, and their XOF forms (Stdlib.md section 21.5).
 /// @see [Std.Crypto.Mac.Kmac](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Mac-Kmac)

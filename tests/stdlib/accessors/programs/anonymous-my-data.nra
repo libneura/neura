@@ -1,9 +1,9 @@
 // The accessor example of Types.md, Accessors, exactly as the language owner
 // specified it: an anonymous class whose fields have accessors, two of them
 // without a type annotation. Only the trap call is filled in.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let failure = import:Std.Core.Failure;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Core.Failure as failure;
 
 let my_data: class (
     export let data: string = "";

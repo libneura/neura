@@ -1,7 +1,7 @@
-let.promote _ = import:Std.Time.Clock;
-let durations = import:Std.Time.Duration;
-let limiters = import:Std.Net.Resilience.RateLimiter;
-let.promote _ = import:Std.Core.Result;
+import * from Std.Time.Clock;
+import Std.Time.Duration as durations;
+import Std.Net.Resilience.RateLimiter as limiters;
+import * from Std.Core.Result;
 
 /// @brief A token bucket: `capacity` tokens, refilled continuously at `tokens` per `period` on the injected clock's
 /// monotonic reading.

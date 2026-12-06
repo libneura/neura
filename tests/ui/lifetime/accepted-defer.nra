@@ -1,6 +1,6 @@
 // Edge cases 1, 2, 3, 9 and 24 (docs/design/Lifetime030.md): the forms of
 // `defer`, and `defer` as a member's name where it is not a statement.
-let console = import:Std.Io.Console;
+import Std.Io.Console as console;
 
 let Section = class (
     export let end_section = func() -> void {

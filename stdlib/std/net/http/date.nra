@@ -1,8 +1,8 @@
-let.promote _ = import:Std.Core.Error;
-let instant = import:Std.Time.Instant;
-let int64s = import:Std.Core.Int64;
-let local_date = import:Std.Time.LocalDate;
-let.promote _ = import:Std.Core.Result;
+import * from Std.Core.Error;
+import Std.Time.Instant as instant;
+import Std.Core.Int64 as int64s;
+import Std.Time.LocalDate as local_date;
+import * from Std.Core.Result;
 
 /// @brief HTTP-date timestamps (RFC 9110 section 5.6.7): parsing all three formats a recipient must accept and
 /// formatting the preferred IMF-fixdate.

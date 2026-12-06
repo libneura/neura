@@ -1,12 +1,12 @@
 // test-options: --gpu=off --max-steps 100000000 --deny-entropy
-let.promote _ = import:Std.Core.Error;
-let.promote _ = import:Std.Crypto.Algorithm;
-let signer = import:Std.Crypto.Enclave.CryptoSigner;
-let drbg = import:Std.Crypto.Random.ChaCha20Drbg;
-let hex = import:Std.Encoding.Hex;
-let memory = import:Std.Crypto.Enclave.MemoryKeyStore;
-let test = import:Std.Test;
-let vectors = import:EnvelopeVectors;
+import * from Std.Core.Error;
+import * from Std.Crypto.Algorithm;
+import Std.Crypto.Enclave.CryptoSigner as signer;
+import Std.Crypto.Random.ChaCha20Drbg as drbg;
+import Std.Encoding.Hex as hex;
+import Std.Crypto.Enclave.MemoryKeyStore as memory;
+import Std.Test as test;
+import EnvelopeVectors as vectors;
 
 let MemoryKeyStoreTests = module (
     let bytes = func(text: string) -> uint8[list] => test.assert_ok(hex.decode(text));

@@ -1,8 +1,8 @@
 // Floating-point semantics: rounding to nearest even, signed zeros,
 // subnormals, infinities, NaN comparisons, conversions in every direction,
 // and each format. Each check prints its label when it holds.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let Floats = module:program.Entry (
     let report = func(holds: bool, label: string) -> void {

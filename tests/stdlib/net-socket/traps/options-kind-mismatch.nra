@@ -1,12 +1,12 @@
 // status: 134
 // stderr: invalid argument: options for Udp given to a TcpStream socket
 // A connector takes only options built for TCP streams.
-let duration = import:Std.Time.Duration;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
-let socket_addr = import:Std.Net.Core.SocketAddr;
-let options = import:Std.Net.Socket.SocketOptions;
-let tcp_connector = import:Std.Net.Socket.TcpConnector;
+import Std.Time.Duration as duration;
+import Std.Program as program;
+import Std.Core.Result as result;
+import Std.Net.Core.SocketAddr as socket_addr;
+import Std.Net.Socket.SocketOptions as options;
+import Std.Net.Socket.TcpConnector as tcp_connector;
 
 export let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

@@ -1,7 +1,7 @@
-let alpn = import:Std.Net.Http.Alpn;
-let alt = import:Std.Net.Http.AltSvc;
-let.promote _ = import:Std.Core.Optional;
-let test = import:Std.Test;
+import Std.Net.Http.Alpn as alpn;
+import Std.Net.Http.AltSvc as alt;
+import * from Std.Core.Optional;
+import Std.Test as test;
 
 // Std.Net.Http.AltSvc. Field values and the protocol-id escaping table are copied from RFC 7838 section 3
 // (h2=":8000"; h2="new.example.org:80"; w=x:y#z <-> w%3Dx%3Ay#z; x%y <-> x%25y; h2="alt.example.com:8000",

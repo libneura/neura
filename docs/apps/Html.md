@@ -4,7 +4,7 @@ An `html` expression defines a function that constructs a task-local `Std.Ui.Vie
 
 <!-- example: check -->
 ```neura
-let ui = import:Std.Ui;
+import Std.Ui as ui;
 
 let entry = html(label: string, count: int32) {
     <div data-count={count}>
@@ -32,7 +32,7 @@ Every expression in a template runs while the view is built, so it must not chan
 
 <!-- example: check -->
 ```neura
-let ui = import:Std.Ui;
+import Std.Ui as ui;
 
 let total = func(counts: int32[]) -> int32 {
     let sum: int32 = 0;

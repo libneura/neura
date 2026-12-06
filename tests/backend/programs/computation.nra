@@ -1,7 +1,7 @@
 // Integer and Boolean computation, loops, and calls. Each check prints a
 // line only when the computed value matches, so stdout records the results.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let Computation = module:program.Entry (
     let sum_to = func(limit: int32) -> int32 {

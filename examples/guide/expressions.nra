@@ -4,7 +4,7 @@
 // Narrowing in `if` is shown in docs/lang/Types.md: it lowers as `match.is`
 // does, which the optimizer simplifies, and the examples hold only code the
 // structural passes leave alone (ir-optimization-structure).
-let reflect = import:Std.Reflect.Core.TypeInfo;
+import Std.Reflect.Core.TypeInfo as reflect;
 
 let Expressions = module (
     export let Shape = class (

@@ -2,10 +2,10 @@
 // functions are reflected: the other fields are read, the list's length is known, a function field is neither
 // dynamic nor writable, a method that returns a function is not invocable, and reading the function itself,
 // invoking such a method and calling a proxy method that takes one trap (tested in reflect.py).
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let types = import:Std.Reflect.Type.TypeDescriptor;
-let variants = import:Std.Reflect.Dynamic.Variant;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Reflect.Type.TypeDescriptor as types;
+import Std.Reflect.Dynamic.Variant as variants;
 
 let Button = class (
     export last label: string;

@@ -1,8 +1,8 @@
-let.promote _ = import:Std.Time.Duration;
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Net.Transport;
-let.promote _ = import:Std.Core.Unit;
+import * from Std.Time.Duration;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
+import * from Std.Net.Transport;
+import * from Std.Core.Unit;
 
 /// @brief The unified stream-socket contract: a connected, ordered, reliable byte stream with addresses, a
 /// half-close and a read timeout (Stdlib.md section 11, Std.Net.Socket).

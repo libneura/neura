@@ -1,8 +1,8 @@
-let.promote _ = import:Std.Core.Error;
-let hashing = import:Std.Core.Hash;
-let optional = import:Std.Core.Optional;
-let percent = import:Std.Net.Core.PercentEncoding;
-let.promote _ = import:Std.Core.Result;
+import * from Std.Core.Error;
+import Std.Core.Hash as hashing;
+import Std.Core.Optional as optional;
+import Std.Net.Core.PercentEncoding as percent;
+import * from Std.Core.Result;
 
 /// @brief A query string as an ordered list of key/value pairs, and a nested-key tree view of it.
 ///

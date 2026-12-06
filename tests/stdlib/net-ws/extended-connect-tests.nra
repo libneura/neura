@@ -1,9 +1,9 @@
-let errors = import:Std.Core.Error;
-let extended = import:Std.Net.Realtime.Ws.ExtendedConnect;
-let handshake = import:Std.Net.Realtime.Ws.Handshake;
-let optional = import:Std.Core.Optional;
-let strings = import:Std.Text.Strings;
-let test = import:Std.Test;
+import Std.Core.Error as errors;
+import Std.Net.Realtime.Ws.ExtendedConnect as extended;
+import Std.Net.Realtime.Ws.Handshake as handshake;
+import Std.Core.Optional as optional;
+import Std.Text.Strings as strings;
+import Std.Test as test;
 
 // RFC 8441 and RFC 9220 extended CONNECT request and response shapes.
 let ExtendedConnectTests = module (

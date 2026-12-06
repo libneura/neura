@@ -1,8 +1,8 @@
 // status: 134
 // stderr: explicit program failure \(trap reason 3\): console write failed
 // run-options: --replay @AREA_DIR@/traps/error-line-failure.trace
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 // A failed error_line traps.
 export let ErrorLineFailure = module:program.Entry (

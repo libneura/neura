@@ -1,6 +1,6 @@
-let.promote _ = import:Std.Core.Error;
-let.promote _ = import:Std.Core.Result;
-let builders = import:Std.Core.StringBuilder;
+import * from Std.Core.Error;
+import * from Std.Core.Result;
+import Std.Core.StringBuilder as builders;
 
 /// @brief ASN.1 object identifiers (Stdlib.md section 21.10).
 ///

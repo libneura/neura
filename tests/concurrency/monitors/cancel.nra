@@ -6,9 +6,9 @@
 // and leaves the guard, and each waiting task then runs the method in turn. A
 // wait for a guard is not cancellable, like Guarded.with, so every waiter
 // still runs, and each sees the cancellation at its own receive.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let channels = import:Std.Concurrent.Channel;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Concurrent.Channel as channels;
 
 synchronized let Mailbox = class (
     let visits: int64 = 0;

@@ -1,7 +1,7 @@
 // Target-typed `new` in every position that gives it a type, and typed
 // multi-binding (ObjectLifecycle.md, Target-typed new; Types.md, Tuples).
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let Pair = class (
     export let left: int = 0;

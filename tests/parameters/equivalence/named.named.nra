@@ -1,7 +1,7 @@
 // Named arguments in parameter order: the same image as the positional
 // calls of named.expanded.nra (docs/design/Calls030.md).
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let area = func(width: int, height: int) -> int => width * height;
 

@@ -48,8 +48,8 @@ The conventions of [Coding style](https://github.com/Kayyo321/neura/blob/main/do
 
 <!-- example: run -->
 ```neura
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 const DefaultPort = "8080";
 const MaxConnectionAttempts = 5;

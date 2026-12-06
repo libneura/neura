@@ -4,10 +4,10 @@
 // methods on every shape and folds the results into a checksum. Cube
 // extends Square and overrides one of its methods. The size is the first
 // argument; java/Dispatch.java prints the same line.
-let console = import:Std.Io.Console;
-let int32s = import:Std.Core.Int32;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
+import Std.Io.Console as console;
+import Std.Core.Int32 as int32s;
+import Std.Program as program;
+import Std.Core.Result as result;
 
 export let Dispatch = module:program.Entry (
     const Shapes: int = 1000;

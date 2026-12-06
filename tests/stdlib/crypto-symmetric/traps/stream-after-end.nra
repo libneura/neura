@@ -1,9 +1,9 @@
 // status: 134
 // stderr: explicit program failure \(trap reason 3\): invalid state: stream already ended
-let.promote _ = import:Std.Crypto.SymmetricKey;
-let chacha20_poly1305 = import:Std.Crypto.Symmetric.ChaCha20Poly1305;
-let online = import:Std.Crypto.Symmetric.OnlineCipher;
-let program = import:Std.Program;
+import * from Std.Crypto.SymmetricKey;
+import Std.Crypto.Symmetric.ChaCha20Poly1305 as chacha20_poly1305;
+import Std.Crypto.Symmetric.OnlineCipher as online;
+import Std.Program as program;
 
 let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

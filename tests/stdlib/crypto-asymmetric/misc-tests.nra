@@ -1,17 +1,17 @@
 // test-options: --gpu=off --max-steps 20000000000
 // host-dependent-counts: generate_key_pair() draws from Entropy.os_bytes, so rejection sampling may take another number of draws
-let.promote _ = import:Std.Crypto.Algorithm;
-let crypto_policy = import:Std.Crypto.Core.CryptoPolicy;
-let drbg = import:Std.Crypto.Random.ChaCha20Drbg;
-let ecdh = import:Std.Crypto.Asymmetric.Ecdh;
-let ecdsa = import:Std.Crypto.Asymmetric.Ecdsa;
-let ed25519 = import:Std.Crypto.Asymmetric.Ed25519;
-let ed448 = import:Std.Crypto.Asymmetric.Ed448;
-let hex = import:Std.Encoding.Hex;
-let rsa = import:Std.Crypto.Asymmetric.Rsa;
-let test = import:Std.Test;
-let x25519 = import:Std.Crypto.Asymmetric.X25519;
-let x448 = import:Std.Crypto.Asymmetric.X448;
+import * from Std.Crypto.Algorithm;
+import Std.Crypto.Core.CryptoPolicy as crypto_policy;
+import Std.Crypto.Random.ChaCha20Drbg as drbg;
+import Std.Crypto.Asymmetric.Ecdh as ecdh;
+import Std.Crypto.Asymmetric.Ecdsa as ecdsa;
+import Std.Crypto.Asymmetric.Ed25519 as ed25519;
+import Std.Crypto.Asymmetric.Ed448 as ed448;
+import Std.Encoding.Hex as hex;
+import Std.Crypto.Asymmetric.Rsa as rsa;
+import Std.Test as test;
+import Std.Crypto.Asymmetric.X25519 as x25519;
+import Std.Crypto.Asymmetric.X448 as x448;
 
 // Key generation, low-S normalization, tasks and policies for Std.Crypto.Asymmetric (no external vectors:
 // these check properties and round trips; the known answers are in the other files).

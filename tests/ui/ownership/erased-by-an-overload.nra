@@ -1,6 +1,6 @@
 // E0466: an overload group lowers its arguments before it chooses an
 // alternative; the chosen parameter of type class would still erase the owner.
-let.promote _ = import:Std.Core.Pointer;
+import * from Std.Core.Pointer;
 
 let Point = class (
     export let x: int64 = 0;

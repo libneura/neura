@@ -2,7 +2,7 @@
 // write of a slot's own object, of an object reached from it, the same
 // through an alias and through a call, no write, and a slot handed to a
 // function value, which writes what the slot reaches and leaks it.
-let program = import:Std.Program;
+import Std.Program as program;
 
 let Node = class (
     export let value: int64 = 0;

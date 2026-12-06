@@ -10,8 +10,8 @@ file(REMOVE_RECURSE "${TEST_DIR}")
 file(MAKE_DIRECTORY "${TEST_DIR}")
 
 set(prelude [=[
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 ]=])
 set(entry_open [=[
 export let Main = module : program.Entry (
@@ -217,7 +217,7 @@ let Shape = enum (Circle(int), Dot);
 ]=] "7:30" "spawn requires a call of a function, a method, or a function value")
 
 check_rejection(argument_not_transferable_map [=[
-let maps = import:Std.Collections.HashMap;
+import Std.Collections.HashMap as maps;
 let update = func(cache: maps.HashMap<string, string>) { };
 ]=] [=[
         let cache = maps.create<string, string>();
@@ -319,7 +319,7 @@ let noisy = func(x: int) -> int { seen = seen + x; return x; };
 ]=] "11:24" "not task-safe")
 
 check_rejection(return_task [=[
-let tasks = import:Std.Concurrent.Task;
+import Std.Concurrent.Task as tasks;
 let work = func(x: int) -> int => x + 1;
 let leak = func -> tasks.Task<int> {
     scope {
@@ -330,20 +330,20 @@ let leak = func -> tasks.Task<int> {
 ]=] "" "8:16" "Task<int32> cannot leave its scope: it cannot be returned from a function")
 
 check_rejection(task_field [=[
-let tasks = import:Std.Concurrent.Task;
+import Std.Concurrent.Task as tasks;
 let Holder = class (
     let pending: tasks.Task<int>;
 );
 ]=] "" "5:18" "cannot leave its scope: it cannot be stored in a field or global")
 
 check_rejection(task_enum_payload [=[
-let tasks = import:Std.Concurrent.Task;
+import Std.Concurrent.Task as tasks;
 let Pending = enum (None, Some(tasks.Task<int>));
 ]=] "" "4:32" "cannot leave its scope: it cannot be an enum payload")
 
 check_rejection(task_type_argument [=[
-let tasks = import:Std.Concurrent.Task;
-let cells = import:Std.Core.Cell;
+import Std.Concurrent.Task as tasks;
+import Std.Core.Cell as cells;
 let work = func(x: int) -> int => x + 1;
 ]=] [=[
         scope {
@@ -359,7 +359,7 @@ check_rejection(task_captured_by_lambda "${work}" [=[
 ]=] "8:40" "cannot leave its scope: a lambda cannot capture it")
 
 check_rejection(task_passed_to_spawn [=[
-let tasks = import:Std.Concurrent.Task;
+import Std.Concurrent.Task as tasks;
 let work = func(x: int) -> int => x + 1;
 let wait = func(task: tasks.Task<int>) -> int => task.join();
 ]=] [=[
@@ -379,7 +379,7 @@ check_rejection(task_assigned_to_outer_binding "${work}" [=[
 ]=] "9:25" "can be stored only in a local declared inside that scope")
 
 check_rejection(task_appended_to_outer_list [=[
-let tasks = import:Std.Concurrent.Task;
+import Std.Concurrent.Task as tasks;
 let work = func(x: int) -> int => x + 1;
 ]=] [=[
         scope {
@@ -391,7 +391,7 @@ let work = func(x: int) -> int => x + 1;
 ]=] "10:32" "can be stored only in a local declared inside that scope")
 
 check_rejection(task_stored_through_parameter [=[
-let tasks = import:Std.Concurrent.Task;
+import Std.Concurrent.Task as tasks;
 let keep = func(pending: tasks.Task<int>[list], task: tasks.Task<int>) {
     pending.append(task);
 };
@@ -404,7 +404,7 @@ scope {
 ]=] "" "3:1" "a scope block is only allowed inside a function body")
 
 check_rejection(spawn_with_native_bindings [=[
-let foreign = import:Std.DynamicForeign.Linker;
+import Std.DynamicForeign.Linker as foreign;
 let work = func(x: int) -> int => x + 1;
 ]=] [=[
         scope {
@@ -686,9 +686,9 @@ check_accepted(select_join_arm "${work}" [=[
 ]=] "joined 42\n")
 
 check_accepted(select_timer_arm [=[
-let result = import:Std.Core.Result;
-let timers = import:Std.Concurrent.Timer;
-let durations = import:Std.Time.Duration;
+import Std.Core.Result as result;
+import Std.Concurrent.Timer as timers;
+import Std.Time.Duration as durations;
 ]=] [=[
         match (timers.after(durations.of_millis(1))) {
             result.Result.Ok(timer) => {
@@ -750,7 +750,7 @@ check_accepted(select_nested "${channels_import}" [=[
 # Members named with the words sit next to the forms the words begin: a function named scope called through its
 # module as a statement, and fields named spawn and select.
 check_accepted(words_next_to_forms [=[
-let channels = import:Std.Concurrent.Channel;
+import Std.Concurrent.Channel as channels;
 let Log = module (
     export let scope = func(x: int) { console.print_line("function scope " + x.to_string()); };
 );
@@ -848,30 +848,30 @@ check_rejection(channel_of_list "${channels_import}" [=[
 ]=] "6:42" "a value of type string\\[list\\] is not transferable, so it cannot be a channel's element type")
 
 check_rejection(channel_of_task [=[
-let channels = import:Std.Concurrent.Channel;
-let tasks = import:Std.Concurrent.Task;
+import Std.Concurrent.Channel as channels;
+import Std.Concurrent.Task as tasks;
 ]=] [=[
         let [sender, receiver, closer] = channels.open<tasks.Task<int>>(1);
 ]=] "7:56" "a value of type Task<int32> cannot leave its scope: it cannot be a type argument")
 
 check_rejection(channel_of_scope_handle [=[
-let channels = import:Std.Concurrent.Channel;
-let scopes = import:Std.Concurrent.Scope;
+import Std.Concurrent.Channel as channels;
+import Std.Concurrent.Scope as scopes;
 ]=] [=[
         let [sender, receiver, closer] = channels.open<scopes.Scope>(1);
 ]=] "7:56" "a value of type Scope cannot leave its scope: it cannot be a type argument")
 
 check_rejection(channel_of_big_integer [=[
-let channels = import:Std.Concurrent.Channel;
-let big_integers = import:Std.Math.BigInteger;
+import Std.Concurrent.Channel as channels;
+import Std.Math.BigInteger as big_integers;
 ]=] [=[
         let [sender, receiver, closer] = channels.open<big_integers.BigInteger>(1);
 ]=] "7:42" "a value of type BigInteger is not transferable, so it cannot be a channel's element type")
 
 # Duration is #Immutable, so tasks share its instances (Types.md, immutable classes).
 check_accepted(channel_of_duration [=[
-let channels = import:Std.Concurrent.Channel;
-let durations = import:Std.Time.Duration;
+import Std.Concurrent.Channel as channels;
+import Std.Time.Duration as durations;
 ]=] [=[
         let [sender, receiver, closer] = channels.open<durations.Duration>(1);
         let _ = sender.send(durations.of_millis(1500));
@@ -926,7 +926,7 @@ check_rejection(select_send_of_a_class "${box_class}${channels_import}" [=[
 ]=] "14:25" "a value of type Box is not transferable, so it cannot be sent on a channel")
 
 check_rejection(scope_handle_returned [=[
-let scopes = import:Std.Concurrent.Scope;
+import Std.Concurrent.Scope as scopes;
 let leak = func -> scopes.Scope {
     scope (group) {
         return group;
@@ -935,7 +935,7 @@ let leak = func -> scopes.Scope {
 ]=] "" "6:16" "a value of type Scope cannot leave its scope: it cannot be returned from a function")
 
 check_rejection(scope_handle_in_a_field [=[
-let scopes = import:Std.Concurrent.Scope;
+import Std.Concurrent.Scope as scopes;
 let Holder = class (
     let handle: scopes.Scope;
 );
@@ -949,7 +949,7 @@ check_rejection(scope_handle_captured_by_lambda "" [=[
 ]=] "6:31" "a value of type Scope cannot leave its scope: a lambda cannot capture it")
 
 check_rejection(scope_handle_passed_to_spawn [=[
-let scopes = import:Std.Concurrent.Scope;
+import Std.Concurrent.Scope as scopes;
 let stop = func(group: scopes.Scope) { group.cancel(); };
 ]=] [=[
         scope (group) {
@@ -1032,10 +1032,10 @@ check_labels(group_work_captures_an_object
 # a ui.State is reported at the program's call that runs the commands, with labels at
 # the library's capture and at the program's own capture of the state.
 check_rejection(command_work_captures_a_state [=[
-let ui = import:Std.Ui;
-let result = import:Std.Core.Result;
-let commands = import:Std.Ui.Commands;
-let model = import:Std.Ui.ModelHost;
+import Std.Ui as ui;
+import Std.Core.Result as result;
+import Std.Ui.Commands as commands;
+import Std.Ui.ModelHost as model;
 let status = html(n: int32) { <output>{n}</output> };
 ]=] [=[
         let count = new ui.State<int32>(0);
@@ -1138,10 +1138,10 @@ check_accepted(named_scope_in_a_generic_function "let run = func<T>(value: T) ->
 # #NotThreadSafe, so it is not transferable even though it is declared in
 # std/concurrent (Concurrency.md section 5.1). Each runs with --virtual-time.
 set(pending_import [=[
-let pending = import:Std.Concurrent.Pending;
-let durations = import:Std.Time.Duration;
-let result = import:Std.Core.Result;
-let.promote _ = import:Std.Core.Unit;
+import Std.Concurrent.Pending as pending;
+import Std.Time.Duration as durations;
+import Std.Core.Result as result;
+import * from Std.Core.Unit;
 ]=])
 
 check_accepted(select_request_arm "${pending_import}" [=[
@@ -1211,7 +1211,7 @@ check_rejection(pending_not_transferable "${pending_import}let hold = func(reque
 # result of a starting host binding, because its module is internal (and a
 # host binding outside the standard library is E0710 in any case).
 check_rejection(started_is_internal [=[
-let started = import:Std.Concurrent.Internal.Started;
+import Std.Concurrent.Internal.Started as started;
 let start_mine = func(nanos: int64) -> started.Started<int64> host("neura.clock.sleep", 2);
 ]=] [=[
         last request = start_mine(1);
@@ -1231,7 +1231,7 @@ check_rejection(pending_new_without_seal "let pending = import:Std.Concurrent.Pe
 ]=] "6:23" "error\\[E0407\\]: expected 3 argument\\(s\\)")
 
 check_rejection(pending_subclass [=[
-let pending = import:Std.Concurrent.Pending;
+import Std.Concurrent.Pending as pending;
 let Mine = class : pending.Pending<int> ( export let init = func { }; );
 ]=] [=[
         console.print_line("x");
@@ -1266,9 +1266,9 @@ let FakeTimer = class (
 ]=] "19:13" "error\\[E0606\\]: a wait arm waits on a Std.Concurrent.Timer or a Std.Concurrent.Pending")
 
 check_accepted(select_wait_arm_on_a_timer [=[
-let timers = import:Std.Concurrent.Timer;
-let durations = import:Std.Time.Duration;
-let result = import:Std.Core.Result;
+import Std.Concurrent.Timer as timers;
+import Std.Time.Duration as durations;
+import Std.Core.Result as result;
 ]=] [=[
         last timer = result.expect<timers.Timer>(timers.after(durations.of_millis(1)), "clock");
         select {

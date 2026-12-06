@@ -1,8 +1,8 @@
 // status: 134
 // stderr: invalid argument: max_concurrent
-let h2 = import:Std.Net.Http.H2;
-let program = import:Std.Program;
-let serving = import:Std.Net.Rpc.GrpcServer;
+import Std.Net.Http.H2 as h2;
+import Std.Program as program;
+import Std.Net.Rpc.GrpcServer as serving;
 
 // A server must serve at least one connection at a time.
 export let Main = module:program.Entry (

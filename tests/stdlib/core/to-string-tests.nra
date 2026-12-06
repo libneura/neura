@@ -1,8 +1,8 @@
-let cell = import:Std.Core.Cell;
-let character = import:Std.Core.Character;
-let error = import:Std.Core.Error;
-let int_range = import:Std.Core.IntRange;
-let test = import:Std.Test;
+import Std.Core.Cell as cell;
+import Std.Core.Character as character;
+import Std.Core.Error as error;
+import Std.Core.IntRange as int_range;
+import Std.Test as test;
 
 let ToStringTests = module (
     let Declined = class:error.ErrorDetail (

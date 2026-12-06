@@ -1,13 +1,13 @@
-let errors = import:Std.Core.Error;
-let hashing = import:Std.Core.Hash;
-let immutable = import:Std.Collections.ImmutableList;
-let signed = import:Std.Core.Int64;
-let unsigned = import:Std.Core.UInt64;
-let variadic = import:Std.Core.Variadic;
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Core.Unit;
-let.promote _ = import:Std.Io.Closeable;
+import Std.Core.Error as errors;
+import Std.Core.Hash as hashing;
+import Std.Collections.ImmutableList as immutable;
+import Std.Core.Int64 as signed;
+import Std.Core.UInt64 as unsigned;
+import Std.Core.Variadic as variadic;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
+import * from Std.Io.Closeable;
 
 /// @brief SQL databases through the host's connection pools (docs/runtime/Sql.md).
 ///

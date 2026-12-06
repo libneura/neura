@@ -1,16 +1,16 @@
 // run-options: --allow-native
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let optional = import:Std.Core.Optional;
-let arenas = import:Std.DynamicForeign.Arena;
-let descriptors = import:Std.DynamicForeign.FunctionDescriptor;
-let layouts = import:Std.DynamicForeign.MemoryLayout;
-let linkers = import:Std.DynamicForeign.Linker;
-let lookups = import:Std.DynamicForeign.SymbolLookup;
-let values = import:Std.DynamicForeign.ForeignValue;
-let segments = import:Std.DynamicForeign.MemorySegment;
-let result = import:Std.Core.Result;
-let errors = import:Std.Core.Error;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Core.Optional as optional;
+import Std.DynamicForeign.Arena as arenas;
+import Std.DynamicForeign.FunctionDescriptor as descriptors;
+import Std.DynamicForeign.MemoryLayout as layouts;
+import Std.DynamicForeign.Linker as linkers;
+import Std.DynamicForeign.SymbolLookup as lookups;
+import Std.DynamicForeign.ForeignValue as values;
+import Std.DynamicForeign.MemorySegment as segments;
+import Std.Core.Result as result;
+import Std.Core.Error as errors;
 
 // The C library through the default lookup, the platform's canonical layouts,
 // a missing symbol, and a library that cannot be loaded.

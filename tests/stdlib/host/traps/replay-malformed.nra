@@ -1,7 +1,7 @@
 // status: 1
 // stderr: replay-malformed\.trace: line 3: expected 'callback', 'ok', 'error', or 'exit' after a request
 // run-options: --replay @AREA_DIR@/traps/replay-malformed.trace
-let program = import:Std.Program;
+import Std.Program as program;
 
 export let ReplayMalformed = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

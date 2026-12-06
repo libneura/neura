@@ -1,5 +1,5 @@
-let channels = import:Std.Concurrent.Channel;
-let test = import:Std.Test;
+import Std.Concurrent.Channel as channels;
+import Std.Test as test;
 
 // Tests for schedule exploration (Concurrency.md section 14.4). The second
 // one holds a bug that the reference scheduler never shows.

@@ -22,7 +22,7 @@ function(reject diagnostic)
 endfunction()
 
 file(WRITE "${source}/shared.nra" [=[
-let console = import:Std.Io.Console;
+import Std.Io.Console as console;
 console.print_line("shared startup");
 
 let Shared = module (
@@ -61,7 +61,7 @@ let Shared = module (
 );
 ]=])
 file(WRITE "${source}/first.nra" [=[
-let shared = import:Shared;
+import Shared as shared;
 let First = module (
     export let make = func(seed: int) -> shared.Counter => new shared.Counter(seed)
         or func(seed: string) -> shared.Counter => new shared.Counter(seed);
@@ -69,7 +69,7 @@ let First = module (
 );
 ]=])
 file(WRITE "${source}/second.nra" [=[
-let shared = import:Shared;
+import Shared as shared;
 let Second = module (
     export let take = func(value: shared.Counter) -> string => value.label();
     export let imported_label = func(value: shared.Label) -> string => value.label();
@@ -81,12 +81,12 @@ neura(emit-ir "${source}/second.nra" -o "${artifacts}/second.nir")
 neura(emit-ir "${source}/shared.nra" -o "${artifacts}/shared.nir")
 
 file(WRITE "${artifacts}/app.nra" [=[
-let first = import:"first.nir".First;
-let second = import:Second;
-let shared = import:"shared.nir";
-let same_first = import:"./first.nir";
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import "first.nir".First as first;
+import Second as second;
+import "shared.nir" as shared;
+import "./first.nir" as same_first;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let Derived = class:shared.Counter (
     export let init = func(seed: string) {
@@ -140,17 +140,17 @@ endif()
 file(RENAME "${artifacts}/first-hidden.nir" "${artifacts}/first.nir")
 
 file(WRITE "${artifacts}/bridge.nra" [=[
-let first = import:"first.nir";
+import "first.nir" as first;
 let Bridge = module (
     export let wrapped = func -> int => first.make(11) as int;
 );
 ]=])
 neura(emit-ir "${artifacts}/bridge.nra" -o "${artifacts}/bridge.nir")
 file(WRITE "${artifacts}/bridge-app.nra" [=[
-let bridge = import:"bridge.nir";
-let shared = import:"shared.nir";
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import "bridge.nir" as bridge;
+import "shared.nir" as shared;
+import Std.Io.Console as console;
+import Std.Program as program;
 let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line(bridge.wrapped().to_string());
@@ -174,7 +174,7 @@ let Plain = module (
 ]=])
 neura(emit-ir "${source}/plain.nra" -o "${artifacts}/plain.nir")
 file(WRITE "${artifacts}/plain-app.nra" [=[
-let plain = import:"plain.nir";
+import "plain.nir" as plain;
 let value: class = new plain.Object();
 let text = value.to_string();
 ]=])
@@ -194,9 +194,9 @@ let Defaults = module (
 ]=])
 neura(emit-ir "${source}/defaults.nra" -o "${artifacts}/defaults.nir")
 file(WRITE "${artifacts}/defaults-app.nra" [=[
-let defaults = import:"defaults.nir";
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import "defaults.nir" as defaults;
+import Std.Io.Console as console;
+import Std.Program as program;
 let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line(defaults.schedule("a"));
@@ -218,7 +218,7 @@ if(NOT original STREQUAL rebuilt)
     message(FATAL_ERROR "a program with defaults changed through its IR round trip")
 endif()
 file(WRITE "${artifacts}/defaults-label.nra" [=[
-let defaults = import:"defaults.nir";
+import "defaults.nir" as defaults;
 let text = defaults.schedule("a", retrys: 1);
 ]=])
 reject("defaults-label.nra:2:[0-9]+: error\\[E0482\\]: no parameter named 'retrys'" check "${artifacts}/defaults-label.nra")
@@ -256,17 +256,17 @@ if(NOT original STREQUAL rebuilt)
 endif()
 
 file(WRITE "${artifacts}/missing-module.nra" [=[
-let missing = import:"first.nir".Missing;
+import "first.nir".Missing as missing;
 ]=])
 reject("missing-module.nra:1:[0-9]+: error(\\[[EW][0-9]+\\])?:.*does not declare module 'Missing'"
     check "${artifacts}/missing-module.nra")
 file(WRITE "${artifacts}/broken.nir" "invalid bytes")
 file(WRITE "${artifacts}/bad-file.nra" [=[
-let invalid = import:"broken.nir";
+import "broken.nir" as invalid;
 ]=])
 reject("bad-file.nra:1:[0-9]+: error(\\[[EW][0-9]+\\])?:.*not a NeuraIR file" check "${artifacts}/bad-file.nra")
 file(WRITE "${artifacts}/private.nra" [=[
-let shared = import:"shared.nir";
+import "shared.nir" as shared;
 let private_value = shared.initial();
 ]=])
 reject("unknown or inaccessible member 'initial'" check "${artifacts}/private.nra")
@@ -276,8 +276,8 @@ string(REPLACE "shared startup" "other startup!" changed "${changed}")
 file(WRITE "${source}/shared.nra" "${changed}")
 neura(emit-ir "${source}/second.nra" -o "${artifacts}/changed.nir")
 file(WRITE "${artifacts}/conflict.nra" [=[
-let first = import:"first.nir";
-let second = import:"changed.nir".Second;
+import "first.nir" as first;
+import "changed.nir".Second as second;
 ]=])
 reject("incompatible definitions of.*shared.nra" check "${artifacts}/conflict.nra")
 
@@ -288,7 +288,7 @@ reject("incompatible definitions of.*shared.nra" check "${artifacts}/conflict.nr
 set(accessor_sources "${TEST_DIR}/accessors")
 file(MAKE_DIRECTORY "${accessor_sources}")
 file(WRITE "${accessor_sources}/gadget.nra" [=[
-let console = import:Std.Io.Console;
+import Std.Io.Console as console;
 
 let Gadget = module (
     export let Meter = class (
@@ -317,9 +317,9 @@ let Gadget = module (
 );
 ]=])
 set(accessor_app [=[
-let gadget = import:GADGET;
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import GADGET as gadget;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
@@ -352,7 +352,7 @@ if(NOT from_artifact STREQUAL from_source)
     message(FATAL_ERROR "the image built through gadget.nir differs from the one built from source")
 endif()
 file(WRITE "${artifacts}/accessor-read-only.nra" [=[
-let gadget = import:"gadget.nir";
+import "gadget.nir" as gadget;
 let meter = new gadget.Meter();
 meter.serial = "G-2";
 ]=])
@@ -362,7 +362,7 @@ reject("accessor-read-only.nra:3:1: error\\[E0510\\]: 'serial' is read-only outs
 # An anonymous class with accessors is a class of its own; a program that
 # imports it from a .nir file reaches its fields through the accessors too.
 file(WRITE "${source}/knobs.nra" [=[
-let console = import:Std.Io.Console;
+import Std.Io.Console as console;
 
 let Knobs = module (
     export let settings: class (
@@ -379,9 +379,9 @@ let Knobs = module (
 ]=])
 neura(emit-ir "${source}/knobs.nra" -o "${artifacts}/knobs.nir")
 file(WRITE "${artifacts}/knobs-app.nra" [=[
-let knobs = import:"knobs.nir".Knobs;
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import "knobs.nir".Knobs as knobs;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
@@ -398,7 +398,7 @@ if(NOT output STREQUAL "set level 3\nset level 4\nknobs 4\n")
     message(FATAL_ERROR "anonymous class accessors through .nir produced:\n${output}")
 endif()
 file(WRITE "${artifacts}/knobs-read-only.nra" [=[
-let knobs = import:"knobs.nir".Knobs;
+import "knobs.nir".Knobs as knobs;
 let rename = func() { knobs.settings.name = "x"; };
 ]=])
 reject("knobs-read-only.nra:2:23: error\\[E0510\\]: 'name' is read-only outside its class"
@@ -431,9 +431,9 @@ let OtherPoints = module (
 neura(emit-ir "${source}/points.nra" -o "${artifacts}/points.nir")
 neura(emit-ir "${source}/other-points.nra" -o "${artifacts}/other-points.nir")
 file(WRITE "${artifacts}/points-app.nra" [=[
-let points = import:"points.nir".Points;
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import "points.nir".Points as points;
+import Std.Io.Console as console;
+import Std.Program as program;
 let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         let mine: class (export let x: int = 5; export let label: string = "mine";) = new;
@@ -463,10 +463,10 @@ if(NOT original STREQUAL rebuilt)
     message(FATAL_ERROR "linked anonymous class round trip changed the executable")
 endif()
 file(WRITE "${artifacts}/points-mixed.nra" [=[
-let points = import:"points.nir".Points;
-let other = import:"other-points.nir".OtherPoints;
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import "points.nir".Points as points;
+import "other-points.nir".OtherPoints as other;
+import Std.Io.Console as console;
+import Std.Program as program;
 let Mixed = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line(points.show(other.make()));
@@ -492,14 +492,14 @@ endif()
 # A source file compiled into two artifacts declares the classes its bodies
 # write in the same way in both, whichever file of an artifact wrote them first.
 file(WRITE "${source}/shape-user.nra" [=[
-let points = import:Points;
+import Points as points;
 let ShapeUser = module (
     let mine: class (export let x: int = 4; export let label: string = "user";) = new;
     export let go = func() -> string => points.show(mine);
 );
 ]=])
 file(WRITE "${source}/shape-other.nra" [=[
-let points = import:Points;
+import Points as points;
 let ShapeOther = module (
     export let go = func() -> string => "other";
 );
@@ -507,10 +507,10 @@ let ShapeOther = module (
 neura(emit-ir -I "${source}" "${source}/shape-user.nra" -o "${artifacts}/shape-user.nir")
 neura(emit-ir -I "${source}" "${source}/shape-other.nra" -o "${artifacts}/shape-other.nir")
 file(WRITE "${artifacts}/shape-app.nra" [=[
-let user = import:"shape-user.nir".ShapeUser;
-let other = import:"shape-other.nir".ShapeOther;
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import "shape-user.nir".ShapeUser as user;
+import "shape-other.nir".ShapeOther as other;
+import Std.Io.Console as console;
+import Std.Program as program;
 let ShapeApp = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line(user.go() + " " + other.go());
@@ -549,7 +549,7 @@ let Tagged = module (
 ]=])
 neura(emit-ir "${source}/tagged.nra" -o "${artifacts}/tagged.nir")
 file(WRITE "${artifacts}/tag-app.nra" [=[
-let tagged = import:"tagged.nir";
+import "tagged.nir" as tagged;
 let a: int = tagged.stale();
 let b: int = tagged.preview();
 let c: int = tagged.open();
@@ -563,14 +563,14 @@ endif()
 file(APPEND "${artifacts}/tag-app.nra" "let d: int = tagged.secret();\n")
 reject("tag-app[.]nra:5:14: error\\[E0911\\]: function 'secret' is internal to its library" check "${artifacts}/tag-app.nra")
 file(WRITE "${artifacts}/tag-subclass.nra" [=[
-let tagged = import:"tagged.nir";
+import "tagged.nir" as tagged;
 let Mine = class:tagged.Sealed ();
 ]=])
 reject("tag-subclass[.]nra:2:18: error\\[E0912\\]" check "${artifacts}/tag-subclass.nra")
 # A constructor's #Internal travels too: the library's function makes the
 # object, and `new` from the program is refused.
 file(WRITE "${artifacts}/tag-new.nra" [=[
-let tagged = import:"tagged.nir";
+import "tagged.nir" as tagged;
 let made = tagged.locked();
 let own = new tagged.Locked(1);
 ]=])

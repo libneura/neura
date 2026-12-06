@@ -1,8 +1,8 @@
-let cell = import:Std.Core.Cell;
-let mutable_map = import:Std.Collections.MutableMap;
-let optional = import:Std.Core.Optional;
-let random = import:Std.Random.Random;
-let test = import:Std.Test;
+import Std.Core.Cell as cell;
+import Std.Collections.MutableMap as mutable_map;
+import Std.Core.Optional as optional;
+import Std.Random.Random as random;
+import Std.Test as test;
 
 // Drives a MutableMap<K, int> and a trivially correct association list (key
 // ids and values in iteration order) with the same seeded operations, and

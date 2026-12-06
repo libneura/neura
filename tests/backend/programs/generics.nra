@@ -1,8 +1,8 @@
 // Generic functions and classes, specialized per type argument: explicit type
 // arguments, a bound, nested generic types, collections of instances, generic
 // methods in plain and generic classes, and int as an alias of int32.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let Generics = module:program.Entry (
     let report = func(holds: bool, label: string) -> void {

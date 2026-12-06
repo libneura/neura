@@ -1,11 +1,11 @@
-let.promote _ = import:Std.Core.Comparable;
-let.promote _ = import:Std.Core.Error;
-let hashing = import:Std.Core.Hash;
-let v4 = import:Std.Net.Core.Ipv4Addr;
-let.promote _ = import:Std.Net.Core.NetAddress;
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Ordering;
-let.promote _ = import:Std.Core.Result;
+import * from Std.Core.Comparable;
+import * from Std.Core.Error;
+import Std.Core.Hash as hashing;
+import Std.Net.Core.Ipv4Addr as v4;
+import * from Std.Net.Core.NetAddress;
+import * from Std.Core.Optional;
+import * from Std.Core.Ordering;
+import * from Std.Core.Result;
 
 /// @brief IPv6 addresses (RFC 4291) with an optional zone index (RFC 4007 section 11): the 128-bit value,
 /// the text forms of RFC 4291 section 2.2, and the canonical text of RFC 5952.

@@ -1,8 +1,8 @@
 // NeuraIR 1.12 fixture (docs/design/Matching030.md): `any` in a field, a
 // parameter and a local, packing, `is`, and `match.is` over an `any`. The
 // tests check the round trip and the verifier's rules for the operations.
-let program = import:Std.Program;
-let.promote _ = import:Std.Core.Optional;
+import Std.Program as program;
+import * from Std.Core.Optional;
 
 let Values = module:program.Entry (
     let Shape = class (

@@ -1,7 +1,7 @@
-let.promote _ = import:Std.Time.Duration;
-let errors = import:Std.Core.Error;
-let hashing = import:Std.Core.Hash;
-let.promote _ = import:Std.Core.Result;
+import * from Std.Time.Duration;
+import Std.Core.Error as errors;
+import Std.Core.Hash as hashing;
+import * from Std.Core.Result;
 
 /// @brief Type-safe socket options: a builder that checks every value against the socket kind it is for, and
 /// the validated, immutable option set that `TcpConnector`, `TcpServer`, `UdpSocket` and the Unix sockets apply.

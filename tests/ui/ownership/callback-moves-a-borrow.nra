@@ -1,6 +1,6 @@
 // E0463: a callback only borrows the other owners it names, so it cannot move
 // one.
-let.promote _ = import:Std.Core.Pointer;
+import * from Std.Core.Pointer;
 
 let Point = class (
     export let x: int64 = 0;

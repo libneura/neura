@@ -1,8 +1,8 @@
 // status: 134
 // stderr: explicit program failure .*: the registry is empty.*startup-block-trap[.]nra:
 // A trap in a startup block ends the run before main.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let entries: int32 = 0;
 

@@ -1,5 +1,5 @@
-let.promote _ = import:Std.Crypto.Pki.AlgorithmIdentifier;
-let.promote _ = import:Std.Crypto.Pki.PublicKeyInfo;
+import * from Std.Crypto.Pki.AlgorithmIdentifier;
+import * from Std.Crypto.Pki.PublicKeyInfo;
 
 /// @brief The signature-verification step of Std.Crypto.Pki (Stdlib.md section 21.10).
 ///

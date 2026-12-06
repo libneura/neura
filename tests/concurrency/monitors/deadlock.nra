@@ -3,9 +3,9 @@
 // guard and calls Right; the right task holds Right's guard and calls Left.
 // Each signals that it holds its own guard and waits for the other's signal
 // before crossing, so both are inside when they cross, under every quantum.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let channels = import:Std.Concurrent.Channel;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Concurrent.Channel as channels;
 
 synchronized let Left = class (
     export let cross = func(other: Right, mine: channels.Sender<int64>, theirs: channels.Receiver<int64>) -> int64 {

@@ -2,8 +2,8 @@
 // `serve`, a requirement, and the program's own module implements it. The
 // image runs main for the one module of that line that no other module
 // inherits, here Site, so the call reaches Site.serve.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let Server = module:program.Entry (
     export let serve = func(path: string) -> string;

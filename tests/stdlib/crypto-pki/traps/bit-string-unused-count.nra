@@ -1,7 +1,7 @@
 // status: 134
 // stderr: explicit program failure \(trap reason 3\): invalid argument: BIT STRING unused bit count
-let bits = import:Std.Crypto.Pki.BitString;
-let program = import:Std.Program;
+import Std.Crypto.Pki.BitString as bits;
+import Std.Program as program;
 
 let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

@@ -1,8 +1,8 @@
 // Short-circuit simplification with a spawned call's result: a join that
 // is never reached may go, and a join whose result is not needed to decide
 // the outcome must still happen.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let compute = func(label: string, value: int) -> int {
     console.print_line("compute " + label);

@@ -1,8 +1,8 @@
 // Conditionals stored into locals: a nested else-if chain of text, an
 // initializer, an assignment that reads its own destination in an arm, a
 // parameter, and an accumulator in a loop.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let note = func(text: string, value: int) -> int {
     console.print_line(text);

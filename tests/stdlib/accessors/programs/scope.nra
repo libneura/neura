@@ -2,8 +2,8 @@
 // call the accessors. Inside the declaring class a bare name or `instance.x`
 // is the storage; another receiver, a subclass, and outside code use the
 // accessors. Generic classes and inheritance route the same way.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let Gauge = class (
     export let level: int = 0;

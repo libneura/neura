@@ -12,7 +12,7 @@ let wrap = func<T>(value: T, depth: int) -> int {
     }
     return wrap(new Box<T>(value), depth - 1);
 };
-let program = import:Std.Program;
+import Std.Program as program;
 
 export let Main = module : program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

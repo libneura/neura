@@ -4,12 +4,12 @@
 // Ordered, every one through Parseable, a float sum left to right bit for bit
 // and a NaN element giving the canonical NaN, and companion calls of the new
 // functions.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let results = import:Std.Core.Result;
-let.promote _ = import:Std.Core.Arithmetic;
-let.promote _ = import:Std.Core.Ordering;
-let.promote _ = import:Std.Core.Result;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Core.Result as results;
+import * from Std.Core.Arithmetic;
+import * from Std.Core.Ordering;
+import * from Std.Core.Result;
 
 let sum = func<T: Additive<T>>(items: T[]) -> T {
     let total = T.zero();

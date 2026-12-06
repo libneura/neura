@@ -1,7 +1,7 @@
 // status: 134
 // stderr: explicit program failure \(trap reason 3\): invalid argument: seed must be at least 32 bytes
-let drbg = import:Std.Crypto.Random.ChaCha20Drbg;
-let program = import:Std.Program;
+import Std.Crypto.Random.ChaCha20Drbg as drbg;
+import Std.Program as program;
 
 let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

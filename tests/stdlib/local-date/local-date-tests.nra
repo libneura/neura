@@ -1,9 +1,9 @@
-let error = import:Std.Core.Error;
-let hashing = import:Std.Core.Hash;
-let local_date = import:Std.Time.LocalDate;
-let ordering = import:Std.Core.Ordering;
-let test = import:Std.Test;
-let weekdays = import:Std.Time.DayOfWeek;
+import Std.Core.Error as error;
+import Std.Core.Hash as hashing;
+import Std.Time.LocalDate as local_date;
+import Std.Core.Ordering as ordering;
+import Std.Test as test;
+import Std.Time.DayOfWeek as weekdays;
 
 let LocalDateTests = module (
     // Expected values computed with Python: datetime for the date of the

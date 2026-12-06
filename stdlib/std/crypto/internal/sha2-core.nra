@@ -1,4 +1,4 @@
-let words = import:Std.Crypto.Internal.Words;
+import Std.Crypto.Internal.Words as words;
 
 /// @brief The SHA-256 and SHA-512 compression functions of FIPS 180-4 with a chosen initial value and output
 /// length, for SHA-224, SHA-384, SHA-512 and SHA-512/256. Internal. (SHA-256 itself runs the kernel of

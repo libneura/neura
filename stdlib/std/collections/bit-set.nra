@@ -1,6 +1,6 @@
-let cell = import:Std.Core.Cell;
-let iterators = import:Std.Collections.Iterator;
-let.promote _ = import:Std.Collections.MutableSet;
+import Std.Core.Cell as cell;
+import Std.Collections.Iterator as iterators;
+import * from Std.Collections.MutableSet;
 
 /// @brief Sets of non-negative integers stored as packed 32-bit words. Iteration is in ascending order.
 /// @see [Std.Collections.BitSet](https://github.com/Kayyo321/neura/wiki/Stdlib-Collections-BitSet)

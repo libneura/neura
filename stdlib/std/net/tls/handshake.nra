@@ -1,16 +1,16 @@
-let.promote _ = import:Std.Net.Socket.DatagramSocket;
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Core.Unit;
-let.promote _ = import:Std.Net.Core.SocketAddr;
-let.promote _ = import:Std.Net.Socket.StreamSocket;
-let.promote _ = import:Std.Net.Tls.TlsConfig;
-let.promote _ = import:Std.Net.Transport;
-let bytes = import:Std.Io.Internal.Bytes;
-let duration = import:Std.Time.Duration;
-let errors = import:Std.Core.Error;
-let host_error = import:Std.Core.Internal.HostError;
-let system_clock = import:Std.Time.SystemClock;
+import * from Std.Net.Socket.DatagramSocket;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
+import * from Std.Net.Core.SocketAddr;
+import * from Std.Net.Socket.StreamSocket;
+import * from Std.Net.Tls.TlsConfig;
+import * from Std.Net.Transport;
+import Std.Io.Internal.Bytes as bytes;
+import Std.Time.Duration as duration;
+import Std.Core.Error as errors;
+import Std.Core.Internal.HostError as host_error;
+import Std.Time.SystemClock as system_clock;
 
 /// @brief A TLS 1.3 record transport over a caller-supplied connected stream.
 ///

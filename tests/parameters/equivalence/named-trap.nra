@@ -1,8 +1,8 @@
 // A trap in the second written argument of a reordered named call: the
 // first argument has been evaluated, the third is not, and no call happens
 // (docs/design/Calls030.md, Order of evaluation).
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let note = func(text: string, value: int) -> int {
     console.print_line("evaluate " + text);

@@ -1,7 +1,7 @@
 // status: 134
 // stderr: invalid argument: dns name
-let names = import:Std.Net.Dns.Name;
-let program = import:Std.Program;
+import Std.Net.Dns.Name as names;
+import Std.Program as program;
 
 export let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

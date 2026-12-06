@@ -1,7 +1,7 @@
 // The right operand of && and || runs only when the left operand does not
 // decide the result. Skipped operands here would print or trap.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let ShortCircuit = module:program.Entry (
     let evaluated: int32 = 0;

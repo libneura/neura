@@ -1,8 +1,8 @@
-let errors = import:Std.Core.Error;
-let hashing = import:Std.Core.Hash;
-let.promote _ = import:Std.Core.Result;
-let strings = import:Std.Text.Strings;
-let utf8 = import:Std.Encoding.Utf8;
+import Std.Core.Error as errors;
+import Std.Core.Hash as hashing;
+import * from Std.Core.Result;
+import Std.Text.Strings as strings;
+import Std.Encoding.Utf8 as utf8;
 
 /// @brief The pure wire rules of WebTransport over HTTP/3 (draft-ietf-webtrans-http3-14), with the QUIC and
 /// HTTP/3 rules they rest on (RFC 9000, RFC 9297).

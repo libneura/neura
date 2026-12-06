@@ -2,9 +2,9 @@
 // status: 134
 // run-options: --gpu=off --deny-entropy --max-steps 15000000000
 // stderr: explicit program failure \(trap reason 3\): invalid state: secret wiped
-let program = import:Std.Program;
-let pss = import:Std.Crypto.Asymmetric.RsaPss;
-let fixture = import:RsaWipeKey;
+import Std.Program as program;
+import Std.Crypto.Asymmetric.RsaPss as pss;
+import RsaWipeKey as fixture;
 
 let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

@@ -1,6 +1,6 @@
-let.promote _ = import:Std.Collections.Iterable;
-let.promote _ = import:Std.Collections.Iterator;
-let optional = import:Std.Core.Optional;
+import * from Std.Collections.Iterable;
+import * from Std.Collections.Iterator;
+import Std.Core.Optional as optional;
 
 /// @brief Lists that nobody can change, with storage nobody else holds.
 /// A FrozenList copies its elements into private storage when it is built, and every

@@ -2,9 +2,9 @@
 // in sends that hold a string each, 40 more strings sit in a buffer, and the root allocates and drops a great
 // deal of garbage. Every parked task's frames and every held or buffered value are roots, so a run under a small
 // --max-heap-cells (programs.cmake) must collect the garbage and still deliver every message intact.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let channels = import:Std.Concurrent.Channel;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Concurrent.Channel as channels;
 
 const Parked = 120;
 const Buffered = 40;

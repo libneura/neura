@@ -1,6 +1,6 @@
 // Floating-point functions compared against the NeuraIR reference evaluator
 // on special and pseudo-random operands.
-let program = import:Std.Program;
+import Std.Program as program;
 
 let Floats = module (
     export let add16 = func(a: float16, b: float16) -> float16 {

@@ -1,8 +1,8 @@
 // Generators (docs/design/Lifetime030.md, Generators, edge cases 50, 52,
 // 62 to 68, 76 and 77): laziness, buffering, exhaustion, early break, and
 // independent generators from one factory.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let say = func(text: string) -> void {
     console.print_line(text);

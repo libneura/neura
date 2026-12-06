@@ -1,12 +1,12 @@
-let hashing = import:Std.Core.Hash;
-let build = import:Std.Ui.Internal.Build;
-let channels = import:Std.Concurrent.Channel;
-let console = import:Std.Io.Console;
-let error = import:Std.Core.Error;
-let result = import:Std.Core.Result;
-let storage = import:Std.Ui.Internal.Storage;
-let strings = import:Std.Text.Strings;
-let.promote _ = import:Std.Core.Error;
+import Std.Core.Hash as hashing;
+import Std.Ui.Internal.Build as build;
+import Std.Concurrent.Channel as channels;
+import Std.Io.Console as console;
+import Std.Core.Error as error;
+import Std.Core.Result as result;
+import Std.Ui.Internal.Storage as storage;
+import Std.Text.Strings as strings;
+import * from Std.Core.Error;
 
 /// @brief Values produced by native HTML factories.
 export let Ui = module (

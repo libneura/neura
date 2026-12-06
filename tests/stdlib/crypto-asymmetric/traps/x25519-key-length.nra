@@ -1,7 +1,7 @@
 // status: 134
 // stderr: explicit program failure \(trap reason 3\): invalid argument: X25519 private key must be 32 bytes
-let program = import:Std.Program;
-let x25519 = import:Std.Crypto.Asymmetric.X25519;
+import Std.Program as program;
+import Std.Crypto.Asymmetric.X25519 as x25519;
 
 let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

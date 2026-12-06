@@ -1,6 +1,6 @@
-let.promote _ = import:Std.Core.Error;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Crypto.StreamingDigest;
+import * from Std.Core.Error;
+import * from Std.Core.Result;
+import * from Std.Crypto.StreamingDigest;
 
 /// @brief The contract of an extendable-output function (Stdlib.md section 21.1).
 /// @see [Std.Crypto.ExtendableOutput](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-ExtendableOutput)

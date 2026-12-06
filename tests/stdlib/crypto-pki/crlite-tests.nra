@@ -1,11 +1,11 @@
-let certificate = import:Std.Crypto.Pki.Certificate;
-let crlite = import:Std.Crypto.Pki.CrLite;
-let der = import:Std.Crypto.Pki.Der;
-let hex = import:Std.Encoding.Hex;
-let sha2 = import:Std.Crypto.Hash.Sha2;
-let test = import:Std.Test;
-let vectors = import:CrliteVectors;
-let.promote _ = import:Std.Core.Result;
+import Std.Crypto.Pki.Certificate as certificate;
+import Std.Crypto.Pki.CrLite as crlite;
+import Std.Crypto.Pki.Der as der;
+import Std.Encoding.Hex as hex;
+import Std.Crypto.Hash.Sha2 as sha2;
+import Std.Test as test;
+import CrliteVectors as vectors;
+import * from Std.Core.Result;
 
 // CRLite cascades built by mozilla/filter-cascade and recorded rust-cascade test data, with the membership the
 // reference defines (support/crlite-vectors.nra, scripts/crypto-vectors/gen-pki-crlite.py).

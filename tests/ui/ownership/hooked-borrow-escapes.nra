@@ -1,6 +1,6 @@
 // E0462 in a program with class hooks: a read of a hooked part of the target
 // is a hook event, and that part still may not leave the callback.
-let.promote _ = import:Std.Core.Pointer;
+import * from Std.Core.Pointer;
 
 let Tag = class (
     | get: instance;

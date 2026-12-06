@@ -1,11 +1,11 @@
-let errors = import:Std.Core.Error;
-let hashing = import:Std.Core.Hash;
-let.promote _ = import:Std.Net.MultiplexedTransport;
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
-let strings = import:Std.Text.Strings;
-let.promote _ = import:Std.Core.Unit;
-let wire = import:Std.Net.Realtime.WebTransport.Wire;
+import Std.Core.Error as errors;
+import Std.Core.Hash as hashing;
+import * from Std.Net.MultiplexedTransport;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
+import Std.Text.Strings as strings;
+import * from Std.Core.Unit;
+import Std.Net.Realtime.WebTransport.Wire as wire;
 
 /// @brief WebTransport sessions over HTTP/3 (draft-ietf-webtrans-http3-14): the extended CONNECT that opens a
 /// session, the settings that announce support, and the session API as a `Std.Net.MultiplexedTransport`.

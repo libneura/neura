@@ -1,5 +1,5 @@
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 // A local initialized from another local holds a copy of that local's value.
 // A store to the source later in the same block must not reach the copy,

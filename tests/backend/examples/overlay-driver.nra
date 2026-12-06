@@ -1,7 +1,7 @@
 // Exercises examples/types/overlay.nra. Build with -I examples/types.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let overlay = import:Overlay;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Overlay as overlay;
 
 let OverlayDriver = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

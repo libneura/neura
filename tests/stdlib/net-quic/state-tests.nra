@@ -1,15 +1,15 @@
-let bbr = import:Std.Net.Quic.Bbr;
-let config = import:Std.Net.Quic.QuicConfig;
-let controllers = import:Std.Net.Quic.CongestionController;
-let duration = import:Std.Time.Duration;
-let error = import:Std.Core.Error;
-let fixed_clock = import:Std.Time.FixedClock;
-let instant = import:Std.Time.Instant;
-let replay = import:Std.Net.Quic.ReplayFilter;
-let strings = import:Std.Text.Strings;
-let test = import:Std.Test;
-let ticket = import:Std.Net.Quic.SessionTicket;
-let tls = import:Std.Net.Tls.TlsConfig;
+import Std.Net.Quic.Bbr as bbr;
+import Std.Net.Quic.QuicConfig as config;
+import Std.Net.Quic.CongestionController as controllers;
+import Std.Time.Duration as duration;
+import Std.Core.Error as error;
+import Std.Time.FixedClock as fixed_clock;
+import Std.Time.Instant as instant;
+import Std.Net.Quic.ReplayFilter as replay;
+import Std.Text.Strings as strings;
+import Std.Test as test;
+import Std.Net.Quic.SessionTicket as ticket;
+import Std.Net.Tls.TlsConfig as tls;
 
 // 0-RTT replay protection, session tickets and the QUIC configuration.
 let StateTests = module (

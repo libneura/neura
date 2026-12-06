@@ -33,8 +33,8 @@ import tempfile
 
 NEURA = pathlib.Path(sys.argv[1]).resolve()
 
-PROGRAM = """let optional = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Pointer;
+PROGRAM = """import Std.Core.Optional as optional;
+import * from Std.Core.Pointer;
 
 .Immutable
 let Config = class (

@@ -1,6 +1,6 @@
-let hashing = import:Std.Core.Hash;
-let.promote _ = import:Std.Core.Optional;
-let strings = import:Std.Text.Strings;
+import Std.Core.Hash as hashing;
+import * from Std.Core.Optional;
+import Std.Text.Strings as strings;
 
 /// @brief An ordered, case-insensitive, multi-value map of HTTP header fields (RFC 9110 section 5).
 ///

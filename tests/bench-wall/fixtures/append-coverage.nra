@@ -1,11 +1,11 @@
 // Row 12, added after the freeze for append coverage.
 // The optional argument is the number of rounds per phase.
-let builders = import:Std.Core.StringBuilder;
-let console = import:Std.Io.Console;
-let int32s = import:Std.Core.Int32;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
-let strings = import:Std.Text.Strings;
+import Std.Core.StringBuilder as builders;
+import Std.Io.Console as console;
+import Std.Core.Int32 as int32s;
+import Std.Program as program;
+import Std.Core.Result as result;
+import Std.Text.Strings as strings;
 
 export let AppendCoverage = module:program.Entry (
     const DefaultRounds = 50000;

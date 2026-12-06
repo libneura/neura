@@ -8,7 +8,7 @@ set(windows "${TEST_DIR}/windows.nra")
 set(output "${TEST_DIR}/index.json")
 
 file(WRITE "${source}" [=[
-let dependency = import:"missing.nir";
+import "missing.nir" as dependency;
 let prior = 1; /// A trailing comment.
 let trailing = 2;
 /// This block is separated by a blank line.
@@ -340,7 +340,7 @@ expect_json("unused" files 0 symbols 4 tags 0 arguments 1 value)
 # generator, its pinned wire names and its four generated functions.
 set(records "${TEST_DIR}/records.nra")
 file(WRITE "${records}" [=[
-let json = import:Std.Encoding.Json;
+import Std.Encoding.Json as json;
 /// Something with a name.
 let Named = interface (
     /// The display name.

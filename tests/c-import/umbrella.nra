@@ -1,6 +1,6 @@
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let umbrella = import:c("umbrella.h");
+import Std.Io.Console as console;
+import Std.Program as program;
+import c("umbrella.h") as umbrella;
 
 // The declarations of umbrella.h are in _umbrella.h and, through it,
 // _umbrella_inner.h: the functions and macros of both are imported and run.

@@ -1,6 +1,6 @@
-let kinds = import:Std.Reflect.Type.TypeKind;
-let reflect = import:Std.Reflect.Core.TypeInfo;
-let test = import:Std.Test;
+import Std.Reflect.Type.TypeKind as kinds;
+import Std.Reflect.Core.TypeInfo as reflect;
+import Std.Test as test;
 
 let Shape = class ( );
 let Circle = class : Shape ( );

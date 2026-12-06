@@ -1,7 +1,7 @@
-let channels = import:Std.Concurrent.Channel;
-let error = import:Std.Core.Error;
-let result = import:Std.Core.Result;
-let ui = import:Std.Ui;
+import Std.Concurrent.Channel as channels;
+import Std.Core.Error as error;
+import Std.Core.Result as result;
+import Std.Ui as ui;
 
 /// @brief Work that waits, started from a handler and finished in a later turn. A `Command<I, O>`
 /// runs `work(input)` as a task; `run(root)` is the root's event loop with the scope that owns

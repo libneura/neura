@@ -1,7 +1,7 @@
 // Spends its startup filling a table in a module initializer, then prints
 // one entry: a program whose time before main is long.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let fill = func -> int[list] {
     last table: int[list] = new;

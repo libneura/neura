@@ -3,8 +3,8 @@
 // builds each kind of recursive enum and checks that it behaves as a value: construction, nested and guarded matches,
 // copies that do not alias, storage in each place a value is kept, and the value members. Deep values are in
 // recursive-enums-deep.nra, and the boundaries between tasks in recursive-enums-tasks.nra.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 // Direct recursion: both subtrees are boxed.
 let Tree = enum (Empty, Leaf(int), Node(Tree, Tree));

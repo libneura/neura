@@ -1,11 +1,11 @@
-let.promote _ = import:Std.Core.Result;
-let constant_time = import:Std.Crypto.Core.ConstantTime;
-let entropy = import:Std.Crypto.Random.Entropy;
-let hmac = import:Std.Crypto.Mac.Hmac;
-let jose = import:Std.Crypto.Internal.JoseJson;
-let secretbox = import:Std.Crypto.Internal.MacaroonSecretbox;
-let sha2 = import:Std.Crypto.Hash.Sha2;
-let words = import:Std.Crypto.Internal.Words;
+import * from Std.Core.Result;
+import Std.Crypto.Core.ConstantTime as constant_time;
+import Std.Crypto.Random.Entropy as entropy;
+import Std.Crypto.Mac.Hmac as hmac;
+import Std.Crypto.Internal.JoseJson as jose;
+import Std.Crypto.Internal.MacaroonSecretbox as secretbox;
+import Std.Crypto.Hash.Sha2 as sha2;
+import Std.Crypto.Internal.Words as words;
 
 /// @brief Macaroons with libmacaroons binary v1 and v2 encoding (Stdlib.md section 21.11).
 ///

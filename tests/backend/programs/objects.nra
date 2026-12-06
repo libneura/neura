@@ -1,7 +1,7 @@
 // Independent object instances, inherited fields and methods, dynamic
 // dispatch, constructors with base initialization, and explicit cleanup.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let Objects = module:program.Entry (
     let Counter = class (

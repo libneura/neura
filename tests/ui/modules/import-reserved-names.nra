@@ -1,0 +1,10 @@
+// A reserved word is never an import alias and never a name an import binds
+// bare (E0284). Lowering reports both with the file's other reserved names,
+// here a class. Renamed with 'as', a listed export may have a reserved name.
+// The module is in app/ of import-reserved-names.files.
+import Std.Io.Console as scope;
+import { select, with as copy, measure as loop } from App.Tools;
+
+let using = class (
+    export let size: int = copy();
+);

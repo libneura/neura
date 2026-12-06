@@ -155,6 +155,8 @@ void Lowering::check_reserved_names(SymbolId first) {
         bool shorthand = false;
         // A class, record, interface, enum, type alias or module.
         bool type_or_namespace = false;
+        // The name an import statement binds.
+        bool import_alias = false;
     };
     std::map<std::pair<std::string, std::size_t>, Site> sites;
     std::map<SymbolId, std::pair<std::string, std::size_t>> site_of;
@@ -191,8 +193,31 @@ void Lowering::check_reserved_names(SymbolId first) {
         site.type_or_namespace = site.type_or_namespace || class_or_interface(item.kind) ||
                                  item.kind == SymbolKind::Enum || item.kind == SymbolKind::Alias ||
                                  item.kind == SymbolKind::Module;
+        site.import_alias = site.import_alias || item.kind == SymbolKind::Import;
         site_of[id] = key;
     }
+    // A name that `import { ... } from M;` lists is bound bare, under its
+    // own spelling or the one after `as` (Modules.md, Imports). It is no
+    // symbol, so it is reported from the statement. An import's alias is a
+    // symbol and is among the sites above.
+    const std::function<void(const Declaration&)> listed_imports = [&](const Declaration& decl) {
+        for (const auto& item : decl.import_items) {
+            if (!reserved_name(item.alias)) continue;
+            auto error = Diagnostic(item.alias_span, "'" + item.alias + "' is a reserved word").with_code("E0284");
+            if (item.alias_span.offset != item.name_span.offset)
+                error.label("an import alias is a name").help("a reserved word names only a member; choose another alias");
+            else
+                error.label("this would bind '" + item.name + "' as a name")
+                    .help("bind it under another name, as in '" + item.name +
+                          " as name', or reach it through the module's alias");
+            report_retired_form(std::move(error));
+        }
+        for (const auto& member : decl.members) listed_imports(member);
+    };
+    if (files_)
+        for (const auto& file : *files_)
+            for (const auto& statement : file.statements)
+                if (statement.kind == StmtKind::Binding && statement.declaration) listed_imports(*statement.declaration);
     if (sites.empty() && members.empty()) return;
 
     // The places that name each declaration: references that lowering
@@ -254,6 +279,11 @@ void Lowering::check_reserved_names(SymbolId first) {
         if (site.type_or_namespace) {
             error.help("a class, record, interface, enum, type alias or module never takes a reserved word, "
                        "even as a member; choose another name");
+            report_retired_form(std::move(error));
+            continue;
+        }
+        if (site.import_alias) {
+            error.help("an import alias is a name of the file or module; choose another alias, with 'as'");
             report_retired_form(std::move(error));
             continue;
         }

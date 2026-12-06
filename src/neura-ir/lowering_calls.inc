@@ -1190,10 +1190,18 @@ std::optional<IrNode> Lowering::extension_member(const Expr& expr, const IrNode&
             error.label(name_span(candidate.group), "'" + expr.text + "' " + from);
         }
         const auto& first = candidates.front();
-        error.help(first.alias == no_symbol
-                       ? std::string("call one of them as an ordinary function, with the receiver first")
-                       : "call one through its set's alias, as in '" + symbol(first.alias).name + "." + expr.text +
-                             "(receiver, ...)'");
+        // A set that `import extensions from M;` enables has an alias only
+        // when an import of M beside it binds one; otherwise its entry
+        // names the module, which is no name the program can write.
+        if (first.alias == no_symbol)
+            error.help("call one of them as an ordinary function, with the receiver first");
+        else if (symbol(first.alias).kind == SymbolKind::Module)
+            error.help("give the module '" + symbol(first.alias).name + "' a name with an import beside its set, "
+                       "'import <its path> as name;', and call the function through it: 'name." + expr.text +
+                       "(receiver, ...)'");
+        else
+            error.help("call one through its set's alias, as in '" + symbol(first.alias).name + "." + expr.text +
+                       "(receiver, ...)'");
         throw error;
     }
     if (!for_call)

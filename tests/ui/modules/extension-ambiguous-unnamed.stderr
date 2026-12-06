@@ -1,0 +1,17 @@
+error[E0315]: ambiguous extension function 'shout'
+ --> $DIR/extension-ambiguous-unnamed.nra:6:12
+  |
+6 | let loud = "ready".shout();
+  |            ^^^^^^^^^^^^^ 2 enabled extension functions accept string
+ ::: $DIR/app/words.nra:2:26
+  |
+2 |     export extension let shout = func(text: string, marks: int = 1) -> string => text + "!";
+  |                          ----- 'shout' enabled by the set 'Words'
+ ::: $DIR/app/other.nra:2:26
+  |
+2 |     export extension let shout = func(text: string) -> string => text + "?";
+  |                          ----- 'shout' enabled by the set 'Other'
+  |
+  = help: give the module 'Words' a name with an import beside its set, 'import <its path> as name;', and call the function through it: 'name.shout(receiver, ...)'
+
+For more information about this error, try `neura explain E0315`.

@@ -1,3 +1,11 @@
+error[E0284]: 'scope' is a reserved word
+ --> $DIR/reserved-word-positions.nra:5:26
+  |
+5 | import Std.Io.Console as scope;
+  |                          ^^^^^ a reserved word names only a member
+  |
+  = help: an import alias is a name of the file or module; choose another alias, with 'as'
+
 error[E0284]: 'select' is a reserved word
  --> $DIR/reserved-word-positions.nra:7:5
   |

@@ -1,6 +1,6 @@
-// A reserved word is never a module path segment, never a name an import
-// binds bare, and never an import alias (E0284). Renamed with 'as', a
-// listed export may have one.
-import Std.Concurrent.Scope as scope;
+// A reserved word is never a module path segment (E0284): a path names
+// modules, and no module has such a name. The parser reports it, since the
+// import could not resolve. An alias and a listed name are lowering's
+// (import-reserved-names).
 import Std.loop.Tools;
-import { select, with as copy } from App.Tools;
+import Std.Concurrent.scope as tasks;

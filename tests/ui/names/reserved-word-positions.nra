@@ -1,8 +1,8 @@
 // The positions where a reserved word is E0284 without a fix: a type, a
-// variant and a type parameter are named where lowering leaves no node (a
-// type position, a pattern), and a shorthand binding `{ last }` names the
-// field too. An import alias is the parser's (modules/import-reserved-words).
-import Std.Io.Console as _;
+// variant, a type parameter and an import alias are named where lowering
+// leaves no node (a type position, a pattern), and a shorthand binding
+// `{ last }` names the field too.
+import Std.Io.Console as scope;
 
 let select = class (
     export let v: int = 1;

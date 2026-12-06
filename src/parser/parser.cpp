@@ -1248,20 +1248,27 @@ private:
         declaration.derive = std::move(syntax);
     }
 
-    // A segment of an import's module path, or a name it binds: a reserved
-    // word is never one (E0284): a path names modules, and an item or an
-    // alias binds a name.
-    void import_name_not_reserved(const Token& name, const std::string& label, const std::string& help) {
+    // A segment of an import's module path is never a reserved word
+    // (E0284): a path names modules. No module has such a name, so the
+    // import could not resolve and lowering would report nothing else of
+    // the file. The names an import binds, its alias and its listed names,
+    // are lowering's to report with the file's other reserved names
+    // (lowering_reserved.inc).
+    void import_segment_not_reserved(const Token& name) {
         if (!reserved_name(name.text)) return;
         record(Diagnostic(name.span, "'" + name.text + "' is a reserved word").with_code("E0284")
-                   .label(label).help(help));
+                   .label("a module path names modules").help("a module is never named with a reserved word"));
     }
-    void import_segment_not_reserved(const Token& name) {
-        import_name_not_reserved(name, "a module path names modules", "a module is never named with a reserved word");
-    }
-    void import_alias_not_reserved(const Token& name) {
-        import_name_not_reserved(name, "an import alias is a name", "a reserved word names only a member; "
-                                                                    "choose another alias");
+
+    // A name in the list of `import { ... } from M;`, or its alias: `_`
+    // binds nothing, so it is not one.
+    const Token& listed_import_name() {
+        const auto& name = identifier();
+        if (name.text == "_")
+            throw Diagnostic(name.span, "expected a name, found '_'").with_code("E0202")
+                .label("a listed import binds a name, and '_' binds nothing")
+                .help("leave the name out of the list");
+        return name;
     }
 
     // `Name(.Name)*` of an import statement, optionally ending in `.*`, as
@@ -1315,7 +1322,6 @@ private:
     bool import_alias(Declaration& result) {
         if (!match("as")) return false;
         const auto& alias = identifier();
-        if (alias.text != "_") import_alias_not_reserved(alias);
         result.name = alias.text;
         result.name_span = alias.span;
         return true;
@@ -1361,18 +1367,13 @@ private:
             do {
                 if (at("}")) break;
                 Declaration::ImportItem item;
-                const auto& name = identifier();
+                const auto& name = listed_import_name();
                 item.name = item.alias = name.text;
                 item.name_span = item.alias_span = name.span;
                 if (match("as")) {
-                    const auto& alias = identifier();
-                    import_alias_not_reserved(alias);
+                    const auto& alias = listed_import_name();
                     item.alias = alias.text;
                     item.alias_span = alias.span;
-                } else {
-                    import_name_not_reserved(name, "this would bind '" + name.text + "' as a name",
-                                             "bind it under another name, as in '" + name.text +
-                                                 " as name', or reach it through the module's alias");
                 }
                 result.import_items.push_back(std::move(item));
             } while (match(","));
@@ -1430,7 +1431,12 @@ private:
     // The retired expression form `import:Path` (E0275), read as before so
     // that the fix can name what it imports.
     Expr retired_import_expression(std::size_t start) {
-        advance();
+        const auto& keyword = advance();
+        if (!at(":"))
+            throw Diagnostic(keyword.span, "an import is a statement, not a value").with_code("E0704")
+                .label("'import' begins a statement")
+                .help("write the import at the top of the file or in a module body, as in "
+                      "'import Std.Io.Console as console;', and use the name it binds here");
         expect(":");
         if (current().kind == TokenKind::Identifier && current().text == "c" &&
             tokens_[cursor_ + 1].kind == TokenKind::Symbol && tokens_[cursor_ + 1].text == "(") {
@@ -1460,6 +1466,17 @@ private:
         return make_expression(Expr::Kind::Import, span_from(start), std::move(name));
     }
 
+    // `let.promote` and `let.extensions` are retired with `import:` (E0275);
+    // where no import follows, or the form could not be read as one, they
+    // are E0273, with no fix.
+    static Diagnostic retired_import_modifier(const Span& at, const std::string& form) {
+        return Diagnostic(at, "the dot modifier '" + form + "' is retired; write an import statement")
+            .with_code("E0273")
+            .label("retired modifier form")
+            .note("'import * from M;' promotes the exports of a module, and 'import extensions from M;' "
+                  "enables its extension functions");
+    }
+
     // `import:` is retired for the import statement (Modules.md, Imports).
     static Diagnostic retired_import(const Expr& value) {
         return Diagnostic(value.span, "'import:' expressions are retired; write an import statement")
@@ -1477,6 +1494,9 @@ private:
     //   let.promote errors = import:M;         import M as errors;  import * from M;
     //   let.extensions words = import:M;       import M as words;   import extensions from M;
     // A second statement goes on the next line, with the same indentation.
+    // The statement is written from the declaration's tokens, so the fix is
+    // offered only where nothing but blank space stands between them: a
+    // comment inside the declaration would be lost.
     void fix_retired_import(const Declaration& declaration, std::size_t start, std::size_t semicolon) {
         const auto& value = *declaration.initializer;
         if (errors_.empty() || errors_.back().code() != "E0275" || errors_.back().span.offset != value.span.offset)
@@ -1491,7 +1511,7 @@ private:
         while (equals < semicolon && tokens_[equals].span.offset + tokens_[equals].span.length <= value.span.offset)
             ++equals;
         if (equals == start || tokens_[equals - 1].text != "=" ||
-            value.span.offset + value.span.length != end.offset)
+            value.span.offset + value.span.length > end.offset)
             return;
         // `let`, `const`, `let.promote` or `let.extensions` and the name,
         // with nothing else: no tags, modifiers, type or documentation
@@ -1505,18 +1525,27 @@ private:
         const bool header = !value.c_import.empty();
         const bool artifact = value.import_path.has_value();
         const bool wildcard = value.text.ends_with(".*");
-        // The source text after 'import:'.
         const auto colon = tokens_[equals + 1].span;
         if (tokens_[equals].text != "import" || colon.length != 1 || text[colon.offset] != ':') return;
-        const auto path_offset = colon.offset + 1;
-        const auto path = text.substr(path_offset, value.span.offset + value.span.length - path_offset);
+        for (auto at = start; at < semicolon; ++at) {
+            const auto from = tokens_[at].span.offset + tokens_[at].span.length;
+            const auto to = tokens_[at + 1].span.offset;
+            if (to < from || to > text.size()) return;
+            for (auto i = from; i < to; ++i)
+                if (text[i] != ' ' && text[i] != '\t' && text[i] != '\r' && text[i] != '\n') return;
+        }
+        // What follows 'import:', as its tokens spell it.
+        std::string path;
+        for (auto at = equals + 2; at < semicolon; ++at) {
+            path += tokens_[at].text;
+            if (tokens_[at].text == ",") path += ' ';
+        }
         const auto& name = declaration.name;
         std::string implicit;
         if (artifact) implicit = value.text;
         else if (!header && !wildcard) implicit = value.text.substr(value.text.rfind('.') + 1);
         const Span whole{first.span.file, first.span.line, first.span.column, first.span.offset,
-                         colon.offset + 1 - first.span.offset};
-        const Span after_path{end.file, end.line, end.column, end.offset, 0};
+                         end.offset - first.span.offset};
         const Span after_end{end.file, end.line, end.column + 1, end.offset + 1, 0};
         std::string indentation;
         for (auto at = first.span.offset; at > 0 && (text[at - 1] == ' ' || text[at - 1] == '\t'); --at)
@@ -1528,21 +1557,19 @@ private:
         std::string written;
         if (declaration.promote_import && name == "_") {
             if (header) return;
-            edits = {{whole, "import * from "}};
+            edits = {{whole, "import * from " + path}};
             written = "import * from " + path + ";";
         } else if (declaration.promote_import || declaration.extension_set) {
             if (header || artifact || wildcard || name == "_") return;
             const auto second = std::string(declaration.promote_import ? "import * from " : "import extensions from ") +
                                 path + ";";
-            edits = {{whole, "import "}, {after_path, alias()}, {after_end, "\n" + indentation + second}};
+            edits = {{whole, "import " + path + alias()}, {after_end, "\n" + indentation + second}};
             written = "import " + path + alias() + "; " + second;
         } else {
             if (wildcard) return;
-            edits = {{whole, "import "}};
-            if (!alias().empty()) edits.push_back({after_path, alias()});
+            edits = {{whole, "import " + path + alias()}};
             written = "import " + path + alias() + ";";
         }
-        std::erase_if(edits, [](const DiagnosticEdit& edit) { return edit.span.length == 0 && edit.replacement.empty(); });
         auto error = retired_import(value);
         errors_.back() = std::move(error.suggest("write '" + written + "'", std::move(edits),
                                                  Applicability::MachineApplicable));
@@ -1685,24 +1712,28 @@ private:
                 result.extension_set = !result.extension;
                 result.extension_word = word.span;
                 const auto form = "'let." + word.text + "'";
-                if (result.constant)
-                    throw malformed_extension(word.span, form + " is written with 'let', not 'const'");
-                if (result.static_member)
-                    throw malformed_extension(word.span, form + " takes no 'static'");
-                if (block_depth_ > 0)
-                    throw malformed_extension(word.span, form + " belongs to a file or a module, not a block");
-                if (owner == Declaration::Kind::Class || owner == Declaration::Kind::Interface)
-                    throw malformed_extension(word.span, form + " belongs to a file or a module, not a class");
-                if (at(".")) throw malformed_extension(word.span, form + " combines with no other form");
+                // `let.extensions` is retired wherever it stands; only the
+                // live form `let.extension` has a place to be wrong in.
+                if (result.extension_set) {
+                    if (at(".")) throw retired_import_modifier(*import_dot, "let.extensions");
+                } else {
+                    if (result.constant)
+                        throw malformed_extension(word.span, form + " is written with 'let', not 'const'");
+                    if (result.static_member)
+                        throw malformed_extension(word.span, form + " takes no 'static'");
+                    if (block_depth_ > 0)
+                        throw malformed_extension(word.span, form + " belongs to a file or a module, not a block");
+                    if (owner == Declaration::Kind::Class || owner == Declaration::Kind::Interface)
+                        throw malformed_extension(word.span, form + " belongs to a file or a module, not a class");
+                    if (at(".")) throw malformed_extension(word.span, form + " combines with no other form");
+                }
             } else if (!result.constant && at_contextual("promote")) {
                 // `let.promote` is retired for `import * from` (E0275, or
                 // E0273 without an import).
                 import_dot = span_between(tokens_[cursor_ - 1].span, current().span);
                 advance();
                 result.promote_import = true;
-                if (at(".") && next_is_word(1, "extensions"))
-                    throw Diagnostic(tokens_[cursor_ + 1].span, "malformed extension declaration").with_code("E0228")
-                        .label("an extension set is not promoted; call its functions as members or through its alias");
+                if (at(".")) throw retired_import_modifier(*import_dot, "let.promote");
             } else if (!result.constant && at("as")) {
                 if (owner != Declaration::Kind::Class)
                     throw Diagnostic(current().span, "a cast declaration requires a class").with_code("E0512");
@@ -1931,6 +1962,8 @@ private:
             }
         } else if (!result.type && result.last) {
             throw deferred_last_without_type(result);
+        } else if (import_dot) {
+            throw retired_import_modifier(*import_dot, result.promote_import ? "let.promote" : "let.extensions");
         } else if (!result.type) {
             throw Diagnostic(current().span, "expected a type annotation or an initializer").with_code("E0205")
                 .label("'" + result.name + "' needs a type, a value, or both")
@@ -1939,14 +1972,8 @@ private:
 
         // `let.promote` and `let.extensions` are retired with `import:`
         // (E0275); without an import they are E0273, with no fix.
-        if (import_dot && (!result.initializer || result.initializer->kind != Expr::Kind::Import)) {
-            const auto form = "let" + std::string(result.promote_import ? ".promote" : ".extensions");
-            throw Diagnostic(*import_dot, "the dot modifier '" + form + "' is retired; write an import statement")
-                .with_code("E0273")
-                .label("retired modifier form")
-                .note("'import * from M;' promotes the exports of a module, and 'import extensions from M;' "
-                      "enables its extension functions");
-        }
+        if (import_dot && (!result.initializer || result.initializer->kind != Expr::Kind::Import))
+            throw retired_import_modifier(*import_dot, result.promote_import ? "let.promote" : "let.extensions");
         if (result.extension) check_extension_form(result);
 
         // Every declaration ends with ';', including one whose value is a body.

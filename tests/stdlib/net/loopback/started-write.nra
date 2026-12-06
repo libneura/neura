@@ -21,6 +21,12 @@
 //   timeout-blocking  the same with the blocking write, which overlaps here
 //   timeout-cancel    a started write with a 30 s write timeout cancelled
 //             after 50 ms: Cancelled with the bytes sent, not TimedOut
+//   unsettled a started write that has not been waited for: a blocking and a
+//             started write of the stream are refused and send nothing; after
+//             the cancel and its wait(), "TAIL" follows the prefix at the peer
+//   timeout-abandon   a started write with a 200 ms write timeout abandoned
+//             after the timeout, never waited for: the stream's later writes
+//             are refused, a read still returns what the peer sent, close works
 let channels = import:Std.Concurrent.Channel;
 let console = import:Std.Io.Console;
 let duration = import:Std.Time.Duration;
@@ -77,6 +83,11 @@ let text_of = func(outcome: result.Result<Unit>) -> string => match (outcome) {
     result.Result.Ok(_) => "Ok",
     result.Result.Err(failure) => errors.message(failure),
 };
+
+// A write of the stream while a started write has not been waited for: its kind, and whether it is the
+// refusal that names the started write.
+let refused = func(outcome: result.Result<Unit>) -> string =>
+    describe(outcome) .. ", refused: " .. text_of(outcome).contains("a started write has not been waited for").to_string();
 
 // A write the timeout ended, its count printed, then what the stream does after it.
 let after_timeout = func(mode: string, client: tcp_stream.TcpStream, silent: tcp_stream.TcpStream) {
@@ -288,6 +299,9 @@ export let Main = module:program.Entry (
             let silent = result.expect<tcp_stream.TcpStream>(listener.accept(), "accept");
             if (mode == "timeout-cancel") {
                 client.set_write_timeout(duration.of_seconds(30));
+            } else if (mode == "timeout-abandon") {
+                result.expect<Unit>(silent.write(strings.to_bytes("hello")), "the peer's write");
+                client.set_write_timeout(duration.of_millis(200));
             }
             last writing = tcp_pending.start_write(client, data());
             if (mode == "select") {
@@ -306,6 +320,31 @@ export let Main = module:program.Entry (
                 sleep_ms(50);
                 writing.cancel();
                 console.print_line("write: " .. describe(writing.wait()));
+            } else if (mode == "timeout-abandon") {
+                sleep_ms(600);
+                writing.abandon();
+                console.print_line("blocking write after it: " .. refused(client.write(strings.to_bytes("more"))));
+                console.print_line("started write after it: "
+                    .. refused(tcp_pending.start_write(client, strings.to_bytes("more")).wait()));
+                console.print_line("read: "
+                    .. strings.from_bytes_lossy(result.expect<uint8[list]>(client.read(64), "read")));
+                console.print_line("close: " .. describe(client.close()));
+            } else if (mode == "unsettled") {
+                sleep_ms(50);
+                console.print_line("blocking write before the wait: " .. refused(client.write(strings.to_bytes("more"))));
+                console.print_line("started write before the wait: "
+                    .. refused(tcp_pending.start_write(client, strings.to_bytes("more")).wait()));
+                writing.cancel();
+                last outcome = writing.wait();
+                console.print_line("write: " .. describe(outcome));
+                // As in `continue`: the peer reads what the cancel reported, then the tail and the end. A byte of
+                // a refused write would stand between the prefix and the tail.
+                let received = new Received();
+                read_into(silent, received, reported_sent(outcome));
+                console.print_line("tail: " .. describe(client.write(strings.to_bytes("TAIL"))));
+                let _ = client.close();
+                read_into(silent, received, Size + 4);
+                console.print_line("peer holds a prefix of the data, then TAIL: " .. prefix_then_tail(received).to_string());
             } else if (mode == "close") {
                 sleep_ms(50);
                 let _ = client.close();

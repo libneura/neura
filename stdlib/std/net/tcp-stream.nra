@@ -16,12 +16,13 @@ let.promote _ = import:Std.Core.Unit;
 ///
 /// Overlap and cancellation (Concurrency.md section 10.4). In a program with tasks, `connect`, `read`, and
 /// `write` overlap: the calling task waits and the other tasks run. `connect` and `read` use version 2 of their
-/// host services and `write` version 4 of `neura.net.write`, all cancellable, so cancelling the task's scope while one waits ends it with an Io error of kind Cancelled, unless the
-/// operation finished first, in which case it reports its own result and its effect stays. A cancelled
+/// host services and `write` version 4 of `neura.net.write`, all cancellable, so cancelling the task's scope while
+/// one waits ends it with an Io error of kind Cancelled, unless the operation finished first, in which case it
+/// reports its own result and its effect stays. A cancelled
 /// operation has done this much: a cancelled `connect` leaves no connection, and no stream is returned; a
 /// cancelled `read` consumed no bytes; a cancelled `write` reports in its message how many bytes it had
-/// written, and those bytes were sent. `close`, `shutdown_write` and setting `read_timeout` do not wait and are not
-/// cancellable. A write waits at most the write timeout (`set_write_timeout`, no limit by default), with tasks or
+/// written, and those bytes were sent. `close`, `shutdown_write`, setting `read_timeout` and `set_write_timeout` do
+/// not wait and are not cancellable. A write waits at most the write timeout (`set_write_timeout`, no limit by default), with tasks or
 /// without; the host bounds it, and the library reads no clock for it.
 /// Name resolution in `connect` still blocks every task for its duration. Without tasks each operation waits
 /// as before.
@@ -67,6 +68,9 @@ export let TcpStream = module (
         /// @brief The bytes a write had sent when its timeout passed, or -1 while no write has timed out. Once set,
         /// every later write fails at once with that write's error.
         let timed_out_after: int = 0 - 1;
+        /// @brief Whether `Std.Net.TcpPending` started a write whose result has not been collected. Until its `wait`
+        /// returns, what that write has sent is not known, so every other write fails at once.
+        let started_unsettled: bool = false;
 
         /// @brief The longest a read waits; zero, the initial value, waits without limit. Setting a negative
         /// timeout traps with "invalid argument: negative timeout".
@@ -106,10 +110,13 @@ export let TcpStream = module (
         /// later write fails at once with that error, while reads, `shutdown_write` and `close` still work. When the
         /// task's scope is cancelled while the write waits, it fails with Cancelled and the message "stream write
         /// cancelled after N bytes", where N is the number of bytes already sent; a later write goes on after them.
+        /// While a write that `Std.Net.TcpPending.start_write` started has not been waited for, it fails at once
+        /// with an Io error of kind Other and sends nothing.
         .NoDiscard
         export let write = func(data: uint8[list]) -> Result<Unit> {
             return Result<Unit>.Err(bytes.closed("stream", handle.address)) unless open_now;
             return write_timed_out(timed_out_after) unless timed_out_after < 0;
+            return write_unsettled() unless not started_unsettled;
             return bytes.ok() unless data.length > 0;
             return match (write_socket(handle.id, data, write_timeout_nanos)) {
                 WriteOutcome.Ok(answer) => write_answered(answer, data.length),
@@ -158,17 +165,39 @@ export let TcpStream = module (
         .Hidden
         export let started_timeout = func -> int64 => read_timeout_nanos;
 
-        /// @brief The write timeout in nanoseconds, for `Std.Net.TcpPending`.
+        /// @brief Whether a write is refused before it is requested: one timed out, or a started write has not been
+        /// waited for; for `Std.Net.TcpPending`.
         .Hidden
-        export let started_write_timeout = func -> int64 => write_timeout_nanos;
+        export let write_refused = func -> bool => timed_out_after >= 0 || started_unsettled;
 
-        /// @brief Whether a write timed out, so that every later write fails at once; for `Std.Net.TcpPending`.
+        /// @brief The error of a refused write, as `write` returns it; for `Std.Net.TcpPending`.
         .Hidden
-        export let write_ended = func -> bool => timed_out_after >= 0;
+        export let write_refusal = func -> Result<Unit> =>
+            timed_out_after >= 0 ? write_timed_out(timed_out_after) : write_unsettled();
 
-        /// @brief The error of every write after one timed out, as `write` returns it; for `Std.Net.TcpPending`.
-        .Hidden
-        export let write_ended_error = func -> Result<Unit> => write_timed_out(timed_out_after);
+        /// @brief Records that `Std.Net.TcpPending` is about to start a write, and returns the write timeout in
+        /// nanoseconds for its request. From here until `started_write_collected` every other write is refused.
+        .[Hidden, Internal]
+        export let started_write_begins = func -> int64 {
+            started_unsettled = true;
+            return write_timeout_nanos;
+        };
+
+        /// @brief The result of the started write whose request answered `[count, code]` for `length` bytes, as
+        /// `write` returns it; the write is no longer unsettled. For `Std.Net.TcpPending`.
+        .[Hidden, Internal]
+        export let started_write_collected = func(answer: [int, uint32], length: int) -> Result<Unit> {
+            started_unsettled = false;
+            return write_answered(answer, length);
+        };
+
+        /// @brief The error of the started write whose request failed with `code`, as `write` returns it; the write
+        /// is no longer unsettled. For `Std.Net.TcpPending`.
+        .[Hidden, Internal]
+        export let started_write_failed = func(code: uint32) -> Result<Unit> {
+            started_unsettled = false;
+            return write_failed(code);
+        };
 
         /// @brief A read of a closed stream, as `read` returns it; for `Std.Net.TcpPending`.
         .Hidden
@@ -192,12 +221,11 @@ export let TcpStream = module (
         export let read_failed = func(code: uint32) -> Result<uint8[list]> => code == 1 ? read_closed()
             : Result<uint8[list]>.Err(host_error.io(code, "stream read failed", handle.address));
 
-        /// @brief What a whole write of `length` bytes answered (`[count, code]`), as `write` returns it; for
-        /// `Std.Net.TcpPending`. Every byte (code 0), a timeout after `count` bytes (12, which ends the writing
-        /// side), or a cancel after them (15). An answer that cannot be, such as a count above the length or a
-        /// short count with code 0, is an error (`Other`), never trusted.
-        .Hidden
-        export let write_answered = func(answer: [int, uint32], length: int) -> Result<Unit> {
+        /// @brief What a whole write of `length` bytes answered (`[count, code]`), as `write` returns it. Every byte
+        /// (code 0), a timeout after `count` bytes (12, which ends the writing side), or a cancel after them (15).
+        /// An answer that cannot be, such as a count above the length or a short count with code 0, is an error
+        /// (`Other`), never trusted.
+        let write_answered = func(answer: [int, uint32], length: int) -> Result<Unit> {
             const [count, code] = answer;
             if (count < 0 || count > length || (code == 0 && count != length)) {
                 return write_overcount(count, length);
@@ -224,16 +252,23 @@ export let TcpStream = module (
         let write_timed_out = func(count: int) -> Result<Unit> => Result<Unit>.Err(host_error.io(12,
             "stream write timed out after " .. count.to_string() .. " bytes", handle.address));
 
+        /// @brief A write refused because a started write of this stream has not been waited for.
+        let write_unsettled = func -> Result<Unit> => Result<Unit>.Err(errors.Error.Io {
+            kind: errors.IoErrorKind.Other, message: "stream write refused: a started write has not been waited for",
+            path: handle.address });
+
         /// @brief A host write that reported a count it cannot have written: an error, never trusted.
         let write_overcount = func(count: int, given: int) -> Result<Unit> =>
             Result<Unit>.Err(errors.Error.Io { kind: errors.IoErrorKind.Other, message: "stream write reported "
                 .. count.to_string() .. " bytes written of " .. given.to_string(), path: handle.address });
 
-        /// @brief The error of a failed write, as `write` returns it; for `Std.Net.TcpPending`.
-        .Hidden
-        export let write_failed = func(code: uint32) -> Result<Unit> => code == 1 ? write_closed()
+        /// @brief The error of a failed write, as `write` returns it. Code 12 here is the connection's own timeout
+        /// (the peer stopped acknowledging), not the write timeout, which answers a count and is reported by
+        /// `write_timed_out`; it does not end the writing side by itself.
+        let write_failed = func(code: uint32) -> Result<Unit> => code == 1 ? write_closed()
             : Result<Unit>.Err(host_error.io(code, code == 15 ? "stream write cancelled after 0 bytes"
-                : "stream write failed", handle.address));
+                : code == 12 ? "stream write failed: the connection timed out" : "stream write failed",
+                handle.address));
     );
 
     /// @brief Connects to `host` (a name or an address) and `port`, waiting at most `timeout` (zero waits

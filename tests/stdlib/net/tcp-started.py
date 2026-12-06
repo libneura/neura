@@ -12,7 +12,9 @@ settles it with Closed, and after a cancelled partial write the peer holds
 that prefix followed by the next write; its timeout modes check the write
 timeout (a started and an overlapping blocking write ended TimedOut after N
 bytes, the stream's later writes failing at once with that error, a read
-still working) and a cancel before the timeout. loopback/write-timeout.nra is
+still working) and a cancel before the timeout, and its unsettled and
+timeout-abandon modes that a stream refuses every other write, sending
+nothing, until a started write has been waited for. loopback/write-timeout.nra is
 the blocking write with a timeout in a program with a native binding, which
 must stay an image without tasks (its trace is version 1).
 
@@ -48,6 +50,12 @@ MODES = {
     "continue": ("write: Cancelled, reports the bytes sent\ntail: Ok\n"
                  "peer holds a prefix of the data, then TAIL: true\n"),
     "timeout-cancel": "write: Cancelled, reports the bytes sent\n",
+    "unsettled": ("blocking write before the wait: Other, refused: true\n"
+                  "started write before the wait: Other, refused: true\n"
+                  "write: Cancelled, reports the bytes sent\ntail: Ok\n"
+                  "peer holds a prefix of the data, then TAIL: true\n"),
+    "timeout-abandon": ("blocking write after it: Other, refused: true\n"
+                        "started write after it: Other, refused: true\nread: hello\nclose: Ok\n"),
 }
 
 # The modes whose first line reports a timeout after N bytes: N varies, so they are matched against a pattern.
@@ -176,7 +184,7 @@ def main():
             counts.append(f"native N={timed_out(label, 'write-timeout', live, replayed, NATIVE_TIMEOUT)}")
             header = trace.read_text().split("\n", 1)[0]
             assert header == "neura-trace 1", (label, "a program with a native binding has no tasks", header)
-            print(f"  {label}: cancel-write, the seven started-write modes, the two timeout modes and write-timeout, "
+            print(f"  {label}: cancel-write, the nine started-write modes, the two timeout modes and write-timeout, "
                   f"output and replay identical ({', '.join(counts)})", flush=True)
         # The last tier's traces: [N, 15] needs a cancel the run sent, like error 15.
         refuses_unexplained_cancel(str(args.neura), modes, root / "started-write-timeout.trace", ["--", "timeout"])

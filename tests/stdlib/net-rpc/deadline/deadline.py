@@ -13,9 +13,13 @@ was noticed (a read or a write that it ended, or the start of a wait after it pa
 - unary-stall: a unary call (the whole-body path); the peer answers the header fields, then nothing.
 - keep-timeout (with --openssl): a write timeout the program set on its TLS stream after the client took it survives
   a call without a deadline and a call with one (a deadline lowers it only while its call runs).
+- keep-timeout-tcp: the same over h2c, on a TCP stream the program connected: its write timeout is zero (no limit)
+  after a call with a deadline, and the 7 s the program then sets survive a call without a deadline and one with.
 - tcp-send: the peer advertises the largest windows over h2c and stops reading the socket; the client sends 64 KiB
   messages until its plain TCP write blocks, and the deadline ends that write (the stream's write timeout, which the
-  call's deadline lowers to what is left of it); its status message gives the bytes the socket took.
+  call's deadline lowers to what is left of it); its status message gives the bytes the socket took. When the
+  deadline passes instead while the client still fills the buffers (a slow or loaded machine), the case runs once
+  more with RETRY_SCALE times the deadline and must then end in the blocked write.
 - tls-send (with --openssl): the same over TLS.
 
 Each case runs at tier 0 and at tier 2 (JIT where this platform has it), live with --record, then replayed from
@@ -70,6 +74,10 @@ CASES = {
 # Both stay well under a TLS stream's own 30 s write timeout, so the deadline, not that timeout, ends the write; a TCP
 # stream's own is no limit.
 FLOOD_DEADLINE_MS = {"tier 0": 15000, "tier 2": 6000}
+# tcp-send's second try, when the deadline passed while the client filled the buffers: RETRY_SCALE times the
+# deadline, once. tls-send has none: a longer deadline there would pass the TLS stream's own 30 s write timeout, and
+# that timeout, not the deadline, would end the write.
+RETRY_SCALE = 4
 # Building the flood's messages takes more than the default step limit at tier 0.
 BIG_STEPS = ["--max-steps", "4000000000"]
 
@@ -96,9 +104,11 @@ def message(text):
 class Peer:
     """Serves one connection in the manner of `mode`."""
 
-    def __init__(self, mode, context=None):
+    def __init__(self, mode, context=None, hold=60):
         self.mode = mode
         self.context = context
+        # How long a peer that stopped reading keeps the connection open, in seconds: longer than the call's deadline.
+        self.hold = hold
         self.listener = socket.socket()
         if mode.endswith("-send") and mode != "send":
             # A small receive buffer, so the client's writes fill the path soon after the peer stops reading.
@@ -167,7 +177,7 @@ class Peer:
                 self.answer(connection, stream, bool(flags & END_STREAM))
                 if self.mode in ("tcp-send", "tls-send"):
                     # Stop reading: the client's writes fill the socket buffers and then block.
-                    self.done.wait(60)
+                    self.done.wait(self.hold)
                     return
 
     def answer(self, connection, stream, ended):
@@ -183,7 +193,7 @@ class Peer:
                 if self.done.wait(max(0.0, started + 0.2 * (index + 1) - time.monotonic())):
                     return
                 connection.sendall(frame(DATA, 0, stream, message("tick")))
-        if self.mode in ("prompt", "keep-timeout"):
+        if self.mode in ("prompt", "keep-timeout", "keep-timeout-tcp"):
             time.sleep(0.7)
             connection.sendall(frame(HEADERS, END_HEADERS, stream, response_fields()) +
                                frame(DATA, 0, stream, message("pong")) +
@@ -201,29 +211,44 @@ def ended_by(name, line, causes):
         any(re.search(rf"passed in a wait \({cause}\)$", line) for cause in causes)
 
 
-def run_case(args, image, work, name, expected, causes, deadline=None, context=None, ca=None):
+def filled_too_slowly(name, lines):
+    """Whether a flood's deadline passed between two of its messages, before a write blocked: the call ended at its
+    deadline, and the status message says the deadline had passed as a wait would start."""
+    return len(lines) == 2 and re.match(rf"{re.escape(name)}: status 4, 0 messages, (on time|late \d+), ", lines[0]) \
+        and ended_by(name, lines[1], (STARTED_LATE,))
+
+
+def run_case(args, image, work, name, expected, causes, deadline=None, context=None, ca=None, retry=False):
     for label, options in tiers():
         within = deadline if deadline is not None else FLOOD_DEADLINE_MS[label.split(",")[0]]
-        peer = Peer(name, context)
         trace = work / f"{name}-{options[0][2:]}.trace"
         steps = BIG_STEPS if name in ("tcp-send", "tls-send") else []
-        command = [args.neura, "run", *options, *steps, "--record", str(trace), str(image), "--", name,
-                   f"127.0.0.1:{peer.port}", str(within), str(GRANULARITY_MS)] + ([ca] if ca else [])
-        try:
-            live = subprocess.run(command, capture_output=True, text=True, timeout=120)
-        finally:
-            peer.close()
-        assert live.returncode == 0, (name, label, live.stdout, live.stderr)
-        lines = live.stdout.strip().split("\n")
+        for attempt in (1, 2):
+            # One command's limit and the peer's hold both outlast the deadline.
+            limit = 120 + 2 * within // 1000
+            peer = Peer(name, context, 60 + within // 1000)
+            command = [args.neura, "run", *options, *steps, "--record", str(trace), str(image), "--", name,
+                       f"127.0.0.1:{peer.port}", str(within), str(GRANULARITY_MS)] + ([ca] if ca else [])
+            try:
+                live = subprocess.run(command, capture_output=True, text=True, timeout=limit)
+            finally:
+                peer.close()
+            assert live.returncode == 0, (name, label, live.stdout, live.stderr)
+            lines = live.stdout.strip().split("\n")
+            if not (retry and attempt == 1 and filled_too_slowly(name, lines)):
+                break
+            print(f"RETRY {name} ({label}): the {within} ms deadline passed while the client filled the socket "
+                  f"buffers ({' / '.join(lines)}); once more with {RETRY_SCALE * within} ms", flush=True)
+            within *= RETRY_SCALE
         assert re.match(f"{re.escape(name)}: {expected}", lines[0]), (label, lines, expected)
         if causes is None:
             assert len(lines) == 1, (label, lines)
         else:
             assert len(lines) == 2 and ended_by(name, lines[1], causes), (label, lines, causes)
         replay = subprocess.run([args.neura, "run", *options, *steps, "--deny-all", "--replay", str(trace), str(image), "--",
-                                 *command[command.index("--") + 1:]], capture_output=True, text=True, timeout=120)
+                                 *command[command.index("--") + 1:]], capture_output=True, text=True, timeout=limit)
         assert replay.returncode == 0 and replay.stdout == live.stdout, (name, label, replay.stdout, replay.stderr)
-        print(f"PASS {name} ({label}, {within} ms, live and replayed): {' / '.join(lines)}")
+        print(f"PASS {name} ({label}, {within} ms, live and replayed): {' / '.join(lines)}", flush=True)
 
 
 def main():
@@ -239,7 +264,10 @@ def main():
         subprocess.run([args.neura, "build", str(source), "-o", str(image)], check=True)
         for case, (deadline, expected, causes) in CASES.items():
             run_case(args, image, work, case, expected, causes, deadline)
-        run_case(args, image, work, "tcp-send", "status 4, 0 messages, on time", (TCP_WRITE,), None)
+        run_case(args, image, work, "tcp-send", "status 4, 0 messages, on time", (TCP_WRITE,), None, retry=True)
+        run_case(args, image, work, "keep-timeout-tcp",
+                 "write timeout 0 ms after a call with a deadline, then set: 7000 ms after a call without a "
+                 "deadline, 7000 ms after one with$", None, 0)
         if args.openssl:
             certificate, key = work / "certificate.pem", work / "key.pem"
             subprocess.run([args.openssl, "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2", "-subj",

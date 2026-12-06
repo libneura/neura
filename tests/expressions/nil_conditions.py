@@ -50,7 +50,7 @@ let read = func(val: Item) -> int {
         ("let _ = ![7];", False),
         ("let _ = ![text];", False),
         ("let _ = ![State.On];", False),
-        ("let _ = !(true ? [7] : 8);", False),
+        ("let _ = !(if (true) [7] else 8);", False),
         ("let _ = !(true && [7]);", False),
         ("if ([item] && true) {}", False),
         ("if (false || [item]) {}", False),

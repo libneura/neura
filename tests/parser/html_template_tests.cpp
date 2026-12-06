@@ -114,7 +114,7 @@ void control_flow() {
 void contextual_forms() {
     const auto file = parse(lex(
         "let html = func(x: int) -> int { return x; };"
-        "let called = html(3); let chosen = html(true ? first : other);"
+        "let called = html(3); let chosen = html(if (true) first else other);"
         "let view = html(from, key: string) from \"./view.html\";"
         "const Styles = css.module from \"./view.module.css\";"
         "const Inline = css { .note { color: #a40; } };"

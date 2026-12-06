@@ -5282,7 +5282,7 @@ NEURA_TEST(nir, a_program_names_no_type_or_constructor_tagged_internal) {
          "a program declaration overrides the" + tagged + "'Based.Hooked.hook'", {}},
         {"a held value", "export let hold = func<T>(item: T) -> T => item;\n",
          "let secret = kinds.make_secret();\n        let held = hold(secret);\n"
-         "        return held == secret ? 1 : 0;",
+         "        return if (held == secret) 1 else 0;",
          {}, "", {}},
         {"a library class between",
          "export let D = class:based.HidMid (\n        export let init = func {\n            super.init();\n"

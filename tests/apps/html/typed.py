@@ -49,7 +49,7 @@ let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         let parts: int32[] = [0, -1, 2];
         last rendered = pages.show(false, parts, "title", receive);
-        return rendered == nil ? program.ExitCode.Failure : program.ExitCode.Ok;
+        return if (rendered == nil) program.ExitCode.Failure else program.ExitCode.Ok;
     };
 );
 """
@@ -62,7 +62,7 @@ let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         last numeric = view(42);
         last text = view("text");
-        return numeric == nil || text == nil ? program.ExitCode.Failure : program.ExitCode.Ok;
+        return if (numeric == nil || text == nil) program.ExitCode.Failure else program.ExitCode.Ok;
     };
 );
 """

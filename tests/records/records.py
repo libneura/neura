@@ -180,7 +180,7 @@ let Main = module:program.Entry (
         let color = palette.Color.Rgb {{ blue: 4, red: 3 }};
         let red = match (color) {{ palette.Color.None => 0, palette.Color.Rgb {{ blue: _, red: value }} => value, }};
         console.print_line(color.to_string());
-        return red == 3 ? program.ExitCode.Ok : program.ExitCode.Failure;
+        return if (red == 3) program.ExitCode.Ok else program.ExitCode.Failure;
     }};
 );"""
         app.write_text(app_text.format(source='"palette.nir".Palette'))

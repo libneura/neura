@@ -323,13 +323,12 @@ let reference=func(value:&int)->&int=>value;'''
         self.assertIn('let a = "\\u{1F600}\\xC3\\xA9\\0\\\'";', formatted)
         self.assertIn("let c = '\\u{e9}';", formatted)
         # docs/design/Expressions030.md, Return forms: a guard keeps its line,
-        # also after a '}', and a ';' after an arm puts the next arm on its own
-        # line at the statement's indent.
+        # also after a '}'; a returned 'if' expression stays on one line.
         formatted = self.formatted('let f=func(x:int)->int{return 1 unless x>9;return match(x){_=>1,} unless x>2;'
-                                   'return if(x>0)->1;else ->2;};')
+                                   'return if(x>0)1 else  2;};')
         self.assertIn('    return 1 unless x > 9;', formatted)
         self.assertIn('    } unless x > 2;', formatted)
-        self.assertIn('    return if (x > 0) -> 1;\n    else -> 2;', formatted)
+        self.assertIn('    return if (x > 0) 1 else 2;\n', formatted)
 
     def test_negation_spacing(self):
         # docs/lang/CoreLanguage.md, Operators: prefix '!' against its
@@ -342,13 +341,13 @@ let g=func(a:bool)->bool=>![a][0];"""
         self.assertIn('=> ![a][0];', formatted)
 
     def test_narrowing_colon_spacing(self):
-        # docs/design/Expressions030.md, Tooling: `x is y: T`, and `?:` unchanged.
+        # docs/design/Expressions030.md, Tooling: `x is y: T`, and an `is` test in an `if` expression.
         source = """let Shape=class();let Circle=class:Shape(export let radius:int=1;);
 let f=func(s:Shape,c:bool)->int{if(s is   c2 :Circle&&c2.radius>0){return c2.radius;}if(s !is c3:Circle){return 0;}if(if (c) s is Circle else c){return 1;}return 2;};"""
         formatted = self.formatted(source)
         self.assertIn('    if (s is c2: Circle && c2.radius > 0) {\n', formatted)
         self.assertIn('    if (s !is c3: Circle) {\n', formatted)
-        self.assertIn('    if (c ? s is Circle : c) {\n', formatted)
+        self.assertIn('    if (if (c) s is Circle else c) {\n', formatted)
 
     def test_character_literals_keep_their_spelling(self):
         # docs/design/Expressions030.md, Tooling: a character literal is
@@ -541,7 +540,7 @@ let r=f(new(0..10:2));
         formatted = self.formatted(source)
         self.assertIn("func(job: string, retries: int = -3, urgent: bool = false, ratio: float64 = -0.5) -> string", formatted)
         self.assertIn('schedule(urgent: true, job: "backup")', formatted)
-        self.assertIn('schedule("x", retries: ok ? 1 : 2)', formatted)
+        self.assertIn('schedule("x", retries: if (ok) 1 else 2)', formatted)
         self.assertIn('$"{ job }:{retries:>4}  {{x}} {$"{a}"}"', formatted)
         self.assertIn("nameof(schedule)", formatted)
         self.assertIn("transform(names, func(word) => word.byte_length)", formatted)

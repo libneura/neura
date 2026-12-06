@@ -142,7 +142,7 @@ import "lib.nir".Helpers;
                          "let f = func() -> Result<int> {\n    using (const a: Resource = open()) {\n        a.flush();\n    }\n    return r;\n};\n")
 
     def test_with_copy(self):
-        # docs/lang/CoreLanguage.md, Records: `with(source) { ... }` is laid
+        # docs/lang/Types.md, Records: `with(source) { ... }` is laid
         # out as `new with` is.
         self.assertEqual(self.formatted("let a=with(user){name:\"G\"};\nlet b=with(user){};\n"),
                          "let a = with(user) { name: \"G\" };\nlet b = with(user) {};\n")

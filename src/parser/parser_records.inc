@@ -235,7 +235,7 @@ void record_declaration(Declaration& result) {
     result.record = std::move(syntax);
 }
 
-// `with(source) { name: value, ... }` (CoreLanguage.md, Records), also
+// `with(source) { name: value, ... }` (Types.md, Records), also
 // written `new with(...)`; `start` is the first token. A copy begins at
 // `with (`. The source is one expression in
 // parentheses; the braces are required and may be empty.

@@ -397,7 +397,7 @@ void Lowering::record_call_help(const Expr& initializer, Diagnostic& error) {
         error.help("a record's components are not grouped: write 'a: T, b: T'");
 }
 
-// `with(source) { f: e, ... }` (CoreLanguage.md, Records). The
+// `with(source) { f: e, ... }` (Types.md, Records). The
 // copy is a scoped value: the source in a temporary; the read of its first
 // field, which traps as a field read through nil does before any
 // replacement runs and is the first field's value when it is not replaced;

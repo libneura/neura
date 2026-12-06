@@ -102,6 +102,7 @@ Errors about declarations, scopes, and name resolution.
 | [E0280](E0280.md) | retired 'return ... unless' guard |
 | [E0281](E0281.md) | retired bare 'do' loop |
 | [E0282](E0282.md) | retired 'using' binding without 'const' |
+| [E0283](E0283.md) | retired 'new with' |
 | [E0284](E0284.md) | reserved word used as a name |
 | [E0289](E0289.md) | block arm of an if expression |
 | [E0291](E0291.md) | retired 'is not' |

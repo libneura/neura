@@ -3621,6 +3621,27 @@ private:
         return next_is_keyword(1, "not") && tokens_[cursor_ + 2].kind == TokenKind::Identifier && next_is(3, ":");
     }
 
+    // The retired `new with(source) { ... }` (E0283). The fix removes `new`
+    // and the blanks after it, so a comment after the word stays; before a
+    // line break the blanks before the word go instead.
+    void retired_new_with(const Span& word) {
+        auto error = Diagnostic(word, "'new with' is retired; write 'with(source) { ... }'").with_code("E0283")
+                         .label("remove 'new'");
+        auto removed = word;
+        if (const auto file = SourceMap::global().find(word.file)) {
+            const auto& text = file->text();
+            auto from = word.offset;
+            auto to = word.offset + word.length;
+            while (to < text.size() && (text[to] == ' ' || text[to] == '\t')) ++to;
+            if (to >= text.size() || text[to] == '\n' || text[to] == '\r') {
+                to = word.offset + word.length;
+                while (from > 0 && (text[from - 1] == ' ' || text[from - 1] == '\t')) --from;
+            }
+            if (const auto span = source_span(word.file, from, to - from)) removed = *span;
+        }
+        record(error.suggest("remove 'new'", removed, "", Applicability::MachineApplicable));
+    }
+
     // The retired bare `do { ... }` loop (E0281): a `do` block that no
     // `while` follows. The fix writes `loop` in place of the word alone, so a
     // comment after it stays.
@@ -4289,7 +4310,13 @@ private:
     //                        `;`, `,`, `)`, `]`, or `}`
     // A target-typed `new` has no type; lowering takes the expected type.
     Expr new_expression(std::size_t start, std::string_view branch_keyword) {
-        if (at_contextual("with")) return copy_expression(start);
+        if (at_contextual("with")) {
+            // A malformed copy reports its own error and no E0283, so that
+            // the fix never leaves a file that still fails.
+            auto copy = copy_expression(cursor_);
+            retired_new_with(tokens_[start].span);
+            return copy;
+        }
         if (match("func")) return lambda_expression(start, branch_keyword, true);
         if (at_generator()) {
             // `new iterator(...) -> T { ... }`: an owned capturing generator

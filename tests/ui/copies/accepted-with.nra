@@ -1,5 +1,5 @@
 // `with(source) { field: value, ... }` copies a record without `new`
-// (CoreLanguage.md, Records): it builds the copy `new with` builds, a copy
+// (Types.md, Records): it builds the copy `new with` builds, a copy
 // may hold a copy, and a comment and a line break may stand inside it.
 let User = record (id: int64, name: string, active: bool);
 let user = new User(7, "Ada", true);

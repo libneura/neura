@@ -199,7 +199,7 @@ export let RegexParser = module (
             if (items.length == 0) {
                 return [Node.Empty, 0];
             }
-            return if (items.length == 1) -> [items[0], total] else -> [Node.Concat(items), total];
+            return if (items.length == 1) [items[0], total] else [Node.Concat(items), total];
         };
 
         /// @brief Parses one literal, group, class, wildcard, anchor, or escape.
@@ -577,7 +577,7 @@ export let RegexParser = module (
                 return [Node.Class { ranges: shorthand_ranges(b + 32), negated: true }, 1];
             }
             last value = parse_escaped_scalar(escape_start);
-            return if (failed) -> [Node.Empty, 0] else -> [Node.Literal(value as uint32), 1];
+            return if (failed) [Node.Empty, 0] else [Node.Literal(value as uint32), 1];
         };
 
         /// @brief The scalar an escape denotes; the position is after the backslash.
@@ -745,6 +745,6 @@ export let RegexParser = module (
 
     /// @brief Caps an instruction-count estimate at the given limit.
     let saturate = func(value: int, limit: int) -> int {
-        return if (value > limit) -> limit else -> value;
+        return if (value > limit) limit else value;
     };
 );

@@ -319,8 +319,8 @@ export let HostsFile = module (
 
     /// @brief The name without one trailing dot.
     let drop_trailing_dot = func(name: string) -> string {
-        return if (name.byte_length > 0 && name.byte_at(name.byte_length - 1) == 46) -> name.slice(0, name.byte_length - 1)
-            else -> name;
+        return if (name.byte_length > 0 && name.byte_at(name.byte_length - 1) == 46) name.slice(0, name.byte_length - 1)
+            else name;
     };
 
     /// @brief Whether the byte is an ASCII letter or digit.

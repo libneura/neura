@@ -69,7 +69,7 @@ export let HashMap = module (
         /// @brief Returns the associated value, or `fallback` when the key is absent.
         export let get_or = func(key: K, fallback: V) -> V {
             last slot = find(key, spread(hash_of(key)));
-            return if (slot < 0) -> fallback else -> stored_values[core.index[slot]];
+            return if (slot < 0) fallback else stored_values[core.index[slot]];
         };
 
         /// @brief Returns the associated value. Traps with `no such element` when the key is absent.

@@ -241,7 +241,7 @@ export let Sequence = module (
             return new Sequence<T>(new func(request: Pull) -> bool {
                 return more(Pull.Next) || other_more(Pull.Next);
             }, new func(request: Pull) -> T {
-                return if (more(Pull.Next)) -> pull(Pull.Next) else -> other_pull(Pull.Next);
+                return if (more(Pull.Next)) pull(Pull.Next) else other_pull(Pull.Next);
             }, Pull.Next);
         };
 

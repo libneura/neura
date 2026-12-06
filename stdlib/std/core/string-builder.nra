@@ -94,7 +94,7 @@ export let StringBuilder = module (
 
         /// @brief Appends lowercase Boolean text.
         export let append_bool = func(v: bool) -> StringBuilder {
-            return if (v) -> append("true") else -> append("false");
+            return if (v) append("true") else append("false");
         };
 
         /// @brief Appends `value.to_string()`.

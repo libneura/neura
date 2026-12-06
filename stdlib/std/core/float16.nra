@@ -66,7 +66,7 @@ export let Float16 = module implements Additive<float16>, Multiplicative<float16
         if (b < a) {
             return b;
         }
-        return if (is_negative(a)) -> a else -> b;
+        return if (is_negative(a)) a else b;
     };
 
     /// @brief Returns the greater value, propagating NaN and preferring positive zero over negative zero.
@@ -81,7 +81,7 @@ export let Float16 = module implements Additive<float16>, Multiplicative<float16
         if (b > a) {
             return b;
         }
-        return if (is_negative(a)) -> b else -> a;
+        return if (is_negative(a)) b else a;
     };
 
     /// @brief max(v, low), then min with high, so a NaN `v` gives NaN. Traps when either bound is NaN or `low`
@@ -136,7 +136,7 @@ export let Float16 = module implements Additive<float16>, Multiplicative<float16
             if (a_nan && b_nan) {
                 return Ordering.Equal;
             }
-            return if (a_nan) -> Ordering.Greater else -> Ordering.Less;
+            return if (a_nan) Ordering.Greater else Ordering.Less;
         }
         if (a < b) {
             return Ordering.Less;
@@ -148,7 +148,7 @@ export let Float16 = module implements Additive<float16>, Multiplicative<float16
         if (a_negative == is_negative(b)) {
             return Ordering.Equal;
         }
-        return if (a_negative) -> Ordering.Less else -> Ordering.Greater;
+        return if (a_negative) Ordering.Less else Ordering.Greater;
     };
 
     /// @brief Same bit pattern, except that every NaN equals every NaN; 0.0 and -0.0 differ (section 5.2).

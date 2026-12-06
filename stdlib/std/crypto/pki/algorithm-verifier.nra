@@ -304,7 +304,7 @@ export let AlgorithmVerifier = module (
         if (dotted == oids.RsaWithSha3_384) {
             return Algorithm.Sha3_384;
         }
-        return if (dotted == oids.RsaWithSha3_512) -> Algorithm.Sha3_512 else -> Algorithm.Sha1;
+        return if (dotted == oids.RsaWithSha3_512) Algorithm.Sha3_512 else Algorithm.Sha1;
     };
 
     let ec_hash = func(dotted: string) -> Algorithm {
@@ -329,7 +329,7 @@ export let AlgorithmVerifier = module (
         if (dotted == oids.EcdsaWithSha3_384) {
             return Algorithm.Sha3_384;
         }
-        return if (dotted == oids.EcdsaWithSha3_512) -> Algorithm.Sha3_512 else -> Algorithm.Sha1;
+        return if (dotted == oids.EcdsaWithSha3_512) Algorithm.Sha3_512 else Algorithm.Sha1;
     };
 
     let digest_oid = func(dotted: string) -> Algorithm {
@@ -354,7 +354,7 @@ export let AlgorithmVerifier = module (
         if (dotted == oids.Sha3_384) {
             return Algorithm.Sha3_384;
         }
-        return if (dotted == oids.Sha3_512) -> Algorithm.Sha3_512 else -> Algorithm.Sha1;
+        return if (dotted == oids.Sha3_512) Algorithm.Sha3_512 else Algorithm.Sha1;
     };
 
     let ml_set = func(dotted: string) -> Optional<ml_dsa.ParameterSet> {

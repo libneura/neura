@@ -254,7 +254,7 @@ export let Character = module (
                     }
                     return GeneralCategory.OtherLetter;
                 }
-                return if (index < 6) -> GeneralCategory.NonspacingMark else -> GeneralCategory.SpacingMark;
+                return if (index < 6) GeneralCategory.NonspacingMark else GeneralCategory.SpacingMark;
             }
             if (index < 11) {
                 if (index < 9) {
@@ -263,7 +263,7 @@ export let Character = module (
                     }
                     return GeneralCategory.DecimalNumber;
                 }
-                return if (index < 10) -> GeneralCategory.LetterNumber else -> GeneralCategory.OtherNumber;
+                return if (index < 10) GeneralCategory.LetterNumber else GeneralCategory.OtherNumber;
             }
             if (index < 13) {
                 if (index < 12) {
@@ -271,7 +271,7 @@ export let Character = module (
                 }
                 return GeneralCategory.DashPunctuation;
             }
-            return if (index < 14) -> GeneralCategory.OpenPunctuation else -> GeneralCategory.ClosePunctuation;
+            return if (index < 14) GeneralCategory.OpenPunctuation else GeneralCategory.ClosePunctuation;
         }
         if (index < 22) {
             if (index < 18) {
@@ -284,20 +284,20 @@ export let Character = module (
                 return GeneralCategory.OtherPunctuation;
             }
             if (index < 20) {
-                return if (index < 19) -> GeneralCategory.MathSymbol else -> GeneralCategory.CurrencySymbol;
+                return if (index < 19) GeneralCategory.MathSymbol else GeneralCategory.CurrencySymbol;
             }
-            return if (index < 21) -> GeneralCategory.ModifierSymbol else -> GeneralCategory.OtherSymbol;
+            return if (index < 21) GeneralCategory.ModifierSymbol else GeneralCategory.OtherSymbol;
         }
         if (index < 26) {
             if (index < 24) {
-                return if (index < 23) -> GeneralCategory.SpaceSeparator else -> GeneralCategory.LineSeparator;
+                return if (index < 23) GeneralCategory.SpaceSeparator else GeneralCategory.LineSeparator;
             }
-            return if (index < 25) -> GeneralCategory.ParagraphSeparator else -> GeneralCategory.Control;
+            return if (index < 25) GeneralCategory.ParagraphSeparator else GeneralCategory.Control;
         }
         if (index < 28) {
-            return if (index < 27) -> GeneralCategory.Format else -> GeneralCategory.Surrogate;
+            return if (index < 27) GeneralCategory.Format else GeneralCategory.Surrogate;
         }
-        return if (index < 29) -> GeneralCategory.PrivateUse else -> GeneralCategory.Unassigned;
+        return if (index < 29) GeneralCategory.PrivateUse else GeneralCategory.Unassigned;
     };
 
     /// @brief The bidi class with a declaration ordinal.
@@ -309,46 +309,46 @@ export let Character = module (
                     if (index < 1) {
                         return BidiClass.LeftToRight;
                     }
-                    return if (index < 2) -> BidiClass.RightToLeft else -> BidiClass.ArabicLetter;
+                    return if (index < 2) BidiClass.RightToLeft else BidiClass.ArabicLetter;
                 }
                 if (index < 4) {
                     return BidiClass.EuropeanNumber;
                 }
-                return if (index < 5) -> BidiClass.EuropeanSeparator else -> BidiClass.EuropeanTerminator;
+                return if (index < 5) BidiClass.EuropeanSeparator else BidiClass.EuropeanTerminator;
             }
             if (index < 9) {
                 if (index < 7) {
                     return BidiClass.ArabicNumber;
                 }
-                return if (index < 8) -> BidiClass.CommonSeparator else -> BidiClass.NonspacingMark;
+                return if (index < 8) BidiClass.CommonSeparator else BidiClass.NonspacingMark;
             }
             if (index < 10) {
                 return BidiClass.BoundaryNeutral;
             }
-            return if (index < 11) -> BidiClass.ParagraphSeparator else -> BidiClass.SegmentSeparator;
+            return if (index < 11) BidiClass.ParagraphSeparator else BidiClass.SegmentSeparator;
         }
         if (index < 18) {
             if (index < 15) {
                 if (index < 13) {
                     return BidiClass.WhiteSpace;
                 }
-                return if (index < 14) -> BidiClass.OtherNeutral else -> BidiClass.LeftToRightEmbedding;
+                return if (index < 14) BidiClass.OtherNeutral else BidiClass.LeftToRightEmbedding;
             }
             if (index < 16) {
                 return BidiClass.LeftToRightOverride;
             }
-            return if (index < 17) -> BidiClass.RightToLeftEmbedding else -> BidiClass.RightToLeftOverride;
+            return if (index < 17) BidiClass.RightToLeftEmbedding else BidiClass.RightToLeftOverride;
         }
         if (index < 21) {
             if (index < 19) {
                 return BidiClass.PopDirectionalFormat;
             }
-            return if (index < 20) -> BidiClass.LeftToRightIsolate else -> BidiClass.RightToLeftIsolate;
+            return if (index < 20) BidiClass.LeftToRightIsolate else BidiClass.RightToLeftIsolate;
         }
         if (index < 22) {
             return BidiClass.FirstStrongIsolate;
         }
-        return if (index < 23) -> BidiClass.PopDirectionalIsolate else -> BidiClass.Undefined;
+        return if (index < 23) BidiClass.PopDirectionalIsolate else BidiClass.Undefined;
     };
 
     // Values

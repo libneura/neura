@@ -115,8 +115,8 @@ export let Ipv6Addr = module (
             if (high != other.high) {
                 return if (high < other.high) Ordering.Less else Ordering.Greater;
             }
-            return if (low != other.low) -> if (low < other.low) Ordering.Less else Ordering.Greater
-                else -> compare_text(zone, other.zone);
+            return if (low != other.low) if (low < other.low) Ordering.Less else Ordering.Greater
+                else compare_text(zone, other.zone);
         };
 
         /// @brief Tests whether another object is an `Ipv6Addr` with the same value and zone.
@@ -382,8 +382,8 @@ export let Ipv6Addr = module (
                 return if (a.byte_at(i) < b.byte_at(i)) Ordering.Less else Ordering.Greater;
             }
         }
-        return if (a.byte_length == b.byte_length) -> Ordering.Equal
-            else -> if (a.byte_length < b.byte_length) Ordering.Less else Ordering.Greater;
+        return if (a.byte_length == b.byte_length) Ordering.Equal
+            else if (a.byte_length < b.byte_length) Ordering.Less else Ordering.Greater;
     };
 
     /// @brief Decodes one ASCII hex digit, or returns -1.
@@ -394,8 +394,8 @@ export let Ipv6Addr = module (
         if (b >= 97 && b <= 102) {
             return b - 87;
         }
-        return if (b >= 65 && b <= 70) -> b - 55
-            else -> -1;
+        return if (b >= 65 && b <= 70) b - 55
+            else -1;
     };
 
     /// @brief Creates an IPv6 parse error at a UTF-8 byte offset.

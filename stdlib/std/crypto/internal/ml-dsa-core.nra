@@ -542,7 +542,7 @@ export let MlDsaCore = module (
             for (let i = 0; i < t0_packed.length; i++) {
                 diff = diff | (t0_packed[i] ^ sk[at + i]);
             }
-            return if (diff != 0) -> new else -> pk;
+            return if (diff != 0) new else pk;
         };
 
         // ---- Signing (Algorithm 7) ----

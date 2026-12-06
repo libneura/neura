@@ -276,8 +276,8 @@ export let Name = module (
             }
             total = total + 1 + label.length;
         }
-        return if (total > MaxNameLength) -> "name longer than 255 bytes"
-            else -> "";
+        return if (total > MaxNameLength) "name longer than 255 bytes"
+            else "";
     };
 
     /// @brief A parse error.

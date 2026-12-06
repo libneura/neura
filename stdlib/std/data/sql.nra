@@ -233,7 +233,7 @@ export let Sql = module (
         if (code == 21) {
             return ErrorKind.ConstraintViolation;
         }
-        return if (code == 22) -> ErrorKind.Serialization else -> ErrorKind.Other;
+        return if (code == 22) ErrorKind.Serialization else ErrorKind.Other;
     };
 
     /// @brief An SQL error value.

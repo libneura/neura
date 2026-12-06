@@ -331,8 +331,8 @@ export let SocketOptions = module (
         if (option == 10 || option == 11) {
             return true;
         }
-        return if (option == 12) -> kind == SocketKind.Udp
-            else -> tcp;
+        return if (option == 12) kind == SocketKind.Udp
+            else tcp;
     };
 
     /// @brief 1 for true, 0 for false.

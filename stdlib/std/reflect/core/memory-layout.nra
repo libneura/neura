@@ -26,7 +26,7 @@ export let MemoryLayout = module (
         if (text == "reference") {
             return Form.Reference;
         }
-        return if (text == "any") -> Form.Any;
-        else -> Form.Word;
+        return if (text == "any") Form.Any
+        else Form.Word;
     };
 );

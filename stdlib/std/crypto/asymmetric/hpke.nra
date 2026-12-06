@@ -313,7 +313,7 @@ export let Hpke = module (
         if (is_montgomery(kem)) {
             last shared = if (kem == Kem.DhKemX25519HkdfSha256) montgomery.x25519(private_bytes, public_bytes)
                 else montgomery.x448(private_bytes, public_bytes);
-            return if (constant_time.ct_eq(shared, words.zeros(shared.length))) -> new else -> shared;
+            return if (constant_time.ct_eq(shared, words.zeros(shared.length))) new else shared;
         }
         last curve = new weierstrass.Curve(curve_of(kem));
         match (curve.decode(public_bytes)) {

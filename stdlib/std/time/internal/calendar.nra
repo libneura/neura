@@ -51,9 +51,9 @@ export let Calendar = module (
     .Pure
     export let month_length = func(year: int64, month: int) -> int {
         if (month == 2) {
-            return if (is_leap(year)) -> 29 else -> 28;
+            return if (is_leap(year)) 29 else 28;
         }
-        return if (month == 4 || month == 6 || month == 9 || month == 11) -> 30 else -> 31;
+        return if (month == 4 || month == 6 || month == 9 || month == 11) 30 else 31;
     };
 
     /// @brief Days since 1970-01-01.
@@ -116,7 +116,7 @@ export let Calendar = module (
         if (year < 0) {
             return "-" .. padded(-year, 4);
         }
-        return if (year > 9999) -> "+" .. year.to_string() else -> padded(year, 4);
+        return if (year > 9999) "+" .. year.to_string() else padded(year, 4);
     };
 
     /// @brief Formats a Gregorian date with a signed extended year when required.
@@ -206,7 +206,7 @@ export let Calendar = module (
         /// @brief The byte at the cursor, or -1 at the end or after a failure.
         .Pure
         export let peek = func -> int {
-            return if (failed || cursor >= source.byte_length) -> -1 else -> source.byte_at(cursor) as int;
+            return if (failed || cursor >= source.byte_length) -1 else source.byte_at(cursor) as int;
         };
 
         /// @brief Tests whether the next byte is an ASCII decimal digit.
@@ -348,7 +348,7 @@ export let Calendar = module (
             scan.out_of_range(start, "year out of range");
             return 0;
         }
-        return if (negative) -> -(value as int64) else -> value as int64;
+        return if (negative) -(value as int64) else value as int64;
     };
 
     /// @brief Two digits from `low` through `high`; OutOfRange at the field.
@@ -412,6 +412,6 @@ export let Calendar = module (
             scan.out_of_range(start, "zone offset out of range");
             return 0;
         }
-        return if (negative) -> -total else -> total;
+        return if (negative) -total else total;
     };
 );

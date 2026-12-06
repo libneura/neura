@@ -44,7 +44,7 @@ export let UnicodeNameLookup = module (
         if (special >= 0) {
             return special_name(point, special);
         }
-        return if (point < 32 || (point >= 127 && point <= 159)) -> "" else -> stored_name(point);
+        return if (point < 32 || (point >= 127 && point <= 159)) "" else stored_name(point);
     };
 
     /// @brief The code point that a Java name or a Unicode name names, after removing leading and trailing
@@ -261,7 +261,7 @@ export let UnicodeNameLookup = module (
                 high = middle;
             }
         }
-        return if (low == 0 || number(names.SpecialLasts, (low - 1) << 2) < point) -> -1 else -> low - 1;
+        return if (low == 0 || number(names.SpecialLasts, (low - 1) << 2) < point) -1 else low - 1;
     };
 
     /// @brief The Unicode name of a code point in Special range `special`, or the empty string.

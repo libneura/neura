@@ -245,8 +245,8 @@ export let DynamicCertResolver = module (
             || strings.index_of_from(key, "-----END ", begin) < 0) {
             return invalid("the key is not a PEM private key");
         }
-        return if (candidate.trust_pem.byte_length > 0 && count_certificates(candidate.trust_pem) < 1) -> invalid("the trust bundle holds no complete PEM certificate")
-            else -> Result<CertificateBundle>.Ok(candidate);
+        return if (candidate.trust_pem.byte_length > 0 && count_certificates(candidate.trust_pem) < 1) invalid("the trust bundle holds no complete PEM certificate")
+            else Result<CertificateBundle>.Ok(candidate);
     };
 
     /// @brief The number of complete BEGIN/END CERTIFICATE blocks.

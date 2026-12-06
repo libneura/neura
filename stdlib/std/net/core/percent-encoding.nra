@@ -29,8 +29,8 @@ export let PercentEncoding = module (
     /// @brief Tests whether a byte is ALPHA, DIGIT, `-`, `.`, `_`, or `~` (RFC 3986 section 2.3).
     .[Pure, ThreadSafe]
     export let is_unreserved = func(b: uint8) -> bool {
-        return if ((b >= 65 && b <= 90) || (b >= 97 && b <= 122) || (b >= 48 && b <= 57)) -> true
-            else -> b == 45 or 46 or 95 or 126;
+        return if ((b >= 65 && b <= 90) || (b >= 97 && b <= 122) || (b >= 48 && b <= 57)) true
+            else b == 45 or 46 or 95 or 126;
     };
 
     /// @brief Tests whether a byte is one of the sub-delims `!$&'()*+,;=` (RFC 3986 section 2.2).
@@ -103,8 +103,8 @@ export let PercentEncoding = module (
         last output: uint8[list] = new;
         last offsets: int[list] = new;
         last bad = decode_into(text, plus_as_space: false, output: output, offsets: offsets);
-        return if (bad >= 0) -> Result<uint8[list]>.Err(bad_triplet(bad))
-            else -> Result<uint8[list]>.Ok(output);
+        return if (bad >= 0) Result<uint8[list]>.Err(bad_triplet(bad))
+            else Result<uint8[list]>.Ok(output);
     };
 
     /// @brief The offset of the first byte that is neither kept by the set nor the start of a well-formed
@@ -160,8 +160,8 @@ export let PercentEncoding = module (
     /// @brief Tests whether the text has a well-formed `%XX` triplet at the offset.
     .[Pure, ThreadSafe]
     export let is_triplet = func(text: string, offset: int) -> bool {
-        return if (offset + 2 >= text.byte_length || text.byte_at(offset) != 37) -> false
-            else -> hex_value(text.byte_at(offset + 1)) >= 0 && hex_value(text.byte_at(offset + 2)) >= 0;
+        return if (offset + 2 >= text.byte_length || text.byte_at(offset) != 37) false
+            else hex_value(text.byte_at(offset + 1)) >= 0 && hex_value(text.byte_at(offset + 2)) >= 0;
     };
 
     /// @brief The value of an ASCII hex digit in either case, or -1.
@@ -173,8 +173,8 @@ export let PercentEncoding = module (
         if (b >= 65 && b <= 70) {
             return (b as int) - 55;
         }
-        return if (b >= 97 && b <= 102) -> (b as int) - 87
-            else -> -1;
+        return if (b >= 97 && b <= 102) (b as int) - 87
+            else -1;
     };
 
     // Internal helpers.

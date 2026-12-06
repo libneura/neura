@@ -88,7 +88,7 @@ export let LocalDate = module (
             if (month != other.month) {
                 return order(month < other.month);
             }
-            return if (day != other.day) -> order(day < other.day) else -> Ordering.Equal;
+            return if (day != other.day) order(day < other.day) else Ordering.Equal;
         };
 
         /// @brief Tests whether the year, month, and day all agree.
@@ -169,7 +169,7 @@ export let LocalDate = module (
             trap_with_message("invalid argument: date out of range");
         }
         last length = calendar.month_length(year, month);
-        return if (day > length) -> new(year as int, month, length) else -> new(year as int, month, day);
+        return if (day > length) new(year as int, month, length) else new(year as int, month, day);
     };
 
     /// @brief Converts an unequal comparison to Less or Greater.

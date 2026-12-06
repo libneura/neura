@@ -183,7 +183,7 @@ export let PrivateKeyInfo = module (
         if (dotted == oids.Aes128Cbc || dotted == oids.Aes128Gcm) {
             return 16;
         }
-        return if (dotted == oids.Aes192Cbc || dotted == oids.Aes192Gcm) -> 24 else -> 32;
+        return if (dotted == oids.Aes192Cbc || dotted == oids.Aes192Gcm) 24 else 32;
     };
 
     let derive = func(prf: string, password: uint8[list], salt: uint8[list], iterations: int, length: int)

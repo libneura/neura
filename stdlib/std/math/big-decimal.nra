@@ -201,7 +201,7 @@ export let BigDecimal = module (
             last sa = unscaled.sign();
             last sb = other.unscaled.sign();
             if (sa != sb) {
-                return if (sa < sb) -> Ordering.Less else -> Ordering.Greater;
+                return if (sa < sb) Ordering.Less else Ordering.Greater;
             }
             if (sa == 0) {
                 return Ordering.Equal;
@@ -213,7 +213,7 @@ export let BigDecimal = module (
                 last ea = (digit_count(unscaled) as int64) - (scale as int64);
                 last eb = (digit_count(other.unscaled) as int64) - (other.scale as int64);
                 if (ea != eb) {
-                    return if ((ea < eb) == (sa > 0)) -> Ordering.Less else -> Ordering.Greater;
+                    return if ((ea < eb) == (sa > 0)) Ordering.Less else Ordering.Greater;
                 }
             }
             if (gap >= 0) {
@@ -247,7 +247,7 @@ export let BigDecimal = module (
                 text = "-";
             }
             if (scale <= 0) {
-                return if (unscaled.is_zero()) -> "0" else -> text + digits + zeros_text(-(scale as int64));
+                return if (unscaled.is_zero()) "0" else text + digits + zeros_text(-(scale as int64));
             }
             last length = digits.byte_length;
             if (length > scale) {
@@ -403,13 +403,13 @@ export let BigDecimal = module (
 
     /// @brief value * 10^k for k >= 0; k beyond the int range traps (reason 1).
     let times_power_of_ten = func(value: BigInteger, k: int64) -> BigInteger {
-        return if (k == 0 || value.is_zero()) -> value else -> value.multiply(power_of_ten(k as int));
+        return if (k == 0 || value.is_zero()) value else value.multiply(power_of_ten(k as int));
     };
 
     /// @brief The number of decimal digits of |value|; 1 for zero.
     let digit_count = func(value: BigInteger) -> int {
         last text = value.to_string();
-        return if (value.sign() < 0) -> text.byte_length - 1 else -> text.byte_length;
+        return if (value.sign() < 0) text.byte_length - 1 else text.byte_length;
     };
 
     /// @brief value / 10^k rounded with mode, for k >= 0. When 10^k has more digits than value the quotient is

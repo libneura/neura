@@ -73,7 +73,7 @@ export let PublicKeyInfo = module (
                     if (parameter_set == "P-384") {
                         return 384;
                     }
-                    return if (parameter_set == "P-521") -> 521 else -> 256;
+                    return if (parameter_set == "P-521") 521 else 256;
                 },
                 KeyAlgorithm.Ed25519 => {
                     return 256;

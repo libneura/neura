@@ -497,7 +497,7 @@ export let Ecdsa = module (
             }
             at = end;
         }
-        return if (at != der.length) -> fail else -> out;
+        return if (at != der.length) fail else out;
     };
 
     /// @brief [r, s] of r || s with both from 1 to n - 1, or an empty list.

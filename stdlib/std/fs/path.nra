@@ -310,6 +310,6 @@ export let Path = module (
         if (a.byte_length < b.byte_length) {
             return Ordering.Less;
         }
-        return if (a.byte_length > b.byte_length) -> Ordering.Greater else -> Ordering.Equal;
+        return if (a.byte_length > b.byte_length) Ordering.Greater else Ordering.Equal;
     };
 );

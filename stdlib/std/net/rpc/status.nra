@@ -79,8 +79,8 @@ export let Status = module (
     /// @brief The code with that number, or `None` outside 0 to 16.
     .NoDiscard
     export let of_number = func(value: int) -> Optional<Code> {
-        return if (value < 0 || value > 16) -> Optional<Code>.None
-            else -> Optional<Code>.Some(all()[value]);
+        return if (value < 0 || value > 16) Optional<Code>.None
+            else Optional<Code>.Some(all()[value]);
     };
 
     /// @brief The canonical name, such as `DEADLINE_EXCEEDED`.
@@ -116,8 +116,8 @@ export let Status = module (
         if (http_status == 404) {
             return Code.Unimplemented;
         }
-        return if (http_status == 429 or 502 or 503 or 504) -> Code.Unavailable
-            else -> Code.Unknown;
+        return if (http_status == 429 or 502 or 503 or 504) Code.Unavailable
+            else Code.Unknown;
     };
 
     /// @brief The HTTP status of a code per google/rpc/code.proto ("HTTP Mapping"), for gateways that answer a
@@ -286,8 +286,8 @@ export let Status = module (
                     Result.Ok(parts) => if (parts.length == 1) parts[0] else new,
                     Result.Err(e) => new,
                 };
-                return if (details.length > 0 && !details_agree(details, number(code))) -> of(code, message)
-                    else -> new RpcStatus(code, message, details);
+                return if (details.length > 0 && !details_agree(details, number(code))) of(code, message)
+                    else new RpcStatus(code, message, details);
             },
         }
     };
@@ -423,7 +423,7 @@ export let Status = module (
         if (b >= 65 && b <= 70) {
             return (b - 55) as int;
         }
-        return if (b >= 97 && b <= 102) -> (b - 87) as int
-            else -> -1;
+        return if (b >= 97 && b <= 102) (b - 87) as int
+            else -1;
     };
 );

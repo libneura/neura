@@ -134,7 +134,7 @@ export let UnicodeCharacter = module (
         if (code_point >= 65313 && code_point <= 65338) {
             return (code_point - 65303) as int;
         }
-        return if (code_point >= 65345 && code_point <= 65370) -> (code_point - 65335) as int else -> -1;
+        return if (code_point >= 65345 && code_point <= 65370) (code_point - 65335) as int else -1;
     };
 
     /// @brief Java's getNumericValue over the Unicode Numeric_Value property: 10 through 35 for Latin letters,

@@ -26,7 +26,7 @@ export let ZoneOffset = module (
             if (total_seconds < other.total_seconds) {
                 return Ordering.Less;
             }
-            return if (total_seconds > other.total_seconds) -> Ordering.Greater else -> Ordering.Equal;
+            return if (total_seconds > other.total_seconds) Ordering.Greater else Ordering.Equal;
         };
 
         /// @brief Tests equality of offsets in seconds.

@@ -55,8 +55,8 @@ export let Framing = module (
         if (token == "gzip") {
             return Optional<Compression>.Some(Compression.Gzip);
         }
-        return if (token == "deflate") -> Optional<Compression>.Some(Compression.Deflate)
-            else -> Optional<Compression>.None;
+        return if (token == "deflate") Optional<Compression>.Some(Compression.Deflate)
+            else Optional<Compression>.None;
     };
 
     /// @brief Compresses one message: a gzip member for `gzip`, a zlib stream for `deflate`; identity returns the

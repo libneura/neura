@@ -37,7 +37,7 @@ export let CryptoPolicy = module (
         if (code == 1) {
             return Policy.Fips140_3;
         }
-        return if (code == 2) -> Policy.Cnsa2_0 else -> Policy.Modern;
+        return if (code == 2) Policy.Cnsa2_0 else Policy.Modern;
     };
 
     /// @brief Whether the policy allows the algorithm.

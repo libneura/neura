@@ -366,7 +366,7 @@ export let ModelHost = module (
         };
 
         export let link = func(path: string) -> string {
-            return if (hash_routing) -> "#" .. path else -> path;
+            return if (hash_routing) "#" .. path else path;
         };
 
         export let focus = func(root: uint64, element_id: string) -> bool {

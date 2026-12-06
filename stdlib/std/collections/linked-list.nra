@@ -169,14 +169,14 @@ export let LinkedList = module (
         .NoDiscard
         export let first_or_none = func -> optional.Optional<T> {
             last node = head;
-            return if (node == nil) -> optional.Optional<T>.None else -> optional.Optional<T>.Some(node.value);
+            return if (node == nil) optional.Optional<T>.None else optional.Optional<T>.Some(node.value);
         };
 
         /// @brief Returns the last element as `Some`, or `None` when empty.
         .NoDiscard
         export let last_or_none = func -> optional.Optional<T> {
             last node = tail;
-            return if (node == nil) -> optional.Optional<T>.None else -> optional.Optional<T>.Some(node.value);
+            return if (node == nil) optional.Optional<T>.None else optional.Optional<T>.Some(node.value);
         };
 
         /// @brief The first element, or None when empty.

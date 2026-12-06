@@ -98,12 +98,12 @@ export let Instant = module (
         .Pure
         export let compare_to = func(other: Instant) -> Ordering {
             if (epoch_seconds != other.epoch_seconds) {
-                return if (epoch_seconds < other.epoch_seconds) -> Ordering.Less else -> Ordering.Greater;
+                return if (epoch_seconds < other.epoch_seconds) Ordering.Less else Ordering.Greater;
             }
             if (nanos < other.nanos) {
                 return Ordering.Less;
             }
-            return if (nanos > other.nanos) -> Ordering.Greater else -> Ordering.Equal;
+            return if (nanos > other.nanos) Ordering.Greater else Ordering.Equal;
         };
 
         /// @brief Tests equality of epoch seconds and nanosecond adjustments.

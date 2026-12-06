@@ -270,7 +270,7 @@ export let Regex = module (
         /// @brief Searches from a validated byte offset and wraps any matching capture offsets.
         let match_at = func(input: string, offset: int) -> RegexMatch {
             last slots = machine.search(program, input, offset, machine.Leftmost);
-            return if (slots.length == 0) -> nil else -> new(input, slots, names);
+            return if (slots.length == 0) nil else new(input, slots, names);
         };
 
         /// @brief Builds replacement output from the replacement template and supplied matches.
@@ -432,7 +432,7 @@ export let Regex = module (
         if (lead < 224) {
             return 2;
         }
-        return if (lead < 240) -> 3 else -> 4;
+        return if (lead < 240) 3 else 4;
     };
 
     /// @brief Appends a half-open string byte range to the output list.

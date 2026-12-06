@@ -140,8 +140,8 @@ export let SocketAddr = module (
             }
             port = port * 10 + b - 48;
         }
-        return if (port > 65535) -> failed(ParseErrorKind.OutOfRange, start, "port above 65535")
-            else -> Result<SocketAddr>.Ok(new SocketAddr(ip, port));
+        return if (port > 65535) failed(ParseErrorKind.OutOfRange, start, "port above 65535")
+            else Result<SocketAddr>.Ok(new SocketAddr(ip, port));
     };
 
     /// @brief Creates a socket-address parse error at a UTF-8 byte offset.

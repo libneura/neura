@@ -151,8 +151,8 @@ export let Http = module (
             }
             last chunk = source.read(max)?;
             total = total + (chunk.length as int64);
-            return if (total > limit) -> Result<uint8[list]>.Err(too_large(limit))
-                else -> Result<uint8[list]>.Ok(chunk);
+            return if (total > limit) Result<uint8[list]>.Err(too_large(limit))
+                else Result<uint8[list]>.Ok(chunk);
         };
 
         /// @brief Bytes read so far.
@@ -507,8 +507,8 @@ export let Http = module (
         /// @brief The authenticated principal, set by `require`.
         .NoDiscard
         export let principal = func -> Optional<Principal> {
-            return if (identity.length == 0) -> Optional<Principal>.None
-                else -> Optional<Principal>.Some(identity[0]);
+            return if (identity.length == 0) Optional<Principal>.None
+                else Optional<Principal>.Some(identity[0]);
         };
 
         /// @brief The whole body within `body_limit`, read once and kept. Fails with "http.body_too_large" past
@@ -658,8 +658,8 @@ export let Http = module (
 
         /// @brief The text "Response(STATUS, N bytes)" or "Response(STATUS, streamed)".
         export override let to_string = func -> string {
-            return if (streamed) -> "Response(" .. status.to_string() .. ", streamed)"
-                else -> "Response(" .. status.to_string() .. ", " .. content.length.to_string() .. " bytes)";
+            return if (streamed) "Response(" .. status.to_string() .. ", streamed)"
+                else "Response(" .. status.to_string() .. ", " .. content.length.to_string() .. " bytes)";
         };
     );
 
@@ -1171,8 +1171,8 @@ export let Http = module (
         /// lists the problems.
         .NoDiscard
         export let check = func -> Result<Unit> {
-            return if (problems.length == 0) -> Result<Unit>.Ok(Unit.Value)
-                else -> Result<Unit>.Err(errors.custom("http.router.invalid", strings.join(problems, "; ")));
+            return if (problems.length == 0) Result<Unit>.Ok(Unit.Value)
+                else Result<Unit>.Err(errors.custom("http.router.invalid", strings.join(problems, "; ")));
         };
 
         /// @brief The registration problems, as a new list.
@@ -1408,8 +1408,8 @@ export let Http = module (
         while (i < token.byte_length && token.byte_at(i) == 61) {
             i++;
         }
-        return if (i != token.byte_length) -> Optional<string>.None
-            else -> Optional<string>.Some(token);
+        return if (i != token.byte_length) Optional<string>.None
+            else Optional<string>.Some(token);
     };
 
     /// @brief A middleware that requires a principal: 401 with the envelope (and `WWW-Authenticate: Bearer` for
@@ -1438,8 +1438,8 @@ export let Http = module (
     .NoDiscard
     export let same_origin = func -> func(Request, Next) -> Result<Response> =>
         new func(request: Request, next: Next) -> Result<Response> {
-            return if (methods.is_safe_name(request.method) || is_same_origin(request)) -> next.call(request)
-                else -> Result<Response>.Ok(envelope(403, "forbidden", "cross-origin request refused", request.request_id));
+            return if (methods.is_safe_name(request.method) || is_same_origin(request)) next.call(request)
+                else Result<Response>.Ok(envelope(403, "forbidden", "cross-origin request refused", request.request_id));
         };
 
     /// @brief Whether `request` shows a same-origin `Sec-Fetch-Site` or `Origin`.
@@ -1618,8 +1618,8 @@ export let Http = module (
             if (request.method == "OPTIONS" && optional_is_some(requested_method)) {
                 last wanted = optional_text(requested_method);
                 last wanted_headers = optional_text(request.header("Access-Control-Request-Headers"));
-                return if (policy.admits_origin(origin) && policy.admits_method(wanted) && policy.admits_headers(wanted_headers)) -> Result<Response>.Ok(policy.preflight(origin))
-                    else -> Result<Response>.Ok(envelope(403, "forbidden", "cross-origin request refused", request.request_id));
+                return if (policy.admits_origin(origin) && policy.admits_method(wanted) && policy.admits_headers(wanted_headers)) Result<Response>.Ok(policy.preflight(origin))
+                    else Result<Response>.Ok(envelope(403, "forbidden", "cross-origin request refused", request.request_id));
             }
             last response = next.call(request)?;
             if (policy.admits_origin(origin)) {
@@ -1901,8 +1901,8 @@ export let Http = module (
         if (b >= 65 && b <= 70) {
             return (b as int) - 55;
         }
-        return if (b >= 97 && b <= 102) -> (b as int) - 87
-            else -> -1;
+        return if (b >= 97 && b <= 102) (b as int) - 87
+            else -1;
     };
 
     /// @brief The path of a request target: origin form up to "?", the path of an absolute form, "*" as is.
@@ -1918,15 +1918,15 @@ export let Http = module (
             start = slash;
         }
         last question = strings.index_of_from(target, "?", start);
-        return if (question < 0) -> target.slice(start, target.byte_length)
-            else -> target.slice(start, question);
+        return if (question < 0) target.slice(start, target.byte_length)
+            else target.slice(start, question);
     };
 
     /// @brief The query of a request target without "?", or "".
     let query_of = func(target: string) -> string {
         last question = strings.index_of(target, "?");
-        return if (question < 0) -> ""
-            else -> target.slice(question + 1, target.byte_length);
+        return if (question < 0) ""
+            else target.slice(question + 1, target.byte_length);
     };
 
     /// @brief The segments of a path: "/" has none; "/a/b" has "a" and "b"; "/a/" has "a" and "".
@@ -2074,8 +2074,8 @@ export let Http = module (
         if (strings.starts_with(text, "http://") && strings.ends_with(text, ":80")) {
             return text.slice(0, text.byte_length - 3);
         }
-        return if (strings.starts_with(text, "https://") && strings.ends_with(text, ":443")) -> text.slice(0, text.byte_length - 4)
-            else -> text;
+        return if (strings.starts_with(text, "https://") && strings.ends_with(text, ":443")) text.slice(0, text.byte_length - 4)
+            else text;
     };
 
     /// @brief Whether `b` is a b64token character other than "=" (RFC 6750 section 2.1).

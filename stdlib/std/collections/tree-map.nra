@@ -82,13 +82,13 @@ export let TreeMap = module (
         .NoDiscard
         export let get = func(key: K) -> optional.Optional<V> {
             last node = find_node(key);
-            return if (node == nil) -> optional.Optional<V>.None else -> optional.Optional<V>.Some(node.value);
+            return if (node == nil) optional.Optional<V>.None else optional.Optional<V>.Some(node.value);
         };
 
         /// @brief Returns the associated value, or `fallback` when the key is absent.
         export let get_or = func(key: K, fallback: V) -> V {
             last node = find_node(key);
-            return if (node == nil) -> fallback else -> node.value;
+            return if (node == nil) fallback else node.value;
         };
 
         /// @brief Returns the associated value. Traps with `no such element` when the key is absent.
@@ -757,7 +757,7 @@ export let TreeMap = module (
 
         /// @brief Returns the node's key as `Some`, or `None` for `nil`.
         let key_of = func(node: Node<K, V> = nil) -> optional.Optional<K> {
-            return if (node == nil) -> optional.Optional<K>.None else -> optional.Optional<K>.Some(node.key);
+            return if (node == nil) optional.Optional<K>.None else optional.Optional<K>.Some(node.key);
         };
 
         /// @brief Returns the node's entry as `Some`, or `None` for `nil`.
@@ -771,7 +771,7 @@ export let TreeMap = module (
 
         /// @brief Returns the cached subtree height, or zero for `nil`.
         let height_of = func(node: Node<K, V> = nil) -> int {
-            return if (node == nil) -> 0 else -> node.height;
+            return if (node == nil) 0 else node.height;
         };
 
         /// @brief Returns the least-key node in the subtree, or `nil` for an empty subtree.
@@ -934,6 +934,6 @@ export let TreeMap = module (
 
     /// @brief Returns the greater of the two integer arguments.
     let larger = func(a: int, b: int) -> int {
-        return if (a > b) -> a else -> b;
+        return if (a > b) a else b;
     };
 );

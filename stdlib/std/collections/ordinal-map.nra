@@ -110,7 +110,7 @@ export let OrdinalMap = module (
         /// @brief Returns the associated value, or `fallback` when the key is absent.
         export let get_or = func(key: int, fallback: V) -> V {
             last slot = position[key];
-            return if (slot < 0) -> fallback else -> dense_values[slot];
+            return if (slot < 0) fallback else dense_values[slot];
         };
 
         /// @brief Returns the associated value. Traps with `no such element` when the key is absent.

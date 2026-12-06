@@ -78,7 +78,7 @@ export let FloatText = module (
         last bias = (1 << (w - 1)) - 1;
         last fraction = bits & fraction_mask(f);
         if (exponent_field == (1 << w) - 1) {
-            return if (fraction != 0) -> nan_bits(f, w) else -> bits;
+            return if (fraction != 0) nan_bits(f, w) else bits;
         }
         last sign = bits & sign_mask(f, w);
         last negative = sign != 0;
@@ -102,7 +102,7 @@ export let FloatText = module (
             } else if (mode == 4) {
                 up = exponent == -1 && fraction != 0;
             }
-            return if (up) -> sign | ((bias as uint64) << f) else -> sign;
+            return if (up) sign | ((bias as uint64) << f) else sign;
         }
         last count = f - exponent;
         last unit = one << count;
@@ -320,7 +320,7 @@ export let FloatText = module (
         }
         last near = fast_path(digits, scale, sticky, f, w);
         if (near > 0.0) {
-            return if (negative) -> Parsed.Near(-near) else -> Parsed.Near(near);
+            return if (negative) Parsed.Near(-near) else Parsed.Near(near);
         }
         return Parsed.Bits(sign | exact_bits(digits, scale, sticky, f, w));
     };
@@ -343,7 +343,7 @@ export let FloatText = module (
             if (scale >= 0 && scale <= 22) {
                 return mantissa * exact_power(scale as int);
             }
-            return if (scale < 0 && scale >= -22) -> mantissa / exact_power((-scale) as int) else -> 0.0;
+            return if (scale < 0 && scale >= -22) mantissa / exact_power((-scale) as int) else 0.0;
         }
         let magnitude = scale;
         if (magnitude < 0) {
@@ -363,7 +363,7 @@ export let FloatText = module (
         if (scale < 0) {
             near = mantissa / power;
         }
-        return if (near_midpoint(near, f, w)) -> 0.0 else -> near;
+        return if (near_midpoint(near, f, w)) 0.0 else near;
     };
 
     /// @brief Whether a midpoint between two values of the format lies within 16 float64 units of `near`, a
@@ -388,7 +388,7 @@ export let FloatText = module (
         last unit = one << dropped_count;
         last dropped = significand & (unit - 1);
         last half = unit >> 1;
-        return if (dropped >= half) -> dropped - half <= 16 else -> half - dropped <= 16;
+        return if (dropped >= half) dropped - half <= 16 else half - dropped <= 16;
     };
 
     /// @brief The magnitude bits of digits * 10^scale (plus a positive tail when `sticky`), rounded once to the
@@ -504,12 +504,12 @@ export let FloatText = module (
         if ((bits & exponent) != exponent) {
             return "";
         }
-        return if ((bits & fraction_mask(f)) != 0) -> "NaN" else -> sign_text(bits, f, w) .. "Infinity";
+        return if ((bits & fraction_mask(f)) != 0) "NaN" else sign_text(bits, f, w) .. "Infinity";
     };
 
     /// @brief Returns a minus sign when the bit pattern has its sign bit set.
     let sign_text = func(bits: uint64, f: int, w: int) -> string {
-        return if ((bits & sign_mask(f, w)) != 0) -> "-" else -> "";
+        return if ((bits & sign_mask(f, w)) != 0) "-" else "";
     };
 
     /// @brief The integer significand of a finite value: value = significand * 2^exponent_of.
@@ -526,7 +526,7 @@ export let FloatText = module (
     let exponent_of = func(bits: uint64, f: int, w: int) -> int {
         last field = ((bits & exponent_mask(f, w)) >> f) as int;
         last bias = (1 << (w - 1)) - 1;
-        return if (field == 0) -> 1 - bias - f else -> field - bias - f;
+        return if (field == 0) 1 - bias - f else field - bias - f;
     };
 
     /// @brief floor(2 * significand * 2^exponent * 10^power) and whether it is exact.
@@ -588,7 +588,7 @@ export let FloatText = module (
     /// @brief Divides two integers with the quotient rounded toward negative infinity.
     let floor_div = func(a: int, b: int) -> int {
         last quotient = a / b;
-        return if (a % b != 0 && (a < 0) != (b < 0)) -> quotient - 1 else -> quotient;
+        return if (a % b != 0 && (a < 0) != (b < 0)) quotient - 1 else quotient;
     };
 
     /// @brief Creates a parse failure with a UTF-8 byte offset.

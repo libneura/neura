@@ -105,8 +105,8 @@ export let CacheControl = module (
         .NoDiscard
         export let argument = func(name: string) -> Optional<string> {
             last at = find(strings.to_ascii_lower(name));
-            return if (at < 0) -> Optional<string>.None
-                else -> directives[at].argument;
+            return if (at < 0) Optional<string>.None
+                else directives[at].argument;
         };
 
         /// @brief `max-age` (request, section 5.2.1.1; response, section 5.2.2.1) in seconds; an invalid
@@ -370,8 +370,8 @@ export let CacheControl = module (
     /// @brief An argument as written: quoted for the field lists of no-cache and private and for anything that
     /// is not a token.
     let write_argument = func(name: string, text: string) -> string {
-        return if (name == "no-cache" || name == "private" || !headers.is_token(text)) -> quote(text)
-            else -> text;
+        return if (name == "no-cache" || name == "private" || !headers.is_token(text)) quote(text)
+            else text;
     };
 
     /// @brief Parses `text` into `list`; returns the offset of the first malformed element, or -1.
@@ -462,8 +462,8 @@ export let CacheControl = module (
                 continue;
             }
             if (b == 34) {
-                return if (i + 1 != end) -> Optional<string>.None
-                    else -> Optional<string>.Some(out .. text.slice(segment, i));
+                return if (i + 1 != end) Optional<string>.None
+                    else Optional<string>.Some(out .. text.slice(segment, i));
             }
             if ((b < 32 && b != 9) || b == 127) {
                 return Optional<string>.None;

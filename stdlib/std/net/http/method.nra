@@ -49,8 +49,8 @@ export let Method = module (
         if (text == "TRACE") {
             return Optional<HttpMethod>.Some(HttpMethod.Trace);
         }
-        return if (text == "PATCH") -> Optional<HttpMethod>.Some(HttpMethod.Patch)
-            else -> Optional<HttpMethod>.None;
+        return if (text == "PATCH") Optional<HttpMethod>.Some(HttpMethod.Patch)
+            else Optional<HttpMethod>.None;
     };
 
     /// @brief The method's token.

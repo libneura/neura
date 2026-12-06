@@ -243,7 +243,7 @@ export let Native = module (
         }
         last width = size * 8;
         last limit: uint64 = (1 as uint64) << width;
-        return if (bits < (limit >> 1)) -> bits as int64 else -> (bits as int64) - (limit as int64);
+        return if (bits < (limit >> 1)) bits as int64 else (bits as int64) - (limit as int64);
     };
 
     /// @brief Traps through fail and satisfies an int64 result.

@@ -218,7 +218,7 @@ export let UnicodeBlock = module (
                             if (index < 8) {
                                 return UnicodeBlock.CombiningDiacriticalMarks;
                             }
-                            return if (index < 9) -> UnicodeBlock.GreekAndCoptic else -> UnicodeBlock.Cyrillic;
+                            return if (index < 9) UnicodeBlock.GreekAndCoptic else UnicodeBlock.Cyrillic;
                         }
                         if (index < 15) {
                             if (index < 12) {
@@ -230,18 +230,18 @@ export let UnicodeBlock = module (
                             if (index < 13) {
                                 return UnicodeBlock.Hebrew;
                             }
-                            return if (index < 14) -> UnicodeBlock.Arabic else -> UnicodeBlock.Syriac;
+                            return if (index < 14) UnicodeBlock.Arabic else UnicodeBlock.Syriac;
                         }
                         if (index < 18) {
                             if (index < 16) {
                                 return UnicodeBlock.ArabicSupplement;
                             }
-                            return if (index < 17) -> UnicodeBlock.Thaana else -> UnicodeBlock.NKo;
+                            return if (index < 17) UnicodeBlock.Thaana else UnicodeBlock.NKo;
                         }
                         if (index < 19) {
                             return UnicodeBlock.Samaritan;
                         }
-                        return if (index < 20) -> UnicodeBlock.Mandaic else -> UnicodeBlock.SyriacSupplement;
+                        return if (index < 20) UnicodeBlock.Mandaic else UnicodeBlock.SyriacSupplement;
                     }
                     if (index < 32) {
                         if (index < 26) {
@@ -254,33 +254,33 @@ export let UnicodeBlock = module (
                             if (index < 24) {
                                 return UnicodeBlock.Devanagari;
                             }
-                            return if (index < 25) -> UnicodeBlock.Bengali else -> UnicodeBlock.Gurmukhi;
+                            return if (index < 25) UnicodeBlock.Bengali else UnicodeBlock.Gurmukhi;
                         }
                         if (index < 29) {
                             if (index < 27) {
                                 return UnicodeBlock.Gujarati;
                             }
-                            return if (index < 28) -> UnicodeBlock.Oriya else -> UnicodeBlock.Tamil;
+                            return if (index < 28) UnicodeBlock.Oriya else UnicodeBlock.Tamil;
                         }
                         if (index < 30) {
                             return UnicodeBlock.Telugu;
                         }
-                        return if (index < 31) -> UnicodeBlock.Kannada else -> UnicodeBlock.Malayalam;
+                        return if (index < 31) UnicodeBlock.Kannada else UnicodeBlock.Malayalam;
                     }
                     if (index < 37) {
                         if (index < 34) {
-                            return if (index < 33) -> UnicodeBlock.Sinhala else -> UnicodeBlock.Thai;
+                            return if (index < 33) UnicodeBlock.Sinhala else UnicodeBlock.Thai;
                         }
                         if (index < 35) {
                             return UnicodeBlock.Lao;
                         }
-                        return if (index < 36) -> UnicodeBlock.Tibetan else -> UnicodeBlock.Myanmar;
+                        return if (index < 36) UnicodeBlock.Tibetan else UnicodeBlock.Myanmar;
                     }
                     if (index < 40) {
                         if (index < 38) {
                             return UnicodeBlock.Georgian;
                         }
-                        return if (index < 39) -> UnicodeBlock.HangulJamo else -> UnicodeBlock.Ethiopic;
+                        return if (index < 39) UnicodeBlock.HangulJamo else UnicodeBlock.Ethiopic;
                     }
                     if (index < 41) {
                         return UnicodeBlock.EthiopicSupplement;
@@ -294,15 +294,15 @@ export let UnicodeBlock = module (
                     if (index < 53) {
                         if (index < 48) {
                             if (index < 45) {
-                                return if (index < 44) -> UnicodeBlock.Ogham else -> UnicodeBlock.Runic;
+                                return if (index < 44) UnicodeBlock.Ogham else UnicodeBlock.Runic;
                             }
                             if (index < 46) {
                                 return UnicodeBlock.Tagalog;
                             }
-                            return if (index < 47) -> UnicodeBlock.Hanunoo else -> UnicodeBlock.Buhid;
+                            return if (index < 47) UnicodeBlock.Hanunoo else UnicodeBlock.Buhid;
                         }
                         if (index < 50) {
-                            return if (index < 49) -> UnicodeBlock.Tagbanwa else -> UnicodeBlock.Khmer;
+                            return if (index < 49) UnicodeBlock.Tagbanwa else UnicodeBlock.Khmer;
                         }
                         if (index < 51) {
                             return UnicodeBlock.Mongolian;
@@ -314,23 +314,23 @@ export let UnicodeBlock = module (
                     }
                     if (index < 58) {
                         if (index < 55) {
-                            return if (index < 54) -> UnicodeBlock.TaiLe else -> UnicodeBlock.NewTaiLue;
+                            return if (index < 54) UnicodeBlock.TaiLe else UnicodeBlock.NewTaiLue;
                         }
                         if (index < 56) {
                             return UnicodeBlock.KhmerSymbols;
                         }
-                        return if (index < 57) -> UnicodeBlock.Buginese else -> UnicodeBlock.TaiTham;
+                        return if (index < 57) UnicodeBlock.Buginese else UnicodeBlock.TaiTham;
                     }
                     if (index < 61) {
                         if (index < 59) {
                             return UnicodeBlock.CombiningDiacriticalMarksExtended;
                         }
-                        return if (index < 60) -> UnicodeBlock.Balinese else -> UnicodeBlock.Sundanese;
+                        return if (index < 60) UnicodeBlock.Balinese else UnicodeBlock.Sundanese;
                     }
                     if (index < 62) {
                         return UnicodeBlock.Batak;
                     }
-                    return if (index < 63) -> UnicodeBlock.Lepcha else -> UnicodeBlock.OlChiki;
+                    return if (index < 63) UnicodeBlock.Lepcha else UnicodeBlock.OlChiki;
                 }
                 if (index < 75) {
                     if (index < 69) {
@@ -375,7 +375,7 @@ export let UnicodeBlock = module (
                     if (index < 78) {
                         return UnicodeBlock.LetterlikeSymbols;
                     }
-                    return if (index < 79) -> UnicodeBlock.NumberForms else -> UnicodeBlock.Arrows;
+                    return if (index < 79) UnicodeBlock.NumberForms else UnicodeBlock.Arrows;
                 }
                 if (index < 83) {
                     if (index < 81) {
@@ -389,7 +389,7 @@ export let UnicodeBlock = module (
                 if (index < 84) {
                     return UnicodeBlock.OpticalCharacterRecognition;
                 }
-                return if (index < 85) -> UnicodeBlock.EnclosedAlphanumerics else -> UnicodeBlock.BoxDrawing;
+                return if (index < 85) UnicodeBlock.EnclosedAlphanumerics else UnicodeBlock.BoxDrawing;
             }
             if (index < 129) {
                 if (index < 107) {
@@ -433,7 +433,7 @@ export let UnicodeBlock = module (
                         if (index < 99) {
                             return UnicodeBlock.LatinExtendedC;
                         }
-                        return if (index < 100) -> UnicodeBlock.Coptic else -> UnicodeBlock.GeorgianSupplement;
+                        return if (index < 100) UnicodeBlock.Coptic else UnicodeBlock.GeorgianSupplement;
                     }
                     if (index < 104) {
                         if (index < 102) {
@@ -463,13 +463,13 @@ export let UnicodeBlock = module (
                         if (index < 110) {
                             return UnicodeBlock.Hiragana;
                         }
-                        return if (index < 111) -> UnicodeBlock.Katakana else -> UnicodeBlock.Bopomofo;
+                        return if (index < 111) UnicodeBlock.Katakana else UnicodeBlock.Bopomofo;
                     }
                     if (index < 115) {
                         if (index < 113) {
                             return UnicodeBlock.HangulCompatibilityJamo;
                         }
-                        return if (index < 114) -> UnicodeBlock.Kanbun else -> UnicodeBlock.BopomofoExtended;
+                        return if (index < 114) UnicodeBlock.Kanbun else UnicodeBlock.BopomofoExtended;
                     }
                     if (index < 116) {
                         return UnicodeBlock.CjkStrokes;
@@ -498,12 +498,12 @@ export let UnicodeBlock = module (
                     if (index < 124) {
                         return UnicodeBlock.YiRadicals;
                     }
-                    return if (index < 125) -> UnicodeBlock.Lisu else -> UnicodeBlock.Vai;
+                    return if (index < 125) UnicodeBlock.Lisu else UnicodeBlock.Vai;
                 }
                 if (index < 127) {
                     return UnicodeBlock.CyrillicExtendedB;
                 }
-                return if (index < 128) -> UnicodeBlock.Bamum else -> UnicodeBlock.ModifierToneLetters;
+                return if (index < 128) UnicodeBlock.Bamum else UnicodeBlock.ModifierToneLetters;
             }
             if (index < 151) {
                 if (index < 140) {
@@ -517,22 +517,22 @@ export let UnicodeBlock = module (
                         if (index < 132) {
                             return UnicodeBlock.CommonIndicNumberForms;
                         }
-                        return if (index < 133) -> UnicodeBlock.PhagsPa else -> UnicodeBlock.Saurashtra;
+                        return if (index < 133) UnicodeBlock.PhagsPa else UnicodeBlock.Saurashtra;
                     }
                     if (index < 137) {
                         if (index < 135) {
                             return UnicodeBlock.DevanagariExtended;
                         }
-                        return if (index < 136) -> UnicodeBlock.KayahLi else -> UnicodeBlock.Rejang;
+                        return if (index < 136) UnicodeBlock.KayahLi else UnicodeBlock.Rejang;
                     }
                     if (index < 138) {
                         return UnicodeBlock.HangulJamoExtendedA;
                     }
-                    return if (index < 139) -> UnicodeBlock.Javanese else -> UnicodeBlock.MyanmarExtendedB;
+                    return if (index < 139) UnicodeBlock.Javanese else UnicodeBlock.MyanmarExtendedB;
                 }
                 if (index < 145) {
                     if (index < 142) {
-                        return if (index < 141) -> UnicodeBlock.Cham else -> UnicodeBlock.MyanmarExtendedA;
+                        return if (index < 141) UnicodeBlock.Cham else UnicodeBlock.MyanmarExtendedA;
                     }
                     if (index < 143) {
                         return UnicodeBlock.TaiViet;
@@ -602,7 +602,7 @@ export let UnicodeBlock = module (
                 if (index < 165) {
                     return UnicodeBlock.Specials;
                 }
-                return if (index < 166) -> UnicodeBlock.LinearBSyllabary else -> UnicodeBlock.LinearBIdeograms;
+                return if (index < 166) UnicodeBlock.LinearBSyllabary else UnicodeBlock.LinearBIdeograms;
             }
             if (index < 170) {
                 if (index < 168) {
@@ -616,7 +616,7 @@ export let UnicodeBlock = module (
             if (index < 171) {
                 return UnicodeBlock.PhaistosDisc;
             }
-            return if (index < 172) -> UnicodeBlock.Lycian else -> UnicodeBlock.Carian;
+            return if (index < 172) UnicodeBlock.Lycian else UnicodeBlock.Carian;
         }
         if (index < 260) {
             if (index < 216) {
@@ -632,15 +632,15 @@ export let UnicodeBlock = module (
                             if (index < 176) {
                                 return UnicodeBlock.Gothic;
                             }
-                            return if (index < 177) -> UnicodeBlock.OldPermic else -> UnicodeBlock.Ugaritic;
+                            return if (index < 177) UnicodeBlock.OldPermic else UnicodeBlock.Ugaritic;
                         }
                         if (index < 180) {
-                            return if (index < 179) -> UnicodeBlock.OldPersian else -> UnicodeBlock.Deseret;
+                            return if (index < 179) UnicodeBlock.OldPersian else UnicodeBlock.Deseret;
                         }
                         if (index < 181) {
                             return UnicodeBlock.Shavian;
                         }
-                        return if (index < 182) -> UnicodeBlock.Osmanya else -> UnicodeBlock.Osage;
+                        return if (index < 182) UnicodeBlock.Osmanya else UnicodeBlock.Osage;
                     }
                     if (index < 188) {
                         if (index < 185) {
@@ -652,7 +652,7 @@ export let UnicodeBlock = module (
                         if (index < 186) {
                             return UnicodeBlock.Vithkuqi;
                         }
-                        return if (index < 187) -> UnicodeBlock.Todhri else -> UnicodeBlock.LinearA;
+                        return if (index < 187) UnicodeBlock.Todhri else UnicodeBlock.LinearA;
                     }
                     if (index < 191) {
                         if (index < 189) {
@@ -666,12 +666,12 @@ export let UnicodeBlock = module (
                     if (index < 192) {
                         return UnicodeBlock.Palmyrene;
                     }
-                    return if (index < 193) -> UnicodeBlock.Nabataean else -> UnicodeBlock.Hatran;
+                    return if (index < 193) UnicodeBlock.Nabataean else UnicodeBlock.Hatran;
                 }
                 if (index < 205) {
                     if (index < 199) {
                         if (index < 196) {
-                            return if (index < 195) -> UnicodeBlock.Phoenician else -> UnicodeBlock.Lydian;
+                            return if (index < 195) UnicodeBlock.Phoenician else UnicodeBlock.Lydian;
                         }
                         if (index < 197) {
                             return UnicodeBlock.Sidetic;
@@ -693,7 +693,7 @@ export let UnicodeBlock = module (
                     if (index < 203) {
                         return UnicodeBlock.Manichaean;
                     }
-                    return if (index < 204) -> UnicodeBlock.Avestan else -> UnicodeBlock.InscriptionalParthian;
+                    return if (index < 204) UnicodeBlock.Avestan else UnicodeBlock.InscriptionalParthian;
                 }
                 if (index < 210) {
                     if (index < 207) {
@@ -705,70 +705,70 @@ export let UnicodeBlock = module (
                     if (index < 208) {
                         return UnicodeBlock.OldTurkic;
                     }
-                    return if (index < 209) -> UnicodeBlock.OldHungarian else -> UnicodeBlock.HanifiRohingya;
+                    return if (index < 209) UnicodeBlock.OldHungarian else UnicodeBlock.HanifiRohingya;
                 }
                 if (index < 213) {
                     if (index < 211) {
                         return UnicodeBlock.Garay;
                     }
-                    return if (index < 212) -> UnicodeBlock.RumiNumeralSymbols else -> UnicodeBlock.Yezidi;
+                    return if (index < 212) UnicodeBlock.RumiNumeralSymbols else UnicodeBlock.Yezidi;
                 }
                 if (index < 214) {
                     return UnicodeBlock.ArabicExtendedC;
                 }
-                return if (index < 215) -> UnicodeBlock.OldSogdian else -> UnicodeBlock.Sogdian;
+                return if (index < 215) UnicodeBlock.OldSogdian else UnicodeBlock.Sogdian;
             }
             if (index < 238) {
                 if (index < 227) {
                     if (index < 221) {
                         if (index < 218) {
-                            return if (index < 217) -> UnicodeBlock.OldUyghur else -> UnicodeBlock.Chorasmian;
+                            return if (index < 217) UnicodeBlock.OldUyghur else UnicodeBlock.Chorasmian;
                         }
                         if (index < 219) {
                             return UnicodeBlock.Elymaic;
                         }
-                        return if (index < 220) -> UnicodeBlock.Brahmi else -> UnicodeBlock.Kaithi;
+                        return if (index < 220) UnicodeBlock.Brahmi else UnicodeBlock.Kaithi;
                     }
                     if (index < 224) {
                         if (index < 222) {
                             return UnicodeBlock.SoraSompeng;
                         }
-                        return if (index < 223) -> UnicodeBlock.Chakma else -> UnicodeBlock.Mahajani;
+                        return if (index < 223) UnicodeBlock.Chakma else UnicodeBlock.Mahajani;
                     }
                     if (index < 225) {
                         return UnicodeBlock.Sharada;
                     }
-                    return if (index < 226) -> UnicodeBlock.SinhalaArchaicNumbers else -> UnicodeBlock.Khojki;
+                    return if (index < 226) UnicodeBlock.SinhalaArchaicNumbers else UnicodeBlock.Khojki;
                 }
                 if (index < 232) {
                     if (index < 229) {
-                        return if (index < 228) -> UnicodeBlock.Multani else -> UnicodeBlock.Khudawadi;
+                        return if (index < 228) UnicodeBlock.Multani else UnicodeBlock.Khudawadi;
                     }
                     if (index < 230) {
                         return UnicodeBlock.Grantha;
                     }
-                    return if (index < 231) -> UnicodeBlock.TuluTigalari else -> UnicodeBlock.Newa;
+                    return if (index < 231) UnicodeBlock.TuluTigalari else UnicodeBlock.Newa;
                 }
                 if (index < 235) {
                     if (index < 233) {
                         return UnicodeBlock.Tirhuta;
                     }
-                    return if (index < 234) -> UnicodeBlock.Siddham else -> UnicodeBlock.Modi;
+                    return if (index < 234) UnicodeBlock.Siddham else UnicodeBlock.Modi;
                 }
                 if (index < 236) {
                     return UnicodeBlock.MongolianSupplement;
                 }
-                return if (index < 237) -> UnicodeBlock.Takri else -> UnicodeBlock.MyanmarExtendedC;
+                return if (index < 237) UnicodeBlock.Takri else UnicodeBlock.MyanmarExtendedC;
             }
             if (index < 249) {
                 if (index < 243) {
                     if (index < 240) {
-                        return if (index < 239) -> UnicodeBlock.Ahom else -> UnicodeBlock.Dogra;
+                        return if (index < 239) UnicodeBlock.Ahom else UnicodeBlock.Dogra;
                     }
                     if (index < 241) {
                         return UnicodeBlock.WarangCiti;
                     }
-                    return if (index < 242) -> UnicodeBlock.DivesAkuru else -> UnicodeBlock.Nandinagari;
+                    return if (index < 242) UnicodeBlock.DivesAkuru else UnicodeBlock.Nandinagari;
                 }
                 if (index < 246) {
                     if (index < 244) {
@@ -789,23 +789,23 @@ export let UnicodeBlock = module (
             }
             if (index < 254) {
                 if (index < 251) {
-                    return if (index < 250) -> UnicodeBlock.Sunuwar else -> UnicodeBlock.Bhaiksuki;
+                    return if (index < 250) UnicodeBlock.Sunuwar else UnicodeBlock.Bhaiksuki;
                 }
                 if (index < 252) {
                     return UnicodeBlock.Marchen;
                 }
-                return if (index < 253) -> UnicodeBlock.MasaramGondi else -> UnicodeBlock.GunjalaGondi;
+                return if (index < 253) UnicodeBlock.MasaramGondi else UnicodeBlock.GunjalaGondi;
             }
             if (index < 257) {
                 if (index < 255) {
                     return UnicodeBlock.TolongSiki;
                 }
-                return if (index < 256) -> UnicodeBlock.Makasar else -> UnicodeBlock.Kawi;
+                return if (index < 256) UnicodeBlock.Makasar else UnicodeBlock.Kawi;
             }
             if (index < 258) {
                 return UnicodeBlock.LisuSupplement;
             }
-            return if (index < 259) -> UnicodeBlock.TamilSupplement else -> UnicodeBlock.Cuneiform;
+            return if (index < 259) UnicodeBlock.TamilSupplement else UnicodeBlock.Cuneiform;
         }
         if (index < 303) {
             if (index < 281) {
@@ -834,16 +834,16 @@ export let UnicodeBlock = module (
                     if (index < 268) {
                         return UnicodeBlock.GurungKhema;
                     }
-                    return if (index < 269) -> UnicodeBlock.BamumSupplement else -> UnicodeBlock.Mro;
+                    return if (index < 269) UnicodeBlock.BamumSupplement else UnicodeBlock.Mro;
                 }
                 if (index < 275) {
                     if (index < 272) {
-                        return if (index < 271) -> UnicodeBlock.Tangsa else -> UnicodeBlock.BassaVah;
+                        return if (index < 271) UnicodeBlock.Tangsa else UnicodeBlock.BassaVah;
                     }
                     if (index < 273) {
                         return UnicodeBlock.PahawhHmong;
                     }
-                    return if (index < 274) -> UnicodeBlock.KiratRai else -> UnicodeBlock.Medefaidrin;
+                    return if (index < 274) UnicodeBlock.KiratRai else UnicodeBlock.Medefaidrin;
                 }
                 if (index < 278) {
                     if (index < 276) {
@@ -873,13 +873,13 @@ export let UnicodeBlock = module (
                     if (index < 284) {
                         return UnicodeBlock.KanaExtendedB;
                     }
-                    return if (index < 285) -> UnicodeBlock.KanaSupplement else -> UnicodeBlock.KanaExtendedA;
+                    return if (index < 285) UnicodeBlock.KanaSupplement else UnicodeBlock.KanaExtendedA;
                 }
                 if (index < 289) {
                     if (index < 287) {
                         return UnicodeBlock.SmallKanaExtension;
                     }
-                    return if (index < 288) -> UnicodeBlock.Nushu else -> UnicodeBlock.Duployan;
+                    return if (index < 288) UnicodeBlock.Nushu else UnicodeBlock.Duployan;
                 }
                 if (index < 290) {
                     return UnicodeBlock.ShorthandFormatControls;
@@ -916,7 +916,7 @@ export let UnicodeBlock = module (
             if (index < 301) {
                 return UnicodeBlock.MathematicalAlphanumericSymbols;
             }
-            return if (index < 302) -> UnicodeBlock.SuttonSignWriting else -> UnicodeBlock.LatinExtendedG;
+            return if (index < 302) UnicodeBlock.SuttonSignWriting else UnicodeBlock.LatinExtendedG;
         }
         if (index < 325) {
             if (index < 314) {
@@ -930,18 +930,18 @@ export let UnicodeBlock = module (
                     if (index < 306) {
                         return UnicodeBlock.NyiakengPuachueHmong;
                     }
-                    return if (index < 307) -> UnicodeBlock.Toto else -> UnicodeBlock.Wancho;
+                    return if (index < 307) UnicodeBlock.Toto else UnicodeBlock.Wancho;
                 }
                 if (index < 311) {
                     if (index < 309) {
                         return UnicodeBlock.NagMundari;
                     }
-                    return if (index < 310) -> UnicodeBlock.OlOnal else -> UnicodeBlock.TaiYo;
+                    return if (index < 310) UnicodeBlock.OlOnal else UnicodeBlock.TaiYo;
                 }
                 if (index < 312) {
                     return UnicodeBlock.EthiopicExtendedB;
                 }
-                return if (index < 313) -> UnicodeBlock.MendeKikakui else -> UnicodeBlock.Adlam;
+                return if (index < 313) UnicodeBlock.MendeKikakui else UnicodeBlock.Adlam;
             }
             if (index < 319) {
                 if (index < 316) {
@@ -953,7 +953,7 @@ export let UnicodeBlock = module (
                 if (index < 317) {
                     return UnicodeBlock.ArabicMathematicalAlphabeticSymbols;
                 }
-                return if (index < 318) -> UnicodeBlock.MahjongTiles else -> UnicodeBlock.DominoTiles;
+                return if (index < 318) UnicodeBlock.MahjongTiles else UnicodeBlock.DominoTiles;
             }
             if (index < 322) {
                 if (index < 320) {
@@ -967,7 +967,7 @@ export let UnicodeBlock = module (
             if (index < 323) {
                 return UnicodeBlock.MiscellaneousSymbolsAndPictographs;
             }
-            return if (index < 324) -> UnicodeBlock.Emoticons else -> UnicodeBlock.OrnamentalDingbats;
+            return if (index < 324) UnicodeBlock.Emoticons else UnicodeBlock.OrnamentalDingbats;
         }
         if (index < 336) {
             if (index < 330) {
@@ -1021,7 +1021,7 @@ export let UnicodeBlock = module (
             if (index < 342) {
                 return UnicodeBlock.CjkUnifiedIdeographsExtensionH;
             }
-            return if (index < 343) -> UnicodeBlock.CjkUnifiedIdeographsExtensionJ else -> UnicodeBlock.Tags;
+            return if (index < 343) UnicodeBlock.CjkUnifiedIdeographsExtensionJ else UnicodeBlock.Tags;
         }
         if (index < 345) {
             return UnicodeBlock.VariationSelectorsSupplement;

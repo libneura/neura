@@ -279,11 +279,11 @@ export let JsonBridge = module (
                 Result.Err(_) => bad,
             };
         }
-        return if (type.name == "float64") -> match (float64s.parse(text)) {
+        return if (type.name == "float64") match (float64s.parse(text)) {
             Result.Ok(v) => Result<model.Variant>.Ok(model.variant_of(v)),
             Result.Err(_) => bad,
-        };
-        else -> failure("reflect.json.type", path, "a number is not a " .. type.name);
+        }
+        else failure("reflect.json.type", path, "a number is not a " .. type.name);
     };
 
     let decode_all = func(items: JsonValue[list], types: int[list], path: string) -> Result<model.Variant[list]> {
@@ -376,8 +376,8 @@ export let JsonBridge = module (
 
     // Whether decoding can give the field a value: encoding wrote it as it is.
     let readable = func(field: model.FieldInfo) -> bool {
-        return if (!attributes.written(field) || attributes.sensitive(field) || field.type_ordinal < 0) -> false;
-        else -> !attributes.type_sensitive(model.descriptor_of(field.type_ordinal));
+        return if (!attributes.written(field) || attributes.sensitive(field) || field.type_ordinal < 0) false
+        else !attributes.type_sensitive(model.descriptor_of(field.type_ordinal));
     };
 
     let wire_member = func(members: [string, JsonValue][list], field: model.FieldInfo) -> Optional<JsonValue> =>

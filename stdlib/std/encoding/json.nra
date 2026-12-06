@@ -995,7 +995,7 @@ export let Json = module (
         while (i < count && a[i][0] == b[i][0] && equals(a[i][1], b[i][1])) {
             i++;
         }
-        return if (i == count) -> true else -> each_matched(a, b) && each_matched(b, a);
+        return if (i == count) true else each_matched(a, b) && each_matched(b, a);
     };
 
     /// @brief Whether each member of `a` has a member of `b` with the same name and an equal value.
@@ -1044,7 +1044,7 @@ export let Json = module (
         if (a < b) {
             return Ordering.Less;
         }
-        return if (a > b) -> Ordering.Greater else -> Ordering.Equal;
+        return if (a > b) Ordering.Greater else Ordering.Equal;
     };
 
     /// @brief The canonical text of a JSON number: "0" for zero; otherwise an optional "-", the digits without

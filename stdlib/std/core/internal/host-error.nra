@@ -48,7 +48,7 @@ export let HostError = module (
         if (code == 14) {
             return IoErrorKind.CapabilityDenied;
         }
-        return if (code == 15) -> IoErrorKind.Cancelled else -> IoErrorKind.Other;
+        return if (code == 15) IoErrorKind.Cancelled else IoErrorKind.Other;
     };
 
     /// @brief Wraps a provider code as an I/O error with the supplied message and path.

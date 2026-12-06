@@ -8,11 +8,11 @@ import Std.Io.Console as console;
 import Std.Program as program;
 
 let sign = func(x: int) -> string {
-    return if (x > 0) -> "Positive"; else if (x == 0) -> "Zero"; else -> "Negative";
+    return if (x > 0) "Positive" else if (x == 0) "Zero" else "Negative";
 };
 
 let compact = func(c: bool) -> int {
-    return if (c) -> 1 else -> 2;
+    return if (c) 1 else 2;
 };
 
 let note = func(text: string) -> bool {
@@ -26,7 +26,7 @@ let guarded = func(text: string) -> string {
 };
 
 let both = func(c: bool, g: bool) -> int {
-    return if (c) -> 10 else -> 20 unless g;
+    return if (c) 10 else 20 unless g;
     return 0;
 };
 

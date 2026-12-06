@@ -1009,9 +1009,9 @@ import Std.Io.Console as console;
 import Std.Program as program;
 
 let sign = func(x: int) -> string {
-    return if (x > 0) -> "Positive";
-    else if (x == 0) -> "Zero";
-    else -> "Negative";
+    return if (x > 0) "Positive"
+    else if (x == 0) "Zero"
+    else "Negative";
 };
 
 let label = func(name: string) -> string {

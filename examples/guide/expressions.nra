@@ -26,8 +26,8 @@ let Expressions = module (
         if (value is Circle) {
             return "circle of radius " .. (value as Circle).radius.to_string();
         }
-        return if (value.sides > 4) -> "polygon";
-        else -> typeof(value).name;
+        return if (value.sides > 4) "polygon"
+        else typeof(value).name;
     };
 
     /// @brief Whether the value is not a circle, written with `is not`.

@@ -139,112 +139,112 @@ export let UnicodeScript = module (
                     if (index < 10) {
                         if (index < 5) {
                             if (index < 2) {
-                                return if (index < 1) -> UnicodeScript.Adlam else -> UnicodeScript.Ahom;
+                                return if (index < 1) UnicodeScript.Adlam else UnicodeScript.Ahom;
                             }
                             if (index < 3) {
                                 return UnicodeScript.AnatolianHieroglyphs;
                             }
-                            return if (index < 4) -> UnicodeScript.Arabic else -> UnicodeScript.Armenian;
+                            return if (index < 4) UnicodeScript.Arabic else UnicodeScript.Armenian;
                         }
                         if (index < 7) {
-                            return if (index < 6) -> UnicodeScript.Avestan else -> UnicodeScript.Balinese;
+                            return if (index < 6) UnicodeScript.Avestan else UnicodeScript.Balinese;
                         }
                         if (index < 8) {
                             return UnicodeScript.Bamum;
                         }
-                        return if (index < 9) -> UnicodeScript.BassaVah else -> UnicodeScript.Batak;
+                        return if (index < 9) UnicodeScript.BassaVah else UnicodeScript.Batak;
                     }
                     if (index < 15) {
                         if (index < 12) {
-                            return if (index < 11) -> UnicodeScript.Bengali else -> UnicodeScript.BeriaErfe;
+                            return if (index < 11) UnicodeScript.Bengali else UnicodeScript.BeriaErfe;
                         }
                         if (index < 13) {
                             return UnicodeScript.Bhaiksuki;
                         }
-                        return if (index < 14) -> UnicodeScript.Bopomofo else -> UnicodeScript.Brahmi;
+                        return if (index < 14) UnicodeScript.Bopomofo else UnicodeScript.Brahmi;
                     }
                     if (index < 18) {
                         if (index < 16) {
                             return UnicodeScript.Braille;
                         }
-                        return if (index < 17) -> UnicodeScript.Buginese else -> UnicodeScript.Buhid;
+                        return if (index < 17) UnicodeScript.Buginese else UnicodeScript.Buhid;
                     }
                     if (index < 19) {
                         return UnicodeScript.CanadianAboriginal;
                     }
-                    return if (index < 20) -> UnicodeScript.Carian else -> UnicodeScript.CaucasianAlbanian;
+                    return if (index < 20) UnicodeScript.Carian else UnicodeScript.CaucasianAlbanian;
                 }
                 if (index < 32) {
                     if (index < 26) {
                         if (index < 23) {
-                            return if (index < 22) -> UnicodeScript.Chakma else -> UnicodeScript.Cham;
+                            return if (index < 22) UnicodeScript.Chakma else UnicodeScript.Cham;
                         }
                         if (index < 24) {
                             return UnicodeScript.Cherokee;
                         }
-                        return if (index < 25) -> UnicodeScript.Chorasmian else -> UnicodeScript.Common;
+                        return if (index < 25) UnicodeScript.Chorasmian else UnicodeScript.Common;
                     }
                     if (index < 29) {
                         if (index < 27) {
                             return UnicodeScript.Coptic;
                         }
-                        return if (index < 28) -> UnicodeScript.Cuneiform else -> UnicodeScript.Cypriot;
+                        return if (index < 28) UnicodeScript.Cuneiform else UnicodeScript.Cypriot;
                     }
                     if (index < 30) {
                         return UnicodeScript.CyproMinoan;
                     }
-                    return if (index < 31) -> UnicodeScript.Cyrillic else -> UnicodeScript.Deseret;
+                    return if (index < 31) UnicodeScript.Cyrillic else UnicodeScript.Deseret;
                 }
                 if (index < 37) {
                     if (index < 34) {
-                        return if (index < 33) -> UnicodeScript.Devanagari else -> UnicodeScript.DivesAkuru;
+                        return if (index < 33) UnicodeScript.Devanagari else UnicodeScript.DivesAkuru;
                     }
                     if (index < 35) {
                         return UnicodeScript.Dogra;
                     }
-                    return if (index < 36) -> UnicodeScript.Duployan else -> UnicodeScript.EgyptianHieroglyphs;
+                    return if (index < 36) UnicodeScript.Duployan else UnicodeScript.EgyptianHieroglyphs;
                 }
                 if (index < 40) {
                     if (index < 38) {
                         return UnicodeScript.Elbasan;
                     }
-                    return if (index < 39) -> UnicodeScript.Elymaic else -> UnicodeScript.Ethiopic;
+                    return if (index < 39) UnicodeScript.Elymaic else UnicodeScript.Ethiopic;
                 }
                 if (index < 41) {
                     return UnicodeScript.Garay;
                 }
-                return if (index < 42) -> UnicodeScript.Georgian else -> UnicodeScript.Glagolitic;
+                return if (index < 42) UnicodeScript.Georgian else UnicodeScript.Glagolitic;
             }
             if (index < 65) {
                 if (index < 54) {
                     if (index < 48) {
                         if (index < 45) {
-                            return if (index < 44) -> UnicodeScript.Gothic else -> UnicodeScript.Grantha;
+                            return if (index < 44) UnicodeScript.Gothic else UnicodeScript.Grantha;
                         }
                         if (index < 46) {
                             return UnicodeScript.Greek;
                         }
-                        return if (index < 47) -> UnicodeScript.Gujarati else -> UnicodeScript.GunjalaGondi;
+                        return if (index < 47) UnicodeScript.Gujarati else UnicodeScript.GunjalaGondi;
                     }
                     if (index < 51) {
                         if (index < 49) {
                             return UnicodeScript.Gurmukhi;
                         }
-                        return if (index < 50) -> UnicodeScript.GurungKhema else -> UnicodeScript.Han;
+                        return if (index < 50) UnicodeScript.GurungKhema else UnicodeScript.Han;
                     }
                     if (index < 52) {
                         return UnicodeScript.Hangul;
                     }
-                    return if (index < 53) -> UnicodeScript.HanifiRohingya else -> UnicodeScript.Hanunoo;
+                    return if (index < 53) UnicodeScript.HanifiRohingya else UnicodeScript.Hanunoo;
                 }
                 if (index < 59) {
                     if (index < 56) {
-                        return if (index < 55) -> UnicodeScript.Hatran else -> UnicodeScript.Hebrew;
+                        return if (index < 55) UnicodeScript.Hatran else UnicodeScript.Hebrew;
                     }
                     if (index < 57) {
                         return UnicodeScript.Hiragana;
                     }
-                    return if (index < 58) -> UnicodeScript.ImperialAramaic else -> UnicodeScript.Inherited;
+                    return if (index < 58) UnicodeScript.ImperialAramaic else UnicodeScript.Inherited;
                 }
                 if (index < 62) {
                     if (index < 60) {
@@ -258,214 +258,214 @@ export let UnicodeScript = module (
                 if (index < 63) {
                     return UnicodeScript.Kaithi;
                 }
-                return if (index < 64) -> UnicodeScript.Kannada else -> UnicodeScript.Katakana;
+                return if (index < 64) UnicodeScript.Kannada else UnicodeScript.Katakana;
             }
             if (index < 76) {
                 if (index < 70) {
                     if (index < 67) {
-                        return if (index < 66) -> UnicodeScript.Kawi else -> UnicodeScript.KayahLi;
+                        return if (index < 66) UnicodeScript.Kawi else UnicodeScript.KayahLi;
                     }
                     if (index < 68) {
                         return UnicodeScript.Kharoshthi;
                     }
-                    return if (index < 69) -> UnicodeScript.KhitanSmallScript else -> UnicodeScript.Khmer;
+                    return if (index < 69) UnicodeScript.KhitanSmallScript else UnicodeScript.Khmer;
                 }
                 if (index < 73) {
                     if (index < 71) {
                         return UnicodeScript.Khojki;
                     }
-                    return if (index < 72) -> UnicodeScript.Khudawadi else -> UnicodeScript.KiratRai;
+                    return if (index < 72) UnicodeScript.Khudawadi else UnicodeScript.KiratRai;
                 }
                 if (index < 74) {
                     return UnicodeScript.Lao;
                 }
-                return if (index < 75) -> UnicodeScript.Latin else -> UnicodeScript.Lepcha;
+                return if (index < 75) UnicodeScript.Latin else UnicodeScript.Lepcha;
             }
             if (index < 81) {
                 if (index < 78) {
-                    return if (index < 77) -> UnicodeScript.Limbu else -> UnicodeScript.LinearA;
+                    return if (index < 77) UnicodeScript.Limbu else UnicodeScript.LinearA;
                 }
                 if (index < 79) {
                     return UnicodeScript.LinearB;
                 }
-                return if (index < 80) -> UnicodeScript.Lisu else -> UnicodeScript.Lycian;
+                return if (index < 80) UnicodeScript.Lisu else UnicodeScript.Lycian;
             }
             if (index < 84) {
                 if (index < 82) {
                     return UnicodeScript.Lydian;
                 }
-                return if (index < 83) -> UnicodeScript.Mahajani else -> UnicodeScript.Makasar;
+                return if (index < 83) UnicodeScript.Mahajani else UnicodeScript.Makasar;
             }
             if (index < 85) {
                 return UnicodeScript.Malayalam;
             }
-            return if (index < 86) -> UnicodeScript.Mandaic else -> UnicodeScript.Manichaean;
+            return if (index < 86) UnicodeScript.Mandaic else UnicodeScript.Manichaean;
         }
         if (index < 131) {
             if (index < 109) {
                 if (index < 98) {
                     if (index < 92) {
                         if (index < 89) {
-                            return if (index < 88) -> UnicodeScript.Marchen else -> UnicodeScript.MasaramGondi;
+                            return if (index < 88) UnicodeScript.Marchen else UnicodeScript.MasaramGondi;
                         }
                         if (index < 90) {
                             return UnicodeScript.Medefaidrin;
                         }
-                        return if (index < 91) -> UnicodeScript.MeeteiMayek else -> UnicodeScript.MendeKikakui;
+                        return if (index < 91) UnicodeScript.MeeteiMayek else UnicodeScript.MendeKikakui;
                     }
                     if (index < 95) {
                         if (index < 93) {
                             return UnicodeScript.MeroiticCursive;
                         }
-                        return if (index < 94) -> UnicodeScript.MeroiticHieroglyphs else -> UnicodeScript.Miao;
+                        return if (index < 94) UnicodeScript.MeroiticHieroglyphs else UnicodeScript.Miao;
                     }
                     if (index < 96) {
                         return UnicodeScript.Modi;
                     }
-                    return if (index < 97) -> UnicodeScript.Mongolian else -> UnicodeScript.Mro;
+                    return if (index < 97) UnicodeScript.Mongolian else UnicodeScript.Mro;
                 }
                 if (index < 103) {
                     if (index < 100) {
-                        return if (index < 99) -> UnicodeScript.Multani else -> UnicodeScript.Myanmar;
+                        return if (index < 99) UnicodeScript.Multani else UnicodeScript.Myanmar;
                     }
                     if (index < 101) {
                         return UnicodeScript.Nabataean;
                     }
-                    return if (index < 102) -> UnicodeScript.NagMundari else -> UnicodeScript.Nandinagari;
+                    return if (index < 102) UnicodeScript.NagMundari else UnicodeScript.Nandinagari;
                 }
                 if (index < 106) {
                     if (index < 104) {
                         return UnicodeScript.NewTaiLue;
                     }
-                    return if (index < 105) -> UnicodeScript.Newa else -> UnicodeScript.Nko;
+                    return if (index < 105) UnicodeScript.Newa else UnicodeScript.Nko;
                 }
                 if (index < 107) {
                     return UnicodeScript.Nushu;
                 }
-                return if (index < 108) -> UnicodeScript.NyiakengPuachueHmong else -> UnicodeScript.Ogham;
+                return if (index < 108) UnicodeScript.NyiakengPuachueHmong else UnicodeScript.Ogham;
             }
             if (index < 120) {
                 if (index < 114) {
                     if (index < 111) {
-                        return if (index < 110) -> UnicodeScript.OlChiki else -> UnicodeScript.OlOnal;
+                        return if (index < 110) UnicodeScript.OlChiki else UnicodeScript.OlOnal;
                     }
                     if (index < 112) {
                         return UnicodeScript.OldHungarian;
                     }
-                    return if (index < 113) -> UnicodeScript.OldItalic else -> UnicodeScript.OldNorthArabian;
+                    return if (index < 113) UnicodeScript.OldItalic else UnicodeScript.OldNorthArabian;
                 }
                 if (index < 117) {
                     if (index < 115) {
                         return UnicodeScript.OldPermic;
                     }
-                    return if (index < 116) -> UnicodeScript.OldPersian else -> UnicodeScript.OldSogdian;
+                    return if (index < 116) UnicodeScript.OldPersian else UnicodeScript.OldSogdian;
                 }
                 if (index < 118) {
                     return UnicodeScript.OldSouthArabian;
                 }
-                return if (index < 119) -> UnicodeScript.OldTurkic else -> UnicodeScript.OldUyghur;
+                return if (index < 119) UnicodeScript.OldTurkic else UnicodeScript.OldUyghur;
             }
             if (index < 125) {
                 if (index < 122) {
-                    return if (index < 121) -> UnicodeScript.Oriya else -> UnicodeScript.Osage;
+                    return if (index < 121) UnicodeScript.Oriya else UnicodeScript.Osage;
                 }
                 if (index < 123) {
                     return UnicodeScript.Osmanya;
                 }
-                return if (index < 124) -> UnicodeScript.PahawhHmong else -> UnicodeScript.Palmyrene;
+                return if (index < 124) UnicodeScript.PahawhHmong else UnicodeScript.Palmyrene;
             }
             if (index < 128) {
                 if (index < 126) {
                     return UnicodeScript.PauCinHau;
                 }
-                return if (index < 127) -> UnicodeScript.PhagsPa else -> UnicodeScript.Phoenician;
+                return if (index < 127) UnicodeScript.PhagsPa else UnicodeScript.Phoenician;
             }
             if (index < 129) {
                 return UnicodeScript.PsalterPahlavi;
             }
-            return if (index < 130) -> UnicodeScript.Rejang else -> UnicodeScript.Runic;
+            return if (index < 130) UnicodeScript.Rejang else UnicodeScript.Runic;
         }
         if (index < 153) {
             if (index < 142) {
                 if (index < 136) {
                     if (index < 133) {
-                        return if (index < 132) -> UnicodeScript.Samaritan else -> UnicodeScript.Saurashtra;
+                        return if (index < 132) UnicodeScript.Samaritan else UnicodeScript.Saurashtra;
                     }
                     if (index < 134) {
                         return UnicodeScript.Sharada;
                     }
-                    return if (index < 135) -> UnicodeScript.Shavian else -> UnicodeScript.Siddham;
+                    return if (index < 135) UnicodeScript.Shavian else UnicodeScript.Siddham;
                 }
                 if (index < 139) {
                     if (index < 137) {
                         return UnicodeScript.Sidetic;
                     }
-                    return if (index < 138) -> UnicodeScript.SignWriting else -> UnicodeScript.Sinhala;
+                    return if (index < 138) UnicodeScript.SignWriting else UnicodeScript.Sinhala;
                 }
                 if (index < 140) {
                     return UnicodeScript.Sogdian;
                 }
-                return if (index < 141) -> UnicodeScript.SoraSompeng else -> UnicodeScript.Soyombo;
+                return if (index < 141) UnicodeScript.SoraSompeng else UnicodeScript.Soyombo;
             }
             if (index < 147) {
                 if (index < 144) {
-                    return if (index < 143) -> UnicodeScript.Sundanese else -> UnicodeScript.Sunuwar;
+                    return if (index < 143) UnicodeScript.Sundanese else UnicodeScript.Sunuwar;
                 }
                 if (index < 145) {
                     return UnicodeScript.SylotiNagri;
                 }
-                return if (index < 146) -> UnicodeScript.Syriac else -> UnicodeScript.Tagalog;
+                return if (index < 146) UnicodeScript.Syriac else UnicodeScript.Tagalog;
             }
             if (index < 150) {
                 if (index < 148) {
                     return UnicodeScript.Tagbanwa;
                 }
-                return if (index < 149) -> UnicodeScript.TaiLe else -> UnicodeScript.TaiTham;
+                return if (index < 149) UnicodeScript.TaiLe else UnicodeScript.TaiTham;
             }
             if (index < 151) {
                 return UnicodeScript.TaiViet;
             }
-            return if (index < 152) -> UnicodeScript.TaiYo else -> UnicodeScript.Takri;
+            return if (index < 152) UnicodeScript.TaiYo else UnicodeScript.Takri;
         }
         if (index < 164) {
             if (index < 158) {
                 if (index < 155) {
-                    return if (index < 154) -> UnicodeScript.Tamil else -> UnicodeScript.Tangsa;
+                    return if (index < 154) UnicodeScript.Tamil else UnicodeScript.Tangsa;
                 }
                 if (index < 156) {
                     return UnicodeScript.Tangut;
                 }
-                return if (index < 157) -> UnicodeScript.Telugu else -> UnicodeScript.Thaana;
+                return if (index < 157) UnicodeScript.Telugu else UnicodeScript.Thaana;
             }
             if (index < 161) {
                 if (index < 159) {
                     return UnicodeScript.Thai;
                 }
-                return if (index < 160) -> UnicodeScript.Tibetan else -> UnicodeScript.Tifinagh;
+                return if (index < 160) UnicodeScript.Tibetan else UnicodeScript.Tifinagh;
             }
             if (index < 162) {
                 return UnicodeScript.Tirhuta;
             }
-            return if (index < 163) -> UnicodeScript.Todhri else -> UnicodeScript.TolongSiki;
+            return if (index < 163) UnicodeScript.Todhri else UnicodeScript.TolongSiki;
         }
         if (index < 169) {
             if (index < 166) {
-                return if (index < 165) -> UnicodeScript.Toto else -> UnicodeScript.TuluTigalari;
+                return if (index < 165) UnicodeScript.Toto else UnicodeScript.TuluTigalari;
             }
             if (index < 167) {
                 return UnicodeScript.Ugaritic;
             }
-            return if (index < 168) -> UnicodeScript.Unknown else -> UnicodeScript.Vai;
+            return if (index < 168) UnicodeScript.Unknown else UnicodeScript.Vai;
         }
         if (index < 172) {
             if (index < 170) {
                 return UnicodeScript.Vithkuqi;
             }
-            return if (index < 171) -> UnicodeScript.Wancho else -> UnicodeScript.WarangCiti;
+            return if (index < 171) UnicodeScript.Wancho else UnicodeScript.WarangCiti;
         }
         if (index < 173) {
             return UnicodeScript.Yezidi;
         }
-        return if (index < 174) -> UnicodeScript.Yi else -> UnicodeScript.ZanabazarSquare;
+        return if (index < 174) UnicodeScript.Yi else UnicodeScript.ZanabazarSquare;
     };
 );

@@ -215,8 +215,8 @@ export let Ebpf = module (
         if (program.instructions.length == 0 || program.instructions.length % InstructionBytes != 0) {
             return invalid("bytecode must be whole 8-byte instructions");
         }
-        return if (program.instruction_count() > MaxInstructions) -> invalid("more than 1000000 instructions")
-            else -> Result<Unit>.Ok(Unit.Value);
+        return if (program.instruction_count() > MaxInstructions) invalid("more than 1000000 instructions")
+            else Result<Unit>.Ok(Unit.Value);
     };
 
     /// @brief Checks a map: a valid name, at least one entry, and a key of 4 bytes for a SockMap or 1 to 512 bytes
@@ -392,8 +392,8 @@ export let Ebpf = module (
     /// @brief A loaded program, or the verifier's rejection with its log.
     let loaded_program = func(loaded: [int, int64, string], program: EbpfProgram) -> Result<LoadedProgram> {
         let [status, id, log] = loaded;
-        return if (status == 0) -> Result<LoadedProgram>.Ok(new LoadedProgram(id, program.attach_point))
-            else -> Result<LoadedProgram>.Err(errors.Error.Io { kind: errors.IoErrorKind.InvalidInput,
+        return if (status == 0) Result<LoadedProgram>.Ok(new LoadedProgram(id, program.attach_point))
+            else Result<LoadedProgram>.Err(errors.Error.Io { kind: errors.IoErrorKind.InvalidInput,
                 message: "ebpf: the verifier rejected " .. program.name .. ":\n" .. log, path: "" });
     };
 

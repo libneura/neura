@@ -30,7 +30,7 @@ export let Int8 = module implements Additive<int8>, Multiplicative<int8>, Ordere
         if (v < 0) {
             return -1;
         }
-        return if (v > 0) -> 1 else -> 0;
+        return if (v > 0) 1 else 0;
     };
 
     /// @brief Returns the smaller of the two operands.
@@ -50,7 +50,7 @@ export let Int8 = module implements Additive<int8>, Multiplicative<int8>, Ordere
         if (v < low) {
             return low;
         }
-        return if (v > high) -> high else -> v;
+        return if (v > high) high else v;
     };
 
     /// @brief The natural order; usable as a comparator.
@@ -59,7 +59,7 @@ export let Int8 = module implements Additive<int8>, Multiplicative<int8>, Ordere
         if (a < b) {
             return Ordering.Less;
         }
-        return if (a > b) -> Ordering.Greater else -> Ordering.Equal;
+        return if (a > b) Ordering.Greater else Ordering.Equal;
     };
 
     /// @brief Square-and-multiply with checked multiplication (an overflow traps with reason 1).
@@ -127,19 +127,19 @@ export let Int8 = module implements Additive<int8>, Multiplicative<int8>, Ordere
     /// @brief Returns the product in Some, or None when it falls outside the type's range.
     .[NoDiscard, Pure, ThreadSafe]
     export let checked_mul = func(a: int8, b: int8) -> Optional<int8> {
-        return if (multiply_overflows(a, b)) -> Optional<int8>.None else -> Optional<int8>.Some(a * b);
+        return if (multiply_overflows(a, b)) Optional<int8>.None else Optional<int8>.Some(a * b);
     };
 
     /// @brief None for a zero divisor and for Min / -1.
     .[NoDiscard, Pure, ThreadSafe]
     export let checked_div = func(a: int8, b: int8) -> Optional<int8> {
-        return if (b == 0 || (a == Min && b == -1)) -> Optional<int8>.None else -> Optional<int8>.Some(a / b);
+        return if (b == 0 || (a == Min && b == -1)) Optional<int8>.None else Optional<int8>.Some(a / b);
     };
 
     /// @brief None for a zero divisor. Min % -1 is 0, as for the operator.
     .[NoDiscard, Pure, ThreadSafe]
     export let checked_rem = func(a: int8, b: int8) -> Optional<int8> {
-        return if (b == 0) -> Optional<int8>.None else -> Optional<int8>.Some(a % b);
+        return if (b == 0) Optional<int8>.None else Optional<int8>.Some(a % b);
     };
 
     /// @brief The result modulo 2^Bits: the operation runs on the unsigned pattern and converts back (section
@@ -169,7 +169,7 @@ export let Int8 = module implements Additive<int8>, Multiplicative<int8>, Ordere
         if (b > 0 && a > Max - b) {
             return Max;
         }
-        return if (b < 0 && a < Min - b) -> Min else -> a + b;
+        return if (b < 0 && a < Min - b) Min else a + b;
     };
 
     /// @brief Subtracts and clamps an out-of-range result to the nearest representable bound.
@@ -178,14 +178,14 @@ export let Int8 = module implements Additive<int8>, Multiplicative<int8>, Ordere
         if (b < 0 && a > Max + b) {
             return Max;
         }
-        return if (b > 0 && a < Min + b) -> Min else -> a - b;
+        return if (b > 0 && a < Min + b) Min else a - b;
     };
 
     /// @brief Multiplies and clamps an out-of-range result to the nearest representable bound.
     .[Pure, ThreadSafe]
     export let saturating_mul = func(a: int8, b: int8) -> int8 {
         if (multiply_overflows(a, b)) {
-            return if ((a < 0) != (b < 0)) -> Min else -> Max;
+            return if ((a < 0) != (b < 0)) Min else Max;
         }
         return a * b;
     };
@@ -195,14 +195,14 @@ export let Int8 = module implements Additive<int8>, Multiplicative<int8>, Ordere
     .[Pure, ThreadSafe]
     export let floor_div = func(a: int8, b: int8) -> int8 {
         last quotient = a / b;
-        return if (a % b != 0 && (a < 0) != (b < 0)) -> quotient - 1 else -> quotient;
+        return if (a % b != 0 && (a < 0) != (b < 0)) quotient - 1 else quotient;
     };
 
     /// @brief The remainder with the divisor's sign. A zero divisor traps (reason 1).
     .[Pure, ThreadSafe]
     export let floor_mod = func(a: int8, b: int8) -> int8 {
         last remainder = a % b;
-        return if (remainder != 0 && (remainder < 0) != (b < 0)) -> remainder + b else -> remainder;
+        return if (remainder != 0 && (remainder < 0) != (b < 0)) remainder + b else remainder;
     };
 
     /// @brief Bit counts and rotations over the two's complement pattern.

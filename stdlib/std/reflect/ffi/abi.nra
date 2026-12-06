@@ -175,8 +175,8 @@ export let Abi = module (
             }
             return Optional<Target>.Some(new Target(triple, CallingConvention.Aapcs64, 8, 8));
         }
-        return if (arch == "wasm32") -> Optional<Target>.Some(new Target(triple, CallingConvention.Wasm32, 4, 4));
-        else -> Optional<Target>.None;
+        return if (arch == "wasm32") Optional<Target>.Some(new Target(triple, CallingConvention.Wasm32, 4, 4))
+        else Optional<Target>.None;
     };
 
     /// @brief The size of a scalar in bytes on the target.

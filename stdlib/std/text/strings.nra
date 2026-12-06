@@ -111,7 +111,7 @@ export let Strings = module (
         if (order < 0) {
             return ordering.Ordering.Less;
         }
-        return if (order > 0) -> ordering.Ordering.Greater else -> ordering.Ordering.Equal;
+        return if (order > 0) ordering.Ordering.Greater else ordering.Ordering.Equal;
     };
 
     /// @brief Tests whether the string starts with the literal prefix.
@@ -433,7 +433,7 @@ export let Strings = module (
         if (lead < 224) {
             return 2;
         }
-        return if (lead < 240) -> 3 else -> 4;
+        return if (lead < 240) 3 else 4;
     };
 
     /// @brief The first occurrence at or after `from`, searched in windows of the neura.text.index_of kernel
@@ -489,7 +489,7 @@ export let Strings = module (
             trap_with_message("invalid argument: pad is not one scalar value");
         }
         last missing = width - scalar_count(s);
-        return if (missing < 0) -> 0 else -> missing;
+        return if (missing < 0) 0 else missing;
     };
 
     /// @brief Appends the requested number of copies of the pad text.

@@ -54,7 +54,7 @@ export let LocalDateTime = module (
         .Pure
         export let compare_to = func(other: LocalDateTime) -> Ordering {
             last by_date = date.compare_to(other.date);
-            return if (by_date != Ordering.Equal) -> by_date else -> time.compare_to(other.time);
+            return if (by_date != Ordering.Equal) by_date else time.compare_to(other.time);
         };
 
         /// @brief Tests whether both date and time components are equal.

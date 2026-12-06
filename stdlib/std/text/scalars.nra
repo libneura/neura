@@ -27,7 +27,7 @@ export let Scalars = module (
         if (scalar < 2048) {
             return 2;
         }
-        return if (scalar < 65536) -> 3 else -> 4;
+        return if (scalar < 65536) 3 else 4;
     };
 
     /// @brief Tests whether a value is below U+0080.
@@ -114,7 +114,7 @@ export let Scalars = module (
         if (value < 0 || value >= radix) {
             trap_with_message("invalid argument: digit out of range");
         }
-        return if (value < 10) -> (value + 48) as uint32 else -> (value + 87) as uint32;
+        return if (value < 10) (value + 48) as uint32 else (value + 87) as uint32;
     };
 
     /// @brief Traps unless the radix is between 2 and 36 inclusive.

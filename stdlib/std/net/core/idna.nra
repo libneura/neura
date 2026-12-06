@@ -247,8 +247,8 @@ export let Idna = module (
                 }
             }
         }
-        return if (result.byte_length > MaxLabelLength) -> failed(ParseErrorKind.OutOfRange, label.offset, "label longer than 63 bytes")
-            else -> Result<string>.Ok(result);
+        return if (result.byte_length > MaxLabelLength) failed(ParseErrorKind.OutOfRange, label.offset, "label longer than 63 bytes")
+            else Result<string>.Ok(result);
     };
 
     /// @brief The U-label scalars of a label that label_to_ascii accepted: an `xn--` label decoded.
@@ -425,8 +425,8 @@ export let Idna = module (
         if (lead < 224) {
             return 2;
         }
-        return if (lead < 240) -> 3
-            else -> 4;
+        return if (lead < 240) 3
+            else 4;
     };
 
     /// @brief At least four uppercase hex digits.

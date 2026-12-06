@@ -85,7 +85,7 @@ export let UnicodeCase = module (
         if ((first == 116 && second == 114) || (first == 97 && second == 122)) {
             return CasingLocale.Turkic;
         }
-        return if (first == 108 && second == 116) -> CasingLocale.Lithuanian else -> CasingLocale.Root;
+        return if (first == 108 && second == 116) CasingLocale.Lithuanian else CasingLocale.Root;
     };
 
     /// @brief Appends the uppercase mapping of the scalar, including multi-scalar expansions.
@@ -262,6 +262,6 @@ export let UnicodeCase = module (
         if (code >= 65 && code <= 90) {
             return code - 55;
         }
-        return if (code >= 48 && code <= 57) -> code - 48 else -> if (code == 45) 62 else 63;
+        return if (code >= 48 && code <= 57) code - 48 else if (code == 45) 62 else 63;
     };
 );

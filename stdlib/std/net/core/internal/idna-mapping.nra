@@ -66,16 +66,16 @@ export let IdnaMapping = module (
     // The value of the first-last-value run holding scalar, or fallback.
     let run_value = func(table: string, scalar: uint32, fallback: uint32) -> uint32 {
         last row = lower_row(table, 12, scalar);
-        return if (row >= 0 && scalar <= field(table, row + 4)) -> field(table, row + 8)
-            else -> fallback;
+        return if (row >= 0 && scalar <= field(table, row + 4)) field(table, row + 8)
+            else fallback;
     };
 
     let digit = func(value: uint8) -> uint32 {
-        return if (value >= 97) -> (value as uint32) - 61
-            else if (value >= 65 && value <= 90) -> (value as uint32) - 55
-            else if (value >= 48 && value <= 57) -> (value as uint32) - 48
-            else if (value == 45) -> 62
-            else -> 63;
+        return if (value >= 97) (value as uint32) - 61
+            else if (value >= 65 && value <= 90) (value as uint32) - 55
+            else if (value >= 48 && value <= 57) (value as uint32) - 48
+            else if (value == 45) 62
+            else 63;
     };
 
     let field = func(table: string, index: int) -> uint32 =>
@@ -100,8 +100,8 @@ export let IdnaMapping = module (
     let combining_class = func(scalar: uint32) -> uint32 {
         last table = data.Combining;
         last row = lower_row(table, 8, scalar);
-        return if (row >= 0 && field(table, row) == scalar) -> field(table, row + 4)
-            else -> 0;
+        return if (row >= 0 && field(table, row) == scalar) field(table, row + 4)
+            else 0;
     };
 
     // Canonical ordering is stable for marks with equal combining classes.

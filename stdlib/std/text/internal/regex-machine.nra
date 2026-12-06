@@ -454,7 +454,7 @@ export let RegexMachine = module (
         if (value < 2048) {
             return (192 | (value >> 6)) as int;
         }
-        return if (value < 65536) -> (224 | (value >> 12)) as int else -> (240 | (value >> 18)) as int;
+        return if (value < 65536) (224 | (value >> 12)) as int else (240 | (value >> 18)) as int;
     };
 
     /// @brief Runs the program over `input` from the byte offset `start`. Returns the capture slots of the
@@ -656,7 +656,7 @@ export let RegexMachine = module (
     let copy_with = func(caps: int[list], slot: int, value: int) -> int[list] {
         last count = caps.length;
         if (count == 2) {
-            return if (slot == 0) -> new([value, caps[1]]) else -> new([caps[0], value]);
+            return if (slot == 0) new([value, caps[1]]) else new([caps[0], value]);
         }
         let copy: int[list] = new;
         if (count == 4) {
@@ -696,7 +696,7 @@ export let RegexMachine = module (
         }
         last before = pos > 0 && is_word_byte(input.byte_at(pos - 1));
         last after = pos < length && is_word_byte(input.byte_at(pos));
-        return if (kind == parser.Anchor.WordBoundary) -> before != after else -> before == after;
+        return if (kind == parser.Anchor.WordBoundary) before != after else before == after;
     };
 
     /// @brief Word characters are ASCII letters, digits, and the underscore; a byte of a multi-byte character
@@ -728,7 +728,7 @@ export let RegexMachine = module (
         if (lead < 224) {
             return 2;
         }
-        return if (lead < 240) -> 3 else -> 4;
+        return if (lead < 240) 3 else 4;
     };
 
     /// @brief Clears visited-instruction marks and resets the generation counter.

@@ -75,7 +75,7 @@ let use = func(owner: SharedPointer<Config>, slot: AtomicPointer<Config>, counte
     spare.clear();
     last kept = cache.is_available();
     cache.clear();
-    return if (weak.is_alive() && replaced && kept) -> level + counter.read() else -> 0;
+    return if (weak.is_alive() && replaced && kept) level + counter.read() else 0;
 };
 
 let run = func() -> int {

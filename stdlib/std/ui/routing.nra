@@ -78,7 +78,7 @@ export let Routing = module (
 
         /// @brief The path, with `?` and the query when there is one.
         export override let to_string = func -> string {
-            return if (query == "") -> path else -> path .. "?" .. query;
+            return if (query == "") path else path .. "?" .. query;
         };
 
         /// @brief Another location with the same path, query and route.
@@ -471,7 +471,7 @@ export let Routing = module (
         if (byte >= 65 && byte <= 70) {
             return (byte - 55) as int;
         }
-        return if (byte >= 97 && byte <= 102) -> (byte - 87) as int else -> -1;
+        return if (byte >= 97 && byte <= 102) (byte - 87) as int else -1;
     };
 
     // `%2F` and the other escapes become their bytes; a malformed escape or invalid UTF-8 is Err.

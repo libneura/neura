@@ -642,8 +642,8 @@ export let Model = module (
         if (ordinal == -2) {
             return "any";
         }
-        return if (ordinal < 0) -> "?";
-        else -> descriptor(ordinal).name;
+        return if (ordinal < 0) "?"
+        else descriptor(ordinal).name;
     };
 
     let raws = func(arguments: Variant[list]) -> any[list] {

@@ -300,7 +300,7 @@ export let ArrayDeque = module (
                 trap_with_message("no such element");
             }
             position += 1;
-            return if (index < split) -> front[split - 1 - index] else -> back[index - split];
+            return if (index < split) front[split - 1 - index] else back[index - split];
         };
 
         /// @brief Names the iterator and its position.

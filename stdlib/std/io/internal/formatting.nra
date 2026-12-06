@@ -264,7 +264,7 @@ export let Formatting = module (
 
         /// @brief Returns the next byte or zero at the end of the pattern.
         let peek = func -> uint8 {
-            return if (position >= pattern.byte_length) -> 0 else -> pattern.byte_at(position);
+            return if (position >= pattern.byte_length) 0 else pattern.byte_at(position);
         };
 
         /// @brief Records an error at the current pattern offset.
@@ -318,7 +318,7 @@ export let Formatting = module (
             if (spec.presentation != 0 && spec.presentation != 115) {
                 return invalid_spec();
             }
-            return if (flag) -> render_text("true", spec) else -> render_text("false", spec);
+            return if (flag) render_text("true", spec) else render_text("false", spec);
         };
 
         /// @brief Separates the signed integer's magnitude and sign without overflowing at the minimum value.
@@ -464,7 +464,7 @@ export let Formatting = module (
 
     /// @brief Returns an object's text representation, or `nil` for a nil reference.
     let object_text = func(value: class) -> string {
-        return if (value == nil) -> "nil" else -> value.to_string();
+        return if (value == nil) "nil" else value.to_string();
     };
 
     /// @brief Returns the UTF-8 boundary after at most count scalars.
@@ -523,7 +523,7 @@ export let Formatting = module (
         if (sign == 43) {
             return "+";
         }
-        return if (sign == 32) -> " " else -> "";
+        return if (sign == 32) " " else "";
     };
 
     /// @brief Pads by scalar width, inserting implicit numeric zeros after the sign and radix prefix.
@@ -648,7 +648,7 @@ export let Formatting = module (
             value = value * 10 + (text.byte_at(i) - 48) as int;
             i += 1;
         }
-        return if (negative) -> -value else -> value;
+        return if (negative) -value else value;
     };
 
     /// @brief Removes trailing fractional zeros and a trailing decimal point.
@@ -671,7 +671,7 @@ export let Formatting = module (
     let finish_float = func(body: string, alternate: bool) -> string {
         last marker = strings.index_of(body, "e");
         if (marker < 0) {
-            return if (alternate && !strings.contains(body, ".")) -> body .. "." else -> body;
+            return if (alternate && !strings.contains(body, ".")) body .. "." else body;
         }
         let mantissa = body.slice(0, marker);
         if (alternate && !strings.contains(mantissa, ".")) {

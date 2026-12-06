@@ -80,7 +80,7 @@ export let BitSet = module (
 
         /// @brief The word at `index`, zero beyond the last word.
         let word_at = func(index: int) -> uint32 {
-            return if (index < words.length) -> words[index] else -> 0;
+            return if (index < words.length) words[index] else 0;
         };
 
         /// @brief Appends zero words until the storage has at least `length` words.
@@ -103,7 +103,7 @@ export let BitSet = module (
         export let contains = func(value: int) -> bool {
             check_element(value);
             last index = value / 32;
-            return if (index >= words.length) -> false else -> (words[index] & bit(value)) != 0;
+            return if (index >= words.length) false else (words[index] & bit(value)) != 0;
         };
 
         /// @brief Adds the value and returns false if it was already present. Appends zero

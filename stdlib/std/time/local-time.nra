@@ -54,7 +54,7 @@ export let LocalTime = module (
             if (nanos_of_day < other.nanos_of_day) {
                 return Ordering.Less;
             }
-            return if (nanos_of_day > other.nanos_of_day) -> Ordering.Greater else -> Ordering.Equal;
+            return if (nanos_of_day > other.nanos_of_day) Ordering.Greater else Ordering.Equal;
         };
 
         /// @brief Tests equality of nanosecond offsets from midnight.

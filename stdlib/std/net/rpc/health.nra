@@ -48,8 +48,8 @@ export let Health = module (
         if (value == 2) {
             return ServingStatus.NotServing;
         }
-        return if (value == 3) -> ServingStatus.ServiceUnknown
-            else -> ServingStatus.Unknown;
+        return if (value == 3) ServingStatus.ServiceUnknown
+            else ServingStatus.Unknown;
     };
 
     /// @brief The `Check` method path.

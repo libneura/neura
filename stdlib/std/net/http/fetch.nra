@@ -234,8 +234,8 @@ export let Fetch = module (
         if (code == "http.NotProcessed") {
             return FetchFailure.NotProcessed;
         }
-        return if (code == "http.OutcomeUnknown") -> FetchFailure.OutcomeUnknown
-            else -> FetchFailure.Other;
+        return if (code == "http.OutcomeUnknown") FetchFailure.OutcomeUnknown
+            else FetchFailure.Other;
     };
 
     /// @brief The error of a host code: codes 1 to 15 are I/O errors, 16 to 18 and 23 to 25 are

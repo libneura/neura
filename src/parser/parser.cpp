@@ -188,6 +188,10 @@ private:
     // records an error, skips to the end of the statement or member that
     // failed, and goes on, up to error_limit() errors.
     std::vector<Diagnostic> errors_;
+    // comma_in_parentheses(), by the token of each '(' it has answered for:
+    // one scan answers for every bracket it passes, so nested groups do not
+    // rescan to their closing parenthesis once per level.
+    mutable std::map<std::size_t, bool> comma_in_parentheses_{};
     // Set when skipping after an error reached the end of the file. Later
     // errors there only restate that something was left open.
     bool skipped_to_end_ = false;
@@ -3113,17 +3117,29 @@ private:
     // After a '(': whether a ',' stands directly inside it, before the ')'
     // that closes it.
     bool comma_in_parentheses() const {
-        std::size_t depth = 0;
+        if (const auto found = comma_in_parentheses_.find(cursor_); found != comma_in_parentheses_.end())
+            return found->second;
+        // The brackets open at each point of the scan, innermost last, with
+        // whether a ',' stands directly inside each; the '(' before the
+        // cursor is the first.
+        std::vector<std::pair<std::size_t, bool>> open{{cursor_, false}};
         for (auto index = cursor_; index < tokens_.size() && tokens_[index].kind != TokenKind::End; ++index) {
             const auto& token = tokens_[index];
             if (token.kind != TokenKind::Symbol) continue;
-            if (token.text == "(" || token.text == "[" || token.text == "{") ++depth;
-            else if (token.text == ")" || token.text == "]" || token.text == "}") {
-                if (depth == 0) return false;
-                --depth;
-            } else if (depth == 0 && token.text == ",") return true;
+            if (token.text == "(" || token.text == "[" || token.text == "{") {
+                open.emplace_back(index + 1, false);
+            } else if (token.text == ")" || token.text == "]" || token.text == "}") {
+                comma_in_parentheses_[open.back().first] = open.back().second;
+                open.pop_back();
+                if (open.empty()) break;
+            } else if (token.text == ",") {
+                open.back().second = true;
+            }
         }
-        return false;
+        // Brackets left open at the end of the input have no ',' before
+        // their ')'.
+        for (const auto& [after, comma] : open) comma_in_parentheses_.try_emplace(after, false);
+        return comma_in_parentheses_.at(cursor_);
     }
 
     // `(p)` groups a pattern; `(p, q)` and `(p,)` are tuple patterns
@@ -3136,6 +3152,8 @@ private:
         expect("(");
         if (at(")")) throw empty_parentheses(start, "a pattern");
         if (whole && !comma_in_parentheses()) {
+            // A group is a level of the pattern, as a sub-pattern is.
+            const nesting::Level level(current().span);
             auto group = whole_pattern(proof);
             expect(")");
             return group;

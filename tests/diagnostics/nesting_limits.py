@@ -90,6 +90,18 @@ def pattern(n):
                  " => 1, _ => 0, }; console.print_line(r.to_string());", "let Ints = enum (Nil, Cons(int, Ints));\n")
 
 
+def group_pattern(n):
+    # A whole pattern in n parentheses: each group is a level, and telling a group from a tuple pattern does not
+    # rescan to the closing parenthesis once per level.
+    return entry("let x = Ints.Nil; let r = match (x) { " + "(" * n + "Ints.Nil" + ")" * n +
+                 " => 1, _ => 0, }; console.print_line(r.to_string());", "let Ints = enum (Nil, Cons(int, Ints));\n")
+
+
+def group_payload_pattern(n):
+    return entry("let x = Ints.Nil; let r = match (x) { Ints.Cons(_, " + "(" * n + "Ints.Nil" + ")" * n +
+                 ") => 1, _ => 0, }; console.print_line(r.to_string());", "let Ints = enum (Nil, Cons(int, Ints));\n")
+
+
 def modules(n):
     return HEAD + "".join(f"let M{i} = module (\n" for i in range(n)) + "    export let x = 1;\n" + ");\n" * n
 
@@ -194,6 +206,10 @@ SHAPES = {
     "not": (not_chain, "E0809", None, 40960),
     "tuple-type": (tuple_type, "E0809", None, 40960),
     "pattern": (pattern, "E0809", None, 40960),
+    "group-pattern": (group_pattern, "E0809", None, 5000),
+    "group-pattern-far": (group_pattern, "E0809", None, 200000),
+    "group-payload-pattern": (group_payload_pattern, "E0809", None, 5000),
+    "group-payload-pattern-far": (group_payload_pattern, "E0809", None, 200000),
     "modules": (modules, "E0809", None, 40960),
     "interpolation": (interpolation, "E0809", None, 40960),
     "test-module": (deep_tests, "E0809", None, 40960),

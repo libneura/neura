@@ -20,12 +20,12 @@ export let LogLevel = enum (Trace, Debug, Info, Warn, Error)
   export last target: string
   export last path: string
   export last query: string
-  export last headers: [string, string][list]
+  export last headers: (string, string)[list]
   export last body: uint8[list]
   export last client: string
   export last scheme: string
   export last request_id: string
-  export let init = func(method_value: string, target_value: string, header_list: [string, string][list], body_bytes: uint8[list], client_value: string, scheme_value: string, id: string)
+  export let init = func(method_value: string, target_value: string, header_list: (string, string)[list], body_bytes: uint8[list], client_value: string, scheme_value: string, id: string)
   .NoDiscard export let header = func(name: string) -> Optional<string>
   .NoDiscard export let body_text = func -> Result<string>
   export override let to_string = func -> string
@@ -41,15 +41,15 @@ export let LogLevel = enum (Trace, Debug, Info, Warn, Error)
   export override let to_string = func -> string
 .Final export let Response = class (
   export last status: int
-  export last headers: [string, string][list]
+  export last headers: (string, string)[list]
   export last body: uint8[list]
-  export let init = func(code: int, fields: [string, string][list], content: uint8[list])
+  export let init = func(code: int, fields: (string, string)[list], content: uint8[list])
   .NoDiscard export let with_header = func(name: string, value: string) -> Response
   .NoDiscard export let with_stream = func(function: func(BodyWriter) -> Result<Unit>) -> Response
   .NoDiscard export let is_streamed = func -> bool
   .NoDiscard export let write_stream = func(writer: BodyWriter) -> Result<Unit>
   export override let to_string = func -> string
-.NoDiscard export let stream = func(status: int, fields: [string, string][list], producer: func(BodyWriter) -> Result<Unit>)
+.NoDiscard export let stream = func(status: int, fields: (string, string)[list], producer: func(BodyWriter) -> Result<Unit>)
 export let StreamingHandler = interface (
   let handle = func(request: Request, body: BodyReader) -> Result<Response>
 .Final export let FunctionStreamingHandler = class implements StreamingHandler (
@@ -289,8 +289,8 @@ export let of = func<T>(items: ...T) -> FrozenList<T>
   export let remove = func(key: K) -> optional.Optional<V>
   export let keys = func -> K[list]
   export let values = func -> V[list]
-  export let entries = func -> [K, V][list]
-  export let iterator = func -> Iterator<[K, V]>
+  export let entries = func -> (K, V)[list]
+  export let iterator = func -> Iterator<(K, V)>
   export let put_all = func(other: HashMap<K, V>)
   export let for_each = func(action: func(K, V) -> void)
   export let remove_if = func(drop: func(K, V) -> bool) -> int
@@ -303,10 +303,10 @@ export let of = func<T>(items: ...T) -> FrozenList<T>
   export override let equals = func(other: class) -> bool
   export override let hash_code = func -> uint32
   export override let to_string = func -> string
-let HashMapIterator = class<K, V> implements Iterator<[K, V]> (
+let HashMapIterator = class<K, V> implements Iterator<(K, V)> (
   export let init = func(table: hash_core.HashCore, keys: K[list], values: V[list])
   export let has_next = func -> bool
-  export let next = func -> [K, V]
+  export let next = func -> (K, V)
   export override let to_string = func -> string
 export let create = func<K, V> -> HashMap<K, V>
 export let with_capacity = func<K, V>(capacity: int) -> HashMap<K, V>
@@ -400,14 +400,14 @@ export let of = func<T>(items: T[list]) -> ImmutableList<T>
   export let require = func(key: K) -> V
   export let keys = func -> K[list]
   export let values = func -> V[list]
-  export let entries = func -> [K, V][list]
+  export let entries = func -> (K, V)[list]
   export let contains_value = func(value: V) -> bool
   export let for_each = func(action: func(K, V) -> void)
-  export let iterator = func -> Iterator<[K, V]>
+  export let iterator = func -> Iterator<(K, V)>
   export override let equals = func(other: class) -> bool
   export override let hash_code = func -> uint32
   export override let to_string = func -> string
-export let of = func<K, V>(entries: [K, V][list]) -> ImmutableMap<K, V>
+export let of = func<K, V>(entries: (K, V)[list]) -> ImmutableMap<K, V>
 ```
 
 ## `Std.Collections.ImmutableSet`
@@ -447,8 +447,8 @@ export let of = func<T>(items: T[list]) -> ImmutableSet<T>
   export let remove = func(key: int) -> optional.Optional<V>
   export let keys = func -> int[list]
   export let values = func -> V[list]
-  export let entries = func -> [int, V][list]
-  export let iterator = func -> Iterator<[int, V]>
+  export let entries = func -> (int, V)[list]
+  export let iterator = func -> Iterator<(int, V)>
   export let put_all = func(other: IntMap<V>)
   export let for_each = func(action: func(int, V) -> void)
   export let remove_if = func(drop: func(int, V) -> bool) -> int
@@ -461,10 +461,10 @@ export let of = func<T>(items: T[list]) -> ImmutableSet<T>
   export override let equals = func(other: class) -> bool
   export override let hash_code = func -> uint32
   export override let to_string = func -> string
-let IntMapIterator = class<V> implements Iterator<[int, V]> (
+let IntMapIterator = class<V> implements Iterator<(int, V)> (
   export let init = func(table: hash_core.HashCore, keys: int[list], values: V[list])
   export let has_next = func -> bool
-  export let next = func -> [int, V]
+  export let next = func -> (int, V)
   export override let to_string = func -> string
 export let create = func<V> -> IntMap<V>
 export let with_capacity = func<V>(capacity: int) -> IntMap<V>
@@ -586,7 +586,7 @@ export let same_elements = func<T>(a: list.List<T>, b: list.List<T>) -> bool
 
 ```text
 .Since("0.1.0") export let Map = module (
-export let Map = interface<K, V>:Iterable<[K, V]> (
+export let Map = interface<K, V>:Iterable<(K, V)> (
   let size = func -> int
   let contains_key = func(key: K) -> bool
   .NoDiscard let get = func(key: K) -> optional.Optional<V>
@@ -594,7 +594,7 @@ export let Map = interface<K, V>:Iterable<[K, V]> (
   let require = func(key: K) -> V
   let keys = func -> K[list]
   let values = func -> V[list]
-  let entries = func -> [K, V][list]
+  let entries = func -> (K, V)[list]
   let contains_value = func(value: V) -> bool
   let for_each = func(action: func(K, V) -> void)
   let is_empty = func -> bool
@@ -679,8 +679,8 @@ export let MutableSet = interface<T>:Set<T>, MutableCollection<T> ()
   export let remove = func(key: int) -> optional.Optional<V>
   export let keys = func -> int[list]
   export let values = func -> V[list]
-  export let entries = func -> [int, V][list]
-  export let iterator = func -> iterators.Iterator<[int, V]>
+  export let entries = func -> (int, V)[list]
+  export let iterator = func -> iterators.Iterator<(int, V)>
   export let put_all = func(other: OrdinalMap<V>)
   export let contains_value = func(value: V) -> bool
   export let for_each = func(action: func(int, V) -> void)
@@ -691,10 +691,10 @@ export let MutableSet = interface<T>:Set<T>, MutableCollection<T> ()
   export override let equals = func(other: class) -> bool
   export override let hash_code = func -> uint32
   export override let to_string = func -> string
-let OrdinalMapIterator = class<V> implements iterators.Iterator<[int, V]> (
+let OrdinalMapIterator = class<V> implements iterators.Iterator<(int, V)> (
   export let init = func(slots: int[list], values: V[list], counter: cell.Cell<uint64>)
   export let has_next = func -> bool
-  export let next = func -> [int, V]
+  export let next = func -> (int, V)
   export override let to_string = func -> string
 export let create = func<V>(size: int) -> OrdinalMap<V>
 ```
@@ -754,8 +754,8 @@ export let Queue = interface<T>:Collection<T> (
   export let skip = func(n: int) -> Sequence<T>
   export let take_while = func(test: func(T) -> bool) -> Sequence<T>
   export let skip_while = func(test: func(T) -> bool) -> Sequence<T>
-  export let enumerate = func -> Sequence<[int, T]>
-  export let zip = func<U>(other: Sequence<U>) -> Sequence<[T, U]>
+  export let enumerate = func -> Sequence<(int, T)>
+  export let zip = func<U>(other: Sequence<U>) -> Sequence<(T, U)>
   export let chain = func(other: Sequence<T>) -> Sequence<T>
   export let peek = func(action: func(T) -> void) -> Sequence<T>
   export let chunked = func(n: int) -> Sequence<T[list]>
@@ -765,7 +765,7 @@ export let Queue = interface<T>:Collection<T> (
   export let distinct = func -> Sequence<T>
   export let to_list = func -> T[list]
   export let to_array_list = func -> array_list.ArrayList<T>
-  export let partition = func(test: func(T) -> bool) -> [array_list.ArrayList<T>, array_list.ArrayList<T>]
+  export let partition = func(test: func(T) -> bool) -> (array_list.ArrayList<T>, array_list.ArrayList<T>)
   export let fold = func<A>(initial: A, f: func(A, T) -> A) -> A
   export let count = func -> int
   export let for_each = func(action: func(T) -> void)
@@ -818,18 +818,18 @@ export let same_elements = func<T>(a: Set<T>, b: Set<T>) -> bool
 ```text
 .Since("0.1.0") export let SortedMap = module (
 export let SortedMap = interface<K, V>:Map<K, V> (
-  let first = func -> [K, V]
-  let last = func -> [K, V]
-  let range = func(from: K, to: K) -> [K, V][list]
-  let descending = func -> [K, V][list]
+  let first = func -> (K, V)
+  let last = func -> (K, V)
+  let range = func(from: K, to: K) -> (K, V)[list]
+  let descending = func -> (K, V)[list]
   .NoDiscard let floor = func(key: K) -> optional.Optional<K>
   .NoDiscard let ceiling = func(key: K) -> optional.Optional<K>
   .NoDiscard let lower = func(key: K) -> optional.Optional<K>
   .NoDiscard let higher = func(key: K) -> optional.Optional<K>
-  .NoDiscard let floor_entry = func(key: K) -> optional.Optional<[K, V]>
-  .NoDiscard let ceiling_entry = func(key: K) -> optional.Optional<[K, V]>
-  .NoDiscard let lower_entry = func(key: K) -> optional.Optional<[K, V]>
-  .NoDiscard let higher_entry = func(key: K) -> optional.Optional<[K, V]>
+  .NoDiscard let floor_entry = func(key: K) -> optional.Optional<(K, V)>
+  .NoDiscard let ceiling_entry = func(key: K) -> optional.Optional<(K, V)>
+  .NoDiscard let lower_entry = func(key: K) -> optional.Optional<(K, V)>
+  .NoDiscard let higher_entry = func(key: K) -> optional.Optional<(K, V)>
 ```
 
 ## `Std.Collections.SortedSet`
@@ -876,8 +876,8 @@ export let binary_search = func<T>(items: T[list], value: T, c: func(T, T) -> or
   export let remove = func(key: string) -> optional.Optional<V>
   export let keys = func -> string[list]
   export let values = func -> V[list]
-  export let entries = func -> [string, V][list]
-  export let iterator = func -> Iterator<[string, V]>
+  export let entries = func -> (string, V)[list]
+  export let iterator = func -> Iterator<(string, V)>
   export let put_all = func(other: StringMap<V>)
   export let for_each = func(action: func(string, V) -> void)
   export let remove_if = func(drop: func(string, V) -> bool) -> int
@@ -890,10 +890,10 @@ export let binary_search = func<T>(items: T[list], value: T, c: func(T, T) -> or
   export override let equals = func(other: class) -> bool
   export override let hash_code = func -> uint32
   export override let to_string = func -> string
-let StringMapIterator = class<V> implements Iterator<[string, V]> (
+let StringMapIterator = class<V> implements Iterator<(string, V)> (
   export let init = func(table: hash_core.HashCore, keys: string[list], values: V[list])
   export let has_next = func -> bool
-  export let next = func -> [string, V]
+  export let next = func -> (string, V)
   export override let to_string = func -> string
 export let create = func<V> -> StringMap<V>
 export let with_capacity = func<V>(capacity: int) -> StringMap<V>
@@ -927,8 +927,8 @@ let Node = class<K, V> (
   export let remove = func(key: K) -> optional.Optional<V>
   export let keys = func -> K[list]
   export let values = func -> V[list]
-  export let entries = func -> [K, V][list]
-  export let iterator = func -> iterators.Iterator<[K, V]>
+  export let entries = func -> (K, V)[list]
+  export let iterator = func -> iterators.Iterator<(K, V)>
   export let key_iterator = func -> iterators.Iterator<K>
   export let put_all = func(other: TreeMap<K, V>)
   export let for_each = func(action: func(K, V) -> void)
@@ -937,30 +937,30 @@ let Node = class<K, V> (
   export let merge = func(key: K, value: V, combine: func(V, V) -> V) -> V
   export let compute = func(key: K, f: func(K, optional.Optional<V>) -> optional.Optional<V>) -> optional.Optional<V>
   export let contains_value = func(value: V) -> bool
-  export let first = func -> [K, V]
-  export let last = func -> [K, V]
-  export let remove_first = func -> [K, V]
-  export let remove_last = func -> [K, V]
-  export let range = func(from: K, to: K) -> [K, V][list]
+  export let first = func -> (K, V)
+  export let last = func -> (K, V)
+  export let remove_first = func -> (K, V)
+  export let remove_last = func -> (K, V)
+  export let range = func(from: K, to: K) -> (K, V)[list]
   export let key_range = func(from: K, to: K) -> K[list]
-  export let descending = func -> [K, V][list]
+  export let descending = func -> (K, V)[list]
   export let descending_keys = func -> K[list]
   .NoDiscard export let floor = func(key: K) -> optional.Optional<K>
   .NoDiscard export let ceiling = func(key: K) -> optional.Optional<K>
   .NoDiscard export let lower = func(key: K) -> optional.Optional<K>
   .NoDiscard export let higher = func(key: K) -> optional.Optional<K>
-  .NoDiscard export let floor_entry = func(key: K) -> optional.Optional<[K, V]>
-  .NoDiscard export let ceiling_entry = func(key: K) -> optional.Optional<[K, V]>
-  .NoDiscard export let lower_entry = func(key: K) -> optional.Optional<[K, V]>
-  .NoDiscard export let higher_entry = func(key: K) -> optional.Optional<[K, V]>
+  .NoDiscard export let floor_entry = func(key: K) -> optional.Optional<(K, V)>
+  .NoDiscard export let ceiling_entry = func(key: K) -> optional.Optional<(K, V)>
+  .NoDiscard export let lower_entry = func(key: K) -> optional.Optional<(K, V)>
+  .NoDiscard export let higher_entry = func(key: K) -> optional.Optional<(K, V)>
   export let validate = func
   export override let equals = func(other: class) -> bool
   export override let hash_code = func -> uint32
   export override let to_string = func -> string
-let TreeMapIterator = class<K, V> implements iterators.Iterator<[K, V]> (
+let TreeMapIterator = class<K, V> implements iterators.Iterator<(K, V)> (
   export let init = func(counter: cell.Cell<uint64>, start: Node<K, V> = nil)
   export let has_next = func -> bool
-  export let next = func -> [K, V]
+  export let next = func -> (K, V)
   export override let to_string = func -> string
 let TreeKeyIterator = class<K, V> implements iterators.Iterator<K> (
   export let init = func(counter: cell.Cell<uint64>, start: Node<K, V> = nil)
@@ -1041,23 +1041,23 @@ export let TrySendOutcome = enum (Sent, Full, Closed)
 export let Received = enum<T> (Value(T), Closed, Cancelled)
 export let TryReceived = enum<T> (Value(T), Empty, Closed)
 .Final export let State = class (
-  export let init = func {}
+  export let init = func(seal: Seal) {}
   export override let to_string = func -> string
 .[Final, ThreadSafe] export let Sender = class<T> (
-  export let init = func(shared: State)
+  export let init = func(seal: Seal, shared: State)
   export let send = func(value: T) -> SendOutcome
   export let try_send = func(value: T) -> TrySendOutcome
   export override let to_string = func -> string
 .[Final, ThreadSafe] export let Receiver = class<T> (
-  export let init = func(shared: State)
+  export let init = func(seal: Seal, shared: State)
   export let receive = func -> Received<T>
   export let try_receive = func -> TryReceived<T>
   export override let to_string = func -> string
 .[Final, ThreadSafe] export let Closer = class<T> (
-  export let init = func(shared: State)
+  export let init = func(seal: Seal, shared: State)
   export let close = func
   export override let to_string = func -> string
-.NoDiscard export let open = func<T>(capacity: int) -> [Sender<T>, Receiver<T>, Closer<T>]
+.NoDiscard export let open = func<T>(capacity: int) -> (Sender<T>, Receiver<T>, Closer<T>)
 ```
 
 ## `Std.Concurrent.Guarded`
@@ -2276,11 +2276,11 @@ let Generators = class (
   export last h: edwards.Point[list]
   export let init = func(bits, blocks: int)
   export override let to_string = func -> string
-.[NoDiscard, Since("0.3.0")] export let prove_with = func(transcript: merlin.Transcript, bits: int, value: uint64, blinding: uint8[list], random: uint8[list]) -> Result<[uint8[list], uint8[list]]>
+.[NoDiscard, Since("0.3.0")] export let prove_with = func(transcript: merlin.Transcript, bits: int, value: uint64, blinding: uint8[list], random: uint8[list]) -> Result<(uint8[list], uint8[list])>
 .[NoDiscard, Since("0.3.0")] export let prove = func(transcript: merlin.Transcript, bits: int, value: uint64, blinding: uint8[list])
 .[NoDiscard, Since("0.3.0")] export let verify = func(transcript: merlin.Transcript, bits: int, commitment: uint8[list], proof: uint8[list]) -> bool
-.[NoDiscard, Since("0.3.0")] export let prove_aggregate_with = func(transcript: merlin.Transcript, bits: int, values: uint64[list], blindings: uint8[list][list], random: uint8[list]) -> Result<[uint8[list][list], uint8[list]]>
-.[NoDiscard, Since("0.3.0")] export let prove_aggregate = func(transcript: merlin.Transcript, bits: int, values: uint64[list], blindings: uint8[list][list]) -> Result<[uint8[list][list], uint8[list]]>
+.[NoDiscard, Since("0.3.0")] export let prove_aggregate_with = func(transcript: merlin.Transcript, bits: int, values: uint64[list], blindings: uint8[list][list], random: uint8[list]) -> Result<(uint8[list][list], uint8[list])>
+.[NoDiscard, Since("0.3.0")] export let prove_aggregate = func(transcript: merlin.Transcript, bits: int, values: uint64[list], blindings: uint8[list][list]) -> Result<(uint8[list][list], uint8[list])>
 .[NoDiscard, Since("0.3.0")] export let verify_aggregate = func(transcript: merlin.Transcript, bits: int, commitments: uint8[list][list], proof: uint8[list]) -> bool
 ```
 
@@ -3910,6 +3910,7 @@ let Filler = class (
   export override let hash_code = func -> uint32
   export override let to_string = func -> string
 .[NoDiscard, Since("0.3.0")] export let parse = func(bytes: uint8[list]) -> Result<Certificate>
+.NoDiscard export let from_encoding = func(certificate: Certificate) -> Result<Certificate>
 .[NoDiscard, Since("0.3.0")] export let parse_pem = func(text: string) -> Result<Certificate[list]>
 ```
 
@@ -4262,8 +4263,11 @@ export const DecipherOnly: int = 8
 ```text
 .Since("0.3.0") export let HostName = module (
 .[NoDiscard, Since("0.3.0")] export let matches_dns = func(certificate: Certificate, host: string) -> bool
+.NoDiscard export let dns_in = func(certificate: Certificate, host: string) -> bool
 .[NoDiscard, Since("0.3.0")] export let matches_ip = func(certificate: Certificate, address: uint8[list]) -> bool
+.NoDiscard export let ip_in = func(certificate: Certificate, address: uint8[list]) -> bool
 .[NoDiscard, Since("0.3.0")] export let matches_email = func(certificate: Certificate, address: string) -> bool
+.NoDiscard export let email_in = func(certificate: Certificate, address: string) -> bool
 .[NoDiscard, Since("0.3.0")] export let is_dns_name = func(name: string, allow_wildcard: bool) -> bool
 .[NoDiscard, Since("0.3.0")] export let parse_ip = func(text: string) -> Optional<uint8[list]>
 ```
@@ -5277,13 +5281,13 @@ export const OcspNonce: string = "1.3.6.1.5.5.7.48.1.2"
   .Since("0.3.0") export override let to_string = func -> string
 let OpenFields = class (
   export last protected_bytes: uint8[list]
-  export last members: [string, json.JsonValue][list]
+  export last members: (string, json.JsonValue)[list]
   export last aad: uint8[list]
   export last wrapped: uint8[list]
   export last iv: uint8[list]
   export last ciphertext: uint8[list]
   export last tag: uint8[list]
-  export let init = func(protected: uint8[list], header_members: [string, json.JsonValue][list], content_aad, encrypted_key, nonce, body, authentication_tag: uint8[list])
+  export let init = func(protected: uint8[list], header_members: (string, json.JsonValue)[list], content_aad, encrypted_key, nonce, body, authentication_tag: uint8[list])
   export override let to_string = func -> string
 .[NoDiscard, Since("0.3.0")] export let seal_with = func(key: DirectKey, plaintext: uint8[list], iv: uint8[list]) -> Result<string>
   or func(key: DirectKey, plaintext: uint8[list], iv: uint8[list], protected: string) -> Result<string>
@@ -5728,7 +5732,7 @@ export let submenu = func(label: string, items: MenuItem[list]) -> MenuItem
   export let init = func(served: Registry)
   export let add = func(operation: string, handler: func(Call) -> Result<uint8[list]>) -> Dispatcher
   export let on_event = func(handler: func(Event) -> void) -> Dispatcher
-  export let dispatch = func(call: Call) -> [uint32, uint8[list]]
+  export let dispatch = func(call: Call) -> (uint32, uint8[list])
   export override let to_string = func -> string
 .Final let Running = class (
   export last id: uint32
@@ -6021,10 +6025,10 @@ export const Address = value(Carrier.Address)
 
 ```text
 .Since("0.1.0") export let Json = module (
-.Since("0.1.0") export let JsonValue = enum (Null, Boolean(bool), Number(string), Text(string), Array(JsonValue[list]), Object([string, JsonValue][list]))
+.Since("0.1.0") export let JsonValue = enum (Null, Boolean(bool), Number(string), Text(string), Array(JsonValue[list]), Object((string, JsonValue)[list]))
 .[Pure, ThreadSafe] export let number_of_int64 = func(v: int64) -> JsonValue
 .[Pure, ThreadSafe] export let number_of_float64 = func(v: float64) -> JsonValue
-.[NoDiscard, Pure, ThreadSafe] export let member = func(members: [string, JsonValue][list], name: string) -> Optional<JsonValue>
+.[NoDiscard, Pure, ThreadSafe] export let member = func(members: (string, JsonValue)[list], name: string) -> Optional<JsonValue>
 .[Pure, ThreadSafe] export let number_to_int64 = func(text: string) -> Optional<int64>
 .[Pure, ThreadSafe] export let number_to_float64 = func(text: string) -> float64
 export let number_to_big_decimal = func(text: string) -> big_decimals.BigDecimal
@@ -6033,7 +6037,7 @@ export let number_to_big_decimal = func(text: string) -> big_decimals.BigDecimal
 .[NoDiscard, Pure, ThreadSafe] export let write_pretty = func(value: JsonValue, indent: int) -> string
 .[Pure, ThreadSafe] export let equals = func(a: JsonValue, b: JsonValue) -> bool
 .ThreadSafe export let hash = func(value: JsonValue) -> uint32
-.ThreadSafe export let index = func(members: [string, JsonValue][list]) -> StringMap<JsonValue>
+.ThreadSafe export let index = func(members: (string, JsonValue)[list]) -> StringMap<JsonValue>
 .Final let Parser = class (
   export let value: JsonValue = JsonValue.Null
   export let failed: bool = false
@@ -6378,7 +6382,7 @@ export let RoundingMode = enum (Up, Down, Ceiling, Floor, HalfUp, HalfDown, Half
   export let add = func(other: BigInteger) -> BigInteger
   export let subtract = func(other: BigInteger) -> BigInteger
   .Pure export let multiply = func(other: BigInteger) -> BigInteger
-  export let divide_and_remainder = func(other: BigInteger) -> [BigInteger, BigInteger]
+  export let divide_and_remainder = func(other: BigInteger) -> (BigInteger, BigInteger)
   export let divide = func(other: BigInteger) -> BigInteger
   export let remainder = func(other: BigInteger) -> BigInteger
   export let floor_mod = func(m: BigInteger) -> BigInteger
@@ -7898,9 +7902,9 @@ export const DefaultTimeoutSeconds: int64 = 30
 .[Final, Since("0.3.0")] export let Response = class (
   export last status: int
   export last body: uint8[list]
-  export let init = func(code: int, header_pairs: [string, string][list], bytes: uint8[list])
+  export let init = func(code: int, header_pairs: (string, string)[list], bytes: uint8[list])
   .Pure export let ok = func -> bool
-  .Pure export let headers = func -> [string, string][list]
+  .Pure export let headers = func -> (string, string)[list]
   .Pure export let header = func(name: string) -> optional.Optional<string>
   .NoDiscard export let text = func -> result.Result<string>
   .Pure export override let to_string = func -> string
@@ -7910,8 +7914,8 @@ export const DefaultTimeoutSeconds: int64 = 30
   export last body: uint8[list]
   export last timeout: Duration
   export last credentials: Credentials
-  export let init = func(verb: string, target: string, header_pairs: [string, string][list], bytes: uint8[list], limit: Duration, mode: Credentials)
-  .Pure export let headers = func -> [string, string][list]
+  export let init = func(verb: string, target: string, header_pairs: (string, string)[list], bytes: uint8[list], limit: Duration, mode: Credentials)
+  .Pure export let headers = func -> (string, string)[list]
   .Pure export let with_header = func(name: string, value: string) -> Request
   .Pure export let with_body = func(bytes: uint8[list]) -> Request
   .Pure export let with_text = func(content_type: string, text: string) -> Request
@@ -8006,8 +8010,8 @@ export const ErrorHttp11Required: int = 13
 .[Since("0.3.1"), NoDiscard] export let connect_with = func(authority: string, settings: Settings, config: tls_config.TlsConfig)
 .[Since("0.3.1"), NoDiscard] export let hpack_encode = func(fields: header_map.Headers) -> Result<uint8[list]>
 .[Since("0.3.1"), NoDiscard] export let hpack_decode = func(block: uint8[list]) -> Result<header_map.Headers>
-.[Since("0.3.1"), NoDiscard] export let hpack_encode_fields = func(fields: [string, string][list]) -> Result<uint8[list]>
-.[Since("0.3.1"), NoDiscard] export let hpack_decode_fields = func(block: uint8[list]) -> Result<[string, string][list]>
+.[Since("0.3.1"), NoDiscard] export let hpack_encode_fields = func(fields: (string, string)[list]) -> Result<uint8[list]>
+.[Since("0.3.1"), NoDiscard] export let hpack_decode_fields = func(block: uint8[list]) -> Result<(string, string)[list]>
 .[Final, Immutable, Since("0.3.1")] export let H2Settings = class (
   export last header_list_limit: int
   export last max_streams: int
@@ -8031,7 +8035,7 @@ export const ErrorHttp11Required: int = 13
   export let send = func(data: uint8[list]) -> Result<Unit>
   export let close = func -> Result<Unit>
   export override let to_string = func -> string
-.Since("0.3.1") export let StreamEvent = enum (Fields([string, string][list]), Data(uint8[list]), Trailers([string, string][list]), End)
+.Since("0.3.1") export let StreamEvent = enum (Fields((string, string)[list]), Data(uint8[list]), Trailers((string, string)[list]), End)
 .[Final, NotThreadSafe, Since("0.3.1")] export let H2Stream = class (
   export let init = func(seal: Seal, owner: session.Session, opened: session.Stream)
   or func(seal: Seal, owner: session.Session, opened: session.Stream, until: Optional<duration.Duration>)
@@ -8059,10 +8063,10 @@ export const ErrorHttp11Required: int = 13
   export let init = func(seal: Seal, opened: session.Session, target: string, uri_scheme: string)
   .NoDiscard export let await_settings = func -> Result<Unit>
   export let extended_connect = func -> bool
-  .NoDiscard export let open_stream = func(fields: [string, string][list], end_stream: bool, max_body: int)
-  or func(fields: [string, string][list], end_stream: bool, max_body: int, budget: duration.Duration)
-  .[NoDiscard, Since("0.3.1")] export let open_streaming = func(fields: [string, string][list], end_stream: bool) -> Result<H2Stream>
-  or func(fields: [string, string][list], end_stream: bool, budget: duration.Duration) -> Result<H2Stream>
+  .NoDiscard export let open_stream = func(fields: (string, string)[list], end_stream: bool, max_body: int)
+  or func(fields: (string, string)[list], end_stream: bool, max_body: int, budget: duration.Duration)
+  .[NoDiscard, Since("0.3.1")] export let open_streaming = func(fields: (string, string)[list], end_stream: bool) -> Result<H2Stream>
+  or func(fields: (string, string)[list], end_stream: bool, budget: duration.Duration) -> Result<H2Stream>
   .NoDiscard export let exchange = func(request: messages.HttpRequest<uint8[list]>, max_body: int)
   .NoDiscard export let close = func -> Result<Unit>
   export override let to_string = func -> string
@@ -8090,16 +8094,16 @@ or func(authority: string, timeout: duration.Duration, settings: H2Settings) -> 
 .[Final, NotThreadSafe, Since("0.3.1")] export let H2ServerStream = class (
   export let init = func(seal: Seal, owner: session.Session, opened: session.Stream)
   export let id = func -> int
-  export let fields = func -> [string, string][list]
+  export let fields = func -> (string, string)[list]
   export let set_read_timeout = func(timeout: duration.Duration)
   .Since("0.3.1") export let set_deadline = func(budget: duration.Duration)
   .Since("0.3.1") export let clear_deadline = func
   .NoDiscard export let receive = func -> Result<Optional<uint8[list]>>
   export let request_ended = func -> bool
   export let reset_by_client = func -> bool
-  .NoDiscard export let send_headers = func(fields: [string, string][list], end_stream: bool) -> Result<Unit>
+  .NoDiscard export let send_headers = func(fields: (string, string)[list], end_stream: bool) -> Result<Unit>
   .NoDiscard export let send = func(data: uint8[list], end_stream: bool) -> Result<Unit>
-  .NoDiscard export let send_trailers = func(fields: [string, string][list]) -> Result<Unit>
+  .NoDiscard export let send_trailers = func(fields: (string, string)[list]) -> Result<Unit>
   export let cancel = func
   export override let to_string = func -> string
 .[NoDiscard, Since("0.3.1")] export let serve_streams = func(transport: Transport<uint8[list], uint8[list]>, handler: func(H2ServerStream) -> Result<Unit>, settings: H2Settings) -> Result<Unit>
@@ -8898,7 +8902,7 @@ export const MaxDatagramFrameSizeParameter: uint64 = 32
 .NoDiscard export let encode = func(data: uint8[list], with_length: bool) -> uint8[list]
 .Pure export let encoded_size = func(data_length: int, with_length: bool) -> int
 .Pure export let fits = func(data_length: int, with_length: bool, max_frame_size: uint64) -> bool
-.NoDiscard export let decode = func(bytes: uint8[list], offset: int) -> Result<[uint8[list], int]>
+.NoDiscard export let decode = func(bytes: uint8[list], offset: int) -> Result<(uint8[list], int)>
 ```
 
 ## `Std.Net.Quic.Ledbat`
@@ -8998,7 +9002,7 @@ export let CongestionAlgorithm = enum (NewReno, Cubic, Ledbat, Bbr3)
   .Since("0.3.1") export let close_with = func(code: int64, reason: string) -> Result<bool>
   export override let to_string = func -> string
 .NoDiscard export let connect = func(address: SocketAddr, config: QuicConfig, ticket: Optional<SessionTicket>, early_bytes: uint8[list]) -> Result<QuicConnection>
-.Since("0.3.1") export let connection_of = func(seal: host.Seal, opened: [int64, string, bool, string, int], label: string, is_client: bool, nanos: int64, server_name: string) -> Result<QuicConnection>
+.Since("0.3.1") export let connection_of = func(seal: host.Seal, opened: (int64, string, bool, string, int), label: string, is_client: bool, nanos: int64, server_name: string) -> Result<QuicConnection>
 .[NoDiscard, Since("0.3.1")] export let check_limits = func(config: QuicConfig) -> Result<Unit>
 ```
 
@@ -9127,7 +9131,7 @@ export const MaxValue: uint64 = 4611686018427387903
 .NoDiscard export let encode_with_length = func(value: uint64, length: int) -> uint8[list]
 export let append = func(out: uint8[list], value: uint64)
 export let append_with_length = func(out: uint8[list], value: uint64, length: int)
-.NoDiscard export let decode = func(bytes: uint8[list], offset: int) -> Result<[uint64, int]>
+.NoDiscard export let decode = func(bytes: uint8[list], offset: int) -> Result<(uint64, int)>
 ```
 
 ## `Std.Net.Realtime.Sse.Client`
@@ -10012,17 +10016,17 @@ export const GrpcContentType: string = "application/grpc"
 .NoDiscard export let unary_response = func(message: uint8[list]) -> RpcResponse
 .NoDiscard export let status_response = func(final_status: statuses.RpcStatus) -> RpcResponse
 .Final export let WireRequest = class (
-  export last headers: [string, string][list]
+  export last headers: (string, string)[list]
   export last body: uint8[list]
-  export let init = func(header_pairs: [string, string][list], data: uint8[list])
+  export let init = func(header_pairs: (string, string)[list], data: uint8[list])
   .NoDiscard export let header = func(name: string) -> Optional<string>
   export override let to_string = func -> string
 .Final export let WireResponse = class (
   export last http_status: int
-  export last headers: [string, string][list]
+  export last headers: (string, string)[list]
   export last body: uint8[list]
-  export last trailers: [string, string][list]
-  export let init = func(code: int, header_pairs: [string, string][list], data: uint8[list], trailer_pairs: [string, string][list])
+  export last trailers: (string, string)[list]
+  export let init = func(code: int, header_pairs: (string, string)[list], data: uint8[list], trailer_pairs: (string, string)[list])
   .NoDiscard export let header = func(name: string) -> Optional<string>
   export override let to_string = func -> string
 .NoDiscard export let is_grpc_content_type = func(content_type: string) -> bool
@@ -10033,7 +10037,7 @@ export const AcceptEncoding: string = "identity, deflate, gzip"
 .NoDiscard export let encode_response = func(response: RpcResponse, subtype: string) -> WireResponse
   or func(response: RpcResponse, subtype: string, compression: framing.Compression) -> WireResponse
 .NoDiscard export let decode_response = func(wire: WireResponse, max_message_size: int) -> Result<RpcResponse>
-.NoDiscard export let custom_metadata = func(pairs: [string, string][list]) -> meta.Metadata
+.NoDiscard export let custom_metadata = func(pairs: (string, string)[list]) -> meta.Metadata
 ```
 
 ## `Std.Net.Rpc.CapnProtoWire`
@@ -10502,7 +10506,7 @@ export let ServingStatus = enum (Unknown, Serving, NotServing, ServiceUnknown)
   export let cancel_watch = func(id: int) -> bool
   .NoDiscard export let check_handler = func -> Service<calls.RpcRequest, calls.RpcResponse>
   export override let to_string = func -> string
-.Since("0.3.1") export const WatchUnavailable: string = "Health.Watch is not implemented by this server, since a watch would " .. "hold the connection's other calls while it runs: poll Check"
+.Since("0.3.1") export const WatchUnavailable: string = "Health.Watch is not implemented by this server, since a watch would " + "hold the connection's other calls while it runs: poll Check"
 export let register = func(health: HealthService, server: grpc.GrpcServer)
 .NoDiscard export let check_remote = func(channel: grpc.GrpcChannel, service: string, budget: optional.Optional<Duration>)
 ```
@@ -10554,13 +10558,13 @@ export const FieldOverhead: int = 32
   export let remove = func(name: string) -> int
   export let add_raw = func(name: string, value: string)
   export let add_all = func(other: Metadata)
-  .NoDiscard export let entries = func -> [string, string][list]
+  .NoDiscard export let entries = func -> (string, string)[list]
   .NoDiscard export let header_list_size = func -> int
   export override let equals = func(other: class) -> bool
   export override let hash_code = func -> uint32
   export override let to_string = func -> string
 .NoDiscard export let empty = func -> Metadata
-.NoDiscard export let from_entries = func(pairs: [string, string][list]) -> Metadata
+.NoDiscard export let from_entries = func(pairs: (string, string)[list]) -> Metadata
 ```
 
 ## `Std.Net.Rpc.ProtoWire`
@@ -10827,8 +10831,8 @@ export let SocketKind = enum (TcpStream, TcpListener, Udp, UnixStream, UnixDatag
 .Final export let SocketOptions = class (
   export last kind: SocketKind
   export last multipath: bool
-  export let init = func(for_kind: SocketKind, settings: [int, int64][list], uses_multipath: bool)
-  .NoDiscard export let settings = func -> [int, int64][list]
+  export let init = func(for_kind: SocketKind, settings: (int, int64)[list], uses_multipath: bool)
+  .NoDiscard export let settings = func -> (int, int64)[list]
   .Pure export let is_empty = func -> bool
   .Pure export let value_of = func(option: int) -> int64
   export override let equals = func(other: class) -> bool
@@ -11065,6 +11069,8 @@ export const MaxRecord: int = 65536
   export override let to_string = func -> string
   .NoDiscard export let read = func(max: int) -> Result<uint8[list]>
   .NoDiscard export let write = func(data: uint8[list]) -> Result<Unit>
+  .Since("0.3.1") export let set_write_timeout = func(timeout: Duration)
+  .[NoDiscard, Since("0.3.1")] export let write_timeout = func -> Duration
   .[NoDiscard, Since("0.3.1")] export let shutdown_write = func -> Result<Unit>
   export let close = func -> Result<Unit>
 .NoDiscard export let connect = func(host: string, port: int, timeout: Duration) -> Result<TcpStream>
@@ -11439,7 +11445,7 @@ export let Process = module (
 ```text
 .Since("0.3.0") export let TypeInfo = module (
 .Since("0.3.0") export let TypeInfo = record (kind: kinds.TypeKind, name: string, qualified_name: string)
-.[Pure, ThreadSafe, Since("0.3.0")] export let from_parts = func(parts: [int, string, string]) -> TypeInfo
+.[Pure, ThreadSafe, Since("0.3.0")] export let from_parts = func(parts: (int, string, string)) -> TypeInfo
 ```
 
 ## `Std.Reflect.Core.TypeRegistry`
@@ -11490,8 +11496,8 @@ export let Process = module (
   export last target: Target
   export last size: int
   export last alignment: int
-  export last offsets: [string, int][list]
-  export let init = func(on: Target, bytes: int, align: int, at: [string, int][list])
+  export last offsets: (string, int)[list]
+  export let init = func(on: Target, bytes: int, align: int, at: (string, int)[list])
   export let offset = func(name: string) -> int
   export override let to_string = func -> string
   export override let equals = func(other: class) -> bool
@@ -11711,7 +11717,7 @@ export const Replacement: uint32 = 65533
 .[Pure, ThreadSafe] export let scalar_at = func(s: string, offset: int) -> uint32
 .[Pure, ThreadSafe] export let is_boundary = func(s: string, offset: int) -> bool
 .[Pure, ThreadSafe] export let scalars = func(s: string) -> uint32[list]
-.[Pure, ThreadSafe] export let scalar_offsets = func(s: string) -> [int, uint32][list]
+.[Pure, ThreadSafe] export let scalar_offsets = func(s: string) -> (int, uint32)[list]
 .[Pure, ThreadSafe] export let slice = func(s: string, start: int, end: int) -> string
 .[Pure, ThreadSafe] export let slice_from = func(s: string, start: int) -> string
 .[Pure, ThreadSafe] export let equals = func(a: string, b: string) -> bool

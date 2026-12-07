@@ -731,12 +731,12 @@ Arithmetic operands must have the same type. Remainder applies to integers. Bool
 13. `&&`
 14. `||`
 15. `??`, which associates to the right
-16. `..` and `..=` with an optional step in [range expressions](Collections.md#ranges), and `..` in [string chains](#string-chains)
+16. `..` and `..=` with an optional step in [range expressions](Collections.md#ranges)
 17. the [`if` expression](#conditional-values) `if (c) a else b`
 
 Assignments are statements. `=` stores a value and `+=`, `-=`, `*=`, `/=`, `%=`, `&=`, `^=`, `|=`, `<<=`, and `>>=` apply the corresponding binary operator before storing its result. Each compound assignment evaluates the destination's receiver and index once, reads the old value, then evaluates the right operand and stores the result. An operation that traps leaves the final store unexecuted.
 
-A statement that is exactly `place ..= text;` appends text to a `string` place ([design](../design/Expressions030.md#-as-a-statement), implemented, proposed): it stores `place .. text` into the place, as a compound assignment does, so the receiver and index are evaluated once, a getter and a setter each run once, and a trap skips the store. An unparenthesized [chain](#string-chains) on the right joins after the old value, so `line ..= name .. "!";` is one chain of three operands. Each right operand must be a `string` (`E1100`). An integer destination is `E0262`, because `..=` in an expression is an [inclusive range](Collections.md#ranges): write `let r = n ..= 5;` for the range.
+`place += text;` appends text to a `string` place. The statement `place ..= text;` is retired: on a string place it is [E0287](../diagnostics/E0287.md), and `neura check --fix` writes `place += text;`, joining an unparenthesized chain on the right with `+`. An integer destination is `E0262`, because `..=` in an expression is an [inclusive range](Collections.md#ranges): write `let r = n ..= 5;` for the range.
 
 <!-- example: check -->
 ```neura
@@ -787,9 +787,7 @@ The conditional operator `c ? a : b` is retired: it is [E0278](../diagnostics/E0
 
 ### String chains
 
-`a .. b .. c` with `string` operands joins their text in written order ([design](../design/Expressions030.md#string-chains), implemented, proposed). The first operand decides the role of `..`: a `string` makes a chain, and an integer makes a [range](Collections.md#ranges). A chain has two or more operands, each a `string`; nothing is converted, so a value of another type is `E1100`, with the suggestion to call `to_string()`. The operands are evaluated once each, left to right, and a trap stops the chain before any later operand runs. Empty operands and every byte are kept.
-
-`..` binds more loosely than every binary operator and `??`, and more tightly than an `if` expression: `a .. b == c` is `a .. (b == c)` (`E1100` at the `bool`), so write `(a .. b) == c`, and `if (c) a .. b else d` takes the chain as its first arm. Parentheses group a chain but do not make it a separate join (see below). Adjacent string literals fold at compile time, so `"hi " .. "there"` is the constant `"hi there"`. A chain takes no step, braces do not group it, and `..=` does not join text in an expression (`E0263`); as a statement, `text ..= more;` appends to a string.
+Strings are joined with `+` and appended with `+=`. The string chain `a .. b .. c` is retired ([design](../design/Expressions030.md#string-chains)): `..` and `..=` make ranges only. When the first operand of `..` is a `string`, lowering reports [E0287](../diagnostics/E0287.md), and `neura check --fix` writes `+` for each `..`, putting an operand written with `??` in parentheses since `??` binds more loosely than `+`; a program builds the same image with either spelling. A chain with an operand that is not a `string` is `E1100` as well and gets no fix, since `+` converts nothing to text either; a chain written in braces or with a step is `E0263` and gets no fix. A chain whose first operand is an integer is a [range](Collections.md#ranges), so `1 .. "a"` is `E1100` alone.
 
 <!-- example: run -->
 ```neura
@@ -813,9 +811,9 @@ Hello, Ada! You have 3 messages.
 [x]
 ```
 
-`a + b` with `string` operands joins them too. The right operand of `+` is typed against `string`, so `+` accepts every operand a chain accepts, and also one whose type only the expected `string` decides, such as a generic call's result; neither converts a value of another type to text (`E0403` for `+`). `place += text` on a `string` place appends as `place ..= text` does.
+`a + b` with `string` operands joins them. The right operand of `+` is typed against `string`, so it may be one whose type only the expected `string` decides, such as a generic call's result; no value of another type is converted to text (`E0403`). `place += text` on a `string` place appends to it.
 
-A string join tree is any nesting of string `+` and string `..`, with or without parentheses: `a + b + c`, `(a + b) + c`, `a + (b .. c)` and `(a .. b) .. c` are each one join. A join evaluates all its operands once each, left to right, and then builds its result once, copying each operand's bytes once, however many operands it has; parentheses group but do not add an allocation. Adjacent string constants in a join fold at compile time, so `name + "x" + "y"` joins two operands, and a static constant whose join has only constant operands is the joined constant. No user code runs as part of the join itself: a getter, a call or a conversion runs as the evaluation of its own operand, in that order. A result longer than the text length limit, or one the heap budget cannot hold, traps after every operand ran and stores nothing.
+A string join tree is any nesting of string `+`, with or without parentheses: `a + b + c`, `(a + b) + c` and `a + (b + c)` are each one join. A join evaluates all its operands once each, left to right, and then builds its result once, copying each operand's bytes once, however many operands it has; parentheses group but do not add an allocation. Adjacent string constants in a join fold at compile time, so `name + "x" + "y"` joins two operands, and a static constant whose join has only constant operands is the joined constant. No user code runs as part of the join itself: a getter, a call or a conversion runs as the evaluation of its own operand, in that order. A result longer than the text length limit, or one the heap budget cannot hold, traps after every operand ran and stores nothing.
 
 ### Byte literals
 

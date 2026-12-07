@@ -70,7 +70,7 @@ The following public declarations are taken from the module source; each links t
   The `Check` handler: decodes the request, answers the status or NOT_FOUND. Tagged `.NoDiscard`.
 - **Health.HealthService** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/health.nra#L243)
   The number of registered names.
-- **Health** · [`export const WatchUnavailable: string = "Health.Watch is not implemented by this server, since a watch would " .. "hold the connection's other calls while it runs: poll Check"`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/health.nra#L269)
+- **Health** · [`export const WatchUnavailable: string = "Health.Watch is not implemented by this server, since a watch would " + "hold the connection's other calls while it runs: poll Check"`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/health.nra#L269)
   Why this module's `Watch` answers UNIMPLEMENTED; the status message a client receives. Since 0.3.1.
 - **Health** · [`export let register = func(health: HealthService, server: grpc.GrpcServer)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/health.nra#L274)
   Installs the `Check` method of `health` on `server`, and `Watch`, which answers UNIMPLEMENTED with `WatchUnavailable` in this release.

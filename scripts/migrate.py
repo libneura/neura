@@ -320,6 +320,21 @@ CATEGORIES = {
                         "docs/lang/Neura0.3.1.md"),
         prose=r"`[^`\n]*:\s*&\w+\s*=\s*[A-Za-z_][^`\n]*`",
     ),
+    # The string chain `a .. b` (E0287) becomes `a + b`, and the statement
+    # `place ..= text;` becomes `place += text;`: a typed fix, since only
+    # lowering tells a string chain from a range. An operand written with
+    # `??` is put in parentheses. Its own tests, the chain and
+    # concatenation UI tests, keep the old text and become E0287 tests.
+    "concatenation": Category(
+        codes=("E0287",),
+        skip=HISTORY + ("tests/ui/expressions/chain-*", "tests/ui/expressions/concatenation-*",
+                        "tests/ui/expressions/accepted-string-chains*", "tests/ui/*/retired-string-chain*",
+                        "docs/diagnostics/E0287.md", "docs/lang/Neura0.3.1.md"),
+        prose=r'`[^`\n]*(?:"\s*\.\.=?\s|\s\.\.=?\s*\$?")[^`\n]*`',
+        # The operator, which the fix replaces; a literal whose fix adds
+        # parentheses around a `??` operand is listed for a hand.
+        spelling=r"(?<![./])\.\.=?(?![./])",
+    ),
     # The retired character literal 'A' (E0290) becomes the byte literal
     # b'A', or b'A' as T where lowering types it as another integer type T: a
     # typed fix. Its own tests keep it: the lexer's rejection tests of the

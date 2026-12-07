@@ -79,14 +79,19 @@ APP_EXPECTED = ('{"owner":{"name":"Ada","age":36},"total":12,"pin":"<redacted>"}
                 'Accounts.Account Sensitive\n')
 
 
+# The limits of one command are there to stop a hang. They follow
+# NEURA_TEST_TIMEOUT_SCALE, which comes from CMake (docs/ContinuousIntegration.md):
+# under the sanitizers on a loaded runner the build of one small program has
+# passed 300 seconds.
+TIMEOUT_SCALE = int(os.environ.get('NEURA_TEST_TIMEOUT_SCALE', '1'))
+COMMAND_TIMEOUT = 300 * TIMEOUT_SCALE
 # A build or check that imports every public module lowers the whole library,
-# which takes minutes on a loaded runner: this limit is there to stop a hang.
-# NEURA_TEST_TIMEOUT_SCALE comes from CMake (docs/ContinuousIntegration.md);
-# under the sanitizers one such build has passed 900 seconds.
-WHOLE_LIBRARY_TIMEOUT = 900 * int(os.environ.get('NEURA_TEST_TIMEOUT_SCALE', '1'))
+# which takes minutes on a loaded runner, and under the sanitizers has passed
+# 900 seconds.
+WHOLE_LIBRARY_TIMEOUT = 900 * TIMEOUT_SCALE
 
 
-def run(*arguments, cwd=None, timeout=300):
+def run(*arguments, cwd=None, timeout=COMMAND_TIMEOUT):
     return subprocess.run([str(NEURA), *arguments], capture_output=True, text=True, timeout=timeout, cwd=cwd,
                           env={'NEURA_GPU': 'off', 'PATH': '/usr/bin:/bin'})
 
@@ -385,7 +390,7 @@ let App = module:program.Entry (
             modes['tier 3 native'] = (['--tier=2', '--jit=on'], {**verify, 'NEURA_TIER3': 'native'})
 
         def execute(command, env, cwd):
-            return subprocess.run(command, capture_output=True, text=True, timeout=300, cwd=cwd,
+            return subprocess.run(command, capture_output=True, text=True, timeout=COMMAND_TIMEOUT, cwd=cwd,
                                   env={'NEURA_GPU': 'off', 'NEURA_TIER3': 'off', 'PATH': '/usr/bin:/bin', **env})
 
         for linked, ui in (('alone', ''), ('with Std.Ui', 'import Std.Ui as ui;')):

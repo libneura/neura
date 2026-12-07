@@ -1,7 +1,7 @@
 // A parallel worker that reads a Std.Concurrent handle through a const global
 // (E0601): the item would see a copy, and its updates would be lost.
-let atomics = import:Std.Concurrent.AtomicInt64;
-let parallel = import:Std.Concurrent.Parallel;
+import Std.Concurrent.AtomicInt64 as atomics;
+import Std.Concurrent.Parallel as parallel;
 
 const shared = atomics.create(100);
 

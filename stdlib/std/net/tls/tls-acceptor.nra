@@ -1,19 +1,19 @@
-let.promote _ = import:Std.Net.AcceptedConnection;
-let bytes = import:Std.Io.Internal.Bytes;
-let handoff = import:Std.Net.Internal.Handoff;
-let host = import:Std.Net.Socket.Internal.HostCalls;
-let host_error = import:Std.Core.Internal.HostError;
-let.promote _ = import:Std.Core.Error;
-let.promote _ = import:Std.Net.Listener;
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
-let socket = import:Std.Net.Internal.Socket;
-let.promote _ = import:Std.Net.Core.SocketAddr;
-let support = import:Std.Net.Socket.Internal.Support;
-let.promote _ = import:Std.Net.Tls.TlsConfig;
-let tls_connector = import:Std.Net.Tls.TlsConnector;
-let.promote _ = import:Std.Net.Tls.TlsStream;
-let.promote _ = import:Std.Core.Unit;
+import * from Std.Net.AcceptedConnection;
+import Std.Io.Internal.Bytes as bytes;
+import Std.Net.Internal.Handoff as handoff;
+import Std.Net.Socket.Internal.HostCalls as host;
+import Std.Core.Internal.HostError as host_error;
+import * from Std.Core.Error;
+import * from Std.Net.Listener;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
+import Std.Net.Internal.Socket as socket;
+import * from Std.Net.Core.SocketAddr;
+import Std.Net.Socket.Internal.Support as support;
+import * from Std.Net.Tls.TlsConfig;
+import Std.Net.Tls.TlsConnector as tls_connector;
+import * from Std.Net.Tls.TlsStream;
+import * from Std.Core.Unit;
 
 /// @brief A `Std.Net.Listener` of TLS server streams: a TCP listener whose accepted connections complete a TLS
 /// handshake with the configuration's certificate and key. Needs the net and fs capabilities.
@@ -136,7 +136,7 @@ export let TlsAcceptor = module (
         };
 
         /// @brief Text such as "TlsAcceptor(127.0.0.1:8443)".
-        export let.override to_string = func -> string => "TlsAcceptor(" .. bound.to_string() .. ")";
+        export override let to_string = func -> string => "TlsAcceptor(" .. bound.to_string() .. ")";
     );
 
     /// @brief Listens on `address` (port 0 asks for a free port) for TLS connections with a server

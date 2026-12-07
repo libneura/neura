@@ -1,7 +1,7 @@
-let error = import:Std.Core.Error;
-let failure = import:Std.Core.Failure;
-let optional = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
+import Std.Core.Error as error;
+import Std.Core.Failure as failure;
+import Std.Core.Optional as optional;
+import * from Std.Core.Result;
 
 /// @brief Assertions for `neura test` (Stdlib.md section 14.2).
 ///

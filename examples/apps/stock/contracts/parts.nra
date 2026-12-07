@@ -1,5 +1,5 @@
 // The contract the page, the server and the desktop child share: the starting parts and the rule for a name.
-let strings = import:Std.Text.Strings;
+import Std.Text.Strings as strings;
 
 let Parts = module (
     /// @brief The parts a new stock list starts with.

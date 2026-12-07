@@ -1,10 +1,10 @@
-let.promote _ = import:Std.Core.Error;
-let hashing = import:Std.Core.Hash;
-let ips = import:Std.Net.Core.IpAddr;
-let v4 = import:Std.Net.Core.Ipv4Addr;
-let v6 = import:Std.Net.Core.Ipv6Addr;
-let.promote _ = import:Std.Net.Core.NetAddress;
-let.promote _ = import:Std.Core.Result;
+import * from Std.Core.Error;
+import Std.Core.Hash as hashing;
+import Std.Net.Core.IpAddr as ips;
+import Std.Net.Core.Ipv4Addr as v4;
+import Std.Net.Core.Ipv6Addr as v6;
+import * from Std.Net.Core.NetAddress;
+import * from Std.Core.Result;
 
 /// @brief An IP address and a port: the address of a TCP or UDP socket.
 ///
@@ -41,7 +41,7 @@ export let SocketAddr = module (
         export let family = func -> AddressFamily => ips.family(ip);
 
         /// @brief Tests whether another object is a `SocketAddr` with an equal address and the same port.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not address: SocketAddr) {
                 return false;
             }
@@ -50,11 +50,11 @@ export let SocketAddr = module (
 
         /// @brief Combines the address hash with the port.
         .Pure
-        export let.override hash_code = func -> uint32 => hashing.combine(ips.hash(ip), port as uint32);
+        export override let hash_code = func -> uint32 => hashing.combine(ips.hash(ip), port as uint32);
 
         /// @brief `a.b.c.d:port` or `[ipv6]:port`.
         .Pure
-        export let.override to_string = func -> string => match (ip) {
+        export override let to_string = func -> string => match (ip) {
             ips.IpAddr.V4(a) => a.to_string() .. ":" .. port.to_string(),
             ips.IpAddr.V6(a) => "[" .. a.to_string() .. "]:" .. port.to_string(),
         };

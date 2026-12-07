@@ -6,10 +6,12 @@
 app-frozen-storage
 app-html-styles
 app-html-typed
+app-ui-model-host-events
 app-ui-reconcile
 app-ui-retained
 app-ui-trace
 backend-capabilities
+backend-boundary
 backend-circuits
 backend-cli
 backend-concurrency
@@ -85,6 +87,7 @@ expressions-nil-loop-scaling
 expressions-nil-narrowing
 expressions-nil-override-defaults
 expressions-nil-summary-kinds
+expressions-nil-table
 expressions-nil-warnings
 expressions-range-loop-stack
 expressions-string-joins
@@ -110,6 +113,8 @@ kernels-integer
 kernels-math
 kernels-sort
 kernels-table
+kernel-fuzz
+kernel-fuzz-exponents
 kernels-text
 laws-class-existentials
 laws-ordered-quantifiers
@@ -185,6 +190,7 @@ native-pe-no-toolchain
 native-pe-policy
 native-pe-unicode
 native-replay
+nesting-limits
 neura-libclang-cwd
 neura-libclang-env
 neura-libclang-load
@@ -193,6 +199,10 @@ nil-conditions
 nir-link
 nir-library-identity
 nir-core-roundtrip
+migration-listings
+nir-corpus-subset
+parallel-step-clamp
+parallel-heap-clamp
 nir-visibility-routes
 nvm-wait-source
 parameters-equivalence
@@ -200,6 +210,7 @@ parser-css-stylesheets
 parser-dot-tags
 parser-html-templates
 parser-if-initializers
+parser-import-statements
 platform-console
 platform-dirs
 platform-dynlib
@@ -245,7 +256,6 @@ service-unit-environment
 service-unit-protocol
 service-worker
 source-docs
-source-tag-style
 specialization-growing-arguments
 specialization-growing-wrapper-tuple
 specialization-growing-wrapper-wide
@@ -357,6 +367,7 @@ stdlib-net-socket-raw
 stdlib-net-socket-seqpacket
 stdlib-net-socket-udp-coalescing
 stdlib-net-sse
+stdlib-net-tcp-started
 stdlib-net-tls
 stdlib-net-uri
 stdlib-net-ws

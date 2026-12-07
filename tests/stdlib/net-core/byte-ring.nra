@@ -1,7 +1,7 @@
-let rings = import:Std.Net.Core.ByteRing;
-let io = import:Std.Net.Core.IoSlice;
-let.promote _ = import:Std.Core.Result;
-let test = import:Std.Test;
+import Std.Net.Core.ByteRing as rings;
+import Std.Net.Core.IoSlice as io;
+import * from Std.Core.Result;
+import Std.Test as test;
 
 // ByteRing: capacity, full and empty, wrap-around, peek and skip, and readable_slices as a gather vector.
 let ByteRingTests = module (

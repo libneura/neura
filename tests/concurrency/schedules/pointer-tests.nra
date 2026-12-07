@@ -2,12 +2,12 @@
 // schedule exploration in both builds: updates under the lock are exact,
 // every value an AtomicPointer hands out is a live target, and the owner and
 // soft claims of one target stay exact while tasks fetch and release them.
-let test = import:Std.Test;
-let optional = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Pointer;
+import Std.Test as test;
+import Std.Core.Optional as optional;
+import * from Std.Core.Pointer;
 
 let PointerTests = module (
-    #Immutable
+    .Immutable
     let Version = class (
         export last number: int;
 

@@ -1,0 +1,40 @@
+// Recursive enums through reflection (docs/lang/Types.md, "Recursive enums"): a boxed payload is one reference
+// word in the descriptor's layout, its payload descriptor names the enum itself, and a dynamic value reads,
+// builds and encodes through the boxes as a program does.
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Reflect.Type.TypeDescriptor as types;
+import Std.Reflect.Dynamic.Variant as variants;
+import Std.Reflect.Codec.JsonBridge as bridge;
+
+let Ints = enum (Nil, Cons(int32, Ints));
+let Tree = enum (Leaf(int32), Node { left: Tree, right: Tree });
+
+let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        // Ints: the tag, the int32 and the box of the tail; Tree: the tag, the int32 and two boxes.
+        last ints = types.of<Ints>();
+        console.print_line(ints.name + " words " + ints.layout.words.to_string() + " plain " + ints.layout.plain.to_string());
+        console.print_line(ints.variants[1].to_string());
+        last tree = types.of<Tree>();
+        console.print_line(tree.name + " words " + tree.layout.words.to_string() + " plain " + tree.layout.plain.to_string());
+        console.print_line(tree.variants[1].to_string());
+        last list = Ints.Cons(1, Ints.Cons(2, Ints.Nil));
+        console.print_line(typeof(list).name);
+        last value = variants.of(list);
+        console.print_line("variant " + value.variant_index().to_string() + " payloads " + value.length().to_string());
+        console.print_line("head " + value.element(0).get<int32>().to_string() + " tail " +
+            value.element(1).get<Ints>().to_string() + " " + value.element(1).element(0).get<int32>().to_string());
+        last parts: variants.Variant[list] = new;
+        parts.append(variants.of(0 as int32));
+        parts.append(variants.of(list));
+        last made = variants.construct(ints, 1, parts).get<Ints>();
+        console.print_line("made " + made.to_string() + " " + (made === Ints.Cons(0, list)).to_string());
+        last text = bridge.encode(value);
+        console.print_line(text);
+        console.print_line("decoded " + (bridge.decode_as<Ints>(text) === list).to_string());
+        last node = Tree.Node { left: Tree.Leaf(1), right: Tree.Node { left: Tree.Leaf(2), right: Tree.Leaf(3) } };
+        console.print_line(bridge.encode(variants.of(node)));
+        return program.ExitCode.Ok;
+    };
+);

@@ -2,22 +2,22 @@
 // h2c with prior knowledge; with `tls CERTIFICATE KEY` it serves TLS with ALPN h2. It prints its address,
 // then serves connections until it is killed, each in a task of its own that adopted it. /hello answers
 // "hello", /echo the request body with x-body-length, /trailers adds trailers, /big?N answers N octets.
-let acceptors = import:Std.Net.Tls.TlsAcceptor;
-let accepted = import:Std.Net.AcceptedConnection;
-let config = import:Std.Net.Tls.TlsConfig;
-let console = import:Std.Io.Console;
-let duration = import:Std.Time.Duration;
-let h2 = import:Std.Net.Http.H2;
-let headers = import:Std.Net.Http.Headers;
-let int32 = import:Std.Core.Int32;
-let listeners = import:Std.Net.TcpListener;
-let messages = import:Std.Net.Http.Message;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
-let socket_addr = import:Std.Net.Core.SocketAddr;
-let strings = import:Std.Text.Strings;
-let tcp_streams = import:Std.Net.TcpStream;
-let tls_streams = import:Std.Net.Tls.TlsStream;
+import Std.Net.Tls.TlsAcceptor as acceptors;
+import Std.Net.AcceptedConnection as accepted;
+import Std.Net.Tls.TlsConfig as config;
+import Std.Io.Console as console;
+import Std.Time.Duration as duration;
+import Std.Net.Http.H2 as h2;
+import Std.Net.Http.Headers as headers;
+import Std.Core.Int32 as int32;
+import Std.Net.TcpListener as listeners;
+import Std.Net.Http.Message as messages;
+import Std.Program as program;
+import Std.Core.Result as result;
+import Std.Net.Core.SocketAddr as socket_addr;
+import Std.Text.Strings as strings;
+import Std.Net.TcpStream as tcp_streams;
+import Std.Net.Tls.TlsStream as tls_streams;
 
 let handle = func(request: messages.HttpRequest<uint8[list]>) -> result.Result<messages.HttpResponse<uint8[list]>> {
     last fields = new headers.Headers();
@@ -108,7 +108,7 @@ let serve_https = func(certificate: string, key: string) -> result.Result<int> {
 };
 
 export let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         last outcome = args[0] == "tls" ? serve_https(args[1], args[2]) : serve_h2c();
         match (outcome) {
             result.Result.Ok(_) => {

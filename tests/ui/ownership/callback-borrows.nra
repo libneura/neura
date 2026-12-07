@@ -1,6 +1,6 @@
 // Accepted: a callback literal given to with_read or with_mut borrows the
 // other owners it names, so they keep their owner after the call.
-let.promote _ = import:Std.Core.Pointer;
+import * from Std.Core.Pointer;
 
 let Point = class (
     export let x: int64 = 0;

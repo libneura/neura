@@ -1,11 +1,11 @@
-let big = import:Std.Math.BigInteger;
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Math.BigInteger as big;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 // BigInteger end to end: 100!, a toy RSA round trip with mod_pow and
 // mod_inverse, and text in two radices.
 export let FactorialRsa = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let factorial = big.One;
         for (let i: int64 = 2; i <= 100; i = i + 1) {
             factorial = factorial.multiply(big.of_int64(i));

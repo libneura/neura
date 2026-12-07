@@ -1,4 +1,4 @@
-let words = import:Std.Crypto.Internal.Words;
+import Std.Crypto.Internal.Words as words;
 
 /// @brief SHA-1 (FIPS 180-4, section 6.1) for identification only. Internal: only library source may import it.
 ///

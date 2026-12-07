@@ -1,9 +1,9 @@
-let cell = import:Std.Core.Cell;
-let closeable = import:Std.Io.Closeable;
-let guarded = import:Std.Concurrent.Guarded;
-let optional = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Core.Unit;
+import Std.Core.Cell as cell;
+import Std.Io.Closeable as closeable;
+import Std.Concurrent.Guarded as guarded;
+import Std.Core.Optional as optional;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
 
 /// @brief Managed storage references and checked collection views.
 .Since("0.3.1")
@@ -240,7 +240,7 @@ export let Pointer = module (
         };
 
         /// @brief Names the pointer; the target is not shown.
-        export let.override to_string = func -> string => "UniquePointer";
+        export override let to_string = func -> string => "UniquePointer";
     );
 
     // Whether a shared target is still held. Owned: an owner claim holds it. Kept: no owner claim remains, and the
@@ -411,6 +411,7 @@ export let Pointer = module (
 
         /// @brief The group of a claim that is still held, for an AtomicPointer of this module. Only this module
         /// can name its argument.
+        .Internal
         export let group_of = func(claim: Claim) -> SharedGroup<T> {
             if (released) {
                 trap_with_message("invalid state: released SharedPointer");
@@ -419,7 +420,7 @@ export let Pointer = module (
         };
 
         /// @brief Names the pointer; the target is not shown.
-        export let.override to_string = func -> string => "SharedPointer";
+        export override let to_string = func -> string => "SharedPointer";
     );
 
     /// @brief A non-owning reference to a shared object (section 2.6). It does not extend the target's owner
@@ -483,7 +484,7 @@ export let Pointer = module (
         };
 
         /// @brief Names the pointer.
-        export let.override to_string = func -> string => "WeakPointer";
+        export override let to_string = func -> string => "WeakPointer";
     );
 
     /// @brief A cache reference to a shared object (section 2.7). Each SoftPointer is one soft claim of the target's
@@ -605,7 +606,7 @@ export let Pointer = module (
         };
 
         /// @brief Names the pointer; the target is not shown.
-        export let.override to_string = func -> string => "SoftPointer";
+        export override let to_string = func -> string => "SoftPointer";
     );
 
     /// @brief An atomically replaced reference to a deeply immutable object (section 2.8). The slot holds one
@@ -724,7 +725,7 @@ export let Pointer = module (
         };
 
         /// @brief Names the pointer.
-        export let.override to_string = func -> string => "AtomicPointer";
+        export override let to_string = func -> string => "AtomicPointer";
     );
 
     // The value that a LockedPointer's guard owns.
@@ -769,7 +770,7 @@ export let Pointer = module (
             guard.with<U>(func(state: LockedState<T>) -> U => body(state.value));
 
         /// @brief Names the pointer; the value is not shown, since reading it needs the lock.
-        export let.override to_string = func -> string => "LockedPointer";
+        export override let to_string = func -> string => "LockedPointer";
     );
 
     /// @brief A LockedPointer of the value that `initializer` builds, for a value of any type. The initializer's

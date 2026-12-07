@@ -1,11 +1,12 @@
 // The JSON bridge, tags, enums, tuples, generics, nil, the schema and TypeId (docs/design/Reflect030.md, edge case 10).
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let.promote optional = import:Std.Core.Optional;
-let types = import:Std.Reflect.Type.TypeDescriptor;
-let variants = import:Std.Reflect.Dynamic.Variant;
-let bridge = import:Std.Reflect.Codec.JsonBridge;
-let schemas = import:Std.Reflect.Codec.SchemaBuilder;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Core.Optional as optional;
+import * from Std.Core.Optional;
+import Std.Reflect.Type.TypeDescriptor as types;
+import Std.Reflect.Dynamic.Variant as variants;
+import Std.Reflect.Codec.JsonBridge as bridge;
+import Std.Reflect.Codec.SchemaBuilder as schemas;
 
 let Address = record (city: string, zip: int32);
 let User = record (id: int64, name: string, score: float64, active: bool, span: [int32, int32],
@@ -29,7 +30,7 @@ let Box = class<T> (
 );
 
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let user = new User(7, "Ada", 2.5, true, [1 as int32, 9 as int32], new Address("Paris", 75001), Optional<string>.Some("ace"));
         let text = bridge.encode(variants.of(user));
         console.print_line(text);

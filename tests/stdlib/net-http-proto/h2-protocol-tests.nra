@@ -1,14 +1,14 @@
-let h2 = import:Std.Net.Http.H2;
-let headers = import:Std.Net.Http.Headers;
-let messages = import:Std.Net.Http.Message;
-let methods = import:Std.Net.Http.Method;
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
-let strings = import:Std.Text.Strings;
-let test = import:Std.Test;
-let.promote _ = import:Std.Net.Transport;
-let.promote _ = import:Std.Core.Unit;
-let errors = import:Std.Core.Error;
+import Std.Net.Http.H2 as h2;
+import Std.Net.Http.Headers as headers;
+import Std.Net.Http.Message as messages;
+import Std.Net.Http.Method as methods;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
+import Std.Text.Strings as strings;
+import Std.Test as test;
+import * from Std.Net.Transport;
+import * from Std.Core.Unit;
+import Std.Core.Error as errors;
 
 // Std.Net.Http.H2's connections against scripted peers (RFC 9113): what the peer sends is fixed bytes, and
 // what the connection sends is parsed back into frames. Each connection error must send GOAWAY with its code,

@@ -552,7 +552,7 @@ NEURA_TEST(format, scheduler_exits_and_transferable_layouts) {
     changed([](auto& i) {
                 i.functions[0].blocks[0].exits[0].scheduler = static_cast<nvr::SchedulerOp>(nvr::scheduler_op_count);
             },
-            Kind::Malformed, "invalid scheduler operation 26");
+            Kind::Malformed, "invalid scheduler operation 31");
     changed([](auto& i) { i.native_library = nvr::NativeLibrary{"target", {1}, {}}; }, Kind::Malformed,
             "concurrent images cannot contain CALB, NATV, or neura.ffi.* imports");
     changed([](auto& i) { i.imports[0].name = "neura.ffi.fake"; }, Kind::Malformed, "concurrent images cannot");
@@ -1730,12 +1730,12 @@ NEURA_TEST(format, structural_types_are_equal) {
 NEURA_TEST(format, concat_text_needs_version_1_9) {
     const auto path = fs::temp_directory_path() / "neura-format-tests" / "concat.nra";
     fs::create_directories(path.parent_path());
-    std::ofstream(path) << R"(let program = import:Std.Program;
+    std::ofstream(path) << R"(import Std.Program as program;
 
 let join = func(a: string, b: string, c: string) -> string => a .. b .. c;
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         if (join("a", "b", "c") != "abc") { return program.ExitCode.Failure; }
         return program.ExitCode.Ok;
     };
@@ -1791,14 +1791,14 @@ export let Main = module : program.Entry (
 NEURA_TEST(format, append_run_needs_version_1_10_and_keeps_loop_accounting) {
     const auto path = fs::temp_directory_path() / "neura-format-tests" / "append-run.nra";
     fs::create_directories(path.parent_path());
-    std::ofstream(path) << R"(let buffers = import:Std.Io.ByteBuffer;
-let builders = import:Std.Core.StringBuilder;
-let lists = import:Std.Collections.Lists;
-let program = import:Std.Program;
-let strings = import:Std.Text.Strings;
+    std::ofstream(path) << R"(import Std.Io.ByteBuffer as buffers;
+import Std.Core.StringBuilder as builders;
+import Std.Collections.Lists as lists;
+import Std.Program as program;
+import Std.Text.Strings as strings;
 
 export let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         last bytes = lists.filled<uint8>(513, 97);
         last buffer = buffers.create();
         buffer.write(bytes);

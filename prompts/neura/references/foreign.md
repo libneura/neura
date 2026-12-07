@@ -1,13 +1,13 @@
 # Calling C code
 
-Neura reaches native code two ways: `Std.DynamicForeign`, modeled on Java's Foreign Function and Memory API, loads shared libraries at run time; `import:c("header.h", "lib.a")` reads a C header at compile time and links static libraries into the image. Native code runs in the runtime's process outside Neura's safety and determinism guarantees, and a program that uses it cannot also use tasks. Specification: [Foreign interop](https://github.com/Kayyo321/neura/blob/main/docs/lang/ForeignInterop.md).
+Neura reaches native code two ways: `Std.DynamicForeign`, modeled on Java's Foreign Function and Memory API, loads shared libraries at run time; `import c("header.h", "lib.a")` reads a C header at compile time and links static libraries into the image. Native code runs in the runtime's process outside Neura's safety and determinism guarantees, and a program that uses it cannot also use tasks. Specification: [Foreign interop](https://github.com/Kayyo321/neura/blob/main/docs/lang/ForeignInterop.md).
 
 ## C header imports
 
 <!-- example: check -->
 ```neura
-let console = import:Std.Io.Console;
-let clib = import:c("stdlib.h");             // functions the C library already provides
+import Std.Io.Console as console;
+import c("stdlib.h") as clib;             // functions the C library already provides
 
 let show = func {
     console.print_line(clib.abs(-9).to_string());
@@ -16,7 +16,7 @@ let show = func {
 
 <!-- example: fragment: imports mathops.h and libmathops.a, which this page does not provide -->
 ```neura
-let mathops = import:c("mathops.h", "libmathops.a");    // header plus static libraries
+import c("mathops.h", "libmathops.a") as mathops;    // header plus static libraries
 
 let sum = mathops.add(5, 3);                 // int add(int, int)
 let point = mathops.make_point(3, 4);        // struct returned by value: a class
@@ -34,16 +34,16 @@ let name = mathops.MATHOPS_NAME;             // #define MATHOPS_NAME "mathops"
 
 <!-- example: check -->
 ```neura
-let console = import:Std.Io.Console;
-let arenas = import:Std.DynamicForeign.Arena;
-let descriptors = import:Std.DynamicForeign.FunctionDescriptor;
-let layouts = import:Std.DynamicForeign.ValueLayout;
-let linkers = import:Std.DynamicForeign.Linker;
-let lookups = import:Std.DynamicForeign.SymbolLookup;
-let optional = import:Std.Core.Optional;
-let result = import:Std.Core.Result;
-let segments = import:Std.DynamicForeign.MemorySegment;
-let values = import:Std.DynamicForeign.ForeignValue;
+import Std.Io.Console as console;
+import Std.DynamicForeign.Arena as arenas;
+import Std.DynamicForeign.FunctionDescriptor as descriptors;
+import Std.DynamicForeign.ValueLayout as layouts;
+import Std.DynamicForeign.Linker as linkers;
+import Std.DynamicForeign.SymbolLookup as lookups;
+import Std.Core.Optional as optional;
+import Std.Core.Result as result;
+import Std.DynamicForeign.MemorySegment as segments;
+import Std.DynamicForeign.ForeignValue as values;
 
 let string_length = func(text: string) -> int64 {
     let arena = arenas.of_confined();

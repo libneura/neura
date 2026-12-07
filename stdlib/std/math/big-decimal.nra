@@ -1,11 +1,13 @@
-let.promote big_integer = import:Std.Math.BigInteger;
-let.promote _ = import:Std.Core.Comparable;
-let.promote _ = import:Std.Core.Error;
-let hashing = import:Std.Core.Hash;
-let optional = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Ordering;
-let.promote result = import:Std.Core.Result;
-let rounding = import:Std.Math.Internal.FloatRounding;
+import Std.Math.BigInteger as big_integer;
+import * from Std.Math.BigInteger;
+import * from Std.Core.Comparable;
+import * from Std.Core.Error;
+import Std.Core.Hash as hashing;
+import Std.Core.Optional as optional;
+import * from Std.Core.Ordering;
+import Std.Core.Result as result;
+import * from Std.Core.Result;
+import Std.Math.Internal.FloatRounding as rounding;
 
 /// @brief An immutable decimal number: an unscaled BigInteger and an int scale, representing unscaled *
 /// 10^(-scale) (Stdlib.md section 10.3).
@@ -222,7 +224,7 @@ export let BigDecimal = module (
 
         /// @brief Numeric equality: 2.0 equals 2.00.
         /// Reading the argument can run its class hook.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: BigDecimal) {
                 return false;
             }
@@ -230,7 +232,7 @@ export let BigDecimal = module (
         };
 
         /// @brief From 17, combines the hashes of the stripped form's unscaled value and scale.
-        export let.override hash_code = func -> uint32 {
+        export override let hash_code = func -> uint32 {
             last stripped = strip_trailing_zeros();
             last h = hashing.combine(17, stripped.unscaled.hash_code());
             return hashing.combine(h, stripped.scale.hash_code());
@@ -238,7 +240,7 @@ export let BigDecimal = module (
 
         /// @brief Plain notation: exactly `scale` digits after the point when the scale is positive, and -scale
         /// appended zeros when it is negative. Zero with a negative scale prints as 0.
-        export let.override to_string = func -> string {
+        export override let to_string = func -> string {
             last digits = unscaled.abs().to_string();
             let text = "";
             if (unscaled.sign() < 0) {

@@ -1,8 +1,8 @@
-let cell = import:Std.Core.Cell;
-let model_random = import:ModelRandom;
-let ordering = import:Std.Core.Ordering;
-let sorting = import:Std.Collections.Sorting;
-let test = import:Std.Test;
+import Std.Core.Cell as cell;
+import ModelRandom as model_random;
+import Std.Core.Ordering as ordering;
+import Std.Collections.Sorting as sorting;
+import Std.Test as test;
 
 let SortingTests = module (
     let compare = func(a: int, b: int) -> ordering.Ordering {

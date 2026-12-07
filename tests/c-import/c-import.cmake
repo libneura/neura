@@ -13,7 +13,8 @@ file(MAKE_DIRECTORY "${TEST_DIR}")
 set(tests "${SOURCE_DIR}/tests/c-import")
 file(COPY "${tests}/c-import.nra" "${tests}/qsort.nra" "${tests}/nullability.nra" "${tests}/nullability.h"
      "${tests}/nullability-inner.h" "${tests}/umbrella.nra" "${tests}/umbrella.h" "${tests}/_umbrella.h"
-     "${tests}/_umbrella_inner.h" "${tests}/umbrella-plain.h" "${SOURCE_DIR}/tests/native/mathops.h"
+     "${tests}/_umbrella_inner.h" "${tests}/umbrella-plain.h" "${tests}/reserved-names.h"
+     "${SOURCE_DIR}/tests/native/mathops.h"
      "${SOURCE_DIR}/tests/native/mathops.c" "${NATIVE_DIR}/libmathops.a" DESTINATION "${TEST_DIR}")
 if(CMAKE_HOST_WIN32)
     # Check toolchain discovery here. windows-coff.cmake passes --cc explicitly.
@@ -55,6 +56,26 @@ foreach(name IN ITEMS c-import qsort nullability umbrella)
         message(FATAL_ERROR "${name}: output differs:\n${run_stdout}")
     endif()
 endforeach()
+
+# The retired expression form of a C header import is E0275, whose fix
+# writes the import statement of the rewrite table (Modules.md, Imports).
+file(READ "${tests}/c-import.nra" program)
+set(expression_form "let mathops = import:c(\"mathops.h\", \"libmathops.a\");")
+set(statement_form "import c(\"mathops.h\", \"libmathops.a\") as mathops;")
+string(REPLACE "${statement_form}" "${expression_form}" expression_program "${program}")
+if(expression_program STREQUAL program)
+    message(FATAL_ERROR "c-import.nra does not import mathops.h with an import statement")
+endif()
+file(WRITE "${TEST_DIR}/expression-form.nra" "${expression_program}")
+neura(retired check expression-form.nra)
+if(retired_status STREQUAL "0" OR NOT retired_stderr MATCHES "error\\[E0275\\]")
+    message(FATAL_ERROR "the expression form of a C header import is not E0275:\n${retired_stderr}")
+endif()
+expect_ok(fixed check --fix --fix-only=E0275 expression-form.nra)
+file(READ "${TEST_DIR}/expression-form.nra" fixed_program)
+if(NOT fixed_program STREQUAL program)
+    message(FATAL_ERROR "E0275's fix of the C header import wrote:\n${fixed_program}")
+endif()
 
 # A repeated build reproduces the image, the image round-trips through
 # assembly, and a .nir build carries the native library.
@@ -161,9 +182,37 @@ if(NOT bindings STREQUAL expected_bindings)
                         "${TEST_DIR}/mathops.bindings")
 endif()
 
+# A C name that is a reserved word gets '_' wherever the importer declares it:
+# the generated class names its fields without a receiver (write_to), so a
+# field is renamed like a function or a parameter. The module then checks
+# without E0284.
+expect_ok(reserved c-bindings reserved-names.h)
+foreach(line IN ITEMS "export let last_: int32 = 0;" "segment.set_int32(4, last_);"
+        "export let select_ = func(last_: int32, with_: c_segment.MemorySegment) -> int32 {"
+        "find_or_trap(\"select\")")
+    string(FIND "${reserved_stdout}" "${line}" found)
+    if(found EQUAL -1)
+        message(FATAL_ERROR "c-bindings reserved-names.h lacks '${line}':\n${reserved_stdout}")
+    endif()
+endforeach()
+foreach(word IN ITEMS record last virtual extension defer using scope spawn select iterator loop unless with mut
+        sealed synchronized)
+    string(FIND "${reserved_stdout}" "export let ${word}_: int32 = 0;" found)
+    if(found EQUAL -1)
+        message(FATAL_ERROR "c-bindings reserved-names.h does not rename the field '${word}':\n${reserved_stdout}")
+    endif()
+endforeach()
+file(WRITE "${TEST_DIR}/reserved.nra"
+     "import c(\"reserved-names.h\") as r;\nimport Std.DynamicForeign.MemorySegment as m;\n"
+     "let first = func(s: r.span, at: m.MemorySegment) -> int32 => r.select_(s.last_, at);\n")
+neura(reserved_check check reserved.nra)
+if(NOT reserved_check_status STREQUAL "0" OR NOT reserved_check_stderr STREQUAL "")
+    message(FATAL_ERROR "a program importing reserved-names.h should check:\n${reserved_check_stderr}")
+endif()
+
 # Diagnostics.
-set(prefix "let program = import:Std.Program;\nlet m = import:c(\"mathops.h\", \"libmathops.a\");\n")
-set(body "export let Main = module:program.Entry (\n    export let.override main = func(args: string[]) -> program.ExitCode {\n")
+set(prefix "import Std.Program as program;\nimport c(\"mathops.h\", \"libmathops.a\") as m;\n")
+set(body "export let Main = module:program.Entry (\n    export override let main = func(args: string[]) -> program.ExitCode {\n")
 set(tail "        return program.ExitCode.Ok;\n    };\n);\n")
 expect_error("${prefix}${body}        m.MATHOPS_TWICE(2);\n${tail}"
              "the C declaration 'MATHOPS_TWICE' was not imported: it is a function-like macro")
@@ -171,23 +220,23 @@ expect_error("${prefix}${body}        let flags = new m.mathops_flags();\n${tail
              "the C declaration 'mathops_flags' was not imported: it is bit-field ready")
 # A function declared in a header that the imported one includes is not part
 # of the import, and the error says where it is declared.
-expect_error("let program = import:Std.Program;\nlet n = import:c(\"nullability.h\");\n${body}        n.abs(1);\n${tail}"
+expect_error("import Std.Program as program;\nimport c(\"nullability.h\") as n;\n${body}        n.abs(1);\n${tail}"
              "the C declaration 'abs' was not imported: it is declared in nullability-inner.h, not in the imported header nullability.h")
 # An umbrella header imports the declarations of the underscore headers it
 # includes, and still not those of an include whose name has no underscore.
-expect_error("let program = import:Std.Program;\nlet u = import:c(\"umbrella.h\");\n${body}        u.atoi(\"1\");\n${tail}"
+expect_error("import Std.Program as program;\nimport c(\"umbrella.h\") as u;\n${body}        u.atoi(\"1\");\n${tail}"
              "the C declaration 'atoi' was not imported: it is declared in umbrella-plain.h, not in the imported header umbrella.h")
-expect_error("let missing = import:c(\"no-such-header.h\");\n" "cannot find C header 'no-such-header.h'")
-expect_error("let shared = import:c(\"mathops.h\", \"libmathops.so\");\n" "cannot find C library|links static libraries")
+expect_error("import c(\"no-such-header.h\") as missing;\n" "cannot find C header 'no-such-header.h'")
+expect_error("import c(\"mathops.h\", \"libmathops.so\") as shared;\n" "cannot find C library|links static libraries")
 file(COPY "${NATIVE_DIR}/libmathops.so" DESTINATION "${TEST_DIR}")
-expect_error("let shared = import:c(\"mathops.h\", \"libmathops.so\");\n"
+expect_error("import c(\"mathops.h\", \"libmathops.so\") as shared;\n"
              "a C import links static libraries \\(.a, .lib\\) and object files")
 if(NOT CMAKE_HOST_WIN32)
     execute_process(COMMAND "${C_COMPILER}" -c -fno-PIC -O1 mathops.c -o nopic.o WORKING_DIRECTORY "${TEST_DIR}"
                     RESULT_VARIABLE compiled)
     if(compiled STREQUAL "0")
         execute_process(COMMAND "${CMAKE_AR}" rcs libnopic.a nopic.o WORKING_DIRECTORY "${TEST_DIR}")
-        file(WRITE "${TEST_DIR}/nopic.nra" "let program = import:Std.Program;\nlet m = import:c(\"mathops.h\", \"libnopic.a\");\n${body}        m.add(1, 2);\n${tail}")
+        file(WRITE "${TEST_DIR}/nopic.nra" "import Std.Program as program;\nimport c(\"mathops.h\", \"libnopic.a\") as m;\n${body}        m.add(1, 2);\n${tail}")
         neura(nopic build nopic.nra -o nopic.nvr)
         if(nopic_status STREQUAL "0")
             message(STATUS "the toolchain linked a non-PIC archive into a shared object; no diagnostic to check")

@@ -1,13 +1,13 @@
 // status: 134
 // stderr: explicit program failure \(trap reason 3\): invalid argument: capacity
-let console = import:Std.Io.Console;
-let groups = import:Std.Concurrent.WorkerGroup;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Concurrent.WorkerGroup as groups;
+import Std.Program as program;
 
 let work = func(job: int) -> void { };
 
 export let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line("before");
         groups.with_workers<int>(2, -1, work, func(group: groups.WorkerGroup<int>) -> void {
             console.print_line("body");

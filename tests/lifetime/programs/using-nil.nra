@@ -1,11 +1,11 @@
 // An acquisition whose value is nil at run time fails with the
 // nil-reference failure, and nothing is registered or closed
 // (docs/design/Lifetime030.md, edge case 36).
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let closeable = import:Std.Io.Closeable;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Core.Unit;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Io.Closeable as closeable;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
 
 let Resource = class implements closeable.Closeable (
     export let close = func -> Result<Unit> {
@@ -26,7 +26,7 @@ let UsingNil = module:program.Entry (
         }
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let first = work(true);
         console.print_line("first done");
         let second = work(false);

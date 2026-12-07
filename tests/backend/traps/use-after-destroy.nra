@@ -1,14 +1,14 @@
 // status: 139
 // stderr: invalid reference handle
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let Lifetime = module:program.Entry (
     let Note = class (
         export let text: string = "note";
     );
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let note = new Note();
         console.print_line(note.text);
         destroy note;

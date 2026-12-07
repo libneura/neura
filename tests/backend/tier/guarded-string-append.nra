@@ -1,6 +1,6 @@
-let builders = import:Std.Core.StringBuilder;
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Core.StringBuilder as builders;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let GuardedStringAppend = module:program.Entry (
     let append_many = func(builder: builders.StringBuilder, piece: string) {
@@ -13,7 +13,7 @@ let GuardedStringAppend = module:program.Entry (
         append_many(builder, piece);
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         last mode = args[0];
         last piece = args[1];
         console.print_line("before");

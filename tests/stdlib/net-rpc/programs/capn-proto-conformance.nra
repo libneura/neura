@@ -1,12 +1,12 @@
 // args: @AREA_DIR@/data/capnproto/binary @AREA_DIR@/data/capnproto/flat @AREA_DIR@/data/capnproto/segmented
-let capnp = import:Std.Net.Rpc.CapnProtoWire;
-let console = import:Std.Io.Console;
-let fs = import:Std.Fs.Fs;
-let optional = import:Std.Core.Optional;
-let path = import:Std.Fs.Path;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
-let strings = import:Std.Text.Strings;
+import Std.Net.Rpc.CapnProtoWire as capnp;
+import Std.Io.Console as console;
+import Std.Fs.Fs as fs;
+import Std.Core.Optional as optional;
+import Std.Fs.Path as path;
+import Std.Program as program;
+import Std.Core.Result as result;
+import Std.Text.Strings as strings;
 
 // Cap'n Proto 1.5.0's own test messages (data/capnproto, provenance in its PROVENANCE.md): `binary` (one segment,
 // framed), `flat` (the same segment without its table) and `segmented` (the message split over segments, with far
@@ -233,7 +233,7 @@ export let Main = module:program.Entry (
 
     let read_file = func(name: string) -> uint8[list] => ok_of<uint8[list]>(fs.read_bytes(path.of(name)));
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         last binary = read_file(args[0]);
         last flat = read_file(args[1]);
         last segmented = read_file(args[2]);

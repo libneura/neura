@@ -1,15 +1,15 @@
-let test = import:Std.Test;
+import Std.Test as test;
 
 let events = "";
 
-let record = func(tag: string) -> int {
+let record_ = func(tag: string) -> int {
     events += tag;
     return events.byte_length;
 };
 
 let Base = class (
-    export static let first = record("B");
-    export static let second = record("b");
+    export static let first = record_("B");
+    export static let second = record_("b");
     export static const Constant = 2 + 3;
     export static const Folded = Constant * 2;
     export static const Greeting = "hel" + "lo";
@@ -19,26 +19,26 @@ let Base = class (
 let Middle = class:Base ();
 
 let Derived = class:Middle (
-    export static let own = record("D");
-    let instance = record("i");
+    export static let own = record_("D");
+    let instance = record_("i");
 );
 
 let Called = class (
-    static let recorded = record("C");
+    static let recorded = record_("C");
     export static let invoke = func -> int => recorded;
     export static let echo = func(argument: int) -> int => argument;
 );
 
 let Written = class (
-    export static let value = record("W");
+    export static let value = record_("W");
 );
 
 let Updated = class (
-    export static let value = record("U");
+    export static let value = record_("U");
 );
 
 let Constructed = class (
-    static let recorded = record("N");
+    static let recorded = record_("N");
     export let argument: int;
 
     export let init = func(value: int) {
@@ -47,46 +47,46 @@ let Constructed = class (
 );
 
 let Generic = class<T> (
-    static let recorded = record("G");
+    static let recorded = record_("G");
     let item: T;
 );
 
 let call_qualifier = func -> Called {
-    let _ = record("q");
+    let _ = record_("q");
     return nil;
 };
 
 let base_qualifier = func -> Base {
-    let _ = record("q");
+    let _ = record_("q");
     return nil;
 };
 
 let write_qualifier = func -> Written {
-    let _ = record("q");
+    let _ = record_("q");
     return nil;
 };
 
 let update_qualifier = func -> Updated {
-    let _ = record("q");
+    let _ = record_("q");
     return nil;
 };
 
 let ParentDefault = interface (
-    static const ParentToken = record("P");
+    static const ParentToken = record_("P");
     let read_parent = func -> int => ParentToken;
 );
 
 let Required = interface:ParentDefault (
-    static const Token = record("I");
+    static const Token = record_("I");
     let read = func -> int => Token;
 );
 
 let UsesDefault = class:Base implements Required (
-    static let own = record("X");
+    static let own = record_("X");
 );
 
 let MarkerOnly = interface (
-    static const Token = record("M");
+    static const Token = record_("M");
 );
 
 let Marked = class implements MarkerOnly ();
@@ -174,24 +174,24 @@ let StaticInitializationTests = module (
     };
 
     export let test_static_call_runs_after_arguments = func {
-        test.assert_equal_int32(2, call_qualifier().echo(record("a")));
+        test.assert_equal_int32(2, call_qualifier().echo(record_("a")));
         test.assert_equal_string("qaC", events);
     };
 
     export let test_static_assignment_runs_after_qualifier_and_value = func {
-        write_qualifier().value = record("a");
+        write_qualifier().value = record_("a");
         test.assert_equal_string("qaW", events);
         test.assert_equal_int32(2, Written.value);
     };
 
     export let test_compound_assignment_runs_before_right_operand = func {
-        update_qualifier().value += record("a");
+        update_qualifier().value += record_("a");
         test.assert_equal_string("qUa", events);
         test.assert_equal_int32(5, Updated.value);
     };
 
     export let test_construction_initializes_before_arguments = func {
-        let instance = new Constructed(record("a"));
+        let instance = new Constructed(record_("a"));
         test.assert_equal_string("Na", events);
         test.assert_equal_int32(2, instance.argument);
     };

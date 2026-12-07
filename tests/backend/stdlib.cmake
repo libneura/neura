@@ -21,7 +21,7 @@ export let Helper = module (
 );
 ]=])
 file(WRITE "${library}/services.nra" [=[
-let helper = import:Std.Internal.Helper;
+import Std.Internal.Helper as helper;
 
 export let Services = module (
     export let Outcome = enum (Ok, Error(uint32));
@@ -42,11 +42,11 @@ export let Services = module (
 ]=])
 file(WRITE "${TEST_DIR}/shadow/std/program.nra" "invalid source from an untrusted root")
 file(WRITE "${TEST_DIR}/main.nra" [=[
-let program = import:Std.Program;
-let services = import:Std.Services;
+import Std.Program as program;
+import Std.Services as services;
 
 export let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         if (args.length == 1) {
             return program.ExitCode.Failure;
         }
@@ -88,7 +88,7 @@ foreach(mode IN ITEMS optimized unoptimized)
     expect(134 "" "invalid argument: exit status" run "${TEST_DIR}/main.nvr" -- invalid status)
 endforeach()
 
-file(WRITE "${TEST_DIR}/internal.nra" "let helper = import:Std.Internal.Helper;")
+file(WRITE "${TEST_DIR}/internal.nra" "import Std.Internal.Helper as helper;")
 expect(1 "" "cannot import internal standard library" check "${TEST_DIR}/internal.nra")
 file(WRITE "${TEST_DIR}/reserved.nra" "export let Std = module ();")
 expect(1 "" "Std module namespace is reserved" check "${TEST_DIR}/reserved.nra")
@@ -102,9 +102,9 @@ expect(1 "" "host bindings are only allowed in standard library modules" check "
 # The built-in SysIo and Test modules are retired: importing either fails and
 # names its standard library replacement.
 file(WRITE "${TEST_DIR}/legacy.nra" [=[
-let io = import:SysIo;
+import SysIo as io;
 export let Legacy = module:io.Entry (
-    export let.override main = func(args: string[]) -> Entry.ExitCode {
+    export override let main = func(args: string[]) -> Entry.ExitCode {
         return Entry.ExitCode.Ok;
     };
 );
@@ -112,7 +112,7 @@ export let Legacy = module:io.Entry (
 expect(1 "" "cannot resolve import 'SysIo': the built-in SysIo module was removed; use Std.Io.Console and Std.Program"
        check "${TEST_DIR}/legacy.nra")
 file(WRITE "${TEST_DIR}/legacy-test.nra" [=[
-let test = import:Test;
+import Test as test;
 export let LegacyTests = module (
     export let test_one = func() -> void {
         test.assert(true);
@@ -122,9 +122,9 @@ export let LegacyTests = module (
 expect(1 "" "cannot resolve import 'Test': the built-in Test module was removed; use Std.Test"
        test "${TEST_DIR}/legacy-test.nra")
 file(WRITE "${TEST_DIR}/second.nra" [=[
-let program = import:Std.Program;
+import Std.Program as program;
 export let Second = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         return program.ExitCode.Ok;
     };
 );
@@ -138,10 +138,10 @@ export let WrongSignature = module (
 );
 ]=])
 file(WRITE "${TEST_DIR}/bad-binding.nra" [=[
-let program = import:Std.Program;
-let wrong = import:Std.WrongSignature;
+import Std.Program as program;
+import Std.WrongSignature as wrong;
 export let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         wrong.write(1);
         return program.ExitCode.Ok;
     };
@@ -165,12 +165,12 @@ export let KernelBindings = module (
 );
 ]=])
 file(WRITE "${TEST_DIR}/kernels.nra" [=[
-let program = import:Std.Program;
-let services = import:Std.Services;
-let kernels = import:Std.KernelBindings;
+import Std.Program as program;
+import Std.Services as services;
+import Std.KernelBindings as kernels;
 
 export let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         services.write(kernels.hex(new([0, 15, 255])));
         services.write(kernels.crc32(new([49, 50, 51, 52, 53, 54, 55, 56, 57])).to_string());
         let items: int64[list] = new([5, -3, 9, 0]);
@@ -224,19 +224,19 @@ endif()
 # program outside the library cannot import it (E0911).
 file(WRITE "${library}/tagged-kernels.nra" [=[
 /// Kernel bindings for the library's own use.
-#Internal
+.Internal
 export let TaggedKernels = module (
     /// The CRC-32 of the bytes.
-    #[Hidden, Since("0.2.0")]
+    .[Hidden, Since("0.2.0")]
     export let crc32 = func(bytes: uint8[list]) -> uint32 kernel("neura.digest.crc32", 1);
 
-    #Hidden
-    #NoDiscard
+    .Hidden
+    .NoDiscard
     export let hex = func(bytes: uint8[list]) -> string kernel("neura.encoding.hex_encode", 1);
 );
 ]=])
 file(WRITE "${library}/kernel-facade.nra" [=[
-let kernels = import:Std.TaggedKernels;
+import Std.TaggedKernels as kernels;
 
 export let KernelFacade = module (
     export let checksum = func(bytes: uint8[list]) -> string {
@@ -245,12 +245,12 @@ export let KernelFacade = module (
 );
 ]=])
 file(WRITE "${TEST_DIR}/tagged-kernels.nra" [=[
-let program = import:Std.Program;
-let services = import:Std.Services;
-let facade = import:Std.KernelFacade;
+import Std.Program as program;
+import Std.Services as services;
+import Std.KernelFacade as facade;
 
 export let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         services.write(facade.checksum(new([49, 50, 51, 52, 53, 54, 55, 56, 57])));
         return program.ExitCode.Ok;
     };
@@ -261,7 +261,7 @@ foreach(flags IN ITEMS "" "--no-optimize")
     expect(0 "000f 3421780262\n" "" run --deny-all "${TEST_DIR}/tagged-kernels.nvr")
 endforeach()
 file(WRITE "${TEST_DIR}/internal-kernels.nra" [=[
-let kernels = import:Std.TaggedKernels;
+import Std.TaggedKernels as kernels;
 
 let checksum = func(bytes: uint8[list]) -> uint32 {
     return kernels.crc32(bytes);
@@ -281,6 +281,6 @@ foreach(case IN ITEMS
     list(GET parts 2 diagnostic)
     file(WRITE "${library}/kernel${name}.nra"
         "export let Kernel${name} = module (\n    export let sum = func(bytes: ${signature};\n);\n")
-    file(WRITE "${TEST_DIR}/kernel-${name}.nra" "let bad = import:Std.Kernel${name};\n")
+    file(WRITE "${TEST_DIR}/kernel-${name}.nra" "import Std.Kernel${name} as bad;\n")
     expect(1 "" "${diagnostic}" check --error-format=human "${TEST_DIR}/kernel-${name}.nra")
 endforeach()

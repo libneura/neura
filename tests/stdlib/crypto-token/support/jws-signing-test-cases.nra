@@ -1,10 +1,10 @@
-let hex = import:Std.Encoding.Hex;
-let jose = import:Std.Encoding.Base64;
-let jwk = import:Std.Crypto.Token.Jwk;
-let rsa = import:Std.Crypto.Asymmetric.Rsa;
-let test = import:Std.Test;
-let utf8 = import:Std.Encoding.Utf8;
-let vectors = import:JwsSigningVectors;
+import Std.Encoding.Hex as hex;
+import Std.Encoding.Base64 as jose;
+import Std.Crypto.Token.Jwk as jwk;
+import Std.Crypto.Asymmetric.Rsa as rsa;
+import Std.Test as test;
+import Std.Encoding.Utf8 as utf8;
+import JwsSigningVectors as vectors;
 
 export let JwsSigningTestCases = module (
     export let bytes = func(encoded: string) -> uint8[list] => test.assert_ok(hex.decode(encoded));

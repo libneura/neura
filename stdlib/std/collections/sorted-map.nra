@@ -1,5 +1,5 @@
-let.promote _ = import:Std.Collections.Map;
-let optional = import:Std.Core.Optional;
+import * from Std.Collections.Map;
+import Std.Core.Optional as optional;
 
 /// @brief Read-only access to a map in comparator order. Navigation can return the
 /// qualifying key or its full entry.

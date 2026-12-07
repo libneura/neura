@@ -1,8 +1,8 @@
-let cell = import:Std.Core.Cell;
-let hash_set = import:Std.Collections.HashSet;
-let mutable_set = import:Std.Collections.MutableSet;
-let set_interface = import:Std.Collections.Set;
-let test = import:Std.Test;
+import Std.Core.Cell as cell;
+import Std.Collections.HashSet as hash_set;
+import Std.Collections.MutableSet as mutable_set;
+import Std.Collections.Set as set_interface;
+import Std.Test as test;
 
 let HashSetTests = module (
     // Value equality on the code; the hash keeps only its parity.
@@ -11,13 +11,13 @@ let HashSetTests = module (
         export let init = func(value: int) -> void {
             code = value;
         };
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             return other is Code && (other as Code).code == code;
         };
-        export let.override hash_code = func() -> uint32 {
+        export override let hash_code = func() -> uint32 {
             return (code % 2) as uint32;
         };
-        export let.override to_string = func() -> string {
+        export override let to_string = func() -> string {
             return "#" + code.to_string();
         };
     );

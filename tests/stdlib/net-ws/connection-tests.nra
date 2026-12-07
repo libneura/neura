@@ -1,23 +1,23 @@
-let close_status = import:Std.Net.Realtime.Ws.CloseStatus;
-let deflate = import:Std.Net.Realtime.Ws.PermessageDeflate;
-let duration = import:Std.Time.Duration;
-let errors = import:Std.Core.Error;
-let fixed_clock = import:Std.Time.FixedClock;
-let framed = import:Std.Net.FramedTransport;
-let frames = import:Std.Net.Realtime.Ws.Frame;
-let handshake = import:Std.Net.Realtime.Ws.Handshake;
-let heartbeat = import:Std.Net.Realtime.Ws.Heartbeat;
-let hex = import:Std.Encoding.Hex;
-let instant = import:Std.Time.Instant;
-let messages = import:Std.Net.Realtime.Ws.Message;
-let optional = import:Std.Core.Optional;
-let random = import:Std.Random.Random;
-let result = import:Std.Core.Result;
-let strings = import:Std.Text.Strings;
-let test = import:Std.Test;
-let transports = import:Std.Net.Transport;
-let unit = import:Std.Core.Unit;
-let ws = import:Std.Net.Realtime.Ws.WebSocket;
+import Std.Net.Realtime.Ws.CloseStatus as close_status;
+import Std.Net.Realtime.Ws.PermessageDeflate as deflate;
+import Std.Time.Duration as duration;
+import Std.Core.Error as errors;
+import Std.Time.FixedClock as fixed_clock;
+import Std.Net.FramedTransport as framed;
+import Std.Net.Realtime.Ws.Frame as frames;
+import Std.Net.Realtime.Ws.Handshake as handshake;
+import Std.Net.Realtime.Ws.Heartbeat as heartbeat;
+import Std.Encoding.Hex as hex;
+import Std.Time.Instant as instant;
+import Std.Net.Realtime.Ws.Message as messages;
+import Std.Core.Optional as optional;
+import Std.Random.Random as random;
+import Std.Core.Result as result;
+import Std.Text.Strings as strings;
+import Std.Test as test;
+import Std.Net.Transport as transports;
+import Std.Core.Unit as unit;
+import Std.Net.Realtime.Ws.WebSocket as ws;
 
 // A WebSocket connection over an in-memory byte transport whose peer is scripted.
 let ConnectionTests = module (
@@ -63,7 +63,7 @@ let ConnectionTests = module (
             return result.Result<unit.Unit>.Ok(unit.Unit.Value);
         };
 
-        export let.override to_string = func -> string => "Scripted";
+        export override let to_string = func -> string => "Scripted";
     );
 
     let bytes_of = func(text: string) -> uint8[list] => test.assert_ok<uint8[list]>(hex.decode(text));
@@ -487,12 +487,12 @@ let ConnectionTests = module (
         test.assert_equal_string("plain", receive_text(deflate_server(plain_peer, 4096)));
     };
 
-    let deflate_response = func(request_value: handshake.ClientRequest, extension: string) -> uint8[list] {
+    let deflate_response = func(request_value: handshake.ClientRequest, extension_: string) -> uint8[list] {
         last headers: handshake.Header[list] = new;
         headers.append(new handshake.Header("Upgrade", "websocket"));
         headers.append(new handshake.Header("Connection", "Upgrade"));
         headers.append(new handshake.Header("Sec-WebSocket-Accept", handshake.accept_key(request_value.key)));
-        headers.append(new handshake.Header("Sec-WebSocket-Extensions", extension));
+        headers.append(new handshake.Header("Sec-WebSocket-Extensions", extension_));
         return strings.to_bytes(handshake.response_text(101, "Switching Protocols", headers));
     };
 

@@ -1,21 +1,21 @@
-let.promote _ = import:Std.Core.Error;
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Crypto.Pki.AlgorithmIdentifier;
-let.promote _ = import:Std.Crypto.Pki.Oid;
-let cbc = import:Std.Crypto.Internal.PkiCbc;
-let der = import:Std.Crypto.Pki.Der;
-let entropy = import:Std.Crypto.Random.Entropy;
-let error = import:Std.Core.Error;
-let gcm = import:Std.Crypto.Symmetric.AesGcm;
-let identifiers = import:Std.Crypto.Pki.AlgorithmIdentifier;
-let oid_module = import:Std.Crypto.Pki.Oid;
-let oids = import:Std.Crypto.Pki.Oids;
-let pbkdf2 = import:Std.Crypto.Kdf.Pbkdf2;
-let pem = import:Std.Crypto.Pki.Pem;
-let secret_bytes = import:Std.Crypto.Core.SecretBytes;
-let sha2 = import:Std.Crypto.Hash.Sha2;
-let writer = import:Std.Crypto.Pki.DerWriter;
+import * from Std.Core.Error;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
+import * from Std.Crypto.Pki.AlgorithmIdentifier;
+import * from Std.Crypto.Pki.Oid;
+import Std.Crypto.Internal.PkiCbc as cbc;
+import Std.Crypto.Pki.Der as der;
+import Std.Crypto.Random.Entropy as entropy;
+import Std.Core.Error as error;
+import Std.Crypto.Symmetric.AesGcm as gcm;
+import Std.Crypto.Pki.AlgorithmIdentifier as identifiers;
+import Std.Crypto.Pki.Oid as oid_module;
+import Std.Crypto.Pki.Oids as oids;
+import Std.Crypto.Kdf.Pbkdf2 as pbkdf2;
+import Std.Crypto.Pki.Pem as pem;
+import Std.Crypto.Core.SecretBytes as secret_bytes;
+import Std.Crypto.Hash.Sha2 as sha2;
+import Std.Crypto.Pki.DerWriter as writer;
 
 /// @brief PKCS #8 private keys: OneAsymmetricKey (RFC 5958) and EncryptedPrivateKeyInfo with PBES2 (RFC 8018)
 /// (Stdlib.md section 21.10).
@@ -74,7 +74,7 @@ export let PrivateKeyInfo = module (
         export let wipe = func => private_key.wipe();
 
         /// @brief A fixed placeholder for the private key.
-        export let.override to_string = func -> string => "PrivateKeyInfo(<redacted>)";
+        export override let to_string = func -> string => "PrivateKeyInfo(<redacted>)";
     );
 
     /// @brief An EncryptedPrivateKeyInfo with PBES2 parameters read out. Not secret: compared by DER.
@@ -147,7 +147,7 @@ export let PrivateKeyInfo = module (
             return authentication<PrivateKeyInfo>();
         };
 
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: EncryptedPrivateKeyInfo) {
                 return false;
             }
@@ -162,10 +162,10 @@ export let PrivateKeyInfo = module (
             return true;
         };
 
-        export let.override hash_code = func -> uint32 => der.hash_range(der_bytes, 0, der_bytes.length);
+        export override let hash_code = func -> uint32 => der.hash_range(der_bytes, 0, der_bytes.length);
 
         /// @brief "EncryptedPrivateKeyInfo(<cipher>, <iterations> iterations)".
-        export let.override to_string = func -> string => $"EncryptedPrivateKeyInfo({cipher.dotted}, {iterations} iterations)";
+        export override let to_string = func -> string => $"EncryptedPrivateKeyInfo({cipher.dotted}, {iterations} iterations)";
     );
 
     let fail = func<T>(offset: int, message: string) -> Result<T> =>

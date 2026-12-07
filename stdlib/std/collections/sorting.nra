@@ -1,5 +1,5 @@
-let ordering = import:Std.Core.Ordering;
-let sort_kernels = import:Std.Internal.Kernels.Sort;
+import Std.Core.Ordering as ordering;
+import Std.Internal.Kernels.Sort as sort_kernels;
 
 /// @brief Stable sorting and binary search over built-in lists (Stdlib.md section
 /// 9.11). A comparator must define a total order. It must not change the

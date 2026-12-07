@@ -1,14 +1,14 @@
-let.promote _ = import:Std.Core.Error;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Crypto.AeadCipher;
-let.promote _ = import:Std.Crypto.Algorithm;
-let.promote _ = import:Std.Crypto.SymmetricKey;
-let aead = import:Std.Crypto.Internal.Aead;
-let chacha = import:Std.Crypto.Internal.ChaCha20;
-let constant_time = import:Std.Crypto.Core.ConstantTime;
-let crypto_policy = import:Std.Crypto.Core.CryptoPolicy;
-let poly1305 = import:Std.Crypto.Mac.Poly1305;
-let words = import:Std.Crypto.Internal.Words;
+import * from Std.Core.Error;
+import * from Std.Core.Result;
+import * from Std.Crypto.AeadCipher;
+import * from Std.Crypto.Algorithm;
+import * from Std.Crypto.SymmetricKey;
+import Std.Crypto.Internal.Aead as aead;
+import Std.Crypto.Internal.ChaCha20 as chacha;
+import Std.Crypto.Core.ConstantTime as constant_time;
+import Std.Crypto.Core.CryptoPolicy as crypto_policy;
+import Std.Crypto.Mac.Poly1305 as poly1305;
+import Std.Crypto.Internal.Words as words;
 
 /// @brief ChaCha20-Poly1305 of RFC 8439, section 2.8, with 96-bit nonces (Stdlib.md section 21.7).
 ///
@@ -47,13 +47,13 @@ export let ChaCha20Poly1305 = module (
             return seal_with(key_bytes, nonce, plaintext, associated_data);
         };
 
-        export let open = func(nonce: uint8[list], sealed: uint8[list], associated_data: uint8[list])
+        export let open = func(nonce: uint8[list], sealed_bytes: uint8[list], associated_data: uint8[list])
             -> Result<uint8[list]> {
             aead.check_nonce(nonce, 12, "ChaCha20-Poly1305");
-            return open_with(key_bytes, nonce, sealed, associated_data);
+            return open_with(key_bytes, nonce, sealed_bytes, associated_data);
         };
 
-        export let.override to_string = func -> string => "ChaCha20Poly1305(<redacted>)";
+        export override let to_string = func -> string => "ChaCha20Poly1305(<redacted>)";
     );
 
     /// @brief The tag of RFC 8439, section 2.8: Poly1305 under the first 32 bytes of block 0, over the data,
@@ -83,13 +83,13 @@ export let ChaCha20Poly1305 = module (
 
     /// @brief Opens under a 32-byte key and 12-byte nonce. Used by XChaCha20Poly1305 with its subkey.
     .[Internal, Since("0.3.0")]
-    export let open_with = func(key: uint8[list], nonce: uint8[list], sealed: uint8[list], data: uint8[list])
+    export let open_with = func(key: uint8[list], nonce: uint8[list], sealed_bytes: uint8[list], data: uint8[list])
         -> Result<uint8[list]> {
-        if (sealed.length < 16) {
+        if (sealed_bytes.length < 16) {
             return aead.failure();
         }
-        last body = words.slice(sealed, 0, sealed.length - 16);
-        if (not constant_time.ct_eq(tag_of(key, nonce, body, data), words.slice(sealed, sealed.length - 16, sealed.length))) {
+        last body = words.slice(sealed_bytes, 0, sealed_bytes.length - 16);
+        if (not constant_time.ct_eq(tag_of(key, nonce, body, data), words.slice(sealed_bytes, sealed_bytes.length - 16, sealed_bytes.length))) {
             return aead.failure();
         }
         return Result<uint8[list]>.Ok(chacha.xor_stream(key, 1, nonce, body));

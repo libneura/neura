@@ -1,8 +1,8 @@
-let errors = import:Std.Core.Error;
-let h2 = import:Std.Net.Http.H2;
-let headers = import:Std.Net.Http.Headers;
-let strings = import:Std.Text.Strings;
-let test = import:Std.Test;
+import Std.Core.Error as errors;
+import Std.Net.Http.H2 as h2;
+import Std.Net.Http.Headers as headers;
+import Std.Text.Strings as strings;
+import Std.Test as test;
 
 let HpackTests = module (
     let bytes = func(values: int[]) -> uint8[list] {

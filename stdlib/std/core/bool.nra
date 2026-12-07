@@ -1,6 +1,6 @@
-let.promote _ = import:Std.Core.Error;
-let.promote _ = import:Std.Core.Ordering;
-let.promote _ = import:Std.Core.Result;
+import * from Std.Core.Error;
+import * from Std.Core.Ordering;
+import * from Std.Core.Result;
 
 /// @brief Companion functions for bool (Stdlib.md section 7.4).
 /// @see [Std.Core.Bool](https://github.com/Kayyo321/neura/wiki/Stdlib-Core-Bool)

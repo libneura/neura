@@ -1,18 +1,18 @@
-let int8s = import:Std.Core.Int8;
-let int16s = import:Std.Core.Int16;
-let int32s = import:Std.Core.Int32;
-let int64s = import:Std.Core.Int64;
-let uint8s = import:Std.Core.UInt8;
-let uint16s = import:Std.Core.UInt16;
-let uint32s = import:Std.Core.UInt32;
-let uint64s = import:Std.Core.UInt64;
-let float16s = import:Std.Core.Float16;
-let bfloat16s = import:Std.Core.BFloat16;
-let float32s = import:Std.Core.Float32;
-let float64s = import:Std.Core.Float64;
-let error = import:Std.Core.Error;
-let.promote _ = import:Std.Core.Result;
-let json = import:Std.Encoding.Json;
+import Std.Core.Int8 as int8s;
+import Std.Core.Int16 as int16s;
+import Std.Core.Int32 as int32s;
+import Std.Core.Int64 as int64s;
+import Std.Core.UInt8 as uint8s;
+import Std.Core.UInt16 as uint16s;
+import Std.Core.UInt32 as uint32s;
+import Std.Core.UInt64 as uint64s;
+import Std.Core.Float16 as float16s;
+import Std.Core.BFloat16 as bfloat16s;
+import Std.Core.Float32 as float32s;
+import Std.Core.Float64 as float64s;
+import Std.Core.Error as error;
+import * from Std.Core.Result;
+import Std.Encoding.Json as json;
 
 /// @brief Primitive conversions and input parsing for compiler-derived JSON codecs.
 .Since("0.3.0")

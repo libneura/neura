@@ -1,8 +1,8 @@
-let errors = import:Std.Core.Error;
-let hashing = import:Std.Core.Hash;
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
-let strings = import:Std.Text.Strings;
+import Std.Core.Error as errors;
+import Std.Core.Hash as hashing;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
+import Std.Text.Strings as strings;
 
 /// @brief The W3C Trace Context `tracestate` header: up to 32 vendor `key=value` list-members, newest first.
 ///
@@ -140,7 +140,7 @@ export let TraceState = module (
         };
 
         /// @brief Equal when the members and their order are.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: TraceState) {
                 return false;
             }
@@ -148,10 +148,10 @@ export let TraceState = module (
         };
 
         /// @brief The hash of the header value.
-        export let.override hash_code = func -> uint32 => strings.hash(to_header());
+        export override let hash_code = func -> uint32 => strings.hash(to_header());
 
         /// @brief The header value.
-        export let.override to_string = func -> string => to_header();
+        export override let to_string = func -> string => to_header();
 
         /// @brief The index of `key`, or -1.
         let index_of = func(key: string) -> int {

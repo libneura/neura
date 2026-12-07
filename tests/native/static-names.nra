@@ -1,12 +1,12 @@
 // The static launcher resolves no names: it takes numeric addresses and
 // "localhost" (Standalone.md section 7.2). Nothing listens on the discard
 // port, so a host that resolves is refused and a name is Unsupported.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let durations = import:Std.Time.Duration;
-let errors = import:Std.Core.Error;
-let result = import:Std.Core.Result;
-let streams = import:Std.Net.TcpStream;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Time.Duration as durations;
+import Std.Core.Error as errors;
+import Std.Core.Result as result;
+import Std.Net.TcpStream as streams;
 
 let attempt = func(label: string, host: string) {
     match (streams.connect(host, 9, durations.of_seconds(2))) {
@@ -20,7 +20,7 @@ let attempt = func(label: string, host: string) {
 };
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         attempt("name", "no-such-host.invalid");
         attempt("localhost", "localhost");
         attempt("numeric", "127.0.0.1");

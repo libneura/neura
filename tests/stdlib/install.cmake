@@ -31,11 +31,11 @@ endif()
 # installed tool alone.
 file(MAKE_DIRECTORY "${TEST_DIR}/away")
 file(WRITE "${TEST_DIR}/away/hello.nra" [=[
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 export let Hello = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line("installed library");
         return program.ExitCode.Ok;
     };

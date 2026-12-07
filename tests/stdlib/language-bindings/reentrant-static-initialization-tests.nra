@@ -1,4 +1,4 @@
-let test = import:Std.Test;
+import Std.Test as test;
 
 let reads = 0;
 

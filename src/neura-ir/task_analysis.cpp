@@ -267,8 +267,8 @@ std::optional<TaskAnalysis::Problem> TaskAnalysis::shareable_problem(SymbolId cl
     if (!valid(cls) || symbol(cls).kind != SymbolKind::Class) return Problem{"it is not a class", {}};
     const auto& item = symbol(cls);
     if (const auto marked = not_thread_safe_class(cls); marked != no_symbol) {
-        return Problem{marked == cls ? "it is marked #NotThreadSafe"
-                                     : "it extends '" + symbol(marked).name + "', which is marked #NotThreadSafe",
+        return Problem{marked == cls ? "it is marked .NotThreadSafe"
+                                     : "it extends '" + symbol(marked).name + "', which is marked .NotThreadSafe",
                        tag_span(symbol(marked), TagId::NotThreadSafe).value_or(symbol(marked).span)};
     }
     if (!has_attribute(item, AttributeId::ClassShareable)) {
@@ -349,7 +349,9 @@ bool TaskAnalysis::class_transferable(SymbolId cls, bool item) const {
         }
     } else if (capture_layout(cls)) {
         result = parts(cls);
-    } else if (concurrent_handle(cls)) {
+    } else if (concurrent_handle(cls) && not_thread_safe_class(cls) == no_symbol) {
+        // A #NotThreadSafe class in std/concurrent (Pending<T>, Started<T>)
+        // is not a shared handle: the tag is checked first, below.
         // A handle is an identity of this run's scheduler state, shared by
         // reference. A parallel item runs in a heap of its own and would
         // receive a copy whose updates are lost, so a handle cannot enter one.
@@ -433,8 +435,8 @@ void TaskAnalysis::explain_class(Diagnostic& error, const IrType& type) const {
     }
     if (const auto marked = not_thread_safe_class(cls); marked != no_symbol) {
         error.label(tag_span(symbol(marked), TagId::NotThreadSafe).value_or(symbol(marked).span),
-                    "'" + symbol(marked).name + "' is marked #NotThreadSafe here");
-        error.note("the instances of a #NotThreadSafe class, and of a class that extends one, stay in the task that "
+                    "'" + symbol(marked).name + "' is marked .NotThreadSafe here");
+        error.note("the instances of a .NotThreadSafe class, and of a class that extends one, stay in the task that "
                    "holds them");
         return;
     }
@@ -450,14 +452,14 @@ void TaskAnalysis::explain_class(Diagnostic& error, const IrType& type) const {
     if (!has_synchronized_methods(program_, cls)) {
         // A class of the program's own, which its author could make shareable.
         if (!library_code(cls) && !signature_layout(cls) && !capture_layout(cls) && !concurrent_handle(cls)) {
-            error.note("tasks may share an instance of a class marked #Immutable, or of a monitor, whose exported "
-                       "methods are #Synchronized");
+            error.note("tasks may share an instance of a class marked .Immutable, or of a monitor, whose exported "
+                       "methods are 'synchronized'");
         }
         return;
     }
     if (const auto problem = shareable_problem(cls)) {
         error.label(problem->span, "'" + item.name + "' is not shareable: " + problem->text);
-        error.note("tasks may share an instance of a monitor: a class whose exported methods are all #Synchronized, "
+        error.note("tasks may share an instance of a monitor: a class whose exported methods are all 'synchronized', "
                    "whose fields are transferable, and whose state only its own methods reach through their "
                    "receiver");
     }
@@ -508,7 +510,7 @@ void TaskAnalysis::item_note(Diagnostic& error, const IrType& type) const {
     if (cls != no_symbol && pointer_class(program_, cls) != PointerKind::None) {
         error.note("a managed pointer refers to storage in the run's heap, but a parallel item runs in a heap of its "
                    "own and receives copies, so a pointer cannot enter one");
-    } else if (cls != no_symbol && concurrent_handle(cls)) {
+    } else if (cls != no_symbol && concurrent_handle(cls) && not_thread_safe_class(cls) == no_symbol) {
         error.note("tasks share a Std.Concurrent handle, but a parallel item runs in a heap of its own and receives "
                    "copies, so a handle cannot enter one");
     } else if (cls != no_symbol && has_attribute(symbol(cls), AttributeId::ClassShareable)) {
@@ -665,7 +667,7 @@ void TaskAnalysis::summarize() {
         const auto& item = symbol(id);
         if (item.kind != SymbolKind::Function) continue;
         if (const auto tag = tag_span(item, TagId::NotThreadSafe)) {
-            unsafe_.emplace(id, Reason{"is marked #NotThreadSafe", *tag, no_symbol});
+            unsafe_.emplace(id, Reason{"is marked .NotThreadSafe", *tag, no_symbol});
         }
     }
     for (const auto& body : program_.bodies) {
@@ -983,13 +985,13 @@ void TaskAnalysis::check() const {
     }
     if (native && first_spawn) {
         throw Diagnostic(first_spawn->span,
-                         "a program that spawns a task cannot use Std.DynamicForeign or import:c(...): "
+                         "a program that spawns a task cannot use Std.DynamicForeign or import c(...): "
                          "tasks and native calls cannot share an image yet").with_code("E0604");
     }
     if (native) {
         throw Diagnostic(user_site(first_operation_owner, first_operation->span),
                          "a program that uses a scope, a channel, or another scheduler operation cannot use "
-                         "Std.DynamicForeign or import:c(...): tasks and native calls cannot share an image yet")
+                         "Std.DynamicForeign or import c(...): tasks and native calls cannot share an image yet")
             .with_code("E0604");
     }
 }
@@ -1017,8 +1019,8 @@ void TaskAnalysis::check_tags() const {
         text += hops.empty() ? "it " + reason.operation
                              : "it reaches '" + symbol(hops.back().first).name + "', which " + reason.operation;
         auto error = Diagnostic(at, std::move(text)).with_code("E0608")
-            .label(at_call ? "calls a #ThreadSafe function that is not task-safe" : "#ThreadSafe promises task safety");
-        if (at_call) error.label(tag, "#ThreadSafe promises task safety");
+            .label(at_call ? "calls a .ThreadSafe function that is not task-safe" : ".ThreadSafe promises task safety");
+        if (at_call) error.label(tag, ".ThreadSafe promises task safety");
         for (const auto& [callee, span] : hops) error.label(span, "calls '" + symbol(callee).name + "'");
         error.label(reason.span, reason.operation + " here");
         error.note("`neura check --task-safety` reports for every function whether it is task-safe, and why not");
@@ -1029,7 +1031,7 @@ void TaskAnalysis::check_tags() const {
             error.help("remove the use of shared state from the function labelled above; every function value of "
                        "the same type is checked together, so it may be one that is not passed at this call");
         } else {
-            error.help("remove #ThreadSafe, or remove the use of shared state");
+            error.help("remove .ThreadSafe, or remove the use of shared state");
         }
         return error;
     };
@@ -1039,14 +1041,14 @@ void TaskAnalysis::check_tags() const {
         if (!tag || in_template(id)) continue;
         if (item.kind == SymbolKind::Function) {
             if (const auto reason = unsafe(id)) {
-                throw not_task_safe(*tag, id, "#ThreadSafe function '" + item.name + "'", *reason);
+                throw not_task_safe(*tag, id, ".ThreadSafe function '" + item.name + "'", *reason);
             }
             continue;
         }
         if (item.kind != SymbolKind::Class) continue;
         if (!transferable_class(id)) {
-            auto error = Diagnostic(*tag, "#ThreadSafe class '" + item.name + "' cannot be shared between tasks")
-                .with_code("E0609").label("#ThreadSafe promises that tasks may share its instances");
+            auto error = Diagnostic(*tag, ".ThreadSafe class '" + item.name + "' cannot be shared between tasks")
+                .with_code("E0609").label(".ThreadSafe promises that tasks may share its instances");
             if (has_tag(item, TagId::Immutable)) {
                 for (const auto field : all_fields(id)) {
                     if (transferable(symbol(field).type)) continue;
@@ -1057,10 +1059,10 @@ void TaskAnalysis::check_tags() const {
             } else if (const auto problem = shareable_problem(id)) {
                 error.label(problem->span, problem->text);
             }
-            error.note("tasks may share an instance of an #Immutable class, or of a monitor: a class whose exported "
-                       "methods are all #Synchronized, whose fields are transferable, and whose state only its own "
+            error.note("tasks may share an instance of an .Immutable class, or of a monitor: a class whose exported "
+                       "methods are all 'synchronized', whose fields are transferable, and whose state only its own "
                        "methods reach through their receiver");
-            error.help("mark the class #Immutable or #Synchronized, or remove #ThreadSafe");
+            error.help("mark the class .Immutable or 'synchronized', or remove .ThreadSafe");
             throw error;
         }
         // Every exported method, on a shared instance, from any task.
@@ -1069,7 +1071,7 @@ void TaskAnalysis::check_tags() const {
             if (function.kind != SymbolKind::Function || function.owner != id || !function.exported) continue;
             if (const auto reason = unsafe(member)) {
                 throw not_task_safe(*tag, member,
-                                    "method '" + function.name + "' of #ThreadSafe class '" + item.name + "'", *reason);
+                                    "method '" + function.name + "' of .ThreadSafe class '" + item.name + "'", *reason);
             }
         }
     }

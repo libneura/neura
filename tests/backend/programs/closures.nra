@@ -1,5 +1,5 @@
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let Closures = module:program.Entry (
     let assert_equal = func(expected: int, actual: int) -> void {
@@ -49,7 +49,7 @@ let Closures = module:program.Entry (
         };
     );
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let seed: int = 10;
         let add_seed = func(value: int) -> int {
             return value + seed;

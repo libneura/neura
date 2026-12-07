@@ -1,7 +1,7 @@
 // test-options: --gpu=off --max-steps 80000000000
-let signing = import:SlhDsaSigning;
-let test = import:Std.Test;
-let vectors = import:SlhDsaVectors;
+import SlhDsaSigning as signing;
+import Std.Test as test;
+import SlhDsaVectors as vectors;
 
 // SLH-DSA signing against NIST's ACVP test set SLH-DSA-sigGen-FIPS205 for SHAKE-192s (support/,
 // scripts/crypto-vectors/gen-pqc-slh-dsa.py). The three small SHAKE sets run as separate files, so that

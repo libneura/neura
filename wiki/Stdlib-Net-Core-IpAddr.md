@@ -21,19 +21,19 @@ The following public declarations are taken from the module source; each links t
 - **IpAddr** · [`export let IpAddr = enum (V4(v4.Ipv4Addr), V6(v6.Ipv6Addr))`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/ip-addr.nra#L18)
   An IPv4 or an IPv6 address. Since 0.3.0.
 - **IpAddr** · [`export let parse = func(text: string) -> Result<IpAddr>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/ip-addr.nra#L23)
-  Parses an IPv6 address (with optional zone) when the text contains `:`, otherwise a strict dotted-decimal IPv4 address; the error is that of the parser chosen. Tagged `#NoDiscard`, `#Pure`, `#ThreadSafe`.
+  Parses an IPv6 address (with optional zone) when the text contains `:`, otherwise a strict dotted-decimal IPv4 address; the error is that of the parser chosen. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
 - **IpAddr** · [`export let to_string = func(ip: IpAddr) -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/ip-addr.nra#L40)
-  The address's canonical text (dotted decimal, or RFC 5952 with any zone). Tagged `#Pure`, `#ThreadSafe`.
+  The address's canonical text (dotted decimal, or RFC 5952 with any zone). Tagged `.Pure`, `.ThreadSafe`.
 - **IpAddr** · [`export let octets = func(ip: IpAddr) -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/ip-addr.nra#L47)
-  The address bytes in network order: 4 for IPv4, 16 for IPv6 (the zone is not included). Tagged `#NoDiscard`, `#Pure`, `#ThreadSafe`.
+  The address bytes in network order: 4 for IPv4, 16 for IPv6 (the zone is not included). Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
 - **IpAddr** · [`export let family = func(ip: IpAddr) -> AddressFamily`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/ip-addr.nra#L54)
-  `AddressFamily.Ipv4` or `AddressFamily.Ipv6`. Tagged `#Pure`, `#ThreadSafe`.
+  `AddressFamily.Ipv4` or `AddressFamily.Ipv6`. Tagged `.Pure`, `.ThreadSafe`.
 - **IpAddr** · [`export let equals = func(a: IpAddr, b: IpAddr) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/ip-addr.nra#L61)
-  Tests whether both are the same family and equal addresses (an IPv6 zone included). Tagged `#ThreadSafe`.
+  Tests whether both are the same family and equal addresses (an IPv6 zone included). Tagged `.ThreadSafe`.
 - **IpAddr** · [`export let hash = func(ip: IpAddr) -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/ip-addr.nra#L74)
-  A hash consistent with `equals`: the family tag combined with the address's hash code. Tagged `#Pure`, `#ThreadSafe`.
+  A hash consistent with `equals`: the family tag combined with the address's hash code. Tagged `.Pure`, `.ThreadSafe`.
 - **IpAddr** · [`export let is_loopback = func(ip: IpAddr) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/ip-addr.nra#L81)
-  Tests for `127.0.0.0/8` or `::1`. Tagged `#Pure`, `#ThreadSafe`.
+  Tests for `127.0.0.0/8` or `::1`. Tagged `.Pure`, `.ThreadSafe`.
 <!-- END SOURCE API -->
 
 ## Detailed contracts

@@ -1,6 +1,6 @@
 // E0462 (review finding 5): a tuple's equality runs the target's own equals
 // override, which keeps a part of the target.
-let.promote _ = import:Std.Core.Pointer;
+import * from Std.Core.Pointer;
 
 let kept: Point = nil;
 
@@ -8,7 +8,7 @@ let Point = class (
     export let x: int64 = 0;
     export let next: Point = nil;
 
-    export let.override equals = func(other: class) -> bool {
+    export override let equals = func(other: class) -> bool {
         kept = next;
         return true;
     };

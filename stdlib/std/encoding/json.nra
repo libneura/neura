@@ -1,12 +1,14 @@
-let big_decimals = import:Std.Math.BigDecimal;
-let.promote _ = import:Std.Core.Error;
-let float64s = import:Std.Core.Float64;
-let hashing = import:Std.Core.Hash;
-let.promote optional = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Ordering;
-let.promote _ = import:Std.Core.Result;
-let sorting = import:Std.Collections.Sorting;
-let.promote string_maps = import:Std.Collections.StringMap;
+import Std.Math.BigDecimal as big_decimals;
+import * from Std.Core.Error;
+import Std.Core.Float64 as float64s;
+import Std.Core.Hash as hashing;
+import Std.Core.Optional as optional;
+import * from Std.Core.Optional;
+import * from Std.Core.Ordering;
+import * from Std.Core.Result;
+import Std.Collections.Sorting as sorting;
+import Std.Collections.StringMap as string_maps;
+import * from Std.Collections.StringMap;
 
 /// @brief JSON (RFC 8259; Stdlib.md section 13.1).
 ///
@@ -654,7 +656,7 @@ export let Json = module (
         };
 
         /// @brief Names the parser and whether it has failed.
-        export let.override to_string = func -> string => "Parser(" .. (failed ? "failed" : "ok") .. ")";
+        export override let to_string = func -> string => "Parser(" .. (failed ? "failed" : "ok") .. ")";
     );
 
     /// @brief The first offset at or after `start` that is not JSON whitespace (space, tab, LF, CR), or
@@ -1385,6 +1387,6 @@ export let Json = module (
         };
 
         /// @brief Names the parser.
-        export let.override to_string = func -> string => "OrderedParser";
+        export override let to_string = func -> string => "OrderedParser";
     );
 );

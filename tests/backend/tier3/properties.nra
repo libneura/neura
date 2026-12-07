@@ -5,10 +5,10 @@
 // receiver whose trap inside the loop must match tier 0. The first argument
 // picks the case, the second the size. tests/backend/tier3_inline_tests.cpp
 // runs it at every tier.
-let console = import:Std.Io.Console;
-let int32s = import:Std.Core.Int32;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
+import Std.Io.Console as console;
+import Std.Core.Int32 as int32s;
+import Std.Program as program;
+import Std.Core.Result as result;
 
 let Tier3Properties = module:program.Entry (
     let Sized = interface (
@@ -29,13 +29,13 @@ let Tier3Properties = module:program.Entry (
 
     let Shape = class (
         export let weight: int64 = 1;
-            | get.virtual: weight;
-            | set.virtual: weight = value;
+            | virtual get: weight;
+            | virtual set: weight = value;
     );
 
     let Heavy = class : Shape (
-        export let.override weight: int64;
-            | get.override: weight + 100;
+        export override let weight: int64;
+            | override get: weight + 100;
     );
 
     let measure = func(items: Sized[list], rounds: int32) -> int64 {
@@ -60,7 +60,7 @@ let Tier3Properties = module:program.Entry (
         return total;
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         const size = result.value_or<int32>(int32s.parse(args[1]), 10);
         if (args[0] == "adapter" || args[0] == "all") {
             let items: Sized[list] = new;

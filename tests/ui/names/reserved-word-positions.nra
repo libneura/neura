@@ -1,0 +1,40 @@
+// The positions where a reserved word is E0284 without a fix: a type, a
+// variant, a type parameter and an import alias are named where lowering
+// leaves no node (a type position, a pattern), and a shorthand binding
+// `{ last }` names the field too.
+import Std.Io.Console as scope;
+
+let select = class (
+    export let v: int = 1;
+);
+
+let Shape = enum (record, Square);
+
+let Pair = enum (Both { first: int, last: int }, Neither);
+
+let pick = func<last>(x: last) -> last => x;
+
+let total = func(p: Pair) -> int {
+    match (p) {
+        Pair.Both { first, last } => { return first + last; },
+        Pair.Neither => { return 0; }
+    }
+};
+
+let keep = func(c: select, h: Shape) -> int => 0;
+
+// A type or a namespace never takes a reserved word, even as a member of a
+// module; an alias that nothing uses is a type alias all the same.
+let Shapes = module (
+    export let extension = class (
+        export let v: int = 1;
+    );
+    export let loop = enum (One, Two);
+    export let sealed = int32;
+    export let mut = string;
+    export let using = module (
+        export let one = 1;
+    );
+    export let make = func() -> extension => new extension();
+    export let which = func(c: extension, e: loop, s: sealed) -> int => c.v;
+);

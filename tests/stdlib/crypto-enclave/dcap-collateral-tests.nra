@@ -1,16 +1,16 @@
 // test-options: --gpu=off --deny-all --max-steps 1200000000
-let result = import:Std.Core.Result;
-let certificate = import:Std.Crypto.Pki.Certificate;
-let collateral = import:Std.Crypto.Enclave.DcapCollateral;
-let dcap = import:Std.Crypto.Enclave.Dcap;
-let error = import:Std.Core.Error;
-let hex = import:Std.Encoding.Hex;
-let instant = import:Std.Time.Instant;
-let int64s = import:Std.Core.Int64;
-let policies = import:DcapCollateralVectors;
-let test = import:Std.Test;
-let utf8 = import:Std.Encoding.Utf8;
-let vectors = import:DcapVectors;
+import Std.Core.Result as result;
+import Std.Crypto.Pki.Certificate as certificate;
+import Std.Crypto.Enclave.DcapCollateral as collateral;
+import Std.Crypto.Enclave.Dcap as dcap;
+import Std.Core.Error as error;
+import Std.Encoding.Hex as hex;
+import Std.Time.Instant as instant;
+import Std.Core.Int64 as int64s;
+import DcapCollateralVectors as policies;
+import Std.Test as test;
+import Std.Encoding.Utf8 as utf8;
+import DcapVectors as vectors;
 
 let DcapCollateralTests = module (
     let bytes = func(text: string) -> uint8[list] => test.assert_ok(hex.decode(text));
@@ -41,6 +41,24 @@ let DcapCollateralTests = module (
         return new collateral.TdxCollateralVerifier(tcb_info, identity, bytes(row[1]), bytes(row[2]), bytes(row[3]));
     };
 
+    // The quote read from its bytes after one byte of `part`, a section of those bytes, is set to `value`. The
+    // collateral reads a quote from its bytes, so a varied report field is varied there.
+    let with_byte = func(quote: dcap.Quote, part: uint8[list], index: int, value: uint8) -> dcap.Quote {
+        let encoded = quote.to_bytes();
+        for (let start = 0; start + part.length <= encoded.length; start++) {
+            let found = true;
+            for (let i = 0; i < part.length && found; i++) {
+                found = encoded[start + i] == part[i];
+            }
+            if (found) {
+                encoded[start + index] = value;
+                return test.assert_ok(dcap.parse(encoded));
+            }
+        }
+        test.fail("the section is not in the quote's bytes");
+        trap_with_message("missing quote section");
+    };
+
     let check = func(verifier: dcap.CollateralVerifier, verification_time: instant.Instant) -> result.Result<dcap.Quote> {
         last row = vectors.quotes;
         return dcap.verify(bytes(row[1]), bytes(vectors.roots[0]), verification_time, dcap.Platform.Sgx,
@@ -55,6 +73,34 @@ let DcapCollateralTests = module (
             bytes(row[3]), allowed());
         last verified = test.assert_ok(check(configured, time()));
         test.assert(verified.platform == dcap.Platform.Sgx);
+    };
+
+    // The collateral decision follows the quote's encoding: a quote whose QE report was given separately from its
+    // original bytes is read from those bytes.
+    export let test_verdict_follows_the_encoding = func {
+        last row = policies.sgx;
+        last configured = new collateral.SgxCollateralVerifier(tcb(), qe(), bytes(row[1]), bytes(row[2]),
+            bytes(row[3]), allowed());
+        last quote = test.assert_ok(dcap.parse(bytes(vectors.quotes[1])));
+        let pem = quote.certification_data();
+        if (pem[pem.length - 1] == 0) {
+            pem.remove_at(pem.length - 1);
+        }
+        last pck = test.assert_ok(certificate.parse_pem(test.assert_ok(utf8.decode(pem))))[0].der_bytes;
+        last root = bytes(vectors.roots[0]);
+        let _ = test.assert_ok(configured.verify(quote, pck, root, time()));
+        // The QE report's MRSIGNER (bytes 128 to 159) changed in the report given beside the original bytes.
+        let qe_report = quote.qe_report();
+        qe_report[128] = qe_report[128] ^ 1;
+        last given = new dcap.Quote(quote.platform, quote.certification_type, quote.to_bytes(), quote.report_body(),
+            qe_report, quote.certification_data());
+        let _ = test.assert_ok(configured.verify(given, pck, root, time()));
+        // Original bytes that do not parse are an error.
+        let truncated = quote.to_bytes();
+        truncated.remove_at(truncated.length - 1);
+        last broken = new dcap.Quote(quote.platform, quote.certification_type, truncated, quote.report_body(),
+            quote.qe_report(), quote.certification_data());
+        let _ = test.assert_err(configured.verify(broken, pck, root, time()));
     };
 
     export let test_requires_both_crls_and_exact_signed_metadata = func {
@@ -92,10 +138,8 @@ let DcapCollateralTests = module (
         let pem = quote.certification_data();
         pem.remove_at(pem.length - 1);
         last chain = test.assert_ok(certificate.parse_pem(test.assert_ok(utf8.decode(pem))));
-        let qe_report = quote.qe_report();
-        qe_report[48] = qe_report[48] ^ 1;
-        last mismatched = new dcap.Quote(quote.platform, quote.certification_type, quote.to_bytes(), quote.report_body(),
-            qe_report, quote.certification_data());
+        last qe_report = quote.qe_report();
+        last mismatched = with_byte(quote, qe_report, 48, qe_report[48] ^ 1);
         last configured = new collateral.SgxCollateralVerifier(tcb(), qe(), bytes(row[1]), bytes(row[2]), bytes(row[3]), allowed());
         test.assert_equal_string("crypto.dcap_collateral", code(test.assert_err(configured.verify(mismatched, chain[0].der_bytes,
             bytes(vectors.roots[0]), time()))));
@@ -133,23 +177,16 @@ let DcapCollateralTests = module (
         pem.remove_at(pem.length - 1);
         last chain = test.assert_ok(certificate.parse_pem(test.assert_ok(utf8.decode(pem))));
 
-        // Exercise collateral checks after quote authentication using individually varied report fields.
-        let report = quote.report_body();
-        report[64] = report[64] ^ 1;
-        last wrong_signer = new dcap.Quote(quote.platform, quote.certification_type, quote.to_bytes(), report,
-            quote.qe_report(), quote.certification_data());
+        // Exercise collateral checks after quote authentication using individually varied report fields of the
+        // quote's bytes.
+        last report = quote.report_body();
+        last wrong_signer = with_byte(quote, report, 64, report[64] ^ 1);
         test.assert_equal_string("crypto.dcap_collateral", code(test.assert_err(config.verify(wrong_signer,
             chain[0].der_bytes, root, at))));
-        report[64] = report[64] ^ 1;
-        report[112] = 1;
-        last wrong_attributes = new dcap.Quote(quote.platform, quote.certification_type, quote.to_bytes(), report,
-            quote.qe_report(), quote.certification_data());
+        last wrong_attributes = with_byte(quote, report, 112, 1);
         test.assert_equal_string("crypto.dcap_collateral", code(test.assert_err(config.verify(wrong_attributes,
             chain[0].der_bytes, root, at))));
-        report[112] = 0;
-        report[0] = 2;
-        last outdated = new dcap.Quote(quote.platform, quote.certification_type, quote.to_bytes(), report,
-            quote.qe_report(), quote.certification_data());
+        last outdated = with_byte(quote, report, 0, 2);
         test.assert_equal_string("crypto.dcap_tcb_status", code(test.assert_err(config.verify(outdated,
             chain[0].der_bytes, root, at))));
     };

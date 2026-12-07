@@ -1,14 +1,14 @@
-let duration = import:Std.Time.Duration;
-let fixed_clock = import:Std.Time.FixedClock;
-let instant = import:Std.Time.Instant;
-let local_date = import:Std.Time.LocalDate;
-let local_date_time = import:Std.Time.LocalDateTime;
-let local_time = import:Std.Time.LocalTime;
-let result = import:Std.Core.Result;
-let stopwatch = import:Std.Time.Stopwatch;
-let system_clock = import:Std.Time.SystemClock;
-let test = import:Std.Test;
-let zone_offset = import:Std.Time.ZoneOffset;
+import Std.Time.Duration as duration;
+import Std.Time.FixedClock as fixed_clock;
+import Std.Time.Instant as instant;
+import Std.Time.LocalDate as local_date;
+import Std.Time.LocalDateTime as local_date_time;
+import Std.Time.LocalTime as local_time;
+import Std.Core.Result as result;
+import Std.Time.Stopwatch as stopwatch;
+import Std.Time.SystemClock as system_clock;
+import Std.Test as test;
+import Std.Time.ZoneOffset as zone_offset;
 
 let EqualityHashTests = module (
     let agree = func(a: class, b: class) -> void {

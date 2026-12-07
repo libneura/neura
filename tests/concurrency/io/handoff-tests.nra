@@ -1,10 +1,10 @@
-let accepted = import:Std.Net.AcceptedConnection;
-let errors = import:Std.Core.Error;
-let listeners = import:Std.Net.TcpListener;
-let result = import:Std.Core.Result;
-let streams = import:Std.Net.TcpStream;
-let test = import:Std.Test;
-let durations = import:Std.Time.Duration;
+import Std.Net.AcceptedConnection as accepted;
+import Std.Core.Error as errors;
+import Std.Net.TcpListener as listeners;
+import Std.Core.Result as result;
+import Std.Net.TcpStream as streams;
+import Std.Test as test;
+import Std.Time.Duration as durations;
 
 // The hand-off under schedule exploration (Concurrency.md sections 8.4 and
 // 14.4): whichever of two adopting tasks runs first, exactly one gets the

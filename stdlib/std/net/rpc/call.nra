@@ -1,13 +1,14 @@
-let.promote _ = import:Std.Time.Duration;
-let errors = import:Std.Core.Error;
-let framing = import:Std.Net.Rpc.Framing;
-let hashing = import:Std.Core.Hash;
-let meta = import:Std.Net.Rpc.Metadata;
-let.promote optional = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
-let statuses = import:Std.Net.Rpc.Status;
-let strings = import:Std.Text.Strings;
-let timeouts = import:Std.Net.Rpc.Timeout;
+import * from Std.Time.Duration;
+import Std.Core.Error as errors;
+import Std.Net.Rpc.Framing as framing;
+import Std.Core.Hash as hashing;
+import Std.Net.Rpc.Metadata as meta;
+import Std.Core.Optional as optional;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
+import Std.Net.Rpc.Status as statuses;
+import Std.Text.Strings as strings;
+import Std.Net.Rpc.Timeout as timeouts;
 
 /// @brief The gRPC call model: method paths, requests and responses, and their HTTP form (PROTOCOL-HTTP2.md
 /// "Requests" and "Responses").
@@ -43,7 +44,7 @@ export let Call = module (
         };
 
         /// @brief Equal when the service and method are (case-sensitive).
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: MethodPath) {
                 return false;
             }
@@ -51,11 +52,11 @@ export let Call = module (
         };
 
         /// @brief Combines both parts.
-        export let.override hash_code = func -> uint32 =>
+        export override let hash_code = func -> uint32 =>
             hashing.combine(strings.hash(service), strings.hash(method));
 
         /// @brief The `:path` value `/service/method`.
-        export let.override to_string = func -> string => "/" .. service .. "/" .. method;
+        export override let to_string = func -> string => "/" .. service .. "/" .. method;
     );
 
     /// @brief Parses a `:path` of the form `/service/method`; anything else is a Parse error.
@@ -97,7 +98,7 @@ export let Call = module (
             new RpcRequest(path, metadata, messages, budget);
 
         /// @brief The path, message count and timeout.
-        export let.override to_string = func -> string => "RpcRequest(" .. path.to_string() .. ", "
+        export override let to_string = func -> string => "RpcRequest(" .. path.to_string() .. ", "
             .. messages.length.to_string() .. " messages, timeout " .. match (timeout) {
             Optional.Some(span) => timeouts.format(span),
             Optional.None => "none",
@@ -136,7 +137,7 @@ export let Call = module (
         };
 
         /// @brief The status and message count.
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             "RpcResponse(" .. status.to_string() .. ", " .. messages.length.to_string() .. " messages)";
     );
 
@@ -172,7 +173,7 @@ export let Call = module (
         export let header = func(name: string) -> Optional<string> => find(headers, name);
 
         /// @brief The header count and body size.
-        export let.override to_string = func -> string => "WireRequest(" .. headers.length.to_string() .. " headers, "
+        export override let to_string = func -> string => "WireRequest(" .. headers.length.to_string() .. " headers, "
             .. body.length.to_string() .. " bytes)";
     );
 
@@ -202,7 +203,7 @@ export let Call = module (
         export let header = func(name: string) -> Optional<string> => find(headers, name);
 
         /// @brief The status, header count, body size and trailer count.
-        export let.override to_string = func -> string => "WireResponse(" .. http_status.to_string() .. ", "
+        export override let to_string = func -> string => "WireResponse(" .. http_status.to_string() .. ", "
             .. headers.length.to_string() .. " headers, " .. body.length.to_string() .. " bytes, "
             .. trailers.length.to_string() .. " trailers)";
     );

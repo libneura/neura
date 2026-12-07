@@ -78,12 +78,12 @@ The result is a `ForeignValue`. A pointer result is an `Address` segment of size
 
 ## C imports
 
-`import:c("header.h", "library.a", ...)` imports the declarations of a C header as a module. Any further strings name static libraries (`.a`, `.lib`) or object files (`.o`, `.obj`) to link into the image. A header-only import such as `import:c("stdlib.h")` calls functions that the C library already provides.
+`import c("header.h", "library.a", ...) as name;` imports the declarations of a C header as a module and binds it to `name`. Any further strings name static libraries (`.a`, `.lib`) or object files (`.o`, `.obj`) to link into the image. A header-only import such as `import c("stdlib.h")` calls functions that the C library already provides.
 
 <!-- example: fragment: imports mathops.h and libmathops.a, which the page does not provide -->
 ```neura
-let mathops = import:c("mathops.h", "libmathops.a");
-let clib = import:c("stdlib.h");
+import c("mathops.h", "libmathops.a") as mathops;
+import c("stdlib.h") as clib;
 
 let sum = mathops.add(5, 3);                        // int add(int, int)
 let point = mathops.make_point(3, 4);               // a struct returned by value

@@ -1,8 +1,8 @@
-let calendar = import:Std.Time.Internal.Calendar;
-let.promote _ = import:Std.Core.Comparable;
-let hashing = import:Std.Core.Hash;
-let.promote _ = import:Std.Core.Ordering;
-let result = import:Std.Core.Result;
+import Std.Time.Internal.Calendar as calendar;
+import * from Std.Core.Comparable;
+import Std.Core.Hash as hashing;
+import * from Std.Core.Ordering;
+import Std.Core.Result as result;
 
 /// @brief A fixed offset from UTC in whole minutes, -18:00 through +18:00 (Stdlib.md section 12.1). There are
 /// no named zones and no daylight-saving rules.
@@ -31,7 +31,7 @@ export let ZoneOffset = module (
 
         /// @brief Tests equality of offsets in seconds.
         /// Reading the argument can run its class hook.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: ZoneOffset) {
                 return false;
             }
@@ -40,11 +40,11 @@ export let ZoneOffset = module (
 
         /// @brief Hashes the offset in seconds.
         .Pure
-        export let.override hash_code = func -> uint32 => hashing.combine(17, total_seconds.hash_code());
+        export override let hash_code = func -> uint32 => hashing.combine(17, total_seconds.hash_code());
 
         /// @brief Z for zero; otherwise +HH:MM or -HH:MM.
         .Pure
-        export let.override to_string = func -> string => calendar.offset_text(total_seconds);
+        export override let to_string = func -> string => calendar.offset_text(total_seconds);
     );
 
     /// @brief The zero offset from UTC.

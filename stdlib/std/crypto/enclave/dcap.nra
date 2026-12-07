@@ -1,22 +1,22 @@
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Core.Unit;
-let.promote _ = import:Std.Crypto.Algorithm;
-let certificate = import:Std.Crypto.Pki.Certificate;
-let constant_time = import:Std.Crypto.Core.ConstantTime;
-let crypto_policy = import:Std.Crypto.Core.CryptoPolicy;
-let der = import:Std.Crypto.Pki.Der;
-let ecdsa = import:Std.Crypto.Asymmetric.Ecdsa;
-let error = import:Std.Core.Error;
-let extensions = import:Std.Crypto.Pki.Extensions;
-let hashing = import:Std.Core.Hash;
-let instant = import:Std.Time.Instant;
-let path = import:Std.Crypto.Pki.PathValidation;
-let pem = import:Std.Crypto.Pki.Pem;
-let public_keys = import:Std.Crypto.Pki.PublicKeyInfo;
-let sha2 = import:Std.Crypto.Hash.Sha2;
-let utf8 = import:Std.Encoding.Utf8;
-let words = import:Std.Crypto.Internal.Words;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
+import * from Std.Crypto.Algorithm;
+import Std.Crypto.Pki.Certificate as certificate;
+import Std.Crypto.Core.ConstantTime as constant_time;
+import Std.Crypto.Core.CryptoPolicy as crypto_policy;
+import Std.Crypto.Pki.Der as der;
+import Std.Crypto.Asymmetric.Ecdsa as ecdsa;
+import Std.Core.Error as error;
+import Std.Crypto.Pki.Extensions as extensions;
+import Std.Core.Hash as hashing;
+import Std.Time.Instant as instant;
+import Std.Crypto.Pki.PathValidation as path;
+import Std.Crypto.Pki.Pem as pem;
+import Std.Crypto.Pki.PublicKeyInfo as public_keys;
+import Std.Crypto.Hash.Sha2 as sha2;
+import Std.Encoding.Utf8 as utf8;
+import Std.Crypto.Internal.Words as words;
 
 /// @brief Intel DCAP SGX v3 and TDX v4 ECDSA quote parsing and verification.
 ///
@@ -124,14 +124,14 @@ export let Dcap = module (
         /// @brief Whether the original encodings are equal.
         /// @see [Std.Crypto.Enclave.Dcap](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-Dcap)
         .Since("0.3.0")
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             return other is Quote && constant_time.ct_eq(encoded, (other as Quote).to_bytes());
         };
 
         /// @brief A hash of the quote bytes.
         /// @see [Std.Crypto.Enclave.Dcap](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-Dcap)
         .Since("0.3.0")
-        export let.override hash_code = func -> uint32 {
+        export override let hash_code = func -> uint32 {
             let hash: uint32 = 484;
             for (let b in encoded) {
                 hash = hashing.combine(hash, b as uint32);
@@ -142,7 +142,7 @@ export let Dcap = module (
         /// @brief The platform name.
         /// @see [Std.Crypto.Enclave.Dcap](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-Dcap)
         .Since("0.3.0")
-        export let.override to_string = func -> string => "Dcap.Quote(" .. platform.to_string() .. ")";
+        export override let to_string = func -> string => "Dcap.Quote(" .. platform.to_string() .. ")";
     );
 
     let Evidence = class (
@@ -162,7 +162,7 @@ export let Dcap = module (
             qe_authentication = qe_auth;
         };
 
-        export let.override to_string = func -> string => "Dcap.Evidence";
+        export override let to_string = func -> string => "Dcap.Evidence";
     );
 
     let platform_of = func(version: int, tee_type: uint32) -> Result<Platform> {
@@ -332,9 +332,9 @@ export let Dcap = module (
         }
         let options = new path.ValidationOptions(at);
         options.strict_profile = false;
-        let _ = path.validate(pck, new([issuer]), new([root]), options)?;
+        last signer = (path.validate(pck, new([issuer]), new([root]), options)?).chain[0];
 
-        last pck_key = ecdsa.parse_public_key(ecdsa.Curve.P256, pck.public_key.key)?;
+        last pck_key = ecdsa.parse_public_key(ecdsa.Curve.P256, signer.public_key.key)?;
         last pck_verifier = new ecdsa.EcdsaVerifier(pck_key, Algorithm.Sha256);
         last qe_report = evidence.quote.qe_report();
         if (not pck_verifier.verify_raw(qe_report, evidence.qe_signature)) {

@@ -11,6 +11,8 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <functional>
+#include <optional>
 
 namespace neura::testing {
 namespace {
@@ -262,6 +264,146 @@ NEURA_TEST(lift, provenance_is_optional) {
         check(without.find("provenance:") == std::string::npos, std::string(name) + ": no provenance comments");
         check(decompiler::decompile(image).text.find("provenance:") != std::string::npos,
               std::string(name) + ": provenance comments when metadata is present");
+    }
+}
+
+namespace {
+
+// The text of each function in a decompilation, by function index.
+std::vector<std::string> function_texts(const std::string& text, std::size_t count) {
+    std::vector<std::string> functions(count);
+    std::size_t start = text.find("\nfunction f");
+    while (start != std::string::npos) {
+        const auto next = text.find("\nfunction f", start + 1);
+        const auto index = std::stoul(text.substr(start + 11));
+        if (index < count) {
+            functions[index] = text.substr(start + 1, next == std::string::npos ? std::string::npos : next - start - 1);
+        }
+        start = next;
+    }
+    return functions;
+}
+
+// The functions an exit can start: a call's target, and the function a
+// spawn or a parallel item runs (docs/runtime/NVR.md). Every function of an
+// image is entered through one of these; dispatch selects among call exits.
+std::optional<std::uint32_t> started_function(const nvr::Exit& exit) {
+    if (exit.kind == nvr::ExitKind::Call ||
+        (exit.kind == nvr::ExitKind::Scheduler &&
+         (exit.scheduler == nvr::SchedulerOp::Spawn || exit.scheduler == nvr::SchedulerOp::ParallelStart))) {
+        return exit.target;
+    }
+    return std::nullopt;
+}
+
+// Whether the image's call graph has a cycle: a function that can call
+// itself, directly or through others.
+bool calls_recursively(const nvr::Image& image) {
+    enum class Mark { None, Open, Done };
+    std::vector<Mark> marks(image.functions.size(), Mark::None);
+    std::function<bool(std::uint32_t)> visit = [&](std::uint32_t f) {
+        marks[f] = Mark::Open;
+        for (const auto& block : image.functions[f].blocks) {
+            for (const auto& exit : block.exits) {
+                const auto target = started_function(exit);
+                if (!target) {
+                    continue;
+                }
+                if (marks[*target] == Mark::Open || (marks[*target] == Mark::None && visit(*target))) {
+                    return true;
+                }
+            }
+        }
+        marks[f] = Mark::Done;
+        return false;
+    };
+    for (std::uint32_t f = 0; f < image.functions.size(); ++f) {
+        if (marks[f] == Mark::None && visit(f)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// Whether a function takes a reference to a layout that holds a reference to
+// itself: in enum-spine.nra, the box of a recursive enum's payload.
+bool takes_a_recursive_layout(const nvr::Image& image, const nvr::Function& function) {
+    for (std::uint32_t p = 0; p < function.parameter_count; ++p) {
+        const auto& type = image.types[function.frame_types[p]];
+        if (type.kind != nvr::TypeKind::Object) {
+            continue;
+        }
+        for (const auto field : image.layouts[type.reference].fields) {
+            const auto& held = image.types[field];
+            if (held.kind == nvr::TypeKind::Object && held.reference == type.reference) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+} // namespace
+
+NEURA_TEST(lift, a_recursive_enums_members_are_recovered_as_loops_from_the_circuit) {
+    // Evidence from the executable tables alone: names and source map are
+    // removed before decompiling. The program calls only generated members on
+    // its enums, so the functions that take a box are those members.
+    const auto image = without_provenance(build_program({backend_dir(environment) / "fixtures" / "enum-spine.nra"}));
+    check(!calls_recursively(image), "no function of enum-spine calls itself, directly or through another");
+    const auto text = decompiler::decompile(image).text;
+    check(text.find("provenance:") == std::string::npos, "no provenance comments without metadata");
+    const auto functions = function_texts(text, image.functions.size());
+    std::size_t walkers = 0;
+    for (std::uint32_t f = 0; f < image.functions.size(); ++f) {
+        if (!takes_a_recursive_layout(image, image.functions[f])) {
+            continue;
+        }
+        ++walkers;
+        check(functions[f].find("[reconstructed: loop header") != std::string::npos,
+              "function " + std::to_string(f) + " walks the box with a loop:\n" + functions[f]);
+    }
+    // `===`, `hash_code` and `to_string` of Ints and of Chain.
+    check_equal(walkers, std::size_t{6}, "functions that take a recursive enum's box");
+    // The control: a payload of the enum's own type that is not the last one
+    // is not a spine, and the member walks it with a call. With no recursive
+    // user function in that program, the same checks find the cycle and a
+    // box-taking function that calls itself.
+    const auto control =
+        without_provenance(build_program({backend_dir(environment) / "traps" / "value-member-location.nra"}));
+    check(calls_recursively(control), "value-member-location's to_string recurses through the first payload");
+    bool self_call = false;
+    for (std::uint32_t f = 0; f < control.functions.size(); ++f) {
+        if (!takes_a_recursive_layout(control, control.functions[f])) {
+            continue;
+        }
+        for (const auto& block : control.functions[f].blocks) {
+            for (const auto& exit : block.exits) {
+                self_call = self_call || started_function(exit) == f;
+            }
+        }
+    }
+    check(self_call, "a function that takes the tree's box calls itself");
+}
+
+NEURA_TEST(lift, a_recursive_enums_members_carry_their_names_from_metadata) {
+    // Evidence from optional metadata: the NAME section labels the same loops
+    // as the generated members. The labels are provenance, not behavior.
+    const auto image = build_program({backend_dir(environment) / "fixtures" / "enum-spine.nra"});
+    const auto functions = function_texts(decompiler::decompile(image).text, image.functions.size());
+    for (const auto* member : {"aggregate equals", "aggregate hash_code", "aggregate to_string"}) {
+        std::size_t named = 0;
+        for (std::uint32_t f = 0; f < image.functions.size(); ++f) {
+            const auto header = functions[f].substr(0, functions[f].find('\n'));
+            if (header.find(std::string("// provenance: ") + member) == std::string::npos) {
+                continue;
+            }
+            ++named;
+            check(takes_a_recursive_layout(image, image.functions[f]), header + " takes a recursive enum's box");
+            check(functions[f].find("[reconstructed: loop header") != std::string::npos,
+                  header + " is a loop:\n" + functions[f]);
+        }
+        check_equal(named, std::size_t{2}, std::string(member) + ": one for Ints and one for Chain");
     }
 }
 

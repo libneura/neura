@@ -1,4 +1,4 @@
-let.promote _ = import:Std.Core.Error;
+import * from Std.Core.Error;
 
 /// @brief Turns the status of a kernel's outcome tuple ([status, error offset, value]; docs/runtime/Kernels.md)
 /// into the Error that the Neura code the kernel replaced returned, with the same variant, kind, offset, and

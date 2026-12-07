@@ -2,9 +2,9 @@
 // 30 to 35): identity under `==`, value equality under `===`, the hash
 // formula checked against hand-computed constants, and the text, which does
 // not depend on the NAME and SMAP sections.
-let console = import:Std.Io.Console;
-let hash_map = import:Std.Collections.HashMap;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Collections.HashMap as hash_map;
+import Std.Program as program;
 
 let P = record (x: int, y: int);
 let A = record (value: int);
@@ -23,7 +23,7 @@ let say = func(label: string, value: bool) {
 };
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         // Case 25.
         let p = new P(1, 2);
         let typed: P = new(1, 2);

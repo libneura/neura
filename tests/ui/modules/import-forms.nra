@@ -1,0 +1,34 @@
+// The import statements that name a module (docs/lang/Modules.md, Imports):
+// the module's last segment or an alias, `_`, every export of a module or of
+// the modules under a prefix, listed exports, and an extension set. The set
+// is in app/ of import-forms.files.
+import Std.Io.Console;
+import Std.Io.Console as console;
+import Std.Program as _;
+import * from Std.Time.Duration;
+import * from Std.Core.*;
+import { Clock, SystemClock as Wall } from Std.Time.*;
+import {
+    ParseErrorKind,
+    IoErrorKind as IoKind,
+} from Std.Core.Error;
+import App.Words as words;
+import extensions from App.Words;
+
+let Imports = module (
+    import Std.Core.StringBuilder;
+    import * from Std.Time.Instant;
+
+    export let builder = func -> StringBuilder.StringBuilder => StringBuilder.create();
+    export let at = func(millis: int64) -> Instant => of_epoch_millis(millis);
+);
+
+let use = func(clock: Clock, wall: Wall) {
+    Console.print_line("a");
+    console.print_line("b");
+    let zero: Duration = of_seconds(0);
+    let kind = ParseErrorKind.Empty;
+    let io = IoKind.NotFound;
+    let loud = "ready".shout();
+    let qualified = words.shout("set", marks: 2);
+};

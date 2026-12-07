@@ -1,5 +1,5 @@
-let.promote _ = import:Std.Core.Error;
-let.promote _ = import:Std.Core.Result;
+import * from Std.Core.Error;
+import * from Std.Core.Result;
 
 /// @brief The static Huffman code of HPACK (RFC 7541 section 5.2 and Appendix B), which QPACK uses too (RFC 9204
 /// section 4.1.2). Library-internal: `Std.Net.Http.H2` and the QPACK of `Std.Net.Http.H3` import it.
@@ -217,7 +217,7 @@ export let Huffman = module (
         };
 
         /// @brief "Huffman.Code".
-        export let.override to_string = func -> string => "Huffman.Code";
+        export override let to_string = func -> string => "Huffman.Code";
     );
 
     /// @brief The length of `data` once Huffman-coded, in octets.

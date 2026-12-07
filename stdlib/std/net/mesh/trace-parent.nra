@@ -1,7 +1,7 @@
-let errors = import:Std.Core.Error;
-let hashing = import:Std.Core.Hash;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Random.Random;
+import Std.Core.Error as errors;
+import Std.Core.Hash as hashing;
+import * from Std.Core.Result;
+import * from Std.Random.Random;
 
 /// @brief The W3C Trace Context `traceparent` header: version, 16-byte trace id, 8-byte parent id and trace flags.
 ///
@@ -98,7 +98,7 @@ export let TraceParent = module (
             new TraceParent(0, trace_id, span_id, (flags & RandomTraceIdFlag) + (sample ? SampledFlag : 0));
 
         /// @brief Equal when the version, both ids and the flags are.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: TraceParent) {
                 return false;
             }
@@ -107,7 +107,7 @@ export let TraceParent = module (
         };
 
         /// @brief Combines the version, flags and id bytes.
-        export let.override hash_code = func -> uint32 {
+        export override let hash_code = func -> uint32 {
             let hash = hashing.combine(17, (version * 256 + flags) as uint32);
             for (let b in trace_id) {
                 hash = hashing.combine(hash, b as uint32);
@@ -119,7 +119,7 @@ export let TraceParent = module (
         };
 
         /// @brief The version-00 header value.
-        export let.override to_string = func -> string => to_header();
+        export override let to_string = func -> string => to_header();
     );
 
     /// @brief Parses a `traceparent` value by the rules described for the module.

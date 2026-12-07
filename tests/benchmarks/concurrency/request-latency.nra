@@ -3,10 +3,10 @@
 // that owns a table and then doing a little work of its own. The latency of a
 // request is the time from its spawn event to its finish event in the trace
 // (--trace-events with --trace-wall-time).
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let channels = import:Std.Concurrent.Channel;
-let maps = import:Std.Collections.HashMap;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Concurrent.Channel as channels;
+import Std.Collections.HashMap as maps;
 
 const requests: int = 2000;
 
@@ -68,7 +68,7 @@ let serve_all = func(owner: channels.Sender<Lookup>) -> int64 {
 };
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let [owner, incoming, owner_closer] = channels.open<Lookup>(64);
         scope {
             spawn table_owner(incoming);

@@ -1,6 +1,6 @@
 // The same values written with a return in each arm.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let Shape = interface (
     let area = func -> int;
@@ -63,7 +63,7 @@ let pair = func(n: int) -> int[] {
 };
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         for (let i = -1; i < 2; i++) {
             console.print_line(label(i));
         }

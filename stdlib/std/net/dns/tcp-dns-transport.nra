@@ -1,11 +1,11 @@
-let durations = import:Std.Time.Duration;
-let errors = import:Std.Core.Error;
-let messages = import:Std.Net.Dns.Message;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Net.Core.SocketAddr;
-let tcp = import:Std.Net.TcpStream;
-let transports = import:Std.Net.Dns.DnsTransport;
-let.promote _ = import:Std.Core.Unit;
+import Std.Time.Duration as durations;
+import Std.Core.Error as errors;
+import Std.Net.Dns.Message as messages;
+import * from Std.Core.Result;
+import * from Std.Net.Core.SocketAddr;
+import Std.Net.TcpStream as tcp;
+import Std.Net.Dns.DnsTransport as transports;
+import * from Std.Core.Unit;
 
 /// @brief DNS over TCP (RFC 1035 section 4.2.2): each message is preceded by its length as two bytes, most
 /// significant first. Real, over the base runtime's `Std.Net.TcpStream`.
@@ -56,7 +56,7 @@ export let TcpDnsTransport = module (
         };
 
         /// @brief Text such as "TcpDnsTransport(192.0.2.53:53)".
-        export let.override to_string = func -> string => "TcpDnsTransport(" .. server.to_string() .. ")";
+        export override let to_string = func -> string => "TcpDnsTransport(" .. server.to_string() .. ")";
     );
 
     /// @brief Encodes `query`, writes it framed, and reads and decodes one framed response.

@@ -1,9 +1,9 @@
-let errors = import:Std.Core.Error;
-let hashing = import:Std.Core.Hash;
-let.promote _ = import:Std.Core.Optional;
-let optionals = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
-let strings = import:Std.Text.Strings;
+import Std.Core.Error as errors;
+import Std.Core.Hash as hashing;
+import * from Std.Core.Optional;
+import Std.Core.Optional as optionals;
+import * from Std.Core.Result;
+import Std.Text.Strings as strings;
 
 /// @brief The Sec-WebSocket-Extensions header value (RFC 6455 section 9.1).
 ///
@@ -30,7 +30,7 @@ export let Extensions = module (
         };
 
         /// @brief Equal when the name and value are.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: ExtensionParam) {
                 return false;
             }
@@ -38,11 +38,11 @@ export let Extensions = module (
         };
 
         /// @brief Combines the name and value.
-        export let.override hash_code = func -> uint32 =>
+        export override let hash_code = func -> uint32 =>
             hashing.combine(strings.hash(name), optionals.hash<string>(value));
 
         /// @brief `name` or `name=value`.
-        export let.override to_string = func -> string => match (value) {
+        export override let to_string = func -> string => match (value) {
             Optional.Some(text) => name .. "=" .. text,
             Optional.None => name,
         };
@@ -75,7 +75,7 @@ export let Extensions = module (
         };
 
         /// @brief Equal when the names and parameter lists are.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: Extension) {
                 return false;
             }
@@ -89,7 +89,7 @@ export let Extensions = module (
         };
 
         /// @brief Combines the name and parameters.
-        export let.override hash_code = func -> uint32 {
+        export override let hash_code = func -> uint32 {
             let hash = strings.hash(name);
             for (let param in params) {
                 hash = hashing.combine(hash, param.hash_code());
@@ -98,7 +98,7 @@ export let Extensions = module (
         };
 
         /// @brief The element as it is written in the header.
-        export let.override to_string = func -> string {
+        export override let to_string = func -> string {
             let text = name;
             for (let param in params) {
                 text ..= "; " .. param.to_string();

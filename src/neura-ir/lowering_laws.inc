@@ -39,6 +39,7 @@ std::uint32_t Lowering::law_value_binding(LawEnvironment& env, std::string name,
 }
 
 LawTerm Lowering::law_term(const Expr& syntax, LawEnvironment& env, const IrType* expected) {
+    const Nest nest(*this, syntax.span);
     if (syntax.kind == ExprKind::Spawn || syntax.kind == ExprKind::Import ||
         (syntax.kind == ExprKind::Binary && (syntax.text == "===" || syntax.text == "!==")))
         throw Diagnostic(syntax.span, "host, task and identity operations are forbidden in laws").with_code("E1410");
@@ -223,6 +224,7 @@ SymbolId Lowering::law_name(const Expr& syntax, LawEnvironment& env, SymbolId* e
 }
 
 LawTerm Lowering::law_proposition(const PropositionSyntax& syntax, LawEnvironment& env) {
+    const Nest nest(*this, syntax.span);
     using Kind = PropositionSyntax::Kind;
     switch (syntax.kind) {
     case Kind::Equality: {
@@ -458,6 +460,7 @@ Lowering::LawEnvironment Lowering::inherited_law_environment(const IrLawRecord& 
 }
 
 LawProof Lowering::law_evidence(const Expr& syntax, LawEnvironment& env) {
+    const Nest nest(*this, syntax.span);
     if (syntax.kind == ExprKind::Name) {
         if (const auto given = env.evidence.find(syntax.text); given != env.evidence.end())
             return {LawProofKind::Assumption, syntax.span, no_symbol, no_symbol, given->second.first};
@@ -529,6 +532,7 @@ std::optional<LawTerm> Lowering::law_evidence_type(const LawProof& proof, const 
 }
 
 LawProof Lowering::law_proof(const ProofSyntax& syntax, LawEnvironment& env, const LawTerm* goal) {
+    const Nest nest(*this, syntax.span);
     using Kind = ProofSyntax::Kind;
     LawProof proof{LawProofKind::Block, syntax.keyword};
     if (proof.span.length == 0) proof.span = syntax.span;
@@ -806,7 +810,7 @@ void Lowering::lower_laws(std::size_t proof_fuel) {
         const auto& target = syntax.target;
         const auto base = symbol(owner).base;
         if (base == no_symbol)
-            bad_law_type(syntax.keyword, "let.proof requires an inherited module law");
+            bad_law_type(syntax.keyword, "'proof let' requires an inherited module law");
         auto base_name = std::string{};
         for (std::size_t i = 0; i + 1 < target.size(); ++i) {
             if (i) base_name += ".";

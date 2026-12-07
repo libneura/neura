@@ -1,5 +1,5 @@
-let.promote _ = import:Std.Core.Error;
-let.promote _ = import:Std.Core.Result;
+import * from Std.Core.Error;
+import * from Std.Core.Result;
 
 /// @brief Application-Layer Protocol Negotiation (RFC 7301): the HTTP protocol identifiers, the wire form of
 /// the ProtocolNameList, and server-side protocol selection.

@@ -18,7 +18,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **ArrayDeque** · [`export let ArrayDeque = class<T> implements Deque<T>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/array-deque.nra#L13)
-  A double-ended queue with constant-time indexing and amortized constant-time end operations. Tagged `#NotThreadSafe`.
+  A double-ended queue with constant-time indexing and amortized constant-time end operations. Tagged `.NotThreadSafe`.
 - **ArrayDeque.ArrayDeque** · [`export let size = func -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/array-deque.nra#L30)
   Returns the number of elements.
 - **ArrayDeque.ArrayDeque** · [`export let is_empty = func -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/array-deque.nra#L33)
@@ -42,7 +42,7 @@ The following public declarations are taken from the module source; each links t
 - **ArrayDeque.ArrayDeque** · [`export let last = func -> T`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/array-deque.nra#L143)
   Returns the last element. Traps with `no such element` when empty.
 - **ArrayDeque.ArrayDeque** · [`export let peek = func -> optional.Optional<T>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/array-deque.nra#L155)
-  The first element, or None when empty. Tagged `#NoDiscard`.
+  The first element, or None when empty. Tagged `.NoDiscard`.
 - **ArrayDeque.ArrayDeque** · [`export let try_dequeue = func -> optional.Optional<T>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/array-deque.nra#L166)
   Removes the first element and returns it as `Some`, or returns `None` when empty.
 - **ArrayDeque.ArrayDeque** · [`export let clear = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/array-deque.nra#L174)
@@ -57,7 +57,7 @@ The following public declarations are taken from the module source; each links t
   Calls `action` from the front to the back. The action leaves the deque structure unchanged.
 - **ArrayDeque.ArrayDeque** · [`export let validate = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/array-deque.nra#L231)
   Traps with "invalid state: ..." when iteration and indexing disagree or the size is inconsistent.
-- **ArrayDeque.ArrayDeque** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/array-deque.nra#L251)
+- **ArrayDeque.ArrayDeque** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/array-deque.nra#L251)
   Formats elements as `[a, b, c]` from first to last. The deque prints "(this collection)" where its own text reaches it again.
 - **ArrayDeque** · [`export let create = func<T> -> ArrayDeque<T>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/array-deque.nra#L312)
   Creates an empty deque.

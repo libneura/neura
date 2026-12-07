@@ -2,8 +2,8 @@
 // `defer` written directly in a constructor body and in a destructor body
 // runs when that body ends, after the body's other statements, and the
 // constructor's array is still live when its deferred call reads it.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let show = func(values: int[]) -> void {
     console.print_line("deferred " + values[1].to_string());
@@ -26,7 +26,7 @@ let Tracked = class (
 );
 
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let tracked = new Tracked("a");
         destroy tracked;
         console.print_line("end");

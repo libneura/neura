@@ -121,13 +121,25 @@ def main():
         print(result.stdout + result.stderr)
     page = fullstack / 'ui/main.nra'
     original = read(page)
-    write(page, original.replace('let parts = import:Contracts.Parts;',
-                                 'let parts = import:Contracts.Parts;\nlet server = import:Server.Main;'))
+    write(page, original.replace('import Contracts.Parts as parts;',
+                                 'import Contracts.Parts as parts;\nimport Server.Main as server;'))
     for args, what in ((['check', 'ui/main.nra'], 'neura check'), (['build', '--target', 'web'], 'neura build')):
         result = run(*args, cwd=fullstack, env=env)
         output = result.stdout + result.stderr
-        check(result.returncode == 1 and 'ui/main.nra:6:14: error[E1030]' in output and "package 'server'" in output,
+        check(result.returncode == 1 and 'ui/main.nra:6:1: error[E1030]' in output and "package 'server'" in output,
               f'{what}: the ui package importing Server.Main is E1030 at the import (case 31)')
+        if '[E1030]' not in output:
+            print(output)
+    # Every import statement form names a module the check reads, with a comment between its words and with a
+    # path over two lines.
+    for form in ('import * from Server.Main;', 'import * // every export\n    from Server.Main;',
+                 'import { main, // }\n    } from Server.Main;', 'import extensions from Server.Main;',
+                 'import Server\n    .Main as server;', 'import Server // the package\n    .Main;'):
+        write(page, original.replace('import Contracts.Parts as parts;', 'import Contracts.Parts as parts;\n' + form))
+        result = run('check', 'ui/main.nra', cwd=fullstack)
+        output = result.stdout + result.stderr
+        check(result.returncode == 1 and 'ui/main.nra:6:1: error[E1030]' in output and "package 'server'" in output,
+              f'neura check: {form!r} in the ui package is E1030 at the import')
         if '[E1030]' not in output:
             print(output)
     write(page, original)

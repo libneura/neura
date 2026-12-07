@@ -1,7 +1,7 @@
 // run-options: --max-heap-cells 20000
-let console = import:Std.Io.Console;
-let linked_list = import:Std.Collections.LinkedList;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Collections.LinkedList as linked_list;
+import Std.Program as program;
 
 // An iterator keeps the first node it would return. Removal clears that
 // node's links, so the held node does not keep the 2,000 later nodes (100
@@ -17,7 +17,7 @@ export let Main = module:program.Entry (
         return values;
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let items = linked_list.create<int[list]>();
         items.add(block(0));
         let walk = items.iterator();

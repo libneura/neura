@@ -1,10 +1,10 @@
-let encoding_kernels = import:Std.Internal.Kernels.Encoding;
-let hash_kernels = import:Std.Internal.Kernels.Hash;
-let kernel_status = import:Std.Core.Internal.KernelStatus;
-let optional = import:Std.Core.Optional;
-let ordering = import:Std.Core.Ordering;
-let result = import:Std.Core.Result;
-let text_kernels = import:Std.Internal.Kernels.Text;
+import Std.Internal.Kernels.Encoding as encoding_kernels;
+import Std.Internal.Kernels.Hash as hash_kernels;
+import Std.Core.Internal.KernelStatus as kernel_status;
+import Std.Core.Optional as optional;
+import Std.Core.Ordering as ordering;
+import Std.Core.Result as result;
+import Std.Internal.Kernels.Text as text_kernels;
 
 /// @brief Functions on immutable UTF-8 strings (Stdlib.md section 8.1).
 ///

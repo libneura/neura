@@ -1,13 +1,13 @@
-let durations = import:Std.Time.Duration;
-let errors = import:Std.Core.Error;
-let host = import:Std.Net.Socket.Internal.HostCalls;
-let host_error = import:Std.Core.Internal.HostError;
-let ips = import:Std.Net.Core.IpAddr;
-let.promote _ = import:Std.Net.Core.NetAddress;
-let messages = import:Std.Net.Dns.Message;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Net.Core.SocketAddr;
-let transports = import:Std.Net.Dns.DnsTransport;
+import Std.Time.Duration as durations;
+import Std.Core.Error as errors;
+import Std.Net.Socket.Internal.HostCalls as host;
+import Std.Core.Internal.HostError as host_error;
+import Std.Net.Core.IpAddr as ips;
+import * from Std.Net.Core.NetAddress;
+import Std.Net.Dns.Message as messages;
+import * from Std.Core.Result;
+import * from Std.Net.Core.SocketAddr;
+import Std.Net.Dns.DnsTransport as transports;
 
 /// @brief DNS over UDP (RFC 1035 section 4.2.1): one datagram out, one datagram back.
 ///
@@ -53,7 +53,7 @@ export let UdpDnsTransport = module (
         };
 
         /// @brief Text such as "UdpDnsTransport(192.0.2.53:53)".
-        export let.override to_string = func -> string => "UdpDnsTransport(" .. server.to_string() .. ")";
+        export override let to_string = func -> string => "UdpDnsTransport(" .. server.to_string() .. ")";
 
         /// @brief Closes the socket and passes the outcome on.
         let finish = func(socket: int64, outcome: Result<messages.Message>) -> Result<messages.Message> {

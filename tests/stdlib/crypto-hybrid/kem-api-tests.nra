@@ -1,9 +1,9 @@
 // test-options: --gpu=off --deny-entropy --max-steps 200000000
-let.promote _ = import:Std.Crypto.Algorithm;
-let drbg = import:Std.Crypto.Random.ChaCha20Drbg;
-let test = import:Std.Test;
-let tls = import:Std.Crypto.Pqc.X25519MlKem768;
-let x_wing = import:Std.Crypto.Pqc.XWing;
+import * from Std.Crypto.Algorithm;
+import Std.Crypto.Random.ChaCha20Drbg as drbg;
+import Std.Test as test;
+import Std.Crypto.Pqc.X25519MlKem768 as tls;
+import Std.Crypto.Pqc.XWing as x_wing;
 
 let HybridKemApiTests = module (
     let seed = func(count: int) -> uint8[list] {
@@ -18,9 +18,9 @@ let HybridKemApiTests = module (
         let kem = new tls.X25519MlKem768(new drbg.ChaCha20Drbg(seed(32)));
         last key = test.assert_ok(kem.generate_key_pair());
         last public_key = key.public_key();
-        last sealed = test.assert_ok(kem.try_encapsulate(public_key));
-        test.assert_equal_int32(64, sealed.shared_secret.length());
-        test.assert(sealed.shared_secret.ct_equals(test.assert_ok(kem.decapsulate(key, sealed.ciphertext))));
+        last sealed_ = test.assert_ok(kem.try_encapsulate(public_key));
+        test.assert_equal_int32(64, sealed_.shared_secret.length());
+        test.assert(sealed_.shared_secret.ct_equals(test.assert_ok(kem.decapsulate(key, sealed_.ciphertext))));
         test.assert_equal_string("X25519MlKem768PrivateKey(<redacted>)", key.to_string());
         test.assert(kem.algorithm() == Algorithm.X25519MlKem768);
         key.wipe();
@@ -34,9 +34,9 @@ let HybridKemApiTests = module (
         let kem = new x_wing.XWing(new drbg.ChaCha20Drbg(seed(32)));
         last key = test.assert_ok(kem.generate_key_pair());
         last public_key = key.public_key();
-        last sealed = test.assert_ok(kem.try_encapsulate(public_key));
-        test.assert_equal_int32(32, sealed.shared_secret.length());
-        test.assert(sealed.shared_secret.ct_equals(test.assert_ok(kem.decapsulate(key, sealed.ciphertext))));
+        last sealed_ = test.assert_ok(kem.try_encapsulate(public_key));
+        test.assert_equal_int32(32, sealed_.shared_secret.length());
+        test.assert(sealed_.shared_secret.ct_equals(test.assert_ok(kem.decapsulate(key, sealed_.ciphertext))));
         test.assert_equal_string("XWingPrivateKey(<redacted>)", key.to_string());
         test.assert(kem.algorithm() == Algorithm.XWing);
         key.wipe();

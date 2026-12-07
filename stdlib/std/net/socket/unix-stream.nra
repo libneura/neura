@@ -1,15 +1,15 @@
-let bytes = import:Std.Io.Internal.Bytes;
-let.promote _ = import:Std.Time.Duration;
-let host = import:Std.Net.Socket.Internal.HostCalls;
-let host_error = import:Std.Core.Internal.HostError;
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
-let socket = import:Std.Net.Internal.Socket;
-let.promote _ = import:Std.Net.Socket.StreamSocket;
-let.promote _ = import:Std.Net.TcpStream;
-let.promote _ = import:Std.Net.Core.UnixAddr;
-let unix_addrs = import:Std.Net.Core.UnixAddr;
-let.promote _ = import:Std.Core.Unit;
+import Std.Io.Internal.Bytes as bytes;
+import * from Std.Time.Duration;
+import Std.Net.Socket.Internal.HostCalls as host;
+import Std.Core.Internal.HostError as host_error;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
+import Std.Net.Internal.Socket as socket;
+import * from Std.Net.Socket.StreamSocket;
+import * from Std.Net.TcpStream;
+import * from Std.Net.Core.UnixAddr;
+import Std.Net.Core.UnixAddr as unix_addrs;
+import * from Std.Core.Unit;
 
 /// @brief A connected Unix-domain stream socket: a `StreamSocket` of `Std.Net.Core.UnixAddr`, including the
 /// Linux abstract namespace (`UnixAddr.abstract_name`, written `@name`). Needs the net capability.
@@ -113,7 +113,7 @@ export let UnixStream = module (
         };
 
         /// @brief Text such as "UnixStream(to /run/app.sock)" or "UnixStream(accepted on @bus)".
-        export let.override to_string = func -> string => match (peer) {
+        export override let to_string = func -> string => match (peer) {
             Optional.Some(address) => "UnixStream(to " .. address.to_string() .. ")",
             Optional.None => "UnixStream(accepted on " .. label .. ")",
         };

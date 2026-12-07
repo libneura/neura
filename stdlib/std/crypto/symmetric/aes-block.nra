@@ -1,7 +1,7 @@
-let.promote _ = import:Std.Crypto.Algorithm;
-let.promote _ = import:Std.Crypto.CryptographicPrimitive;
-let aes = import:Std.Crypto.Internal.Aes;
-let crypto_policy = import:Std.Crypto.Core.CryptoPolicy;
+import * from Std.Crypto.Algorithm;
+import * from Std.Crypto.CryptographicPrimitive;
+import Std.Crypto.Internal.Aes as aes;
+import Std.Crypto.Core.CryptoPolicy as crypto_policy;
 
 /// @brief The raw AES block cipher of FIPS 197 (Stdlib.md section 21.7). A building block, not a mode.
 ///
@@ -51,6 +51,6 @@ export let AesBlock = module (
             }
         };
 
-        export let.override to_string = func -> string => "AesBlock(<redacted>)";
+        export override let to_string = func -> string => "AesBlock(<redacted>)";
     );
 );

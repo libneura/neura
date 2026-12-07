@@ -1,14 +1,14 @@
-let.promote _ = import:Std.Time.Clock;
-let.promote _ = import:Std.Io.Closeable;
-let duration = import:Std.Time.Duration;
-let errors = import:Std.Core.Error;
-let hashing = import:Std.Core.Hash;
-let.promote _ = import:Std.Core.Optional;
-let parser = import:Std.Net.Realtime.Sse.Parser;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Net.Realtime.Sse.SseEvent;
-let strings = import:Std.Text.Strings;
-let.promote _ = import:Std.Core.Unit;
+import * from Std.Time.Clock;
+import * from Std.Io.Closeable;
+import Std.Time.Duration as duration;
+import Std.Core.Error as errors;
+import Std.Core.Hash as hashing;
+import * from Std.Core.Optional;
+import Std.Net.Realtime.Sse.Parser as parser;
+import * from Std.Core.Result;
+import * from Std.Net.Realtime.Sse.SseEvent;
+import Std.Text.Strings as strings;
+import * from Std.Core.Unit;
 
 /// @brief A reconnecting event-stream client with `Last-Event-ID` cursor recovery (WHATWG HTML section 9.2.3,
 /// the EventSource processing model, without the browser parts).
@@ -66,7 +66,7 @@ export let Client = module (
         };
 
         /// @brief Equal when the URL, cursor and attempt number are equal.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not request: SseRequest) {
                 return false;
             }
@@ -74,12 +74,12 @@ export let Client = module (
         };
 
         /// @brief Combines the three fields.
-        export let.override hash_code = func -> uint32 =>
+        export override let hash_code = func -> uint32 =>
             hashing.combine(hashing.combine(strings.hash(url), strings.hash(last_event_id)),
                 hashing.of_int64(attempt as int64));
 
         /// @brief `SseRequest(url, Last-Event-ID "...", attempt n)`.
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             "SseRequest(" .. url .. ", Last-Event-ID \"" .. last_event_id .. "\", attempt " .. attempt.to_string() .. ")";
     );
 
@@ -102,7 +102,7 @@ export let Client = module (
         };
 
         /// @brief `SseResponse(status, content type)`.
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             "SseResponse(" .. status.to_string() .. ", " .. content_type .. ")";
     );
 
@@ -318,7 +318,7 @@ export let Client = module (
         };
 
         /// @brief `EventSourceClient(url, state)`.
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             "EventSourceClient(" .. url .. ", " .. state.to_string() .. ")";
     );
 
@@ -357,7 +357,7 @@ export let Client = module (
         export let close = func -> Result<Unit> => source.close();
 
         /// @brief `TypedEventSource(url)`.
-        export let.override to_string = func -> string => "TypedEventSource(" .. source.url .. ")";
+        export override let to_string = func -> string => "TypedEventSource(" .. source.url .. ")";
     );
 
     /// @brief A client for a new stream at `url`.

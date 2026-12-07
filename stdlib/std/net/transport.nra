@@ -1,7 +1,7 @@
-let.promote _ = import:Std.Io.Closeable;
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Core.Unit;
+import * from Std.Io.Closeable;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
 
 /// @brief A bidirectional transport with typed input and output units (docs/design/Net030.md).
 ///

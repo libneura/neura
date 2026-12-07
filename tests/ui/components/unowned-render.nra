@@ -1,6 +1,6 @@
 // A capturing render passed without new func (the retention rule, E0453;
 // Components030 case 28).
-let ui = import:Std.Ui;
+import Std.Ui as ui;
 
 let view = html(count: int32) { <output>{count}</output> };
 

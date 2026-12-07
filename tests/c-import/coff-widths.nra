@@ -1,9 +1,9 @@
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let widths = import:c("coff-widths.h", "coff-widths.lib");
+import Std.Io.Console as console;
+import Std.Program as program;
+import c("coff-widths.h", "coff-widths.lib") as widths;
 
 export let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         last signed_value: int32 = -2147483647;
         last unsigned_value: uint32 = 4294967295;
         last wide_char: uint16 = 55357;

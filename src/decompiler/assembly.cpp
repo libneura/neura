@@ -803,9 +803,18 @@ nvr::Image assemble(std::string_view text) {
                 break;
             case nvr::ExitKind::Scheduler:
                 exit.scheduler = static_cast<nvr::SchedulerOp>(in.choice(scheduler_ops, "scheduler operation"));
+                if (nvr::is_request_operation(exit.scheduler) &&
+                    image.minor_version < nvr::started_request_minor_version) {
+                    in.error("started host request operations require NVR 1." +
+                             std::to_string(nvr::started_request_minor_version));
+                }
                 in.keyword("target");
                 exit.target = in.index("scheduler target");
                 arguments();
+                if (image.minor_version < nvr::started_request_minor_version && nvr::selects_a_request(image, exit)) {
+                    in.error("a request select arm requires NVR 1." +
+                             std::to_string(nvr::started_request_minor_version));
+                }
                 result();
                 resume();
                 break;

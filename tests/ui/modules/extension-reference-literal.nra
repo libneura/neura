@@ -1,5 +1,5 @@
 // A '&int' receiver obeys the borrow rules of a '&int' argument (edge case 70).
-let.extension bump = func(value: &int) {
+extension let bump = func(value: &int) {
     value += 1;
 };
 let use = func {

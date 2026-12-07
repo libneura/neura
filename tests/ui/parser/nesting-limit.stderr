@@ -1,0 +1,10 @@
+error[E0809]: the syntax here nests more than 4,096 levels deep
+ --> $DIR/nesting-limit.nra:3:4105
+  |
+3 | ...!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!true;
+  |                                                                                     ^ this would be level 4,097
+  |
+  = note: each expression, statement, declaration, type and pattern inside another counts one level, and so does each operator of a chain such as 'a + b + c' or 'a.b().c()'
+  = help: give part of it a name with 'let', or move it into a function
+
+For more information about this error, try `neura explain E0809`.

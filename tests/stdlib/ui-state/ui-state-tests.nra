@@ -1,8 +1,8 @@
-let frozen = import:Std.Collections.Frozen;
-let model = import:Std.Ui.ModelHost;
-let result = import:Std.Core.Result;
-let test = import:Std.Test;
-let ui = import:Std.Ui;
+import Std.Collections.Frozen as frozen;
+import Std.Ui.ModelHost as model;
+import Std.Core.Result as result;
+import Std.Test as test;
+import Std.Ui as ui;
 
 .Immutable
 let Stock = class (
@@ -64,7 +64,21 @@ let switching_view = html(mode: int32, a: ui.View, b: ui.View, list: ui.View) {
     <main>{mode % 2 == 0 ? a : b}{list}</main>
 };
 
-let click = func -> ui.ClickEvent => new ui.ClickEvent(0, 0.0, 0.0, new ui.Modifiers(false, false, false, false), 1);
+// A click as a program gets one: a model host of its own delivers it to the handler it is given.
+let click = func -> ui.ClickEvent {
+    let host = new model.Host();
+    let top = ui.component<int32>(new ui.State<int32>(0), new func(value: int32) -> ui.View =>
+        counter_view(value, new func(event: ui.ClickEvent) {}));
+    let root = test.assert_ok<ui.Root>(ui.mount(host, "#app", top));
+    let clicks: ui.ClickEvent[list] = new;
+    host.click(1, top, new func(event: ui.ClickEvent) {
+        clicks.append(event);
+    });
+    host.end_batch();
+    root.run();
+    root.close();
+    return clicks[0];
+};
 
 let UiStateTests = module (
     let mounted = func(host: model.Host, target: string, top: ui.Component) -> ui.Root =>

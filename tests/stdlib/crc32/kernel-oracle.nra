@@ -1,7 +1,7 @@
-let crc32s = import:Std.Digest.Crc32;
-let random = import:Std.Random.Random;
-let reference = import:ReferenceCrc32;
-let test = import:Std.Test;
+import Std.Digest.Crc32 as crc32s;
+import Std.Random.Random as random;
+import ReferenceCrc32 as reference;
+import Std.Test as test;
 
 // The kernel oracle (CONTRIBUTING.md, "Kernel oracles"). Std.Digest.Crc32
 // runs the neura.digest.crc32 and crc32_update kernels; ReferenceCrc32

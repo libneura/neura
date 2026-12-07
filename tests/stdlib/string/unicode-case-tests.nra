@@ -1,5 +1,5 @@
-let test = import:Std.Test;
-let text = import:Std.Core.String;
+import Std.Test as test;
+import Std.Core.String as text;
 
 let UnicodeCaseTests = module (
     export let test_default_case_conversion = func {

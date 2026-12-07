@@ -1,11 +1,12 @@
-let hashing = import:Std.Core.Hash;
-let.promote optional = import:Std.Core.Optional;
-let intrinsics = import:Std.Reflect.Internal.Intrinsics;
-let layouts = import:Std.Reflect.Core.MemoryLayout;
-let policies = import:Std.Reflect.Core.ReflectPolicy;
-let type_ids = import:Std.Reflect.Core.TypeId;
-let type_info = import:Std.Reflect.Core.TypeInfo;
-let kinds = import:Std.Reflect.Type.TypeKind;
+import Std.Core.Hash as hashing;
+import Std.Core.Optional as optional;
+import * from Std.Core.Optional;
+import Std.Reflect.Internal.Intrinsics as intrinsics;
+import Std.Reflect.Core.MemoryLayout as layouts;
+import Std.Reflect.Core.ReflectPolicy as policies;
+import Std.Reflect.Core.TypeId as type_ids;
+import Std.Reflect.Core.TypeInfo as type_info;
+import Std.Reflect.Type.TypeKind as kinds;
 
 /// @brief The descriptors of Std.Reflect and the dynamic value, in one module because they refer to each other
 /// (docs/design/Reflect030.md). The public modules re-export these classes under the names of the
@@ -33,7 +34,7 @@ export let Model = module (
             return Optional<string>.None;
         };
 
-        export let.override to_string = func -> string {
+        export override let to_string = func -> string {
             let text = "#" .. name;
             if (arguments.length == 0) {
                 return text;
@@ -45,14 +46,14 @@ export let Model = module (
             return text .. ")";
         };
 
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is that: Attribute) {
                 return to_string() == that.to_string();
             }
             return false;
         };
 
-        export let.override hash_code = func -> uint32 => to_string().hash_code();
+        export override let hash_code = func -> uint32 => to_string().hash_code();
     );
 
     /// @brief A parameter of a method or constructor, or a payload of an enum variant.
@@ -74,15 +75,15 @@ export let Model = module (
         /// @brief The declared type's name.
         export let type_name = func -> string => name_of(type_ordinal);
 
-        export let.override to_string = func -> string => name .. ": " .. type_name();
-        export let.override equals = func(other: class) -> bool {
+        export override let to_string = func -> string => name .. ": " .. type_name();
+        export override let equals = func(other: class) -> bool {
             if (other is that: ParamInfo) {
                 return index == that.index && name == that.name && type_ordinal == that.type_ordinal;
             }
             return false;
         };
 
-        export let.override hash_code = func -> uint32 =>
+        export override let hash_code = func -> uint32 =>
             hashing.combine(hashing.combine(index as uint32, name.hash_code()), type_ordinal as uint32);
     );
 
@@ -130,15 +131,15 @@ export let Model = module (
         /// @brief Whether the field is a property: read and written through accessors rather than storage.
         export let is_property = func -> bool => has_getter || has_setter;
 
-        export let.override to_string = func -> string => name .. ": " .. type_name();
-        export let.override equals = func(other: class) -> bool {
+        export override let to_string = func -> string => name .. ": " .. type_name();
+        export override let equals = func(other: class) -> bool {
             if (other is that: FieldInfo) {
                 return owner == that.owner && index == that.index;
             }
             return false;
         };
 
-        export let.override hash_code = func -> uint32 => hashing.combine(owner as uint32, index as uint32);
+        export override let hash_code = func -> uint32 => hashing.combine(owner as uint32, index as uint32);
     );
 
     /// @brief A variant of an enum, with its payloads (named or numbered from 0).
@@ -159,7 +160,7 @@ export let Model = module (
             attributes = tags;
         };
 
-        export let.override to_string = func -> string {
+        export override let to_string = func -> string {
             if (payloads.length == 0) {
                 return name;
             }
@@ -170,14 +171,14 @@ export let Model = module (
             return text .. ")";
         };
 
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is that: VariantInfo) {
                 return owner == that.owner && index == that.index;
             }
             return false;
         };
 
-        export let.override hash_code = func -> uint32 => hashing.combine(owner as uint32, index as uint32);
+        export override let hash_code = func -> uint32 => hashing.combine(owner as uint32, index as uint32);
     );
 
     /// @brief A constructor of a class or record, by position among its `init` functions.
@@ -195,15 +196,15 @@ export let Model = module (
             parameters = items;
         };
 
-        export let.override to_string = func -> string => "init" .. parameter_text(parameters);
-        export let.override equals = func(other: class) -> bool {
+        export override let to_string = func -> string => "init" .. parameter_text(parameters);
+        export override let equals = func(other: class) -> bool {
             if (other is that: ConstructorInfo) {
                 return owner == that.owner && index == that.index;
             }
             return false;
         };
 
-        export let.override hash_code = func -> uint32 => hashing.combine(owner as uint32, index as uint32 + 7919);
+        export override let hash_code = func -> uint32 => hashing.combine(owner as uint32, index as uint32 + 7919);
     );
 
     /// @brief An instance method: its name, parameters, result type and whether `invoke` can call it.
@@ -235,15 +236,15 @@ export let Model = module (
         /// @brief The result type's name (`void` for none).
         export let result_name = func -> string => result_ordinal == 0 ? "void" : name_of(result_ordinal);
 
-        export let.override to_string = func -> string => name .. parameter_text(parameters) .. " -> " .. result_name();
-        export let.override equals = func(other: class) -> bool {
+        export override let to_string = func -> string => name .. parameter_text(parameters) .. " -> " .. result_name();
+        export override let equals = func(other: class) -> bool {
             if (other is that: MethodInfo) {
                 return owner == that.owner && index == that.index;
             }
             return false;
         };
 
-        export let.override hash_code = func -> uint32 => hashing.combine(owner as uint32, index as uint32 + 104729);
+        export override let hash_code = func -> uint32 => hashing.combine(owner as uint32, index as uint32 + 104729);
     );
 
     /// @brief The full descriptor of one type of the program's reflection universe.
@@ -405,15 +406,15 @@ export let Model = module (
             return base_ordinal != 0 && descriptor(base_ordinal).derives_from(other);
         };
 
-        export let.override to_string = func -> string => qualified_name;
-        export let.override equals = func(other: class) -> bool {
+        export override let to_string = func -> string => qualified_name;
+        export override let equals = func(other: class) -> bool {
             if (other is that: TypeDescriptor) {
                 return ordinal == that.ordinal;
             }
             return false;
         };
 
-        export let.override hash_code = func -> uint32 => identity.hash_code();
+        export override let hash_code = func -> uint32 => identity.hash_code();
     );
 
     /// @brief A value of any type of the reflection universe together with its type (docs/design/Reflect030.md,
@@ -493,7 +494,7 @@ export let Model = module (
         };
 
         /// @brief The text of a scalar or string, `nil`, or the type and members of any other value.
-        export let.override to_string = func -> string => match.is (raw) {
+        export override let to_string = func -> string => match.is (raw) {
             v: bool => v.to_string(),
             v: int8 => v.to_string(),
             v: int16 => v.to_string(),
@@ -513,7 +514,7 @@ export let Model = module (
         };
 
         /// @brief The same type and, for scalars and strings, the same value; references compare by identity.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is that: Variant) {
                 if (ordinal != that.ordinal) {
                     return false;
@@ -526,7 +527,7 @@ export let Model = module (
             return false;
         };
 
-        export let.override hash_code = func -> uint32 =>
+        export override let hash_code = func -> uint32 =>
             hashing.combine(ordinal as uint32, ordinal >= 1 && ordinal <= 14 ? to_string().hash_code() : 0);
     );
 
@@ -543,7 +544,7 @@ export let Model = module (
             arguments = values;
         };
 
-        export let.override to_string = func -> string {
+        export override let to_string = func -> string {
             let text = interface_type.name .. "." .. method.name .. "(";
             for (let i in 0 .. arguments.length) {
                 text ..= (i == 0 ? "" : ", ") .. arguments[i].to_string();

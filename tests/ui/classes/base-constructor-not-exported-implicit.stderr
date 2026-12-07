@@ -1,0 +1,11 @@
+error[E0507]: the constructor of base class 'Closed' is not exported
+ --> $DIR/base-constructor-not-exported-implicit.nra:4:18
+  |
+4 | let Mine = class:shapes.Closed ();
+  |                  ^^^^^^^^^^^^^ a class outside 'Closed' cannot run this constructor
+ ::: $DIR/acme/shapes.nra:5:13
+  |
+5 |         let init = func() {
+  |             ---- the constructor is declared here without 'export'
+
+For more information about this error, try `neura explain E0507`.

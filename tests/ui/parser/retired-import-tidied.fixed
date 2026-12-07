@@ -1,0 +1,6 @@
+// E0275's fix writes the statement from the declaration's tokens, so blank
+// space after 'import:' or before ';' and a path over two lines are tidied.
+import Std.Io.Console as console;
+import Std.Core.Error as errors;
+import * from Std.Core.Error;
+import Std.Program as spaced;

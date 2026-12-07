@@ -1,8 +1,8 @@
-let base64s = import:Std.Encoding.Base64;
-let error = import:Std.Core.Error;
-let result = import:Std.Core.Result;
-let strings = import:Std.Text.Strings;
-let test = import:Std.Test;
+import Std.Encoding.Base64 as base64s;
+import Std.Core.Error as error;
+import Std.Core.Result as result;
+import Std.Text.Strings as strings;
+import Std.Test as test;
 
 // Base 64. The RFC 4648 section 10 vectors, then seeded byte sequences
 // whose expected text python3's base64.b64encode and urlsafe_b64encode

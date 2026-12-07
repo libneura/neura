@@ -1,13 +1,13 @@
-let buffered_reader = import:Std.Io.BufferedReader;
-let buffered_writer = import:Std.Io.BufferedWriter;
-let error = import:Std.Core.Error;
-let logger = import:Std.Log.Logger;
-let random = import:Std.Random.Random;
-let result = import:Std.Core.Result;
-let test = import:Std.Test;
-let unit = import:Std.Core.Unit;
-let utf8_reader = import:Std.Io.Utf8Reader;
-let utf8_writer = import:Std.Io.Utf8Writer;
+import Std.Io.BufferedReader as buffered_reader;
+import Std.Io.BufferedWriter as buffered_writer;
+import Std.Core.Error as error;
+import Std.Log.Logger as logger;
+import Std.Random.Random as random;
+import Std.Core.Result as result;
+import Std.Test as test;
+import Std.Core.Unit as unit;
+import Std.Io.Utf8Reader as utf8_reader;
+import Std.Io.Utf8Writer as utf8_writer;
 
 let ToStringTests = module (
     let sink = func(bytes: uint8[list]) -> result.Result<unit.Unit> => result.Result<unit.Unit>.Ok(unit.Unit.Value);

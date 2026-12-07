@@ -1,6 +1,6 @@
-let program = import:Std.Program;
-let test = import:Std.Test;
-let variadic = import:Std.Core.Variadic;
+import Std.Program as program;
+import Std.Test as test;
+import Std.Core.Variadic as variadic;
 
 let sum = func(first: int, rest: ...int) -> int {
     let total = first;
@@ -20,7 +20,7 @@ let inspect = func(items: ...) -> variadic.Argument[list] {
 let touch = func(history: int[], digit: int) -> int => history[0]++ + digit;
 
 let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         test.assert_equal_int32(9, sum(2, 3, 4));
         test.assert_equal_int32(2, sum(2));
         let packed = inspect("two", 2, true);

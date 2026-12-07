@@ -6,11 +6,14 @@
 #include "decompiler/assembly.hpp"
 #include "nvm/tier1.hpp"
 #include "nvm/trace.hpp"
+#include "nvm/trace_file.hpp"
 #include "platform/host_memory.hpp"
 
 #include <algorithm>
 #include <filesystem>
+#include <functional>
 #include <fstream>
+#include <optional>
 #include <limits>
 #include <utility>
 
@@ -692,10 +695,10 @@ NEURA_TEST(vm, list_versions_count_structural_changes) {
           "the version fixture traps with reason 5");
     const auto path = fs::temp_directory_path() / "neura-vm-tests" / "versions.nra";
     fs::create_directories(path.parent_path());
-    std::ofstream(path) << R"(let console = import:Std.Io.Console;
-let program = import:Std.Program;
+    std::ofstream(path) << R"(import Std.Io.Console as console;
+import Std.Program as program;
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let values: int32[list] = new([1, 2]);
         let seen: int32 = 0;
         for (let value in values) {
@@ -744,14 +747,14 @@ NEURA_TEST(vm, string_chains_allocate_once) {
         };
         const auto path = directory / (std::string(name) + ".nra");
         std::ofstream out(path);
-        out << "let program = import:Std.Program;\n\n"
+        out << "import Std.Program as program;\n\n"
             << "let two = func(a: string, b: string) -> string => " << chain({"a", "b"}) << ";\n"
             << "let four = func(a: string, b: string, c: string, d: string) -> string => "
             << chain({"a", "b", "c", "d"}) << ";\n"
             << "let sixteen = func(a: string, b: string) -> string => "
             << chain({"a", "b", "a", "b", "a", "b", "a", "b", "a", "b", "a", "b", "a", "b", "a", "b"}) << ";\n\n"
             << "export let Main = module : program.Entry (\n"
-            << "    export let.override main = func(args: string[]) -> program.ExitCode {\n"
+            << "    export override let main = func(args: string[]) -> program.ExitCode {\n"
             << "        if (two(\"ab\", \"\u00e9\") != \"ab\u00e9\") { return program.ExitCode.Failure; }\n"
             << "        if (four(\"a\", \"\", \"bc\", \"d\") != \"abcd\") { return program.ExitCode.Failure; }\n"
             << "        if (sixteen(\"x\", \"yz\") != \"xyzxyzxyzxyzxyzxyzxyzxyz\") { return program.ExitCode.Failure; }\n"
@@ -784,8 +787,8 @@ NEURA_TEST(vm, string_chains_allocate_once) {
 NEURA_TEST(vm, string_chain_heap_budget_traps_after_operands) {
     const auto path = fs::temp_directory_path() / "neura-vm-tests" / "text-chain-budget.nra";
     fs::create_directories(path.parent_path());
-    std::ofstream(path) << R"(let console = import:Std.Io.Console;
-let program = import:Std.Program;
+    std::ofstream(path) << R"(import Std.Io.Console as console;
+import Std.Program as program;
 
 let note = func(text: string, label: string) -> string {
     console.print_line(label);
@@ -793,7 +796,7 @@ let note = func(text: string, label: string) -> string {
 };
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let block = "0123456789012345678901234567890123456789012345678901234567890123";
         let result = note(block, "first") .. note(block, "second") .. note(block, "third") .. block .. block .. block
             .. block .. block .. block .. block .. block .. block .. block .. block .. block .. block;
@@ -889,6 +892,177 @@ NEURA_TEST(vm, host_completions_are_checked_before_they_become_values) {
     }
 }
 
+// A host answer must use exactly the representation of its type: bits for a
+// Boolean or a number, bytes for text and a byte list, elements for a tuple
+// and any other list or array, nothing for void; the empty value (`0` in a
+// trace) is valid for every type but a tuple (machine.cpp, host_to_value and
+// apply_completion; docs/runtime/NVM.md, "Determinism, limits, and
+// observability"). A tuple is the exception: it must hold one element per
+// field. Each kind is answered with each representation it does not
+// use, live through a stub service and replayed from an edited trace, at every
+// tier: the run ends with the invalid completion trap (status 132) naming the
+// type and what it held, and the replay reports that trap. The right
+// representation and the empty value still complete and replay.
+NEURA_TEST(vm, a_host_answer_must_use_exactly_its_types_representation) {
+    using Kind = nvr::TypeKind;
+    using nvm::HostValue;
+    // An image whose entry makes one request of neura.test.get and returns 0.
+    // Its success type is the last of `extra` (types after
+    // garbage_collection_image's eight; layout 1 is the tuple (int32, text)),
+    // or void when `extra` is empty. Function 2 is the callback
+    // neura.test.callback, which takes one argument of that type.
+    const auto image_for = [](const std::vector<nvr::Type>& extra) {
+        auto image = garbage_collection_image();
+        for (const auto& t : extra) image.types.push_back(t);
+        image.layouts.push_back({nvr::absent, {1, 2}});
+        const bool none = extra.empty();
+        const auto result = none ? 0U : static_cast<std::uint32_t>(image.types.size() - 1);
+        image.imports = {{"neura.test.get", 1, {}, result, 7}};
+        auto& function = image.functions.front();
+        function.frame_types = {3, none ? 1U : result, 7};
+        nvr::Exit get;
+        get.kind = nvr::ExitKind::Host;
+        get.result_slot = none ? nvr::absent : 1;
+        get.resume = 1;
+        get.error_slot = 2;
+        get.error_resume = 1;
+        const auto done = function.blocks.back();
+        function.blocks = {one_exit(get), done};
+        if (!none) {
+            nvr::Function callback;
+            callback.parameter_count = 1;
+            callback.frame_types = {result};
+            nvr::Exit back;
+            back.kind = nvr::ExitKind::Return;
+            callback.blocks = {one_exit(back)};
+            image.functions.push_back(std::move(callback));
+            image.callbacks = {{"neura.test.callback", 1, 2}};
+        }
+        return nvr::load(nvr::encode(image));
+    };
+    const std::function<nvm::HostType(const nvr::Image&, std::uint32_t)> host_type =
+        [&](const nvr::Image& image, std::uint32_t index) {
+            const auto& t = image.types[index];
+            if (t.kind == Kind::Object) {
+                std::vector<nvm::HostType> fields;
+                for (const auto field : image.layouts[t.reference].fields) fields.push_back(host_type(image, field));
+                return nvm::HostType(t.kind, std::move(fields));
+            }
+            if (t.kind == Kind::Array || t.kind == Kind::List)
+                return nvm::HostType(t.kind, std::vector<nvm::HostType>{host_type(image, t.reference)});
+            return nvm::HostType(t);
+        };
+    // Answers with `value`, after calling the callback with `argument` when
+    // that is set.
+    class Stub final : public nvm::HostService {
+    public:
+        Stub(nvm::HostType success, HostValue value, std::optional<HostValue> argument)
+            : value_(std::move(value)), argument_(std::move(argument)) {
+            signature_ = {"neura.test.get", 1, {}, std::move(success), nvm::HostType(Kind::Unsigned, 32)};
+        }
+        const nvm::HostSignature& signature() const override { return signature_; }
+        nvm::HostCompletion invoke(const nvm::HostRequest& request) override {
+            if (argument_ && request.callbacks) request.callbacks->call("neura.test.callback", 1, {*argument_});
+            return nvm::HostCompletion::ok(value_);
+        }
+
+    private:
+        nvm::HostSignature signature_;
+        HostValue value_;
+        std::optional<HostValue> argument_;
+    };
+    const auto record = [&](const nvr::Image& image, const nvm::RunLimits& limits, const HostValue& value,
+                            std::optional<HostValue> argument = std::nullopt) {
+        Stub stub(host_type(image, image.imports.front().success_type), value, std::move(argument));
+        nvm::HostRegistry registry;
+        registry.add(stub);
+        return nvm::record(image, nvm::bind(image, registry), {}, limits);
+    };
+    const HostValue number{5, {}, {}};
+    const HostValue text{0, "x", {}};
+    const HostValue list{0, {}, {HostValue{1, {}, {}}}};
+    struct Case {
+        std::string type;
+        std::vector<nvr::Type> extra;
+        HostValue right;
+        std::vector<std::pair<HostValue, std::string>> wrong;
+    };
+    std::vector<Case> cases;
+    for (const auto& [name, t] : std::vector<std::pair<std::string, nvr::Type>>{
+             {"bool", {Kind::Bool}}, {"uint8", {Kind::Unsigned, 8}}, {"uint16", {Kind::Unsigned, 16}},
+             {"uint64", {Kind::Unsigned, 64}}, {"int8", {Kind::Signed, 8}}, {"int16", {Kind::Signed, 16}},
+             {"int32", {Kind::Signed, 32}}, {"int64", {Kind::Signed, 64}}, {"float32", {Kind::Float, 32}},
+             {"float64", {Kind::Float, 64}}, {"bfloat16", {Kind::BFloat, 16}}})
+        cases.push_back({name, {t}, HostValue{1, {}, {}}, {{text, "text"}, {list, "a list"}}});
+    cases.push_back({"text", {{Kind::Text}}, HostValue{0, "ok", {}}, {{number, "a number"}, {list, "a list"}}});
+    cases.push_back({"bytes", {{Kind::Bytes}}, HostValue{0, "ab", {}}, {{number, "a number"}, {list, "a list"}}});
+    cases.push_back({"uint8[list]", {{Kind::Unsigned, 8}, {Kind::List, 0, 8}}, HostValue{0, "ab", {}},
+                     {{number, "a number"}}});
+    cases.push_back({"int32[list]", {{Kind::List, 0, 1}}, HostValue{0, {}, {HostValue{1, {}, {}}, HostValue{2, {}, {}}}},
+                     {{number, "a number"}}});
+    cases.push_back({"text[]", {{Kind::Array, 0, 2}}, HostValue{0, {}, {HostValue{0, "a", {}}}}, {{number, "a number"}}});
+    const HostValue tuple{0, {}, {HostValue{7, {}, {}}, HostValue{0, "a", {}}}};
+    cases.push_back({"a tuple", {{Kind::Object, 0, 1}}, tuple, {{number, "a number"}}});
+    // A list of tuples whose second field, text, holds a number.
+    cases.push_back({"text", {{Kind::Object, 0, 1}, {Kind::List, 0, 8}}, HostValue{0, {}, {tuple}},
+                     {{HostValue{0, {}, {HostValue{0, {}, {HostValue{7, {}, {}}, number}}}}, "a number"}}});
+    cases.push_back({"void", {}, HostValue{}, {{number, "a number"}, {text, "text"}, {list, "a list"}}});
+
+    for (const auto& item : cases) {
+        const auto image = image_for(item.extra);
+        const bool callbacks = !item.extra.empty();
+        at_every_tier(image, {}, [&](const nvm::RunLimits& limits, const std::string& tier) {
+            const auto where = item.type + " at " + tier;
+            // The empty value is valid for every type but a tuple, which must
+            // hold one element per field.
+            std::vector<HostValue> right{item.right};
+            if (item.type != "a tuple") right.push_back(HostValue{});
+            for (const auto& value : right) {
+                const auto answered = record(image, limits, value);
+                check(answered.outcome.completed && answered.outcome.status == 0,
+                      where + ": the right representation completes: " + answered.trap.detail);
+                const auto replayed = nvm::replay(image, nvm::read_trace(nvm::write_trace(answered)), {}, limits);
+                check(replayed.matches, where + ": its trace replays: " + replayed.difference);
+                if (!callbacks) continue;
+                const auto called = record(image, limits, item.right, value);
+                check(called.outcome.completed && called.outcome.status == 0,
+                      where + ": a callback argument of the right representation completes: " + called.trap.detail);
+            }
+            for (const auto& [value, held] : item.wrong) {
+                const auto detail = "host completion for " + item.type + " holds " + held;
+                const auto ends = [&](const nvm::Trace& trace, const std::string& what) {
+                    check(!trace.outcome.completed && trace.outcome.trap == nvm::TrapKind::InvalidCompletion &&
+                              trace.trap.detail == detail && nvm::exit_status(trace.trap) == 132,
+                          where + ": " + what + " holding " + held + " ends with '" + detail + "', got '" +
+                              trace.trap.detail + "'");
+                };
+                const auto replays = [&](nvm::Trace edited, const std::string& what) {
+                    const auto replayed = nvm::replay(image, nvm::read_trace(nvm::write_trace(edited)), {}, limits);
+                    check_equal(replayed.difference,
+                                "the run ended with ill-typed host completion: " + detail +
+                                    " instead of completion with status 0",
+                                where + ": " + what + " holding " + held + " replayed");
+                };
+                // Live, through the stub.
+                ends(record(image, limits, value), "an answer");
+                // Replayed: the honest trace with the answer edited.
+                auto edited = record(image, limits, item.right);
+                edited.entries.front().completion.value = value;
+                replays(edited, "a recorded answer");
+                if (!callbacks) continue;
+                // A callback argument, live and from an edited trace.
+                ends(record(image, limits, item.right, value), "a callback argument");
+                auto called = record(image, limits, item.right, item.right);
+                check(called.entries.size() == 1 && called.entries.front().callbacks.size() == 1,
+                      where + ": the trace records the callback");
+                if (called.entries.size() != 1 || called.entries.front().callbacks.size() != 1) continue;
+                called.entries.front().callbacks.front().arguments.front() = value;
+                replays(called, "a recorded callback argument");
+            }
+        });
+    }
+}
+
 // Hand-built images (tests/backend/runtime-checks/README.md;
 // docs/design/MemorySafety031.md, gaps 10, 13, 14, 17 and 29). A file whose
 // first line is `; expect: STATUS DETAIL` loads and its run traps with that
@@ -932,10 +1106,19 @@ NEURA_TEST(vm, hand_built_images_are_refused_where_the_loader_or_the_runtime_che
         const int status = std::stoi(line.substr(0, space));
         const auto detail = line.substr(space + 1);
         const auto image = nvr::load(nvr::encode(decompiler::assemble(text)));
+        // An optional second line `; max-steps: N` gives the run that step limit.
+        std::optional<std::uint64_t> step_limit;
+        {
+            const auto second_start = text.find('\n') + 1;
+            const auto second = text.substr(second_start, text.find('\n', second_start) - second_start);
+            const std::string prefix = "; max-steps: ";
+            if (second.rfind(prefix, 0) == 0) step_limit = std::stoull(second.substr(prefix.size()));
+        }
         for (const std::uint8_t tier : {std::uint8_t{0}, std::uint8_t{2}}) {
             for (const std::uint32_t workers : {1U, 2U}) {
                 nvm::TierCache cache(image, {});
                 nvm::RunLimits limits;
+                if (step_limit) limits.max_steps = *step_limit;
                 limits.tier = tier;
                 limits.tier_cache = tier == 0 ? nullptr : &cache;
                 limits.parallel_workers = workers;
@@ -1122,6 +1305,10 @@ NEURA_TEST(vm, sizes_refused_before_allocation_end_as_internal_errors) {
     for (const std::uint32_t workers : {1U, 2U}) {
         nvm::RunLimits limits;
         limits.parallel_workers = workers;
+        // An item's heap budget is the fewer of its declared cells (2^62 here) and the cells the run
+        // has left (gap 35), so the run's limit must admit the size for the refusal to be the
+        // heap's arithmetic and not the heap limit, as in tests/backend/host-memory.nvra.
+        limits.max_heap_cells = std::uint64_t{1} << 62;
         const auto ended = in_child([&] {
             platform::end_process_when_host_memory_runs_out();
             run_captured(image, limits);
@@ -1173,4 +1360,236 @@ NEURA_TEST(vm, a_request_past_host_memory_ends_the_process) {
 #endif
 
 } // namespace
+// Gap 34 of docs/design/MemorySafety031.md. A parallel item's step budget is
+// the program's (Parallel.limits), and the run's --max-steps bounds the run:
+// an item gets the fewer of its declared steps and the steps the run has left
+// when it starts, and one that uses up a clamped budget ends the run with the
+// run's step-limit trap (Concurrency.md section 12). The image of the same
+// shape, with a budget of 7.7e11 steps, is runtime-checks/
+// parallel-item-budget-past-the-run-limit.nvra.
+namespace {
+
+struct ParallelProgram {
+    // `body` is the worker's body; `limit_expression` the ItemLimits it runs under.
+    static fs::path write(const std::string& name, const std::string& worker, const std::string& main_body) {
+        const auto path = fs::temp_directory_path() / "neura-vm-tests" / (name + ".nra");
+        fs::create_directories(path.parent_path());
+        std::ofstream(path) << "import Std.Program as program;\nimport Std.Concurrent.Parallel as parallel;\n\n"
+                            << worker << "\nlet Main = module : program.Entry (\n"
+                            << "    export override let main = func(args: string[]) -> program.ExitCode {\n"
+                            << main_body << "        return program.ExitCode.Ok;\n    };\n);\n";
+        return path;
+    }
+};
+
+const char* spin_worker = R"(let spin = func(start: int) -> int {
+    let total = start;
+    while (true) {
+        total = total + 1;
+    }
+    return total;
+};
+)";
+
+// Runs `image` under `max_steps` at tier 0 and tier 2, with one and two workers, twice each.
+template <typename Check>
+void in_every_configuration(const nvr::Image& image, std::uint64_t max_steps, const std::string& label, Check check_run) {
+    for (const std::uint8_t tier : {std::uint8_t{0}, std::uint8_t{2}}) {
+        for (const std::uint32_t workers : {1U, 2U}) {
+            nvm::TierCache cache(image, {});
+            nvm::RunLimits limits;
+            limits.max_steps = max_steps;
+            limits.tier = tier;
+            limits.tier_cache = tier == 0 ? nullptr : &cache;
+            limits.parallel_workers = workers;
+            for (int repeat = 0; repeat < 2; ++repeat) {
+                check_run(run_captured(image, limits),
+                          label + " at tier " + std::to_string(tier) + " with " + std::to_string(workers) + " workers");
+            }
+        }
+    }
+}
+
+} // namespace
+
+NEURA_TEST(vm, a_parallel_items_declared_steps_do_not_outlast_the_runs_step_limit) {
+    // The item may take 5 million steps, the run 4,000: the run's trap, at the join.
+    const auto path = ParallelProgram::write("parallel-clamp", spin_worker,
+        "        let results = parallel.map([1], spin, parallel.limits(5000000, 1000000));\n");
+    const auto image = build_program({path});
+    in_every_configuration(image, 4000, "clamp", [&](const auto& run, const std::string& where) {
+        check(!run.result.completed && run.result.trap.kind == TrapKind::StepLimit, where + ": the run ends on the step limit");
+        check_equal(nvm::exit_status(run.result.trap), 152, where + ": status");
+        check(run.result.trap.detail.rfind("4000 steps", 0) == 0, where + ": the run's limit, not the item's: " + run.result.trap.detail);
+        check(run.result.trap.detail.find("(item") == std::string::npos, where + ": not reported as the item's");
+    });
+}
+
+NEURA_TEST(vm, a_parallel_items_own_smaller_limit_still_traps_as_the_item) {
+    // Control: the item's declared 1,000 steps are fewer than the run's remaining 100,000.
+    const auto path = ParallelProgram::write("parallel-own-limit", spin_worker,
+        "        let results = parallel.map([1], spin, parallel.limits(1000, 1000000));\n");
+    const auto image = build_program({path});
+    in_every_configuration(image, 100000, "own limit", [&](const auto& run, const std::string& where) {
+        check(!run.result.completed && run.result.trap.kind == TrapKind::StepLimit, where + ": step limit");
+        check_equal(nvm::exit_status(run.result.trap), 152, where + ": status");
+        check(run.result.trap.detail.find("1000 steps (item 0 of a parallel map)") != std::string::npos,
+              where + ": the item's own trap: " + run.result.trap.detail);
+    });
+}
+
+NEURA_TEST(vm, parallel_items_inside_their_clamp_but_over_the_sum_trap_at_the_join) {
+    // Control: each of 20 items takes a few hundred steps, well inside what the run has left at its
+    // start; together they pass the run's 20,000. The run's trap comes at the join, as before.
+    const auto path = ParallelProgram::write("parallel-sum", R"(let work = func(start: int) -> int {
+    let total = start;
+    for (let i = 0; i < 300; i++) {
+        total = total + i;
+    }
+    return total;
+};
+)", "        let items: int[] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20];\n"
+    "        let results = parallel.map(items, work, parallel.limits(5000000, 1000000));\n");
+    const auto image = build_program({path});
+    const auto free = run_captured(image);
+    check(free.result.completed, "the program completes under the default limit");
+    const auto total = free.result.steps;
+    check(total > 3000, "it takes more than 3,000 steps");
+    in_every_configuration(image, total - 1, "sum", [&](const auto& run, const std::string& where) {
+        check(!run.result.completed && run.result.trap.kind == TrapKind::StepLimit, where + ": step limit at the join");
+        check(run.result.trap.detail.rfind(std::to_string(total - 1) + " steps", 0) == 0, where + ": the run's text: " + run.result.trap.detail);
+        check(run.result.trap.detail.find("(item") == std::string::npos, where + ": the run's, not an item's");
+    });
+}
+
+
+// Gap 35: the same for heap cells. An item's heap budget is the fewer of its
+// declared cells and the cells the run has left (the run's limit less its live
+// cells, counted after a collection so that it does not depend on collection
+// timing), and an item that uses up a clamped budget ends the run with the
+// run's heap-limit trap.
+namespace {
+
+const char* build_worker = R"(let build = func(count: int) -> int {
+    let values: int[list] = new;
+    for (let i = 0; i < count; i++) {
+        values.append(i);
+    }
+    return values.length;
+};
+)";
+
+template <typename Check>
+void in_every_heap_configuration(const nvr::Image& image, std::uint64_t max_heap_cells, const std::string& label,
+                                 Check check_run) {
+    for (const std::uint8_t tier : {std::uint8_t{0}, std::uint8_t{2}}) {
+        for (const std::uint32_t workers : {1U, 2U}) {
+            nvm::TierCache cache(image, {});
+            nvm::RunLimits limits;
+            limits.max_heap_cells = max_heap_cells;
+            limits.tier = tier;
+            limits.tier_cache = tier == 0 ? nullptr : &cache;
+            limits.parallel_workers = workers;
+            for (int repeat = 0; repeat < 2; ++repeat) {
+                check_run(run_captured(image, limits),
+                          label + " at tier " + std::to_string(tier) + " with " + std::to_string(workers) + " workers");
+            }
+        }
+    }
+}
+
+} // namespace
+
+NEURA_TEST(vm, a_parallel_items_declared_heap_does_not_outlast_the_runs_heap_limit) {
+    // The item may hold 100 billion cells and builds a list of 100,000; the run has 1,000.
+    const auto path = ParallelProgram::write("parallel-heap-clamp", build_worker,
+        "        let results = parallel.map([100000], build, parallel.limits(100000000, 100000000000));\n");
+    const auto image = build_program({path});
+    in_every_heap_configuration(image, 1000, "heap clamp", [&](const auto& run, const std::string& where) {
+        check(!run.result.completed && run.result.trap.kind == TrapKind::HeapLimit, where + ": the run ends on the heap limit");
+        check_equal(nvm::exit_status(run.result.trap), 137, where + ": status");
+        check(run.result.trap.detail.rfind("a parallel item passed the cells the run had left of its 1000-cell limit", 0) == 0,
+              where + ": the run's text, not the item's: " + run.result.trap.detail);
+    });
+}
+
+NEURA_TEST(vm, a_parallel_items_own_smaller_heap_limit_still_traps_as_the_item) {
+    // Control: the item's declared 500 cells are fewer than the run's million.
+    const auto path = ParallelProgram::write("parallel-own-heap", build_worker,
+        "        let results = parallel.map([100000], build, parallel.limits(100000000, 500));\n");
+    const auto image = build_program({path});
+    in_every_heap_configuration(image, 1000000, "own heap limit", [&](const auto& run, const std::string& where) {
+        check(!run.result.completed && run.result.trap.kind == TrapKind::HeapLimit, where + ": heap limit");
+        check_equal(nvm::exit_status(run.result.trap), 137, where + ": status");
+        check(run.result.trap.detail.find("(item 0 of a parallel map)") != std::string::npos,
+              where + ": the item's own trap: " + run.result.trap.detail);
+    });
+}
+
+NEURA_TEST(vm, parallel_items_inside_their_heap_clamp_but_over_the_run_limit_trap_at_the_join) {
+    // Control: three items each build a text of 300 bytes inside what the run has left when they start
+    // and return it; the run's limit one cell below its peak is passed when the results are imported,
+    // and the trap is the run's own, as before.
+    const auto path = ParallelProgram::write("parallel-heap-sum", R"(import Std.Text.Strings as strings;
+
+let make = func(count: int) -> string {
+    let text = "";
+    for (let i = 0; i < count; i++) {
+        text = text + "x";
+    }
+    return text;
+};
+)", "        let results = parallel.map([300, 300, 300], make, parallel.limits(5000000, 100000000000));\n"
+    "        let total = strings.to_bytes(results[0]).length + strings.to_bytes(results[1]).length + strings.to_bytes(results[2]).length;\n"
+    "        if (total != 900) { return program.ExitCode.Failure; }\n");
+    const auto image = build_program({path});
+    const auto free = run_captured(image);
+    check(free.result.completed && free.result.status == 0, "the program completes under the default limit: " + describe_trap(free.result, image));
+    const auto peak = free.result.peak_heap_cells;
+    in_every_heap_configuration(image, peak - 1, "sum", [&](const auto& run, const std::string& where) {
+        check(!run.result.completed && run.result.trap.kind == TrapKind::HeapLimit, where + ": heap limit at the join");
+        check(run.result.trap.detail.find("(item") == std::string::npos &&
+                  run.result.trap.detail.find("a parallel item passed") == std::string::npos,
+              where + ": the join's own trap, not a clamp: " + run.result.trap.detail);
+    });
+}
+
+// Every heap limit from 1 to the unconstrained peak of a parallel program: each run equals the
+// unconstrained one or ends on the heap limit, and the answer does not depend on the worker count.
+NEURA_TEST(vm, every_heap_limit_of_a_parallel_program_ends_as_the_free_run_did_or_on_the_heap_limit) {
+    const auto path = ParallelProgram::write("parallel-heap-sweep", R"(let make = func(count: int) -> int {
+    let values: int[list] = new;
+    for (let i = 0; i < count; i++) {
+        values.append(i);
+    }
+    return values.length;
+};
+)", "        let results = parallel.map([20, 40, 60], make, parallel.limits(5000000, 100000000000));\n"
+    "        if (results[0] + results[1] + results[2] != 120) { return program.ExitCode.Failure; }\n");
+    const auto image = build_program({path});
+    const auto free = run_captured(image);
+    check(free.result.completed && free.result.status == 0, "the free run completes: " + describe_trap(free.result, image));
+    const auto peak = free.result.peak_heap_cells;
+    check(peak > 1, "the program allocates");
+    for (std::uint64_t limit = 1; limit <= peak; ++limit) {
+        std::optional<std::pair<bool, std::uint64_t>> first;
+        for (const std::uint32_t workers : {1U, 2U}) {
+            nvm::RunLimits limits;
+            limits.max_heap_cells = limit;
+            limits.parallel_workers = workers;
+            const auto run = run_captured(image, limits);
+            const auto label = "limit " + std::to_string(limit) + " with " + std::to_string(workers) + " workers";
+            if (run.result.completed) {
+                check_equal(run.result.status, free.result.status, label + ": status");
+                check_equal(run.result.steps, free.result.steps, label + ": steps");
+            } else {
+                check(run.result.trap.kind == TrapKind::HeapLimit, label + ": ended on the heap limit, not " + run.result.trap.detail);
+            }
+            const std::pair<bool, std::uint64_t> outcome{run.result.completed, run.result.steps};
+            if (!first) first = outcome;
+            check(*first == outcome, label + ": the same outcome as with one worker");
+        }
+    }
+}
+
 } // namespace neura::testing

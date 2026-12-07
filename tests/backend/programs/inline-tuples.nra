@@ -3,10 +3,10 @@
 // each of those places, through a function value and through an interface, and checks the value members
 // (equals, hash_code, to_string) of nested tuples, lists and arrays of tuples. The one-word runtime
 // boundaries that keep the boxed layout are exercised by inline-tuples-tasks.nra.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let optional = import:Std.Core.Optional;
-let variadic = import:Std.Core.Variadic;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Core.Optional as optional;
+import Std.Core.Variadic as variadic;
 
 let Kind = enum (Pair([int, string]), Wide { left: [int, [bool, string]], right: int }, Plain(int), Nothing);
 
@@ -111,7 +111,7 @@ let Main = module:program.Entry (
         return label;
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         // Locals, parameters, results and projection.
         let first = pair(7, "seven");
         let swapped = swap(first);

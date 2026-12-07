@@ -1,5 +1,5 @@
-let test = import:Std.Test;
-let uris = import:Std.Net.Core.Uri;
+import Std.Test as test;
+import Std.Net.Core.Uri as uris;
 
 // Reference resolution (RFC 3986 section 5.2) and remove_dot_segments (section 5.2.4).
 let UriResolveTests = module (

@@ -1,10 +1,11 @@
-let capnp = import:Std.Net.Rpc.CapnProtoWire;
-let errors = import:Std.Core.Error;
-let flat = import:Std.Net.Rpc.FlatBuffersWire;
-let.promote json = import:Std.Encoding.Json;
-let proto = import:Std.Net.Rpc.ProtoWire;
-let.promote _ = import:Std.Core.Result;
-let strings = import:Std.Text.Strings;
+import Std.Net.Rpc.CapnProtoWire as capnp;
+import Std.Core.Error as errors;
+import Std.Net.Rpc.FlatBuffersWire as flat;
+import Std.Encoding.Json as json;
+import * from Std.Encoding.Json;
+import Std.Net.Rpc.ProtoWire as proto;
+import * from Std.Core.Result;
+import Std.Text.Strings as strings;
 
 /// @brief Serialization formats for RPC messages, decoupled from framing (`Std.Net.Rpc.Framing`).
 ///
@@ -52,7 +53,7 @@ export let Codec = module (
         export let subtype = func -> string => name;
 
         /// @brief `RawCodec(subtype)`.
-        export let.override to_string = func -> string => "RawCodec(" .. name .. ")";
+        export override let to_string = func -> string => "RawCodec(" .. name .. ")";
     );
 
     /// @brief JSON values as UTF-8 JSON text (RFC 8259), subtype `json`.
@@ -78,7 +79,7 @@ export let Codec = module (
         export let subtype = func -> string => "json";
 
         /// @brief `JsonCodec`.
-        export let.override to_string = func -> string => "JsonCodec";
+        export override let to_string = func -> string => "JsonCodec";
     );
 
     /// @brief A type mapped to JSON through two functions, subtype `json`.
@@ -111,7 +112,7 @@ export let Codec = module (
         export let subtype = func -> string => "json";
 
         /// @brief `MappedJsonCodec`.
-        export let.override to_string = func -> string => "MappedJsonCodec";
+        export override let to_string = func -> string => "MappedJsonCodec";
     );
 
     /// @brief A type mapped to protobuf through a writer function and a reader function, subtype `proto`.
@@ -142,7 +143,7 @@ export let Codec = module (
         export let subtype = func -> string => "proto";
 
         /// @brief `ProtoCodec`.
-        export let.override to_string = func -> string => "ProtoCodec";
+        export override let to_string = func -> string => "ProtoCodec";
     );
 
     /// @brief A type mapped to a FlatBuffers table through a builder function and a reader function, subtype
@@ -178,7 +179,7 @@ export let Codec = module (
         export let subtype = func -> string => "flatbuffers";
 
         /// @brief `FlatBuffersCodec(table)`.
-        export let.override to_string = func -> string => "FlatBuffersCodec(" .. table .. ")";
+        export override let to_string = func -> string => "FlatBuffersCodec(" .. table .. ")";
     );
 
     /// @brief A type mapped to a Cap'n Proto message through a builder function and a reader function, subtype
@@ -216,6 +217,6 @@ export let Codec = module (
         export let subtype = func -> string => "capnp";
 
         /// @brief `CapnProtoCodec(struct)`.
-        export let.override to_string = func -> string => "CapnProtoCodec(" .. struct_name .. ")";
+        export override let to_string = func -> string => "CapnProtoCodec(" .. struct_name .. ")";
     );
 );

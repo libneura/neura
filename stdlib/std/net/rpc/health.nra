@@ -1,13 +1,13 @@
-let calls = import:Std.Net.Rpc.Call;
-let.promote _ = import:Std.Time.Duration;
-let grpc = import:Std.Net.Rpc.Grpc;
-let meta = import:Std.Net.Rpc.Metadata;
-let optional = import:Std.Core.Optional;
-let proto = import:Std.Net.Rpc.ProtoWire;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Net.Service;
-let.promote _ = import:Std.Core.Unit;
-let statuses = import:Std.Net.Rpc.Status;
+import Std.Net.Rpc.Call as calls;
+import * from Std.Time.Duration;
+import Std.Net.Rpc.Grpc as grpc;
+import Std.Net.Rpc.Metadata as meta;
+import Std.Core.Optional as optional;
+import Std.Net.Rpc.ProtoWire as proto;
+import * from Std.Core.Result;
+import * from Std.Net.Service;
+import * from Std.Core.Unit;
+import Std.Net.Rpc.Status as statuses;
 
 /// @brief The gRPC health checking protocol `grpc.health.v1` (grpc/grpc doc/health-checking.md, fetched to
 /// std-net/rfc/grpc-health-checking.md).
@@ -133,7 +133,7 @@ export let Health = module (
         export let report = func(value: ServingStatus) => callback(value);
 
         /// @brief The id and name.
-        export let.override to_string = func -> string => "Watcher(" .. id.to_string() .. ", '" .. service .. "')";
+        export override let to_string = func -> string => "Watcher(" .. id.to_string() .. ", '" .. service .. "')";
     );
 
     /// @brief Serving statuses by service name, with watchers.
@@ -240,7 +240,7 @@ export let Health = module (
             grpc.unary_handler(new bound(answer));
 
         /// @brief The number of registered names.
-        export let.override to_string = func -> string => "HealthService(" .. names.length.to_string() .. " services)";
+        export override let to_string = func -> string => "HealthService(" .. names.length.to_string() .. " services)";
 
         /// @brief Answers one encoded request.
         let answer = func(request: uint8[list]) -> Result<uint8[list]> {

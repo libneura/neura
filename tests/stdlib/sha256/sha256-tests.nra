@@ -1,7 +1,7 @@
-let hex = import:Std.Encoding.Hex;
-let sha256s = import:Std.Digest.Sha256;
-let strings = import:Std.Text.Strings;
-let test = import:Std.Test;
+import Std.Encoding.Hex as hex;
+import Std.Digest.Sha256 as sha256s;
+import Std.Text.Strings as strings;
+import Std.Test as test;
 
 // SHA-256. The message vectors are the FIPS 180-4 examples (NIST's "abc",
 // the 448-bit and 896-bit messages, and the empty message); the other

@@ -2,13 +2,13 @@
 // word: the result of a spawned task and its join, a channel message, a guard's state, the result and the input
 // of a parallel item, the pair that string.from_utf8 builds, and the outcome of a kernel. Each boundary here
 // boxes before and unboxes after, and every value comes out as it went in.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let channels = import:Std.Concurrent.Channel;
-let guarded = import:Std.Concurrent.Guarded;
-let parallel = import:Std.Concurrent.Parallel;
-let strings = import:Std.Text.Strings;
-let result = import:Std.Core.Result;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Concurrent.Channel as channels;
+import Std.Concurrent.Guarded as guarded;
+import Std.Concurrent.Parallel as parallel;
+import Std.Text.Strings as strings;
+import Std.Core.Result as result;
 
 let weigh = func(item: [int, string]) -> [int, [string, bool]] => [item[0] * 2, [item[1] + "!", item[0] > 2]];
 
@@ -25,7 +25,7 @@ let decoded = func(bytes: uint8[list]) -> string => match (strings.from_bytes(by
 };
 
 let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         // A task that returns a tuple, and a task that captures one.
         let seed: [int, [string, bool]] = [4, ["seed", true]];
         scope {

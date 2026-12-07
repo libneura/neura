@@ -1,0 +1,5 @@
+let Tools = module (
+    export let select = func -> int => 1;
+    export let with = func -> int => 2;
+    export let measure = func -> int => 3;
+);

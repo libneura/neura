@@ -1,10 +1,10 @@
-let filesystem = import:Std.Fs.Fs;
-let hashing = import:Std.Core.Hash;
-let ips = import:Std.Net.Core.IpAddr;
-let.promote _ = import:Std.Net.Core.NetAddress;
-let paths = import:Std.Fs.Path;
-let.promote _ = import:Std.Core.Result;
-let strings = import:Std.Text.Strings;
+import Std.Fs.Fs as filesystem;
+import Std.Core.Hash as hashing;
+import Std.Net.Core.IpAddr as ips;
+import * from Std.Net.Core.NetAddress;
+import Std.Fs.Path as paths;
+import * from Std.Core.Result;
+import Std.Text.Strings as strings;
 
 /// @brief The static host table (`/etc/hosts` on Linux and macOS): parsing, forward lookup and reverse lookup.
 ///
@@ -59,7 +59,7 @@ export let HostsFile = module (
         };
 
         /// @brief Equal when the addresses are equal and the names are equal in order (case-sensitively).
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: HostsEntry) {
                 return false;
             }
@@ -75,7 +75,7 @@ export let HostsFile = module (
         };
 
         /// @brief Combines the address hash and the name hashes.
-        export let.override hash_code = func -> uint32 {
+        export override let hash_code = func -> uint32 {
             let hash = ips.hash(address);
             for (let n in names) {
                 hash = hashing.combine(hash, strings.hash(n));
@@ -84,7 +84,7 @@ export let HostsFile = module (
         };
 
         /// @brief The line form, such as "127.0.0.1 localhost loopback".
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             ips.to_string(address) .. " " .. strings.join(names, " ");
     );
 
@@ -106,7 +106,7 @@ export let HostsFile = module (
         };
 
         /// @brief Equal when the line number, text and reason are equal.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: HostsProblem) {
                 return false;
             }
@@ -114,11 +114,11 @@ export let HostsFile = module (
         };
 
         /// @brief Combines the line number, text and reason.
-        export let.override hash_code = func -> uint32 =>
+        export override let hash_code = func -> uint32 =>
             hashing.combine(hashing.combine(line as uint32, strings.hash(text)), strings.hash(reason));
 
         /// @brief Text such as "line 3: invalid address".
-        export let.override to_string = func -> string => "line " .. line.to_string() .. ": " .. reason;
+        export override let to_string = func -> string => "line " .. line.to_string() .. ": " .. reason;
     );
 
     /// @brief A parsed host table: its entries in file order and the lines it skipped.
@@ -195,7 +195,7 @@ export let HostsFile = module (
         };
 
         /// @brief Equal when the entries and the problems are equal, in order.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: HostsFile) {
                 return false;
             }
@@ -212,7 +212,7 @@ export let HostsFile = module (
         };
 
         /// @brief Combines the hashes of the entries and the problems, consistent with equals.
-        export let.override hash_code = func -> uint32 {
+        export override let hash_code = func -> uint32 {
             let hash: uint32 = 17;
             for (let entry in table) {
                 hash = hashing.combine(hash, entry.hash_code());
@@ -224,7 +224,7 @@ export let HostsFile = module (
         };
 
         /// @brief Text such as "HostsFile(3 entries, 1 problems)".
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             "HostsFile(" .. table.length.to_string() .. " entries, " .. skipped.length.to_string() .. " problems)";
     );
 

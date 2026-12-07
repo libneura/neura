@@ -1,5 +1,5 @@
-let pqc_keccak = import:Std.Crypto.Internal.PqcKeccak;
-let words = import:Std.Crypto.Internal.Words;
+import Std.Crypto.Internal.PqcKeccak as pqc_keccak;
+import Std.Crypto.Internal.Words as words;
 
 /// @brief The algorithms of FIPS 204 (ML-DSA) over byte lists, without policy checks or key objects. Internal:
 /// Std.Crypto.Pqc.MlDsa wraps it. Polynomials are `int64[list]` of 256 coefficients in [0, q), q = 8380417, so
@@ -38,7 +38,7 @@ export let MlDsaCore = module (
             return b;
         };
 
-        export let.override to_string = func -> string => "MlDsaCore.Stream";
+        export override let to_string = func -> string => "MlDsaCore.Stream";
     );
 
     /// @brief The coefficient in (-q/2, q/2] congruent to x in [0, q).
@@ -780,6 +780,6 @@ export let MlDsaCore = module (
             return diff == 0;
         };
 
-        export let.override to_string = func -> string => "MlDsaCore.Engine(k = " .. k.to_string() .. ")";
+        export override let to_string = func -> string => "MlDsaCore.Engine(k = " .. k.to_string() .. ")";
     );
 );

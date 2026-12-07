@@ -1,14 +1,14 @@
-let.promote _ = import:Std.Net.Connector;
-let host = import:Std.Net.Socket.Internal.HostCalls;
-let host_error = import:Std.Core.Internal.HostError;
-let.promote _ = import:Std.Core.Error;
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
-let socket = import:Std.Net.Internal.Socket;
-let.promote _ = import:Std.Net.Core.SocketAddr;
-let support = import:Std.Net.Socket.Internal.Support;
-let.promote _ = import:Std.Net.Tls.TlsConfig;
-let.promote _ = import:Std.Net.Tls.TlsStream;
+import * from Std.Net.Connector;
+import Std.Net.Socket.Internal.HostCalls as host;
+import Std.Core.Internal.HostError as host_error;
+import * from Std.Core.Error;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
+import Std.Net.Internal.Socket as socket;
+import * from Std.Net.Core.SocketAddr;
+import Std.Net.Socket.Internal.Support as support;
+import * from Std.Net.Tls.TlsConfig;
+import * from Std.Net.Tls.TlsStream;
 
 /// @brief A `Std.Net.Connector` that opens verified TLS client streams to one address. Needs the net
 /// capability.
@@ -63,7 +63,7 @@ export let TlsConnector = module (
         };
 
         /// @brief Text such as "TlsConnector(192.0.2.1:443)".
-        export let.override to_string = func -> string => "TlsConnector(" .. target.to_string() .. ")";
+        export override let to_string = func -> string => "TlsConnector(" .. target.to_string() .. ")";
     );
 
     /// @brief The host's version number: 12 or 13.

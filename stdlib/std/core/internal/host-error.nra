@@ -1,4 +1,4 @@
-let.promote _ = import:Std.Core.Error;
+import * from Std.Core.Error;
 
 /// @brief Maps a host service's uint32 error code to an Io error (Stdlib.md section 4.5). Codes 1 through 14
 /// are the first fourteen IoErrorKind values in order, code 15 is Cancelled, and every other code is Other.

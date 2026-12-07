@@ -1,11 +1,11 @@
-let cell = import:Std.Core.Cell;
-let int32 = import:Std.Core.Int32;
-let mutable_set = import:Std.Collections.MutableSet;
-let optional = import:Std.Core.Optional;
-let ordering = import:Std.Core.Ordering;
-let sorted_set = import:Std.Collections.SortedSet;
-let test = import:Std.Test;
-let tree_set = import:Std.Collections.TreeSet;
+import Std.Core.Cell as cell;
+import Std.Core.Int32 as int32;
+import Std.Collections.MutableSet as mutable_set;
+import Std.Core.Optional as optional;
+import Std.Core.Ordering as ordering;
+import Std.Collections.SortedSet as sorted_set;
+import Std.Test as test;
+import Std.Collections.TreeSet as tree_set;
 
 let TreeSetTests = module (
     let of = func(items: int[list]) -> tree_set.TreeSet<int> {

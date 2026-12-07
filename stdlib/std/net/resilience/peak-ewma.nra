@@ -1,11 +1,11 @@
-let.promote _ = import:Std.Time.Clock;
-let durations = import:Std.Time.Duration;
-let errors = import:Std.Core.Error;
-let balancers = import:Std.Net.Resilience.LoadBalancer;
-let maths = import:Std.Math.Math;
-let randoms = import:Std.Random.Random;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Core.Unit;
+import * from Std.Time.Clock;
+import Std.Time.Duration as durations;
+import Std.Core.Error as errors;
+import Std.Net.Resilience.LoadBalancer as balancers;
+import Std.Math.Math as maths;
+import Std.Random.Random as randoms;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
 
 /// @brief A load balancer by Peak EWMA latency, after Finagle's `PeakEwma` balancer and Linkerd's (tower)
 /// `PeakEwma`: power of two choices over a cost that combines a latency estimate with pending requests.
@@ -119,7 +119,7 @@ export let PeakEwma = module (
         export let pending = func(index: int) -> int => waiting[index];
 
         /// @brief Text such as "PeakEwma(3 endpoints)".
-        export let.override to_string = func -> string => "PeakEwma(" .. endpoints.length.to_string() .. " endpoints)";
+        export override let to_string = func -> string => "PeakEwma(" .. endpoints.length.to_string() .. " endpoints)";
 
         /// @brief Decays the estimate to `now` and returns the cost.
         let cost_at = func(index: int, now: int64) -> float64 {

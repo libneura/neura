@@ -1,8 +1,8 @@
 // test-options: --gpu=off --max-steps 20000000000
-let ed25519 = import:Std.Crypto.Asymmetric.Ed25519;
-let hex = import:Std.Encoding.Hex;
-let test = import:Std.Test;
-let vectors = import:EcxVectors;
+import Std.Crypto.Asymmetric.Ed25519 as ed25519;
+import Std.Encoding.Hex as hex;
+import Std.Test as test;
+import EcxVectors as vectors;
 
 // Ed25519, Ed25519ctx and Ed25519ph against RFC 8032 section 7 and PyNaCl, and strict verification against
 // Wycheproof (support/ecx-vectors.nra, scripts/crypto-vectors/gen-asymmetric-ecx.py).

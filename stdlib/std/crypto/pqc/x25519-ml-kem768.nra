@@ -1,16 +1,16 @@
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Crypto.Algorithm;
-let.promote _ = import:Std.Crypto.Core.SecretBytes;
-let.promote _ = import:Std.Crypto.KeyEncapsulation;
-let.promote _ = import:Std.Crypto.PrivateKey;
-let constant_time = import:Std.Crypto.Core.ConstantTime;
-let crypto_policy = import:Std.Crypto.Core.CryptoPolicy;
-let drbg = import:Std.Crypto.Random.ChaCha20Drbg;
-let error = import:Std.Core.Error;
-let entropy = import:Std.Crypto.Random.Entropy;
-let hashing = import:Std.Core.Hash;
-let hybrid = import:Std.Crypto.Internal.HybridKem768;
-let words = import:Std.Crypto.Internal.Words;
+import * from Std.Core.Result;
+import * from Std.Crypto.Algorithm;
+import * from Std.Crypto.Core.SecretBytes;
+import * from Std.Crypto.KeyEncapsulation;
+import * from Std.Crypto.PrivateKey;
+import Std.Crypto.Core.ConstantTime as constant_time;
+import Std.Crypto.Core.CryptoPolicy as crypto_policy;
+import Std.Crypto.Random.ChaCha20Drbg as drbg;
+import Std.Core.Error as error;
+import Std.Crypto.Random.Entropy as entropy;
+import Std.Core.Hash as hashing;
+import Std.Crypto.Internal.HybridKem768 as hybrid;
+import Std.Crypto.Internal.Words as words;
 
 /// @brief The TLS 1.3 X25519MLKEM768 group of draft-ietf-tls-ecdhe-mlkem-05, section 4.
 ///
@@ -73,7 +73,7 @@ export let X25519MlKem768 = module (
         /// @brief Whether the other key has the same type and bytes.
         /// @see [Std.Crypto.Pqc.X25519MlKem768](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Pqc-X25519MlKem768)
         .Since("0.3.0")
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: X25519MlKem768PublicKey) {
                 return false;
             }
@@ -83,7 +83,7 @@ export let X25519MlKem768 = module (
         /// @brief A hash of the encoded key bytes.
         /// @see [Std.Crypto.Pqc.X25519MlKem768](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Pqc-X25519MlKem768)
         .Since("0.3.0")
-        export let.override hash_code = func -> uint32 {
+        export override let hash_code = func -> uint32 {
             let h: uint32 = 768;
             for (let b in encoded) {
                 h = hashing.combine(h, b as uint32);
@@ -94,7 +94,7 @@ export let X25519MlKem768 = module (
         /// @brief The type and size, without the key contents.
         /// @see [Std.Crypto.Pqc.X25519MlKem768](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Pqc-X25519MlKem768)
         .Since("0.3.0")
-        export let.override to_string = func -> string => "X25519MlKem768PublicKey(1216 bytes)";
+        export override let to_string = func -> string => "X25519MlKem768PublicKey(1216 bytes)";
     );
 
     /// @brief A private key stored as a 96-byte Neura seed. TLS uses no serialized private-key format.
@@ -148,7 +148,7 @@ export let X25519MlKem768 = module (
         /// @brief A fixed placeholder for the private key.
         /// @see [Std.Crypto.Pqc.X25519MlKem768](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Pqc-X25519MlKem768)
         .Since("0.3.0")
-        export let.override to_string = func -> string => "X25519MlKem768PrivateKey(<redacted>)";
+        export override let to_string = func -> string => "X25519MlKem768PrivateKey(<redacted>)";
     );
 
     /// @brief X25519MLKEM768 key generation, encapsulation and decapsulation.
@@ -256,6 +256,6 @@ export let X25519MlKem768 = module (
         /// @brief A fixed placeholder for the encapsulation state.
         /// @see [Std.Crypto.Pqc.X25519MlKem768](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Pqc-X25519MlKem768)
         .Since("0.3.0")
-        export let.override to_string = func -> string => "X25519MlKem768(<redacted>)";
+        export override let to_string = func -> string => "X25519MlKem768(<redacted>)";
     );
 );

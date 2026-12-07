@@ -1,7 +1,7 @@
 // Accepted: numbers, strings and deeply immutable values read from the
 // borrowed target may leave the callback; calls and nested borrows that only
 // use it are fine.
-let.promote _ = import:Std.Core.Pointer;
+import * from Std.Core.Pointer;
 
 let Point = class (
     export let x: int64 = 0;

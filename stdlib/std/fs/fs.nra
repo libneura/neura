@@ -1,12 +1,12 @@
-let bytes = import:Std.Io.Internal.Bytes;
-let errors = import:Std.Core.Error;
-let files = import:Std.Fs.File;
-let hashing = import:Std.Core.Hash;
-let host_error = import:Std.Core.Internal.HostError;
-let instant = import:Std.Time.Instant;
-let.promote _ = import:Std.Fs.Path;
-let result = import:Std.Core.Result;
-let.promote _ = import:Std.Core.Unit;
+import Std.Io.Internal.Bytes as bytes;
+import Std.Core.Error as errors;
+import Std.Fs.File as files;
+import Std.Core.Hash as hashing;
+import Std.Core.Internal.HostError as host_error;
+import Std.Time.Instant as instant;
+import * from Std.Fs.Path;
+import Std.Core.Result as result;
+import * from Std.Core.Unit;
 
 /// @brief File system operations (Stdlib.md section 11.2).
 ///
@@ -38,7 +38,7 @@ export let Fs = module (
 
         /// @brief Tests equality of the kind, size, and modification time.
         /// Reading the argument can run its class hook.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not metadata: FileMetadata) {
                 return false;
             }
@@ -48,13 +48,13 @@ export let Fs = module (
 
         /// @brief Combines the hashes of the kind, size, and modification time.
         .Pure
-        export let.override hash_code = func -> uint32 =>
+        export override let hash_code = func -> uint32 =>
             hashing.combine(hashing.combine(kind.hash_code(), size.hash_code()),
                 modified == nil ? 0 : modified.hash_code());
 
         /// @brief Formats the metadata as Kind(size, modified), with nil for an absent timestamp.
         .Pure
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             kind.to_string() .. "(" .. size.to_string() .. ", " ..
             (modified == nil ? "nil" : modified.to_string()) .. ")";
     );

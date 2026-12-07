@@ -1,7 +1,7 @@
 // status: 134
 // stderr: explicit program failure .*: cast failed.*argument-cast-trap[.]nra:
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let Token = class (
     export let.as int64 = func -> int64 {
@@ -18,7 +18,7 @@ let later_argument = func -> int {
 let consume = func(first: int64, second: int) {};
 
 let CastTrap = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         consume(new Token(), later_argument());
         return program.ExitCode.Ok;
     };

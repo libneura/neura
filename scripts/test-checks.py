@@ -20,6 +20,7 @@ import hashlib
 import importlib.util
 import io
 import json
+import os
 import re
 import struct
 import subprocess
@@ -394,9 +395,13 @@ let selected = Choice
     .Ready;
 """
     highlighted = site_docs.highlight("neura", source)
-    sigils = re.findall(r'<span class="k">([#.][^<]*)</span>', highlighted)
+    sigils = re.findall(r'<span class="t">([#.][^<]*)</span>', highlighted)
     same("site: dot and hash tags versus continued member access", repr(sigils),
          repr(["#Note", ".[Final", ".Likely", "#Unlikely", ".Note"]))
+    same("site: a continued member access marks the dot's name as a type, and an operator as one",
+         repr(('.<span class="ty">Ready</span>;' in highlighted, '<span class="o">-&gt;</span>' in highlighted,
+               '<span class="f">read</span> <span class="o">=</span> <span class="k">func</span>' in highlighted)),
+         repr((True, True, True)))
 
     api = load_script("update-stdlib-wiki-api")
     mixed = ['    .Hidden;', '    .Since("0.3.1")', '    /// A public function.',
@@ -625,6 +630,102 @@ def windows_binaries() -> None:
         same("Windows core closure: identifies the unexpected object", str(unexpected in output.getvalue()), "True")
 
 
+def emsdk() -> None:
+    """check-emsdk.py reads the compiler from standard output only (a first run of emcc writes an INFO line to
+    standard error first)."""
+    if sys.platform == "win32":
+        print("SKIP check-emsdk cases: they use sh stand-ins for emcc")
+        return
+    check = load_script("check-emsdk")
+    revision = "777e6e5db7b4990bcaeb1b9998ed642cc84e6629"
+    version_line = f"emcc (Emscripten gcc/clang-like replacement + linker emulating GNU ld) 7.0.0 ({revision})"
+    with tempfile.TemporaryDirectory() as directory:
+        emsdk_dir = Path(directory)
+        emcc = emsdk_dir / "upstream/emscripten/emcc"
+        emcc.parent.mkdir(parents=True)
+
+        def stand_in(body: str) -> None:
+            emcc.write_text("#!/bin/sh\n" + body, encoding="utf-8")
+            emcc.chmod(0o755)
+
+        def identity() -> str:
+            try:
+                return ", ".join(check.compiler_identity(emcc))
+            except ValueError as error:
+                return f"refused: {error}"
+
+        stand_in(f"echo 'shared:INFO: (Emscripten: Running sanity checks)' >&2\necho '{version_line}'\n")
+        same("emcc: an INFO line on stderr before the version on stdout", identity(), f"7.0.0, {revision}")
+        stand_in(f"echo '{version_line}'\n")
+        same("emcc: the version alone", identity(), f"7.0.0, {revision}")
+        stand_in("echo 'shared:INFO: (Emscripten: Running sanity checks)' >&2\n")
+        refused = identity()
+        same("emcc: no version on stdout is refused", str(refused.startswith("refused: could not read the compiler")), "True")
+        same("emcc: the refusal carries the standard error",
+             str("shared:INFO: (Emscripten: Running sanity checks)" in refused), "True")
+        stand_in(f"echo '{version_line}'\necho 'shared:ERROR: broken' >&2\nexit 3\n")
+        failed = identity()
+        same("emcc: a version line from an emcc that exits nonzero is refused",
+             str(failed.startswith("refused:") and "exit 3" in failed and "shared:ERROR: broken" in failed), "True")
+        stand_in("echo 'emcc something 7.0.0 (not-a-revision)'\n")
+        same("emcc: a malformed revision is refused", str(identity().startswith("refused:")), "True")
+        # The whole script: the stand-in's compiler passes, so the first mismatch is the SDK revision of the
+        # temporary checkout, not an unreadable compiler.
+        stand_in(f"echo 'shared:INFO: (Emscripten: Running sanity checks)' >&2\necho '{version_line}'\n")
+        for command in (["git", "init", "-q"], ["git", "-c", "user.name=t", "-c", "user.email=t@example.com",
+                                                "commit", "-q", "--allow-empty", "-m", "x"]):
+            subprocess.run(command, cwd=emsdk_dir, check=True, capture_output=True)
+        expect("check-emsdk: reads the compiler after an INFO line, then compares", [sys.executable,
+               str(SCRIPTS / "check-emsdk.py"), str(emsdk_dir)], "Emscripten sdk_revision: expected")
+        stand_in("echo 'shared:INFO: (Emscripten: Running sanity checks)' >&2\n")
+        # parser.error ends the script with status 2.
+        result = subprocess.run([sys.executable, str(SCRIPTS / "check-emsdk.py"), str(emsdk_dir)],
+                                capture_output=True, text=True, check=False)
+        same("check-emsdk: an emcc that names no version is refused with its stderr",
+             str(result.returncode == 2 and "could not verify" in result.stderr
+                 and "Running sanity checks" in result.stderr), "True")
+
+
+def web_media_types() -> None:
+    """The web checks' file hosts serve their modules with fixed media types, whatever the machine's tables say."""
+    import mimetypes
+
+    spec = importlib.util.spec_from_file_location("check_host", SCRIPTS.parent / "tests/wasm/check-host.py")
+    host = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(host)
+    saved = dict(mimetypes.types_map)
+    try:
+        for extension in (".js", ".mjs", ".wasm", ".css", ".json", ".html"):
+            mimetypes.add_type("text/plain", extension)  # what a registry entry can do on Windows
+        same("web media types: a machine table that says text/plain",
+             ", ".join(host.Handler.guess_type(None, f"x{extension}") for extension in
+                       (".js", ".MJS", ".wasm", ".css", ".json", ".html")),
+             "text/javascript, text/javascript, application/wasm, text/css, application/json, text/html")
+    finally:
+        mimetypes.types_map.clear()
+        mimetypes.types_map.update(saved)
+
+
+def web_output_encoding() -> None:
+    """The web checks print a character a cp1252 console cannot encode without dying after the check passed."""
+    host_path = SCRIPTS.parent / "tests/wasm/check-host.py"
+    program = ("import importlib.util, sys\n"
+               f"spec = importlib.util.spec_from_file_location('check_host', {str(host_path)!r})\n"
+               "host = importlib.util.module_from_spec(spec); spec.loader.exec_module(host)\n"
+               "if sys.argv[1] == 'fixed': host.utf8_output()\n"
+               "print('Chromium: the front end called the server: status \\u2713')\n"
+               "print('page said \\u2713', file=sys.stderr)\n")
+    environment = dict(os.environ, PYTHONIOENCODING="cp1252")
+    results = {}
+    for mode in ("plain", "fixed"):
+        run = subprocess.run([sys.executable, "-c", program, mode], capture_output=True, env=environment)
+        results[mode] = (run.returncode, run.stdout.decode("utf-8", "replace").strip(), run.stderr.decode("utf-8", "replace"))
+    same("web output encoding: a cp1252 console without the fix (the control)", str(results["plain"][0] != 0), "True")
+    same("web output encoding: a cp1252 console with the fix",
+         f"{results['fixed'][0]} {results['fixed'][1]} | {'page said' in results['fixed'][2]}",
+         "0 Chromium: the front end called the server: status \u2713 | True")
+
+
 RULESET = {"name": "main", "target": "branch", "enforcement": "active", "bypass_actors": [],
            "rules": [{"type": "deletion"}, {"type": "pull_request", "parameters": {"required_approving_review_count": 0}}]}
 
@@ -679,6 +780,44 @@ SHIFT_NEW = """error[E0304]: unknown name 'undefined_name'
 
 For more information about this error, try `neura explain E0304`.
 """
+
+
+def tag_substitution() -> None:
+    """A message commit may only write the tag sigil '#' as '.' in a line."""
+    module = load_script("check-tag-substitution")
+    old = ("error[E0917]: #Pure function 'f' is not pure\n"
+           "  = help: the signature is #Since(version: string)\n"
+           "error: #[Final, Sealed] conflicts with #Final at column #1, colour #fff\n"
+           "2 | #Note let x = 1;\n")
+    new = "".join(line if line.startswith("2 |") else module.substitute(line)
+                  for line in old.splitlines(keepends=True))
+
+    def case(label: str, after: str, wanted: str) -> None:
+        problems, notes, unchanged = module.check_file("t.stderr", old, after)
+        got = (f"problems={len(problems)} notes={len(notes)} unchanged={len(unchanged)}"
+               + (f" {problems[0].splitlines()[0].split(': ', 1)[1]}" if problems else ""))
+        same(f"tag substitution: {label}", got, wanted)
+
+    case("each tag written '.', other '#' left and noted, a quoted '#' source left", new,
+         "problems=0 notes=2 unchanged=1")
+    case("a line that changed otherwise", new.replace("is not pure", "is impure"),
+         "problems=1 notes=2 unchanged=1 not a substitution of the tag sigil:")
+    case("a '#' that is not at a tag position written '.'", new.replace("column #1", "column .1"),
+         "problems=1 notes=0 unchanged=1 not a substitution of the tag sigil:")
+    case("a colour written '.'", new.replace("#fff", ".fff"),
+         "problems=1 notes=0 unchanged=1 not a substitution of the tag sigil:")
+    case("only some tags of a line written '.'", new.replace(".[Final, Sealed]", "#[Final, Sealed]"),
+         "problems=1 notes=0 unchanged=1 not a substitution of the tag sigil:")
+    case("a line added", new + "note: more\n", "problems=1 notes=0 unchanged=0 lines added or removed (4 lines before, 5 after)")
+    case("a line removed", "".join(new.splitlines(keepends=True)[1:]),
+         "problems=1 notes=0 unchanged=0 lines added or removed (4 lines before, 3 after)")
+    same("tag substitution: a literal dot in a regular expression",
+         str(module.is_substitution('MATCHES "^#Final\\n" "\\n#[A-Za-z]+"', 'MATCHES "^[.]Final\\n" "\\n[.][A-Za-z]+"')),
+         "True")
+    same("tag substitution: a dot that is not a tag position",
+         str(module.is_substitution("colour #fff, #Final", "colour .fff, .Final")), "False")
+    same("tag substitution: the spelling is the tags category's", module.substitute("#Final #include #[[x]] &#38;"),
+         ".Final #include #[[x]] &#38;")
 
 
 def expectation_shift() -> None:
@@ -768,6 +907,153 @@ def migration_images() -> None:
     same("migration images: counts", str(counts), "{'both': 1, 'neither': 1, 'one': 1, 'plain': 0, 'mapped': 0}")
     same("migration images: a program built at one revision only", problems[0],
          "c.nra: builds only at BASE: error: E0272")
+    same("migration images: source map records", str(module.source_map_records(smap)),
+         "[(0, 0, 'a.nra', 3, 9), (1, 2, 'a.nra', 4, 1)]")
+
+    # Listings: positions aside, a moved column is the same and a changed
+    # operation is not.
+    tree = "/s/tree/"
+    listing = ['neura.ir\n', 'symbols {\n',
+               '  %0 file "/s/tree/tests/a.nra" : void at "/s/tree/tests/a.nra":1:1\n',
+               '  %1 function "f" : bool owner=%0 parameters=[%2] defined @tag([13u, "Pure", [], '
+               'span("/s/tree/tests/a.nra":3:1+5)]) at "/s/tree/tests/a.nra":4:1\n',
+               '  %2 parameter "x" : bool owner=%1 at "/s/tree/tests/a.nra":4:18\n', '}\n',
+               'body %1 {\n', '  return : void at "/s/tree/tests/a.nra":4:31\n', '    operands {\n',
+               '      not : bool at "/s/tree/tests/a.nra":4:31\n', '        operands {\n',
+               '          load %2 : bool at "/s/tree/tests/a.nra":4:35\n', '        }\n', '    }\n', '}\n']
+    moved = [line.replace(":4:35", ":4:32").replace(":3:1+5", ":2:1+5") for line in listing]
+    changed = [line.replace("not : bool", "negate : bool") for line in listing]
+    digest = lambda lines: module.listing_digest(lines, tree)
+    same("migration listings: a moved column", str(digest(listing) == digest(moved)), "True")
+    same("migration listings: a changed operation", str(digest(listing) == digest(changed)), "False")
+    same("migration listings: an anonymous class's position",
+         module.without_positions('  %4 class "class(x)@a.nra:3:9" : class(x)@a.nra:3:9#4 @class.anonymous([false, '
+                                  '"class(x)@a.nra:3:9", span("/s/tree/a.nra":3:9+1)]) at "/s/tree/a.nra":3:9', tree),
+         '  %4 class "class(x)@a.nra" : class(x)@a.nra#4 @class.anonymous([false, "class(x)@a.nra", span()])')
+    # The tree's path leaves a listing in either separator, as relative()
+    # reads it: a listing writes '/' and a Windows tree has '\\'.
+    windows = "C:\\s\\tree\\"
+    same("migration listings: the tree's path with either separator", str([
+        module.without_positions('  %0 file "C:/s/tree/tests/a.nra" : void at "C:/s/tree/tests/a.nra":1:1', windows),
+        module.strip_tree("C:/s/tree/tests/a.nra", windows),
+        module.relative("C:/s/tree/tests/a.nra", windows),
+        module.without_positions('      string "a\\\\b" : string at "/s/tree/a.nra":4:24', tree)]),
+        str(['  %0 file "tests/a.nra" : void', "tests/a.nra", "tests/a.nra", '      string "a\\\\b" : string']))
+    # A string literal is program text, even where it reads like a position.
+    literal = lambda text: f'      string "made at @a.nra:{text} and at \\"a.nra\\":{text}" : string at "/s/tree/a.nra":4:24'
+    same("migration listings: a position in a string literal",
+         str(digest([literal("1:2")]) == digest([literal("3:4")])), "False")
+    same("migration listings: a string literal kept", module.without_positions(literal("1:2"), tree),
+         '      string "made at @a.nra:1:2 and at \\"a.nra\\":1:2" : string')
+    # Symbols are named after their owners, so a renumbering is no difference.
+    renumbered = [line.replace("%2", "%3") for line in listing]
+    same("migration listings: a renumbered symbol", str(module.explain(
+        module.Listing(listing, tree), module.Listing(renumbered, tree), {}, set())), "([], 0)")
+    problems, _ = module.explain(module.Listing(listing, tree), module.Listing(changed, tree), {}, set())
+    same("migration listings: a difference by source line", "\n".join(problems),
+         "tests/a.nra:4: body file 'tests/a.nra' / function 'f': BASE not : bool\n"
+         "tests/a.nra:4: body file 'tests/a.nra' / function 'f': TIP negate : bool")
+    same("migration listings: an expected site", str(module.explain(
+        module.Listing(listing, tree), module.Listing(changed, tree), {}, {("tests/a.nra", 4)})), "([], 2)")
+    # One more import in a file renumbers the symbols after it. A symbol is
+    # named after its owners, an import without a name after its module, a
+    # class without a name after its shape and its place, and a descriptor
+    # global without its number, so only the new import is a difference.
+    def imports(split: bool) -> list[str]:
+        shift = 1 if split else 0
+        n = lambda number: number + shift
+        at = lambda line, column: f'at "/s/tree/tests/a.nra":{line + shift}:{column}'
+        return ['neura.ir\n', 'symbols {\n', '  %0 file "/s/tree/tests/a.nra" : void at "/s/tree/tests/a.nra":1:1\n',
+                f'  %1 import "words" : Words#{n(9)} owner=%0 at "/s/tree/tests/a.nra":1:1\n',
+                *([f'  %2 import "$import" : Words#{n(9)} owner=%0 at "/s/tree/tests/a.nra":2:1\n'] if split else []),
+                f'  %{n(2)} import "$import" : Text#{n(8)} owner=%0 {at(2, 1)}\n',
+                f'  %{n(3)} function "f" : void owner=%0 defined {at(3, 1)}\n',
+                f'  %{n(4)} class "class(x: int32)" : class(x: int32)#{n(4)} owner=%0 {at(4, 9)}\n',
+                f'  %{n(5)} class "class(y)@a.nra:{4 + shift}:30" : class(y)@a.nra:{4 + shift}:30#{n(5)} owner=%0 '
+                f'{at(4, 30)}\n',
+                f'  %{n(6)} global "$ui_descriptor{n(6)}" : string owner=%0 {at(5, 1)}\n',
+                f'  %{n(8)} module "Text" : Text#{n(8)} at "/s/tree/stdlib/t.nra":1:1\n',
+                f'  %{n(9)} module "Words" : Words#{n(9)} at "/s/tree/stdlib/w.nra":1:1\n', '}\n',
+                f'body %{n(3)} {{\n', f'  allocate : class(x: int32)#{n(4)} {at(4, 9)}\n',
+                f'  allocate : class(y)@a.nra:{4 + shift}:30#{n(5)} {at(4, 30)}\n',
+                f'  load %{n(6)} : string {at(5, 1)}\n', '}\n']
+    problems, _ = module.explain(module.Listing(imports(False), tree), module.Listing(imports(True), tree), {}, set())
+    same("migration listings: one more import in a file", "\n".join(problems),
+         "tests/a.nra:2: order of symbols: TIP file 'tests/a.nra' / import \"$import of module 'Words'\"\n"
+         "tests/a.nra:2: symbol file 'tests/a.nra' / import \"$import of module 'Words'\": TIP %{file 'tests/a.nra' / "
+         "import \"$import of module 'Words'\"} import \"$import\" : Words#{module 'Words'} owner=%{file 'tests/a.nra'}")
+    same("migration listings: one more import at an expected site", str(module.explain(
+        module.Listing(imports(False), tree), module.Listing(imports(True), tree), {}, {("tests/a.nra", 2)})),
+        "([], 2)")
+    same("migration listings: the second statement of an import written as two", str(sorted(module.split_imports(
+        "diff --git a/tests/a.nra b/tests/a.nra\n--- a/tests/a.nra\n+++ b/tests/a.nra\n@@ -1 +1,2 @@\n"
+        "-let.promote words = import:App.Words;\n+import App.Words as words;\n+import * from App.Words;\n"
+        "@@ -4 +5,2 @@\n-let text = import:Std.Text;\n+import Std.Text as text;\n+import * from App.Words;\n"
+        "@@ -9,0 +11 @@\n+import extensions from App.Words;\n"))), "[('tests/a.nra', 2)]")
+    # Two classes of one shape in one owner are told apart by their place, so
+    # a type that names the other one is a difference.
+    twins = lambda number: [
+        'neura.ir\n', 'symbols {\n', '  %0 file "/s/tree/tests/a.nra" : void at "/s/tree/tests/a.nra":1:1\n',
+        '  %1 function "f" : void owner=%0 defined at "/s/tree/tests/a.nra":2:1\n',
+        '  %2 class "class(x: int32)" : class(x: int32)#2 owner=%0 at "/s/tree/tests/a.nra":3:9\n',
+        '  %3 class "class(x: int32)" : class(x: int32)#3 owner=%0 at "/s/tree/tests/a.nra":4:9\n', '}\n',
+        'body %1 {\n', f'  allocate : class(x: int32)#{number} at "/s/tree/tests/a.nra":5:9\n', '}\n']
+    problems, _ = module.explain(module.Listing(twins(2), tree), module.Listing(twins(3), tree), {}, set())
+    same("migration listings: the other of two classes of one shape", "\n".join(problems),
+         "tests/a.nra:5: body file 'tests/a.nra' / function 'f': BASE allocate : class(x: int32)#{file 'tests/a.nra' / "
+         "class 'class(x: int32)'}\n"
+         "tests/a.nra:5: body file 'tests/a.nra' / function 'f': TIP allocate : class(x: int32)#{file 'tests/a.nra' / "
+         "class 'class(x: int32)' [1]}")
+    # A descriptor global's name counts the symbols before it; the name's
+    # length is in its record, so a count with one more digit still differs.
+    named = lambda count: image({b"NAME": struct.pack("<I", len(f"$ui_descriptor{count}")) +
+                                 f"$ui_descriptor{count}".encode()})
+    same("migration images: a descriptor global's number", str([
+        module.compare_digests(digests(named(12)), digests(named(13))),
+        module.compare_digests(digests(named(9)), digests(named(10)))]), "[[], ['NAME']]")
+    # The order of the symbols and the tables after the bodies count too.
+    swapped = listing[:3] + [listing[4], listing[3]] + listing[5:]
+    problems, _ = module.explain(module.Listing(listing, tree), module.Listing(swapped, tree), {}, set())
+    same("migration listings: symbols in another order", str([line.split(": ")[1] for line in problems]),
+         "['order of symbols', 'order of symbols']")
+    tables = lambda state: listing + ["nil_results {\n", f'  result %1 {state} at "/s/tree/tests/a.nra":4:31\n',
+                                      "}\n"]
+    problems, _ = module.explain(module.Listing(tables("unknown"), tree), module.Listing(tables("maybe_nil"), tree),
+                                 {}, set())
+    same("migration listings: a changed table", str([line.split(": ")[:2] for line in problems]),
+         "[['tests/a.nra:4', 'table nil_results'], ['tests/a.nra:4', 'table nil_results']]")
+    # BASE lines move to TIP by the diff: a line inserted above line 4.
+    hunks = module.diff_hunks("diff --git a/tests/a.nra b/tests/a.nra\n--- a/tests/a.nra\n+++ b/tests/a.nra\n"
+                              "@@ -2,0 +3 @@\n+// added\n@@ -9 +10,2 @@\n-x\n+y\n+z\n")
+    same("migration listings: diff hunks", str(hunks), "{'tests/a.nra': [(2, 0, 3, 1), (9, 1, 10, 2)]}")
+    same("migration listings: changed lines", str(module.sites_of(hunks)),
+         "[('tests/a.nra', 3), ('tests/a.nra', 10), ('tests/a.nra', 11)]")
+    line_map = module.LineMap(hunks["tests/a.nra"])
+    same("migration listings: lines moved to TIP",
+         str([list(line_map.lines(line)) for line in (1, 4, 9, 12)]), "[[1], [5], [10, 11], [14]]")
+    # Sites: a body extent runs from its tags to its last operation, and the
+    # source map's block starts make it live.
+    spans, declared = module.extents(listing, tree, {"tests/a.nra"})
+    same("migration listings: a body's extent", str(spans), "[('tests/a.nra', 3, 4)]")
+    live = module.live_extents(spans, [(0, 0, "a.nra", 4, 31)])
+    same("migration listings: sites", str(module.site_report(
+        [("tests/a.nra", 3), ("tests/a.nra", 1), ("tests/a.nra", 9)], set(spans), declared, live)),
+        "([('tests/a.nra', 3)], [], [('tests/a.nra', 1), ('tests/a.nra', 9)])")
+    # A module's body holds its members' initializers: each of its lines is
+    # an extent, so a line between them is in no body.
+    module_listing = ['symbols {\n', '  %5 module "M" : M#5 at "/s/tree/tests/a.nra":10:1\n', '}\n', 'body %5 {\n',
+                      '  store %6 : void at "/s/tree/tests/a.nra":11:5\n',
+                      '  store %7 : void at "/s/tree/tests/a.nra":13:5\n', '}\n']
+    module_spans, module_declared = module.extents(module_listing, tree, {"tests/a.nra"})
+    same("migration listings: a module's body", str(module.site_report(
+        [("tests/a.nra", 11), ("tests/a.nra", 12)], set(module_spans), module_declared,
+        module.live_extents(module_spans, [(0, 0, "a.nra", 11, 5)]))),
+        "([('tests/a.nra', 11)], [], [('tests/a.nra', 12)])")
+    same("migration listings: a body no image holds", str(module.site_report(
+        [("tests/a.nra", 3)], set(spans), declared, set())), "([], [('tests/a.nra', 3)], [])")
+    same("migration listings: library modules", str((module.pascal("utf8-reader"),
+                                                     module.module_path("Std.Io.Utf8Reader"))),
+         "('Utf8Reader', 'std/io/utf8-reader.nra')")
 
 
 def migrate_reading() -> None:
@@ -776,10 +1062,16 @@ def migrate_reading() -> None:
     cmake = 'file(WRITE x.nra [=[\nlet a = 1;\n]=])\nset(X [[not neura]])\n'
     blocks = list(module.embedded_blocks("tests/a.cmake", cmake))
     same("migrate: a CMake bracket argument", str([(b[2], b[3]) for b in blocks]), "[('let a = 1;\\n', True)]")
+    regex = 'if(NOT x MATCHES "a(\\\\[[EW][0-9]+\\\\])?:")\nfile(WRITE y.nra [=[\nlet b = 2;\n]=])\n'
+    same("migrate: a '[[' inside a quoted regular expression opens no bracket argument",
+         str([b[2] for b in module.embedded_blocks("tests/a.cmake", regex)]), "['let b = 2;\\n']")
     python = 'A = """let a = 1;\n"""\nB = """let b = "\\\\n";\n"""\nC = r"""let c = 2;"""\nD = """plain text"""\n'
     blocks = list(module.embedded_blocks("tests/a.py", python))
     same("migrate: Python strings, with and without escapes",
          str([b[3] for b in blocks]), "[True, False, True]")
+    nested = "A = \'\'\'let a = 1; \"\"\" x\'\'\'\nB = \"\"\"let b = 2;\"\"\"\n"
+    same("migrate: Python literals read left to right, never overlapping",
+         str([b[2] for b in module.embedded_blocks("tests/a.py", nested)]), str(['let a = 1; """ x', 'let b = 2;']))
     cpp = 'auto s = R"neura(let a = 1;)neura"; auto t = R"(func)";\n'
     blocks = list(module.embedded_blocks("tests/a.cpp", cpp))
     same("migrate: C++ raw strings", str([b[2] for b in blocks]), "['let a = 1;', 'func']")
@@ -841,6 +1133,37 @@ def migrate_reading() -> None:
                              capture_output=True, text=True)
     same("migrate: a demonstration runs only with --dry-run",
          str(refusal.returncode == 2 and "runs only with --dry-run" in refusal.stderr), "True")
+
+    # A test of a standard library area is checked with the area's support
+    # modules, as its CTest entry passes them (tests/stdlib/area.cmake).
+    same("migrate: the support directory of a test", str([
+        module.support_directory(path) and module.support_directory(path).relative_to(module.ROOT).as_posix()
+        for path in ("tests/stdlib/crypto-pki/certificate-tests.nra", "tests/stdlib/crypto-pki/traps/x.nra",
+                     "tests/stdlib/json/json-tests.nra", "tests/ui/names/x.nra", "stdlib/std/json.nra")]),
+         str(["tests/stdlib/crypto-pki/support", "tests/stdlib/crypto-pki/support", None, None, None]))
+
+    # The tags category's spelling: '#' before a capitalised name or a tag
+    # group, and not a C preprocessor line, a CMake bracket comment, a
+    # colour, an HTML entity, or a Python comment.
+    tags = re.compile(module.CATEGORIES["tags"].spelling)
+    same("migrate: the tag spelling", str([bool(tags.search(text)) for text in (
+        "#Deprecated", "    #[Final, Since(\"0.3.1\")]", "func(#Note(\"x\") v: int)", "#include <x>", "#endif",
+        "#[[ a bracket comment ]]", "#[=[ another ]=]", "color: #fff;", "&#38;", "# Note: a comment",
+        r'"let x = 1;\n#Pure\nlet f = 2;"', r'"\n#[Final]"', "sin#Pure", r"\n#endif")]),
+         str([True, True, True] + [False] * 7 + [True, True, False, False]))
+
+    # A re-blessed expectation that no source edit reached is kept only where
+    # each changed line is the old one with the printed tag form replaced.
+    printed = module.CATEGORIES["tags"].printed
+    pattern = re.compile(printed[0])
+    before = "  = note: an #Internal declaration is usable only from 'acme'\n5 |  .Internal\n"
+    same("migrate: an expectation changed by the printed form alone", str([
+        module.printed_only(before, before.replace("#Internal", ".Internal"), pattern, printed[1]),
+        module.printed_only(before, before.replace("#Internal", ".Internal").replace("acme", "other"), pattern,
+                            printed[1]),
+        module.printed_only(before, before + "extra\n", pattern, printed[1]),
+        module.printed_only("color #fff and C#\n", "color .fff and C.\n", pattern, printed[1])]),
+        "[True, False, False, False]")
 
     # --verify compares blobs of the produced tree and of the commit.
     produced = module.tree_blobs("100644 aaa 0\ta.nra\n100644 bbb 0\tb.nra\n160000 ccc 0\tthird_party/x\n")
@@ -1022,6 +1345,21 @@ def main() -> int:
         "docs/diagnostics/E0101.md": "# E0101: invalid character\n\n<!-- diagnostic: not reproducible: bytes -->\n\n"
                                      "<!-- example: check -->\n```neura\nlet x = 1;\n```\n",
         "tests/ui/lexer/a.stderr": "error[E0101]: invalid character\n"}, None)
+    ui_page = ("# E0101: invalid character\n\n<!-- diagnostic: failing example: tests/ui/lexer/deep.nra -->\n\n"
+               "<!-- example: fragment: schematic -->\n```neura\nlet x = $;\n```\n\n"
+               "<!-- example: check -->\n```neura\nlet x = 1;\n```\n")
+    ui_test = {"docs/diagnostics/E0101.md": ui_page, "tests/ui/lexer/deep.nra": "let x = $;\n",
+               "tests/ui/lexer/deep.stderr": "error[E0101]: invalid character\n"}
+    diagnostics("a UI test named as the failing example", ui_test, None)
+    diagnostics("a UI test named as the failing example that does not exist",
+                {**ui_test, "tests/ui/lexer/deep.nra": None, "tests/ui/lexer/deep.stderr": None},
+                "the failing example tests/ui/lexer/deep.nra does not exist")
+    diagnostics("a UI test named as the failing example that reports another code",
+                {**ui_test, "tests/ui/lexer/deep.stderr": "error[E0102]: x\n\nerror[E0101]: invalid character\n"},
+                "the failing example tests/ui/lexer/deep.nra reports E0102 first, not E0101")
+    diagnostics("a failing example named outside tests/ui",
+                {**ui_test, "docs/diagnostics/E0101.md": ui_page.replace("tests/ui/lexer/deep.nra", "docs/deep.nra")},
+                "the failing example docs/deep.nra is not a .nra file under tests/ui")
     reserved = {
         "src/util/diagnostic_codes.def": DIAGNOSTIC_FILES["src/util/diagnostic_codes.def"]
                                      .replace("NEURA_DIAGNOSTIC", "NEURA_RESERVED_DIAGNOSTIC"),
@@ -1072,6 +1410,9 @@ def main() -> int:
     inventory("a shard that ran another shard's entry", "ran", "b: ran but was not selected", cases=passed, extra=shard)
     inventory_shards()
     windows_binaries()
+    emsdk()
+    web_media_types()
+    web_output_encoding()
 
     site("a site that follows the rules", {}, None)
     home("a missing file", 'src="assets/logo.png"', 'src="assets/none.png"', "site/assets/none.png does not exist")
@@ -1139,6 +1480,7 @@ def main() -> int:
     numeric_source_syntax()
     site_build()
     expectation_shift()
+    tag_substitution()
     migration_images()
     migrate_reading()
 

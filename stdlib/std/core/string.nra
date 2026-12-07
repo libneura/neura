@@ -1,13 +1,13 @@
-let charsets = import:Std.Text.Charsets;
-let formatting = import:Std.Io.Internal.Formatting;
-let regex = import:Std.Text.Regex;
-let result = import:Std.Core.Result;
-let string_builder = import:Std.Core.StringBuilder;
-let unicode_case = import:Std.Text.Internal.UnicodeCase;
-let unicode_scalars = import:Std.Text.Scalars;
-let strings = import:Std.Text.Strings;
-let text_kernels = import:Std.Internal.Kernels.Text;
-let variadic = import:Std.Core.Variadic;
+import Std.Text.Charsets as charsets;
+import Std.Io.Internal.Formatting as formatting;
+import Std.Text.Regex as regex;
+import Std.Core.Result as result;
+import Std.Core.StringBuilder as string_builder;
+import Std.Text.Internal.UnicodeCase as unicode_case;
+import Std.Text.Scalars as unicode_scalars;
+import Std.Text.Strings as strings;
+import Std.Internal.Kernels.Text as text_kernels;
+import Std.Core.Variadic as variadic;
 
 /// @brief The primitive companion for immutable UTF-8 text.
 /// @see [Std.Core.String](https://github.com/Kayyo321/neura/wiki/Stdlib-Core-String)
@@ -320,7 +320,7 @@ export let String = module:strings (
 
     /// @brief Removes leading and trailing code points through U+0020.
     .[NoDiscard, Pure, ThreadSafe]
-    export let.override trim = func(s: string) -> string {
+    export override let trim = func(s: string) -> string {
         last start = text_kernels.blank_prefix_length(s) as int;
         let end = text_kernels.blank_suffix_start(s) as int;
         if (end < start) {
@@ -358,7 +358,7 @@ export let String = module:strings (
 
     /// @brief CR, LF, and CRLF each end a line. An empty string has no lines.
     .[Pure, ThreadSafe]
-    export let.override lines = func(s: string) -> string[list] {
+    export override let lines = func(s: string) -> string[list] {
         last pieces: string[list] = new;
         let start = 0;
         let i = 0;

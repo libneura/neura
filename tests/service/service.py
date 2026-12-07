@@ -28,6 +28,8 @@ import time
 from pathlib import Path
 
 REPOSITORY = Path(__file__).resolve().parents[2]
+# NEURA_TEST_TIMEOUT_SCALE comes from CMake (docs/ContinuousIntegration.md).
+TIMEOUT_SCALE = int(os.environ.get("NEURA_TEST_TIMEOUT_SCALE", "1"))
 
 failures: list[str] = []
 
@@ -223,7 +225,7 @@ def off_default(work: Work) -> None:
                                       cwd=work.root).returncode, b"", b""
     check(status == 0, "case 1: plain neura-run")
     tests = work.root / "suite.nra"
-    tests.write_text("let test = import:Std.Test;\n\nlet Suite = module (\n"
+    tests.write_text("import Std.Test as test;\n\nlet Suite = module (\n"
                      "    export let test_adds = func() -> void {\n        test.assert(1 + 1 == 2);\n    };\n);\n")
     status, out, _ = work.run(["test", str(tests)])
     check(status == 0, "case 2: plain neura test")
@@ -1428,7 +1430,7 @@ def login_suite(work: Work) -> None:
     check((result.returncode, result.stdout, result.stderr) == (0, b"Hello, World!\n", b""),
           "case 1: plain neura run with a supervisor running and login start registered")
     tests = work.root / "suite.nra"
-    tests.write_text("let test = import:Std.Test;\n\nlet Suite = module (\n"
+    tests.write_text("import Std.Test as test;\n\nlet Suite = module (\n"
                      "    export let test_adds = func() -> void {\n        test.assert(1 + 1 == 2);\n    };\n);\n")
     result = subprocess.run([str(neura), "test", str(tests)], capture_output=True, env=work.env, cwd=work.root)
     check(result.returncode == 0, "case 2: plain neura test with a supervisor running")
@@ -1564,16 +1566,44 @@ def isolation_suite(work: Work) -> None:
 
     # Simultaneous launches that write globals, statics and files.
     state = program(work, "state")
-    processes = []
-    for index in range(8):
-        processes.append(subprocess.Popen([str(work.neura), "run", "--runtime=required", state, "--",
-                                           f"launch{index}", f"file{index}.txt"], stdin=subprocess.PIPE,
-                                          stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=work.env,
-                                          cwd=work.root))
+
+    def start_launch(index: int, neura: Path = work.neura) -> subprocess.Popen:
+        return subprocess.Popen([str(neura), "run", "--runtime=required", state, "--", f"launch{index}",
+                                 f"file{index}.txt"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                stderr=subprocess.PIPE, env=work.env, cwd=work.root)
+
+    processes = [start_launch(index) for index in range(8)]
+    # How a launch ended that is not started again.
+    ended: dict[int, tuple[bytes, bytes]] = {}
+    if TIMEOUT_SCALE > 1:
+        # The client's limits are fixed (Service030.md: 250 ms for a running
+        # supervisor's Welcome, inside 2 seconds), and a build that needs a
+        # timeout scale can miss them when eight clients arrive at once: such
+        # a launch ends with status 5 and nothing ran. It is started again
+        # here, alone, and said; the checks below are the same, and need all
+        # eight to run at once.
+        starts = dict.fromkeys(range(8), 1)
+        deadline = time.monotonic() + 10 * TIMEOUT_SCALE
+        while time.monotonic() < deadline and len(assigned_workers(work)) < 8:
+            for index, process in enumerate(processes):
+                if index in ended or process.poll() is None:
+                    continue
+                out, err = process.communicate()
+                if process.returncode != 5 or b"did not start within 2 seconds" not in err or starts[index] == 4:
+                    ended[index] = (out, err)
+                    continue
+                starts[index] += 1
+                print(f"isolation: launch{index} did not reach the service in time; start {starts[index]}")
+                processes[index] = start_launch(index)
+                wait_until(lambda: (work.root / f"file{index}.txt").exists() or processes[index].poll() is not None,
+                           10 * TIMEOUT_SCALE)
+            time.sleep(0.05)
     check(wait_until(lambda: len(assigned_workers(work)) == 8 and all(
-        (work.root / f"file{i}.txt").exists() for i in range(8))), "isolation: eight launches run at once")
+        (work.root / f"file{i}.txt").exists() for i in range(8)), 10 * TIMEOUT_SCALE),
+        "isolation: eight launches run at once")
     pids = set(assigned_workers(work))
-    results = [process.communicate(b"\n", timeout=60) for process in processes]
+    results = [ended[index] if index in ended else process.communicate(b"\n", timeout=60)
+               for index, process in enumerate(processes)]
     isolated = all(out == f"launch{i}: launches 1, count 1000\n".encode() for i, (out, _) in enumerate(results))
     if not isolated:
         # Say how each launch ended, so a failed launch is told apart from a slow one.

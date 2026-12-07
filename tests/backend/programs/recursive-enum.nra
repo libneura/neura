@@ -1,7 +1,7 @@
 // A payload enum is stored inline, and a payload that holds its own enum, here through a tuple, is boxed: the enum
 // keeps one word for it (docs/lang/Types.md, "Recursive enums"). Until 0.3.1 this program was rejected (E0448).
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let Expression = enum (Number(int), Sum([Expression, Expression]));
 
@@ -11,7 +11,7 @@ let evaluate = func(expression: Expression) -> int => match (expression) {
 };
 
 let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let sum = Expression.Sum([Expression.Number(1), Expression.Sum([Expression.Number(2), Expression.Number(3)])]);
         console.print_line(evaluate(sum).to_string());
         return program.ExitCode.Ok;

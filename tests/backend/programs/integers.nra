@@ -1,8 +1,8 @@
 // Integer semantics: truncating division and remainder, checked conversions,
 // the int and byte aliases, collection length, and boundary literals. Each
 // check prints its label when the computed value matches.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let Integers = module:program.Entry (
     let report = func(holds: bool, label: string) -> void {
@@ -51,7 +51,7 @@ let Integers = module:program.Entry (
         return pick(x + 1, y * z);
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         report(quotient(7, 2) == 3, "7 / 2 = 3");
         report(quotient(-7, 2) == -3, "-7 / 2 = -3");
         report(quotient(7, -2) == -3, "7 / -2 = -3");

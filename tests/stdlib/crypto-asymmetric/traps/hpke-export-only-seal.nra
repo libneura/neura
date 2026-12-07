@@ -1,11 +1,11 @@
 // status: 134
 // stderr: explicit program failure \(trap reason 3\): invalid state: an export-only HPKE context cannot seal
-let.promote _ = import:Std.Core.Result;
-let hpke = import:Std.Crypto.Asymmetric.Hpke;
-let program = import:Std.Program;
+import * from Std.Core.Result;
+import Std.Crypto.Asymmetric.Hpke as hpke;
+import Std.Program as program;
 
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let ikm: uint8[list] = new;
         for (let i = 0; i < 32; i++) {
             ikm.append(i as uint8);

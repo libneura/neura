@@ -1,5 +1,5 @@
-let.promote _ = import:Std.Core.Error;
-let.promote _ = import:Std.Core.Result;
+import * from Std.Core.Error;
+import * from Std.Core.Result;
 
 /// @brief Percent-encoding of URI components (RFC 3986 section 2.1) and of HTML form data
 /// (application/x-www-form-urlencoded).

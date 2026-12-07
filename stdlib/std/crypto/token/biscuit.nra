@@ -1,12 +1,12 @@
-let authorizer = import:Std.Crypto.Internal.BiscuitAuthorizer;
-let datalog = import:Std.Crypto.Internal.BiscuitDatalog;
-let ecdsa = import:Std.Crypto.Asymmetric.Ecdsa;
-let ed25519 = import:Std.Crypto.Asymmetric.Ed25519;
-let externals = import:Std.Crypto.Internal.BiscuitExternals;
-let keys = import:Std.Crypto.Internal.BiscuitKeys;
-let wire = import:Std.Crypto.Internal.BiscuitWire;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Core.Unit;
+import Std.Crypto.Internal.BiscuitAuthorizer as authorizer;
+import Std.Crypto.Internal.BiscuitDatalog as datalog;
+import Std.Crypto.Asymmetric.Ecdsa as ecdsa;
+import Std.Crypto.Asymmetric.Ed25519 as ed25519;
+import Std.Crypto.Internal.BiscuitExternals as externals;
+import Std.Crypto.Internal.BiscuitKeys as keys;
+import Std.Crypto.Internal.BiscuitWire as wire;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
 
 /// @brief Signed Biscuit tokens and bounded Datalog authorization.
 /// @see [Std.Crypto.Token.Biscuit](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Biscuit)

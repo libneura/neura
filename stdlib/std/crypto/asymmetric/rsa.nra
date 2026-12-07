@@ -1,17 +1,17 @@
-let.promote _ = import:Std.Core.Error;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Crypto.Algorithm;
-let.promote _ = import:Std.Crypto.Core.SecretBytes;
-let.promote _ = import:Std.Crypto.PrivateKey;
-let constant_time = import:Std.Crypto.Core.ConstantTime;
-let crypto_policy = import:Std.Crypto.Core.CryptoPolicy;
-let drbg = import:Std.Crypto.Random.ChaCha20Drbg;
-let entropy = import:Std.Crypto.Random.Entropy;
-let error = import:Std.Core.Error;
-let hashing = import:Std.Core.Hash;
-let mp = import:Std.Crypto.Internal.Mp;
-let rsa_core = import:Std.Crypto.Internal.RsaCore;
-let words = import:Std.Crypto.Internal.Words;
+import * from Std.Core.Error;
+import * from Std.Core.Result;
+import * from Std.Crypto.Algorithm;
+import * from Std.Crypto.Core.SecretBytes;
+import * from Std.Crypto.PrivateKey;
+import Std.Crypto.Core.ConstantTime as constant_time;
+import Std.Crypto.Core.CryptoPolicy as crypto_policy;
+import Std.Crypto.Random.ChaCha20Drbg as drbg;
+import Std.Crypto.Random.Entropy as entropy;
+import Std.Core.Error as error;
+import Std.Core.Hash as hashing;
+import Std.Crypto.Internal.Mp as mp;
+import Std.Crypto.Internal.RsaCore as rsa_core;
+import Std.Crypto.Internal.Words as words;
 
 /// @brief RSA keys and key generation (FIPS 186-5, appendix A.1.3; RFC 8017) for Std.Crypto.Asymmetric.RsaPss,
 /// RsaOaep and RsaPkcs1v15 (Stdlib.md section 21.8).
@@ -73,6 +73,7 @@ export let Rsa = module (
     .[Final, Since("0.3.0")]
     export let RsaPublicKey = class (
         /// @brief The numbers and their arithmetic (library use).
+        .Internal
         export last core: rsa_core.PublicCore;
 
         /// @brief The key of the big-endian n and e. A modulus outside 1024 to 16384 bits, an even modulus, or
@@ -97,14 +98,14 @@ export let Rsa = module (
         .NoDiscard
         export let exponent = func -> uint8[list] => rsa_core.strip(mp.to_bytes_be(core.e, core.e.length * 4));
 
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not key: RsaPublicKey) {
                 return false;
             }
             return constant_time.ct_eq(modulus(), key.modulus()) && constant_time.ct_eq(exponent(), key.exponent());
         };
 
-        export let.override hash_code = func -> uint32 {
+        export override let hash_code = func -> uint32 {
             let h: uint32 = 65537;
             for (let b in core.n_bytes) {
                 h = hashing.combine(h, b as uint32);
@@ -112,7 +113,7 @@ export let Rsa = module (
             return h;
         };
 
-        export let.override to_string = func -> string => "RsaPublicKey(" .. core.bits.to_string() .. " bits)";
+        export override let to_string = func -> string => "RsaPublicKey(" .. core.bits.to_string() .. " bits)";
     );
 
     /// @brief An RSA private key in CRT form. `expose` gives the concatenated big-endian numbers d, p, q, dP, dQ
@@ -123,6 +124,7 @@ export let Rsa = module (
         /// @brief The public key.
         export last public_key: RsaPublicKey;
         /// @brief The CRT arithmetic (library use).
+        .Internal
         export last core: rsa_core.PrivateCore;
         last material: SecretBytes;
 
@@ -177,7 +179,7 @@ export let Rsa = module (
         export let bits = func -> int => public_key.bits();
 
         /// @brief A fixed placeholder for the private key.
-        export let.override to_string = func -> string => "RsaPrivateKey(<redacted>)";
+        export override let to_string = func -> string => "RsaPrivateKey(<redacted>)";
     );
 
     /// @brief d || p || q || dP || dQ || qInv, d at k bytes and the others at ceil(k / 2) bytes.
@@ -355,7 +357,7 @@ export let Rsa = module (
             return entropy.os_bytes(count);
         };
 
-        export let.override to_string = func -> string => "ByteSource(<redacted>)";
+        export override let to_string = func -> string => "ByteSource(<redacted>)";
     );
 
     /// @brief Miller-Rabin (FIPS 186-5, appendix B.3.1) on odd w with `iterations` random bases.

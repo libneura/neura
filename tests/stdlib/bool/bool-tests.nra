@@ -1,8 +1,8 @@
-let bools = import:Std.Core.Bool;
-let error = import:Std.Core.Error;
-let ordering = import:Std.Core.Ordering;
-let result = import:Std.Core.Result;
-let test = import:Std.Test;
+import Std.Core.Bool as bools;
+import Std.Core.Error as error;
+import Std.Core.Ordering as ordering;
+import Std.Core.Result as result;
+import Std.Test as test;
 
 let BoolTests = module (
     let check_error = func(parsed: result.Result<bool>, expected_kind: error.ParseErrorKind, expected_offset: int,

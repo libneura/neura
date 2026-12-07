@@ -1,5 +1,6 @@
-let.promote _ = import:Std.Core.Error;
-let.promote wide = import:Std.Core.Internal.WideUint;
+import * from Std.Core.Error;
+import Std.Core.Internal.WideUint as wide;
+import * from Std.Core.Internal.WideUint;
 
 /// @brief Float text conversion and bit-level helpers shared by the float companion modules (Stdlib.md sections
 /// 7.3 and 7.5).

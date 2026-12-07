@@ -1,4 +1,4 @@
-let words = import:Std.Crypto.Internal.Words;
+import Std.Crypto.Internal.Words as words;
 
 /// @brief The Keccak-p[1600] sponge of FIPS 202 with a chosen rate, domain-separation byte and round count
 /// (24 for SHA-3, SHAKE and SP 800-185, 12 for TurboSHAKE). Internal. The round constants and rotation offsets
@@ -89,7 +89,7 @@ export let Keccak = module (
             }
         };
 
-        export let.override to_string = func -> string => "Keccak.Permutation(<redacted>)";
+        export override let to_string = func -> string => "Keccak.Permutation(<redacted>)";
     );
 
     /// @brief A sponge: absorb, then squeeze. The first squeeze pads with the domain byte and 0x80.
@@ -194,6 +194,6 @@ export let Keccak = module (
 
         let permute = func => permutation.apply(lanes, first_round);
 
-        export let.override to_string = func -> string => "Keccak.Sponge(<redacted>)";
+        export override let to_string = func -> string => "Keccak.Sponge(<redacted>)";
     );
 );

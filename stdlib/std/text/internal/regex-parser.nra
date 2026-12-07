@@ -1,6 +1,6 @@
-let error = import:Std.Core.Error;
-let scalar_values = import:Std.Text.Scalars;
-let strings = import:Std.Text.Strings;
+import Std.Core.Error as error;
+import Std.Text.Scalars as scalar_values;
+import Std.Text.Strings as strings;
 
 /// @brief The regular expression parser (Stdlib.md section 8.4): a recursive-descent parser from pattern text
 /// to a syntax tree.
@@ -40,7 +40,7 @@ export let RegexParser = module (
         };
 
         /// @brief Names the link.
-        export let.override to_string = func -> string => "NodeLink";
+        export override let to_string = func -> string => "NodeLink";
     );
 
     /// @brief The maximum accepted explicit repetition count.
@@ -655,7 +655,7 @@ export let RegexParser = module (
         };
 
         /// @brief Names the parser and its position.
-        export let.override to_string = func -> string => "Parser(at " .. position.to_string() .. ")";
+        export override let to_string = func -> string => "Parser(at " .. position.to_string() .. ")";
     );
 
     /// @brief The ranges of \d, \w, and \s (by their lowercase letter) or of their negations (by the uppercase

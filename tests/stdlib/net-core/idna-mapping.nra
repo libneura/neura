@@ -1,5 +1,5 @@
-let idna = import:Std.Net.Core.Idna;
-let test = import:Std.Test;
+import Std.Net.Core.Idna as idna;
+import Std.Test as test;
 
 let MappingCases = module (
     export let test_case_width_and_dots = func {

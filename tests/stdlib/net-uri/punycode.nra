@@ -1,7 +1,7 @@
-let errors = import:Std.Core.Error;
-let punycode = import:Std.Net.Core.Punycode;
-let strings = import:Std.Text.Strings;
-let test = import:Std.Test;
+import Std.Core.Error as errors;
+import Std.Net.Core.Punycode as punycode;
+import Std.Text.Strings as strings;
+import Std.Test as test;
 
 // Punycode (RFC 3492): the section 7.1 sample strings, overflow and malformed input.
 let PunycodeTests = module (

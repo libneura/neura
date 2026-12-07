@@ -26,27 +26,32 @@ struct PrimitiveWrapper {
     std::string_view path;
 };
 
+// The companion of each primitive, by the primitive's type name. Lowering
+// finds a companion here (primitive_wrapper), and the linker accepts a
+// `$primitive` dependency only on a module listed here.
+inline constexpr std::pair<std::string_view, PrimitiveWrapper> primitive_wrappers[] = {
+    {"bool", {"Bool", "std/core/bool.nra"}},
+    {"string", {"String", "std/core/string.nra"}},
+    {"int8", {"Int8", "std/core/int8.nra"}},
+    {"int16", {"Int16", "std/core/int16.nra"}},
+    {"int32", {"Int32", "std/core/int32.nra"}},
+    {"int64", {"Int64", "std/core/int64.nra"}},
+    {"uint8", {"UInt8", "std/core/u-int8.nra"}},
+    {"uint16", {"UInt16", "std/core/u-int16.nra"}},
+    {"uint32", {"UInt32", "std/core/u-int32.nra"}},
+    {"uint64", {"UInt64", "std/core/u-int64.nra"}},
+    {"float16", {"Float16", "std/core/float16.nra"}},
+    {"bfloat16", {"BFloat16", "std/core/b-float16.nra"}},
+    {"float32", {"Float32", "std/core/float32.nra"}},
+    {"float64", {"Float64", "std/core/float64.nra"}},
+};
+
 inline std::optional<PrimitiveWrapper> primitive_wrapper(const IrType& type) {
-    static constexpr std::pair<std::string_view, PrimitiveWrapper> wrappers[] = {
-        {"bool", {"Bool", "std/core/bool.nra"}},
-        {"string", {"String", "std/core/string.nra"}},
-        {"int8", {"Int8", "std/core/int8.nra"}},
-        {"int16", {"Int16", "std/core/int16.nra"}},
-        {"int32", {"Int32", "std/core/int32.nra"}},
-        {"int64", {"Int64", "std/core/int64.nra"}},
-        {"uint8", {"UInt8", "std/core/u-int8.nra"}},
-        {"uint16", {"UInt16", "std/core/u-int16.nra"}},
-        {"uint32", {"UInt32", "std/core/u-int32.nra"}},
-        {"uint64", {"UInt64", "std/core/u-int64.nra"}},
-        {"float16", {"Float16", "std/core/float16.nra"}},
-        {"bfloat16", {"BFloat16", "std/core/b-float16.nra"}},
-        {"float32", {"Float32", "std/core/float32.nra"}},
-        {"float64", {"Float64", "std/core/float64.nra"}},
-    };
     if (type.kind != TypeKind::Bool && type.kind != TypeKind::String &&
         type.kind != TypeKind::Integer && type.kind != TypeKind::Float) return std::nullopt;
-    const auto found = std::ranges::find_if(wrappers, [&](const auto& entry) { return entry.first == type.name; });
-    return found == std::end(wrappers) ? std::nullopt : std::optional{found->second};
+    const auto found =
+        std::ranges::find_if(primitive_wrappers, [&](const auto& entry) { return entry.first == type.name; });
+    return found == std::end(primitive_wrappers) ? std::nullopt : std::optional{found->second};
 }
 
 // The contracts of Std.Core.Arithmetic that a primitive's companion declares.
@@ -60,6 +65,13 @@ inline std::vector<std::string_view> companion_contract_names(const IrType& prim
     if (primitive.kind == TypeKind::Float) return {"Additive", "Multiplicative", "Parseable"};
     if (primitive.kind == TypeKind::Bool) return {"Ordered", "Parseable"};
     return {};
+}
+
+// Whether `name` in the library file `path` is the companion of a primitive.
+inline bool primitive_companion(std::string_view path, std::string_view name) {
+    return std::ranges::any_of(primitive_wrappers, [&](const auto& entry) {
+        return entry.second.path == path && entry.second.module == name;
+    });
 }
 
 // Whether `module` is the companion of `primitive`: the module and the library

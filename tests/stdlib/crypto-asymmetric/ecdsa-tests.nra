@@ -1,10 +1,10 @@
 // test-options: --gpu=off --max-steps 100000000000
-let.promote _ = import:Std.Crypto.Algorithm;
-let ecdh = import:Std.Crypto.Asymmetric.Ecdh;
-let ecdsa = import:Std.Crypto.Asymmetric.Ecdsa;
-let hex = import:Std.Encoding.Hex;
-let test = import:Std.Test;
-let vectors = import:EcdsaVectors;
+import * from Std.Crypto.Algorithm;
+import Std.Crypto.Asymmetric.Ecdh as ecdh;
+import Std.Crypto.Asymmetric.Ecdsa as ecdsa;
+import Std.Encoding.Hex as hex;
+import Std.Test as test;
+import EcdsaVectors as vectors;
 
 // Deterministic ECDSA against RFC 6979 appendix A.2.5-A.2.7 and OpenSSL's deterministic ECDSA
 // (support/ecdsa-vectors.nra, scripts/crypto-vectors/gen-asymmetric-ecdsa.py).

@@ -15,11 +15,11 @@ def run(script):
                          text=True, check=True).stdout
     return out.rstrip('\n').split('\n')
 
-SUPPORT = r'''let error = import:Std.Core.Error;
-let optional = import:Std.Core.Optional;
-let regex = import:Std.Text.Regex;
-let result = import:Std.Core.Result;
-let test = import:Std.Test;
+SUPPORT = r'''import Std.Core.Error as error;
+import Std.Core.Optional as optional;
+import Std.Text.Regex as regex;
+import Std.Core.Result as result;
+import Std.Test as test;
 
 // Shared checks for the regex tests. `check` compares find_all with an
 // expected list holding, per match, the start and end byte offsets of group
@@ -102,7 +102,7 @@ def emit(lines, out_file, module, header, per):
         body += [l.replace('        check(', '        regex_check.check(') for l in chunk]
         body.append('    };')
         body.append('')
-    src = 'let regex_check = import:RegexCheck;\n\n' + header + 'let %s = module (\n' % module + '\n'.join(body).rstrip('\n') + '\n);\n'
+    src = 'import RegexCheck as regex_check;\n\n' + header + 'let %s = module (\n' % module + '\n'.join(body).rstrip('\n') + '\n);\n'
     open(out_file, 'w').write(src)
 
 COMMON = '''// Python ran each pattern with re.ASCII and the IGNORECASE, MULTILINE, and

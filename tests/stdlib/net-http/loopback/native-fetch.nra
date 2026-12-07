@@ -1,18 +1,18 @@
-let console = import:Std.Io.Console;
-let duration = import:Std.Time.Duration;
-let errors = import:Std.Core.Error;
-let fetch = import:Std.Net.Http.Fetch;
-let http = import:Std.Net.Http;
-let lists = import:Std.Collections.Lists;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
-let strings = import:Std.Text.Strings;
-let system_clock = import:Std.Time.SystemClock;
+import Std.Io.Console as console;
+import Std.Time.Duration as duration;
+import Std.Core.Error as errors;
+import Std.Net.Http.Fetch as fetch;
+import Std.Net.Http as http;
+import Std.Collections.Lists as lists;
+import Std.Program as program;
+import Std.Core.Result as result;
+import Std.Text.Strings as strings;
+import Std.Time.SystemClock as system_clock;
 
 // The Python fixture supplies only loopback URLs. Both public clients must
 // preserve the host's typed errors and finish within the request deadline.
 let NativeFetch = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         if (args[2] == "overlap") {
             console.print_line(overlap(args[1]));
             return program.ExitCode.Ok;

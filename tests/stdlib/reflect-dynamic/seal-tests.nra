@@ -1,18 +1,19 @@
 // Seals (docs/design/Reflect030.md, The descriptor model): a type declared without `export`, or in a module
 // programs cannot import, is not in the reflection universe. A constructor or method that takes one is listed,
 // with the parameter's type unknown, and cannot be called dynamically.
-let grpc = import:Std.Net.Rpc.Grpc;
-let h2 = import:Std.Net.Http.H2;
-let json = import:Std.Encoding.Json;
-let random = import:Std.Random.Random;
-let registry = import:Std.Reflect.Core.TypeRegistry;
-let spiffe = import:Std.Net.Tls.Spiffe;
-let string_maps = import:Std.Collections.StringMap;
-let builders = import:Std.Core.StringBuilder;
-let test = import:Std.Test;
-let types = import:Std.Reflect.Type.TypeDescriptor;
-let uri = import:Std.Net.Core.Uri;
-let urn = import:Std.Net.Core.Urn;
+import Std.Net.Rpc.Grpc as grpc;
+import Std.Net.Http.H2 as h2;
+import Std.Encoding.Json as json;
+import Std.Random.Random as random;
+import Std.Reflect.Core.TypeRegistry as registry;
+import Std.Net.Tls.Spiffe as spiffe;
+import Std.Collections.StringMap as string_maps;
+import Std.Core.StringBuilder as builders;
+import Std.Concurrent.Channel as channels;
+import Std.Test as test;
+import Std.Reflect.Type.TypeDescriptor as types;
+import Std.Net.Core.Uri as uri;
+import Std.Net.Core.Urn as urn;
 
 let SealTests = module (
     export let test_no_seal_is_in_the_universe = func() -> void {
@@ -21,7 +22,7 @@ let SealTests = module (
         test.assert(types.of<grpc.ServerStream>() != nil);
         test.assert(types.of<string_maps.StringMap<int32>>() != nil);
         for (let name in ["StringBuilder.Seal", "Random.Seal", "Uri.Seal", "Urn.Seal", "Spiffe.Seal", "H2.Seal",
-            "Grpc.Seal", "StringMap.Seal"]) {
+            "Grpc.Seal", "StringMap.Seal", "Channel.Seal"]) {
             test.assert(registry.find_name(name) == nil);
         }
         for (let i: int = 0; i < registry.count(); i++) {
@@ -32,13 +33,23 @@ let SealTests = module (
     export let test_sealed_constructors_take_an_unknown_type = func() -> void {
         for (let described in [types.of<random.Random>(), types.of<builders.StringBuilder>(), types.of<uri.Uri>(),
             types.of<urn.Urn>(), types.of<spiffe.SpiffeId>(), types.of<h2.H2Client>(), types.of<grpc.ServerStream>()]) {
-            let sealed = 0;
+            let sealed_ = 0;
             for (let constructor in described.constructors) {
                 if (constructor.parameters.length > 0 && constructor.parameters[0].type_name() == "?") {
-                    sealed++;
+                    sealed_++;
                 }
             }
-            test.assert_equal_int32(1, sealed);
+            test.assert_equal_int32(1, sealed_);
+        }
+    };
+
+    export let test_only_open_makes_a_channel_identity_or_end = func() -> void {
+        // A channel's identity and its three ends take Channel's seal, so reflection cannot wrap a channel
+        // as an end of another element type, or make a closer from a receiving end.
+        for (let described in [types.of<channels.State>(), types.of<channels.Sender<int32>>(),
+            types.of<channels.Receiver<int32>>(), types.of<channels.Closer<int32>>()]) {
+            test.assert_equal_int32(1, described.constructors.length);
+            test.assert_equal_string("?", described.constructors[0].parameters[0].type_name());
         }
     };
 

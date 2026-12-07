@@ -1,13 +1,13 @@
-let calendar = import:Std.Time.Internal.Calendar;
-let.promote _ = import:Std.Core.Comparable;
-let duration = import:Std.Time.Duration;
-let hashing = import:Std.Core.Hash;
-let local_date = import:Std.Time.LocalDate;
-let local_date_time = import:Std.Time.LocalDateTime;
-let local_time = import:Std.Time.LocalTime;
-let.promote _ = import:Std.Core.Ordering;
-let result = import:Std.Core.Result;
-let zone_offset = import:Std.Time.ZoneOffset;
+import Std.Time.Internal.Calendar as calendar;
+import * from Std.Core.Comparable;
+import Std.Time.Duration as duration;
+import Std.Core.Hash as hashing;
+import Std.Time.LocalDate as local_date;
+import Std.Time.LocalDateTime as local_date_time;
+import Std.Time.LocalTime as local_time;
+import * from Std.Core.Ordering;
+import Std.Core.Result as result;
+import Std.Time.ZoneOffset as zone_offset;
 
 /// @brief A point on the UTC time line: int64 seconds since 1970-01-01T00:00:00Z and a nanosecond adjustment
 /// from 0 through 999,999,999 (Stdlib.md section 12.1).
@@ -108,7 +108,7 @@ export let Instant = module (
 
         /// @brief Tests equality of epoch seconds and nanosecond adjustments.
         /// Reading the argument can run its class hook.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not moment: Instant) {
                 return false;
             }
@@ -117,7 +117,7 @@ export let Instant = module (
 
         /// @brief Combines the hashes of the seconds and nanosecond adjustment.
         .Pure
-        export let.override hash_code = func -> uint32 {
+        export override let hash_code = func -> uint32 {
             return hashing.combine(hashing.combine(17, hashing.of_int64(epoch_seconds)), nanos.hash_code());
         };
 
@@ -125,7 +125,7 @@ export let Instant = module (
         /// nanoseconds are not zero, then Z. Years outside 0000 through 9999 have a sign and at least four
         /// digits; every int64 second count has a text.
         .Pure
-        export let.override to_string = func -> string {
+        export override let to_string = func -> string {
             let [year, month, day] = calendar.civil_of(calendar.floor_div(epoch_seconds, calendar.SecondsPerDay));
             last second_of_day = calendar.floor_mod(epoch_seconds, calendar.SecondsPerDay);
             last time_of_day = second_of_day * calendar.NanosPerSecond + (nanos as int64);

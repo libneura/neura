@@ -1,6 +1,6 @@
-let.promote _ = import:Std.Collections.List;
-let.promote _ = import:Std.Collections.MutableCollection;
-let ordering = import:Std.Core.Ordering;
+import * from Std.Collections.List;
+import * from Std.Collections.MutableCollection;
+import Std.Core.Ordering as ordering;
 
 /// @brief A list that can change. `set` and `swap` are not structural changes.
 /// @see [Std.Collections.MutableList](https://github.com/Kayyo321/neura/wiki/Stdlib-Collections-MutableList)

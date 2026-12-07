@@ -1,7 +1,7 @@
-let.promote _ = import:Std.Core.Error;
-let hashing = import:Std.Core.Hash;
-let.promote _ = import:Std.Net.Core.NetAddress;
-let.promote _ = import:Std.Core.Result;
+import * from Std.Core.Error;
+import Std.Core.Hash as hashing;
+import * from Std.Net.Core.NetAddress;
+import * from Std.Core.Result;
 
 /// @brief Unix-domain socket addresses: a filesystem path, or a name in the Linux abstract namespace
 /// (unix(7)).
@@ -45,7 +45,7 @@ export let UnixAddr = module (
         export let family = func -> AddressFamily => AddressFamily.Unix;
 
         /// @brief Tests whether another object is a `UnixAddr` of the same kind and name.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not address: UnixAddr) {
                 return false;
             }
@@ -54,12 +54,12 @@ export let UnixAddr = module (
 
         /// @brief Combines the kind with the name's hash.
         .Pure
-        export let.override hash_code = func -> uint32 =>
+        export override let hash_code = func -> uint32 =>
             hashing.combine(hashing.of_bool(is_abstract), path.hash_code());
 
         /// @brief The path, or `@` followed by the abstract name.
         .Pure
-        export let.override to_string = func -> string => is_abstract ? "@" .. path : path;
+        export override let to_string = func -> string => is_abstract ? "@" .. path : path;
     );
 
     /// @brief The address of a filesystem path; traps when the path is empty, longer than 107 bytes, or

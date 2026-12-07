@@ -1,7 +1,7 @@
 // A Std.Concurrent handle given to a parallel item (E0602): the item runs in a
 // heap of its own and would update a copy.
-let atomics = import:Std.Concurrent.AtomicInt64;
-let parallel = import:Std.Concurrent.Parallel;
+import Std.Concurrent.AtomicInt64 as atomics;
+import Std.Concurrent.Parallel as parallel;
 
 let bump = func(counter: atomics.AtomicInt64) -> int64 => counter.add(1);
 

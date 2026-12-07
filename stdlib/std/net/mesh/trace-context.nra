@@ -1,9 +1,9 @@
-let baggages = import:Std.Net.Mesh.Baggage;
-let.promote _ = import:Std.Core.Optional;
-let parents = import:Std.Net.Mesh.TraceParent;
-let.promote _ = import:Std.Random.Random;
-let.promote _ = import:Std.Core.Result;
-let states = import:Std.Net.Mesh.TraceState;
+import Std.Net.Mesh.Baggage as baggages;
+import * from Std.Core.Optional;
+import Std.Net.Mesh.TraceParent as parents;
+import * from Std.Random.Random;
+import * from Std.Core.Result;
+import Std.Net.Mesh.TraceState as states;
 
 /// @brief The W3C trace context carried by a request: `traceparent`, `tracestate` and `baggage`, with extraction
 /// from and injection into any request type through two header functions.
@@ -63,7 +63,7 @@ export let TraceContext = module (
         };
 
         /// @brief Equal when the parent, state and baggage are.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: TraceContext) {
                 return false;
             }
@@ -71,10 +71,10 @@ export let TraceContext = module (
         };
 
         /// @brief Combines the parts' hashes.
-        export let.override hash_code = func -> uint32 => to_string().hash_code() ^ baggage.hash_code();
+        export override let hash_code = func -> uint32 => to_string().hash_code() ^ baggage.hash_code();
 
         /// @brief Text such as "TraceContext(00-...-01, rojo=1, Baggage(2 members))".
-        export let.override to_string = func -> string => "TraceContext(" .. match (parent) {
+        export override let to_string = func -> string => "TraceContext(" .. match (parent) {
             Optional.Some(p) => p.to_header(),
             Optional.None => "no parent",
         }

@@ -1,7 +1,7 @@
 // The positional calls that named.named.nra writes with labels in
 // parameter order.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let area = func(width: int, height: int) -> int => width * height;
 
@@ -16,7 +16,7 @@ let Box = class (
 );
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let box = new Box(2, 3);
         console.print_line(area(box.width, box.height).to_string());
         console.print_line(area(4, 5).to_string());

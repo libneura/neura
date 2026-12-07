@@ -1,14 +1,14 @@
 // status: 134
 // stderr: explicit program failure \(trap reason 3\): invalid argument: PBES2 IV or nonce has the wrong length
-let keys = import:Std.Crypto.Pki.PrivateKeyInfo;
-let oid = import:Std.Crypto.Pki.Oid;
-let oids = import:Std.Crypto.Pki.Oids;
-let program = import:Std.Program;
-let writer = import:Std.Crypto.Pki.DerWriter;
-let.promote _ = import:Std.Core.Result;
+import Std.Crypto.Pki.PrivateKeyInfo as keys;
+import Std.Crypto.Pki.Oid as oid;
+import Std.Crypto.Pki.Oids as oids;
+import Std.Program as program;
+import Std.Crypto.Pki.DerWriter as writer;
+import * from Std.Core.Result;
 
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         // OneAsymmetricKey v1 with an Ed25519 identifier and a 34-byte private key.
         let key: uint8[list] = new([4, 32]);
         for (let i = 0; i < 32; i++) {

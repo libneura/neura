@@ -1,6 +1,6 @@
 // An unrelated func(int) -> int closure touches a global, which makes the #ThreadSafe Guarded.with unsafe for every
 // closure of that type. E0608 points at the call of `with`, not at the library's tag.
-let guards = import:Std.Concurrent.Guarded;
+import Std.Concurrent.Guarded as guards;
 let counter: int = 0;
 let apply = func(f: func(int) -> int, v: int) -> int => f(v);
 let run = func() {

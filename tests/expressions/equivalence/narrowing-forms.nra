@@ -3,8 +3,8 @@
 // plain conjunct, a string subject, nested generic types, an else if on an
 // interface, unchanged '?:' and named arguments, an 'is not' guard clause and
 // a snapshot binding.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let Shape = class (
     export let sides: int = 0;
@@ -19,7 +19,7 @@ let Holder = interface (
     let size = func -> int;
 );
 let Bag = class<T> implements Holder (
-    export let.override size = func -> int => 2;
+    export let size = func -> int => 2;
 );
 
 let check = func(flag: bool, scale: int) -> bool => flag;
@@ -70,7 +70,7 @@ let snapshot = func(shape: Shape) -> string {
 };
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line(several(new Circle(), new Circle(), true));
         console.print_line(several(new Circle(), new Shape(), true));
         console.print_line(several(new Circle(), new Circle(), false));

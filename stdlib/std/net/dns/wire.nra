@@ -1,8 +1,8 @@
-let errors = import:Std.Core.Error;
-let names = import:Std.Net.Dns.Name;
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
-let string_maps = import:Std.Collections.StringMap;
+import Std.Core.Error as errors;
+import Std.Net.Dns.Name as names;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
+import Std.Collections.StringMap as string_maps;
 
 /// @brief The DNS wire primitives (RFC 1035 sections 3.1 and 4.1.4): big-endian integers, character-strings and
 /// domain names with message compression.
@@ -170,7 +170,7 @@ export let Wire = module (
         };
 
         /// @brief The text "WireReader(offset N of M)".
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             "WireReader(offset " .. position.to_string() .. " of " .. data.length.to_string() .. ")";
     );
 
@@ -275,7 +275,7 @@ export let Wire = module (
         };
 
         /// @brief The text "WireWriter(N bytes)".
-        export let.override to_string = func -> string => "WireWriter(" .. out.length.to_string() .. " bytes)";
+        export override let to_string = func -> string => "WireWriter(" .. out.length.to_string() .. " bytes)";
     );
 
     /// @brief A truncation error at `at`.

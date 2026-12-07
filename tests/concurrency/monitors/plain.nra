@@ -1,11 +1,10 @@
 // A program without tasks: #Synchronized compiles to plain methods, with no
 // guard and no other cost (Concurrency.md section 8.1). monitors.cmake builds
 // it with and without the tag and requires the same output and statistics.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
-.Synchronized
-let Account = class (
+synchronized let Account = class (
     let balance: int64 = 0;
 
     export let deposit = func(amount: int64) -> int64 {
@@ -17,7 +16,7 @@ let Account = class (
 );
 
 let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let account = new Account();
         for (let i: int64 = 1; i <= 10; i++) {
             account.deposit(i);

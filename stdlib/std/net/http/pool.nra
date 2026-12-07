@@ -1,14 +1,14 @@
-let clocks = import:Std.Time.Clock;
-let dates = import:Std.Net.Http.Date;
-let durations = import:Std.Time.Duration;
-let errors = import:Std.Core.Error;
-let http = import:Std.Net.Http;
-let instants = import:Std.Time.Instant;
-let methods = import:Std.Net.Http.Method;
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
-let services = import:Std.Net.Service;
-let strings = import:Std.Text.Strings;
+import Std.Time.Clock as clocks;
+import Std.Net.Http.Date as dates;
+import Std.Time.Duration as durations;
+import Std.Core.Error as errors;
+import Std.Net.Http as http;
+import Std.Time.Instant as instants;
+import Std.Net.Http.Method as methods;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
+import Std.Net.Service as services;
+import Std.Text.Strings as strings;
 
 /// @brief The client pool: per-host concurrency limits and idempotency-aware retries around an
 /// `Std.Net.Http.Transport`.
@@ -149,7 +149,7 @@ export let Pool = module (
         };
 
         /// @brief The text "HostLimits(default N)".
-        export let.override to_string = func -> string => "HostLimits(default " .. default_limit.to_string() .. ")";
+        export override let to_string = func -> string => "HostLimits(default " .. default_limit.to_string() .. ")";
 
         /// @brief The position of `key` among the active origins, or -1.
         let active_index = func(key: string) -> int {
@@ -253,7 +253,7 @@ export let Pool = module (
         };
 
         /// @brief The text "RetryPolicy(N attempts)".
-        export let.override to_string = func -> string => "RetryPolicy(" .. max_attempts.to_string() .. " attempts)";
+        export override let to_string = func -> string => "RetryPolicy(" .. max_attempts.to_string() .. " attempts)";
     );
 
     /// @brief The wait a `Retry-After` field asks for: delay-seconds, or an HTTP-date minus the clock's now (zero
@@ -372,7 +372,7 @@ export let Pool = module (
         export let attempts = func -> int => last_attempts;
 
         /// @brief The text "PooledClient".
-        export let.override to_string = func -> string => "PooledClient";
+        export override let to_string = func -> string => "PooledClient";
     );
 
     /// @brief Traps unless `limit` is at least 1.

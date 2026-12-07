@@ -1,0 +1,47 @@
+// run-options: --deny-all --replay @AREA_DIR@/programs/write-overcount.trace
+// A host write that reports more bytes than it was given is an error, for a
+// plain write of one stream and a started write of the other, and it ends
+// that stream's writing side: a later write of each fails at once with the
+// same error and makes no request. The checked-in trace was recorded live and
+// then edited so that both `neura.net.write` answers say 9 bytes for 4, the
+// later writes' requests removed, and the console lines set to what the
+// program then prints; a trace's answers are ordinary values, so the library
+// must not trust them. Both writes are version 4 of neura.net.write
+// ([count, code] answers, no timeout set), which both forms bind since the
+// write timeout.
+import Std.Io.Console as console;
+import Std.Time.Duration as duration;
+import Std.Core.Error as errors;
+import Std.Program as program;
+import Std.Core.Result as result;
+import Std.Text.Strings as strings;
+import Std.Net.TcpListener as tcp_listener;
+import Std.Net.TcpPending as tcp_pending;
+import Std.Net.TcpStream as tcp_stream;
+import * from Std.Core.Unit;
+
+let text_of = func(outcome: result.Result<Unit>) -> string => match (outcome) {
+    result.Result.Ok(_) => "Ok",
+    result.Result.Err(failure) => errors.message(failure),
+};
+
+export let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let listener = result.expect<tcp_listener.TcpListener>(tcp_listener.bind("127.0.0.1", 0), "bind");
+        let client = result.expect<tcp_stream.TcpStream>(tcp_stream.connect("127.0.0.1", listener.local_port,
+            duration.of_seconds(5)), "connect");
+        let server = result.expect<tcp_stream.TcpStream>(listener.accept(), "accept");
+        last plain = client.write(strings.to_bytes("ping"));
+        console.print_line("plain write: " .. text_of(plain));
+        console.print_line("later write, the same error: "
+            .. (text_of(client.write(strings.to_bytes("more"))) == text_of(plain)).to_string());
+        last started = tcp_pending.start_write(server, strings.to_bytes("pong")).wait();
+        console.print_line("started write: " .. text_of(started));
+        console.print_line("later started write, the same error: "
+            .. (text_of(tcp_pending.start_write(server, strings.to_bytes("more")).wait()) == text_of(started)).to_string());
+        let _ = client.close();
+        let _ = server.close();
+        let _ = listener.close();
+        return program.ExitCode.Ok;
+    };
+);

@@ -1,21 +1,21 @@
-let.promote _ = import:Std.Core.Error;
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Crypto.Algorithm;
-let.promote _ = import:Std.Crypto.Core.SecretBytes;
-let.promote _ = import:Std.Crypto.PrivateKey;
-let.promote _ = import:Std.Crypto.Signer;
-let.promote _ = import:Std.Crypto.Verifier;
-let constant_time = import:Std.Crypto.Core.ConstantTime;
-let crypto_policy = import:Std.Crypto.Core.CryptoPolicy;
-let drbg = import:Std.Crypto.Random.ChaCha20Drbg;
-let edwards = import:Std.Crypto.Internal.Edwards448;
-let entropy = import:Std.Crypto.Random.Entropy;
-let error = import:Std.Core.Error;
-let hashing = import:Std.Core.Hash;
-let mp = import:Std.Crypto.Internal.Mp;
-let sha3 = import:Std.Crypto.Hash.Sha3;
-let words = import:Std.Crypto.Internal.Words;
+import * from Std.Core.Error;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
+import * from Std.Crypto.Algorithm;
+import * from Std.Crypto.Core.SecretBytes;
+import * from Std.Crypto.PrivateKey;
+import * from Std.Crypto.Signer;
+import * from Std.Crypto.Verifier;
+import Std.Crypto.Core.ConstantTime as constant_time;
+import Std.Crypto.Core.CryptoPolicy as crypto_policy;
+import Std.Crypto.Random.ChaCha20Drbg as drbg;
+import Std.Crypto.Internal.Edwards448 as edwards;
+import Std.Crypto.Random.Entropy as entropy;
+import Std.Core.Error as error;
+import Std.Core.Hash as hashing;
+import Std.Crypto.Internal.Mp as mp;
+import Std.Crypto.Hash.Sha3 as sha3;
+import Std.Crypto.Internal.Words as words;
 
 /// @brief Ed448 and Ed448ph signatures of RFC 8032, section 5.2 (Stdlib.md section 21.8).
 ///
@@ -47,14 +47,14 @@ export let Ed448 = module (
         .NoDiscard
         export let to_bytes = func -> uint8[list] => words.copy(encoded);
 
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: Ed448PublicKey) {
                 return false;
             }
             return constant_time.ct_eq(encoded, that.to_bytes());
         };
 
-        export let.override hash_code = func -> uint32 {
+        export override let hash_code = func -> uint32 {
             let h: uint32 = 448;
             for (let b in encoded) {
                 h = hashing.combine(h, b as uint32);
@@ -62,7 +62,7 @@ export let Ed448 = module (
             return h;
         };
 
-        export let.override to_string = func -> string => "Ed448PublicKey(57 bytes)";
+        export override let to_string = func -> string => "Ed448PublicKey(57 bytes)";
     );
 
     /// @brief An Ed448 private key: the 57-byte seed of RFC 8032 in secret memory, with its public key.
@@ -96,7 +96,7 @@ export let Ed448 = module (
         export let public_key = func -> Ed448PublicKey => new(public_encoded);
 
         /// @brief A fixed placeholder, never the key.
-        export let.override to_string = func -> string => "Ed448PrivateKey(<redacted>)";
+        export override let to_string = func -> string => "Ed448PrivateKey(<redacted>)";
     );
 
     /// @brief Signs with an Ed448 private key; it also verifies against the matching public key.
@@ -142,7 +142,7 @@ export let Ed448 = module (
 
         let public_key_bytes = func -> uint8[list] => key.public_key_bytes();
 
-        export let.override to_string = func -> string => "Ed448Signer(<redacted>)";
+        export override let to_string = func -> string => "Ed448Signer(<redacted>)";
     );
 
     /// @brief Verifies Ed448 and Ed448ph signatures under a public key, strictly (see the
@@ -184,7 +184,7 @@ export let Ed448 = module (
             return verify_core(key.to_bytes(), dom4(1, context), sha3.shake256(message, 64), signature);
         };
 
-        export let.override to_string = func -> string => "Ed448Verifier";
+        export override let to_string = func -> string => "Ed448Verifier";
     );
 
     /// @brief Traps unless the context has at most 255 bytes.

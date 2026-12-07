@@ -1,6 +1,7 @@
 #include "analysis.hpp"
 
 #include "cli/source_loader.hpp"
+#include "lexer/modifier_words.hpp"
 #include "cli/module_path.hpp"
 #include "neura-ir/attributes.hpp"
 #include "neura-ir/float.hpp"
@@ -25,6 +26,21 @@ namespace neura::tooling {
 namespace fs = std::filesystem;
 namespace {
 constexpr std::size_t none = static_cast<std::size_t>(-1);
+// The words that may stand before a declaration's `let`, `const` or `last`
+// (lexer/modifier_words.hpp).
+using neura::modifier_word;
+
+// Whether `words` ends with `override`, perhaps among other modifiers, and then
+// `let` or `const`: the place of an overriding member's name.
+template<class Words> bool after_override_modifier(const Words &words) {
+    if (words.empty() || (words.back() != "let" && words.back() != "const")) return false;
+    for (std::size_t i = words.size() - 1; i-- > 0;) {
+        if (words[i] == "override") return true;
+        if (!modifier_word(words[i])) return false;
+    }
+    return false;
+}
+
 bool contains(const Span &span, std::size_t offset) {
     return offset >= span.offset && offset <= span.offset + span.length;
 }
@@ -771,8 +787,16 @@ void AnalysisSession::analyze(std::string_view uri) {
                 doc.newline = file_line_ending(doc.path);
             parse_document(doc);
             documents.emplace(doc.path, std::move(doc));
-        } else
-            found->second.library = file->kind() != SourceKind::User;
+        } else {
+            auto &doc = found->second;
+            doc.library = file->kind() != SourceKind::User;
+            // A user file the editor has not opened is read again by each
+            // analysis; its diagnostics are placed in the text just read.
+            if (!doc.open && !doc.library && doc.source != file->text()) {
+                doc.source = file->text();
+                parse_document(doc);
+            }
+        }
     }
     for (auto &[path, doc] : documents)
         index_syntax(doc);
@@ -932,7 +956,12 @@ void AnalysisSession::index_syntax(EditorDocument &doc) {
             if (tag.name == "Immutable")
                 mods |= modifier("readonly");
         }
-        const auto selected = d.name_span ? *d.name_span : named_span(doc, d.span, d.name);
+        auto selected = d.name_span ? *d.name_span : named_span(doc, d.span, d.name);
+        // An import statement that binds no name writes none: its `_` is
+        // selected as an empty span at the keyword, which is not a token.
+        if (d.import_form == Declaration::ImportForm::All || d.import_form == Declaration::ImportForm::Items ||
+            d.import_form == Declaration::ImportForm::Extensions)
+            selected.length = 0;
         const auto id = add(d.name, selected, d.span, scope, parent, kind, type, mods, signature(d, doc.source),
                             d.type ? syntax_type(*d.type) : "", &d);
         for (const auto &generic : d.generics)
@@ -1528,6 +1557,34 @@ Json AnalysisSession::semantic_tokens(const EditorDocument &doc) const {
         if (type >= 0)
             put(t.span, type, 0, 0);
     }
+    // The words of an import statement (Modules.md, Imports): `from`, and
+    // `extensions` and `c` where they begin its source.
+    std::function<void(const Declaration &)> import_words = [&](const Declaration &d) {
+        for (const auto &member : d.members) import_words(member);
+        if (d.import_form == Declaration::ImportForm::None) return;
+        const auto end = d.span.offset + d.span.length;
+        for (auto it = std::lower_bound(doc.tokens.begin(), doc.tokens.end(), d.span.offset,
+                                        [](const Token &token, std::size_t offset) { return token.span.offset < offset; });
+             it != doc.tokens.end() && it->span.offset < end; ++it) {
+            if (it->kind != TokenKind::Identifier) continue;
+            const auto next = std::next(it);
+            // `from` is the word only after `*`, `}` or `extensions`; in a
+            // list or after `as` it is a name.
+            const auto before = it == doc.tokens.begin() ? std::string_view{} : std::string_view(std::prev(it)->text);
+            const bool word = (it->text == "from" && (before == "*" || before == "}" || before == "extensions") &&
+                               d.import_form != Declaration::ImportForm::Module) ||
+                              (it->text == "extensions" && d.import_form == Declaration::ImportForm::Extensions &&
+                               next != doc.tokens.end() && next->text == "from") ||
+                              (it->text == "c" && d.import_form == Declaration::ImportForm::Header &&
+                               next != doc.tokens.end() && next->text == "(");
+            if (word) {
+                put(it->span, 14, 0, 0);
+                if (it->text != "from") break;
+            }
+        }
+    };
+    for (const auto &statement : doc.syntax.statements)
+        if (statement.declaration) import_words(*statement.declaration);
     for (const auto &s : symbols)
         if (s.file == doc.path) {
             if (s.name == "value" && s.declaration == nullptr && s.selection.length != s.name.size())
@@ -1710,8 +1767,7 @@ Json AnalysisSession::completion(const EditorDocument &doc, std::size_t offset, 
         for (const auto &token : doc.tokens)
             if (token.kind != TokenKind::End && token.span.offset + token.span.length <= offset)
                 words.push_back(token.text);
-        if (words.size() < 3 || words.back() != "override" || words[words.size() - 2] != "." ||
-            (words[words.size() - 3] != "let" && words[words.size() - 3] != "const"))
+        if (!after_override_modifier(words))
             return Json{{"isIncomplete", false}, {"items", items}};
     }
     const auto identifier = [](char c) {
@@ -1785,53 +1841,48 @@ Json AnalysisSession::completion(const EditorDocument &doc, std::size_t offset, 
         } else {
             add("get", 14, "class hook or accessor clause", "`| get: instance;` runs when a reference is read.");
             add("set", 14, "class hook or accessor clause", "`| set: value;` runs when a reference is stored or passed.");
+            // A clause after a member is an accessor clause, which may be
+            // `virtual`; before the first member it is a class hook.
+            bool accessor = false;
+            int nesting = 0;
+            for (std::size_t i = doc.tokens.size(); i > 0 && !accessor;) {
+                const auto &t = doc.tokens[--i];
+                if (t.kind == TokenKind::End || t.span.offset >= before) continue;
+                if (t.text == ")" || t.text == "}" || t.text == "]") ++nesting;
+                else if (t.text == "(" || t.text == "{" || t.text == "[") {
+                    if (nesting-- == 0) break;
+                } else if (nesting == 0 && (t.text == "let" || t.text == "const" || t.text == "last")) {
+                    accessor = true;
+                }
+            }
+            if (accessor)
+                add("virtual", 14, "accessor clause", "`| virtual get:` lets a subclass override the accessor.");
+            add("override", 14, "class hook or accessor clause", "`| override get:` replaces the inherited one.");
         }
         return Json{{"isIncomplete", false}, {"items", items}};
     }
-    // After `| get.` or `| set.`, the dispatch word of an accessor clause:
-    // `override:` under `let.override`, `virtual:` under any other member
-    // (docs/design/Records030.md, edge case 144).
-    if (before != std::string::npos && doc.source[before] == '.') {
-        std::optional<std::size_t> dot;
-        for (std::size_t i = doc.tokens.size(); i > 0;) {
-            const auto &t = doc.tokens[--i];
-            if (t.kind == TokenKind::End || t.span.offset >= start)
-                continue;
-            if (t.span.offset == before)
-                dot = i;
-            break;
-        }
-        if (dot && *dot >= 2 && (doc.tokens[*dot - 1].text == "get" || doc.tokens[*dot - 1].text == "set") &&
-            doc.tokens[*dot - 2].text == "|") {
-            // The member is the declaration that ends at the ';' before the
-            // clause; it begins after the ';', '(' or '{' before that.
-            std::size_t first = *dot - 2;
-            while (first > 0 && doc.tokens[first - 1].text != ";")
-                --first;
-            // Earlier clauses of the same member are skipped.
-            std::size_t begin = first;
-            do {
-                begin = begin > 0 ? begin - 1 : 0;
-                while (begin > 0 && doc.tokens[begin - 1].text != ";" && doc.tokens[begin - 1].text != "(" &&
-                       doc.tokens[begin - 1].text != "{")
-                    --begin;
-            } while (begin > 0 && doc.tokens[begin].text == "|" && doc.tokens[begin - 1].text == ";");
-            bool overriding = false;
-            for (std::size_t i = begin; i + 2 < first; ++i)
-                overriding = overriding || (doc.tokens[i].text == "let" && doc.tokens[i + 1].text == "." &&
-                                            doc.tokens[i + 2].text == "override");
-            if (overriding)
-                add("override:", 14, "accessor clause", "`| get.override:` replaces the inherited accessor.");
-            else
-                add("virtual:", 14, "accessor clause", "`| get.virtual:` lets a subclass override the accessor.");
+    // After `| override` or `| virtual`, the clause's word.
+    {
+        std::vector<const Token *> clause;
+        for (const auto &token : doc.tokens)
+            if (token.kind != TokenKind::End && token.span.offset + token.span.length <= start)
+                clause.push_back(&token);
+        std::size_t words = 0;
+        while (words < clause.size() && (clause[clause.size() - 1 - words]->text == "override" ||
+                                         clause[clause.size() - 1 - words]->text == "virtual"))
+            ++words;
+        if (words > 0 && words < clause.size() && clause[clause.size() - 1 - words]->text == "|") {
+            add("get", 14, "accessor clause", "`| " + std::string(clause.back()->text) + " get:` reads the property.");
+            add("set", 14, "accessor clause", "`| " + std::string(clause.back()->text) + " set:` assigns it.");
             return Json{{"isIncomplete", false}, {"items", items}};
         }
     }
     const auto tag_open = before != std::string::npos && before > 0 && doc.source[before] == '['
                               ? doc.source.find_last_not_of(" \t\r\n", before - 1) : before;
-    if (tag_open != std::string::npos &&
-        (doc.source[tag_open] == '#' ||
-         std::binary_search(doc.tag_sigils.begin(), doc.tag_sigils.end(), tag_open))) {
+    // Tags are completed after the '.' sigil only. The parser also records
+    // the retired '#' sigil, which is E0272 and is offered no tag name.
+    if (tag_open != std::string::npos && doc.source[tag_open] == '.' &&
+        std::binary_search(doc.tag_sigils.begin(), doc.tag_sigils.end(), tag_open)) {
         for (const auto &tag : tag_registry()) {
             if (tag.status == TagStatus::Reserved) continue;
             add(std::string(tag.name), 14, tag_signature(tag) + " — " + std::string(tag_status_name(tag.status)),
@@ -1848,11 +1899,34 @@ Json AnalysisSession::completion(const EditorDocument &doc, std::size_t offset, 
     const auto qualified = doc.source.substr(qualified_start, offset - qualified_start);
     auto import_at = qualified_start ? doc.source.find_last_not_of(" \t\r\n", qualified_start - 1) : std::string::npos;
     bool importing = false;
-    if (import_at != std::string::npos && doc.source[import_at] == ':') {
-        auto word_end = import_at;
-        while (word_end && std::isspace(static_cast<unsigned char>(doc.source[word_end - 1]))) --word_end;
-        importing = word_end >= 6 && doc.source.substr(word_end - 6, 6) == "import" &&
-                    (word_end == 6 || !identifier(doc.source[word_end - 7]));
+    // The word that ends at `end` (exclusive), if it is `word` as a whole.
+    const auto word_before = [&](std::size_t end, std::string_view word) {
+        return end >= word.size() && doc.source.substr(end - word.size(), word.size()) == word &&
+               (end == word.size() || !identifier(doc.source[end - word.size() - 1]));
+    };
+    if (import_at != std::string::npos && import_at + 1 < qualified_start) {
+        // An import statement: the path after `import`, or after `from` in
+        // `import * from`, `import { ... } from` and `import extensions from`
+        // (Modules.md, Imports).
+        if (word_before(import_at + 1, "import")) {
+            importing = true;
+        } else if (word_before(import_at + 1, "from")) {
+            auto before = doc.source.find_last_not_of(" \t\r\n", import_at - 4);
+            if (before != std::string::npos && doc.source[before] == '}') {
+                const auto open = doc.source.rfind('{', before);
+                before = open == std::string::npos || open == 0 ? std::string::npos
+                                                                : doc.source.find_last_not_of(" \t\r\n", open - 1);
+                importing = before != std::string::npos && word_before(before + 1, "import");
+            } else if (before != std::string::npos && doc.source[before] == '*') {
+                const auto keyword = before == 0 ? std::string::npos
+                                                 : doc.source.find_last_not_of(" \t\r\n", before - 1);
+                importing = keyword != std::string::npos && word_before(keyword + 1, "import");
+            } else if (before != std::string::npos && word_before(before + 1, "extensions")) {
+                const auto keyword = before < 10 ? std::string::npos
+                                                 : doc.source.find_last_not_of(" \t\r\n", before - 10);
+                importing = keyword != std::string::npos && word_before(keyword + 1, "import");
+            }
+        }
     }
     const auto pascal = [](std::string_view text) {
         std::string name;
@@ -2111,23 +2185,14 @@ Json AnalysisSession::completion(const EditorDocument &doc, std::size_t offset, 
     const bool modifier_context = text_before(0) == "." && (text_before(1) == "let" || text_before(1) == "const");
     if (modifier_context) {
         if (text_before(1) == "let" && !in_function) {
-            if (!enclosing.declaration || enclosing.declaration->kind == Declaration::Kind::Module)
-                add("promote", 14, "Bring an imported module's exports into this scope");
             if (enclosing.declaration && enclosing.declaration->kind == Declaration::Kind::Class)
                 add("as", 14, "Declare a class cast");
         }
-        if (!in_function && enclosing.declaration && (enclosing.declaration->kind == Declaration::Kind::Class ||
-            enclosing.declaration->base || !enclosing.declaration->interfaces.empty())) {
-            add("override", 14, "Replace an inherited member");
-            if (!items.empty() && items.back()["label"].string() == "override") {
-                items.back()["textEdit"]["newText"] = "override ";
-                items.back()["command"] = Json{{"title", "Complete inherited member"}, {"command", "editor.action.triggerSuggest"}};
-            }
-        }
         return Json{{"isIncomplete", false}, {"items", items}};
     }
-    const bool overriding = text_before(0) == "override" && text_before(1) == "." &&
-                            (text_before(2) == "let" || text_before(2) == "const");
+    std::vector<std::string_view> head;
+    for (const auto *token : preceding) head.push_back(token->text);
+    const bool overriding = after_override_modifier(head);
     const auto add_declaration = [&](Target target) {
         const auto &declaration = *target.declaration;
         if (!doc.library && target.document->library && std::any_of(declaration.tags.begin(), declaration.tags.end(),
@@ -2157,6 +2222,11 @@ Json AnalysisSession::completion(const EditorDocument &doc, std::size_t offset, 
                     }) || std::any_of(candidate.tags.begin(), candidate.tags.end(), [](const TagSyntax &tag) {
                         return tag.name == "Final";
                     })) continue;
+                // An interface's requirement is implemented without
+                // `override`, in a class, a module or an extending interface
+                // alike: the word on it is E0591 (docs/lang/Polymorphism.md,
+                // Interfaces).
+                if (target.owner && target.owner->kind == Declaration::Kind::Interface) continue;
                 // In a class, a field is overridden only through a virtual
                 // accessor (docs/design/Records030.md, Virtual accessors).
                 if (container.kind == Declaration::Kind::Class && candidate.kind != Declaration::Kind::Function &&
@@ -2700,6 +2770,8 @@ Json AnalysisSession::completion(const EditorDocument &doc, std::size_t offset, 
         for (const auto &word : {"let", "last", "const", "func", "class", "interface", "module", "enum", "if", "else",
                                  "while", "for", "return", "match", "scope", "spawn", "select", "defer", "using", "iterator", "yield", "new", "nil", "true",
                                  "false", "export", "import"}) add(word, 14);
+        if (!in_function)
+            for (const auto *word : {"static", "override", "sealed", "synchronized", "extension"}) add(word, 14);
     }
     return Json{{"isIncomplete", false}, {"items", items}};
 }

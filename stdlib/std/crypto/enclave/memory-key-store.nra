@@ -1,18 +1,18 @@
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Core.Unit;
-let.promote _ = import:Std.Crypto.Algorithm;
-let.promote _ = import:Std.Crypto.Enclave.VersionedKeyStore;
-let aes_siv = import:Std.Crypto.Symmetric.AesSiv;
-let crypto_policy = import:Std.Crypto.Core.CryptoPolicy;
-let drbg = import:Std.Crypto.Random.ChaCha20Drbg;
-let ed25519 = import:Std.Crypto.Asymmetric.Ed25519;
-let entropy = import:Std.Crypto.Random.Entropy;
-let error = import:Std.Core.Error;
-let hashing = import:Std.Core.Hash;
-let hmac = import:Std.Crypto.Mac.Hmac;
-let secret = import:Std.Crypto.Core.SecretBytes;
-let sha2 = import:Std.Crypto.Hash.Sha2;
-let words = import:Std.Crypto.Internal.Words;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
+import * from Std.Crypto.Algorithm;
+import * from Std.Crypto.Enclave.VersionedKeyStore;
+import Std.Crypto.Symmetric.AesSiv as aes_siv;
+import Std.Crypto.Core.CryptoPolicy as crypto_policy;
+import Std.Crypto.Random.ChaCha20Drbg as drbg;
+import Std.Crypto.Asymmetric.Ed25519 as ed25519;
+import Std.Crypto.Random.Entropy as entropy;
+import Std.Core.Error as error;
+import Std.Core.Hash as hashing;
+import Std.Crypto.Mac.Hmac as hmac;
+import Std.Crypto.Core.SecretBytes as secret;
+import Std.Crypto.Hash.Sha2 as sha2;
+import Std.Crypto.Internal.Words as words;
 
 /// @brief Process-local software keys for envelope encryption and signing (Stdlib.md section 21.12).
 ///
@@ -25,7 +25,7 @@ let words = import:Std.Crypto.Internal.Words;
 export let MemoryKeyStore = module (
     .Final
     let Owner = class (
-        export let.override to_string = func -> string => "MemoryKeyStore.Owner";
+        export override let to_string = func -> string => "MemoryKeyStore.Owner";
     );
 
     /// @brief A versioned key capability scoped to the store that issued it.
@@ -60,7 +60,7 @@ export let MemoryKeyStore = module (
         /// @brief Whether the handles identify the same key in the same store.
         /// @see [Std.Crypto.Enclave.MemoryKeyStore](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-MemoryKeyStore)
         .Since("0.3.0")
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: MemoryKeyHandle) {
                 return false;
             }
@@ -70,13 +70,13 @@ export let MemoryKeyStore = module (
         /// @brief The hash of the store identity, label and version.
         /// @see [Std.Crypto.Enclave.MemoryKeyStore](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-MemoryKeyStore)
         .Since("0.3.0")
-        export let.override hash_code = func -> uint32 =>
+        export override let hash_code = func -> uint32 =>
             hashing.combine(hashing.combine(owner.hash_code(), label.hash_code()), version);
 
         /// @brief A fixed placeholder that hides key handles and labels.
         /// @see [Std.Crypto.Enclave.MemoryKeyStore](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-MemoryKeyStore)
         .Since("0.3.0")
-        export let.override to_string = func -> string => "MemoryKeyHandle(<redacted>)";
+        export override let to_string = func -> string => "MemoryKeyHandle(<redacted>)";
     );
 
     .Final
@@ -89,7 +89,7 @@ export let MemoryKeyStore = module (
             material = new(bytes);
         };
 
-        export let.override to_string = func -> string => "MemoryKeyStore.KeyRecord(<redacted>)";
+        export override let to_string = func -> string => "MemoryKeyStore.KeyRecord(<redacted>)";
     );
 
     .Final
@@ -103,7 +103,7 @@ export let MemoryKeyStore = module (
             algorithm = use;
         };
 
-        export let.override to_string = func -> string => "MemoryKeyStore.LabelRecord(<redacted>)";
+        export override let to_string = func -> string => "MemoryKeyStore.LabelRecord(<redacted>)";
     );
 
     /// @brief An isolated in-memory store. An instance belongs to one task at a time.
@@ -213,15 +213,15 @@ export let MemoryKeyStore = module (
         /// @see [Std.Crypto.Enclave.MemoryKeyStore](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-MemoryKeyStore)
         .[NoDiscard, Since("0.3.0")]
         export let sign = func(key: MemoryKeyHandle, message: uint8[list]) -> Result<uint8[list]> {
-            last record = find_key(key)?;
-            if (record.handle.algorithm == Algorithm.Ed25519) {
-                last private_key = new ed25519.Ed25519PrivateKey(record.material.expose());
+            last key_record = find_key(key)?;
+            if (key_record.handle.algorithm == Algorithm.Ed25519) {
+                last private_key = new ed25519.Ed25519PrivateKey(key_record.material.expose());
                 last signature = new ed25519.Ed25519Signer(private_key).sign(message);
                 private_key.wipe();
                 return Result<uint8[list]>.Ok(signature);
             }
-            if (record.handle.algorithm == Algorithm.Hmac) {
-                return Result<uint8[list]>.Ok(hmac.mac<sha2.Sha256>(record.material.expose(), message));
+            if (key_record.handle.algorithm == Algorithm.Hmac) {
+                return Result<uint8[list]>.Ok(hmac.mac<sha2.Sha256>(key_record.material.expose(), message));
             }
             return failure<uint8[list]>("crypto.key_usage", "the key is not a signing key");
         };
@@ -261,7 +261,7 @@ export let MemoryKeyStore = module (
         /// @brief A fixed placeholder for the store contents.
         /// @see [Std.Crypto.Enclave.MemoryKeyStore](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-MemoryKeyStore)
         .Since("0.3.0")
-        export let.override to_string = func -> string => "MemoryKeyStore(<redacted>)";
+        export override let to_string = func -> string => "MemoryKeyStore(<redacted>)";
 
         let label_index = func(label: string) -> int {
             for (let i = 0; i < labels.length; i++) {
@@ -282,11 +282,11 @@ export let MemoryKeyStore = module (
         };
 
         let wrapping_key = func(key: MemoryKeyHandle) -> Result<aes_siv.AesSiv> {
-            last record = find_key(key)?;
-            if (record.handle.algorithm != Algorithm.Aes512Siv) {
+            last key_record = find_key(key)?;
+            if (key_record.handle.algorithm != Algorithm.Aes512Siv) {
                 return failure<aes_siv.AesSiv>("crypto.key_usage", "the key is not a wrapping key");
             }
-            return Result<aes_siv.AesSiv>.Ok(new aes_siv.AesSiv(record.material.expose()));
+            return Result<aes_siv.AesSiv>.Ok(new aes_siv.AesSiv(key_record.material.expose()));
         };
     );
 

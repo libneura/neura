@@ -1,11 +1,11 @@
 // test-options: --gpu=off --max-steps 4000000000
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Crypto.Algorithm;
-let drbg = import:Std.Crypto.Random.ChaCha20Drbg;
-let hex = import:Std.Encoding.Hex;
-let ml_dsa = import:Std.Crypto.Pqc.MlDsa;
-let test = import:Std.Test;
-let vectors = import:MlDsaVectors;
+import * from Std.Core.Result;
+import * from Std.Crypto.Algorithm;
+import Std.Crypto.Random.ChaCha20Drbg as drbg;
+import Std.Encoding.Hex as hex;
+import Std.Crypto.Pqc.MlDsa as ml_dsa;
+import Std.Test as test;
+import MlDsaVectors as vectors;
 
 // ML-DSA against NIST's ACVP test sets ML-DSA-keyGen-FIPS204, ML-DSA-sigGen-FIPS204 and ML-DSA-sigVer-FIPS204
 // (support/, scripts/crypto-vectors/gen-pqc-ml-dsa.py).

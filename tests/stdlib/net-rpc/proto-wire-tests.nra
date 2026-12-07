@@ -1,7 +1,7 @@
-let hex = import:Std.Encoding.Hex;
-let proto = import:Std.Net.Rpc.ProtoWire;
-let test = import:Std.Test;
-let unit = import:Std.Core.Unit;
+import Std.Encoding.Hex as hex;
+import Std.Net.Rpc.ProtoWire as proto;
+import Std.Test as test;
+import Std.Core.Unit as unit;
 
 // The protobuf wire format. Every vector comes from a pure Python encoder run with
 // `python3 -I vec.py` (std-net-rpc scratch; recorded in notes-rpc.md):

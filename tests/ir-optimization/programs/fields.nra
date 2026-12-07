@@ -1,8 +1,8 @@
 // A field read before and after a store to the same field, made in the function itself, in a callee that is
 // inlined, and in a callee that is not (it loops). The optimizer must not reuse the first read for the second.
 // tests/ir-optimization/cli.cmake builds it with and without optimization and compares the runs.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let Counter = class (
     export let n: int32 = 0;
@@ -42,7 +42,7 @@ let Fields = module:program.Entry (
         return before * 100 + after;
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let by: int32 = args.length as int32 + 1;
         let a: Counter = new Counter();
         let b: Counter = new Counter();

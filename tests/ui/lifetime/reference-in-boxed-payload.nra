@@ -1,13 +1,13 @@
 // A payload that holds its own enum is kept in a heap box, as a class field is, so it may not keep a borrow of a
 // local (E0452), even one used only here. A borrow of a global is accepted.
-let program = import:Std.Program;
+import Std.Program as program;
 
 let Chain = enum (Empty, Borrow(&int), Wrap(Chain));
 
 let total: int = 5;
 
 let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let kept = Chain.Wrap(Chain.Borrow(total));
         let local: int = 41;
         let boxed = Chain.Wrap(Chain.Borrow(local));

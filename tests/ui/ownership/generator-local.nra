@@ -1,5 +1,5 @@
 // E0477: an owner that lives across a yield would be kept in the generator's state.
-let.promote _ = import:Std.Core.Pointer;
+import * from Std.Core.Pointer;
 
 let Point = class (
     export let x: int64 = 0;

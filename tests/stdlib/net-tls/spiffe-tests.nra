@@ -1,12 +1,12 @@
 // test-options: --gpu=off --deny-all --max-steps 1000000000
-let fixed = import:Std.Time.FixedClock;
-let instant = import:Std.Time.Instant;
-let vectors = import:SpiffeVectors;
-let pem = import:Std.Crypto.Pki.Pem;
-let error = import:Std.Core.Error;
-let spiffe = import:Std.Net.Tls.Spiffe;
-let strings = import:Std.Text.Strings;
-let test = import:Std.Test;
+import Std.Time.FixedClock as fixed;
+import Std.Time.Instant as instant;
+import SpiffeVectors as vectors;
+import Std.Crypto.Pki.Pem as pem;
+import Std.Core.Error as error;
+import Std.Net.Tls.Spiffe as spiffe;
+import Std.Text.Strings as strings;
+import Std.Test as test;
 
 // Std.Net.Tls.Spiffe: SPIFFE ID parsing per SPIFFE-ID.md section 2 (examples from sections 2 and 2.2).
 let SpiffeTests = module (

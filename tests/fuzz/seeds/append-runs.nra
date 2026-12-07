@@ -2,13 +2,13 @@
 // helpers whose loops the converter turns into append-run exits (a repeat in
 // Lists.filled and text ranges in StringBuilder.append), whose clamps the
 // fuzzer aims at.
-let builders = import:Std.Core.StringBuilder;
-let console = import:Std.Io.Console;
-let lists = import:Std.Collections.Lists;
-let program = import:Std.Program;
+import Std.Core.StringBuilder as builders;
+import Std.Io.Console as console;
+import Std.Collections.Lists as lists;
+import Std.Program as program;
 
 let AppendRuns = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let filled = lists.filled<int64>(7, 5);
         let b = builders.create();
         b.append("left ");

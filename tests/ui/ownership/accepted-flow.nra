@@ -2,11 +2,11 @@
 // select, a task scope with a spawn, using, defer, a match, a for-each loop,
 // a do-while loop, a ternary, and a generator whose owner's block ends before
 // the yield. Nothing here moves an owner twice.
-let.promote _ = import:Std.Core.Pointer;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Core.Unit;
-let channels = import:Std.Concurrent.Channel;
-let closeable = import:Std.Io.Closeable;
+import * from Std.Core.Pointer;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
+import Std.Concurrent.Channel as channels;
+import Std.Io.Closeable as closeable;
 
 let Point = class (
     export let x: int64 = 0;

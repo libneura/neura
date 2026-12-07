@@ -4,6 +4,7 @@
 #include "backend/converter.hpp"
 #include "decompiler/assembly.hpp"
 #include "lift/hints.hpp"
+#include "nvm/tier1.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -366,7 +367,8 @@ const std::vector<CorpusImage>& image_corpus(const Environment& environment) {
             }
         }
     }
-    for (const auto* fixture : {"arithmetic", "both", "shared-multiplier", "structures", "floats", "generics"}) {
+    for (const auto* fixture : {"arithmetic", "both", "shared-multiplier", "structures", "floats", "generics",
+                                 "enum-spine"}) {
         programs.push_back({std::string("fixtures/") + fixture, {backend / "fixtures" / (std::string(fixture) + ".nra")}, {}});
     }
     programs.push_back({"initialization", {backend / "initialization" / "main.nra"}, {}});
@@ -448,6 +450,27 @@ nvr::Image build_program(const std::vector<fs::path>& files, const std::vector<f
     auto image = backend::build(lower_files(files, roots), options).image;
     // Every image a test runs goes through the encoder and the loader first.
     return nvr::load(nvr::encode(image));
+}
+
+void at_every_tier(const nvr::Image& image, nvm::RunLimits limits,
+                   const std::function<void(const nvm::RunLimits&, const std::string&)>& run) {
+    limits.tier = 0;
+    limits.tier_cache = nullptr;
+    run(limits, "tier 0");
+    for (const std::uint8_t tier : {std::uint8_t{1}, std::uint8_t{2}}) {
+        nvm::TierCache cache(image, {});
+        limits.tier = tier;
+        limits.tier_cache = &cache;
+        run(limits, "tier " + std::to_string(tier));
+    }
+    nvm::TierOptions options;
+    options.hint_after = options.search_after = options.region_after = options.native_after = 1;
+    options.programs = nvm::TierOptions::Programs::On;
+    options.tier3 = nvm::TierOptions::Tier3::Native;
+    nvm::TierCache cache(image, options);
+    limits.tier = 2;
+    limits.tier_cache = &cache;
+    run(limits, "tier 3 machine code");
 }
 
 std::string describe_trap(const nvm::RunResult& result, const nvr::Image& image) {

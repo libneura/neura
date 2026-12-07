@@ -1,8 +1,8 @@
 // Twenty layers of two enums, each holding both enums of the next layer by value, the last layer holding the
 // first: one strongly connected group of 42 enums. Whether `to_string` supports such an enum is decided once
 // per enum, not once per path through the layers, which took minutes here. Its CTest entry has a TIMEOUT.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 let L0 = enum (LStop0, LA0(L1), LB0(M1));
 let M0 = enum (MStop0, MA0(L1), MB0(M1));
 let L1 = enum (LStop1, LA1(L2), LB1(M2));
@@ -46,7 +46,7 @@ let M19 = enum (MStop19, MA19(L20), MB19(M20));
 let L20 = enum (LEnd, LBack(L0));
 let M20 = enum (MEnd, MBack(L0));
 let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let v = L0.LStop0;
         console.print_line(v.to_string());
         return program.ExitCode.Ok;

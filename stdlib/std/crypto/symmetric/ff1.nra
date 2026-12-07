@@ -1,14 +1,14 @@
-let.promote _ = import:Std.Core.Error;
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Crypto.Algorithm;
-let.promote _ = import:Std.Crypto.CryptographicPrimitive;
-let aes = import:Std.Crypto.Internal.Aes;
-let big = import:Std.Math.BigInteger;
-let crypto_policy = import:Std.Crypto.Core.CryptoPolicy;
-let hex = import:Std.Encoding.Hex;
-let strings = import:Std.Text.Strings;
-let words = import:Std.Crypto.Internal.Words;
+import * from Std.Core.Error;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
+import * from Std.Crypto.Algorithm;
+import * from Std.Crypto.CryptographicPrimitive;
+import Std.Crypto.Internal.Aes as aes;
+import Std.Math.BigInteger as big;
+import Std.Crypto.Core.CryptoPolicy as crypto_policy;
+import Std.Encoding.Hex as hex;
+import Std.Text.Strings as strings;
+import Std.Crypto.Internal.Words as words;
 
 /// @brief FF1 format-preserving encryption of NIST SP 800-38G (Rev. 1) over AES (Stdlib.md section 21.7).
 ///
@@ -215,7 +215,7 @@ export let Ff1 = module (
             return out;
         };
 
-        export let.override to_string = func -> string => "Ff1(<redacted>)";
+        export override let to_string = func -> string => "Ff1(<redacted>)";
     );
 
     let small = func(x: big.BigInteger) -> int => match (x.to_int64()) {

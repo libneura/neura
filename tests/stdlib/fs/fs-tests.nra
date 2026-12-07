@@ -1,11 +1,11 @@
 // test-options: --allow-fs=fs-work
-let error = import:Std.Core.Error;
-let file = import:Std.Fs.File;
-let fs = import:Std.Fs.Fs;
-let path = import:Std.Fs.Path;
-let result = import:Std.Core.Result;
-let test = import:Std.Test;
-let unit = import:Std.Core.Unit;
+import Std.Core.Error as error;
+import Std.Fs.File as file;
+import Std.Fs.Fs as fs;
+import Std.Fs.Path as path;
+import Std.Core.Result as result;
+import Std.Test as test;
+import Std.Core.Unit as unit;
 
 // Runs against the real file system in fs-work/ below the test's working
 // directory, the only path the capability grants.

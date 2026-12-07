@@ -1,6 +1,6 @@
 // Deeply immutable arguments: numbers, strings, tuples, #Immutable classes,
 // enums and nested FrozenLists (Components030 cases 2, 16, 17).
-let frozen = import:Std.Collections.Frozen;
+import Std.Collections.Frozen as frozen;
 
 .Immutable
 let Stock = class (
@@ -22,7 +22,7 @@ let wrap = func<T>(items: T[]) -> frozen.FrozenList<T> => frozen.copy_of<T>(item
 let wrapped = wrap<string>(["c"]);
 
 // A template iterates a FrozenList (Html030, the @for source).
-let ui = import:Std.Ui;
+import Std.Ui as ui;
 
 let rows = html(parts: frozen.FrozenList<string>) {
     <ul>
@@ -35,6 +35,6 @@ let rows = html(parts: frozen.FrozenList<string>) {
 let view = rows(frozen.of<string>("bolt", "nut"));
 
 // A generic enum of immutable arguments.
-let optional = import:Std.Core.Optional;
+import Std.Core.Optional as optional;
 
 let maybe = new ui.State<optional.Optional<string>>(optional.Optional<string>.None);

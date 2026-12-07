@@ -1,9 +1,9 @@
 // Deferred calls in the other statement blocks (docs/design/Lifetime030.md,
 // `defer`): a statement match arm, a select arm, a for-each body and a do
 // body each run their deferred calls when they are left.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let channels = import:Std.Concurrent.Channel;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Concurrent.Channel as channels;
 
 let say = func(text: string) -> void {
     console.print_line(text);
@@ -68,7 +68,7 @@ let DeferStatements = module:program.Entry (
         say("after the select");
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         describe(Shape.Dot);
         describe(Shape.Line(2));
         describe(Shape.Line(5));

@@ -1,8 +1,8 @@
-let error = import:Std.Core.Error;
-let result = import:Std.Core.Result;
-let strings = import:Std.Text.Strings;
-let test = import:Std.Test;
-let utf8 = import:Std.Encoding.Utf8;
+import Std.Core.Error as error;
+import Std.Core.Result as result;
+import Std.Text.Strings as strings;
+import Std.Test as test;
+import Std.Encoding.Utf8 as utf8;
 
 // UTF-8. The vectors come from python3: UnicodeDecodeError.start and
 // .reason for decode and validate, and bytes.decode('utf-8', 'replace')

@@ -1,8 +1,8 @@
-let.promote _ = import:Std.Crypto.Algorithm;
-let crypto_policy = import:Std.Crypto.Core.CryptoPolicy;
-let hmac = import:Std.Crypto.Mac.Hmac;
-let.promote _ = import:Std.Crypto.StreamingDigest;
-let words = import:Std.Crypto.Internal.Words;
+import * from Std.Crypto.Algorithm;
+import Std.Crypto.Core.CryptoPolicy as crypto_policy;
+import Std.Crypto.Mac.Hmac as hmac;
+import * from Std.Crypto.StreamingDigest;
+import Std.Crypto.Internal.Words as words;
 
 /// @brief HKDF of RFC 5869 over any digest: `extract` and `expand` (Stdlib.md section 21.6).
 ///

@@ -3,12 +3,12 @@
 // after the files its file imports. Registry is imported by this file and by
 // helper.nra and runs once; unused.nra runs although nothing in it is used;
 // cycle-a.nra and cycle-b.nra import each other and run in the given order.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let registry = import:Registry;
-let helper = import:Helper;
-let unused = import:Unused;
-let cycle = import:CycleA;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Registry as registry;
+import Helper as helper;
+import Unused as unused;
+import CycleA as cycle;
 
 let first: int32 = trace("main: first global", 1);
 
@@ -59,7 +59,7 @@ let describe = func(text: string) -> string {
 };
 
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line("main: entry, " + second.to_string() + " " + helper.label() + " " +
                            cycle.name);
         return program.ExitCode.Ok;

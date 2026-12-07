@@ -1,13 +1,13 @@
-let calls = import:Std.Net.Rpc.Call;
-let grpc = import:Std.Net.Rpc.Grpc;
-let hashing = import:Std.Core.Hash;
-let optional = import:Std.Core.Optional;
-let proto = import:Std.Net.Rpc.ProtoWire;
-let.promote _ = import:Std.Core.Result;
-let sorting = import:Std.Collections.Sorting;
-let statuses = import:Std.Net.Rpc.Status;
-let strings = import:Std.Text.Strings;
-let.promote _ = import:Std.Core.Unit;
+import Std.Net.Rpc.Call as calls;
+import Std.Net.Rpc.Grpc as grpc;
+import Std.Core.Hash as hashing;
+import Std.Core.Optional as optional;
+import Std.Net.Rpc.ProtoWire as proto;
+import * from Std.Core.Result;
+import Std.Collections.Sorting as sorting;
+import Std.Net.Rpc.Status as statuses;
+import Std.Text.Strings as strings;
+import * from Std.Core.Unit;
 
 /// @brief gRPC server reflection (`grpc.reflection.v1.ServerReflection`; grpc/grpc-proto
 /// grpc/reflection/v1/reflection.proto, fetched to std-net/rfc/grpc-reflection-v1.proto): a registry of
@@ -58,7 +58,7 @@ export let Reflection = module (
         };
 
         /// @brief Equal when every part is.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: MethodDescriptor) {
                 return false;
             }
@@ -67,12 +67,12 @@ export let Reflection = module (
         };
 
         /// @brief Combines the parts.
-        export let.override hash_code = func -> uint32 => hashing.combine(hashing.combine(hashing.combine(
+        export override let hash_code = func -> uint32 => hashing.combine(hashing.combine(hashing.combine(
             strings.hash(name), strings.hash(input_type)), strings.hash(output_type)),
             (client_streaming ? 2 : 0) + (server_streaming ? 1 : 0));
 
         /// @brief `name(input) returns (output)` with `stream` markers, as in a `.proto` file.
-        export let.override to_string = func -> string => name .. "(" .. (client_streaming ? "stream " : "")
+        export override let to_string = func -> string => name .. "(" .. (client_streaming ? "stream " : "")
             .. input_type .. ") returns (" .. (server_streaming ? "stream " : "") .. output_type .. ")";
     );
 
@@ -147,7 +147,7 @@ export let Reflection = module (
             Result<uint8[list][list]>.Err(statuses.error(statuses.Code.Unimplemented, NoDescriptors));
 
         /// @brief The number of services.
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             "ReflectionRegistry(" .. services.length.to_string() .. " services)";
     );
 

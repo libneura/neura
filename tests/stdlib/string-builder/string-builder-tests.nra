@@ -1,10 +1,10 @@
-let builders = import:Std.Core.StringBuilder;
-let test = import:Std.Test;
+import Std.Core.StringBuilder as builders;
+import Std.Test as test;
 
 let StringBuilderTests = module (
     let Point = class (
         export let x: int = 3;
-        export let.override to_string = func() -> string {
+        export override let to_string = func() -> string {
             return "Point(" + x.to_string() + ")";
         };
     );

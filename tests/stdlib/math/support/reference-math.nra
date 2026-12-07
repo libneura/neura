@@ -36,8 +36,8 @@
 // e_pow.c: Copyright (C) 2004 by Sun Microsystems, Inc. All rights reserved.
 // Permission to use, copy, modify, and distribute this software is freely
 // granted, provided that this notice is preserved.
-let trig = import:ReferenceMathTrig;
-let words = import:ReferenceMathWords;
+import ReferenceMathTrig as trig;
+import ReferenceMathWords as words;
 
 /// @brief Provides deterministic elementary functions and constants for float64.
 /// @see [Std.Math.Math](https://github.com/Kayyo321/neura/wiki/Stdlib-Math-Math)

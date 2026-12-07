@@ -1,5 +1,5 @@
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let Logger = module (
     export let default_level: string = "INFO";
@@ -27,13 +27,13 @@ let ConsoleLogger = module:Logger ( // ConsoleLogger module inherits from Logger
         export let show_timestamp: bool = false;
     );
 
-    export let.override log = func(message: string) -> void {
+    export override let log = func(message: string) -> void {
         console.print_line(prefix + " -> " + message);
     };
 );
 
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         ConsoleLogger.log("Application started");
 
         let entry: Logger.LogEntry = new;

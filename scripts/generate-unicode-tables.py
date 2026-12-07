@@ -483,8 +483,8 @@ def enum_module(enum, summary, details, variants, ranges, text_lists, loose_name
     table, count = range_table(ranges)
     loose_text, loose_offsets = string_list([name for name, _ in loose_names])
     out = [
-        "let lookup = import:Std.Core.Internal.UnicodeLookup;",
-        "let.promote _ = import:Std.Core.Optional;",
+        "import Std.Core.Internal.UnicodeLookup as lookup;",
+        "import * from Std.Core.Optional;",
         "",
         f"/// @brief {summary}",
         "///",

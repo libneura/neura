@@ -1,8 +1,8 @@
 // E0475 (RULINGS-12): a resource whose class has a get clause, which runs when
 // the block closes the resource and here keeps it past the close.
-let closeable = import:Std.Io.Closeable;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Core.Unit;
+import Std.Io.Closeable as closeable;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
 
 let kept: Resource = nil;
 

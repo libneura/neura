@@ -1,9 +1,9 @@
-let json = import:Std.Encoding.Json;
-let errors = import:Std.Core.Error;
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
+import Std.Encoding.Json as json;
+import Std.Core.Error as errors;
+import Std.Io.Console as console;
+import Std.Program as program;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
 
 let Key = record (id: uint64);
 let Entry = record (key: Key, low: int64, note: Optional<string>);
@@ -31,7 +31,7 @@ let result_line = func<T>(value: Result<T>) {
 };
 
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         last text = "{\"key\":{\"id\":18446744073709551615},\"low\":-9223372036854775808}";
         match (EntryJson.decode(text)) {
             Result.Ok(entry) => {

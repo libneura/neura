@@ -1,13 +1,13 @@
 // The 1,000-row keyed list of budgets B-W5, B-W6 and B-W7 (docs/design/Apps030.md, "Budgets"), measured in a
 // browser by tests/apps/web/bench-web.py. Each row is a component over its own state, so a click on a row's button
 // renders that row alone; Reverse renders the list in the other order, and the rows, which do not render, move.
-let console = import:Std.Io.Console;
-let error = import:Std.Core.Error;
-let frozen = import:Std.Collections.Frozen;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
-let ui = import:Std.Ui;
-let web = import:Std.Web;
+import Std.Io.Console as console;
+import Std.Core.Error as error;
+import Std.Collections.Frozen as frozen;
+import Std.Program as program;
+import Std.Core.Result as result;
+import Std.Ui as ui;
+import Std.Web as web;
 
 let row_view = html(key: string, count: int32, on_add: func(ui.ClickEvent) -> void) {
     <span>{key}</span> <button type="button" data-key={key} on:click={on_add}>{count}</button>
@@ -32,7 +32,7 @@ let make_row = func(key: string) -> ui.Component {
 };
 
 let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         last rows: ui.Component[list] = new;
         for (let i = 0; i < 1000; i++) {
             rows.append(make_row("r" + i.to_string()));

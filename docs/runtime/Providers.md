@@ -201,12 +201,12 @@ The browser enforces CORS: a cross-origin backend must answer the request (and i
 
 ### Fetch in Neura
 
-`import:Std.Net.Http.Fetch` is the binding. `request(method, url)` makes a `Request` with no headers or body, a 30-second timeout and `SameOrigin` credentials; `with_header`, `with_body`, `with_text`, `with_timeout` and `with_credentials` return changed copies, and `send()` returns `Result<Response>`. `get(url)` and `post_text(url, content_type, text)` are shorthands. A `Response` has `status`, `body`, `ok()`, `header(name)` (ASCII case-insensitive), `headers()` and `text()`.
+`import Std.Net.Http.Fetch;` is the binding. `request(method, url)` makes a `Request` with no headers or body, a 30-second timeout and `SameOrigin` credentials; `with_header`, `with_body`, `with_text`, `with_timeout` and `with_credentials` return changed copies, and `send()` returns `Result<Response>`. `get(url)` and `post_text(url, content_type, text)` are shorthands. A `Response` has `status`, `body`, `ok()`, `header(name)` (ASCII case-insensitive), `headers()` and `text()`.
 
 <!-- example: check -->
 ```neura
-let http = import:Std.Net.Http.Fetch;
-let result = import:Std.Core.Result;
+import Std.Net.Http.Fetch as http;
+import Std.Core.Result as result;
 
 let load_projects = func -> string {
     return match (http.request("GET", "https://api.example.com/projects")

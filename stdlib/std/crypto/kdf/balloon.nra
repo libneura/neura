@@ -1,7 +1,7 @@
-let.promote _ = import:Std.Crypto.Algorithm;
-let crypto_policy = import:Std.Crypto.Core.CryptoPolicy;
-let.promote _ = import:Std.Crypto.StreamingDigest;
-let words = import:Std.Crypto.Internal.Words;
+import * from Std.Crypto.Algorithm;
+import Std.Crypto.Core.CryptoPolicy as crypto_policy;
+import * from Std.Crypto.StreamingDigest;
+import Std.Crypto.Internal.Words as words;
 
 /// @brief Balloon hashing (Boneh, Corrigan-Gibbs and Schechter, 2016, Algorithm 1) over any digest, with
 /// delta = 3 (Stdlib.md section 21.6).

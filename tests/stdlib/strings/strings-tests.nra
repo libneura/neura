@@ -1,7 +1,7 @@
-let optional = import:Std.Core.Optional;
-let ordering = import:Std.Core.Ordering;
-let strings = import:Std.Text.Strings;
-let test = import:Std.Test;
+import Std.Core.Optional as optional;
+import Std.Core.Ordering as ordering;
+import Std.Text.Strings as strings;
+import Std.Test as test;
 
 let StringsTests = module (
     let check_list = func(expected: string[list], actual: string[list]) -> void {

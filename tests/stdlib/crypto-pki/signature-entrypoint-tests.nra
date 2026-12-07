@@ -1,24 +1,25 @@
 // test-options: --gpu=off --max-steps 30000000000
-let certificate = import:Std.Crypto.Pki.Certificate;
-let csr = import:Std.Crypto.Pki.Csr;
-let der = import:Std.Crypto.Pki.Der;
-let csr_vectors = import:CertVectors;
-let ct_vectors = import:CtVectors;
-let hex = import:Std.Encoding.Hex;
-let instant = import:Std.Time.Instant;
-let int64s = import:Std.Core.Int64;
-let ocsp = import:Std.Crypto.Pki.Ocsp;
-let ocsp_vectors = import:OcspVectors;
-let path_vectors = import:PathVectors;
-let paths = import:Std.Crypto.Pki.PathValidation;
-let public_keys = import:Std.Crypto.Pki.PublicKeyInfo;
-let signature = import:Std.Crypto.Pki.SignatureVerifier;
-let test = import:Std.Test;
-let transparency = import:Std.Crypto.Pki.Transparency;
-let utf8 = import:Std.Encoding.Utf8;
-let.promote _ = import:Std.Core.Error;
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
+import Std.Crypto.Pki.AlgorithmVerifier as algorithm_verifier;
+import Std.Crypto.Pki.Certificate as certificate;
+import Std.Crypto.Pki.Csr as csr;
+import Std.Crypto.Pki.Der as der;
+import CertVectors as csr_vectors;
+import CtVectors as ct_vectors;
+import Std.Encoding.Hex as hex;
+import Std.Time.Instant as instant;
+import Std.Core.Int64 as int64s;
+import Std.Crypto.Pki.Ocsp as ocsp;
+import OcspVectors as ocsp_vectors;
+import PathVectors as path_vectors;
+import Std.Crypto.Pki.PathValidation as paths;
+import Std.Crypto.Pki.PublicKeyInfo as public_keys;
+import Std.Crypto.Pki.SignatureVerifier as signature;
+import Std.Test as test;
+import Std.Crypto.Pki.Transparency as transparency;
+import Std.Encoding.Utf8 as utf8;
+import * from Std.Core.Error;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
 
 // Exercise the default verifier through PKI's certificate, CSR, OCSP and RFC 6962 entry points.
 let SignatureEntrypointTests = module (
@@ -79,6 +80,50 @@ let SignatureEntrypointTests = module (
         bytes[bytes.length - 1] = bytes[bytes.length - 1] ^ 1;
         last bad = test.assert_ok(csr.parse(bytes));
         test.assert(bad.verify_signature() == signature.SignatureCheck.Invalid);
+    };
+
+    // The request's verdict follows its encoding: a signature field restored after parsing a request whose encoded
+    // signature does not verify is not read, and neither is a changed byte of the parsed key.
+    export let test_csr_verdict_follows_the_encoding = func {
+        let bytes = csr_der("csr-ed25519");
+        bytes[bytes.length - 1] = bytes[bytes.length - 1] ^ 1;
+        last bad = test.assert_ok(csr.parse(bytes));
+        last restored = bad.signature;
+        restored[restored.length - 1] = restored[restored.length - 1] ^ 1;
+        test.assert(bad.verify_signature() == signature.SignatureCheck.Invalid);
+        test.assert(csr.verify_signature(bad) == signature.SignatureCheck.Invalid);
+        last good = test.assert_ok(csr.parse(csr_der("csr-ed25519")));
+        last key = good.public_key.key;
+        key[0] = key[0] ^ 1;
+        test.assert(good.verify_signature() == signature.SignatureCheck.Valid);
+        test.assert(csr.verify_signature(good) == signature.SignatureCheck.Valid);
+        // An encoding that does not parse is `Invalid`.
+        good.der_bytes.remove_at(good.der_bytes.length - 1);
+        test.assert(good.verify_signature() == signature.SignatureCheck.Invalid);
+        test.assert(csr.verify_signature(good) == signature.SignatureCheck.Invalid);
+    };
+
+    // The library verifier reads the key and the signature algorithm from their encodings: changed bytes of the
+    // parsed RSA modulus and of the parsed RSA-PSS parameters are not read.
+    export let test_algorithm_verifier_follows_the_encodings = func {
+        last trust = certificate_named(path_vectors.certificates, "rsa-root");
+        last leaf = certificate_named(path_vectors.certificates, "rsa-pss-leaf");
+        last verifier = new algorithm_verifier.AlgorithmVerifier();
+        test.assert(verifier.verify_signature(leaf.signature_algorithm, trust.public_key, leaf.tbs_bytes, leaf.signature)
+            == signature.SignatureCheck.Valid);
+        last modulus = trust.public_key.rsa_modulus;
+        modulus[modulus.length - 1] = modulus[modulus.length - 1] ^ 2;
+        last key = trust.public_key.key;
+        key[key.length - 1] = key[key.length - 1] ^ 2;
+        last parameters = leaf.signature_algorithm.parameters;
+        parameters[parameters.length - 1] = parameters[parameters.length - 1] ^ 1;
+        test.assert(verifier.verify_signature(leaf.signature_algorithm, trust.public_key, leaf.tbs_bytes, leaf.signature)
+            == signature.SignatureCheck.Valid);
+        // A key encoding that does not parse is `Invalid`.
+        last spki = trust.public_key.der_bytes;
+        spki.remove_at(spki.length - 1);
+        test.assert(verifier.verify_signature(leaf.signature_algorithm, trust.public_key, leaf.tbs_bytes, leaf.signature)
+            == signature.SignatureCheck.Invalid);
     };
 
     export let test_default_ocsp_verifier = func {

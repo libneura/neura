@@ -1,22 +1,22 @@
-let.promote _ = import:Std.Time.Clock;
-let close_status = import:Std.Net.Realtime.Ws.CloseStatus;
-let.promote _ = import:Std.Time.Duration;
-let errors = import:Std.Core.Error;
-let exts = import:Std.Net.Realtime.Ws.Extensions;
-let.promote _ = import:Std.Net.FramedTransport;
-let frames = import:Std.Net.Realtime.Ws.Frame;
-let hashing = import:Std.Core.Hash;
-let handshake = import:Std.Net.Realtime.Ws.Handshake;
-let heartbeat = import:Std.Net.Realtime.Ws.Heartbeat;
-let.promote _ = import:Std.Net.Realtime.Ws.Message;
-let.promote _ = import:Std.Core.Optional;
-let permessage = import:Std.Net.Realtime.Ws.PermessageDeflate;
-let.promote _ = import:Std.Random.Random;
-let.promote _ = import:Std.Core.Result;
-let strings = import:Std.Text.Strings;
-let tcp = import:Std.Net.TcpStream;
-let.promote _ = import:Std.Net.Transport;
-let.promote _ = import:Std.Core.Unit;
+import * from Std.Time.Clock;
+import Std.Net.Realtime.Ws.CloseStatus as close_status;
+import * from Std.Time.Duration;
+import Std.Core.Error as errors;
+import Std.Net.Realtime.Ws.Extensions as exts;
+import * from Std.Net.FramedTransport;
+import Std.Net.Realtime.Ws.Frame as frames;
+import Std.Core.Hash as hashing;
+import Std.Net.Realtime.Ws.Handshake as handshake;
+import Std.Net.Realtime.Ws.Heartbeat as heartbeat;
+import * from Std.Net.Realtime.Ws.Message;
+import * from Std.Core.Optional;
+import Std.Net.Realtime.Ws.PermessageDeflate as permessage;
+import * from Std.Random.Random;
+import * from Std.Core.Result;
+import Std.Text.Strings as strings;
+import Std.Net.TcpStream as tcp;
+import * from Std.Net.Transport;
+import * from Std.Core.Unit;
 
 /// @brief A WebSocket connection over any byte transport (RFC 6455 sections 4 to 7), as a
 /// `Std.Net.FramedTransport<Message>`.
@@ -77,7 +77,7 @@ export let WebSocket = module (
         };
 
         /// @brief Equal when the three limits and the compression setting are.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: WebSocketOptions) {
                 return false;
             }
@@ -86,12 +86,12 @@ export let WebSocket = module (
         };
 
         /// @brief Combines the three limits and the compression setting, consistent with equals.
-        export let.override hash_code = func -> uint32 => hashing.combine(hashing.combine(hashing.combine(
+        export override let hash_code = func -> uint32 => hashing.combine(hashing.combine(hashing.combine(
             max_frame_size as uint32, max_message_size as uint32), max_fragment_size as uint32),
             hashing.of_bool(permessage_deflate));
 
         /// @brief The three limits, and permessage-deflate when it is on.
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             "WebSocketOptions(frame " .. max_frame_size.to_string() .. ", message " .. max_message_size.to_string()
             .. ", fragment " .. max_fragment_size.to_string() .. (permessage_deflate ? ", permessage-deflate" : "")
             .. ")";
@@ -140,7 +140,7 @@ export let WebSocket = module (
         export let close = func -> Result<Unit> => close_fn();
 
         /// @brief The read size.
-        export let.override to_string = func -> string => "StreamTransport(chunk " .. chunk.to_string() .. ")";
+        export override let to_string = func -> string => "StreamTransport(chunk " .. chunk.to_string() .. ")";
     );
 
     /// @brief A byte transport over a TCP stream, reading 16 KiB at a time.
@@ -206,18 +206,18 @@ export let WebSocket = module (
             decoder.push(leftover);
         } or func(bytes: Transport<uint8[list], uint8[list]>, endpoint: frames.Role, masks: Random,
             limits: WebSocketOptions, agreed: Optional<string>, leftover: uint8[list],
-            extension: Optional<permessage.DeflateParams>) {
+            deflate_params: Optional<permessage.DeflateParams>) {
             transport = bytes;
             role = endpoint;
             random = masks;
             options = limits;
             protocol = agreed;
-            deflate = extension;
-            codec = codec_for(extension, endpoint);
+            deflate = deflate_params;
+            codec = codec_for(deflate_params, endpoint);
             assembler = assembler_for(limits, codec);
             // RSV1 marks a compressed message once permessage-deflate is agreed (RFC 7692 section 6).
             decoder = new frames.FrameDecoder(endpoint, limits.max_frame_size,
-                is_some<permessage.DeflateParams>(extension) ? 4 : 0);
+                is_some<permessage.DeflateParams>(deflate_params) ? 4 : 0);
             decoder.push(leftover);
         };
 
@@ -421,7 +421,7 @@ export let WebSocket = module (
         };
 
         /// @brief The role, state and protocol.
-        export let.override to_string = func -> string {
+        export override let to_string = func -> string {
             last name = match (protocol) {
                 Optional.Some(p) => p,
                 Optional.None => "none",
@@ -510,8 +510,8 @@ export let WebSocket = module (
     );
 
     /// @brief The codec of agreed permessage-deflate parameters, if any.
-    let codec_for = func(extension: Optional<permessage.DeflateParams>, endpoint: frames.Role)
-        -> Optional<permessage.DeflateCodec> => match (extension) {
+    let codec_for = func(deflate_params: Optional<permessage.DeflateParams>, endpoint: frames.Role)
+        -> Optional<permessage.DeflateCodec> => match (deflate_params) {
         Optional.Some(params) => Optional<permessage.DeflateCodec>.Some(new permessage.DeflateCodec(params, endpoint)),
         Optional.None => Optional<permessage.DeflateCodec>.None,
     };
@@ -541,8 +541,8 @@ export let WebSocket = module (
         options: WebSocketOptions, protocol: Optional<string>) -> WebSocket =>
             new WebSocket(bytes, role, random, options, protocol, new)
         or func(bytes: Transport<uint8[list], uint8[list]>, role: frames.Role, random: Random,
-            options: WebSocketOptions, protocol: Optional<string>, extension: Optional<permessage.DeflateParams>)
-        -> WebSocket => new WebSocket(bytes, role, random, options, protocol, new, extension);
+            options: WebSocketOptions, protocol: Optional<string>, deflate_params: Optional<permessage.DeflateParams>)
+        -> WebSocket => new WebSocket(bytes, role, random, options, protocol, new, deflate_params);
 
     /// @brief The client opening handshake: writes the request, reads and validates the response
     /// (`Handshake.validate_server_response`), and returns the open connection. When the options enable

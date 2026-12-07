@@ -1,8 +1,8 @@
 // A counter written directly against the UI host services, without Std.Ui's components: it mounts a button,
 // counts clicks from encoded event batches, and commits a new label for each. The check copies this file into a
 // trusted library tree as Std.Probe.Counter, because only library code may declare or call host services.
-let console = import:Std.Io.Console;
-let host = import:Std.Ui.Internal.Host;
+import Std.Io.Console as console;
+import Std.Ui.Internal.Host as host;
 
 export let Counter = module (
     let put8 = func(bytes: uint8[list], value: int) {

@@ -3,10 +3,10 @@
 // than n, a long-lived tree of depth n, and many short-lived trees of each
 // depth from 4 to n in steps of 2, printing each node count. The size is the
 // first argument; java/BinaryTrees.java prints the same lines.
-let console = import:Std.Io.Console;
-let int32s = import:Std.Core.Int32;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
+import Std.Io.Console as console;
+import Std.Core.Int32 as int32s;
+import Std.Program as program;
+import Std.Core.Result as result;
 
 export let BinaryTrees = module:program.Entry (
     const MinDepth: int = 4;
@@ -32,7 +32,7 @@ export let BinaryTrees = module:program.Entry (
         return 1 + check(node.left) + check(node.right);
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let n = result.value_or<int32>(int32s.parse(args[0]), 0);
         let max_depth = n;
         if (max_depth < MinDepth + 2) {

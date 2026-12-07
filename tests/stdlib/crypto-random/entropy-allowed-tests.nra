@@ -1,12 +1,12 @@
 // test-options: --gpu=off --allow-entropy
 // host-dependent-counts: CPU features and hardware entropy retry outcomes determine the exercised branch
-let.promote _ = import:Std.Core.Error;
-let.promote _ = import:Std.Core.Result;
-let constant_time = import:Std.Crypto.Core.ConstantTime;
-let drbg = import:Std.Crypto.Random.ChaCha20Drbg;
-let error = import:Std.Core.Error;
-let entropy = import:Std.Crypto.Random.Entropy;
-let test = import:Std.Test;
+import * from Std.Core.Error;
+import * from Std.Core.Result;
+import Std.Crypto.Core.ConstantTime as constant_time;
+import Std.Crypto.Random.ChaCha20Drbg as drbg;
+import Std.Core.Error as error;
+import Std.Crypto.Random.Entropy as entropy;
+import Std.Test as test;
 
 // With the entropy capability, the operating system's bytes seed a working generator. The values are not
 // reproducible, so only lengths and a difference are checked.

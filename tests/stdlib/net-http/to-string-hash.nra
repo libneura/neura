@@ -1,11 +1,11 @@
-let cache_control = import:Std.Net.Http.CacheControl;
-let h2 = import:Std.Net.Http.H2;
-let h3 = import:Std.Net.Http.H3;
-let headers = import:Std.Net.Http.Headers;
-let masque = import:Std.Net.Http.Masque;
-let multipart = import:Std.Net.Http.Multipart;
-let test = import:Std.Test;
-let wire = import:Std.Net.Http.Wire;
+import Std.Net.Http.CacheControl as cache_control;
+import Std.Net.Http.H2 as h2;
+import Std.Net.Http.H3 as h3;
+import Std.Net.Http.Headers as headers;
+import Std.Net.Http.Masque as masque;
+import Std.Net.Http.Multipart as multipart;
+import Std.Test as test;
+import Std.Net.Http.Wire as wire;
 
 // Part 4 of the 0.3.0 stdlib pass: to_string, equals and hash_code of the Std.Net.Http value classes agree.
 let ToStringHashTests = module (

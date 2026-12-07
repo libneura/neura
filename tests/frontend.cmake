@@ -148,7 +148,7 @@ check_rejection(old-parameter-syntax "let f = func(int value) {};" "2:18" "expec
 check_rejection(rest-position "let f = func(args: ..., last: int) {};" "2:23" "variadic parameter must be last")
 check_rejection(range-float "let values = 1.5 .. 4.5;" "2:14" "range requires integer bounds")
 check_rejection(type "let count: int32 = true;" "2:[1-9][0-9]*" "int32|bool|type")
-check_rejection(import "let missing = import:Missing.Module;" "2:[1-9][0-9]*" "Missing|import")
+check_rejection(import "import Missing.Module as missing;" "2:[1-9][0-9]*" "Missing|import")
 check_rejection(return [=[
 let compute = func() -> int32 {
     return true;
@@ -363,7 +363,7 @@ let f = func(bag: Bag) -> void {
 };
 ]=] "6:22" "for-each requires an array or list or Iterable<T>, got Bag")
 check_rejection(for-each-iterable-element-type [=[
-let ranges = import:Std.Core.IntRange;
+import Std.Core.IntRange as ranges;
 let f = func(r: ranges.IntRange) -> void {
     for (let item: string in r) {
     }
@@ -427,7 +427,7 @@ let Base = class (
     };
 );
 let Derived = class:Base (
-    export let.override make = func<T>() -> int32 {
+    export override let make = func<T>() -> int32 {
         return 1;
     };
 );
@@ -526,10 +526,10 @@ check_rejection(construct-umbrella "let value = new class();" "2:13" "class is a
 
 check_rejection(read-discard "let _ = 3; let read = _;" "2:23" "unknown name '_'")
 check_rejection(missing-discard-value "let _: int;" "2:1" "requires a value initializer")
-check_rejection(invalid-promotion "let.promote x = 3;" "2:1" "let[.]promote requires")
-check_rejection(named-wildcard "let.promote time = import:Std.Time.*;" "2:20" "wildcard imports require")
+check_rejection(invalid-promotion "let.promote x = 3;" "2:4" "the dot modifier 'let[.]promote' is retired")
+check_rejection(named-wildcard "let.promote time = import:Std.Time.*;" "2:20" "'import:' expressions are retired")
 check_rejection(ambiguous-promoted-name [=[
-let.promote _ = import:Std.Time.*;
+import * from Std.Time.*;
 let parse_time = parse;
 ]=] "3:18" "ambiguous promoted name 'parse'")
 check_rejection(static-receiver [=[
@@ -668,8 +668,8 @@ let Tools = module (
 );
 ]=] "3:5" "host callbacks are only allowed in standard library modules")
 
-# `last` bindings (CoreLanguage.md, "Deferred assignment"). `last` is a
-# contextual word: it declares only when an identifier follows it.
+# `last` bindings (CoreLanguage.md, "Deferred assignment"). `last` declares
+# only when an identifier follows it; as a name it is a member's.
 file(WRITE "${TEST_DIR}/last-accepted.nra" [=[
 let Collection = class (
     export let last = func -> int => 3;
@@ -684,14 +684,14 @@ let Collection = class (
         }
     };
 );
-let last = func(values: int[]) -> int => values[values.length - 1];
+let Pick = module (export let last = func(values: int[]) -> int => values[values.length - 1];);
 let tail = func(values: int[]) -> int {
-    let last = [0, 0];
-    last[0] = values[0];
-    last = [1, 2];
-    return last[0];
+    let pair = [0, 0];
+    pair[0] = values[0];
+    pair = [1, 2];
+    return pair[0];
 };
-let latest = func(items: Collection) -> int => items.last() + last([1, 2]);
+let latest = func(items: Collection) -> int => items.last() + Pick.last([1, 2]);
 let choose = func(flag: bool, other: bool) -> int {
     last value: int;
     if (flag && other) {
@@ -1078,7 +1078,7 @@ endfunction()
 
 file(WRITE "${TEST_DIR}/tag-warnings.nra" [=[
 let Api = module (
-    #Deprecated(as_of: "0.2.0", use_instead: fresh)
+    .Deprecated(as_of: "0.2.0", use_instead: fresh)
     export let stale = func() -> int32 {
         return 1;
     };
@@ -1087,7 +1087,7 @@ let Api = module (
         return 2;
     };
 
-    #Experimental
+    .Experimental
     export let preview = func() -> int32 {
         return 3;
     };
@@ -1117,7 +1117,7 @@ endif()
 # --fix applies the machine-applicable replacement and the tag spelling.
 file(WRITE "${TEST_DIR}/tag-fix.nra" [=[
 let Api = module (
-    #Depricated(use_instead: fresh)
+    .Depricated(use_instead: fresh)
     export let stale = func() -> int32 {
         return 1;
     };
@@ -1131,37 +1131,37 @@ let a: int32 = Api.stale();
 ]=])
 run_success(unused check --fix tag-fix.nra)
 file(READ "${TEST_DIR}/tag-fix.nra" fixed)
-if(NOT fixed MATCHES "#Deprecated[(]use_instead: fresh[)]" OR NOT fixed MATCHES "let a: int32 = Api[.]fresh[(][)];")
+if(NOT fixed MATCHES "[.]Deprecated[(]use_instead: fresh[)]" OR NOT fixed MATCHES "let a: int32 = Api[.]fresh[(][)];")
     message(FATAL_ERROR "check --fix did not fix the tag and the deprecated use\n${fixed}")
 endif()
 
 # Tag validation: each rule's code at its span.
-check_rejection(tag-unknown "#Depricated\nlet f = func() -> int32 {\n    return 1;\n};" "2:2" "unknown tag #Depricated")
-check_rejection(tag-target "#Inline\nlet Shape = class ();" "2:2" "#Inline does not apply to a class")
-check_rejection(tag-variant-target "let Color = enum (\n    #Final Red\n);" "3:6" "#Final does not apply to an enum variant")
-check_rejection(tag-parameter-target "let f = func(#Deprecated value: int32) -> int32 {\n    return value;\n};" "2:15" "#Deprecated does not apply to a parameter")
-check_rejection(tag-local-target "let f = func() -> int32 {\n    #Stable\n    let value: int32 = 1;\n    return value;\n};" "3:6" "#Stable does not apply to a local binding")
-check_rejection(tag-lambda-parameter "let f = func() -> int32 {\n    let g = func(#Unit(1) value: int32) -> int32 {\n        return value;\n    };\n    return g(1);\n};" "3:24" "#Unit expects a string")
-check_rejection(tag-too-many "#Since(\"0.1.0\", \"0.2.0\")\nlet x: int32 = 1;" "2:17" "#Since takes 1 argument")
-check_rejection(tag-no-arguments "#Stable(true)\nlet x: int32 = 1;" "2:9" "#Stable takes no arguments")
-check_rejection(tag-list "#Since([\"0.1.0\"])\nlet x: int32 = 1;" "2:8" "found a list")
-check_rejection(tag-integer-range "#Unit(\"ms\")\n#Range(min: 0, max: 99999999999999999999)\nlet x: int32 = 1;" "3:21" "does not fit in 64 bits")
-check_rejection(tag-reserved-memoize "#Memoize\nlet f = func() -> int32 {\n    return 1;\n};" "2:1" "#Memoize is reserved")
-check_rejection(tag-reserved-checked "let C = class (\n    #Isolated\n    export let f = func() -> int32 {\n        return 1;\n    };\n);" "3:5" "#Isolated is reserved")
+check_rejection(tag-unknown ".Depricated\nlet f = func() -> int32 {\n    return 1;\n};" "2:2" "unknown tag .Depricated")
+check_rejection(tag-target ".Inline\nlet Shape = class ();" "2:2" ".Inline does not apply to a class")
+check_rejection(tag-variant-target "let Color = enum (\n    .Final Red\n);" "3:6" ".Final does not apply to an enum variant")
+check_rejection(tag-parameter-target "let f = func(.Deprecated value: int32) -> int32 {\n    return value;\n};" "2:15" ".Deprecated does not apply to a parameter")
+check_rejection(tag-local-target "let f = func() -> int32 {\n    .Stable\n    let value: int32 = 1;\n    return value;\n};" "3:6" ".Stable does not apply to a local binding")
+check_rejection(tag-lambda-parameter "let f = func() -> int32 {\n    let g = func(.Unit(1) value: int32) -> int32 {\n        return value;\n    };\n    return g(1);\n};" "3:24" ".Unit expects a string")
+check_rejection(tag-too-many ".Since(\"0.1.0\", \"0.2.0\")\nlet x: int32 = 1;" "2:17" ".Since takes 1 argument")
+check_rejection(tag-no-arguments ".Stable(true)\nlet x: int32 = 1;" "2:9" ".Stable takes no arguments")
+check_rejection(tag-list ".Since([\"0.1.0\"])\nlet x: int32 = 1;" "2:8" "found a list")
+check_rejection(tag-integer-range ".Unit(\"ms\")\n.Range(min: 0, max: 99999999999999999999)\nlet x: int32 = 1;" "3:21" "does not fit in 64 bits")
+check_rejection(tag-reserved-memoize ".Memoize\nlet f = func() -> int32 {\n    return 1;\n};" "2:1" ".Memoize is reserved")
+check_rejection(tag-reserved-checked "let C = class (\n    .Isolated\n    export let f = func() -> int32 {\n        return 1;\n    };\n);" "3:5" ".Isolated is reserved")
 # The checked tags (Tags.md): each rule's code at its span.
-check_rejection(tag-immutable-target "let C = class (\n    #Immutable\n    let x: int32 = 0;\n);" "3:6" "#Immutable does not apply to a field")
-check_rejection(tag-pure-global "let total: int32 = 0;\n#Pure\nlet f = func() -> int32 {\n    return total;\n};" "3:1" "error\\[E0917\\]: #Pure function 'f' is not pure: it reads the reassignable binding 'total'")
-check_rejection(tag-pure-host "let console = import:Std.Io.Console;\n#Pure\nlet f = func() {\n    console.print_line(\"x\");\n};" "3:1" "error\\[E0917\\]: #Pure function 'f' is not pure: it reaches '[a-z_]+', which makes the host request neura[.]console")
-check_rejection(tag-pure-closure "#Pure\nlet f = func(g: func(int32) -> int32) -> int32 {\n    return g(1);\n};" "2:1" "E0917.*calls a function value")
+check_rejection(tag-immutable-target "let C = class (\n    .Immutable\n    let x: int32 = 0;\n);" "3:6" ".Immutable does not apply to a field")
+check_rejection(tag-pure-global "let total: int32 = 0;\n.Pure\nlet f = func() -> int32 {\n    return total;\n};" "3:1" "error\\[E0917\\]: .Pure function 'f' is not pure: it reads the reassignable binding 'total'")
+check_rejection(tag-pure-host "import Std.Io.Console as console;\n.Pure\nlet f = func() {\n    console.print_line(\"x\");\n};" "3:1" "error\\[E0917\\]: .Pure function 'f' is not pure: it reaches '[a-z_]+', which makes the host request neura[.]console")
+check_rejection(tag-pure-closure ".Pure\nlet f = func(g: func(int32) -> int32) -> int32 {\n    return g(1);\n};" "2:1" "E0917.*calls a function value")
 # A kernel writes the list it receives for a writable view or a state, so a
 # #Pure function may pass it only a list it allocated (docs/lang/Tags.md).
-check_rejection(tag-pure-kernel-write "let sorting = import:Std.Collections.Sorting;\n#Pure\nlet f = func(items: int64[list]) -> int64 {\n    sorting.sort_ascending(items);\n    return items[0];\n};" "3:1" "E0917.*it reaches 'sort_ascending', which passes a list it did not allocate to the kernel neura[.]sort[.]i64, which writes it")
-check_rejection(tag-pure-kernel-state "let sha = import:Std.Digest.Sha256;\n#Pure\nlet feed = func(hasher: sha.Sha256, data: uint8[list]) -> int {\n    hasher.update(data);\n    return 0;\n};" "3:1" "E0917.*it reaches 'update', which passes a list it did not allocate to the kernel neura[.]digest[.]sha256_update")
+check_rejection(tag-pure-kernel-write "import Std.Collections.Sorting as sorting;\n.Pure\nlet f = func(items: int64[list]) -> int64 {\n    sorting.sort_ascending(items);\n    return items[0];\n};" "3:1" "E0917.*it reaches 'sort_ascending', which passes a list it did not allocate to the kernel neura[.]sort[.]i64, which writes it")
+check_rejection(tag-pure-kernel-state "import Std.Digest.Sha256 as sha;\n.Pure\nlet feed = func(hasher: sha.Sha256, data: uint8[list]) -> int {\n    hasher.update(data);\n    return 0;\n};" "3:1" "E0917.*it reaches 'update', which passes a list it did not allocate to the kernel neura[.]digest[.]sha256_update")
 # A callee that writes only its parameter's objects keeps a caller pure that
 # passes it objects of its own, and makes impure one that passes its own
 # parameter or a value stored into one of its objects.
 file(WRITE "${TEST_DIR}/tag-pure-fresh.nra" [=[
-let sorting = import:Std.Collections.Sorting;
+import Std.Collections.Sorting as sorting;
 
 let Box = class (
     export let items: int64[list] = new;
@@ -1171,14 +1171,14 @@ let fill = func(box: Box, value: int64) {
     box.items.append(value);
 };
 
-#Pure
+.Pure
 let smallest = func(a: int64, b: int64) -> int64 {
     let items: int64[list] = new([a, b]);
     sorting.sort_ascending(items);
     return items[0];
 };
 
-#Pure
+.Pure
 let filled = func(value: int64) -> int64 {
     let box = new Box();
     fill(box, value);
@@ -1187,32 +1187,32 @@ let filled = func(value: int64) -> int64 {
 };
 ]=])
 run_success(unused check tag-pure-fresh.nra)
-check_rejection(tag-pure-helper-write "let Box = class (\n    export let items: int64[list] = new;\n);\nlet fill = func(box: Box, value: int64) {\n    box.items.append(value);\n};\n#Pure\nlet f = func(box: Box) -> int64 {\n    fill(box, 1);\n    return 0;\n};" "8:1" "E0917.*it reaches 'fill', which changes a list it did not allocate")
-check_rejection(tag-pure-stored-argument "let Box = class (\n    export let inner: int64[list] = new;\n);\n#Pure\nlet f = func(items: int64[list]) -> int64 {\n    let box = new Box();\n    box.inner = items;\n    box.inner.append(1);\n    return 0;\n};" "5:1" "E0917.*changes a list it did not allocate")
+check_rejection(tag-pure-helper-write "let Box = class (\n    export let items: int64[list] = new;\n);\nlet fill = func(box: Box, value: int64) {\n    box.items.append(value);\n};\n.Pure\nlet f = func(box: Box) -> int64 {\n    fill(box, 1);\n    return 0;\n};" "8:1" "E0917.*it reaches 'fill', which changes a list it did not allocate")
+check_rejection(tag-pure-stored-argument "let Box = class (\n    export let inner: int64[list] = new;\n);\n.Pure\nlet f = func(items: int64[list]) -> int64 {\n    let box = new Box();\n    box.inner = items;\n    box.inner.append(1);\n    return 0;\n};" "5:1" "E0917.*changes a list it did not allocate")
 # #Pure on a generic function holds for each specialization, which is checked
 # when the program is built: a call through a type parameter reaches the type
 # argument's member.
 file(WRITE "${TEST_DIR}/tag-pure-generic.nra" [=[
-let program = import:Std.Program;
+import Std.Program as program;
 
 let counter: int64 = 0;
 
 let Box = class (
-    export let.override to_string = func -> string {
+    export override let to_string = func -> string {
         counter = counter + 1;
         return "box";
     };
 );
 
 let Lib = module (
-    #Pure
+    .Pure
     export let text = func<T>(item: T) -> string {
         return item.to_string();
     };
 );
 
 let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let plain = Lib.text<int32>(3);
         let boxed = Lib.text<Box>(new Box());
         return program.ExitCode.Ok;
@@ -1225,23 +1225,23 @@ foreach(command IN ITEMS check build)
         list(APPEND arguments -o tag-pure-generic.nvr)
     endif()
     run_status(output status ${arguments})
-    if(status STREQUAL "0" OR NOT output MATCHES "error\\[E0917\\]: #Pure function 'text<Box>' is not pure: it reaches 'to_string', which assigns the binding 'counter'"
+    if(status STREQUAL "0" OR NOT output MATCHES "error\\[E0917\\]: .Pure function 'text<Box>' is not pure: it reaches 'to_string', which assigns the binding 'counter'"
        OR NOT output MATCHES "tag-pure-generic[.]nra:13:5" OR NOT output MATCHES "in the specialization 'text<Box>'")
         message(FATAL_ERROR "Expected ${command} to reject the specialization text<Box>\n${output}")
     endif()
 endforeach()
 file(WRITE "${TEST_DIR}/tag-pure-generic-pure.nra" [=[
-let program = import:Std.Program;
+import Std.Program as program;
 
 let Lib = module (
-    #Pure
+    .Pure
     export let text = func<T>(item: T) -> string {
         return item.to_string();
     };
 );
 
 let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let plain = Lib.text<int32>(3);
         let pair = Lib.text<[int32, string]>([1, "a"]);
         return program.ExitCode.Ok;
@@ -1249,33 +1249,33 @@ let Main = module:program.Entry (
 );
 ]=])
 run_success(unused build tag-pure-generic-pure.nra -o tag-pure-generic-pure.nvr)
-check_rejection(tag-immutable-let "#Immutable\nlet P = class (\n    export let x: int32 = 0;\n);" "4:16" "error\\[E0918\\]")
-check_rejection(tag-immutable-list "#Immutable\nlet P = class (\n    export const xs: int32[] = [1];\n);" "4:18" "error\\[E0919\\]")
+check_rejection(tag-immutable-let ".Immutable\nlet P = class (\n    export let x: int32 = 0;\n);" "4:16" "error\\[E0918\\]")
+check_rejection(tag-immutable-list ".Immutable\nlet P = class (\n    export const xs: int32[] = [1];\n);" "4:18" "error\\[E0919\\]")
 # Components030 case 26: a FrozenList of StringBuilder (E0580); case 29: a UI
 # state given to a spawned task (E0602).
-check_rejection(frozen-string-builder "let frozen = import:Std.Collections.Frozen;\nlet builder = import:Std.Core.StringBuilder;\nlet parts = frozen.empty<builder.StringBuilder>();" "4:26" "error\\[E0580\\]: type StringBuilder is not deeply immutable")
-check_rejection(spawned-ui-state "let ui = import:Std.Ui;\nlet read = func(state: ui.State<int32>) -> int32 => state.get();\nlet start = func() -> int32 {\n    let state = new ui.State<int32>(1);\n    scope {\n        let task = spawn read(state);\n        return task.join();\n    }\n};" "7:31" "error\\[E0602\\]")
-check_rejection(tag-immutable-base "let B = class (\n    export let x: int32 = 0;\n);\n#Immutable\nlet P = class:B ();" "5:1" "error\\[E0920\\]: #Immutable class 'P' extends 'B'")
-check_rejection(tag-synchronized-interface "let I = interface (\n    #Synchronized\n    let f = func() -> int32;\n);" "3:5" "error\\[E0921\\].*interface method")
-check_rejection(tag-synchronized-static "let C = class (\n    #Synchronized\n    export static let f = func() -> int32 {\n        return 1;\n    };\n);" "3:5" "error\\[E0921\\]: #Synchronized method 'f' is static")
-check_rejection(tag-thread-safe-class "#ThreadSafe\nlet C = class (\n    export let x: int32 = 0;\n);" "2:1" "error\\[E0609\\]: #ThreadSafe class 'C' cannot be shared between tasks")
-check_rejection(tag-not-thread-safe-class "#NotThreadSafe\nlet P = class (\n    export const x: int32 = 0;\n);\nlet use = func(p: P) {};\nlet run = func() {\n    scope {\n        spawn use(new P());\n    }\n};" "9:19" "error\\[E0602\\]: a value of type P is not transferable")
+check_rejection(frozen-string-builder "import Std.Collections.Frozen as frozen;\nimport Std.Core.StringBuilder as builder;\nlet parts = frozen.empty<builder.StringBuilder>();" "4:26" "error\\[E0580\\]: type StringBuilder is not deeply immutable")
+check_rejection(spawned-ui-state "import Std.Ui as ui;\nlet read = func(state: ui.State<int32>) -> int32 => state.get();\nlet start = func() -> int32 {\n    let state = new ui.State<int32>(1);\n    scope {\n        let task = spawn read(state);\n        return task.join();\n    }\n};" "7:31" "error\\[E0602\\]")
+check_rejection(tag-immutable-base "let B = class (\n    export let x: int32 = 0;\n);\n.Immutable\nlet P = class:B ();" "5:1" "error\\[E0920\\]: .Immutable class 'P' extends 'B'")
+check_rejection(tag-synchronized-interface "let I = interface (\n    synchronized let f = func() -> int32;\n);" "3:5" "error\\[E0921\\].*interface method")
+check_rejection(tag-synchronized-static "let C = class (\n    export static synchronized let f = func() -> int32 {\n        return 1;\n    };\n);" "3:19" "error\\[E0274\\]: 'synchronized' does not combine with 'static'")
+check_rejection(tag-thread-safe-class ".ThreadSafe\nlet C = class (\n    export let x: int32 = 0;\n);" "2:1" "error\\[E0609\\]: .ThreadSafe class 'C' cannot be shared between tasks")
+check_rejection(tag-not-thread-safe-class ".NotThreadSafe\nlet P = class (\n    export const x: int32 = 0;\n);\nlet use = func(p: P) {};\nlet run = func() {\n    scope {\n        spawn use(new P());\n    }\n};" "9:19" "error\\[E0602\\]: a value of type P is not transferable")
 # #NotThreadSafe on a class keeps its instances in one task: it cannot be
 # #Immutable or #Synchronized (E0907), and no class that extends it can be
 # #ThreadSafe (E0610).
-check_rejection(tag-not-thread-safe-immutable "#NotThreadSafe\n#Immutable\nlet P = class (\n    export const x: int32 = 0;\n);" "3:1" "error\\[E0907\\]: #Immutable conflicts with #NotThreadSafe")
-check_rejection(tag-not-thread-safe-synchronized "#[NotThreadSafe, Synchronized]\nlet P = class (\n    let x: int32 = 0;\n);" "2:18" "error\\[E0907\\]: #Synchronized conflicts with #NotThreadSafe")
-check_rejection(tag-not-thread-safe-subclass "#NotThreadSafe\nlet B = class (\n    export let x: int32 = 0;\n);\n#ThreadSafe\nlet C = class:B ();" "6:1" "error\\[E0610\\]: class 'C' is #NotThreadSafe and cannot be #ThreadSafe")
-check_rejection(tag-not-thread-safe-monitor-base "#Synchronized\nlet Counter = class (\n    let n: int32 = 0;\n    export let bump = func() -> int32 {\n        n = n + 1;\n        return n;\n    };\n);\n#NotThreadSafe\nlet Local = class:Counter ();" "2:1" "error\\[E0610\\]: class 'Local' is #NotThreadSafe and cannot be a monitor: method 'bump' is #Synchronized")
+check_rejection(tag-not-thread-safe-immutable ".NotThreadSafe\n.Immutable\nlet P = class (\n    export const x: int32 = 0;\n);" "3:1" "error\\[E0907\\]: .Immutable conflicts with .NotThreadSafe")
+check_rejection(tag-not-thread-safe-synchronized ".NotThreadSafe\nsynchronized let P = class (\n    let x: int32 = 0;\n);" "3:1" "error\\[E0907\\]: 'synchronized' conflicts with .NotThreadSafe")
+check_rejection(tag-not-thread-safe-subclass ".NotThreadSafe\nlet B = class (\n    export let x: int32 = 0;\n);\n.ThreadSafe\nlet C = class:B ();" "6:1" "error\\[E0610\\]: class 'C' is .NotThreadSafe and cannot be .ThreadSafe")
+check_rejection(tag-not-thread-safe-monitor-base "synchronized let Counter = class (\n    let n: int32 = 0;\n    export let bump = func() -> int32 {\n        n = n + 1;\n        return n;\n    };\n);\n.NotThreadSafe\nlet Local = class:Counter ();" "2:1" "error\\[E0610\\]: class 'Local' is .NotThreadSafe and cannot be a monitor: method 'bump' is 'synchronized'")
 # A task may allocate and use an instance of a #NotThreadSafe class of its
 # own, and the task that runs main may call a #NotThreadSafe function in a
 # program that spawns other tasks: only what a spawned call or a parallel
 # worker can reach is restricted.
 file(WRITE "${TEST_DIR}/tag-not-thread-safe-own.nra" [=[
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
-#NotThreadSafe
+.NotThreadSafe
 let Bag = class (
     let count: int64 = 0;
 
@@ -1285,7 +1285,7 @@ let Bag = class (
     };
 );
 
-#NotThreadSafe
+.NotThreadSafe
 let report = func(value: int64) {
     console.print_line(value.to_string());
 };
@@ -1297,7 +1297,7 @@ let work = func(n: int64) -> int64 {
 };
 
 let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let mine = new Bag();
         mine.add(1);
         scope {
@@ -1314,18 +1314,25 @@ run_success(own_output run tag-not-thread-safe-own.nvr)
 if(NOT own_output STREQUAL "6\n2\n")
     message(FATAL_ERROR "Unexpected output of tag-not-thread-safe-own.nvr: ${own_output}")
 endif()
-check_rejection(tag-final-sealed "#[Final, Sealed]\nlet C = class ();" "2:10" "#Sealed conflicts with #Final")
-check_rejection(tag-hot-cold "#Hot\n#Cold\nlet f = func() -> int32 {\n    return 1;\n};" "3:1" "#Cold conflicts with #Hot")
-check_rejection(tag-discard-name "#Stable\nlet _ = 3;" "2:1" "tags cannot apply to '_'")
-check_rejection(tag-end-of-file "let x: int32 = 1;\n#Stable" "3:8" "expected a declaration after tags")
-check_rejection(tag-deny-code "let Api = module (\n    #Deprecated\n    export let old = func() -> int32 {\n        return 1;\n    };\n);\n#Deny(W0001)\nlet x: int32 = Api.old();" "9:16" "'old' is deprecated")
-# A #Sealed type at the top of a file may be extended anywhere in the file.
-file(WRITE "${TEST_DIR}/tag-sealed-file.nra" "#Sealed\nlet Base = class ();\nlet Holder = module (\n    export let Inner = class:Base ();\n);\n")
+check_rejection(tag-final-sealed ".Final\nsealed let C = class ();" "3:1" "'sealed' conflicts with .Final")
+# The retired 'law.invariant' (E0273); its fix gives 'invariant law', which
+# is deferred (E1421), so it has no UI test with a fixed source.
+# A '.Final' interface method implemented with 'override': E0913 at the name
+# and E0591 at the word, both reported (the fixed source still has E0913).
+check_rejection(interface-final-word "let Shape = interface (\n    .Final\n    let area = func() -> int;\n);\nlet Square = class implements Shape (\n    export override let area = func() -> int => 4;\n);" "7:25" "error\\[E0913\\]: method 'area' implements a final method")
+check_rejection(interface-final-word-override "let Shape = interface (\n    .Final\n    let area = func() -> int;\n);\nlet Square = class implements Shape (\n    export override let area = func() -> int => 4;\n);" "7:12" "error\\[E0591\\]: 'area' overrides nothing")
+check_rejection(retired-law-invariant "let C = class (\n    let Ready = law.invariant (\n        holds: true;\n    );\n);" "3:17" "error\\[E0273\\]: the dot modifier 'law.invariant' is retired; write 'invariant law'")
+check_rejection(tag-hot-cold ".Hot\n.Cold\nlet f = func() -> int32 {\n    return 1;\n};" "3:1" ".Cold conflicts with .Hot")
+check_rejection(tag-discard-name ".Stable\nlet _ = 3;" "2:1" "tags cannot apply to '_'")
+check_rejection(tag-end-of-file "let x: int32 = 1;\n.Stable" "3:8" "expected a declaration after tags")
+check_rejection(tag-deny-code "let Api = module (\n    .Deprecated\n    export let old = func() -> int32 {\n        return 1;\n    };\n);\n.Deny(W0001)\nlet x: int32 = Api.old();" "9:16" "'old' is deprecated")
+# A sealed type at the top of a file may be extended anywhere in the file.
+file(WRITE "${TEST_DIR}/tag-sealed-file.nra" "sealed let Base = class ();\nlet Holder = module (\n    export let Inner = class:Base ();\n);\n")
 run_success(unused check tag-sealed-file.nra)
 # A tag on an or-func group applies to every branch.
 file(WRITE "${TEST_DIR}/tag-overloads.nra" [=[
 let Convert = module (
-    #Deprecated
+    .Deprecated
     export let show = func(value: int32) -> string {
         return value.to_string();
     } or func(value: bool) -> string {
@@ -1347,7 +1354,7 @@ endif()
 file(MAKE_DIRECTORY "${TEST_DIR}/tag-library/acme")
 file(WRITE "${TEST_DIR}/tag-library/acme/core.nra" [=[
 let Core = module (
-    #Internal
+    .Internal
     export let raw = func() -> int32 {
         return 1;
     };
@@ -1357,7 +1364,7 @@ let Core = module (
 );
 ]=])
 file(WRITE "${TEST_DIR}/tag-library/acme/report.nra" [=[
-let core = import:Acme.Core;
+import Acme.Core as core;
 let Report = module (
     export let total = func() -> int32 {
         return core.raw() + core.cooked();
@@ -1365,8 +1372,8 @@ let Report = module (
 );
 ]=])
 file(WRITE "${TEST_DIR}/tag-library/app.nra" [=[
-let report = import:Acme.Report;
-let core = import:Acme.Core;
+import Acme.Report as report;
+import Acme.Core as core;
 let total: int32 = report.total() + core.cooked();
 ]=])
 run_success(unused check -I tag-library tag-library/acme/report.nra)
@@ -1379,12 +1386,12 @@ endif()
 
 # The catalogue and the explain pages of warnings.
 run_success(catalogue tags)
-if(NOT catalogue MATCHES "#Deprecated[(]as_of: string = \"\", use_instead: name = \"\", reason: string = \"\"[)]"
+if(NOT catalogue MATCHES "[.]Deprecated[(]as_of: string = \"\", use_instead: name = \"\", reason: string = \"\"[)]"
    OR NOT catalogue MATCHES "status:  reserved" OR NOT catalogue MATCHES "[0-9]+ tags: [0-9]+ implemented")
     message(FATAL_ERROR "neura tags did not print the catalogue\n${catalogue}")
 endif()
 run_success(one_tag tags Final)
-if(NOT one_tag MATCHES "^#Final\n    status:  implemented" OR NOT one_tag MATCHES "applies to classes and methods")
+if(NOT one_tag MATCHES "^[.]Final\n    status:  implemented" OR NOT one_tag MATCHES "applies to classes and methods")
     message(FATAL_ERROR "neura tags Final did not print the entry\n${one_tag}")
 endif()
 run_status(output status tags Depricated)
@@ -1401,15 +1408,15 @@ endif()
 # round trip; inline.directive follows #Inline(always: true) and #NoInline.
 file(WRITE "${TEST_DIR}/tag-ir.nra" [=[
 let Lib = module (
-    #[Deprecated(as_of: "0.2.0"), Since("0.1.0")]
+    .[Deprecated(as_of: "0.2.0"), Since("0.1.0")]
     export let old = func() -> int32 {
         return 1;
     };
-    #Inline(always: true)
+    .Inline(always: true)
     export let small = func(value: int32) -> bool {
         return value > 0;
     };
-    #NoInline
+    .NoInline
     export let kept = func(value: int32) -> bool {
         return value < 0;
     };
@@ -1431,7 +1438,7 @@ if(NOT source_tags OR NOT source_tags STREQUAL artifact_tags)
 endif()
 # The catalogue in docs/lang/Tags.md lists every registered tag.
 file(READ "${SOURCE_DIR}/docs/lang/Tags.md" tags_page)
-string(REGEX MATCHALL "\n#[A-Za-z]+" registered_tags "\n${catalogue}")
+string(REGEX MATCHALL "\n[.][A-Za-z]+" registered_tags "\n${catalogue}")
 list(LENGTH registered_tags registered_count)
 if(registered_count LESS 60)
     message(FATAL_ERROR "Expected at least 60 tags in neura tags, found ${registered_count}")
@@ -1480,8 +1487,8 @@ endif()
 # given on every host (file(WRITE) writes CR LF on Windows).
 set(line_endings_program [=[
 /// Prints a sum whose expression spans lines.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 // The text of a stylesheet, line breaks included, is part of the image.
 const sheet = css {
@@ -1491,7 +1498,7 @@ const sheet = css {
 };
 
 let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         // A comment on a line of its own.
         let total = 1 +
             2;
@@ -1564,7 +1571,7 @@ endif()
 # header includes, does not.
 if(CMAKE_HOST_WIN32)
     file(WRITE "${TEST_DIR}/vcruntime-string.nra" [=[
-let cstr = import:c("string.h");
+import c("string.h") as cstr;
 
 let copy = func(target: string, source: string) -> void {
     cstr.memset(nil, 0, 0);
@@ -1577,7 +1584,7 @@ let copy = func(target: string, source: string) -> void {
 ]=])
     run_success(unused check vcruntime-string.nra)
     file(WRITE "${TEST_DIR}/vcruntime-header.nra" [=[
-let cstr = import:c("string.h");
+import c("string.h") as cstr;
 
 let cookie = func() -> void {
     cstr.__security_init_cookie();
@@ -1593,7 +1600,7 @@ let cookie = func() -> void {
     # and does not export them, so stdio.h cannot provide them; the note says
     # why.
     file(WRITE "${TEST_DIR}/ucrt-printf.nra" [=[
-let cio = import:c("stdio.h");
+import c("stdio.h") as cio;
 
 let greet = func() -> void {
     cio.printf("hello\n");

@@ -1,12 +1,12 @@
-let errors = import:Std.Core.Error;
-let hashing = import:Std.Core.Hash;
-let ips = import:Std.Net.Core.IpAddr;
-let messages = import:Std.Net.Dns.Message;
-let names = import:Std.Net.Dns.Name;
-let.promote _ = import:Std.Random.Random;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Net.Core.SocketAddr;
-let resolvers = import:Std.Net.Dns.StubResolver;
+import Std.Core.Error as errors;
+import Std.Core.Hash as hashing;
+import Std.Net.Core.IpAddr as ips;
+import Std.Net.Dns.Message as messages;
+import Std.Net.Dns.Name as names;
+import * from Std.Random.Random;
+import * from Std.Core.Result;
+import * from Std.Net.Core.SocketAddr;
+import Std.Net.Dns.StubResolver as resolvers;
 
 /// @brief SRV service discovery (RFC 2782) over a `StubResolver`, with target ordering by priority and weighted
 /// random selection from an injected `Random`.
@@ -41,7 +41,7 @@ export let SrvLookup = module (
         };
 
         /// @brief Equal when every field is.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: SrvTarget) {
                 return false;
             }
@@ -50,11 +50,11 @@ export let SrvLookup = module (
         };
 
         /// @brief Combines the fields.
-        export let.override hash_code = func -> uint32 => hashing.combine(hashing.combine(hashing.combine(
+        export override let hash_code = func -> uint32 => hashing.combine(hashing.combine(hashing.combine(
             target.hash_code(), priority as uint32), weight as uint32), port as uint32);
 
         /// @brief Text such as "10 60 5060 sip.example.com.".
-        export let.override to_string = func -> string => priority.to_string() .. " " .. weight.to_string() .. " "
+        export override let to_string = func -> string => priority.to_string() .. " " .. weight.to_string() .. " "
             .. port.to_string() .. " " .. target.to_string();
     );
 
@@ -106,7 +106,7 @@ export let SrvLookup = module (
         };
 
         /// @brief Text "SrvLookup".
-        export let.override to_string = func -> string => "SrvLookup";
+        export override let to_string = func -> string => "SrvLookup";
     );
 
     /// @brief The owner name "_service._proto.domain." (underscores added when missing).
@@ -122,8 +122,8 @@ export let SrvLookup = module (
     .NoDiscard
     export let targets_from = func(records: messages.ResourceRecord[list]) -> SrvTarget[list] {
         last out: SrvTarget[list] = new;
-        for (let record in records) {
-            match (record.data) {
+        for (let resource_record in records) {
+            match (resource_record.data) {
                 messages.RecordData.Srv { priority, weight, port, target } => {
                     out.append(new SrvTarget(priority, weight, port, target));
                 },

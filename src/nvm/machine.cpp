@@ -180,17 +180,34 @@ std::string describe(const Trap& trap, const nvr::Image& image, bool include_ind
     }
     if (include_indices)
         text += " in function " + std::to_string(trap.function) + " block " + std::to_string(trap.block);
-    if (image.source_map) {
-        const auto& entries = *image.source_map;
-        const auto it = std::lower_bound(entries.begin(), entries.end(), std::make_pair(trap.function, trap.block),
+    return text + location_suffix(trap_location(trap, image));
+}
+
+FrameLocation frame_location(const nvr::Image& image, std::span<const std::pair<std::uint32_t, std::uint32_t>> frames) {
+    if (!image.source_map) return {};
+    const auto& entries = *image.source_map;
+    for (std::size_t index = 0; index < frames.size(); ++index) {
+        const auto [function, block] = frames[index];
+        const auto it = std::lower_bound(entries.begin(), entries.end(), std::make_pair(function, block),
                                          [](const nvr::SourceLocation& entry, const auto& key) {
                                              return std::make_pair(entry.function, entry.block) < key;
                                          });
-        if (it != entries.end() && it->function == trap.function && it->block == trap.block) {
-            text += " at " + it->path + ":" + std::to_string(it->line) + ":" + std::to_string(it->column);
-        }
+        if (it != entries.end() && it->function == function && it->block == block) return {&*it, index != 0};
     }
-    return text;
+    return {};
+}
+
+std::string location_suffix(const FrameLocation& location) {
+    if (!location.at) return {};
+    return (location.caller ? " called from " : " at ") + location.at->path + ":" + std::to_string(location.at->line) +
+           ":" + std::to_string(location.at->column);
+}
+
+FrameLocation trap_location(const Trap& trap, const nvr::Image& image) {
+    if (trap.function == nvr::absent) return {};
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> frames{{trap.function, trap.block}};
+    frames.insert(frames.end(), trap.callers.begin(), trap.callers.end());
+    return frame_location(image, frames);
 }
 
 // Kernel arguments passed as a view into the heap entry instead of a packed
@@ -565,9 +582,21 @@ public:
     }
 #endif
 
+    // advance() that also stops at a block boundary once `budget` steps have
+    // run, with nothing returned: the browser runtime's slices and, while a
+    // provider has live background work, the native driver's
+    // (docs/runtime/NVM.md, "Background work"). The stop is the region
+    // allowance that fleet rounds and shadow sync points use too, so it
+    // changes no VM state: not the steps, the polls, the ticks, or a pending
+    // scheduling decision. A run with a shadow (NEURA_TIER_CHECK=2) keeps the
+    // shadow's sync points and never stops early.
+    std::optional<Event> advance_slice(std::uint64_t budget)
 #ifdef NEURA_WASM_RUNTIME
-    std::optional<Event> advance_slice(std::uint64_t budget) try {
+    try
+#endif
+    {
         if (budget == 0) throw std::invalid_argument("a slice needs a positive step budget");
+        if (shadow_) return shadowed_advance();
         if (finished_) return *finished_;
         if (pending_) throw std::logic_error("advance_slice() called while a host request is pending");
         serve_dump_request();
@@ -589,7 +618,9 @@ public:
         }
         time_as(TierTimes::Category::Host);
         return std::nullopt;
-    } catch (const std::bad_alloc&) {
+    }
+#ifdef NEURA_WASM_RUNTIME
+    catch (const std::bad_alloc&) {
         try {
             fault(TrapKind::HeapLimit, "the wasm memory allocator could not grow");
         } catch (const Fault& failure) {
@@ -628,12 +659,19 @@ public:
         if (!pending_) {
             throw std::logic_error("complete() called without a pending host request");
         }
+        const bool started = std::exchange(pending_started_, false);
         if (finished_) {
             pending_.reset();
             return;
         }
         const auto pending = *pending_;
         pending_.reset();
+        if (started) {
+            // A started request whose service does not overlap: the answer is
+            // kept for the task to take, as a delivery would keep it.
+            deliver_started(scheduler_->started.find(sequence_ - 1), completion);
+            return;
+        }
         emit(TaskEvent::Kind::HostCompletion, scheduler_ ? scheduler_->current : 0, sequence_ - 1,
              [&] { return image_.imports[pending.import].name; });
         try {
@@ -1000,6 +1038,10 @@ private:
     static constexpr std::uint64_t timer_record_cells = 8;
     static constexpr std::uint64_t guard_record_cells = 8;
     static constexpr std::uint64_t parallel_item_cells = 8;
+    // A started host request (NVR 1.14), from its start until it is taken or
+    // dropped (Concurrency.md section 10.3). Its answer is host data outside
+    // the heap until the take converts it.
+    static constexpr std::uint64_t started_request_cells = 8;
 
     struct Task {
         std::uint64_t parent = 0;
@@ -1030,6 +1072,14 @@ private:
         // Selects this task has committed. A scan starts at this count
         // modulo the number of arms, so no ready arm starves another.
         std::uint64_t selects = 0;
+        // Timers this task's selects armed by taking `_`; released when the
+        // task finishes, unless another task waits on one. Entries of timers
+        // that fired are pruned when the list doubles, so it stays within
+        // twice the armed timers, which the heap limit bounds.
+        // Each entry is the timer's handle and its number, which no later
+        // timer shares, so a reused handle never names another timer.
+        std::vector<std::pair<std::uint64_t, std::uint64_t>> armed_timers;
+        std::size_t armed_timers_pruned = 0;
         // A received value or a selected join's result, until Take.
         bool stashed = false;
         std::uint64_t stash = 0;
@@ -1038,6 +1088,18 @@ private:
         Pending pending;
         bool cancellable = false;
         bool cancel_sent = false;
+        // HostWait in request-wait on a started host request (NVR 1.14):
+        // `waiting_for` is its sequence number, `join_slot` the outcome's
+        // slot, and the cancel flags are the request's own, in its record.
+        bool started_wait = false;
+        // Parked in request-wait or a select, the task was woken by a started
+        // request's answer that is not valid: when it next runs, it traps
+        // InvalidCompletion with this detail at the block of the operation
+        // that waited (`fault_block`), its own trap and not the delivery's.
+        bool deferred_fault = false;
+        TrapKind deferred_kind = TrapKind::InvalidCompletion;
+        std::string deferred_detail;
+        std::uint32_t fault_block = nvr::absent;
         // For --profile: the steps the task executed, and the scheduling
         // decisions that passed while it was in its current state.
         bool started = false;
@@ -1123,8 +1185,14 @@ private:
         std::uint32_t function = 0;
         PortableGraph argument;
         std::shared_ptr<const GlobalsSnapshot> globals;
+        // The steps the item may take: its declared limit, or the steps the run
+        // had left when it started if that is fewer (`clamped`).
         std::uint64_t max_steps = 0;
+        bool clamped = false;
+        // The heap cells the item may hold: its declared limit, or the cells the
+        // run had left when it started if that is fewer (`clamped_cells`).
         std::uint64_t max_cells = 0;
+        bool clamped_cells = false;
         std::uint64_t charged_cells = 0;
         bool started = false;
         bool done = false;
@@ -1150,6 +1218,37 @@ private:
         std::vector<std::thread> workers;
         bool stopping = false;
 #endif
+    };
+
+    // A host request a task started without parking (NVR 1.14
+    // request-start), by sequence number in Scheduler::started. It belongs
+    // to the task that started it. Its completion is kept as the provider's
+    // host data, unconverted, until that task takes it (request-take) or
+    // the record is dropped, so a delivery never faults.
+    struct Started {
+        std::uint64_t task = 0;
+        std::uint32_t import = 0;
+        bool delivered = false;
+        bool cancellable = false;
+        bool cancel_sent = false;
+        // The task finished first: the answer is dropped when it arrives.
+        bool orphaned = false;
+        // The task is parked on it: in request-wait when `arm` is absent,
+        // otherwise in that select arm.
+        bool waited = false;
+        std::uint32_t arm = nvr::absent;
+        HostCompletion completion;
+        // The cells the answer counts toward --max-held-answer-cells, or, for
+        // an answer that would have passed it, `over_limit` (its host data is
+        // dropped at delivery and observing it traps HeapLimit).
+        std::uint64_t answer_cells = 0;
+        bool over_limit = false;
+        // Why the delivered answer is not a valid answer of the import (a
+        // process exit where the plain path would trap, or an error value
+        // wider than uint32), or empty. Set at delivery without faulting; the
+        // first request-wait, select commit or request-take that observes it
+        // traps InvalidCompletion with this detail.
+        std::string problem;
     };
 
     // An armed deadline: a scope's, or a timer some task waits for.
@@ -1184,8 +1283,18 @@ private:
         std::uint64_t queued = 0;
         std::uint64_t peak_queued = 0;
         // Overlapping host requests by sequence number, with their tasks.
+        // A started request is here until it is delivered.
         std::map<std::uint64_t, std::uint64_t> requests;
         std::uint64_t peak_requests = 0;
+        // Started host requests (NVR 1.14) by sequence number, from their
+        // start until they are taken or dropped, and how many of them are
+        // delivered and not yet taken or dropped.
+        std::map<std::uint64_t, Started> started;
+        std::uint64_t held = 0;
+        // Cells of held answers (--max-held-answer-cells), and how many
+        // unreleased records hold an answer that would have passed it.
+        std::uint64_t held_answer_cells = 0;
+        std::uint64_t over_limit_records = 0;
         // Equal deadlines expire in the order they were armed.
         std::multimap<std::int64_t, Deadline> deadlines;
         // Requests whose cancellation the driver has yet to be told.
@@ -1195,29 +1304,44 @@ private:
         std::map<std::pair<std::uint32_t, std::uint32_t>, std::size_t> site_index;
     };
 
+    // Whether `completion`, a process exit, is a valid answer of `import`: the
+    // rule under which the plain path ends the run with its status.
+    bool valid_process_exit(const nvr::Import& import, const HostCompletion& completion) const {
+        using Kind = nvr::TypeKind;
+        const auto status = *completion.exit_status;
+        return completion.success && import.name == "neura.process.exit" && import.interface_version == 1 &&
+               import.parameter_types.size() == 1 && type(import.parameter_types.front()) == nvr::Type{Kind::Signed, 32} &&
+               type(import.success_type).kind == Kind::Void && type(import.error_type) == nvr::Type{Kind::Unsigned, 32} &&
+               status >= 0 && status <= 255;
+    }
+
+    void finish_with_exit(std::int32_t status) {
+        Event event;
+        event.kind = Event::Kind::Completed;
+        event.status = status;
+        event.result = static_cast<std::uint64_t>(status);
+        set_finished(std::move(event));
+    }
+
     // Writes a host response into the frame that waits for it and moves that
     // frame to the continuation the response selects.
     void apply_completion(FrameStack& frames, const Pending& pending, const HostCompletion& completion) {
         const auto& import = image_.imports[pending.import];
         if (completion.exit_status) {
-            const auto status = *completion.exit_status;
-            using Kind = nvr::TypeKind;
-            if (!completion.success || import.name != "neura.process.exit" || import.interface_version != 1 ||
-                import.parameter_types.size() != 1 || type(import.parameter_types.front()) != nvr::Type{Kind::Signed, 32} ||
-                type(import.success_type).kind != Kind::Void || type(import.error_type) != nvr::Type{Kind::Unsigned, 32} ||
-                status < 0 || status > 255) {
+            if (!valid_process_exit(import, completion)) {
                 fault(TrapKind::InvalidCompletion, "invalid process exit completion");
             }
-            Event event;
-            event.kind = Event::Kind::Completed;
-            event.status = status;
-            event.result = static_cast<std::uint64_t>(status);
-            set_finished(std::move(event));
+            finish_with_exit(*completion.exit_status);
             return;
         }
         const auto type = completion.success ? import.success_type : import.error_type;
         const auto slot = completion.success ? pending.success_slot : pending.error_slot;
-        if (image_.types[type].kind != nvr::TypeKind::Void) {
+        if (image_.types[type].kind == nvr::TypeKind::Void) {
+            // A void result is the empty value, so a replayed trace cannot
+            // pass a value where the program receives none.
+            if (const auto held = host_value_holds(completion.value); !held.empty())
+                fault(TrapKind::InvalidCompletion, "host completion for void holds " + held);
+        } else {
             std::vector<std::uint64_t> temporary_roots;
             auto remaining = limits_.max_heap_cells;
             const auto value = host_to_value(completion.value, type, temporary_roots, remaining, 0);
@@ -1236,6 +1360,10 @@ private:
         const auto id = found->second;
         scheduler_->requests.erase(found);
         if (finished_) return;
+        if (const auto record = scheduler_->started.find(sequence); record != scheduler_->started.end()) {
+            deliver_started(record, completion);
+            return;
+        }
         auto& task = scheduler_->tasks.at(id);
         // A fault while the response is copied in belongs to the waiting
         // task. The task that is running, if one is, stays the current one.
@@ -1251,6 +1379,154 @@ private:
             trap(fault);
         }
     }
+
+    // The delivery of a started host request (NVR 1.14). Nothing is
+    // converted, so it cannot fault, whatever its task is doing. An orphaned
+    // request's answer is dropped; otherwise the record keeps it and wakes
+    // its task if the task waits for it.
+    void deliver_started(std::map<std::uint64_t, Started>::iterator found, const HostCompletion& completion) {
+        const auto sequence = found->first;
+        auto& record = found->second;
+        const auto& import = image_.imports[record.import];
+        emit(TaskEvent::Kind::HostCompletion, record.task, sequence, [&] { return import.name; });
+        // A process exit is the service's effect, not a value: where the plain
+        // path would end the run with its status, so does this delivery,
+        // whatever became of the record.
+        if (completion.exit_status && valid_process_exit(import, completion)) {
+            finish_with_exit(*completion.exit_status);
+            return;
+        }
+        if (record.orphaned) {
+            drop_started(found);
+            return;
+        }
+        record.delivered = true;
+        record.completion = completion;
+        record.problem = completion_problem(completion);
+        if (record.problem.empty() && completion.success) {
+            // Counted from the answer alone, so the same for a given trace in
+            // every run; an answer that would pass the limit is not held.
+            const auto cells = answer_cells(completion.value, import.success_type, 0);
+            if (cells > held_answer_limit() - std::min(held_answer_limit(), scheduler_->held_answer_cells)) {
+                record.over_limit = true;
+                record.completion.value = HostValue{};
+                ++scheduler_->over_limit_records;
+            } else {
+                record.answer_cells = cells;
+                scheduler_->held_answer_cells += cells;
+            }
+        }
+        ++scheduler_->held;
+        scheduler_->peak_requests = std::max(scheduler_->peak_requests, pending_request_count());
+        if (!record.waited) return;
+        record.waited = false;
+        const auto owner = record.task;
+        auto& task = scheduler_->tasks.at(owner);
+        const bool observable = record.problem.empty() && !record.over_limit;
+        if (!observable) {
+            // The task that waits traps when it runs, at its operation.
+            const auto [kind, detail] = observation_fault(record);
+            task.deferred_fault = true;
+            task.deferred_kind = kind;
+            task.deferred_detail = detail;
+        }
+        if (record.arm == nvr::absent) {
+            task.started_wait = false;
+            if (observable) {
+                const auto outcome = request_outcome(record);
+                write_result(task.frames.back(), task.join_slot, outcome);
+                // The outcome of an error carries the whole answer: the record goes.
+                if (!record.completion.success) drop_started(found);
+            }
+            make_runnable(owner, task);
+        } else {
+            commit_select(owner, task, record.arm, nvr::SchedulerOutcome::Done);
+        }
+    }
+
+    std::uint64_t held_answer_limit() const {
+        return limits_.max_held_answer_cells != 0 ? limits_.max_held_answer_cells : limits_.max_heap_cells;
+    }
+
+    std::string held_answer_text() const {
+        return "held host answers exceed " + std::to_string(held_answer_limit()) + " cells";
+    }
+
+    // The heap cells host_to_value would charge to convert `value` to
+    // `type_index`: one per entry plus one per field, element or byte.
+    std::uint64_t answer_cells(const HostValue& value, std::uint32_t type_index, unsigned depth) const {
+        if (depth > 128) return 0; // the take traps on such nesting
+        const auto& t = type(type_index);
+        switch (t.kind) {
+        case nvr::TypeKind::Text:
+        case nvr::TypeKind::Bytes:
+            return 1 + value.bytes.size();
+        case nvr::TypeKind::Object:
+        case nvr::TypeKind::Array:
+        case nvr::TypeKind::List: {
+            const bool tuple = t.kind == nvr::TypeKind::Object;
+            if (!tuple && byte_element(t.reference)) return 1 + value.bytes.size();
+            std::uint64_t cells = 1 + value.elements.size();
+            for (std::size_t i = 0; i < value.elements.size(); ++i) {
+                std::uint32_t element = t.reference;
+                if (tuple) {
+                    const auto& fields = image_.layouts[t.reference].fields;
+                    if (i >= fields.size()) break;
+                    element = fields[i];
+                }
+                if (nvr::is_reference(type(element).kind)) cells += answer_cells(value.elements[i], element, depth + 1);
+            }
+            return cells;
+        }
+        default:
+            return 0;
+        }
+    }
+
+    // The trap of the operation that observes a delivered answer it cannot
+    // have: an invalid one, or one over --max-held-answer-cells.
+    std::pair<TrapKind, std::string> observation_fault(const Started& record) const {
+        if (!record.problem.empty()) return {TrapKind::InvalidCompletion, record.problem};
+        return {TrapKind::HeapLimit, held_answer_text()};
+    }
+
+    void observe(const Started& record) const {
+        if (!record.problem.empty() || record.over_limit) {
+            const auto [kind, detail] = observation_fault(record);
+            fault(kind, detail);
+        }
+    }
+
+    // Why a started request's delivered answer cannot be observed, or empty
+    // (see Started::problem). A success value is checked when it is taken.
+    std::string completion_problem(const HostCompletion& completion) const {
+        if (completion.exit_status) return "invalid process exit completion";
+        if (!completion.success && (completion.value.bits & ~std::uint64_t{0xffffffffU}) != 0) {
+            return "numeric completion exceeds its width";
+        }
+        return {};
+    }
+
+    // What request-wait reports for a delivered request with a valid answer:
+    // 0 for success, or 1 | code << 32 for the uint32 error code.
+    static std::uint64_t request_outcome(const Started& record) {
+        if (record.completion.success) return 0;
+        return 1 | (record.completion.value.bits << 32);
+    }
+
+    // Releases a started request's record: it is taken, or dropped.
+    void drop_started(std::map<std::uint64_t, Started>::iterator found) {
+        if (found->second.delivered) --scheduler_->held;
+        scheduler_->held_answer_cells -= found->second.answer_cells;
+        if (found->second.over_limit) --scheduler_->over_limit_records;
+        scheduler_->started.erase(found);
+        remove_live_cells(started_request_cells);
+    }
+
+    // What counts toward --max-pending-requests: the overlapping requests in
+    // flight, started ones included, and the started requests delivered and
+    // not yet taken or dropped.
+    std::uint64_t pending_request_count() const { return scheduler_->requests.size() + scheduler_->held; }
 
     std::uint8_t host_mode(std::uint32_t import) const {
         return limits_.host_modes && import < limits_.host_modes->size() ? (*limits_.host_modes)[import] : 0;
@@ -1732,10 +2008,18 @@ private:
                 // received but not yet taken.
                 if (task.state == TaskState::Sending) mark_typed(task.wait_value, task.wait_value_type);
                 for (const auto& arm : task.select) {
+                    // A join's task and a request's handle are numbers, not heap handles.
                     if (arm.kind == nvr::SelectArm::Send) mark_typed(arm.value, arm.value_type);
-                    else if (arm.kind != nvr::SelectArm::Join) mark(arm.handle);
+                    else if (arm.kind != nvr::SelectArm::Join && arm.kind != nvr::SelectArm::Request) mark(arm.handle);
                 }
                 if (task.stashed) mark_typed(task.stash, task.stash_type);
+            }
+            // An armed timer is reachable through the deadline set until it
+            // fires: collection then never removes a deadline, so it cannot
+            // change the schedule, and the timer's cells count against the
+            // heap limit while it is armed.
+            for (const auto& [deadline, entry] : scheduler_->deadlines) {
+                if (!entry.scope) mark(entry.id);
             }
         }
         for (const auto handle : temporary_roots) {
@@ -2022,14 +2306,13 @@ private:
 
     Task& current_task() { return scheduler_->tasks.at(scheduler_->current); }
 
+    // A spawn site or a spawning frame: always user code, so the block's own
+    // location (frame_location over the one frame).
     std::string task_location(std::uint32_t function, std::uint32_t block) const {
-        if (image_.source_map) {
-            const auto& locations = *image_.source_map;
-            const auto found = std::lower_bound(locations.begin(), locations.end(), std::pair{function, block},
-                [](const auto& location, const auto& key) { return std::pair{location.function, location.block} < key; });
-            if (found != locations.end() && found->function == function && found->block == block) {
-                return found->path + ':' + std::to_string(found->line) + ':' + std::to_string(found->column);
-            }
+        const std::pair<std::uint32_t, std::uint32_t> frame{function, block};
+        if (const auto location = frame_location(image_, std::span(&frame, 1)); location.at) {
+            const auto& found = *location.at;
+            return found.path + ':' + std::to_string(found.line) + ':' + std::to_string(found.column);
         }
         return "function " + std::to_string(function) + " block " + std::to_string(block);
     }
@@ -2265,6 +2548,14 @@ private:
             close_scope(task);
         }
         scheduler.deciding = false;
+        if (task.deferred_fault) {
+            // A started request's answer woke the task and is not valid: the
+            // trap is the task's, at the operation that waited for it.
+            task.deferred_fault = false;
+            auto frame = frames_.back();
+            frame.block = task.fault_block;
+            fault(task.deferred_kind, std::exchange(task.deferred_detail, std::string()));
+        }
         return std::nullopt;
     }
 
@@ -2417,6 +2708,11 @@ private:
                     if (const auto found = scheduler_->timers.find(entry.handle); found != scheduler_->timers.end()) {
                         unregister(found->second.waiters, id);
                     }
+                } else if (entry.kind == nvr::SelectArm::Request && entry.handle != 0) {
+                    if (const auto found = scheduler_->started.find(entry.handle - 1);
+                        found != scheduler_->started.end() && found->second.task == id) {
+                        found->second.waited = false;
+                    }
                 }
             }
         }
@@ -2554,11 +2850,13 @@ private:
         case TaskState::Selecting: {
             // No arm was ready, or the task would not be parked. Each
             // channel or timer arm can report the cancellation; the
-            // rotation chooses which.
+            // rotation chooses which. A join or request arm never does: a
+            // request is cancelled instead, and its answer commits its arm.
             const auto count = task.select.size();
             for (std::size_t offset = 0; offset < count; ++offset) {
                 const auto arm = (task.selects + offset) % count;
-                if (task.select[arm].kind != nvr::SelectArm::Join) {
+                const auto kind = task.select[arm].kind;
+                if (kind != nvr::SelectArm::Join && kind != nvr::SelectArm::Request) {
                     commit_select(id, task, static_cast<std::uint32_t>(arm), nvr::SchedulerOutcome::Cancelled);
                     break;
                 }
@@ -2588,7 +2886,13 @@ private:
         });
         for (auto& [task_id, task] : scheduler_->tasks) {
             if (task_id != 0 && task.state != TaskState::Finished && within(task.context, id)) {
+                // The task's cancels, of a parked request and of its started
+                // ones (whatever it is doing), go to the driver in sequence order.
+                const auto queued = scheduler_->cancellations.size();
                 cancel_wait(task_id, task);
+                cancel_started(task_id);
+                std::sort(scheduler_->cancellations.begin() + static_cast<std::ptrdiff_t>(queued),
+                          scheduler_->cancellations.end());
             }
         }
     }
@@ -2838,11 +3142,53 @@ private:
         auto item = std::make_unique<ParallelItem>();
         item->function = exit.target;
         item->argument = export_value(arguments[0], exit.arguments[0].type);
-        item->max_steps = static_cast<std::uint64_t>(max_steps);
-        item->max_cells = static_cast<std::uint64_t>(max_cells);
+        // The run's step limit bounds the run, whatever the program declares
+        // for an item (docs/lang/Concurrency.md section 12): an item gets the
+        // fewer of its declared steps and the steps the run has left now. The
+        // run's count at this point does not depend on the number of workers.
+        // An item inside the run's own limit, started with nothing left, would
+        // run with no budget: the run is at its limit, so it ends here. An item
+        // that uses up a clamped budget ends the run with the run's trap, at
+        // the join (finish_parallel_item). Nothing nested needs the clamp: an
+        // item's state has no scheduler, so an item can start neither an item
+        // nor a task (a scheduler operation in one traps "a parallel item
+        // cannot use tasks", and the compiler refuses a map in a worker).
+        const auto remaining = limits_.max_steps - std::min(steps_, limits_.max_steps);
+        if (remaining == 0) fault(TrapKind::StepLimit, std::to_string(limits_.max_steps) + " steps");
+        item->clamped = static_cast<std::uint64_t>(max_steps) > remaining;
+        item->max_steps = std::min(static_cast<std::uint64_t>(max_steps), remaining);
         item->charged_cells = parallel_item_cells + item->argument.cells();
         const std::vector<std::uint64_t> roots{arguments[0]};
         ensure_heap_cells(item->charged_cells, "parallel item of ", roots);
+        // The same for the heap: an item gets the fewer of its declared cells
+        // and the cells the run has left, which are the run's limit less its
+        // live cells with this item's own fixed cost counted, the quantity
+        // ensure_heap_cells compares with. That count includes entries that a
+        // collection would reclaim, so it depends on when collections ran. When
+        // the declared cells fit in what is left even so, the clamp cannot
+        // bind and the count is not needed. Otherwise the run collects first,
+        // and the cells left are those of what is reachable, which does not
+        // depend on collection timing, the tier or the number of workers (what
+        // is reachable is the program's; collection timing is not observable).
+        // No reservation: items in flight each get the same count, as for
+        // steps. An item that uses up a clamped budget ends the run with the
+        // run's heap-limit trap at the join.
+        const auto declared_cells = static_cast<std::uint64_t>(max_cells);
+        const auto cells_left = [&] {
+            const auto live = live_cells_ + item->charged_cells;
+            return limits_.max_heap_cells - std::min(live, limits_.max_heap_cells);
+        };
+        auto remaining_cells = cells_left();
+        if (declared_cells > remaining_cells) {
+            collect(roots, nullptr);
+            remaining_cells = cells_left();
+        }
+        if (remaining_cells == 0) {
+            fault(TrapKind::HeapLimit, "no heap cells of the run's " + std::to_string(limits_.max_heap_cells) +
+                                           " are left for a parallel item");
+        }
+        item->clamped_cells = declared_cells > remaining_cells;
+        item->max_cells = std::min(declared_cells, remaining_cells);
         {
 #ifndef NEURA_WASM_RUNTIME
             const std::lock_guard lock(parallel_->mutex);
@@ -2909,6 +3255,16 @@ private:
         lock.unlock();
 #endif
         remove_live_cells(finished->charged_cells);
+        // An item that used up the budget the run's limit clamped it to ended
+        // the run, not the item: the run's own trap, as --max-steps gives
+        // anywhere else.
+        if (finished->trapped && finished->clamped && finished->trap.kind == TrapKind::StepLimit) {
+            fault(TrapKind::StepLimit, std::to_string(limits_.max_steps) + " steps");
+        }
+        if (finished->trapped && finished->clamped_cells && finished->trap.kind == TrapKind::HeapLimit) {
+            fault(TrapKind::HeapLimit, "a parallel item passed the cells the run had left of its " +
+                                           std::to_string(limits_.max_heap_cells) + "-cell limit");
+        }
         if (finished->trapped) {
             auto trap = finished->trap;
             trap.detail += (trap.detail.empty() ? "" : " ") + std::string("(item ") +
@@ -2927,7 +3283,7 @@ private:
 
     // Finishes every item `list` names, in order, into a new array.
     std::uint64_t finish_parallel_items(std::uint64_t list, std::uint32_t list_type, std::uint32_t array_type,
-                                        std::optional<std::uint64_t> region_token) {
+                                        const std::uint64_t* region_token) {
         const auto source = typed_entry(list, list_type);
         std::vector<std::uint64_t> ids(heap_.length(source));
         heap_.copy_out(source, ids.data(), ElementWidth::W8);
@@ -3012,6 +3368,21 @@ private:
             if (nvr::is_reference(type(exit.arguments[1].type).kind)) roots.push_back(arguments[1]);
             cells = guard_record_cells;
             break;
+        case Op::RequestStart:
+            // The request limit first, as a host exit checks it, then the
+            // record's cells. A started request counts until it is taken or
+            // dropped, whether or not its service overlaps.
+            if (pending_request_count() >= limits_.max_pending_requests) {
+                fault(TrapKind::RequestLimit, "starting another host request");
+            }
+            // While an answer over --max-held-answer-cells is unreleased, the
+            // run is over that limit and starts no more requests.
+            if (scheduler_->over_limit_records != 0) fault(TrapKind::HeapLimit, "starting a host request: " + held_answer_text());
+            for (std::size_t i = 0; i < arguments.size(); ++i) {
+                if (nvr::is_reference(type(exit.arguments[i].type).kind)) roots.push_back(arguments[i]);
+            }
+            cells = started_request_cells;
+            break;
         default:
             break;
         }
@@ -3045,6 +3416,10 @@ private:
         // A hook cannot use the scheduler (E0544): an event never spans a
         // suspension.
         if (!frames_.hooks.empty()) fault(TrapKind::InvalidHook, "a scheduler operation with a class hook event open");
+        if (nvr::is_request_operation(exit.scheduler)) {
+            request_exit(exit, arguments);
+            return;
+        }
         using Op = nvr::SchedulerOp;
         using Outcome = nvr::SchedulerOutcome;
         const auto self = scheduler_->current;
@@ -3274,7 +3649,11 @@ private:
             break;
         case Op::ParallelFinish: {
             const auto slot_type = image_.functions[frame.function].frame_types[exit.result_slot];
-            const auto token = arguments.size() == 2 ? std::optional{arguments[1]} : std::nullopt;
+            // The region token, or null. A pointer, not a std::optional:
+            // GCC 14 warns -Wmaybe-uninitialized on the optional's storage
+            // here once machine.cpp's inlining changes.
+            const std::uint64_t token_value = arguments.size() == 2 ? arguments[1] : 0;
+            const std::uint64_t* token = arguments.size() == 2 ? &token_value : nullptr;
             const auto value = finish_parallel_items(arguments[0], exit.arguments[0].type, slot_type, token);
             write_result(frames_.back(), exit.result_slot, value);
             break;
@@ -3300,6 +3679,9 @@ private:
                     break;
                 case nvr::SelectArm::Timer:
                     timer(arm.handle);
+                    break;
+                case nvr::SelectArm::Request:
+                    if (arm.handle != 0) owned_request(arm.handle);
                     break;
                 }
             }
@@ -3327,6 +3709,22 @@ private:
                 case nvr::SelectArm::Timer:
                     if (timer(arm.handle).fired) attempt = Attempt::Done;
                     break;
+                case nvr::SelectArm::Request: {
+                    // Handle 0 is a request already taken: always ready. A
+                    // delivered answer that is not valid traps here, at the select.
+                    if (arm.handle == 0) {
+                        attempt = Attempt::Done;
+                        break;
+                    }
+                    const auto& record = scheduler_->started.at(arm.handle - 1);
+                    if (!record.delivered) break;
+                    if (!record.problem.empty() || record.over_limit) {
+                        frame.block = block;
+                        observe(record);
+                    }
+                    attempt = Attempt::Done;
+                    break;
+                }
                 }
                 if (attempt != Attempt::Blocked) {
                     committed = {index, attempt == Attempt::Done ? Outcome::Done : Outcome::Closed};
@@ -3334,13 +3732,35 @@ private:
             }
             if (!committed && (exit.target & 1U) != 0) {
                 // Nothing was ready and the select has a default arm, whose
-                // index follows the listed ones.
+                // index follows the listed ones. Its timer arms are armed as
+                // parking would arm them, once each (arm_timer does nothing
+                // for an armed or fired timer): the deadline is then
+                // outstanding, a later poll can read the clock, and the arm
+                // becomes ready in a select that keeps taking `_`.
                 committed = {count, Outcome::Done};
+                for (const auto& arm : arms) {
+                    if (arm.kind != nvr::SelectArm::Timer) continue;
+                    auto& target = timer(arm.handle);
+                    if (target.armed || target.fired) continue;
+                    arm_timer(arm.handle, target);
+                    if (task.armed_timers.size() >= std::max<std::size_t>(16, 2 * task.armed_timers_pruned)) {
+                        std::erase_if(task.armed_timers, [&](const auto& entry) {
+                            const auto found = scheduler_->timers.find(entry.first);
+                            return found == scheduler_->timers.end() || found->second.number != entry.second ||
+                                   !found->second.armed;
+                        });
+                        task.armed_timers_pruned = task.armed_timers.size();
+                    }
+                    task.armed_timers.emplace_back(arm.handle, target.number);
+                }
             }
             if (!committed && cancelled(task.context)) {
                 for (std::size_t offset = 0; offset < count && !committed; ++offset) {
                     const auto index = (task.selects + offset) % count;
-                    if (arms[index].kind != nvr::SelectArm::Join) committed = {index, Outcome::Cancelled};
+                    const auto kind = arms[index].kind;
+                    if (kind != nvr::SelectArm::Join && kind != nvr::SelectArm::Request) {
+                        committed = {index, Outcome::Cancelled};
+                    }
                 }
             }
             if (committed) {
@@ -3362,12 +3782,154 @@ private:
                     break;
                 }
                 case nvr::SelectArm::Join: break;
+                case nvr::SelectArm::Request: {
+                    // Not ready, so the handle names a pending request. With
+                    // several arms on one request, the first commits, as the
+                    // first of several timer or receive arms on one object does.
+                    auto& record = scheduler_->started.at(arm.handle - 1);
+                    if (!record.waited) {
+                        record.waited = true;
+                        record.arm = static_cast<std::uint32_t>(index);
+                    }
+                    break;
+                }
                 }
             }
             task.select = std::move(arms);
+            task.fault_block = block;
             park(TaskState::Selecting);
             break;
         }
+        case Op::RequestStart:
+        case Op::RequestWait:
+        case Op::RequestTake:
+        case Op::RequestCancel:
+        case Op::RequestDrop:
+            // commit_exit and request_exit take these.
+            throw std::logic_error("scheduler_exit() called for a request operation");
+        }
+    }
+
+    // The record a non-zero handle names, which must belong to the running
+    // task. Handle 0 names no request.
+    std::map<std::uint64_t, Started>::iterator owned_request(std::uint64_t handle) {
+        const auto found = handle == 0 ? scheduler_->started.end() : scheduler_->started.find(handle - 1);
+        // A dropped request whose answer is still to come is no longer the program's.
+        if (found == scheduler_->started.end() || found->second.orphaned) {
+            fault(TrapKind::InvalidTaskOperation, "not a started host request");
+        }
+        if (found->second.task != scheduler_->current) {
+            fault(TrapKind::InvalidTaskOperation, "a started host request belongs to the task that started it");
+        }
+        return found;
+    }
+
+    // request-wait, request-take and request-cancel (NVR 1.14). Every check,
+    // and a take's conversion, runs while the frame is still at the exit's
+    // block, so a trap names the operation.
+    void request_exit(const nvr::Exit& exit, const std::vector<std::uint64_t>& arguments) {
+        using Op = nvr::SchedulerOp;
+        const auto handle = arguments.front();
+        auto frame = frames_.back();
+        switch (exit.scheduler) {
+        case Op::RequestWait: {
+            if (handle == 0) {
+                write_result(frame, exit.result_slot, 0);
+                break;
+            }
+            const auto found = owned_request(handle);
+            auto& record = found->second;
+            if (record.delivered) {
+                observe(record);
+                write_result(frame, exit.result_slot, request_outcome(record));
+                // An error's outcome carries the whole answer: the record goes,
+                // and the handle names no request any more.
+                if (!record.completion.success) drop_started(found);
+                break;
+            }
+            // Not cancellable itself: the cancellation of the task's context
+            // cancels the request (cancel_started), whose answer ends the wait.
+            auto& task = current_task();
+            task.waiting_for = found->first;
+            task.join_slot = exit.result_slot;
+            task.started_wait = true;
+            task.cancellable = false;
+            task.cancel_sent = false;
+            record.waited = true;
+            record.arm = nvr::absent;
+            task.fault_block = frame.block;
+            frame.block = exit.resume;
+            park(TaskState::HostWait);
+            return;
+        }
+        case Op::RequestTake: {
+            const auto found = owned_request(handle);
+            const auto& record = found->second;
+            const auto& import = image_.imports[record.import];
+            if (!types_.same(exit.target, import.success_type)) {
+                fault(TrapKind::InvalidTaskOperation, "started host request taken as another type");
+            }
+            if (!record.delivered) fault(TrapKind::InvalidTaskOperation, "started host request taken before it completed");
+            observe(record);
+            if (!record.completion.success) {
+                fault(TrapKind::InvalidTaskOperation, "started host request taken after it failed");
+            }
+            // The answer becomes heap data here, charged to the heap now, and
+            // a fault here belongs to the running task at this operation.
+            if (type(import.success_type).kind != nvr::TypeKind::Void) {
+                std::vector<std::uint64_t> temporary_roots;
+                auto remaining = limits_.max_heap_cells;
+                const auto value = host_to_value(record.completion.value, import.success_type, temporary_roots,
+                                                 remaining, 0);
+                write_result(frame, exit.result_slot, value);
+            }
+            drop_started(found);
+            break;
+        }
+        case Op::RequestCancel: {
+            if (handle == 0) break;
+            const auto found = owned_request(handle);
+            auto& record = found->second;
+            if (!record.delivered && record.cancellable && !record.cancel_sent) {
+                record.cancel_sent = true;
+                scheduler_->cancellations.push_back(found->first);
+            }
+            break;
+        }
+        case Op::RequestDrop: {
+            // The task gives the request up. A delivered answer goes now; a
+            // pending request is cancelled if its service can be, and its
+            // answer is dropped when it arrives, as at the end of a task.
+            if (handle == 0) break;
+            const auto found = owned_request(handle);
+            auto& record = found->second;
+            if (record.delivered) {
+                drop_started(found);
+                break;
+            }
+            if (record.cancellable && !record.cancel_sent) {
+                record.cancel_sent = true;
+                scheduler_->cancellations.push_back(found->first);
+            }
+            record.orphaned = true;
+            break;
+        }
+        default:
+            throw std::logic_error("request_exit() called for another scheduler operation");
+        }
+        frame.block = exit.resume;
+    }
+
+    // Queues a cancel, in sequence order, for every started request of task
+    // `id` that has not completed and whose service is cancellable
+    // (Concurrency.md section 7).
+    void cancel_started(std::uint64_t id) {
+        for (auto& [sequence, record] : scheduler_->started) {
+            if (record.task != id || record.delivered || record.orphaned || !record.cancellable || record.cancel_sent) {
+                continue;
+            }
+            record.cancel_sent = true;
+            scheduler_->cancellations.push_back(sequence);
         }
     }
 
@@ -3383,6 +3945,32 @@ private:
         child.frames = FrameStack{};
         std::vector<TaskScope>().swap(child.scopes);
         child.stashed = false;
+        // The deadlines this task armed by taking `_` end with it: a timer no
+        // task waits on is disarmed, and parking on it later arms it again.
+        for (const auto& [handle, number] : child.armed_timers) {
+            const auto found = scheduler_->timers.find(handle);
+            if (found == scheduler_->timers.end() || found->second.number != number) continue;
+            auto& armed = found->second;
+            if (armed.armed && !armed.fired && armed.waiters.empty()) {
+                disarm(armed.deadline, false, handle);
+                armed.armed = false;
+            }
+        }
+        decltype(child.armed_timers)().swap(child.armed_timers);
+        child.armed_timers_pruned = 0;
+        // Its started requests end with it, in sequence order, whatever the
+        // collector does: one not yet delivered is cancelled if its service
+        // can be and its answer is dropped when it arrives; a delivered one
+        // is dropped now.
+        cancel_started(id);
+        for (auto found = scheduler_->started.begin(); found != scheduler_->started.end();) {
+            const auto next = std::next(found);
+            if (found->second.task == id) {
+                if (found->second.delivered) drop_started(found);
+                else found->second.orphaned = true;
+            }
+            found = next;
+        }
         --scheduler_->live;
         const auto result_type = child.result_type;
         const auto parent_id = child.parent;
@@ -3455,6 +4043,8 @@ private:
             remove_live_cells(channel_record_cells + found->second.buffer.size());
             scheduler_->channels.erase(found);
         } else if (const auto timed = scheduler_->timers.find(handle); timed != scheduler_->timers.end()) {
+            // An armed timer is a root (collect), so only an unarmed one is
+            // swept; the disarm is kept for safety.
             if (timed->second.armed) disarm(timed->second.deadline, false, handle);
             remove_live_cells(timer_record_cells);
             scheduler_->timers.erase(timed);
@@ -3859,8 +4449,7 @@ private:
         }
         case nvr::ExitKind::Host: {
             const auto& import = image_.imports[exit.target];
-            if (scheduler_ && host_mode(exit.target) != 0 &&
-                scheduler_->requests.size() >= limits_.max_pending_requests) {
+            if (scheduler_ && host_mode(exit.target) != 0 && pending_request_count() >= limits_.max_pending_requests) {
                 fault(TrapKind::RequestLimit, "issuing another overlapping host request");
             }
             Event event;
@@ -3883,12 +4472,13 @@ private:
                 // driver supplies the response through deliver().
                 auto& task = current_task();
                 task.pending = pending;
+                task.started_wait = false;
                 task.waiting_for = event.request.sequence;
                 task.cancellable = mode == 2;
                 task.cancel_sent = task.cancellable && cancelled(task.context);
                 task.waiting_for = event.request.sequence;
                 scheduler_->requests.emplace(event.request.sequence, scheduler_->current);
-                scheduler_->peak_requests = std::max<std::uint64_t>(scheduler_->peak_requests, scheduler_->requests.size());
+                scheduler_->peak_requests = std::max(scheduler_->peak_requests, pending_request_count());
                 if (task.cancel_sent) scheduler_->cancellations.push_back(event.request.sequence);
                 park(TaskState::HostWait);
                 event.overlapping = true;
@@ -3905,10 +4495,55 @@ private:
             fault(TrapKind::Program, std::string(heap_.text(typed_entry(arguments.front(), exit.arguments.front().type))),
                   static_cast<std::uint32_t>(nvr::TrapReason::ProgramFailure));
         case nvr::ExitKind::Scheduler:
+            if (exit.scheduler == nvr::SchedulerOp::RequestStart) return start_request(exit, arguments);
             scheduler_exit(exit, arguments);
             return std::nullopt;
         }
         return std::nullopt;
+    }
+
+    // request-start (NVR 1.14): issues the import's request as a host exit
+    // does, but the task does not park. Its handle, the sequence number plus
+    // 1, is in the result slot when the run resumes. The driver begins a
+    // service that overlaps and delivers its answer later; one that does not
+    // is answered at once through complete(), which fills the record. The
+    // limits were checked before anything changed (check_scheduler_exit).
+    Event start_request(const nvr::Exit& exit, const std::vector<std::uint64_t>& arguments) {
+        if (!frames_.hooks.empty()) fault(TrapKind::InvalidHook, "a scheduler operation with a class hook event open");
+        const auto& import = image_.imports[exit.target];
+        Event event;
+        event.kind = Event::Kind::HostRequest;
+        event.started = true;
+        event.request.sequence = sequence_++;
+        event.request.import = exit.target;
+        auto remaining = limits_.max_heap_cells;
+        for (std::size_t i = 0; i < arguments.size(); ++i) {
+            event.request.arguments.push_back(value_to_host(arguments[i], import.parameter_types[i], remaining, 0));
+        }
+        event.task = scheduler_->current;
+        event.tick = scheduler_->ticks;
+        emit(TaskEvent::Kind::HostRequest, event.task, event.request.sequence, [&] { return import.name; });
+        const auto sequence = event.request.sequence;
+        const auto mode = host_mode(exit.target);
+        auto& record = scheduler_->started[sequence];
+        record.task = scheduler_->current;
+        record.import = exit.target;
+        record.cancellable = mode == 2;
+        record.cancel_sent = record.cancellable && cancelled(current_task().context);
+        add_live_cells(started_request_cells);
+        auto frame = frames_.back();
+        write_result(frame, exit.result_slot, sequence + 1);
+        frame.block = exit.resume;
+        if (mode != 0) {
+            scheduler_->requests.emplace(sequence, scheduler_->current);
+            scheduler_->peak_requests = std::max(scheduler_->peak_requests, pending_request_count());
+            if (record.cancel_sent) scheduler_->cancellations.push_back(sequence);
+            event.overlapping = true;
+            return event;
+        }
+        pending_ = Pending{exit.target, nvr::absent, exit.resume, nvr::absent, exit.resume};
+        pending_started_ = true;
+        return event;
     }
 
     void consume_host_cells(std::size_t cells, std::uint64_t& remaining) {
@@ -3967,11 +4602,78 @@ private:
         return value;
     }
 
+    // What a host value holds besides the empty value: "a number", "text"
+    // (bytes) or "a list" (elements), the first that is present; empty for
+    // the empty value (a trace writes it as `0`), which every type but a
+    // tuple accepts.
+    static std::string host_value_holds(const HostValue& value) {
+        if (value.bits != 0) return "a number";
+        if (!value.bytes.empty()) return "text";
+        if (!value.elements.empty()) return "a list";
+        return {};
+    }
+
+    // The name of a host value's type in a completion's message.
+    std::string host_type_name(std::uint32_t type_index) const {
+        const auto& t = type(type_index);
+        switch (t.kind) {
+        case nvr::TypeKind::Void: return "void";
+        case nvr::TypeKind::Bool: return "bool";
+        case nvr::TypeKind::Unsigned: return "uint" + std::to_string(t.width);
+        case nvr::TypeKind::Signed: return "int" + std::to_string(t.width);
+        case nvr::TypeKind::Float: return "float" + std::to_string(t.width);
+        case nvr::TypeKind::BFloat: return "bfloat16";
+        case nvr::TypeKind::Text: return "text";
+        case nvr::TypeKind::Bytes: return "bytes";
+        case nvr::TypeKind::Object: return "a tuple";
+        case nvr::TypeKind::Array: return host_type_name(t.reference) + "[]";
+        case nvr::TypeKind::List: return host_type_name(t.reference) + "[list]";
+        default: return "type " + std::to_string(type_index);
+        }
+    }
+
+    // Converts a host value to a value of the image's type `type_index`. The
+    // value must use exactly the representation of its type (NVM.md, Host
+    // services): bits for a Boolean or a number, bytes for text and a byte
+    // list, elements for a tuple and any other list or array. The empty
+    // value is valid for every type but a tuple, which holds one element per
+    // field.
     std::uint64_t host_to_value(const HostValue& value, std::uint32_t type_index,
                                 std::vector<std::uint64_t>& temporary_roots, std::uint64_t& remaining,
                                 unsigned depth) {
         if (depth > 128) fault(TrapKind::InvalidCompletion, "host value nesting exceeds 128");
         const auto& t = type(type_index);
+        // Refuses the parts of the value that the type does not use.
+        const auto refuse = [&](bool bits, bool bytes, bool elements) {
+            const char* held = bits && value.bits != 0             ? "a number"
+                               : bytes && !value.bytes.empty()       ? "text"
+                               : elements && !value.elements.empty() ? "a list"
+                                                                     : nullptr;
+            if (held)
+                fault(TrapKind::InvalidCompletion, "host completion for " + host_type_name(type_index) + " holds " + held);
+        };
+        switch (t.kind) {
+        case nvr::TypeKind::Bool:
+        case nvr::TypeKind::Unsigned:
+        case nvr::TypeKind::Signed:
+        case nvr::TypeKind::Float:
+        case nvr::TypeKind::BFloat:
+            refuse(false, true, true);
+            break;
+        case nvr::TypeKind::Text:
+        case nvr::TypeKind::Bytes:
+            refuse(true, false, true);
+            break;
+        case nvr::TypeKind::Object:
+        case nvr::TypeKind::Array:
+        case nvr::TypeKind::List:
+            // The collection checks below refuse bytes where elements belong
+            // and elements where bytes belong.
+            refuse(true, false, false);
+            break;
+        default:
+            break;
+        }
         switch (t.kind) {
         case nvr::TypeKind::Bool:
             if (value.bits > 1) {
@@ -4918,7 +5620,7 @@ private:
     const ParallelItem* item_ = nullptr;
     // Function names for task dumps, when the image carries them.
     std::optional<nvr::Names> names_;
-    std::string frame_text(const FrameHeader& frame) const;
+    std::string frame_text(const FrameStack& stack, std::size_t index) const;
     std::string wait_text(std::uint64_t id, const Task& task) const;
     std::string cancellation_text(const Task& task) const;
     const nvr::Block* active_block_ = nullptr;
@@ -5018,6 +5720,9 @@ private:
     std::vector<WireSource> wire_sources_;
     std::optional<Event> finished_;
     std::optional<Pending> pending_;
+    // pending_ is a started host request (NVR 1.14) whose service does not
+    // overlap: complete() fills its record, not a frame.
+    bool pending_started_ = false;
     std::uint64_t sequence_ = 0;
     std::uint64_t steps_ = 0;
     // NEURA_TIER_CHECK=2 (tier_shadow.inc): the shadow and the oracle's
@@ -5037,12 +5742,23 @@ private:
 #endif
 };
 
-std::string Execution::State::frame_text(const FrameHeader& frame) const {
-    std::string text;
+std::string Execution::State::frame_text(const FrameStack& stack, std::size_t index) const {
+    const auto& frame = stack.header(index);
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> frames;
+    for (auto at = index + 1; at-- > 0;) frames.emplace_back(stack.header(at).function, stack.header(at).block);
+    const auto location = frame_location(image_, frames);
+    std::string name;
     if (names_ && frame.function < names_->functions.size() && !names_->functions[frame.function].empty()) {
-        text = names_->functions[frame.function] + " at ";
+        name = names_->functions[frame.function];
     }
-    return text + task_location(frame.function, frame.block);
+    if (!location.at) {
+        return name + (name.empty() ? "" : " at ") + "function " + std::to_string(frame.function) + " block " +
+               std::to_string(frame.block);
+    }
+    const auto suffix = location_suffix(location);
+    // Without a name the location stands alone: "path:line:column", or
+    // "called from path:line:column".
+    return name.empty() ? suffix.substr(location.caller ? 1 : 4) : name + suffix;
 }
 
 std::string Execution::State::wait_text(std::uint64_t id, const Task& task) const {
@@ -5089,6 +5805,10 @@ std::string Execution::State::wait_text(std::uint64_t id, const Task& task) cons
             case nvr::SelectArm::Send: text += "send on " + channel_text(entry.handle, true); break;
             case nvr::SelectArm::Join: text += "join of task " + std::to_string(entry.handle); break;
             case nvr::SelectArm::Timer: text += timer_text(entry.handle); break;
+            case nvr::SelectArm::Request:
+                text += entry.handle == 0 ? std::string("a taken request")
+                                          : "started host request " + std::to_string(entry.handle - 1);
+                break;
             }
         }
         return text;
@@ -5100,6 +5820,14 @@ std::string Execution::State::wait_text(std::uint64_t id, const Task& task) cons
                std::to_string(found->second.holder) + ")";
     }
     case TaskState::HostWait: {
+        if (task.started_wait) {
+            const auto found = scheduler_->started.find(task.waiting_for);
+            const auto cancel = found != scheduler_->started.end() && found->second.cancel_sent;
+            const auto name = found != scheduler_->started.end() ? image_.imports[found->second.import].name
+                                                                  : std::string();
+            return "parked: started host request " + std::to_string(task.waiting_for) + " " + name +
+                   (cancel ? ", cancel requested" : "");
+        }
         const auto& import = image_.imports[task.pending.import];
         return "parked: host request " + std::to_string(task.waiting_for) + " " + import.name +
                (task.cancel_sent ? ", cancel requested" : "");
@@ -5328,7 +6056,7 @@ std::string Execution::State::dump_tasks(TaskDumpFormat format) const {
             const auto& stack = stack_of(id, task);
             for (auto index = stack.size(); index-- > 0;) {
                 if (index + 1 != stack.size()) out += ',';
-                out += quoted(frame_text(stack.header(index)));
+                out += quoted(frame_text(stack, index));
             }
             out += "]}";
         }
@@ -5349,7 +6077,7 @@ std::string Execution::State::dump_tasks(TaskDumpFormat format) const {
         out += "  " + wait_text(id, task) + '\n';
         const auto& stack = stack_of(id, task);
         for (auto index = stack.size(); index-- > 0;) {
-            out += indent + "    " + frame_text(stack.header(index)) + '\n';
+            out += indent + "    " + frame_text(stack, index) + '\n';
         }
         if (const auto cancellation = cancellation_text(task); !cancellation.empty()) {
             out += indent + "    " + cancellation + '\n';
@@ -5452,9 +6180,7 @@ Execution::ReferenceRounds Execution::advance_reference_rounds(std::vector<std::
 }
 
 Event Execution::advance() { return state_->advance(); }
-#ifdef NEURA_WASM_RUNTIME
 std::optional<Event> Execution::advance_slice(std::uint64_t budget) { return state_->advance_slice(budget); }
-#endif
 std::string Execution::dump_tasks(TaskDumpFormat format) const { return state_->dump_tasks(format); }
 DebugPosition Execution::debug_position() const { return state_->debug_position(); }
 DebugSnapshot Execution::debug_snapshot() const { return state_->debug_snapshot(); }
@@ -5549,11 +6275,34 @@ RunResult run(const nvr::Image& image, const Bindings& bindings, std::span<const
     std::uint64_t requests = 0;
     if (!image.transferable_layouts) {
         // An image without tasks answers every request before it continues.
+        // One that imports a service with background work advances in
+        // slices while that work is live and runs it between them
+        // (docs/runtime/NVM.md, "Background work"). Its Tier 3 code keeps
+        // full frames, the variant whose stops at a finite allowance the
+        // shadow oracle already exercises; every other image runs as before.
         Execution execution(image, arguments, limits);
-        execution.state_->allow_sparse_frames();
+        const bool background = imports_background_work(bindings);
+        if (!background) execution.state_->allow_sparse_frames();
         detail::ServiceCallbacks callbacks(execution, bindings, requests);
+        SteadyTaskClock steady;
+        PendingRequests servicing(clock ? *clock : steady);
+        if (background) {
+            for (const auto* service : bindings.services) {
+                if (service) servicing.add_background(service->background());
+            }
+        }
         for (;;) {
-            const auto event = execution.advance();
+            std::optional<Event> next;
+            if (background && servicing.background_live()) {
+                next = execution.advance_slice(service_steps);
+                if (!next) {
+                    servicing.service();
+                    continue;
+                }
+            } else {
+                next = execution.advance();
+            }
+            const auto event = std::move(*next);
             if (event.kind == Event::Kind::HostRequest) {
                 execution.complete(callbacks.serve(event.request));
             } else {

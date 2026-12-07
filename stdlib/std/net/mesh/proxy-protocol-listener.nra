@@ -1,11 +1,11 @@
-let.promote _ = import:Std.Net.Connector;
-let.promote _ = import:Std.Core.Error;
-let.promote _ = import:Std.Net.Listener;
-let.promote _ = import:Std.Core.Optional;
-let pp = import:Std.Net.Mesh.ProxyProtocol;
-let.promote _ = import:Std.Core.Result;
-let sockets = import:Std.Net.Core.SocketAddr;
-let.promote _ = import:Std.Core.Unit;
+import * from Std.Net.Connector;
+import * from Std.Core.Error;
+import * from Std.Net.Listener;
+import * from Std.Core.Optional;
+import Std.Net.Mesh.ProxyProtocol as pp;
+import * from Std.Core.Result;
+import Std.Net.Core.SocketAddr as sockets;
+import * from Std.Core.Unit;
 
 /// @brief PROXY protocol listeners and connectors: a `Std.Net.Listener` wrapper that reads and removes the
 /// header a load balancer sends first and reports the real client address, and a `Std.Net.Connector` wrapper that
@@ -60,7 +60,7 @@ export let ProxyProtocolListener = module (
         };
 
         /// @brief Text such as "ProxiedConnection(ProxyHeader(...), 0 prefix bytes)".
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             "ProxiedConnection(" .. header.to_string() .. ", " .. prefix.length.to_string() .. " prefix bytes)";
     );
 
@@ -126,7 +126,7 @@ export let ProxyProtocolListener = module (
         export let close = func -> Result<Unit> => inner.close();
 
         /// @brief The fixed text "ProxyProtocolListener".
-        export let.override to_string = func -> string => "ProxyProtocolListener";
+        export override let to_string = func -> string => "ProxyProtocolListener";
 
         /// @brief Closes `conn` and fails with `InvalidCode`.
         let reject = func(conn: C, text: string) -> Result<ProxiedConnection<C>> {
@@ -183,7 +183,7 @@ export let ProxyProtocolListener = module (
         };
 
         /// @brief The fixed text "ProxyProtocolConnector".
-        export let.override to_string = func -> string => "ProxyProtocolConnector";
+        export override let to_string = func -> string => "ProxyProtocolConnector";
     );
 
     /// @brief The header bytes of a fixed `header` (in its own version, version 2 with a CRC32C when

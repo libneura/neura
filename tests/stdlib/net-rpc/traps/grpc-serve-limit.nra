@@ -1,12 +1,12 @@
 // status: 134
 // stderr: invalid argument: max_concurrent
-let h2 = import:Std.Net.Http.H2;
-let program = import:Std.Program;
-let serving = import:Std.Net.Rpc.GrpcServer;
+import Std.Net.Http.H2 as h2;
+import Std.Program as program;
+import Std.Net.Rpc.GrpcServer as serving;
 
 // A server must serve at least one connection at a time.
 export let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         last settings = new serving.ServeSettings(new h2.H2Settings(), 0);
         return settings.max_concurrent == 0 ? program.ExitCode.Ok : program.ExitCode.Failure;
     };

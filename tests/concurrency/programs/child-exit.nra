@@ -1,6 +1,6 @@
 // Process.exit from any task ends the run with its status, abandoning every task.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let stop = func(status: int) {
     console.print_line("stopping");
@@ -16,7 +16,7 @@ let spin = func -> int {
 };
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         scope {
             let forever = spawn spin();
             spawn stop(7);

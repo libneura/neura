@@ -1,24 +1,24 @@
-let.promote _ = import:Std.Core.Error;
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Ordering;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Core.Unit;
-let.promote _ = import:Std.Crypto.Pki.AlgorithmIdentifier;
-let.promote _ = import:Std.Crypto.Pki.BitString;
-let.promote _ = import:Std.Crypto.Pki.Extensions;
-let.promote _ = import:Std.Crypto.Pki.GeneralName;
-let.promote _ = import:Std.Crypto.Pki.Name;
-let.promote _ = import:Std.Crypto.Pki.PublicKeyInfo;
-let der = import:Std.Crypto.Pki.Der;
-let extensions = import:Std.Crypto.Pki.Extensions;
-let hex = import:Std.Encoding.Hex;
-let identifiers = import:Std.Crypto.Pki.AlgorithmIdentifier;
-let instant = import:Std.Time.Instant;
-let names = import:Std.Crypto.Pki.Name;
-let oids = import:Std.Crypto.Pki.Oids;
-let pem = import:Std.Crypto.Pki.Pem;
-let public_keys = import:Std.Crypto.Pki.PublicKeyInfo;
-let sha2 = import:Std.Crypto.Hash.Sha2;
+import * from Std.Core.Error;
+import * from Std.Core.Optional;
+import * from Std.Core.Ordering;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
+import * from Std.Crypto.Pki.AlgorithmIdentifier;
+import * from Std.Crypto.Pki.BitString;
+import * from Std.Crypto.Pki.Extensions;
+import * from Std.Crypto.Pki.GeneralName;
+import * from Std.Crypto.Pki.Name;
+import * from Std.Crypto.Pki.PublicKeyInfo;
+import Std.Crypto.Pki.Der as der;
+import Std.Crypto.Pki.Extensions as extensions;
+import Std.Encoding.Hex as hex;
+import Std.Crypto.Pki.AlgorithmIdentifier as identifiers;
+import Std.Time.Instant as instant;
+import Std.Crypto.Pki.Name as names;
+import Std.Crypto.Pki.Oids as oids;
+import Std.Crypto.Pki.Pem as pem;
+import Std.Crypto.Pki.PublicKeyInfo as public_keys;
+import Std.Crypto.Hash.Sha2 as sha2;
 
 /// @brief X.509 v1, v2 and v3 certificates (RFC 5280, section 4) as typed values (Stdlib.md section 21.10).
 ///
@@ -64,7 +64,7 @@ export let Certificate = module (
         export let authority_info_access: Optional<AccessDescription[list]> = Optional<AccessDescription[list]>.None;
         export let sct_list: Optional<uint8[list]> = Optional<uint8[list]>.None;
 
-        export let.override to_string = func -> string => "CertificateParts";
+        export override let to_string = func -> string => "CertificateParts";
     );
 
     /// @brief A parsed certificate. Equal certificates have equal DER.
@@ -110,6 +110,7 @@ export let Certificate = module (
         export last sct_list: Optional<uint8[list]>;
 
         /// @brief Takes the parts a successful `parse` collected.
+        .Internal
         export let init = func(p: CertificateParts) {
             der_bytes = p.der_bytes;
             tbs_bytes = p.tbs_bytes;
@@ -178,7 +179,7 @@ export let Certificate = module (
         /// @brief The serial number as lowercase hexadecimal of its content bytes.
         export let serial_hex = func -> string => hex.encode(serial);
 
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: Certificate) {
                 return false;
             }
@@ -193,10 +194,10 @@ export let Certificate = module (
             return true;
         };
 
-        export let.override hash_code = func -> uint32 => der.hash_range(der_bytes, 0, der_bytes.length);
+        export override let hash_code = func -> uint32 => der.hash_range(der_bytes, 0, der_bytes.length);
 
         /// @brief "Certificate(<subject>, serial <hex>)".
-        export let.override to_string = func -> string => "Certificate(" .. subject.to_string() .. ", serial " .. serial_hex() .. ")";
+        export override let to_string = func -> string => "Certificate(" .. subject.to_string() .. ", serial " .. serial_hex() .. ")";
     );
 
     let must = func<T>(value: Optional<T>) -> T {
@@ -227,6 +228,27 @@ export let Certificate = module (
             return fail<Certificate>(0, "expected an AMD Milan ASK or ARK certificate");
         }
         return Result<Certificate>.Ok(cert);
+    };
+
+    /// @brief The certificate as its encoding gives it: `der_bytes` parsed again as `parse` does, or as
+    /// `parse_amd_milan_ca` does for a certificate only that accepts. Library verdicts about a certificate
+    /// start from this parse.
+    .[Internal, NoDiscard]
+    export let from_encoding = func(certificate: Certificate) -> Result<Certificate> {
+        last strict = parse_certificate(certificate.der_bytes, false);
+        match (strict) {
+            Result.Ok(_) => {
+                return strict;
+            },
+            Result.Err(_) => {},
+        }
+        match (parse_amd_milan_ca(certificate.der_bytes)) {
+            Result.Ok(milan) => {
+                return Result<Certificate>.Ok(milan);
+            },
+            Result.Err(_) => {},
+        }
+        return strict;
     };
 
     let parse_certificate = func(bytes: uint8[list], amd_milan: bool) -> Result<Certificate> {

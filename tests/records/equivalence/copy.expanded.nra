@@ -1,8 +1,8 @@
 // The copies of copy.record.nra, written out: the source once, the read of
 // its first field as the nil check, the replacements in written order, the
 // other fields, and the constructor.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let User = record (id: int64, name: string, active: bool);
 
@@ -22,7 +22,7 @@ let reorder = func(user: User, id: int64, active: bool) -> User {
 };
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let user = new User(7, "Ada", true);
         console.print_line(rename(user, "Grace").to_string());
         console.print_line(reorder(user, 8, false).to_string());

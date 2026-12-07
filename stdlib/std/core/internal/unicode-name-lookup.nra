@@ -1,4 +1,4 @@
-let names = import:Std.Core.Internal.UnicodeNames;
+import Std.Core.Internal.UnicodeNames as names;
 
 /// @brief Reads the generated name tables of Std.Core.Internal.UnicodeNames (scripts/generate-unicode-tables.py)
 /// for Std.Core.Character.get_name, unicode_name, and code_point_of.

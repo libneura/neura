@@ -1,7 +1,7 @@
 // IntMap<S>, a list-like container keyed by integers, keeps S values: E0452 at the program's use.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let im = import:Std.Collections.IntMap;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Collections.IntMap as im;
 
 let S = enum (Empty, Borrow(&int));
 
@@ -13,7 +13,7 @@ let peek = func(s: S) -> int => match (s) {
 let total: int = 5;
 
 let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let map = im.create<S>();
         console.print_line("made");
         return program.ExitCode.Ok;

@@ -5,14 +5,14 @@
 // bound is above 2.
 // Inserts n int32 keys into a HashMap created with the universal key members,
 // looks each up, overwrites half, and deletes a quarter.
-let console = import:Std.Io.Console;
-let hash_map = import:Std.Collections.HashMap;
-let int32s = import:Std.Core.Int32;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
+import Std.Io.Console as console;
+import Std.Collections.HashMap as hash_map;
+import Std.Core.Int32 as int32s;
+import Std.Program as program;
+import Std.Core.Result as result;
 
 export let HashMapBenchmark = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let n = result.value_or<int32>(int32s.parse(args[0]), 0);
         let map = hash_map.create<int32, int64>();
         for (let i = 0; i < n; i = i + 1) {

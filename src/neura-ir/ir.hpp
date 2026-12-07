@@ -55,6 +55,15 @@ enum class SymbolKind {
 struct IrHostBinding {
     std::string name;
     std::uint32_t version = 0;
+    // NeuraIR 1.20: a starting binding, whose declared result is
+    // Std.Concurrent.Internal.Started.Started<T>. Its call starts the request
+    // without waiting (NVR request-start) and yields the request's uint64
+    // handle, which lowering wraps in Started<T>; the service succeeds with
+    // `success`, T or void when T is Unit, and fails with a uint32 code.
+    // Specialization replaces Started<T> with an instance class, so the
+    // binding keeps T itself.
+    bool started = false;
+    IrType success{TypeKind::Void, "void", no_symbol, {}};
 };
 
 enum class VariadicKind { None, Typed, Untyped };
@@ -141,6 +150,10 @@ inline bool is_static_initializer(const IrSymbol& symbol) {
     return symbol.kind == SymbolKind::Function && symbol.name == "$static_init";
 }
 
+// An operation that transfers control out of the region it stands in, as
+// Return, Yield, Break and Continue do, must also be named by `leaving` in
+// verifier.cpp, which keeps a derived constructor from leaving before its
+// base's constructor runs.
 enum class IrOp {
     Initialize, Store, Load, Reference, Receiver, Field, Index, Collection,
     Integer, Float, String, Boolean, Unary, Binary, ShortCircuit,

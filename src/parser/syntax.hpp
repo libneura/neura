@@ -58,6 +58,9 @@ struct TagSyntax {
     Span name_span;
     std::string name;
     std::vector<TagArgumentSyntax> arguments;
+    // Read from the modifier word `sealed` or `synchronized`, not written
+    // as a tag: a diagnostic names it as written.
+    bool word{};
 };
 
 struct Expr;
@@ -293,6 +296,9 @@ struct PatternSyntax {
     std::vector<Span> field_spans{};
     // The type of a Type pattern, or of a binding `name: Type` in a `match.is`.
     std::optional<TypeSyntax> type{};
+    // A binding written `{ label }` in a braced payload, which names the
+    // field and binds it to that name.
+    bool shorthand{};
 };
 
 // A proposition in a law statement or proof. The expression operands are
@@ -414,9 +420,10 @@ struct AccessorClause {
     // `| get;` and `| set;` without a body: a clause of an interface property
     // (docs/design/Records030.md, Interface properties).
     bool bodyless{};
-    // The words written after the clause's word, `.virtual` or `.override`
-    // (Records030.md, Virtual accessors), each with its span. More than one
-    // is an error that lowering reports.
+    // The dispatch words `virtual` or `override` (Records030.md, Virtual
+    // accessors), written before the clause's word or, in the retiring form,
+    // after it with a '.', each with its span. More than one is an error that
+    // lowering reports.
     enum class Dispatch { None, Virtual, Override };
     Dispatch dispatch{Dispatch::None};
     std::vector<std::pair<std::string, Span>> dispatch_words{};
@@ -452,15 +459,16 @@ struct RecordSyntax {
 
 // A class hook clause, written after the '(' of a declared class and before
 // its first member (docs/design/Hooks030.md, Class hook clauses):
-// `| get: expression;`, `| set.override: { block };`. `get`, `set`, and
-// `value` are contextual words; `override` after the '.' is the keyword.
+// `| get: expression;`, `| override set: { block };`. `get`, `set`, and
+// `value` are contextual words; `override` is the keyword, written before
+// `get` or `set` or, in the retiring form, after a '.'.
 struct HookClause {
     bool setter{};
     // From the '|' through the clause's ';'.
     Span span;
     // The word `get` or `set`.
     Span keyword;
-    // The word `override` of `.override`, when written.
+    // The word `override`, when written.
     std::optional<Span> override_word{};
     // The expression form. Empty for a block body.
     std::optional<Expr> expression{};
@@ -484,7 +492,32 @@ struct Declaration {
     bool last{};
     bool exported{};
     bool override_member{};
+    // The word `override`, and the text that removing it deletes: the word
+    // and the space after it, or `.override` in the retiring form.
+    std::optional<Span> override_word{};
+    std::optional<Span> override_removal{};
+    // Where `override ` would be written when the word is missing: its
+    // canonical place among the written modifiers, else the introducer.
+    // Empty when the word is written, or when it would not combine with a
+    // written modifier or with `last` (CoreLanguage.md, Modifiers).
+    std::optional<Span> override_place{};
     bool promote_import{};
+    // An import statement (Modules.md, Imports) and the form it is written
+    // in. The parser makes of it the declaration that the expression form
+    // `let alias = import:...;` makes: an alias, `_`, a promotion of every
+    // export (`import * from M;`, as `let.promote _`) or an extension set
+    // (`import extensions from M;`, with `extension_set` and the name `_`).
+    // `import { A, B as C } from M;` is a `_` import with `import_items`.
+    enum class ImportForm { None, Module, Path, Header, All, Items, Extensions };
+    struct ImportItem {
+        std::string name;
+        Span name_span;
+        // The name it binds: `name`, or the one after `as`.
+        std::string alias;
+        Span alias_span;
+    };
+    ImportForm import_form{ImportForm::None};
+    std::vector<ImportItem> import_items{};
     bool static_member{};
     bool singleton{};
     bool has_body{};

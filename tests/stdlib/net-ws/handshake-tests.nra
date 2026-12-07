@@ -1,9 +1,9 @@
-let errors = import:Std.Core.Error;
-let handshake = import:Std.Net.Realtime.Ws.Handshake;
-let hex = import:Std.Encoding.Hex;
-let random = import:Std.Random.Random;
-let strings = import:Std.Text.Strings;
-let test = import:Std.Test;
+import Std.Core.Error as errors;
+import Std.Net.Realtime.Ws.Handshake as handshake;
+import Std.Encoding.Hex as hex;
+import Std.Random.Random as random;
+import Std.Text.Strings as strings;
+import Std.Test as test;
 
 // SHA-1 known answers and the RFC 6455 opening handshake.
 let HandshakeTests = module (

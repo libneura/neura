@@ -1,6 +1,6 @@
-let durations = import:Std.Time.Duration;
-let limiters = import:Std.Net.Resilience.RateLimiter;
-let test = import:Std.Test;
+import Std.Time.Duration as durations;
+import Std.Net.Resilience.RateLimiter as limiters;
+import Std.Test as test;
 
 // Part 4 of the 0.3.0 stdlib pass: to_string, equals and hash_code of Std.Net.Resilience.RateDecision agree.
 let ToStringHashTests = module (

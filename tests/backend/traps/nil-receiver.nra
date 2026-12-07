@@ -1,11 +1,11 @@
 // status: 139
 // stderr: nil class reference
 
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let NilReceiver = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let reference: class = nil;
         console.print_line(reference.to_string());
         return program.ExitCode.Ok;

@@ -1,9 +1,9 @@
-let cell = import:Std.Core.Cell;
-let collection = import:Std.Collections.Collection;
-let ordering = import:Std.Core.Ordering;
-let priority_queue = import:Std.Collections.PriorityQueue;
-let queue = import:Std.Collections.Queue;
-let test = import:Std.Test;
+import Std.Core.Cell as cell;
+import Std.Collections.Collection as collection;
+import Std.Core.Ordering as ordering;
+import Std.Collections.PriorityQueue as priority_queue;
+import Std.Collections.Queue as queue;
+import Std.Test as test;
 
 let PriorityQueueTests = module (
     let compare = func(a: int, b: int) -> ordering.Ordering {

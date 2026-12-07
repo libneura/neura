@@ -1,5 +1,5 @@
-let math = import:Std.Math.Math;
-let test = import:Std.Test;
+import Std.Math.Math as math;
+import Std.Test as test;
 
 // Std.Math.Math constants and fdlibm's documented special values
 // (Stdlib.md section 10.1). Exact comparisons: assert_equal_float64

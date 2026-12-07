@@ -1,5 +1,5 @@
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let Operators = module:program.Entry (
     let reads: int = 0;
@@ -29,7 +29,7 @@ let Operators = module:program.Entry (
         return value << count;
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         if (subject() == change_subject() or 2 or 3 or fail() && reads == 1 && current == 2) {
             console.print_line("or captures the subject and short-circuits");
         }

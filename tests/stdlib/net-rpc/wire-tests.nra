@@ -1,15 +1,15 @@
-let duration = import:Std.Time.Duration;
-let errors = import:Std.Core.Error;
-let framing = import:Std.Net.Rpc.Framing;
-let hex = import:Std.Encoding.Hex;
-let meta = import:Std.Net.Rpc.Metadata;
-let optional = import:Std.Core.Optional;
-let statuses = import:Std.Net.Rpc.Status;
-let strings = import:Std.Text.Strings;
-let test = import:Std.Test;
-let timeouts = import:Std.Net.Rpc.Timeout;
-let unit = import:Std.Core.Unit;
-let web = import:Std.Net.Rpc.GrpcWeb;
+import Std.Time.Duration as duration;
+import Std.Core.Error as errors;
+import Std.Net.Rpc.Framing as framing;
+import Std.Encoding.Hex as hex;
+import Std.Net.Rpc.Metadata as meta;
+import Std.Core.Optional as optional;
+import Std.Net.Rpc.Status as statuses;
+import Std.Text.Strings as strings;
+import Std.Test as test;
+import Std.Net.Rpc.Timeout as timeouts;
+import Std.Core.Unit as unit;
+import Std.Net.Rpc.GrpcWeb as web;
 
 // Framing, gRPC-Web, status, metadata and grpc-timeout. Vectors from `python3 -I vec2.py` (std-net-rpc scratch,
 // recorded in notes-rpc.md): frame(flags, p) = bytes([flags]) + struct.pack('>I', len(p)) + p;

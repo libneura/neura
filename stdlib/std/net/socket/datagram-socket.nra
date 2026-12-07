@@ -1,7 +1,7 @@
-let.promote _ = import:Std.Io.Closeable;
-let.promote _ = import:Std.Time.Duration;
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
+import * from Std.Io.Closeable;
+import * from Std.Time.Duration;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
 
 /// @brief The unified datagram-socket contract: unconnected, message-oriented sockets that send to and receive
 /// from addresses of type `Addr`.
@@ -27,7 +27,7 @@ export let DatagramSocket = module (
 
         /// @brief Text such as "Datagram(5 bytes from 127.0.0.1:9000)" or "Datagram(5 bytes from an unnamed
         /// sender)".
-        export let.override to_string = func -> string => match (sender) {
+        export override let to_string = func -> string => match (sender) {
             Optional.Some(address) => "Datagram(" .. data.length.to_string() .. " bytes from " .. address.to_string()
                 .. ")",
             Optional.None => "Datagram(" .. data.length.to_string() .. " bytes from an unnamed sender)",

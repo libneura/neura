@@ -1,14 +1,14 @@
-let.promote _ = import:Std.Core.Error;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Crypto.Algorithm;
-let.promote _ = import:Std.Crypto.CryptographicPrimitive;
-let asym_hash = import:Std.Crypto.Internal.AsymHash;
-let crypto_policy = import:Std.Crypto.Core.CryptoPolicy;
-let drbg = import:Std.Crypto.Random.ChaCha20Drbg;
-let entropy = import:Std.Crypto.Random.Entropy;
-let error = import:Std.Core.Error;
-let rsa = import:Std.Crypto.Asymmetric.Rsa;
-let rsa_core = import:Std.Crypto.Internal.RsaCore;
+import * from Std.Core.Error;
+import * from Std.Core.Result;
+import * from Std.Crypto.Algorithm;
+import * from Std.Crypto.CryptographicPrimitive;
+import Std.Crypto.Internal.AsymHash as asym_hash;
+import Std.Crypto.Core.CryptoPolicy as crypto_policy;
+import Std.Crypto.Random.ChaCha20Drbg as drbg;
+import Std.Crypto.Random.Entropy as entropy;
+import Std.Core.Error as error;
+import Std.Crypto.Asymmetric.Rsa as rsa;
+import Std.Crypto.Internal.RsaCore as rsa_core;
 
 /// @brief RSAES-OAEP encryption of RFC 8017, section 7.1, with MGF1 over the same hash (Stdlib.md section
 /// 21.8).
@@ -111,6 +111,6 @@ export let RsaOaep = module (
             return Result<uint8[list]>.Ok(decoded[0]);
         };
 
-        export let.override to_string = func -> string => "RsaOaep(<redacted>)";
+        export override let to_string = func -> string => "RsaOaep(<redacted>)";
     );
 );

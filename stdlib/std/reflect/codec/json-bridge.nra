@@ -1,22 +1,25 @@
-let bfloat16s = import:Std.Core.BFloat16;
-let.promote errors = import:Std.Core.Error;
-let float16s = import:Std.Core.Float16;
-let float32s = import:Std.Core.Float32;
-let float64s = import:Std.Core.Float64;
-let int16s = import:Std.Core.Int16;
-let int32s = import:Std.Core.Int32;
-let int64s = import:Std.Core.Int64;
-let int8s = import:Std.Core.Int8;
-let.promote optional = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
-let uint16s = import:Std.Core.UInt16;
-let uint32s = import:Std.Core.UInt32;
-let uint64s = import:Std.Core.UInt64;
-let uint8s = import:Std.Core.UInt8;
-let.promote json = import:Std.Encoding.Json;
-let attributes = import:Std.Reflect.Attribute.Attributes;
-let model = import:Std.Reflect.Internal.Model;
-let kinds = import:Std.Reflect.Type.TypeKind;
+import Std.Core.BFloat16 as bfloat16s;
+import Std.Core.Error as errors;
+import * from Std.Core.Error;
+import Std.Core.Float16 as float16s;
+import Std.Core.Float32 as float32s;
+import Std.Core.Float64 as float64s;
+import Std.Core.Int16 as int16s;
+import Std.Core.Int32 as int32s;
+import Std.Core.Int64 as int64s;
+import Std.Core.Int8 as int8s;
+import Std.Core.Optional as optional;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
+import Std.Core.UInt16 as uint16s;
+import Std.Core.UInt32 as uint32s;
+import Std.Core.UInt64 as uint64s;
+import Std.Core.UInt8 as uint8s;
+import Std.Encoding.Json as json;
+import * from Std.Encoding.Json;
+import Std.Reflect.Attribute.Attributes as attributes;
+import Std.Reflect.Internal.Model as model;
+import Std.Reflect.Type.TypeKind as kinds;
 
 /// @brief A structural JSON serializer driven by reflection (docs/design/Reflect030.md, The packages): any value
 /// of the program's reflection universe to a `Std.Encoding.Json.JsonValue` and back, with no generated code.
@@ -168,7 +171,7 @@ export let JsonBridge = module (
             return failure("reflect.json.type", path, "a value of type any cannot be decoded");
         }
         if (attributes.type_sensitive(type)) {
-            return failure("reflect.json.missing", path, "a #Sensitive " .. type.name .. " is not written as JSON");
+            return failure("reflect.json.missing", path, "a .Sensitive " .. type.name .. " is not written as JSON");
         }
         if (type.ordinal == 0) {
             return Result<model.Variant>.Ok(model.wrap(nil as class));
@@ -400,7 +403,7 @@ export let JsonBridge = module (
                 last at = path .. "." .. attributes.serial_name(field);
                 if (not readable(field)) {
                     // Encoding left the value out or wrote a placeholder, so nothing can rebuild it.
-                    return failure("reflect.json.missing", at, "a #Sensitive, #Skip, unexported or any field is not " ..
+                    return failure("reflect.json.missing", at, "a .Sensitive, .Skip, unexported or any field is not " ..
                         "written as JSON, so " .. type.name .. " cannot be rebuilt by its constructor");
                 }
                 match (wire_member(members, field)) {

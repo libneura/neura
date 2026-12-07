@@ -1,13 +1,13 @@
-let cidr = import:Std.Net.Core.CidrBlock;
-let ips = import:Std.Net.Core.IpAddr;
-let query = import:Std.Net.Core.Query;
-let sockets = import:Std.Net.Core.SocketAddr;
-let test = import:Std.Test;
-let unix = import:Std.Net.Core.UnixAddr;
-let uri = import:Std.Net.Core.Uri;
-let urn = import:Std.Net.Core.Urn;
-let v4 = import:Std.Net.Core.Ipv4Addr;
-let v6 = import:Std.Net.Core.Ipv6Addr;
+import Std.Net.Core.CidrBlock as cidr;
+import Std.Net.Core.IpAddr as ips;
+import Std.Net.Core.Query as query;
+import Std.Net.Core.SocketAddr as sockets;
+import Std.Test as test;
+import Std.Net.Core.UnixAddr as unix;
+import Std.Net.Core.Uri as uri;
+import Std.Net.Core.Urn as urn;
+import Std.Net.Core.Ipv4Addr as v4;
+import Std.Net.Core.Ipv6Addr as v6;
 
 // Part 4 of the 0.3.0 stdlib pass: to_string, equals and hash_code of the Std.Net.Core value classes agree.
 // Each pair below is built from different text for the same value.

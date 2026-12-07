@@ -20,5 +20,5 @@ int command(const std::vector<std::string>& arguments, const std::filesystem::pa
 int main(int argc, char** argv) {
     auto start = neura::tool::start(*neura::tool::find_tool("neura-debug"), argc, argv);
     if (start.status) return *start.status;
-    return neura::cli::sdk_protocol_main(start.arguments, command);
+    return neura::cli::sdk_protocol_main(start.arguments, command, neura::cli::CommandThread::compiler);
 }

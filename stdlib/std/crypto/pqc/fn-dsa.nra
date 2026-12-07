@@ -1,5 +1,5 @@
-let.promote _ = import:Std.Core.Result;
-let error = import:Std.Core.Error;
+import * from Std.Core.Result;
+import Std.Core.Error as error;
 
 /// @brief FN-DSA, the Falcon-based signature scheme that NIST is to standardize as FIPS 206 (Stdlib.md section
 /// 21.9). Every cryptographic entry point returns `IoErrorKind.Unsupported`.

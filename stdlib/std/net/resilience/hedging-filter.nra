@@ -1,14 +1,14 @@
-let.promote _ = import:Std.Time.Clock;
-let durations = import:Std.Time.Duration;
-let errors = import:Std.Core.Error;
-let.promote _ = import:Std.Net.Filter;
-let windows = import:Std.Net.Resilience.LatencyWindow;
-let optional = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
-let budgets = import:Std.Net.Resilience.RetryBudget;
-let.promote _ = import:Std.Net.Service;
-let spawnables = import:Std.Net.Resilience.SpawnableService;
-let timers = import:Std.Concurrent.Timer;
+import * from Std.Time.Clock;
+import Std.Time.Duration as durations;
+import Std.Core.Error as errors;
+import * from Std.Net.Filter;
+import Std.Net.Resilience.LatencyWindow as windows;
+import Std.Core.Optional as optional;
+import * from Std.Core.Result;
+import Std.Net.Resilience.RetryBudget as budgets;
+import * from Std.Net.Service;
+import Std.Net.Resilience.SpawnableService as spawnables;
+import Std.Concurrent.Timer as timers;
 
 /// @brief Tail-latency request hedging: when the primary request has not answered within a latency percentile of
 /// recent requests, a backup request is sent and the first successful answer wins.
@@ -123,7 +123,7 @@ export let HedgingFilter = module (
         export let latencies = func -> windows.LatencyWindow => window;
 
         /// @brief Text such as "HedgingFilter(p95, 3 hedges)".
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             "HedgingFilter(p" .. percentile.to_string() .. ", " .. hedged.to_string() .. " hedges)";
 
         /// @brief The primary and, after `delay`, the backup as tasks; the first Ok wins.

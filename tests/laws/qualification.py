@@ -37,10 +37,10 @@ export let Verified = module (
 """
 
 ENTRY = """\
-let program = import:Std.Program;
+import Std.Program as program;
 
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         return program.ExitCode.Ok;
     };
 );
@@ -77,14 +77,14 @@ class Laws(unittest.TestCase):
         self.emit(self.write("base.nra", BASE), "base.nir")
         self.emit(self.write("verified.nra", PROVED), "verified.nir")
         app = self.write("proofs.nra", """\
-let base = import:"base.nir".Base;
-let verified = import:"verified.nir".Verified;
+import "base.nir".Base as base;
+import "verified.nir".Verified as verified;
 
 let Implementation = module:base (
     .Pure
-    export let.override supported = func() -> bool => true;
+    export override let supported = func() -> bool => true;
 
-    let.proof Supported: {
+    proof let Supported: {
         last value = expected;
         have direct: { supported() == value : bool } = {==};
         direct
@@ -102,18 +102,18 @@ let Implementation = module:base (
         self.assertEqual(self.neura("prove", combined).stdout, verdict)
 
         contents = app.read_text()
-        start = contents.index("    let.proof Supported")
+        start = contents.index("    proof let Supported")
         end = contents.index("    let Imported", start)
         missing = self.write("missing.nra", contents[:start] + contents[end:])
         result = self.neura("build", "--error-format=short", missing, "-o", "missing.nvr", status=1)
         self.assertIn("error[E1404]", result.stderr)
 
         changed = self.write("changed.nra", """\
-let verified = import:"verified.nir".Verified;
+import "verified.nir".Verified as verified;
 
 let Bad = module:verified (
     .Pure
-    export let.override value = func() -> bool => false;
+    export override let value = func() -> bool => false;
 );
 """)
         error = self.neura("check", "--error-format=short", changed, status=1).stderr
@@ -171,8 +171,8 @@ let Logic = module (
 
     def test_executable_module_cannot_leave_its_own_law_abstract(self):
         source = self.write("entry.nra", ENTRY.replace(
-            "    export let.override main",
-            "    let Obligation = law (holds: true;);\n    export let.override main",
+            "    export override let main",
+            "    let Obligation = law (holds: true;);\n    export override let main",
         ))
         failure = self.neura("build", "--error-format=short", source, "-o", "failed.nvr", status=1)
         self.assertIn("entry.nra:4:5: error[E1403]", failure.stderr)

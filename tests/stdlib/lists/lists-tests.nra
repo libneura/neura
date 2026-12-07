@@ -1,6 +1,6 @@
-let array_list = import:Std.Collections.ArrayList;
-let lists = import:Std.Collections.Lists;
-let test = import:Std.Test;
+import Std.Collections.ArrayList as array_list;
+import Std.Collections.Lists as lists;
+import Std.Test as test;
 
 let ListsTests = module (
     export let test_copy_and_concat = func() -> void {

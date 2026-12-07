@@ -1,13 +1,13 @@
-let float32s = import:Std.Core.Float32;
-let float64s = import:Std.Core.Float64;
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Variadic;
-let.promote _ = import:Std.DynamicForeign.Arena;
-let.promote _ = import:Std.DynamicForeign.ForeignValue;
-let.promote _ = import:Std.DynamicForeign.FunctionDescriptor;
-let.promote _ = import:Std.DynamicForeign.MemoryLayout;
-let.promote _ = import:Std.DynamicForeign.MemorySegment;
-let native = import:Std.DynamicForeign.Internal.Native;
+import Std.Core.Float32 as float32s;
+import Std.Core.Float64 as float64s;
+import * from Std.Core.Optional;
+import * from Std.Core.Variadic;
+import * from Std.DynamicForeign.Arena;
+import * from Std.DynamicForeign.ForeignValue;
+import * from Std.DynamicForeign.FunctionDescriptor;
+import * from Std.DynamicForeign.MemoryLayout;
+import * from Std.DynamicForeign.MemorySegment;
+import Std.DynamicForeign.Internal.Native as native;
 
 /// @brief The provider's wire formats for native signatures and values (ForeignInterop.md), shared by
 /// downcalls and upcalls.

@@ -1,10 +1,10 @@
-let close_status = import:Std.Net.Realtime.Ws.CloseStatus;
-let frames = import:Std.Net.Realtime.Ws.Frame;
-let permessage = import:Std.Net.Realtime.Ws.PermessageDeflate;
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
-let strings = import:Std.Text.Strings;
-let utf8 = import:Std.Encoding.Utf8;
+import Std.Net.Realtime.Ws.CloseStatus as close_status;
+import Std.Net.Realtime.Ws.Frame as frames;
+import Std.Net.Realtime.Ws.PermessageDeflate as permessage;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
+import Std.Text.Strings as strings;
+import Std.Encoding.Utf8 as utf8;
 
 /// @brief WebSocket data messages, their fragmentation, and their reassembly (RFC 6455 sections 5.4 and 5.6).
 ///
@@ -170,7 +170,7 @@ export let Message = module (
         };
 
         /// @brief Whether a message is open and how many bytes it holds.
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             "MessageAssembler(" .. (open_code >= 0 ? "open, " .. pending.length.to_string() .. " bytes" : "idle") .. ")";
 
         /// @brief Drops the open message and returns the failure.

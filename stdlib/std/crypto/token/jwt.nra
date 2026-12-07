@@ -1,11 +1,11 @@
-let int64s = import:Std.Core.Int64;
-let json = import:Std.Encoding.Json;
-let jose = import:Std.Crypto.Internal.JoseJson;
-let jwk = import:Std.Crypto.Token.Jwk;
-let jws = import:Std.Crypto.Token.Jws;
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Time.Clock;
+import Std.Core.Int64 as int64s;
+import Std.Encoding.Json as json;
+import Std.Crypto.Internal.JoseJson as jose;
+import Std.Crypto.Token.Jwk as jwk;
+import Std.Crypto.Token.Jws as jws;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
+import * from Std.Time.Clock;
 
 /// @brief The time claims of an authenticated JWT payload (RFC 7519, section 4.1).
 /// @see [Std.Crypto.Token.Jwt](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Jwt)

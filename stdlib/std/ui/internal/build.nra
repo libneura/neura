@@ -1,5 +1,5 @@
-let ui = import:Std.Ui;
-let storage = import:Std.Ui.Internal.Storage;
+import Std.Ui as ui;
+import Std.Ui.Internal.Storage as storage;
 
 /// @brief Constructs a view from typed slot values in render order.
 ///
@@ -15,7 +15,7 @@ export let Build = module (
         export let last_slot: storage.Slot = nil;
 
         /// @brief Names the builder.
-        export let.override to_string = func -> string => "Builder";
+        export override let to_string = func -> string => "Builder";
     );
 
     .NotThreadSafe
@@ -28,7 +28,7 @@ export let Build = module (
         export let init = func(key: string, view: ui.View) => set;
 
         /// @brief Names the item and its key.
-        export let.override to_string = func -> string => "Item(" .. key .. ")";
+        export override let to_string = func -> string => "Item(" .. key .. ")";
     );
 
     .NotThreadSafe
@@ -37,7 +37,7 @@ export let Build = module (
         export let last_item: Item = nil;
 
         /// @brief Names the list.
-        export let.override to_string = func -> string => "Items";
+        export override let to_string = func -> string => "Items";
     );
 
     export let begin = func -> Builder => new Builder();

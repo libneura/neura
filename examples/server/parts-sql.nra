@@ -11,19 +11,20 @@
 //
 // Routes: GET /parts, GET /parts/{id}, POST /parts, PUT /parts/{id}, DELETE /parts/{id}. A duplicate code is
 // 409, a malformed body 400, an unknown id 404.
-let app = import:Std.App;
-let errors = import:Std.Core.Error;
-let integers = import:Std.Core.Int64;
-let json = import:Std.Encoding.Json;
-let program = import:Std.Program;
-let sql = import:Std.Data.Sql;
-let strings = import:Std.Text.Strings;
-let.promote optional = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Core.Unit;
+import Std.App as app;
+import Std.Core.Error as errors;
+import Std.Core.Int64 as integers;
+import Std.Encoding.Json as json;
+import Std.Program as program;
+import Std.Data.Sql as sql;
+import Std.Text.Strings as strings;
+import Std.Core.Optional as optional;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
 
 let PartsSql = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode => app.run(serve);
+    export override let main = func(args: string[]) -> program.ExitCode => app.run(serve);
 
     /// @brief The composition root: the pool, the repository, and the handler.
     let serve = func(context: app.Context) -> Result<Unit> {
@@ -74,7 +75,7 @@ let PartsSql = module:program.Entry (
         };
 
         /// @brief The code and identifier.
-        export let.override to_string = func -> string => "Part(" + id.to_string() + ", " + code + ")";
+        export override let to_string = func -> string => "Part(" + id.to_string() + ", " + code + ")";
     );
 
     /// @brief The SQL of the parts; the only place that knows the table.
@@ -161,7 +162,7 @@ let PartsSql = module:program.Entry (
         };
 
         /// @brief A fixed description; never the pool's URL.
-        export let.override to_string = func -> string => "PartRepository(" + pool.name + ")";
+        export override let to_string = func -> string => "PartRepository(" + pool.name + ")";
     );
 
     /// @brief The SQL value of an optional note.

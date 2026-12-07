@@ -10,8 +10,8 @@
 //   holes    an interpolated string with 300 holes
 //   all      every case above
 // tests/backend/tier_programs_tests.cpp runs it at every tier.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let WideCalls = module:program.Entry (
     let weigh = func(
@@ -275,7 +275,7 @@ let WideCalls = module:program.Entry (
         return text.byte_length as int64;
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let which = args.length > 0 ? args[0] : "all";
         if (which == "order" || which == "all") {
             console.print_line("order " + in_order().to_string());

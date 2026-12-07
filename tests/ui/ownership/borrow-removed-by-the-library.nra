@@ -1,7 +1,7 @@
 // E0462 (review finding 4): ArrayList.remove_at returns the element it
 // removes from a list the target holds, and the callback keeps it in a global.
-let.promote _ = import:Std.Core.Pointer;
-let lists = import:Std.Collections.ArrayList;
+import * from Std.Core.Pointer;
+import Std.Collections.ArrayList as lists;
 
 let Point = class (
     export let x: int64 = 0;

@@ -1,4 +1,4 @@
-let kernels = import:Std.Internal.Kernels.Digest;
+import Std.Internal.Kernels.Digest as kernels;
 
 /// @brief The IEEE 802.3 CRC-32 checksum (Stdlib.md section 13.2): the reflected polynomial 0xEDB88320, an
 /// initial value of all ones, and a final exclusive-or with all ones.
@@ -38,7 +38,7 @@ export let Crc32 = module (
         };
 
         /// @brief Names the hasher.
-        export let.override to_string = func -> string => "Crc32";
+        export override let to_string = func -> string => "Crc32";
     );
 
     /// @brief A new checksum with no bytes added.

@@ -1,12 +1,12 @@
-let close_status = import:Std.Net.Realtime.Ws.CloseStatus;
-let errors = import:Std.Core.Error;
-let frames = import:Std.Net.Realtime.Ws.Frame;
-let hex = import:Std.Encoding.Hex;
-let messages = import:Std.Net.Realtime.Ws.Message;
-let optional = import:Std.Core.Optional;
-let result = import:Std.Core.Result;
-let strings = import:Std.Text.Strings;
-let test = import:Std.Test;
+import Std.Net.Realtime.Ws.CloseStatus as close_status;
+import Std.Core.Error as errors;
+import Std.Net.Realtime.Ws.Frame as frames;
+import Std.Encoding.Hex as hex;
+import Std.Net.Realtime.Ws.Message as messages;
+import Std.Core.Optional as optional;
+import Std.Core.Result as result;
+import Std.Text.Strings as strings;
+import Std.Test as test;
 
 // The RFC 6455 frame codec, the incremental decoder, close bodies and message reassembly.
 let FrameTests = module (

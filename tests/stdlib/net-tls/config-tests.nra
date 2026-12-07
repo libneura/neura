@@ -1,9 +1,9 @@
-let config = import:Std.Net.Tls.TlsConfig;
-let duration = import:Std.Time.Duration;
-let error = import:Std.Core.Error;
-let strings = import:Std.Text.Strings;
-let test = import:Std.Test;
-let unit = import:Std.Core.Unit;
+import Std.Net.Tls.TlsConfig as config;
+import Std.Time.Duration as duration;
+import Std.Core.Error as error;
+import Std.Text.Strings as strings;
+import Std.Test as test;
+import Std.Core.Unit as unit;
 
 // Std.Net.Tls.TlsConfig: building and validating client and server configurations.
 let ConfigTests = module (

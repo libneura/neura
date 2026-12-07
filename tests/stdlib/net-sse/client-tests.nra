@@ -1,15 +1,15 @@
-let client = import:Std.Net.Realtime.Sse.Client;
-let duration = import:Std.Time.Duration;
-let errors = import:Std.Core.Error;
-let fixed_clock = import:Std.Time.FixedClock;
-let instant = import:Std.Time.Instant;
-let int32s = import:Std.Core.Int32;
-let optional = import:Std.Core.Optional;
-let result = import:Std.Core.Result;
-let sse_event = import:Std.Net.Realtime.Sse.SseEvent;
-let strings = import:Std.Text.Strings;
-let test = import:Std.Test;
-let unit = import:Std.Core.Unit;
+import Std.Net.Realtime.Sse.Client as client;
+import Std.Time.Duration as duration;
+import Std.Core.Error as errors;
+import Std.Time.FixedClock as fixed_clock;
+import Std.Time.Instant as instant;
+import Std.Core.Int32 as int32s;
+import Std.Core.Optional as optional;
+import Std.Core.Result as result;
+import Std.Net.Realtime.Sse.SseEvent as sse_event;
+import Std.Text.Strings as strings;
+import Std.Test as test;
+import Std.Core.Unit as unit;
 
 // The reconnecting client against a scripted fake server and a FixedClock.
 let ClientTests = module (
@@ -31,7 +31,7 @@ let ClientTests = module (
             return result.Result<optional.Optional<uint8[list]>>.Ok(optional.Optional<uint8[list]>.Some(chunk));
         };
 
-        export let.override to_string = func -> string => "Body";
+        export override let to_string = func -> string => "Body";
     );
 
     // One scripted answer: a network error (status 0) or a status, media type and body chunks.
@@ -46,7 +46,7 @@ let ClientTests = module (
             chunks = parts;
         };
 
-        export let.override to_string = func -> string => "Step";
+        export override let to_string = func -> string => "Step";
     );
 
     // Answers the attempts from its script and records the requests.
@@ -71,7 +71,7 @@ let ClientTests = module (
             return result.Result<client.SseResponse>.Ok(new client.SseResponse(step.status, step.media, new bound(body.read)));
         };
 
-        export let.override to_string = func -> string => "FakeServer";
+        export override let to_string = func -> string => "FakeServer";
     );
 
     let ok = func(parts: string[list]) -> Step => new Step(200, "text/event-stream", parts);

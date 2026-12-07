@@ -1,7 +1,7 @@
 // Enums declared in source: qualified variants, equality, ordinals through
 // `as`, enums as fields and parameters, and an enum in a generic box.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let Enums = module:program.Entry (
     export let Light = enum (Red, Yellow, Green);
@@ -27,7 +27,7 @@ let Enums = module:program.Entry (
         export let item: T;
     );
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let signal = new Signal();
         signal.advance();
         if (signal.state == Light.Green) {

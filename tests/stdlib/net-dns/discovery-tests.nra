@@ -1,31 +1,31 @@
-let balancers = import:Std.Net.Resilience.LoadBalancer;
-let base64 = import:Std.Encoding.Base64;
-let caches = import:Std.Net.Dns.DnsCache;
-let doh = import:Std.Net.Dns.DohTransport;
-let doq = import:Std.Net.Dns.DoqTransport;
-let errors = import:Std.Core.Error;
-let fixed_clock = import:Std.Time.FixedClock;
-let hex = import:Std.Encoding.Hex;
-let hosts_files = import:Std.Net.Dns.HostsFile;
-let http = import:Std.Net.Http;
-let instant = import:Std.Time.Instant;
-let ips = import:Std.Net.Core.IpAddr;
-let ipv4 = import:Std.Net.Core.Ipv4Addr;
-let mdns = import:Std.Net.Dns.Mdns;
-let messages = import:Std.Net.Dns.Message;
-let naptr = import:Std.Net.Dns.NaptrLookup;
-let names = import:Std.Net.Dns.Name;
-let optional = import:Std.Core.Optional;
-let random = import:Std.Random.Random;
-let resolv_confs = import:Std.Net.Dns.ResolvConf;
-let resolvers = import:Std.Net.Dns.StubResolver;
-let result = import:Std.Core.Result;
-let round_robin = import:Std.Net.Resilience.RoundRobin;
-let socket_addr = import:Std.Net.Core.SocketAddr;
-let srv = import:Std.Net.Dns.SrvLookup;
-let system = import:Std.Net.Dns.SystemResolver;
-let test = import:Std.Test;
-let transports = import:Std.Net.Dns.DnsTransport;
+import Std.Net.Resilience.LoadBalancer as balancers;
+import Std.Encoding.Base64 as base64;
+import Std.Net.Dns.DnsCache as caches;
+import Std.Net.Dns.DohTransport as doh;
+import Std.Net.Dns.DoqTransport as doq;
+import Std.Core.Error as errors;
+import Std.Time.FixedClock as fixed_clock;
+import Std.Encoding.Hex as hex;
+import Std.Net.Dns.HostsFile as hosts_files;
+import Std.Net.Http as http;
+import Std.Time.Instant as instant;
+import Std.Net.Core.IpAddr as ips;
+import Std.Net.Core.Ipv4Addr as ipv4;
+import Std.Net.Dns.Mdns as mdns;
+import Std.Net.Dns.Message as messages;
+import Std.Net.Dns.NaptrLookup as naptr;
+import Std.Net.Dns.Name as names;
+import Std.Core.Optional as optional;
+import Std.Random.Random as random;
+import Std.Net.Dns.ResolvConf as resolv_confs;
+import Std.Net.Dns.StubResolver as resolvers;
+import Std.Core.Result as result;
+import Std.Net.Resilience.RoundRobin as round_robin;
+import Std.Net.Core.SocketAddr as socket_addr;
+import Std.Net.Dns.SrvLookup as srv;
+import Std.Net.Dns.SystemResolver as system;
+import Std.Test as test;
+import Std.Net.Dns.DnsTransport as transports;
 
 // DoH (RFC 8484) over a fake HTTP transport, DoQ framing, SRV and NAPTR selection, mDNS message bits.
 let DiscoveryTests = module (
@@ -255,8 +255,8 @@ let DiscoveryTests = module (
         test.assert_equal<int>(50, rules[2].preference);
         test.assert_equal<int>(200, rules[3].order);
         // For SIP+D2T only order 100 matches; for SIP+D2U the order-90 rule wins and order 100 is not considered.
-        test.assert_equal<int>(1, naptr.select(rules, "SIP+D2T").length);
-        last udp = naptr.select(rules, "sip+d2u");
+        test.assert_equal<int>(1, naptr.matching_rules(rules, "SIP+D2T").length);
+        last udp = naptr.matching_rules(rules, "sip+d2u");
         test.assert_equal<int>(1, udp.length);
         test.assert_equal<int>(90, udp[0].order);
         // Following the non-terminal rule reaches next.example.com's terminal rule.
@@ -286,9 +286,9 @@ let DiscoveryTests = module (
         // n=lambda *ls: b''.join(bytes([len(l)])+l for l in ls)+b'\0';
         // print((struct.pack('>HHHHHH',0,0,1,0,0,0)+n(b'printer',b'local')+struct.pack('>HH',1,0x8001)).hex())"
         test.assert_equal_string("00000000000100000000000007707269" + "6e746572056c6f63616c0000018001", hex.encode(wire));
-        last record = new messages.ResourceRecord(name_of("printer.local"), messages.TypeA, messages.ClassIn, 120,
+        last resource_record = new messages.ResourceRecord(name_of("printer.local"), messages.TypeA, messages.ClassIn, 120,
             messages.RecordData.A(ipv4.of(169, 254, 1, 2)));
-        last flushed = mdns.with_cache_flush(record, true);
+        last flushed = mdns.with_cache_flush(resource_record, true);
         test.assert(mdns.is_cache_flush(flushed));
         test.assert_equal<int>(1, mdns.record_class(flushed));
         test.assert(!mdns.is_cache_flush(mdns.with_cache_flush(flushed, false)));

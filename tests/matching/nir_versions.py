@@ -20,9 +20,10 @@ EXPRESSIONS_MINOR = 15
 ANY_MINOR = 12
 NARROWING_MINOR = 16
 
-SCOPED = '''let program = import:Std.Program;
-let.promote _ = import:Std.Core.Result;
-let.promote errors = import:Std.Core.Error;
+SCOPED = '''import Std.Program as program;
+import * from Std.Core.Result;
+import Std.Core.Error as errors;
+import * from Std.Core.Error;
 
 let failure = errors.custom("E1", "bad input");
 
@@ -44,7 +45,7 @@ let scoped = func() -> Result<int> {
 };
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let result = scoped();
         return program.ExitCode.Ok;
     };
@@ -134,9 +135,9 @@ def main():
         for hooked, width, words in ((False, 16, 64), (False, 17, 68), (True, 12, 60), (True, 13, 65)):
             source = scratch / 'width.nra'
             clause = 'let Item = class (| set: value;);' if hooked else ''
-            source.write_text('let program = import:Std.Program; ' + clause +
+            source.write_text('import Std.Program as program; ' + clause +
                               ' let take = func(x: [' + ', '.join(['any'] * width) + ']) {};'
-                              ' let App = module:program.Entry (export let.override main = func(args: string[])'
+                              ' let App = module:program.Entry (export override let main = func(args: string[])'
                               ' -> program.ExitCode => program.ExitCode.Ok;);')
             result = run('build', str(source), '-o', str(scratch / 'width.nvr'))
             if words <= 64:

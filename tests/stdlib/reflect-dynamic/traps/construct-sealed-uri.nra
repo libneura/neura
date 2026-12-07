@@ -3,16 +3,16 @@
 // Uri's constructor takes a seal; only the parser builds one, so a Uri's parts
 // always parse back (docs/design/Reflect030.md, The descriptor model). Dynamically
 // the constructor cannot be called, so a host holding CRLF cannot be forged.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let optional = import:Std.Core.Optional;
-let registry = import:Std.Reflect.Core.TypeRegistry;
-let result = import:Std.Core.Result;
-let uri = import:Std.Net.Core.Uri;
-let variants = import:Std.Reflect.Dynamic.Variant;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Core.Optional as optional;
+import Std.Reflect.Core.TypeRegistry as registry;
+import Std.Core.Result as result;
+import Std.Net.Core.Uri as uri;
+import Std.Reflect.Dynamic.Variant as variants;
 
 export let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line(registry.find_name("Uri.Seal") == nil ? "no Uri.Seal" : "Uri.Seal");
         last real = result.expect<uri.Uri>(uri.parse("http://example.com/a"), "parse");
         last none = optional.Optional<string>.None;

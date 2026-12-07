@@ -1,5 +1,5 @@
-let.promote _ = import:Std.Net.Endpoint;
-let.promote _ = import:Std.Core.Result;
+import * from Std.Net.Endpoint;
+import * from Std.Core.Result;
 
 /// @brief An endpoint that opens outbound connections (docs/design/Net030.md).
 ///

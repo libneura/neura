@@ -10,9 +10,10 @@ Neura is a statically typed language organized around modules, classes, and expl
 - **`last`** declares a binding that is assigned exactly once, at its declaration or later on every path before it is read ([Core language](CoreLanguage.md#source-and-bindings), [`last` fields](ObjectLifecycle.md#last-fields)).
 - **Target-typed `new`**: `let origin: Point = new;` constructs the type that the annotation, the assignment, the result type, or the parameter names ([Object lifecycle](ObjectLifecycle.md#target-typed-new)). A destructuring declaration can annotate its names and give each its own value ([Types](Types.md#typed-and-listed-destructuring)).
 - **Anonymous classes**: a class body can be written where a type is expected ([Types](Types.md#anonymous-classes)).
+- **Modifiers**: words before `let`, `const` or `last`, such as `export override let` and `sealed let`, written in any order ([Core language](CoreLanguage.md#modifiers)).
 - **Accessors**: an exported field can have `| get:` and `| set:` clauses, which `object.field` and `object.field = value` call from outside the class ([Types](Types.md#accessors)).
-- **Tags**: `#Deprecated`, `#NoDiscard`, `#Final`, `#Pure`, `#Synchronized`, and the other tags of the [catalogue](Tags.md) tell the compiler how to treat a declaration, and the compiler checks the ones it implements.
-- **Monitors**: a class whose methods are `#Synchronized` can be shared by tasks ([Concurrency](Concurrency.md#81-monitors)).
+- **Tags**: `#Deprecated`, `#NoDiscard`, `#Final`, `#Pure`, and the other tags of the [catalogue](Tags.md) tell the compiler how to treat a declaration, and the compiler checks the ones it implements.
+- **Monitors**: a class whose methods are `synchronized` can be shared by tasks ([Concurrency](Concurrency.md#81-monitors)).
 - **Diagnostics** have codes, source snippets, labels, and suggested fixes; `neura explain <CODE>` prints the page of a code ([Tooling](Tooling.md#diagnostics), [Diagnostic codes](../diagnostics/README.md)).
 - **Kernels and execution tiers**: parts of the standard library run on built-in C [kernels](../runtime/Kernels.md), and the runtime runs proven blocks as native operations and regions of them together, as machine code on x86-64 Linux ([execution tiers](../runtime/NVM.md#execution-tiers)). Neither changes what a program computes.
 
@@ -20,16 +21,16 @@ Neura is a statically typed language organized around modules, classes, and expl
 
 <!-- example: run -->
 ```neura
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 /// An account whose balance only its own methods change.
-#Final
+.Final
 let Account = class (
     export last owner: string;
 
     /// The balance in cents: read-only outside the class.
-    #Unit("cents")
+    .Unit("cents")
     export let balance: int64 = 0;
         | get: balance;
 
@@ -41,7 +42,7 @@ let Account = class (
         balance += amount;
     };
 
-    #NoDiscard(reason: "the result says whether the money moved")
+    .NoDiscard(reason: "the result says whether the money moved")
     export let withdraw = func(amount: int64) -> bool {
         if (amount > balance) {
             return false;
@@ -52,7 +53,7 @@ let Account = class (
 );
 
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let account: Account = new("Ada");
         account.deposit(250);
         last paid = account.withdraw(100);

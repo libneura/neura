@@ -1,8 +1,8 @@
 // test-options: --gpu=off --max-steps 40000000000
-let hex = import:Std.Encoding.Hex;
-let test = import:Std.Test;
-let vectors = import:EcxVectors;
-let x448 = import:Std.Crypto.Asymmetric.X448;
+import Std.Encoding.Hex as hex;
+import Std.Test as test;
+import EcxVectors as vectors;
+import Std.Crypto.Asymmetric.X448 as x448;
 
 // X448 against RFC 7748 sections 5.2 and 6.1 and a Wycheproof subset (support/ecx-vectors.nra,
 // scripts/crypto-vectors/gen-asymmetric-ecx.py).

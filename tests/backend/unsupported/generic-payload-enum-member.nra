@@ -1,6 +1,6 @@
 // expect: 13:20 type V has no member 'to_string' in this specialization
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let Main = module:program.Entry (
     let V = enum (Null, Value(any));
@@ -14,7 +14,7 @@ let Main = module:program.Entry (
         };
     );
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let b = new Box<V>(V.Value("1"));
         console.print_line(b.text());
         return program.ExitCode.Ok;

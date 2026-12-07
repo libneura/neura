@@ -1,17 +1,17 @@
 // test-options: --allow-net
 // host-dependent-counts: the decoders read whatever chunks the kernel delivers, so how the 70,000-byte message is split between reads varies by host
-let close_status = import:Std.Net.Realtime.Ws.CloseStatus;
-let duration = import:Std.Time.Duration;
-let handshake = import:Std.Net.Realtime.Ws.Handshake;
-let messages = import:Std.Net.Realtime.Ws.Message;
-let optional = import:Std.Core.Optional;
-let random = import:Std.Random.Random;
-let result = import:Std.Core.Result;
-let tcp_listener = import:Std.Net.TcpListener;
-let tcp_stream = import:Std.Net.TcpStream;
-let test = import:Std.Test;
-let unit = import:Std.Core.Unit;
-let ws = import:Std.Net.Realtime.Ws.WebSocket;
+import Std.Net.Realtime.Ws.CloseStatus as close_status;
+import Std.Time.Duration as duration;
+import Std.Net.Realtime.Ws.Handshake as handshake;
+import Std.Net.Realtime.Ws.Message as messages;
+import Std.Core.Optional as optional;
+import Std.Random.Random as random;
+import Std.Core.Result as result;
+import Std.Net.TcpListener as tcp_listener;
+import Std.Net.TcpStream as tcp_stream;
+import Std.Test as test;
+import Std.Core.Unit as unit;
+import Std.Net.Realtime.Ws.WebSocket as ws;
 
 // A WebSocket client and server over real TCP sockets on the loopback interface, in one task: the kernel
 // buffers each side's writes, so the steps run in turn.
@@ -36,7 +36,7 @@ let LoopbackTests = module (
             return client.read(max);
         };
 
-        export let.override to_string = func -> string => "Pump";
+        export override let to_string = func -> string => "Pump";
     );
 
     let text_of = func(socket: ws.WebSocket) -> string {

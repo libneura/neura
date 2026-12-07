@@ -1,21 +1,21 @@
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Crypto.AeadCipher;
-let.promote _ = import:Std.Crypto.Algorithm;
-let.promote _ = import:Std.Crypto.Core.SecretKey;
-let.promote _ = import:Std.Crypto.SymmetricKey;
-let aes_block = import:Std.Crypto.Symmetric.AesBlock;
-let aes_gcm = import:Std.Crypto.Symmetric.AesGcm;
-let aes_gcm_siv = import:Std.Crypto.Symmetric.AesGcmSiv;
-let aes_siv = import:Std.Crypto.Symmetric.AesSiv;
-let chacha20 = import:Std.Crypto.Symmetric.ChaCha20;
-let chacha20_poly1305 = import:Std.Crypto.Symmetric.ChaCha20Poly1305;
-let error = import:Std.Core.Error;
-let hex = import:Std.Encoding.Hex;
-let int64s = import:Std.Core.Int64;
-let results = import:Std.Core.Result;
-let test = import:Std.Test;
-let vectors = import:SymmetricVectors;
-let xchacha20_poly1305 = import:Std.Crypto.Symmetric.XChaCha20Poly1305;
+import * from Std.Core.Result;
+import * from Std.Crypto.AeadCipher;
+import * from Std.Crypto.Algorithm;
+import * from Std.Crypto.Core.SecretKey;
+import * from Std.Crypto.SymmetricKey;
+import Std.Crypto.Symmetric.AesBlock as aes_block;
+import Std.Crypto.Symmetric.AesGcm as aes_gcm;
+import Std.Crypto.Symmetric.AesGcmSiv as aes_gcm_siv;
+import Std.Crypto.Symmetric.AesSiv as aes_siv;
+import Std.Crypto.Symmetric.ChaCha20 as chacha20;
+import Std.Crypto.Symmetric.ChaCha20Poly1305 as chacha20_poly1305;
+import Std.Core.Error as error;
+import Std.Encoding.Hex as hex;
+import Std.Core.Int64 as int64s;
+import Std.Core.Result as results;
+import Std.Test as test;
+import SymmetricVectors as vectors;
+import Std.Crypto.Symmetric.XChaCha20Poly1305 as xchacha20_poly1305;
 
 // AES, the AEADs and the ChaCha20 stream against cryptography 43, RFC 8452 Appendix C, RFC 5297 Appendix A and
 // draft-irtf-cfrg-xchacha-03 (support/symmetric-vectors.nra, scripts/crypto-vectors/gen-symmetric.py).
@@ -25,9 +25,9 @@ let AeadTests = module (
     // Seals, opens, and checks that a changed tag, ciphertext, data or nonce is rejected.
     let check = func<K>(cipher: AeadCipher<K, uint8[list], uint8[list]>, nonce: uint8[list], data: uint8[list],
             plaintext: uint8[list], expected: string) {
-        last sealed = cipher.seal(nonce, plaintext, data);
-        test.assert_equal_string(expected, hex.encode(sealed));
-        test.assert_equal_string(hex.encode(plaintext), hex.encode(test.assert_ok(cipher.open(nonce, sealed, data))));
+        last sealed_bytes = cipher.seal(nonce, plaintext, data);
+        test.assert_equal_string(expected, hex.encode(sealed_bytes));
+        test.assert_equal_string(hex.encode(plaintext), hex.encode(test.assert_ok(cipher.open(nonce, sealed_bytes, data))));
         let altered = decode(expected);
         altered[altered.length - 1] = altered[altered.length - 1] ^ 1;
         test.assert(!is_ok(cipher.open(nonce, altered, data)));
@@ -36,11 +36,11 @@ let AeadTests = module (
         test.assert(!is_ok(cipher.open(nonce, flipped, data)));
         let other_data = decode(hex.encode(data));
         other_data.append(0);
-        test.assert(!is_ok(cipher.open(nonce, sealed, other_data)));
+        test.assert(!is_ok(cipher.open(nonce, sealed_bytes, other_data)));
         if (nonce.length > 0) {
             let other_nonce = decode(hex.encode(nonce));
             other_nonce[0] = other_nonce[0] ^ 1;
-            test.assert(!is_ok(cipher.open(other_nonce, sealed, data)));
+            test.assert(!is_ok(cipher.open(other_nonce, sealed_bytes, data)));
         }
         test.assert(!is_ok(cipher.open(nonce, new([1, 2, 3]), data)));
     };
@@ -128,11 +128,11 @@ let AeadTests = module (
                 items = new;
             }
             last plaintext = decode(rows[i + 3]);
-            last sealed = cipher.seal_items(items, plaintext);
-            test.assert_equal_string(rows[i + 4], hex.encode(sealed));
-            test.assert_equal_string(rows[i + 3], hex.encode(test.assert_ok(cipher.open_items(items, sealed))));
-            sealed[sealed.length - 1] = sealed[sealed.length - 1] ^ 1;
-            let _ = test.assert_err(cipher.open_items(items, sealed));
+            last sealed_bytes = cipher.seal_items(items, plaintext);
+            test.assert_equal_string(rows[i + 4], hex.encode(sealed_bytes));
+            test.assert_equal_string(rows[i + 3], hex.encode(test.assert_ok(cipher.open_items(items, sealed_bytes))));
+            sealed_bytes[sealed_bytes.length - 1] = sealed_bytes[sealed_bytes.length - 1] ^ 1;
+            let _ = test.assert_err(cipher.open_items(items, sealed_bytes));
         }
     };
 

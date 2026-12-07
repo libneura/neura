@@ -1,7 +1,7 @@
-let.promote _ = import:Std.Time.Clock;
-let.promote _ = import:Std.Time.Duration;
-let result = import:Std.Core.Result;
-let.promote _ = import:Std.Core.Unit;
+import * from Std.Time.Clock;
+import * from Std.Time.Duration;
+import Std.Core.Result as result;
+import * from Std.Core.Unit;
 
 /// @brief Measures elapsed time with a Clock's monotonic reading (Stdlib.md section 12.1). Time accumulates
 /// across start and stop pairs until reset.
@@ -82,7 +82,7 @@ export let Stopwatch = module (
         };
 
         /// @brief Names the stopwatch and whether it runs.
-        export let.override to_string = func -> string => "Stopwatch(" .. (is_running ? "running" : "stopped") .. ")";
+        export override let to_string = func -> string => "Stopwatch(" .. (is_running ? "running" : "stopped") .. ")";
     );
 
     /// @brief A stopped stopwatch over `time_source`.

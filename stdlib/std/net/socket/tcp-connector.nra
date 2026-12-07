@@ -1,10 +1,10 @@
-let.promote _ = import:Std.Net.Connector;
-let.promote _ = import:Std.Time.Duration;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Net.Core.SocketAddr;
-let.promote _ = import:Std.Net.Socket.SocketOptions;
-let support = import:Std.Net.Socket.Internal.Support;
-let.promote _ = import:Std.Net.Socket.TcpSocket;
+import * from Std.Net.Connector;
+import * from Std.Time.Duration;
+import * from Std.Core.Result;
+import * from Std.Net.Core.SocketAddr;
+import * from Std.Net.Socket.SocketOptions;
+import Std.Net.Socket.Internal.Support as support;
+import * from Std.Net.Socket.TcpSocket;
 
 /// @brief A `Std.Net.Connector` that dials one TCP address with a timeout and an option set. Needs the net
 /// capability.
@@ -43,7 +43,7 @@ export let TcpConnector = module (
         export let connect = func -> Result<TcpSocket> => connect_with(target, timeout, settings);
 
         /// @brief Text such as "TcpConnector(127.0.0.1:8080)".
-        export let.override to_string = func -> string => "TcpConnector(" .. target.to_string() .. ")";
+        export override let to_string = func -> string => "TcpConnector(" .. target.to_string() .. ")";
     );
 
     /// @brief A connector for `address` with `timeout` and no options.

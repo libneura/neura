@@ -1,7 +1,7 @@
-let limits = import:Std.Net.Resilience.AdaptiveLimit;
-let durations = import:Std.Time.Duration;
-let float64s = import:Std.Core.Float64;
-let maths = import:Std.Math.Math;
+import Std.Net.Resilience.AdaptiveLimit as limits;
+import Std.Time.Duration as durations;
+import Std.Core.Float64 as float64s;
+import Std.Math.Math as maths;
 
 /// @brief A delay-based concurrency limit after TCP Vegas (L. Brakmo and L. Peterson, "TCP Vegas: End to End
 /// Congestion Avoidance on a Global Internet", IEEE JSAC 13(8), 1995) as adapted by `VegasLimit` in Netflix's
@@ -118,7 +118,7 @@ export let VegasLimit = module (
         };
 
         /// @brief Text such as "VegasLimit(limit 20)".
-        export let.override to_string = func -> string => "VegasLimit(limit " .. limit().to_string() .. ")";
+        export override let to_string = func -> string => "VegasLimit(limit " .. limit().to_string() .. ")";
 
         /// @brief max(1, floor(log10(x))).
         let log = func(x: int) -> int {

@@ -1,9 +1,9 @@
-let calendar = import:Std.Time.Internal.Calendar;
-let.promote _ = import:Std.Core.Comparable;
-let weekdays = import:Std.Time.DayOfWeek;
-let hashing = import:Std.Core.Hash;
-let.promote _ = import:Std.Core.Ordering;
-let result = import:Std.Core.Result;
+import Std.Time.Internal.Calendar as calendar;
+import * from Std.Core.Comparable;
+import Std.Time.DayOfWeek as weekdays;
+import Std.Core.Hash as hashing;
+import * from Std.Core.Ordering;
+import Std.Core.Result as result;
 
 /// @brief A date in the proleptic Gregorian calendar, years -999,999 through 999,999 (Stdlib.md section 12.1).
 /// Day counts are days since 1970-01-01.
@@ -93,7 +93,7 @@ export let LocalDate = module (
 
         /// @brief Tests whether the year, month, and day all agree.
         /// Reading the argument can run its class hook.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not date: LocalDate) {
                 return false;
             }
@@ -102,7 +102,7 @@ export let LocalDate = module (
 
         /// @brief Combines the hashes of the year, month, and day.
         .Pure
-        export let.override hash_code = func -> uint32 {
+        export override let hash_code = func -> uint32 {
             let hash = hashing.combine(17, year.hash_code());
             hash = hashing.combine(hash, month.hash_code());
             return hashing.combine(hash, day.hash_code());
@@ -110,7 +110,7 @@ export let LocalDate = module (
 
         /// @brief YYYY-MM-DD; a year outside 0000 through 9999 has a sign and at least four digits.
         .Pure
-        export let.override to_string = func -> string {
+        export override let to_string = func -> string {
             return calendar.date_text(year as int64, month, day);
         };
     );

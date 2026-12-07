@@ -1,20 +1,20 @@
-let config = import:Std.Net.Tls.TlsConfig;
-let console = import:Std.Io.Console;
-let datagram = import:Std.Net.Socket.DatagramSocket;
-let duration = import:Std.Time.Duration;
-let errors = import:Std.Core.Error;
-let fs = import:Std.Fs.Fs;
-let handshake = import:Std.Net.Tls.Handshake;
-let optional = import:Std.Core.Optional;
-let path = import:Std.Fs.Path;
-let pem = import:Std.Crypto.Pki.Pem;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
-let socket_addr = import:Std.Net.Core.SocketAddr;
-let strings = import:Std.Text.Strings;
-let transport = import:Std.Net.Transport;
-let udp = import:Std.Net.Socket.UdpSocket;
-let unit = import:Std.Core.Unit;
+import Std.Net.Tls.TlsConfig as config;
+import Std.Io.Console as console;
+import Std.Net.Socket.DatagramSocket as datagram;
+import Std.Time.Duration as duration;
+import Std.Core.Error as errors;
+import Std.Fs.Fs as fs;
+import Std.Net.Tls.Handshake as handshake;
+import Std.Core.Optional as optional;
+import Std.Fs.Path as path;
+import Std.Crypto.Pki.Pem as pem;
+import Std.Program as program;
+import Std.Core.Result as result;
+import Std.Net.Core.SocketAddr as socket_addr;
+import Std.Text.Strings as strings;
+import Std.Net.Transport as transport;
+import Std.Net.Socket.UdpSocket as udp;
+import Std.Core.Unit as unit;
 
 // dtls-loopback.py controls the application phase through stdin, after both
 // endpoints report READY. A relay never guesses when a handshake has finished.
@@ -51,7 +51,7 @@ export let DtlsPeer = module:program.Entry (
         };
     );
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         match (exercise(args)) {
             result.Result.Ok(text) => {
                 console.print_line($"RESULT {text}");

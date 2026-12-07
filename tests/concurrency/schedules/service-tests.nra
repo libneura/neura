@@ -1,9 +1,9 @@
-let channels = import:Std.Concurrent.Channel;
-let durations = import:Std.Time.Duration;
-let groups = import:Std.Concurrent.WorkerGroup;
-let result = import:Std.Core.Result;
-let timers = import:Std.Concurrent.Timer;
-let test = import:Std.Test;
+import Std.Concurrent.Channel as channels;
+import Std.Time.Duration as durations;
+import Std.Concurrent.WorkerGroup as groups;
+import Std.Core.Result as result;
+import Std.Concurrent.Timer as timers;
+import Std.Test as test;
 
 // A small service taken through the phase 3 gate (Concurrency.md section
 // 16): a bounded queue sheds overload, a slow dependency is timed out, and

@@ -1,4 +1,4 @@
-let words = import:Std.Crypto.Internal.Words;
+import Std.Crypto.Internal.Words as words;
 
 /// @brief GHASH of NIST SP 800-38D and POLYVAL of RFC 8452 over GF(2^128). Internal.
 ///
@@ -97,7 +97,7 @@ export let Gf128 = module (
             return polyval ? reverse(out, 0) : out;
         };
 
-        export let.override to_string = func -> string => "Gf128.Hasher(<redacted>)";
+        export override let to_string = func -> string => "Gf128.Hasher(<redacted>)";
     );
 
     /// @brief The 16 bytes at the offset in reverse order.

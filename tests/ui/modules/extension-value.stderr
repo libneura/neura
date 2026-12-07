@@ -1,7 +1,7 @@
 error[E0316]: an extension function is not a bound method
- --> $DIR/extension-value.nra:3:9
+ --> $DIR/extension-value.nra:4:9
   |
-3 | let m = "a".shout;
+4 | let m = "a".shout;
   |         ^^^^^^^^^ 'shout' is an extension function
   |
   = help: call it, or pass 'words.shout'

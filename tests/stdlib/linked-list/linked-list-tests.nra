@@ -1,12 +1,12 @@
-let array_list = import:Std.Collections.ArrayList;
-let cell = import:Std.Core.Cell;
-let collection = import:Std.Collections.Collection;
-let deque = import:Std.Collections.Deque;
-let linked_list = import:Std.Collections.LinkedList;
-let lists = import:Std.Collections.Lists;
-let mutable_list = import:Std.Collections.MutableList;
-let ordering = import:Std.Core.Ordering;
-let test = import:Std.Test;
+import Std.Collections.ArrayList as array_list;
+import Std.Core.Cell as cell;
+import Std.Collections.Collection as collection;
+import Std.Collections.Deque as deque;
+import Std.Collections.LinkedList as linked_list;
+import Std.Collections.Lists as lists;
+import Std.Collections.MutableList as mutable_list;
+import Std.Core.Ordering as ordering;
+import Std.Test as test;
 
 let LinkedListTests = module (
     let Tagged = class (

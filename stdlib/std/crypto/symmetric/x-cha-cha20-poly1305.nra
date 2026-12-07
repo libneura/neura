@@ -1,14 +1,14 @@
-let.promote _ = import:Std.Core.Error;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Crypto.AeadCipher;
-let.promote _ = import:Std.Crypto.Algorithm;
-let.promote _ = import:Std.Crypto.SymmetricKey;
-let aead = import:Std.Crypto.Internal.Aead;
-let chacha = import:Std.Crypto.Internal.ChaCha20;
-let chacha20 = import:Std.Crypto.Symmetric.ChaCha20;
-let chacha20_poly1305 = import:Std.Crypto.Symmetric.ChaCha20Poly1305;
-let crypto_policy = import:Std.Crypto.Core.CryptoPolicy;
-let words = import:Std.Crypto.Internal.Words;
+import * from Std.Core.Error;
+import * from Std.Core.Result;
+import * from Std.Crypto.AeadCipher;
+import * from Std.Crypto.Algorithm;
+import * from Std.Crypto.SymmetricKey;
+import Std.Crypto.Internal.Aead as aead;
+import Std.Crypto.Internal.ChaCha20 as chacha;
+import Std.Crypto.Symmetric.ChaCha20 as chacha20;
+import Std.Crypto.Symmetric.ChaCha20Poly1305 as chacha20_poly1305;
+import Std.Crypto.Core.CryptoPolicy as crypto_policy;
+import Std.Crypto.Internal.Words as words;
 
 /// @brief XChaCha20-Poly1305 of draft-irtf-cfrg-xchacha-03: ChaCha20-Poly1305 with 192-bit nonces (Stdlib.md
 /// section 21.7).
@@ -51,15 +51,15 @@ export let XChaCha20Poly1305 = module (
             return out;
         };
 
-        export let open = func(nonce: uint8[list], sealed: uint8[list], associated_data: uint8[list])
+        export let open = func(nonce: uint8[list], sealed_bytes: uint8[list], associated_data: uint8[list])
             -> Result<uint8[list]> {
             aead.check_nonce(nonce, 24, "XChaCha20-Poly1305");
             let subkey = chacha.hchacha20(key_bytes, words.slice(nonce, 0, 16));
-            last out = chacha20_poly1305.open_with(subkey, chacha20.short_nonce(nonce), sealed, associated_data);
+            last out = chacha20_poly1305.open_with(subkey, chacha20.short_nonce(nonce), sealed_bytes, associated_data);
             words.wipe(subkey);
             return out;
         };
 
-        export let.override to_string = func -> string => "XChaCha20Poly1305(<redacted>)";
+        export override let to_string = func -> string => "XChaCha20Poly1305(<redacted>)";
     );
 );

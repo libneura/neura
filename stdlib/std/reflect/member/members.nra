@@ -1,4 +1,4 @@
-let model = import:Std.Reflect.Internal.Model;
+import Std.Reflect.Internal.Model as model;
 
 /// @brief Member descriptors (docs/design/Reflect030.md, The packages): fields, variants, properties, methods,
 /// parameters and constructors, with their visibility and flags. A member's position is its index in its type's

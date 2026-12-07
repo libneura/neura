@@ -14,13 +14,13 @@ let Classes = module (
 
     // A derived class inherits fields and can override methods.
     export let Dog = class:Animal (
-        export let.override speak = func() -> string {
+        export override let speak = func() -> string {
             return name + " barks";
         };
     );
 
     export let Cat = class:Animal (
-        export let.override speak = func() -> string {
+        export override let speak = func() -> string {
             return name + " meows";
         };
     );

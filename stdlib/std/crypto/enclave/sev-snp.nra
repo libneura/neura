@@ -1,16 +1,16 @@
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Crypto.Algorithm;
-let certs = import:Std.Crypto.Pki.Certificate;
-let constant_time = import:Std.Crypto.Core.ConstantTime;
-let der = import:Std.Crypto.Pki.Der;
-let ecdsa = import:Std.Crypto.Asymmetric.Ecdsa;
-let error = import:Std.Core.Error;
-let extensions = import:Std.Crypto.Pki.Extensions;
-let keys = import:Std.Crypto.Pki.PublicKeyInfo;
-let paths = import:Std.Crypto.Pki.PathValidation;
-let time = import:Std.Time.Instant;
-let words = import:Std.Crypto.Internal.Words;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
+import * from Std.Crypto.Algorithm;
+import Std.Crypto.Pki.Certificate as certs;
+import Std.Crypto.Core.ConstantTime as constant_time;
+import Std.Crypto.Pki.Der as der;
+import Std.Crypto.Asymmetric.Ecdsa as ecdsa;
+import Std.Core.Error as error;
+import Std.Crypto.Pki.Extensions as extensions;
+import Std.Crypto.Pki.PublicKeyInfo as keys;
+import Std.Crypto.Pki.PathValidation as paths;
+import Std.Time.Instant as time;
+import Std.Crypto.Internal.Words as words;
 
 /// @brief Verifies AMD SEV-SNP version 2 reports signed by a Milan VCEK at an explicit time.
 /// The caller provisions the trusted AMD root, the expected challenge data and launch measurement,
@@ -74,18 +74,18 @@ export let SevSnp = module (
         /// @brief Equality by complete report bytes.
         /// @see [Std.Crypto.Enclave.SevSnp](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-SevSnp)
         .Since("0.3.0")
-        export let.override equals = func(other: class) -> bool =>
+        export override let equals = func(other: class) -> bool =>
             other is Report && constant_time.ct_eq(encoded, (other as Report).encoded);
 
         /// @brief Hash of the complete report bytes.
         /// @see [Std.Crypto.Enclave.SevSnp](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-SevSnp)
         .Since("0.3.0")
-        export let.override hash_code = func -> uint32 => der.hash_range(encoded, 0, ReportLength);
+        export override let hash_code = func -> uint32 => der.hash_range(encoded, 0, ReportLength);
 
         /// @brief Displays the report type without displaying chip identification or challenge bytes.
         /// @see [Std.Crypto.Enclave.SevSnp](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-SevSnp)
         .Since("0.3.0")
-        export let.override to_string = func -> string => "SevSnp.Report(v2)";
+        export override let to_string = func -> string => "SevSnp.Report(v2)";
     );
 
     let fail = func<T>(reason: string) -> Result<T> =>
@@ -136,7 +136,7 @@ export let SevSnp = module (
 
     let extension_data = func(certificate: certs.Certificate, oid: string) -> Result<uint8[list]> {
         return match (certificate.extension(oid)) {
-            Optional.Some(extension) => Result<uint8[list]>.Ok(extension.value),
+            Optional.Some(certificate_extension) => Result<uint8[list]>.Ok(certificate_extension.value),
             Optional.None => fail<uint8[list]>("required VCEK extension is missing"),
         };
     };
@@ -235,10 +235,11 @@ export let SevSnp = module (
         if (validated.chain.length != 3 || not validated.chain[1].equals(ask)) {
             return fail<Report>("the VCEK is not chained through the provisioned ASK");
         }
-        if (not (has_vcek_binding(vcek, report)?)) {
+        last signer = validated.chain[0];
+        if (not (has_vcek_binding(signer, report)?)) {
             return fail<Report>("the VCEK does not match this report's chip, product and reported TCB");
         }
-        last public_key = ecdsa.parse_public_key(ecdsa.Curve.P384, vcek.public_key.key)?;
+        last public_key = ecdsa.parse_public_key(ecdsa.Curve.P384, signer.public_key.key)?;
         last verifier = new ecdsa.EcdsaVerifier(public_key, Algorithm.Sha384);
         if (not verifier.verify_raw(words.slice(report, 0, SignedLength), raw_signature(report))) {
             return fail<Report>("the VCEK report signature is invalid");

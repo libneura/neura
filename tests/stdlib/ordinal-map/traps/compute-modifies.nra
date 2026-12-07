@@ -1,11 +1,11 @@
 // status: 134
 // stderr: explicit program failure \(trap reason 3\): collection modified during iteration
-let optional = import:Std.Core.Optional;
-let ordinal_map = import:Std.Collections.OrdinalMap;
-let program = import:Std.Program;
+import Std.Core.Optional as optional;
+import Std.Collections.OrdinalMap as ordinal_map;
+import Std.Program as program;
 
 export let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let items = ordinal_map.create<int>(3);
         let result = items.compute(0, func(key: int, current: optional.Optional<int>) -> optional.Optional<int> {
             items.set(2, 1);

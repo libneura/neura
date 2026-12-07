@@ -1,4 +1,4 @@
-let.promote _ = import:Std.Core.Result;
+import * from Std.Core.Result;
 
 /// @brief An interface for requesting signed evidence from an attestation device.
 /// @see [Std.Crypto.Enclave.AttestationProvider](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-AttestationProvider)

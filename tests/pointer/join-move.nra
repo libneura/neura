@@ -1,7 +1,7 @@
-let cell = import:Std.Core.Cell;
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let.promote _ = import:Std.Core.Pointer;
+import Std.Core.Cell as cell;
+import Std.Io.Console as console;
+import Std.Program as program;
+import * from Std.Core.Pointer;
 
 let make_pointer = func(value: int64) -> Pointer<int64> => new(cell.of<int64>(value));
 
@@ -11,7 +11,7 @@ let make_view = func -> ListPointer<int64> {
 };
 
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         scope {
             last pointer_task = spawn make_pointer(5);
             last view_task = spawn make_view();

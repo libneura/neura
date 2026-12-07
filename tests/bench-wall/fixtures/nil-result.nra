@@ -1,7 +1,7 @@
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let int32s = import:Std.Core.Int32;
-let result = import:Std.Core.Result;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Core.Int32 as int32s;
+import Std.Core.Result as result;
 
 let Item = class (
     export last value: int;
@@ -50,7 +50,7 @@ let run_cases = func(item: Item, mode: int, seed: int) -> int64 {
 };
 
 export let NilResult = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         last mode = result.value_or<int32>(int32s.parse(args[0]), 0);
         last item: Item = new(7);
         // Settle the callee before the separate loop function is compiled.

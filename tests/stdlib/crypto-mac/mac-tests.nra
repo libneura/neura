@@ -1,16 +1,16 @@
-let aes_cmac = import:Std.Crypto.Mac.AesCmac;
-let hex = import:Std.Encoding.Hex;
-let hmac = import:Std.Crypto.Mac.Hmac;
-let int32s = import:Std.Core.Int32;
-let kmac = import:Std.Crypto.Mac.Kmac;
-let kmac_vectors = import:KmacVectors;
-let poly1305 = import:Std.Crypto.Mac.Poly1305;
-let sha2 = import:Std.Crypto.Hash.Sha2;
-let sha3 = import:Std.Crypto.Hash.Sha3;
-let test = import:Std.Test;
-let utf8 = import:Std.Encoding.Utf8;
-let vectors = import:MacVectors;
-let.promote _ = import:Std.Crypto.Mac.Authenticator;
+import Std.Crypto.Mac.AesCmac as aes_cmac;
+import Std.Encoding.Hex as hex;
+import Std.Crypto.Mac.Hmac as hmac;
+import Std.Core.Int32 as int32s;
+import Std.Crypto.Mac.Kmac as kmac;
+import KmacVectors as kmac_vectors;
+import Std.Crypto.Mac.Poly1305 as poly1305;
+import Std.Crypto.Hash.Sha2 as sha2;
+import Std.Crypto.Hash.Sha3 as sha3;
+import Std.Test as test;
+import Std.Encoding.Utf8 as utf8;
+import MacVectors as vectors;
+import * from Std.Crypto.Mac.Authenticator;
 
 // HMAC against Python hmac; Poly1305 and AES-CMAC against cryptography; KMAC against the NIST SP 800-185
 // samples and `openssl mac` (support/, scripts/crypto-vectors/gen-mac.py and gen-sp800-185.py).

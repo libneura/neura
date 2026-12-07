@@ -56,7 +56,7 @@ let Account = class (
 
 <!-- example: check -->
 ```neura
-let failure = import:Std.Core.Failure;
+import Std.Core.Failure as failure;
 
 let Thermostat = class (
     // Read-only outside the class: only the class changes it.

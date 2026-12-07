@@ -1,11 +1,11 @@
 // status: 136
 // stderr: source arithmetic failure \(trap reason 1\) in function [0-9]+ block [0-9]+ at std/time/duration[.]nra
-let console = import:Std.Io.Console;
-let duration = import:Std.Time.Duration;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Time.Duration as duration;
+import Std.Program as program;
 
 export let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let d = duration.of_seconds(5000000000);
         console.print_line("before");
         console.print_line(d.multiplied_by(2).to_string());

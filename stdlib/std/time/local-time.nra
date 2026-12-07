@@ -1,9 +1,9 @@
-let calendar = import:Std.Time.Internal.Calendar;
-let.promote _ = import:Std.Core.Comparable;
-let duration = import:Std.Time.Duration;
-let hashing = import:Std.Core.Hash;
-let.promote _ = import:Std.Core.Ordering;
-let result = import:Std.Core.Result;
+import Std.Time.Internal.Calendar as calendar;
+import * from Std.Core.Comparable;
+import Std.Time.Duration as duration;
+import Std.Core.Hash as hashing;
+import * from Std.Core.Ordering;
+import Std.Core.Result as result;
 
 /// @brief A time of day, stored as nanoseconds since midnight (Stdlib.md section 12.1). There are no leap
 /// seconds.
@@ -59,7 +59,7 @@ export let LocalTime = module (
 
         /// @brief Tests equality of nanosecond offsets from midnight.
         /// Reading the argument can run its class hook.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: LocalTime) {
                 return false;
             }
@@ -68,12 +68,12 @@ export let LocalTime = module (
 
         /// @brief Hashes the nanosecond offset from midnight.
         .Pure
-        export let.override hash_code = func -> uint32 => hashing.combine(17, hashing.of_int64(nanos_of_day));
+        export override let hash_code = func -> uint32 => hashing.combine(17, hashing.of_int64(nanos_of_day));
 
         /// @brief HH:MM:SS, then a fraction of 3, 6, or 9 digits (the shortest that is exact) when the
         /// nanoseconds are not zero.
         .Pure
-        export let.override to_string = func -> string => calendar.time_text(nanos_of_day);
+        export override let to_string = func -> string => calendar.time_text(nanos_of_day);
     );
 
     /// @brief The time at the start of the day.

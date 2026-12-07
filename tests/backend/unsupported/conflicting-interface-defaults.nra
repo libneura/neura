@@ -1,4 +1,4 @@
-// expect: 8:1 multiple interface defaults
+// expect: 8:1 more than one interface gives
 let Left = interface (
     let value = func() -> int { return 1; };
 );

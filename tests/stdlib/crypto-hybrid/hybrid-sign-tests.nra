@@ -1,8 +1,8 @@
 // test-options: --gpu=off --max-steps 2000000000 --deny-entropy
-let composite = import:Std.Crypto.Pqc.Ed25519MlDsa65;
-let hex = import:Std.Encoding.Hex;
-let test = import:Std.Test;
-let vectors = import:HybridSignVectors;
+import Std.Crypto.Pqc.Ed25519MlDsa65 as composite;
+import Std.Encoding.Hex as hex;
+import Std.Test as test;
+import HybridSignVectors as vectors;
 
 let HybridSignTests = module (
     let decode = func(text: string) -> uint8[list] => test.assert_ok(hex.decode(text));

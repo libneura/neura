@@ -18,8 +18,8 @@ class TestProtocol(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory(prefix="neura-test-protocol-")
         self.directory = pathlib.Path(self.temp.name).resolve()
         self.source = self.directory / "suite with spaces.nra"
-        self.source.write_text('''let check = import:Std.Test;
-let console = import:Std.Io.Console;
+        self.source.write_text('''import Std.Test as check;
+import Std.Io.Console as console;
 let initialize = func() -> int32 {
     console.print_line("INITIALIZED");
     return 0;
@@ -123,7 +123,7 @@ export let test_file_level = func() -> void {};
     def test_imported_tests_require_explicit_input(self):
         helper = self.directory / "helpers.nra"
         helper.write_text("let Helpers = module (export let test_helper = func() -> void {};);\n", encoding="utf-8")
-        self.source.write_text("let helpers = import:Helpers;\n" + self.source.read_text(encoding="utf-8"), encoding="utf-8")
+        self.source.write_text("import Helpers as helpers;\n" + self.source.read_text(encoding="utf-8"), encoding="utf-8")
         self.assertEqual(len(self.discover()), 3)
         tests = self.discover(self.source, helper)
         self.assertEqual(len(tests), 4)
@@ -146,7 +146,7 @@ export let test_file_level = func() -> void {};
 
     def test_unicode_output_chunk_boundary(self):
         output = "a" * 16383 + "💙" + "b" * 10
-        self.source.write_text('let console = import:Std.Io.Console;\nlet Large = module (\n'
+        self.source.write_text('import Std.Io.Console as console;\nlet Large = module (\n'
                                'export let test_output = func() -> void {console.print_line("' + output + '");};\n);\n', encoding="utf-8")
         events = self.events(self.source)
         actual = "".join(item["output"] for item in events if item["event"] == "output")

@@ -1,6 +1,6 @@
 // E0466 (review finding 7): a class with a get or set clause cannot be a
 // UniquePointer's target, since the clause can keep the instance.
-let.promote _ = import:Std.Core.Pointer;
+import * from Std.Core.Pointer;
 
 let kept: Point = nil;
 

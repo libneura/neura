@@ -1,7 +1,7 @@
-let errors = import:Std.Core.Error;
-let optional = import:Std.Core.Optional;
-let test = import:Std.Test;
-let urns = import:Std.Net.Core.Urn;
+import Std.Core.Error as errors;
+import Std.Core.Optional as optional;
+import Std.Test as test;
+import Std.Net.Core.Urn as urns;
 
 // URNs (RFC 8141): syntax, components, and URN-equivalence with the examples of the fetched RFC text.
 let UrnTests = module (

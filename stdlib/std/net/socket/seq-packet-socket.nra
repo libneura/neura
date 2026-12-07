@@ -1,6 +1,6 @@
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Net.Transport;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
+import * from Std.Net.Transport;
 
 /// @brief The unified sequenced-packet contract (`SOCK_SEQPACKET`): a connected, reliable, ordered exchange of
 /// whole records with boundaries kept.

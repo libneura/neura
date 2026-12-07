@@ -1,13 +1,13 @@
 // run-options: --max-heap-cells 20000
-let bit_set = import:Std.Collections.BitSet;
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Collections.BitSet as bit_set;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 // Each round grows the set to about 1,000 words and clears it. If cleared
 // word lists stayed reachable the 100 rounds would need about 100,000
 // cells, far above the limit.
 export let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let items = bit_set.create();
         let total = 0;
         let round = 0;

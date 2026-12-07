@@ -1,9 +1,9 @@
-let.promote _ = import:Std.Time.Clock;
-let.promote _ = import:Std.Time.Duration;
-let host_error = import:Std.Core.Internal.HostError;
-let instant = import:Std.Time.Instant;
-let result = import:Std.Core.Result;
-let.promote _ = import:Std.Core.Unit;
+import * from Std.Time.Clock;
+import * from Std.Time.Duration;
+import Std.Core.Internal.HostError as host_error;
+import Std.Time.Instant as instant;
+import Std.Core.Result as result;
+import * from Std.Core.Unit;
 
 /// @brief The host's clocks (Stdlib.md section 12.1). Needs the clock capability; without it every member fails
 /// with CapabilityDenied.
@@ -61,7 +61,7 @@ export let SystemClock = module (
         };
 
         /// @brief Names the clock.
-        export let.override to_string = func -> string => "SystemClock";
+        export override let to_string = func -> string => "SystemClock";
     );
 
     /// @brief Creates a clock backed by the host's wall and monotonic clocks.

@@ -1,5 +1,5 @@
-let.promote _ = import:Std.Program;
-let term = import:Std.Io.Console;
+import * from Std.Program;
+import Std.Io.Console as term;
 
 let PrimitiveReferences = module (
     export let add = func(value: &int, amount: int) {
@@ -28,7 +28,7 @@ let PrimitiveReferences = module (
 );
 
 let App = module:Entry (
-    export let.override main = func(args: string[]) -> ExitCode {
+    export override let main = func(args: string[]) -> ExitCode {
         term.println("Hello, World!");
         return ExitCode.Ok;
     };

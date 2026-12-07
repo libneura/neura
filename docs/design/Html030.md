@@ -6,7 +6,7 @@ The owner approved the A0 design decisions on 2026-11-17. Rows marked *proposed*
 
 <!-- example: check -->
 ```neura
-let ui = import:Std.Ui;
+import Std.Ui as ui;
 
 const PartStyles = css {
     .part-list { display: grid; gap: 0.5rem; }

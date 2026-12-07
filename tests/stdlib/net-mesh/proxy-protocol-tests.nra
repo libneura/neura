@@ -1,14 +1,14 @@
-let crcs = import:Std.Net.Mesh.Crc32c;
-let errors = import:Std.Core.Error;
-let hex = import:Std.Encoding.Hex;
-let ips = import:Std.Net.Core.IpAddr;
-let optional = import:Std.Core.Optional;
-let pp = import:Std.Net.Mesh.ProxyProtocol;
-let result = import:Std.Core.Result;
-let sockets = import:Std.Net.Core.SocketAddr;
-let strings = import:Std.Text.Strings;
-let test = import:Std.Test;
-let unixes = import:Std.Net.Core.UnixAddr;
+import Std.Net.Mesh.Crc32c as crcs;
+import Std.Core.Error as errors;
+import Std.Encoding.Hex as hex;
+import Std.Net.Core.IpAddr as ips;
+import Std.Core.Optional as optional;
+import Std.Net.Mesh.ProxyProtocol as pp;
+import Std.Core.Result as result;
+import Std.Net.Core.SocketAddr as sockets;
+import Std.Text.Strings as strings;
+import Std.Test as test;
+import Std.Net.Core.UnixAddr as unixes;
 
 // CRC32C and the PROXY protocol codec.
 //

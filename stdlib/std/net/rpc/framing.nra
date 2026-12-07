@@ -1,11 +1,11 @@
-let core = import:Std.Encoding.Internal.Deflate;
-let errors = import:Std.Core.Error;
-let hashing = import:Std.Core.Hash;
-let.promote _ = import:Std.Core.Optional;
-let proto = import:Std.Net.Rpc.ProtoWire;
-let.promote _ = import:Std.Core.Result;
-let status = import:Std.Net.Rpc.Status;
-let.promote _ = import:Std.Core.Unit;
+import Std.Encoding.Internal.Deflate as core;
+import Std.Core.Error as errors;
+import Std.Core.Hash as hashing;
+import * from Std.Core.Optional;
+import Std.Net.Rpc.ProtoWire as proto;
+import * from Std.Core.Result;
+import Std.Net.Rpc.Status as status;
+import * from Std.Core.Unit;
 
 /// @brief RPC wire framing, separate from codecs: gRPC length-prefixed messages (PROTOCOL-HTTP2.md
 /// "Length-Prefixed-Message"), varint-delimited messages, and the compressed-message flag.
@@ -114,7 +114,7 @@ export let Framing = module (
         export let is_trailer = func -> bool => (flags & TrailerFlag) != 0;
 
         /// @brief Equal when the flags and bytes are.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: Frame) {
                 return false;
             }
@@ -130,7 +130,7 @@ export let Framing = module (
         };
 
         /// @brief Combines the flags and bytes.
-        export let.override hash_code = func -> uint32 {
+        export override let hash_code = func -> uint32 {
             let hash = hashing.combine(17, flags as uint32);
             for (let b in payload) {
                 hash = hashing.combine(hash, b as uint32);
@@ -139,7 +139,7 @@ export let Framing = module (
         };
 
         /// @brief The flags and size.
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             "Frame(flags " .. flags.to_string() .. ", " .. payload.length.to_string() .. " bytes)";
     );
 
@@ -274,7 +274,7 @@ export let Framing = module (
         };
 
         /// @brief The buffered byte count.
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             "MessageDecoder(" .. buffered().to_string() .. " bytes buffered)";
 
         /// @brief Drops the consumed prefix once it is at least half the buffer.
@@ -408,7 +408,7 @@ export let Framing = module (
         };
 
         /// @brief The buffered byte count.
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             "DelimitedDecoder(" .. (buffer.length - offset).to_string() .. " bytes buffered)";
 
         /// @brief Marks the decoder failed.

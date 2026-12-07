@@ -1,5 +1,7 @@
 #include "driver.hpp"
 
+#include <algorithm>
+#include <optional>
 #include <stdexcept>
 
 namespace neura::nvm {
@@ -14,8 +16,17 @@ std::vector<std::uint8_t> host_modes_for(const nvr::Image& image, const Bindings
     return modes;
 }
 
+bool imports_background_work(const Bindings& bindings) {
+    return std::any_of(bindings.services.begin(), bindings.services.end(),
+                       [](const HostService* service) { return service && service->background(); });
+}
+
 Event drive(Execution& execution, const Bindings& bindings, TaskClock& clock, DriveHooks& hooks) {
+    if (hooks.slice_steps == 0) throw std::invalid_argument("a driver slice needs a positive step count");
     PendingRequests pending(clock);
+    for (const auto* service : bindings.services) {
+        if (service) pending.add_background(service->background());
+    }
     const auto deliver = [&](const Event& at, std::vector<PendingRequests::Done>& done) {
         for (auto& answer : done) {
             if (hooks.delivered) hooks.delivered(at.tick, answer.sequence, answer.cancelled, answer.completion);
@@ -29,7 +40,20 @@ Event drive(Execution& execution, const Bindings& bindings, TaskClock& clock, Dr
         return expired;
     };
     for (;;) {
-        const auto event = execution.advance();
+        // While background work is live, the run advances in slices and the
+        // work runs between them. A slice ends at a block boundary and
+        // changes no VM state, so the events below are those of advance().
+        std::optional<Event> next;
+        if (pending.background_live()) {
+            next = execution.advance_slice(hooks.slice_steps);
+            if (!next) {
+                pending.service();
+                continue;
+            }
+        } else {
+            next = execution.advance();
+        }
+        const auto event = std::move(*next);
         switch (event.kind) {
         case Event::Kind::HostRequest: {
             if (!event.overlapping) {

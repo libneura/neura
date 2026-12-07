@@ -8,6 +8,7 @@
 
 #include "neura-ir/attributes.hpp"
 #include "neura-ir/control_flow.hpp"
+#include "util/language_limits.hpp"
 
 #include <algorithm>
 #include <iterator>
@@ -482,9 +483,19 @@ std::size_t Inliner::run() {
         }
     }
     if (callees_.empty()) return 0;
+    // An inlined body takes the place of its call, so nested calls nest the
+    // bodies: a caller of height h whose callees are at most c high can grow
+    // to h * (c + 2). A caller that could pass lowering's nesting limit
+    // (docs/lang/CoreLanguage.md, "Limits") is left as written, so the code
+    // the later passes recurse over stays within it. Only --stats step counts
+    // show the difference.
+    std::size_t callee_height = 0;
+    for (const auto& [callee, entry] : callees_)
+        callee_height = std::max(callee_height, height(entry.body->instructions));
     for (std::size_t i = 0; i < program_.bodies.size(); ++i) {
         auto& body = program_.bodies[i];
         if (!function_body(program_, body) || program_.symbols[body.owner].host_binding) continue;
+        if (height(body.instructions) * (callee_height + 2) > limits::lowering_nesting) continue;
         caller_ = body.owner;
         // Callees are read while callers change; a callee has no calls, so
         // it is never itself rewritten.

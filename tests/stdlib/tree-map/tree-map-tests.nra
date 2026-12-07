@@ -1,11 +1,11 @@
-let cell = import:Std.Core.Cell;
-let int32 = import:Std.Core.Int32;
-let mutable_map = import:Std.Collections.MutableMap;
-let optional = import:Std.Core.Optional;
-let ordering = import:Std.Core.Ordering;
-let sorted_map = import:Std.Collections.SortedMap;
-let test = import:Std.Test;
-let tree_map = import:Std.Collections.TreeMap;
+import Std.Core.Cell as cell;
+import Std.Core.Int32 as int32;
+import Std.Collections.MutableMap as mutable_map;
+import Std.Core.Optional as optional;
+import Std.Core.Ordering as ordering;
+import Std.Collections.SortedMap as sorted_map;
+import Std.Test as test;
+import Std.Collections.TreeMap as tree_map;
 
 let TreeMapTests = module (
     let sample = func() -> tree_map.TreeMap<int, string> {

@@ -1,8 +1,8 @@
-let error = import:Std.Core.Error;
-let frozen = import:Std.Collections.Frozen;
-let result = import:Std.Core.Result;
-let strings = import:Std.Text.Strings;
-let ui = import:Std.Ui;
+import Std.Core.Error as error;
+import Std.Collections.Frozen as frozen;
+import Std.Core.Result as result;
+import Std.Text.Strings as strings;
+import Std.Ui as ui;
 
 /// @brief The router: path patterns mapped to components, a location kept in a `ui.State`, and the
 /// document's history through the root's `ui.HistoryHost`.
@@ -38,7 +38,7 @@ export let Routing = module (
         export let count = func -> int => names.length();
 
         /// @brief `{name=value, ...}` in the pattern's order.
-        export let.override to_string = func -> string {
+        export override let to_string = func -> string {
             let text = "{";
             for (let i = 0; i < names.length(); i++) {
                 if (i > 0) {
@@ -50,7 +50,7 @@ export let Routing = module (
         };
 
         /// @brief Other parameters with equal names and values in the same order.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: Params) {
                 return false;
             }
@@ -58,7 +58,7 @@ export let Routing = module (
         };
 
         /// @brief The hash of the text.
-        export let.override hash_code = func -> uint32 => to_string().hash_code();
+        export override let hash_code = func -> uint32 => to_string().hash_code();
     );
 
     /// @brief Where the router is: the path, the query after `?`, the pattern it matched (empty when
@@ -77,12 +77,12 @@ export let Routing = module (
         export let matched = func -> bool => route != "";
 
         /// @brief The path, with `?` and the query when there is one.
-        export let.override to_string = func -> string {
+        export override let to_string = func -> string {
             return if (query == "") -> path else -> path .. "?" .. query;
         };
 
         /// @brief Another location with the same path, query and route.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: Location) {
                 return false;
             }
@@ -90,7 +90,7 @@ export let Routing = module (
         };
 
         /// @brief Combines the hashes of the path, query and route.
-        export let.override hash_code = func -> uint32 => path.hash_code() ^ query.hash_code() ^ route.hash_code();
+        export override let hash_code = func -> uint32 => path.hash_code() ^ query.hash_code() ^ route.hash_code();
     );
 
     /// One route: its pattern, the pattern's segments, and the factory of its component.
@@ -103,7 +103,7 @@ export let Routing = module (
         export let init = func(pattern: string, segments: string[list], make: func(Params) -> ui.Component) => set;
 
         /// @brief `Route(` the pattern `)`.
-        export let.override to_string = func -> string => "Route(" .. pattern .. ")";
+        export override let to_string = func -> string => "Route(" .. pattern .. ")";
     );
 
     let empty_view = html() {
@@ -336,7 +336,7 @@ export let Routing = module (
         };
 
         /// @brief `Router(` the number of routes `, at ` the location `)`.
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             "Router(" .. routes.length.to_string() .. " routes, at " .. location.get().to_string() .. ")";
     );
 

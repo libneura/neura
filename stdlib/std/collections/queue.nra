@@ -1,5 +1,5 @@
-let.promote _ = import:Std.Collections.Collection;
-let optional = import:Std.Core.Optional;
+import * from Std.Collections.Collection;
+import Std.Core.Optional as optional;
 
 /// @brief First-in, first-out access (ArrayDeque, LinkedList), or least-first for
 /// PriorityQueue.

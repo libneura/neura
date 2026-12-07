@@ -144,12 +144,16 @@ jobs:
           retention-days: 30
 
   macos:
-    name: Build and test (macOS ${{ matrix.architecture }})
+    name: Build and test (macOS ${{ matrix.title }})
     runs-on: ${{ matrix.runner }}
     # Without the x86-64 JIT the suite takes hours on these runners. The
     # time-limit scale and the crypto suites the Intel runner leaves to the
     # other targets follow release.yml (docs/ContinuousIntegration.md, "Time
-    # limits" and "Tests that run on fewer targets").
+    # limits" and "Tests that run on fewer targets"). The Intel runner's
+    # speed varies by a factor of two: one job took 2 h 49 min for the suite
+    # and the next did not finish it in 5 h 30 min, so its suite runs in two
+    # jobs of one build each, split by the times in its weights file
+    # (docs/ContinuousIntegration.md, "Test inventories").
     timeout-minutes: 360
     strategy:
       fail-fast: false
@@ -159,11 +163,23 @@ jobs:
           # server-sql-postgres, which starts its servers in Docker, which the
           # macOS runners lack, and x86-64 also the slowest crypto suites.
           - architecture: arm64
+            title: arm64
+            artifact: tier2-macos-arm64
             runner: macos-15
             inventory: tests/inventory/tier2-macos-arm64.txt
+            sharding: ""
           - architecture: x86-64
+            title: x86-64, shard 1 of 2
+            artifact: tier2-macos-x86-64-shard-1
             runner: macos-15-intel
             inventory: tests/inventory/tier2-macos-x86_64.txt
+            sharding: --shards 2 --shard 1 --weights tests/inventory/macos-x86_64-weights.txt
+          - architecture: x86-64
+            title: x86-64, shard 2 of 2
+            artifact: tier2-macos-x86-64-shard-2
+            runner: macos-15-intel
+            inventory: tests/inventory/tier2-macos-x86_64.txt
+            sharding: --shards 2 --shard 2 --weights tests/inventory/macos-x86_64-weights.txt
     env:
       NEURA_LIBCLANG_REQUIRED: "1"
       HOMEBREW_NO_AUTO_UPDATE: "1"
@@ -228,20 +244,32 @@ jobs:
       - name: Build
         run: cmake --build build --parallel "$(sysctl -n hw.ncpu)" 2>&1 | tee build/build.log
 
+      # The release build refuses warnings, and some appear only on macOS (code that only
+      # another platform uses), so the macOS build is checked like the Linux and MSVC ones.
+      - name: Require a build of Neura's sources without compiler warnings
+        run: |
+          if grep -F "warning:" build/build.log | grep -v -F "/third_party/"; then
+            echo "::error::The build reported the compiler warnings above in Neura's sources."
+            exit 1
+          fi
+
       - name: Test
         env:
           INVENTORY: ${{ matrix.inventory }}
+          SHARDING: ${{ matrix.sharding }}
         run: |
-          selection=$(python3 scripts/check-test-inventory.py select "$INVENTORY")
+          # SHARDING holds no shell pattern characters, so it splits into words.
+          selection=$(python3 scripts/check-test-inventory.py select "$INVENTORY" $SHARDING)
           ctest --test-dir build --parallel "$(sysctl -n hw.ncpu)" --no-tests=error \
             --output-on-failure --output-junit ctest-junit.xml -R "$selection"
 
       # docs/ContinuousIntegration.md, "Test inventories"
-      - name: Require every inventoried test to have run
+      - name: Require every test of this job to have run
         if: ${{ !cancelled() }}
         env:
           INVENTORY: ${{ matrix.inventory }}
-        run: python3 scripts/check-test-inventory.py ran "$INVENTORY" build/ctest-inventory.json build/ctest-junit.xml
+          SHARDING: ${{ matrix.sharding }}
+        run: python3 scripts/check-test-inventory.py ran "$INVENTORY" build/ctest-inventory.json build/ctest-junit.xml $SHARDING
 
       - name: Require the registered tests to match the inventory
         if: ${{ !cancelled() }}
@@ -253,7 +281,7 @@ jobs:
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: tier2-macos-${{ matrix.architecture }}
+          name: ${{ matrix.artifact }}
           path: |
             build/build.log
             build/ctest-inventory.json
@@ -312,6 +340,8 @@ jobs:
       # lifetime suite limit of 5 hours for
       # each independent fixture until the split entries have sanitizer data.
       # With NEURA_TEST_SANITIZERS they decompile only where a check needs the names.
+      # backend-placement gets 4 hours: it took 8,369 s of its 9,000 in run
+      # 47451310522.
       - name: Configure
         run: >
           cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo -DNEURA_TEST_FRAME_HOOKS=ON
@@ -325,6 +355,7 @@ jobs:
           -DNEURA_EXPRESSIONS_EQUIVALENCE_TEST_TIMEOUT=600
           -DNEURA_LIFECYCLE_TEST_TIMEOUT=1800
           -DNEURA_BACKEND_TIER3_TEST_TIMEOUT=2400
+          -DNEURA_BACKEND_PLACEMENT_TEST_TIMEOUT=2400
           -DNEURA_POINTER_QUALIFICATION_TEST_TIMEOUT=900
           "-DCMAKE_CXX_FLAGS=-fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer"
           "-DCMAKE_C_FLAGS=-fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer"
@@ -404,8 +435,10 @@ jobs:
         run: sudo sysctl -w vm.mmap_rnd_bits=28
 
       # As for the address sanitizer: no static launcher or dispatcher, time
-      # limits multiplied by 6, and the shards' limit for program-fuzz, the one
-      # suite here with a limit of its own (NEURA_PROGRAM_FUZZ_TEST_TIMEOUT).
+      # limits multiplied by 6, and the shards' limit for program-fuzz
+      # (NEURA_PROGRAM_FUZZ_TEST_TIMEOUT). backend-fleet and backend-placement
+      # get 14,400 s and 19,800 s: they took 7,460 s and more than their
+      # 9,000 s in run 47451310522 (CMakeLists.txt, at the two variables).
       # The server components are not configured, so the TLS entries are not
       # registered and are not selected below.
       - name: Configure
@@ -415,6 +448,8 @@ jobs:
           -DNEURA_STATIC_DISPATCHER=OFF
           -DNEURA_TEST_TIMEOUT_SCALE=6
           -DNEURA_PROGRAM_FUZZ_TEST_TIMEOUT=1200
+          -DNEURA_BACKEND_FLEET_TEST_TIMEOUT=2400
+          -DNEURA_BACKEND_PLACEMENT_TEST_TIMEOUT=3300
           "-DCMAKE_CXX_FLAGS=-fsanitize=thread -fno-omit-frame-pointer"
           "-DCMAKE_C_FLAGS=-fsanitize=thread -fno-omit-frame-pointer"
           "-DCMAKE_EXE_LINKER_FLAGS=-fsanitize=thread"

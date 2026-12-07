@@ -10,10 +10,10 @@ reading the library. This script regenerates it from stdlib/std/:
 For each module outside an `internal` directory it lists, in source order, the
 exported declarations (their signature up to the body), the class, interface,
 and singleton headers that give those members their context, and the members of
-interfaces, which are declared without `export`. Declarations tagged `#Hidden`
+interfaces, which are declared without `export`. Declarations tagged `.Hidden`
 are left out with their members, and the tags of a declaration that a caller
-needs (`#Deprecated`, `#Since`, `#NoDiscard`, `#Final`, and the other checked
-tags) are kept before its signature. Pass `--check` to fail when the
+needs (`.Deprecated`, `.Since`, `.NoDiscard`, `.Final`, and the other checked
+tags), on its line or on the lines above it, are kept before its signature. Pass `--check` to fail when the
 committed file is out of date instead of writing it.
 """
 
@@ -47,13 +47,14 @@ singleton headers that give members their context (two spaces of indentation mea
 Interface members appear without `export` because interfaces declare them that way.
 
 Search this file instead of reading it whole, for example `grep -n "export let create" stdlib-api.md` or
-`grep -n -A40 '### .Std.Collections.HashMap.' stdlib-api.md`. The import of a module is `import:` plus the
-heading, such as `let maps = import:Std.Collections.HashMap;`. The full source of each module is in the installed
+`grep -n -A40 '### .Std.Collections.HashMap.' stdlib-api.md`. The import of a module is `import` and the
+heading, such as `import Std.Collections.HashMap as maps;`. The full source of each module is in the installed
 library below `share/neura/stdlib/std/`.
 """
 
 DECLARATION = re.compile(r"^(export\s|or\s+func\b|or\s+as\b)")
-CONTEXT = re.compile(r"^(static\s+)?let\s+\w+\s*=\s*(class|interface|singleton)\b")
+# A declaration's modifiers stand before its `let` in any order (docs/lang/CoreLanguage.md, Modifiers).
+CONTEXT = re.compile(r"^((static|sealed|synchronized)\s+)*let\s+\w+\s*=\s*(class|interface|singleton)\b")
 INTERFACE = re.compile(r"=\s*interface\b")
 INTERFACE_MEMBER = re.compile(r"^(static\s+)?(let|const|last)\s+\w+\s*=\s*func\b")
 ENUM_OPEN = re.compile(r"=\s*enum(<[^>]*>)?\s*\($")
@@ -83,18 +84,24 @@ def accessors(lines: list[str], start: int) -> str:
 
 
 # Tags shown before a signature: the API's history and the tags that constrain callers
-# (docs/lang/Tags.md), such as #NoDiscard, whose result a caller must use.
-LISTED_TAGS = {"Deprecated", "Since", "Experimental", "NoDiscard", "Final", "Sealed", "Pure", "Immutable",
-               "ThreadSafe", "NotThreadSafe", "Synchronized"}
+# (docs/lang/Tags.md), such as .NoDiscard, whose result a caller must use.
+LISTED_TAGS = {"Deprecated", "Since", "Experimental", "NoDiscard", "Final", "Pure", "Immutable", "ThreadSafe",
+               "NotThreadSafe"}
+
+
+# The tag sigil before a tag name, which is capitalised, or a group.
+TAG_START = re.compile(r"\.(?=[A-Z\[])")
 
 
 def split_tags(text):
     """Split the tags written at the start of a line (docs/lang/Tags.md) from
     the rest of it: (["Deprecated(as_of: \"0.2.0\")", "Since(\"0.1.0\")"], rest).
-    A group `#[A, B]` gives one entry per tag."""
+    A tag is written `.Name` or as a group `.[A, B]`, which gives one entry per
+    tag; a `.` before anything else, such as a chained call `.map(...)`, is not
+    a tag."""
     tags = []
     rest = text.lstrip()
-    while rest.startswith("#"):
+    while TAG_START.match(rest):
         depth, quote, index = 0, False, 1
         while index < len(rest):
             char = rest[index]
@@ -109,7 +116,7 @@ def split_tags(text):
                 depth += 1
             elif char in ")]":
                 depth -= 1
-            elif depth == 0 and (char.isspace() or char == "#"):
+            elif depth == 0 and (char.isspace() or TAG_START.match(rest, index)):
                 break
             index += 1
         body = rest[1:index]
@@ -207,7 +214,7 @@ def signatures(path: Path) -> list[str]:
             signature = signature.rstrip(";").rstrip() + accessors(lines, end)
             listed = [tag for tag in tags if tag_name(tag) in LISTED_TAGS]
             if listed:
-                signature = (f"#{listed[0]} " if len(listed) == 1 else f"#[{', '.join(listed)}] ") + signature
+                signature = (f".{listed[0]} " if len(listed) == 1 else f".[{', '.join(listed)}] ") + signature
             depth = max(indent // 4 - 1, 0)
             result.append("  " * depth + signature)
         index += 1

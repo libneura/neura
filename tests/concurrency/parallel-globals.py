@@ -10,21 +10,20 @@ import tempfile
 
 NEURA = Path(sys.argv[1]).resolve()
 PRELUDE = """
-let program = import:Std.Program;
-let console = import:Std.Io.Console;
-let parallel = import:Std.Concurrent.Parallel;
+import Std.Program as program;
+import Std.Io.Console as console;
+import Std.Concurrent.Parallel as parallel;
 """
 POINTER = """
-let cell = import:Std.Core.Cell;
-let pointer = import:Std.Core.Pointer;
+import Std.Core.Cell as cell;
+import Std.Core.Pointer as pointer;
 
 let writable: pointer.Pointer<int64> = new(cell.of<int64>(3));
 const view: pointer.ConstPointer<int64> = writable.as_const();
 let read_pointer = func() -> int => view.read() as int;
 """
 MONITOR = """
-.Synchronized
-let Counter = class (
+synchronized let Counter = class (
     let count = 5;
     export let read = func() -> int => count;
 );
@@ -32,7 +31,7 @@ const monitor = new Counter();
 let read_monitor = func() -> int => monitor.read();
 """
 FROZEN = """
-let frozen = import:Std.Collections.Frozen;
+import Std.Collections.Frozen as frozen;
 
 const list = frozen.of<int>(5);
 let read_frozen = func() -> int => list.get(0);
@@ -42,7 +41,7 @@ let read_frozen = func() -> int => list.get(0);
 def application(declarations, body):
     return PRELUDE + declarations + f"""
 let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {{
+    export override let main = func(args: string[]) -> program.ExitCode {{
         {body}
         return program.ExitCode.Ok;
     }};

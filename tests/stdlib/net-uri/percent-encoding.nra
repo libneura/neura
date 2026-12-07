@@ -1,6 +1,6 @@
-let errors = import:Std.Core.Error;
-let percent = import:Std.Net.Core.PercentEncoding;
-let test = import:Std.Test;
+import Std.Core.Error as errors;
+import Std.Net.Core.PercentEncoding as percent;
+import Std.Test as test;
 
 // Percent-encoding per component (RFC 3986 section 2) and form encoding.
 let PercentEncodingTests = module (

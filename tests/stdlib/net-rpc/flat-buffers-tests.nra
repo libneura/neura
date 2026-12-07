@@ -1,9 +1,9 @@
-let errors = import:Std.Core.Error;
-let flat = import:Std.Net.Rpc.FlatBuffersWire;
-let hex = import:Std.Encoding.Hex;
-let optional = import:Std.Core.Optional;
-let result = import:Std.Core.Result;
-let test = import:Std.Test;
+import Std.Core.Error as errors;
+import Std.Net.Rpc.FlatBuffersWire as flat;
+import Std.Encoding.Hex as hex;
+import Std.Core.Optional as optional;
+import Std.Core.Result as result;
+import Std.Test as test;
 
 // The FlatBuffers binary format. Reference holds a buffer that the Python reference builder (the `flatbuffers`
 // package 25.12.19) wrote with `python3 -I gen.py`:

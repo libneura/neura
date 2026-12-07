@@ -1,11 +1,11 @@
 // Deferred calls at a propagating `?`, around a task scope, and at a
 // return that a scope holds (docs/design/Lifetime030.md, "Exit order",
 // edge cases 17 and 19).
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let channels = import:Std.Concurrent.Channel;
-let error = import:Std.Core.Error;
-let.promote _ = import:Std.Core.Result;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Concurrent.Channel as channels;
+import Std.Core.Error as error;
+import * from Std.Core.Result;
 
 let say = func(text: string) -> void {
     console.print_line(text);
@@ -74,7 +74,7 @@ let ExitOrder = module:program.Entry (
         return 6;
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         report(doubled("four"));
         report(doubled("bad"));
         say("drained " + drain().to_string());

@@ -7,6 +7,7 @@
 #include <mutex>
 #include <optional>
 #include <ostream>
+#include <stdexcept>
 
 #ifdef _WIN32
 #include <fcntl.h>
@@ -33,6 +34,12 @@ inline void require_binary_stdio(std::initializer_list<int> descriptors) {
     }
 }
 #endif
+// A message whose frame was read whole but whose body is not JSON (invalid,
+// or nested past the reader's limit). The stream is still in step, so a
+// server can answer it and read on.
+struct InvalidMessage : std::runtime_error {
+    using std::runtime_error::runtime_error;
+};
 inline std::optional<Json> read_message(std::istream &input) {
     constexpr std::size_t maximum = 16 * 1024 * 1024;
     std::string line;
@@ -74,7 +81,11 @@ inline std::optional<Json> read_message(std::istream &input) {
     input.read(body.data(), static_cast<std::streamsize>(*length));
     if (static_cast<std::size_t>(input.gcount()) != *length)
         throw std::runtime_error("truncated protocol message");
-    return Json::parse(body);
+    try {
+        return Json::parse(body);
+    } catch (const std::runtime_error &error) {
+        throw InvalidMessage(error.what());
+    }
 }
 inline void write_message(std::ostream &output, const Json &message) {
     static std::mutex mutex;

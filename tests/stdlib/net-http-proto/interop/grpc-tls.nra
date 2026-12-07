@@ -1,20 +1,20 @@
 // gRPC over TLS with ALPN h2, for tests/stdlib/net-http-proto/h2-interop.py. `server CERT KEY` serves one
 // connection with Grpc.serve_tls_on and prints its address first; `client ADDRESS CA` makes a unary call with
 // Grpc.connect_with and prints the reply.
-let acceptors = import:Std.Net.Tls.TlsAcceptor;
-let calls = import:Std.Net.Rpc.Call;
-let config = import:Std.Net.Tls.TlsConfig;
-let console = import:Std.Io.Console;
-let duration = import:Std.Time.Duration;
-let grpc = import:Std.Net.Rpc.Grpc;
-let h2 = import:Std.Net.Http.H2;
-let meta = import:Std.Net.Rpc.Metadata;
-let optional = import:Std.Core.Optional;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
-let serving = import:Std.Net.Rpc.GrpcServer;
-let socket_addr = import:Std.Net.Core.SocketAddr;
-let strings = import:Std.Text.Strings;
+import Std.Net.Tls.TlsAcceptor as acceptors;
+import Std.Net.Rpc.Call as calls;
+import Std.Net.Tls.TlsConfig as config;
+import Std.Io.Console as console;
+import Std.Time.Duration as duration;
+import Std.Net.Rpc.Grpc as grpc;
+import Std.Net.Http.H2 as h2;
+import Std.Net.Rpc.Metadata as meta;
+import Std.Core.Optional as optional;
+import Std.Program as program;
+import Std.Core.Result as result;
+import Std.Net.Rpc.GrpcServer as serving;
+import Std.Net.Core.SocketAddr as socket_addr;
+import Std.Text.Strings as strings;
 
 let echo_path = func -> calls.MethodPath => new calls.MethodPath("test.v1.Echo", "Say");
 
@@ -54,7 +54,7 @@ let call = func(address: string, ca: string) -> result.Result<int> {
 };
 
 export let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         last outcome = args[0] == "server" ? serve(args[1], args[2]) : call(args[1], args[2]);
         match (outcome) {
             result.Result.Ok(_) => {

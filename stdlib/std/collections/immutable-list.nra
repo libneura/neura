@@ -1,8 +1,8 @@
-let.promote _ = import:Std.Collections.Iterator;
-let.promote _ = import:Std.Collections.List;
-let optional = import:Std.Core.Optional;
-let ordering = import:Std.Core.Ordering;
-let sorting = import:Std.Collections.Sorting;
+import * from Std.Collections.Iterator;
+import * from Std.Collections.List;
+import Std.Core.Optional as optional;
+import Std.Core.Ordering as ordering;
+import Std.Collections.Sorting as sorting;
 
 /// @brief Lists with a shallow copy of the supplied elements in read-only storage.
 /// The positions are fixed at construction, so iterators need no modification check.
@@ -159,7 +159,7 @@ export let ImmutableList = module (
 
         /// @brief Another ImmutableList with the same element type, size, and equal
         /// elements at each index.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: ImmutableList<T>) {
                 return false;
             }
@@ -176,11 +176,11 @@ export let ImmutableList = module (
         };
 
         /// @brief Folds the element hashes in list order from 1, multiplying by 31 before each addition with 32-bit wraparound.
-        export let.override hash_code = func -> uint32 => storage.hash_code();
+        export override let hash_code = func -> uint32 => storage.hash_code();
 
         /// @brief `[a, b, c]`. The elements exist before the list, so it can never
         /// contain itself.
-        export let.override to_string = func -> string => storage.to_string();
+        export override let to_string = func -> string => storage.to_string();
     );
 
     /// @brief A traversal over immutable list storage in index order.
@@ -209,7 +209,7 @@ export let ImmutableList = module (
         };
 
         /// @brief Names the iterator and its position.
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             "ImmutableListIterator(position " .. position.to_string() .. ")";
     );
 

@@ -1,0 +1,81 @@
+error[E0284]: 'scope' is a reserved word
+ --> $DIR/reserved-word-positions.nra:5:26
+  |
+5 | import Std.Io.Console as scope;
+  |                          ^^^^^ a reserved word names only a member
+  |
+  = help: an import alias is a name of the file or module; choose another alias, with 'as'
+
+error[E0284]: 'select' is a reserved word
+ --> $DIR/reserved-word-positions.nra:7:5
+  |
+7 | let select = class (
+  |     ^^^^^^ a reserved word names only a member
+  |
+  = help: a class, record, interface, enum, type alias or module never takes a reserved word, even as a member; choose another name
+
+error[E0284]: 'record' is a reserved word
+  --> $DIR/reserved-word-positions.nra:11:19
+   |
+11 | let Shape = enum (record, Square);
+   |                   ^^^^^^ a reserved word names only a member
+   |
+   = help: a reserved word may name a value member of a class, record, interface or module; choose a name that says what the value is
+
+error[E0284]: 'last' is a reserved word
+  --> $DIR/reserved-word-positions.nra:15:17
+   |
+15 | let pick = func<last>(x: last) -> last => x;
+   |                 ^^^^ a reserved word names only a member
+   |
+   = help: a reserved word may name a value member of a class, record, interface or module; choose a name that says what the value is
+
+error[E0284]: 'last' is a reserved word
+  --> $DIR/reserved-word-positions.nra:19:28
+   |
+19 |         Pair.Both { first, last } => { return first + last; },
+   |                            ^^^^ a reserved word names only a member
+   |
+   = help: '{ last }' binds the field to a local named 'last'; write '{ last: name }' to bind it to another name
+
+error[E0284]: 'extension' is a reserved word
+  --> $DIR/reserved-word-positions.nra:29:16
+   |
+29 |     export let extension = class (
+   |                ^^^^^^^^^ a reserved word names only a member
+   |
+   = help: a class, record, interface, enum, type alias or module never takes a reserved word, even as a member; choose another name
+
+error[E0284]: 'loop' is a reserved word
+  --> $DIR/reserved-word-positions.nra:32:16
+   |
+32 |     export let loop = enum (One, Two);
+   |                ^^^^ a reserved word names only a member
+   |
+   = help: a class, record, interface, enum, type alias or module never takes a reserved word, even as a member; choose another name
+
+error[E0284]: 'sealed' is a reserved word
+  --> $DIR/reserved-word-positions.nra:33:16
+   |
+33 |     export let sealed = int32;
+   |                ^^^^^^ a reserved word names only a member
+   |
+   = help: a class, record, interface, enum, type alias or module never takes a reserved word, even as a member; choose another name
+
+error[E0284]: 'mut' is a reserved word
+  --> $DIR/reserved-word-positions.nra:34:16
+   |
+34 |     export let mut = string;
+   |                ^^^ a reserved word names only a member
+   |
+   = help: a class, record, interface, enum, type alias or module never takes a reserved word, even as a member; choose another name
+
+error[E0284]: 'using' is a reserved word
+  --> $DIR/reserved-word-positions.nra:35:16
+   |
+35 |     export let using = module (
+   |                ^^^^^ a reserved word names only a member
+   |
+   = help: a class, record, interface, enum, type alias or module never takes a reserved word, even as a member; choose another name
+
+For more information about this error, try `neura explain E0284`.

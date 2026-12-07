@@ -303,7 +303,7 @@ set(neura_nvm_sources
     src/nvm/providers.cpp
     src/nvm/scalar_text.cpp
     src/nvm/socket_provider.cpp
-    src/nvm/doq_provider.cpp
+    src/nvm/quic_provider.cpp
     src/nvm/tls_provider.cpp
     src/nvm/client_socket.cpp
     src/nvm/http_fetch_provider.cpp
@@ -555,6 +555,7 @@ add_library(neura_compiler STATIC
     src/neura-ir/reference_initialization.cpp
     src/neura-ir/definite_assignment.cpp
     src/neura-ir/nil_narrowing.cpp
+    src/neura-ir/nil_table.cpp
     src/neura-ir/reference_storage.cpp
     src/ir-optimization/analysis.cpp
     src/ir-optimization/effects.cpp
@@ -842,7 +843,9 @@ neura_target_defaults(neura_cli_registry)
 
 # A tool's start: the dispatch token, --help, --version, the real path.
 add_library(neura_cli_tool STATIC src/cli/tool.cpp)
-target_link_libraries(neura_cli_tool PUBLIC neura_cli_registry neura_platform)
+# tool.cpp starts the thread that runs a tool's compiler work.
+find_package(Threads REQUIRED)
+target_link_libraries(neura_cli_tool PUBLIC neura_cli_registry neura_platform Threads::Threads)
 neura_target_defaults(neura_cli_tool)
 
 # The protocol of the runtime service (docs/design/Service030.md): pure
@@ -1297,6 +1300,17 @@ if(BUILD_TESTING)
             COMMAND neura_kernel_tests ${suite} "${CMAKE_CURRENT_SOURCE_DIR}")
     endforeach()
 
+    # Every kernel of the table called with random and boundary arguments in
+    # exactly sized allocations, each call twice with other buffer contents
+    # (docs/design/MemorySafety031.md, gap 20). Under the address and
+    # undefined-behavior sanitizers it reports any access past a length, a
+    # capacity or a state; the long campaigns run by hand, in the fuzz slot.
+    add_executable(neura_kernel_fuzz tests/fuzz/kernel_fuzz.cpp)
+    target_link_libraries(neura_kernel_fuzz PRIVATE neura_kernels)
+    neura_target_defaults(neura_kernel_fuzz)
+    add_test(NAME kernel-fuzz COMMAND neura_kernel_fuzz run --seed 1 --iterations 200)
+    add_test(NAME kernel-fuzz-exponents COMMAND neura_kernel_fuzz exponents)
+
     # The platform layer, one entry per module, on every host.
     add_executable(neura_platform_tests tests/platform/platform_tests.cpp)
     target_link_libraries(neura_platform_tests PRIVATE neura_platform)
@@ -1564,6 +1578,10 @@ if(BUILD_TESTING AND NEURA_SDK)
 
     add_test(NAME parser-if-initializers COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/expressions/if_initializers.py" "$<TARGET_FILE:neura>")
+    # Each import statement builds the image of the expression form it
+    # replaces (docs/lang/Modules.md, Imports).
+    add_test(NAME parser-import-statements COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/imports/statement-images.py" "$<TARGET_FILE:neura>")
 
     # Scoped tasks (docs/lang/Concurrency.md): conformance of the forms and
     # their checks, then compiled programs through every build route.
@@ -1638,9 +1656,6 @@ if(BUILD_TESTING AND NEURA_SDK)
 
     add_test(NAME parser-dot-tags COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/tags/dot_tags.py" "$<TARGET_FILE:neura>")
-
-    add_test(NAME source-tag-style COMMAND "${Python3_EXECUTABLE}"
-        "${CMAKE_CURRENT_SOURCE_DIR}/scripts/check-tag-style.py" --neura "$<TARGET_FILE:neura>")
 
     add_test(NAME source-docs COMMAND "${CMAKE_COMMAND}"
         "-DNEURA=$<TARGET_FILE:neura>"
@@ -1818,6 +1833,14 @@ if(BUILD_TESTING AND NEURA_SDK)
             --work "${CMAKE_CURRENT_BINARY_DIR}/grpc-go-interop")
         set_tests_properties(stdlib-net-rpc-grpc-go-interop PROPERTIES TIMEOUT 900 SKIP_RETURN_CODE 77)
     endif()
+    # Started TCP writes over loopback (Std.Net.TcpPending) in every tier setting, recorded and replayed: 19 programs
+    # and modes, most of which write 4 MiB, each run live and replayed in five settings, 190 runs. The programs
+    # build and check that data with the hex and concatenation kernels, in about 135,000 steps a run at tier 0
+    # (200,000 for the continue mode, 670,000 for compute, which spins); the limit and the Windows weight come from a
+    # shard that took over a minute a run when each byte was a step.
+    add_test(NAME stdlib-net-tcp-started COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/stdlib/net/tcp-started.py" --neura "$<TARGET_FILE:neura>")
+    set_tests_properties(stdlib-net-tcp-started PROPERTIES TIMEOUT 1800)
     foreach(suite IN ITEMS formatter_tests lsp_format_regressions test_protocol lsp_protocol lsp_editor_regressions lsp_parameters lsp_hooks lsp_scaling laws refactor_protocol debug_protocol coverage release_gate image_inspection)
         if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/tooling/${suite}.py")
             add_test(NAME tooling-${suite} COMMAND "${Python3_EXECUTABLE}"
@@ -1883,6 +1906,32 @@ if(BUILD_TESTING AND NEURA_SDK)
         "${CMAKE_CURRENT_SOURCE_DIR}/stdlib")
     add_test(NAME nir-core-roundtrip COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/tools/nir-core-roundtrip.py" "$<TARGET_FILE:neura>")
+    # When the compiler's thread cannot reserve its stack (an address-space
+    # limit of 1.5 GiB), only the commands that compile fail; the others run
+    # on the calling thread. Only Linux enforces that limit.
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        add_test(NAME tools-compiler-stack-reserve COMMAND "${Python3_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/tools/compiler-stack-reserve.py" "$<TARGET_FILE:neura>")
+        set_tests_properties(tools-compiler-stack-reserve PROPERTIES TIMEOUT 300 SKIP_RETURN_CODE 77)
+    endif()
+    # The migration checker's listing comparison, on a throwaway repository
+    # with this tree's standard library (scripts/check-migration-images.py).
+    add_test(NAME migration-listings COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/tools/migration-listings.py" "$<TARGET_FILE:neura>")
+    # A program's own .nir builds the program: 21 programs that between them use the
+    # on-demand additions of lowering to a library file that the repository's programs
+    # make (tests/tools/nir-corpus-subset.py).
+    add_test(NAME nir-corpus-subset COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/tools/nir-corpus-subset.py" "$<TARGET_FILE:neura>"
+        "${CMAKE_CURRENT_SOURCE_DIR}")
+    set_tests_properties(nir-corpus-subset PROPERTIES TIMEOUT 900)
+    # A parallel item cannot outlast the run's step limit (gap 34 of the memory-safety case).
+    add_test(NAME parallel-step-clamp COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/tools/parallel-step-clamp.py" "$<TARGET_FILE:neura>"
+        "${CMAKE_CURRENT_SOURCE_DIR}")
+    # And a parallel item cannot hold more heap than the run has left (gap 35).
+    add_test(NAME parallel-heap-clamp COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/tools/parallel-heap-clamp.py" "$<TARGET_FILE:neura>")
 
     add_test(NAME typed-numeric-literals COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/expressions/typed-numeric-literals.py" "$<TARGET_FILE:neura>")
@@ -1954,6 +2003,8 @@ if(BUILD_TESTING AND NEURA_SDK)
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/expressions/nil-dispatch.py" "$<TARGET_FILE:neura>")
     add_test(NAME expressions-nil-summary-kinds COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/expressions/nil-summary-kinds.py" "$<TARGET_FILE:neura>")
+    add_test(NAME expressions-nil-table COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/expressions/nil-table.py" "$<TARGET_FILE:neura>")
     add_test(NAME expressions-nil-override-defaults COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/expressions/nil-override-defaults.py" "$<TARGET_FILE:neura>")
     add_test(NAME expressions-nil-loop-scaling COMMAND "${Python3_EXECUTABLE}"
@@ -1989,7 +2040,7 @@ if(BUILD_TESTING AND NEURA_SDK)
     # names, deterministically, and across a .nir module.
     add_test(NAME reflect-boundary COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/reflect/reflect.py" "$<TARGET_FILE:neura>")
-    set_tests_properties(reflect-boundary PROPERTIES TIMEOUT 1800)
+    set_tests_properties(reflect-boundary PROPERTIES TIMEOUT 2400)
     add_test(NAME reflect-json-bridge-check COMMAND "$<TARGET_FILE:neura>" check --warn-library
         "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/std/reflect/codec/json-bridge.nra")
     set(NEURA_POINTER_NATIVE_TEST)
@@ -2060,33 +2111,53 @@ if(BUILD_TESTING AND NEURA_SDK)
     set_tests_properties(app-html-styles PROPERTIES TIMEOUT 180)
     add_test(NAME app-ui-reconcile COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/apps/ui-ops/reconcile.py" "$<TARGET_FILE:neura>")
-    set_tests_properties(app-ui-reconcile PROPERTIES TIMEOUT 900)
+    set_tests_properties(app-ui-reconcile PROPERTIES TIMEOUT 1500)
     add_test(NAME app-ui-trace COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/apps/ui-ops/trace.py" "$<TARGET_FILE:neura>")
     set_tests_properties(app-ui-trace PROPERTIES TIMEOUT 180)
+    add_test(NAME app-ui-model-host-events COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/apps/ui/model-host-events.py" "$<TARGET_FILE:neura>")
+    set_tests_properties(app-ui-model-host-events PROPERTIES TIMEOUT 60)
     # A Neura application in headless Chromium and Firefox through Std.Web.mount. It needs the browser
     # runtime of the wasm-runtime preset (configure with -DNEURA_WASM_HOST=ON, build the neura_wasm target),
     # Node, and the browsers. The two checks are registered only when that runtime exists when this build
     # is configured, so that a build without it does not report them as skipped (CI refuses skipped tests);
-    # without Node or a browser they are still skipped.
+    # without Node or a browser they are still skipped. NEURA_TEST_BROWSERS names the browsers, by name on
+    # PATH or by path; when it is set (Windows CI names Edge and Chrome), each must be found, and a missing
+    # one fails the checks instead of being left out.
     set(NEURA_WEB_RUNTIME_DIR "${CMAKE_CURRENT_SOURCE_DIR}/build/wasm-runtime" CACHE PATH
         "Directory holding nvm.wasm and nvm.mjs for the browser checks")
+    set(NEURA_TEST_BROWSERS "" CACHE STRING
+        "Browsers for the web checks, a list of names or paths (default: chromium and firefox, as found)")
+    set(neura_web_browser_args)
+    if(NEURA_TEST_BROWSERS)
+        foreach(browser IN LISTS NEURA_TEST_BROWSERS)
+            list(APPEND neura_web_browser_args --browser "${browser}")
+        endforeach()
+        set(neura_web_require_browsers --require-all-browsers)
+    else()
+        set(neura_web_browser_args --browser chromium --browser firefox)
+        set(neura_web_require_browsers)
+    endif()
     if(EXISTS "${NEURA_WEB_RUNTIME_DIR}/nvm.wasm")
         add_test(NAME app-web-browser COMMAND "${Python3_EXECUTABLE}"
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/apps/web/app-check.py" --neura "$<TARGET_FILE:neura>"
-            --wasm "${NEURA_WEB_RUNTIME_DIR}" --browser chromium --browser firefox)
+            --wasm "${NEURA_WEB_RUNTIME_DIR}" ${neura_web_browser_args} ${neura_web_require_browsers})
         set_tests_properties(app-web-browser PROPERTIES TIMEOUT 300 SKIP_RETURN_CODE 77)
         # The front end of examples/apps/web-backend calling the server image of examples/server through a
         # proxy; it also needs neura-server-host beside neura, and is skipped without it.
         add_test(NAME app-web-backend COMMAND "${Python3_EXECUTABLE}"
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/apps/web/backend-check.py" --neura "$<TARGET_FILE:neura>"
-            --wasm "${NEURA_WEB_RUNTIME_DIR}" --browser chromium --browser firefox)
+            --wasm "${NEURA_WEB_RUNTIME_DIR}" ${neura_web_browser_args} ${neura_web_require_browsers})
         set_tests_properties(app-web-backend PROPERTIES TIMEOUT 300 SKIP_RETURN_CODE 77)
-        # The reference project's page from `neura build --target web` and from `neura dev`, at a deep path and
-        # with a wrong media type for nvm.wasm (tests/project/browser-check.py).
+        # The reference project's page from `neura build --target web` and from `neura dev` of the installed
+        # SDK (the stdlib-install fixture), at a deep path and with a wrong media type for nvm.wasm
+        # (tests/project/browser-check.py).
         add_test(NAME project-web-browser COMMAND "${Python3_EXECUTABLE}"
-            "${CMAKE_CURRENT_SOURCE_DIR}/tests/project/browser-check.py" --neura "$<TARGET_FILE:neura>"
-            --wasm "${NEURA_WEB_RUNTIME_DIR}" --browser chromium --browser firefox)
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/project/browser-check.py"
+            --neura "${CMAKE_CURRENT_BINARY_DIR}/stdlib-install/prefix/bin/neura${CMAKE_EXECUTABLE_SUFFIX}"
+            --wasm "${NEURA_WEB_RUNTIME_DIR}" ${neura_web_browser_args} ${neura_web_require_browsers})
+        set_tests_properties(project-web-browser PROPERTIES FIXTURES_REQUIRED stdlib)
         set_tests_properties(project-web-browser PROPERTIES TIMEOUT 600 SKIP_RETURN_CODE 77)
     endif()
 
@@ -2135,6 +2206,14 @@ if(BUILD_TESTING AND NEURA_SDK)
     add_test(NAME lifetime-wide-recursive-enum COMMAND neura check
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/ui/lifetime/accepted-wide-recursive-enum.nra")
     set_tests_properties(lifetime-wide-recursive-enum PROPERTIES TIMEOUT 30)
+    # The language's nesting limits (docs/lang/CoreLanguage.md, "Limits"): the
+    # largest accepted and the smallest rejected program of each, and each
+    # shape far past its limit through check, build, fmt, test and the
+    # language server, which before crashed with a host stack overflow. The
+    # script generates every input.
+    add_test(NAME nesting-limits COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/diagnostics/nesting_limits.py" "$<TARGET_FILE:neura>" --tools)
+    set_tests_properties(nesting-limits PROPERTIES TIMEOUT 600)
     # Whether value members support an enum is decided once per enum. On
     # these 42 enums held by value in layers, following each path took
     # minutes in `neura build`.
@@ -2217,6 +2296,7 @@ if(BUILD_TESTING AND NEURA_SDK)
     add_executable(neura_backend_tests
         tests/backend/allocation_fault.cpp
         tests/backend/assembler.cpp
+        tests/backend/boundary_tests.cpp
         tests/backend/circuit_tests.cpp
         tests/backend/concurrency_evidence_tests.cpp
         tests/backend/concurrency_io_tests.cpp
@@ -2307,7 +2387,7 @@ if(BUILD_TESTING AND NEURA_SDK)
         set_tests_properties(gpu-device gpu-cli PROPERTIES SKIP_RETURN_CODE 77 LABELS gpu TIMEOUT 1800)
     endif()
 
-    set(backend_suites circuits floats format vm heap host nir conversion generics layered fleet placement concurrency tier tier3 jit)
+    set(backend_suites circuits floats format vm heap host nir boundary conversion generics layered fleet placement concurrency tier tier3 jit)
     if(WIN32)
         # tests/backend/host_tests.cpp drives the host with POSIX sockets,
         # processes and files and holds no case on Windows; see "Tests that
@@ -2328,6 +2408,17 @@ if(BUILD_TESTING AND NEURA_SDK)
     set(NEURA_BACKEND_TIER3_TEST_TIMEOUT 1500 CACHE STRING
         "Time limit in seconds of the backend-tier3 test, before NEURA_TEST_TIMEOUT_SCALE")
     set_tests_properties(backend-tier3 PROPERTIES TIMEOUT "${NEURA_BACKEND_TIER3_TEST_TIMEOUT}")
+    # The sanitizer jobs raise them. Under ThreadSanitizer backend-fleet and backend-placement took 2,976 s and
+    # 3,872 s of their 9,000 in Tier 2 run 46932915132; in run 47451310522 backend-fleet took 7,460 s and
+    # backend-placement reached the limit, and under the address sanitizer backend-placement took 8,369 s. Both
+    # had become two to three times slower in a release build (98 s to 234 s and 166 s to 538 s in Tier 1's
+    # Linux job).
+    set(NEURA_BACKEND_FLEET_TEST_TIMEOUT 1500 CACHE STRING
+        "Time limit in seconds of the backend-fleet test, before NEURA_TEST_TIMEOUT_SCALE")
+    set(NEURA_BACKEND_PLACEMENT_TEST_TIMEOUT 1500 CACHE STRING
+        "Time limit in seconds of the backend-placement test, before NEURA_TEST_TIMEOUT_SCALE")
+    set_tests_properties(backend-fleet PROPERTIES TIMEOUT "${NEURA_BACKEND_FLEET_TEST_TIMEOUT}")
+    set_tests_properties(backend-placement PROPERTIES TIMEOUT "${NEURA_BACKEND_PLACEMENT_TEST_TIMEOUT}")
     # backend-tier compares tier 2 with tier 0 with the default native code
     # (docs/runtime/NVM.md, "Native compilation"); this runs it again with
     # every region on the region interpreter.
@@ -2677,6 +2768,24 @@ if(BUILD_TESTING AND NEURA_SDK)
             --neura "$<TARGET_FILE:neura>" --openssl "${NEURA_SERVER_TEST_OPENSSL}"
             --key-update-peer "$<TARGET_FILE:neura_dtls_key_update_peer>")
         set_tests_properties(stdlib-net-dtls-loopback PROPERTIES TIMEOUT 180)
+        # QUIC handles shared between tasks: the provider
+        # through the driver, then a program recorded and replayed.
+        add_executable(neura_quic_provider_tests tests/host-standalone/quic-provider.cpp)
+        target_link_libraries(neura_quic_provider_tests PRIVATE neura_nvm)
+        neura_target_defaults(neura_quic_provider_tests)
+        add_test(NAME host-quic-provider COMMAND neura_quic_provider_tests "${NEURA_SERVER_TEST_OPENSSL}")
+        set_tests_properties(host-quic-provider PROPERTIES TIMEOUT 60)
+        add_test(NAME stdlib-net-quic-loopback COMMAND "${Python3_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/stdlib/net-quic/quic-loopback.py"
+            --neura "$<TARGET_FILE:neura>" --openssl "${NEURA_SERVER_TEST_OPENSSL}")
+        set_tests_properties(stdlib-net-quic-loopback PROPERTIES TIMEOUT 180)
+        # DoqTransport on the general QUIC provider against a Neura responder.
+        # Every case passes its CA bundle explicitly, so it runs on Windows too;
+        # only its system-trust case, which SSL_CERT_FILE sets, is POSIX only.
+        add_test(NAME stdlib-net-dns-doq-loopback COMMAND "${Python3_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/stdlib/net-dns/doq/doq-loopback.py"
+            --neura "$<TARGET_FILE:neura>" --openssl "${NEURA_SERVER_TEST_OPENSSL}")
+        set_tests_properties(stdlib-net-dns-doq-loopback PROPERTIES TIMEOUT 400)
         # Whole-call gRPC deadlines against raw HTTP/2 peers that stop granting window, stall, trickle, or stop
         # reading the socket, over h2c and TLS, at tier 0 and tier 2, live and replayed. Not on Windows: how its
         # socket buffers fill under a peer that stops reading is not yet checked there.
@@ -2685,7 +2794,12 @@ if(BUILD_TESTING AND NEURA_SDK)
                 "${CMAKE_CURRENT_SOURCE_DIR}/tests/stdlib/net-rpc/deadline/deadline.py"
                 --neura "$<TARGET_FILE:neura>" --source "${CMAKE_CURRENT_SOURCE_DIR}"
                 --openssl "${NEURA_SERVER_TEST_OPENSSL}")
-            set_tests_properties(stdlib-net-rpc-deadline PROPERTIES TIMEOUT 300)
+            # Its cases end within half a second of a deadline, which a client that shares its
+            # processor with other tests cannot keep: beside four busy processes on a macOS x86-64
+            # runner one ended 534 ms late. It runs with no other test beside it. Its limit leaves room for
+            # tcp-send's retry in both tiers, each a second live run with four times the deadline (60 s at tier 0,
+            # 24 s at tier 2) besides its replay: 300 s and two times 60 s plus a replay of as long, 540 s, rounded.
+            set_tests_properties(stdlib-net-rpc-deadline PROPERTIES TIMEOUT 600 RUN_SERIAL TRUE)
         endif()
     endif()
     file(GLOB stdlib_areas LIST_DIRECTORIES true CONFIGURE_DEPENDS

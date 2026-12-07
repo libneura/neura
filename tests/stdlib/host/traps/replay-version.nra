@@ -1,10 +1,10 @@
 // status: 1
-// stderr: replay-version\.trace: line 1: unsupported trace version 4; expected 1, 2, or 3
+// stderr: replay-version\.trace: line 1: unsupported trace version 5; expected 1 through 4
 // run-options: --replay @AREA_DIR@/traps/replay-version.trace
-let program = import:Std.Program;
+import Std.Program as program;
 
 export let ReplayVersion = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         return program.ExitCode.Ok;
     };
 );

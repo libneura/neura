@@ -1,5 +1,5 @@
-let alpha = import:Alpha;
-let console = import:Std.Io.Console;
+import Alpha as alpha;
+import Std.Io.Console as console;
 
 console.print_line("beta: initialized after " + alpha.label);
 

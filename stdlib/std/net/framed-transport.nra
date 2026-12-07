@@ -1,4 +1,4 @@
-let.promote _ = import:Std.Net.Transport;
+import * from Std.Net.Transport;
 
 /// @brief A transport that exchanges discrete frames instead of a byte stream (docs/design/Net030.md).
 ///

@@ -1,5 +1,5 @@
-let durations = import:Std.Time.Duration;
-let optional = import:Std.Core.Optional;
+import Std.Time.Duration as durations;
+import Std.Core.Optional as optional;
 
 /// @brief A sliding window of the last N latency samples with nearest-rank percentiles.
 ///
@@ -77,7 +77,7 @@ export let LatencyWindow = module (
         };
 
         /// @brief Text such as "LatencyWindow(12 of 100 samples)".
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             "LatencyWindow(" .. samples.length.to_string() .. " of " .. capacity.to_string() .. " samples)";
     );
 

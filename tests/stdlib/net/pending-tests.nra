@@ -1,0 +1,166 @@
+// test-options: --allow-net
+import Std.Concurrent.Channel as channels;
+import Std.Time.Duration as duration;
+import Std.Core.Error as error;
+import Std.Net.TcpListener as tcp_listener;
+import Std.Net.TcpPending as tcp_pending;
+import Std.Net.TcpStream as tcp_stream;
+import Std.Test as test;
+import Std.Core.Unit as unit;
+import Std.Core.Result as result;
+
+// The started TCP operations of Std.Net.TcpPending (Concurrency.md section
+// 6.1) against real sockets on the loopback interface.
+let PendingTests = module (
+    let kind_of = func(e: error.Error) -> error.IoErrorKind {
+        return match (e) {
+            error.Error.Io { kind, message, path } => kind,
+            _ => error.IoErrorKind.Other,
+        };
+    };
+
+    let bytes_of = func(text: string) -> uint8[list] {
+        let out: uint8[list] = new;
+        for (let i: int = 0; i < text.byte_length; i++) {
+            out.append(text.byte_at(i));
+        }
+        return out;
+    };
+
+    let text_of = func(data: uint8[list]) -> string {
+        let [valid, text] = string.from_utf8(data);
+        test.assert(valid);
+        return text;
+    };
+
+    // A started accept is answered by a connect made after it; a started read
+    // by a started write.
+    export let test_started_accept_read_and_write = func() -> void {
+        let listener = test.assert_ok<tcp_listener.TcpListener>(tcp_listener.bind("127.0.0.1", 0));
+        last accepting = tcp_pending.start_accept(listener);
+        let client = test.assert_ok<tcp_stream.TcpStream>(tcp_stream.connect("127.0.0.1", listener.local_port,
+            duration.of_seconds(5)));
+        let server = test.assert_ok<tcp_stream.TcpStream>(accepting.wait());
+        last reading = tcp_pending.start_read(server, 64);
+        test.assert_ok<unit.Unit>(tcp_pending.start_write(client, bytes_of("ping")).wait());
+        test.assert_equal_string("ping", text_of(test.assert_ok<uint8[list]>(reading.wait())));
+        // The result is kept: a second wait returns it again.
+        test.assert_equal_string("ping", text_of(test.assert_ok<uint8[list]>(reading.wait())));
+        test.assert_ok<unit.Unit>(client.close());
+        test.assert_ok<unit.Unit>(server.close());
+        test.assert_ok<unit.Unit>(listener.close());
+    };
+
+    // A select over a started read and a channel loses no byte: a read arm
+    // that loses keeps its read for the next select.
+    export let test_select_over_a_started_read_loses_nothing = func() -> void {
+        let listener = test.assert_ok<tcp_listener.TcpListener>(tcp_listener.bind("127.0.0.1", 0));
+        let client = test.assert_ok<tcp_stream.TcpStream>(tcp_stream.connect("127.0.0.1", listener.local_port,
+            duration.of_seconds(5)));
+        let server = test.assert_ok<tcp_stream.TcpStream>(listener.accept());
+        let [notices, noticed, _] = channels.open<int>(200);
+        let sent = 0;
+        for (let i: int = 0; i < 200; i++) {
+            test.assert_ok<unit.Unit>(client.write(bytes_of("0123456789")));
+            sent = sent + 10;
+            notices.send(i);
+        }
+        test.assert_ok<unit.Unit>(client.shutdown_write());
+        let received = 0;
+        let ended = false;
+        let reading = tcp_pending.start_read(server, 7);
+        while (!ended) {
+            select {
+                let outcome = reading.wait() => {
+                    let chunk = test.assert_ok<uint8[list]>(outcome);
+                    if (chunk.length == 0) {
+                        ended = true;
+                    } else {
+                        received = received + chunk.length;
+                        reading = tcp_pending.start_read(server, 7);
+                    }
+                },
+                let notice = noticed.receive() => {},
+            }
+        }
+        test.assert_equal_int32(sent, received);
+        test.assert_ok<unit.Unit>(client.close());
+        test.assert_ok<unit.Unit>(server.close());
+        test.assert_ok<unit.Unit>(listener.close());
+    };
+
+    // cancel() of a read with nothing to read gives Cancelled.
+    export let test_a_cancelled_started_read = func() -> void {
+        let listener = test.assert_ok<tcp_listener.TcpListener>(tcp_listener.bind("127.0.0.1", 0));
+        let client = test.assert_ok<tcp_stream.TcpStream>(tcp_stream.connect("127.0.0.1", listener.local_port,
+            duration.of_seconds(5)));
+        let server = test.assert_ok<tcp_stream.TcpStream>(listener.accept());
+        last reading = tcp_pending.start_read(server, 64);
+        reading.cancel();
+        let failure = test.assert_err<uint8[list]>(reading.wait());
+        test.assert_with(kind_of(failure) == error.IoErrorKind.Cancelled, error.message(failure));
+        test.assert_ok<unit.Unit>(client.close());
+        test.assert_ok<unit.Unit>(server.close());
+        test.assert_ok<unit.Unit>(listener.close());
+    };
+
+    // Closing a listener with a started accept pending settles the accept with
+    // Closed and releases the port: a later connect is refused.
+    export let test_closing_a_listener_settles_its_started_accept = func() -> void {
+        let listener = test.assert_ok<tcp_listener.TcpListener>(tcp_listener.bind("127.0.0.1", 0));
+        last port = listener.local_port;
+        last accepting = tcp_pending.start_accept(listener);
+        test.assert_ok<unit.Unit>(listener.close());
+        test.assert_with(kind_of(test.assert_err<tcp_stream.TcpStream>(accepting.wait())) == error.IoErrorKind.Closed,
+            "the pending accept");
+        test.assert_with(kind_of(test.assert_err<tcp_stream.TcpStream>(tcp_stream.connect("127.0.0.1", port,
+            duration.of_seconds(5)))) == error.IoErrorKind.ConnectionRefused, "a connect after the close");
+    };
+
+    // Closing a stream with a started read pending settles the read with Closed.
+    export let test_closing_a_stream_settles_its_started_read = func() -> void {
+        let listener = test.assert_ok<tcp_listener.TcpListener>(tcp_listener.bind("127.0.0.1", 0));
+        let client = test.assert_ok<tcp_stream.TcpStream>(tcp_stream.connect("127.0.0.1", listener.local_port,
+            duration.of_seconds(5)));
+        let server = test.assert_ok<tcp_stream.TcpStream>(listener.accept());
+        last reading = tcp_pending.start_read(server, 64);
+        test.assert_ok<unit.Unit>(server.close());
+        test.assert_with(kind_of(test.assert_err<uint8[list]>(reading.wait())) == error.IoErrorKind.Closed,
+            "the pending read");
+        test.assert_ok<unit.Unit>(client.close());
+        test.assert_ok<unit.Unit>(listener.close());
+    };
+
+    // A dropped Pending leaves its read pending until the task ends: no
+    // finalizer ends it. The dropped read takes the next data, so a later
+    // read on the stream waits until its own timeout.
+    export let test_a_dropped_started_read_takes_the_next_data = func() -> void {
+        let listener = test.assert_ok<tcp_listener.TcpListener>(tcp_listener.bind("127.0.0.1", 0));
+        let client = test.assert_ok<tcp_stream.TcpStream>(tcp_stream.connect("127.0.0.1", listener.local_port,
+            duration.of_seconds(5)));
+        let server = test.assert_ok<tcp_stream.TcpStream>(listener.accept());
+        let _ = tcp_pending.start_read(server, 64);
+        test.assert_ok<unit.Unit>(client.write(bytes_of("lost")));
+        server.read_timeout = duration.of_millis(200);
+        test.assert_with(kind_of(test.assert_err<uint8[list]>(server.read(64))) == error.IoErrorKind.TimedOut,
+            "the dropped read took the data");
+        test.assert_ok<unit.Unit>(client.close());
+        test.assert_ok<unit.Unit>(server.close());
+        test.assert_ok<unit.Unit>(listener.close());
+    };
+
+    // On a closed stream or listener nothing is started and wait() is Closed.
+    export let test_closed_handles = func() -> void {
+        let listener = test.assert_ok<tcp_listener.TcpListener>(tcp_listener.bind("127.0.0.1", 0));
+        let client = test.assert_ok<tcp_stream.TcpStream>(tcp_stream.connect("127.0.0.1", listener.local_port,
+            duration.of_seconds(5)));
+        test.assert_ok<unit.Unit>(client.close());
+        test.assert_with(kind_of(test.assert_err<uint8[list]>(tcp_pending.start_read(client, 8).wait()))
+            == error.IoErrorKind.Closed, "read");
+        test.assert_with(kind_of(test.assert_err<unit.Unit>(tcp_pending.start_write(client, bytes_of("x")).wait()))
+            == error.IoErrorKind.Closed, "write");
+        test.assert_ok<unit.Unit>(listener.close());
+        test.assert_with(kind_of(test.assert_err<tcp_stream.TcpStream>(tcp_pending.start_accept(listener).wait()))
+            == error.IoErrorKind.Closed, "accept");
+    };
+);

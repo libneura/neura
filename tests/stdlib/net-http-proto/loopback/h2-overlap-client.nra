@@ -1,14 +1,14 @@
-let channels = import:Std.Concurrent.Channel;
-let config = import:Std.Net.Tls.TlsConfig;
-let console = import:Std.Io.Console;
-let duration = import:Std.Time.Duration;
-let errors = import:Std.Core.Error;
-let h2 = import:Std.Net.Http.H2;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
-let strings = import:Std.Text.Strings;
-let system_clock = import:Std.Time.SystemClock;
-let unit = import:Std.Core.Unit;
+import Std.Concurrent.Channel as channels;
+import Std.Net.Tls.TlsConfig as config;
+import Std.Io.Console as console;
+import Std.Time.Duration as duration;
+import Std.Core.Error as errors;
+import Std.Net.Http.H2 as h2;
+import Std.Program as program;
+import Std.Core.Result as result;
+import Std.Text.Strings as strings;
+import Std.Time.SystemClock as system_clock;
+import Std.Core.Unit as unit;
 
 let H2OverlapClient = module:program.Entry (
     let heartbeat = func {
@@ -80,7 +80,7 @@ let H2OverlapClient = module:program.Entry (
         }
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         scope (test) {
             let _ = spawn heartbeat();
             last outcome = (args[0] == "cancel-connect" || args[0] == "cancel-close")

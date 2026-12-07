@@ -2,7 +2,7 @@
 // chose (tests/lift/portable.cmake): selections, thresholds, signed multiplication, division and remainder,
 // float comparisons and NaN canonicalization, and loops bounded by a list's length. The checked-in image
 // graphs.nvr was built from it; every compiler must build the same graphs and lift every hinted block of it.
-let program = import:Std.Program;
+import Std.Program as program;
 
 export let Main = module : program.Entry (
     // Narrow types keep the multipliers and dividers, and so the checked-in image, small.
@@ -31,7 +31,7 @@ export let Main = module : program.Entry (
         return sum;
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let acc = 0;
         let small = 0;
         let u = 0;

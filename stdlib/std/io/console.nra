@@ -1,12 +1,12 @@
-let bytes = import:Std.Io.Internal.Bytes;
-let errors = import:Std.Core.Error;
-let failure = import:Std.Core.Failure;
-let formatting = import:Std.Io.Internal.Formatting;
-let host_error = import:Std.Core.Internal.HostError;
-let.promote _ = import:Std.Core.Optional;
-let result = import:Std.Core.Result;
-let.promote _ = import:Std.Core.Unit;
-let.promote _ = import:Std.Core.Variadic;
+import Std.Io.Internal.Bytes as bytes;
+import Std.Core.Error as errors;
+import Std.Core.Failure as failure;
+import Std.Io.Internal.Formatting as formatting;
+import Std.Core.Internal.HostError as host_error;
+import * from Std.Core.Optional;
+import Std.Core.Result as result;
+import * from Std.Core.Unit;
+import * from Std.Core.Variadic;
 
 /// @brief Console input and output (Stdlib.md section 11.1).
 ///
@@ -66,7 +66,7 @@ export let Console = module (
         export static let format = func(pattern: string, args: ...) -> string => vformat(pattern, args);
 
         /// @brief Names the formatter.
-        export let.override to_string = func -> string => "Formatter";
+        export override let to_string = func -> string => "Formatter";
     );
 
     /// @brief Writes the text and one LF. A failed write traps with "console write failed".

@@ -1,7 +1,7 @@
-let.promote _ = import:Std.Core.Error;
-let huffman = import:Std.Net.Http.Internal.Huffman;
-let.promote _ = import:Std.Core.Result;
-let strings = import:Std.Text.Strings;
+import * from Std.Core.Error;
+import Std.Net.Http.Internal.Huffman as huffman;
+import * from Std.Core.Result;
+import Std.Text.Strings as strings;
 
 /// @brief HPACK (RFC 7541), the field compression of HTTP/2: a stateful decoder and a stateless encoder.
 /// Library-internal: `Std.Net.Http.H2` uses it on both sides of a connection.
@@ -456,7 +456,7 @@ export let Hpack = module (
         };
 
         /// @brief "Hpack.Decoder(ENTRIES entries, USED/LIMIT octets)".
-        export let.override to_string = func -> string => "Hpack.Decoder(" .. entries().to_string() .. " entries, "
+        export override let to_string = func -> string => "Hpack.Decoder(" .. entries().to_string() .. " entries, "
             .. used.to_string() .. "/" .. limit.to_string() .. " octets)";
     );
 
@@ -534,6 +534,6 @@ export let Hpack = module (
         };
 
         /// @brief "Hpack.Encoder".
-        export let.override to_string = func -> string => "Hpack.Encoder";
+        export override let to_string = func -> string => "Hpack.Encoder";
     );
 );

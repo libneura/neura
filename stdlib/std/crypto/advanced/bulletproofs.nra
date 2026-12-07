@@ -1,16 +1,16 @@
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Core.Unit;
-let.promote _ = import:Std.Crypto.Algorithm;
-let crypto_policy = import:Std.Crypto.Core.CryptoPolicy;
-let edwards = import:Std.Crypto.Internal.Edwards25519;
-let entropy = import:Std.Crypto.Random.Entropy;
-let error = import:Std.Core.Error;
-let merlin = import:Std.Crypto.Advanced.Merlin;
-let mp = import:Std.Crypto.Internal.Mp;
-let ristretto = import:Std.Crypto.Internal.Ristretto255Core;
-let sha3 = import:Std.Crypto.Hash.Sha3;
-let words = import:Std.Crypto.Internal.Words;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
+import * from Std.Crypto.Algorithm;
+import Std.Crypto.Core.CryptoPolicy as crypto_policy;
+import Std.Crypto.Internal.Edwards25519 as edwards;
+import Std.Crypto.Random.Entropy as entropy;
+import Std.Core.Error as error;
+import Std.Crypto.Advanced.Merlin as merlin;
+import Std.Crypto.Internal.Mp as mp;
+import Std.Crypto.Internal.Ristretto255Core as ristretto;
+import Std.Crypto.Hash.Sha3 as sha3;
+import Std.Crypto.Internal.Words as words;
 
 /// @brief Bulletproofs range proofs for one or more values with Dalek's default ristretto255 generators and Merlin framing.
 /// @see [Std.Crypto.Advanced.Bulletproofs](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Advanced-Bulletproofs)
@@ -69,7 +69,7 @@ export let Bulletproofs = module (
             }
         };
 
-        export let.override to_string = func -> string => "Bulletproofs Generators";
+        export override let to_string = func -> string => "Bulletproofs Generators";
     );
 
     let read_scalar = func(group: ristretto.Group, bytes: uint8[list]) -> Result<uint32[list]> {

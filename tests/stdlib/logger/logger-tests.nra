@@ -1,13 +1,13 @@
-let cell = import:Std.Core.Cell;
-let clock = import:Std.Time.Clock;
-let duration = import:Std.Time.Duration;
-let error = import:Std.Core.Error;
-let fixed_clock = import:Std.Time.FixedClock;
-let instant = import:Std.Time.Instant;
-let logger = import:Std.Log.Logger;
-let result = import:Std.Core.Result;
-let test = import:Std.Test;
-let unit = import:Std.Core.Unit;
+import Std.Core.Cell as cell;
+import Std.Time.Clock as clock;
+import Std.Time.Duration as duration;
+import Std.Core.Error as error;
+import Std.Time.FixedClock as fixed_clock;
+import Std.Time.Instant as instant;
+import Std.Log.Logger as logger;
+import Std.Core.Result as result;
+import Std.Test as test;
+import Std.Core.Unit as unit;
 
 let LoggerTests = module (
     // A clock whose now() fails while `failing` is set.

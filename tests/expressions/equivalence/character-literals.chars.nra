@@ -2,8 +2,8 @@
 // built against character-literals.expanded.nra, the same program written
 // with decimal literals: a character literal folds like an integer literal,
 // and without an expected type it is a `byte`.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let identity = func<T>(value: T) -> T => value;
 
@@ -18,7 +18,7 @@ let count = func(text: string, wanted: byte) -> int {
 };
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let letter: byte = 'H';
         let plain = 'A';
         let code: int32 = '\n';

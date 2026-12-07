@@ -222,7 +222,7 @@ let NamedEntry = class:LogEntry (
 );
 ```
 
-The derived class extends the base class's interface. A derived instance can be passed where its base type is expected, and an overridden method dispatches to the implementation for the actual instance. Declare an override with `let.override` or `const.override`. See [Polymorphism](Polymorphism) for interfaces and generics and [Object lifecycle](ObjectLifecycle) for construction and cleanup.
+The derived class extends the base class's interface. A derived instance can be passed where its base type is expected, and an overridden method dispatches to the implementation for the actual instance. Declare an override with `override let` or `override const`. See [Polymorphism](Polymorphism) for interfaces and generics and [Object lifecycle](ObjectLifecycle) for construction and cleanup.
 
 ### Static members
 
@@ -444,7 +444,7 @@ An exported instance field can have a getter and a setter. Each is an accessor c
 
 <!-- example: check -->
 ```neura
-let failure = import:Std.Core.Failure;
+import Std.Core.Failure as failure;
 
 let MyData = class (
     export let data: string = "";
@@ -502,7 +502,7 @@ A class hook clause is a rule about every reference of a class: a `get` clause r
 
 <!-- example: check -->
 ```neura
-let failure = import:Std.Core.Failure;
+import Std.Core.Failure as failure;
 
 let Session = class (
     | get: instance;
@@ -518,7 +518,7 @@ let Session = class (
 );
 
 let Admin = class:Session (
-    | set.override: value;
+    | override set: value;
 
     export let init = func(user: string) {
         super.init(user);
@@ -528,8 +528,8 @@ let Admin = class:Session (
 
 - A class has at most one `get` and one `set` clause, in either order, each ending with `;` (`E0538`, `E0215`). A clause takes no tags and no `export`.
 - Both clauses yield a reference of the class: an expression of the class's type, or a block that returns one on every path or traps (`E0542`). In a getter `instance` is the reference being read; in a setter `value` is the incoming reference and `instance` what the destination held. Both are immutable.
-- A class without a clause of a kind inherits the nearest base class's. Replacing an inherited clause is written `| get.override:` or `| set.override:` (`E0539`); `.override` with nothing to replace is `E0540`.
-- Interfaces, modules, enums and anonymous classes cannot declare clauses (`E0216`), nor can a class with `#Synchronized` methods or whose base has one (`E0541`). A clause of a class that is not `#Final` cannot return a `new` object (`E0543`), and a hook cannot use the scheduler (`E0544`).
+- A class without a clause of a kind inherits the nearest base class's. Replacing an inherited clause is written `| override get:` or `| override set:` (`E0539`); `override` with nothing to replace is `E0540`.
+- Interfaces, modules, enums and anonymous classes cannot declare clauses (`E0216`), nor can a class with `synchronized` methods or whose base has one (`E0541`). A clause of a class that is not `#Final` cannot return a `new` object (`E0543`), and a hook cannot use the scheduler (`E0544`).
 - A field or static field of a class type that has a `set` clause needs an initializer (`E0545`); `= nil` is one, which the setter then admits.
 
 A live object's dynamic class selects its hook. A nil keeps the class policy of the admission or getter that produced it. If an incoming nil has no policy, a setter uses the previous stored value's policy, then the declared class. A getter of a plain nil also falls back to the declared class. An empty interface or umbrella `class` binding supplies no fallback class of its own. All nils compare equal and fail a type test. A checked cast of a typed nil uses its policy to decide whether that cast is valid.
@@ -570,7 +570,7 @@ let text = describe(origin);
 
 <!-- example: check -->
 ```neura
-let failure = import:Std.Core.Failure;
+import Std.Core.Failure as failure;
 
 let my_data: class (
     export let data: string = "";
@@ -614,7 +614,7 @@ record    := "record" ["implements" type ("," type)*] "(" component ("," compone
 component := tag* name ":" type
 ```
 
-`record` is a contextual word. It begins a record only as the first token of the initializer of a `let` or `const` declaration without a type annotation, and only when `implements`, or `(` followed by any tags and then a name and `:`, follows it; everywhere else `record` is an ordinary name, so `record()`, `record("B")` and `record < limit` keep their meaning. A call of a function named `record` whose first argument is named, written as the whole initializer of an unannotated declaration, is written `(record)(count: limit)`.
+`record` is a contextual word. It begins a record only as the first token of the initializer of a `let` or `const` declaration without a type annotation, and only when `implements`, or `(` followed by any tags and then a name and `:`, follows it; everywhere else `record` is a [reserved word](CoreLanguage#reserved-words) that names only a member, so `names.record()`, `names.record("B")` and `names.record < limit` keep their meaning, and a member named `record` called with a named argument is a call: `let x = names.record(count: limit);`.
 
 Each component becomes an `export last` field, in order, and the record has exactly one constructor, `export let init = func(id: int64, name: string) => set;`, so a record is constructed like any class: `new User(7, "Ada")`, target-typed `new(7, "Ada")`, or with [named arguments](CoreLanguage#named-arguments) whose labels are the field names. A component takes no default, no modifier and no grouping ([E0570](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0570.md)); a record needs at least one component, and its body holds components only: no methods, constructors, accessors, nested types or static members. A record is not generic and has no base class.
 
@@ -648,7 +648,7 @@ let text = a.to_string();
 
 #### Copy construction
 
-`new with(source) { field: value, ... }` copies a record with some fields replaced. Its type is the type of `source`, which must be a record type ([E0572](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0572.md)); the form is never target-typed. Each replacement names a field of that record once ([E0305](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0305.md), [E0303](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0303.md)) with a value assignable to it ([E0403](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0403.md)). The braces are required and may be empty: `new with(user) { }` is a record `===` to `user` and not `==` to it. `new with` always begins a copy, and `with` is an ordinary name everywhere else.
+`new with(source) { field: value, ... }` copies a record with some fields replaced. Its type is the type of `source`, which must be a record type ([E0572](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0572.md)); the form is never target-typed. The copy constructs a record of that type, so the type is held to what `new` holds it to ([E0911](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0911.md), [E0525](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0525.md)). Each replacement names a field of that record once ([E0305](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0305.md), [E0303](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0303.md)) with a value assignable to it ([E0403](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0403.md)). The braces are required and may be empty: `new with(user) { }` is a record `===` to `user` and not `==` to it. `new with` always begins a copy, and `with` is an ordinary name everywhere else.
 
 The source is evaluated once. A nil source traps as a field read through nil does, before any replacement runs, even when every field is replaced. The replacements are then evaluated in written order, the fields without a replacement are read from the source, and the generated constructor receives the values in declaration order. The copy is exactly one allocation, made by the constructor; nothing is cloned, so the copy shares every child with its source.
 
@@ -697,8 +697,8 @@ enums, so a tree needs no link class:
 
 <!-- example: run -->
 ```neura
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let Tree = enum (Empty, Leaf(int), Branch { left: Tree, right: Tree });
 
@@ -709,7 +709,7 @@ let sum = func(tree: Tree) -> int => match (tree) {
 };
 
 let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let tree = Tree.Branch { right: Tree.Leaf(2), left: Tree.Branch { left: Tree.Leaf(1), right: Tree.Empty } };
         console.print_line(sum(tree).to_string());
         console.print_line(tree.to_string());
@@ -787,10 +787,22 @@ allocates one box for each boxed payload, which `--max-heap-cells` counts as
 it counts any allocation. Matching on a boxed payload reads its box.
 
 Building, matching and copying a value take the same steps at any depth, and
-a loop over a long chain of values adds no frames. A function that recurses
-over the value, including `===`, `hash_code` and `to_string`, adds frames for
-each level it visits, so a value deeper than the frame limit (`--max-frames`,
-10,000 by default) ends in the frame-limit trap, the same one in every tier.
+a loop over a long chain of values adds no frames. The generated `===`,
+`hash_code` and `to_string` follow a variant's last payload, when it has the
+enum's own type, with a loop: a list such as `Cons(int, Ints)` of any length
+costs them no frames, and the results are those of following it by recursion.
+A function that recurses over the value, including those members through any
+other payload of the enum's type (the first payload of `Node(Tree, Tree)`),
+adds frames for each level it visits, so a value deeper than the frame limit
+(`--max-frames`, 10,000 by default) ends in the frame-limit trap, the same one
+in every tier.
+
+Reflection sees a boxed payload as one reference word of the variant's layout,
+and the payload's descriptor names the enum itself. `Std.Reflect.Dynamic.Variant`
+reads, builds and encodes a recursive value through its boxes as a program
+does, but its walk recurses for every level, so encoding a value deeper than
+the frame limit with `Std.Reflect.Codec.JsonBridge` ends in the frame-limit
+trap.
 
 A box is heap storage, so a boxed payload cannot keep an array, a global one
 included: that is [E0451](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0451.md) at the construction, as for
@@ -844,7 +856,7 @@ A file or module can declare a JSON codec for an acyclic record or enum. The res
 
 <!-- example: check -->
 ```neura
-let json = import:Std.Encoding.Json;
+import Std.Encoding.Json as json;
 let Account = record (id: uint64, label: string);
 let AccountJson = derive json.Codec<Account> {
     field Account.label: "display_name";
@@ -884,7 +896,7 @@ A value given to another task through `spawn` (the callee value, a method's rece
 | A function value | When every closure of its type that the program creates has transferable captures. A named function has no captures. A closure that captures an object, array, or list is not transferable, because a copy of a closure shares what it captured. |
 | A `Std.Concurrent` handle: `Sender<T>`, `Receiver<T>`, `Closer<T>`, `Timer`, `AtomicInt64`, `Semaphore`, `Guarded<T>` | Yes, and its fields are transferable |
 | An instance of a class marked `#Immutable` ([below](#immutable-classes)) | When its fields are, which a specialization with mutable type arguments may not be; tasks share the instance |
-| An instance of a monitor, a class whose exported methods are all `#Synchronized` ([below](#monitors)) | Yes, for a task: tasks share the instance. Not for a parallel map item, which receives copies |
+| An instance of a monitor, a class whose exported methods are all `synchronized` ([below](#monitors)) | Yes, for a task: tasks share the instance. Not for a parallel map item, which receives copies |
 | Any other class instance, including library collections, `StringBuilder`, classes whose fields are all constant but that are not marked `#Immutable`, and classes marked `#NotThreadSafe` | No |
 | An array or a list | No. Its elements can be assigned, so a variadic call whose arguments are packed into an array cannot be spawned. |
 | A primitive reference, `MemorySegment`, and every native handle | No |
@@ -911,7 +923,7 @@ A class marked `#Immutable` promises that no field of an instance changes after 
 
 <!-- example: check -->
 ```neura
-#Immutable
+.Immutable
 let Money = class (
     export last currency: string;
     export last cents: int64;
@@ -929,7 +941,7 @@ Tasks share the instances of an `#Immutable` class: passing one to `spawn` or se
 
 ### Monitors
 
-A *monitor* is a class whose exported methods are all `#Synchronized`: each runs with exclusive access to its receiver, under a guard per instance, and a method may call the methods of its own receiver. Tasks share a monitor's instances when its fields have transferable types and its state is reached only through the receiver of its own methods. [Concurrency, section 8.1](Concurrency#81-monitors) gives the rules, the guard, and the choice between a monitor and `Guarded<T>`.
+A *monitor* is a class whose exported methods are all `synchronized`: each runs with exclusive access to its receiver, under a guard per instance, and a method may call the methods of its own receiver. Tasks share a monitor's instances when its fields have transferable types and its state is reached only through the receiver of its own methods. [Concurrency, section 8.1](Concurrency#81-monitors) gives the rules, the guard, and the choice between a monitor and `Guarded<T>`.
 
 ### Task-safe calls
 
@@ -942,7 +954,7 @@ A value check is not enough: a function can reach shared mutable state without b
 
 For a virtual call or a call through a function value, the compiler takes the union over every override and over every function value of that type that code which can run creates (the program's own functions, initializers, and what they reach), so it can reject a call because of an implementation that never runs. Narrow the type, or pass the needed value as an argument. The diagnostic lists the chain of calls from the `spawn` to the offending operation. `neura check --task-safety` prints the verdict for every function of the program. The task that runs `main` is not restricted.
 
-Under the last rule a program cannot both use tasks and use `Std.DynamicForeign` or `import:c(...)`. The compiler rejects the combination for any scheduler operation, not only a `spawn`: a scope, a channel, a timer, a guard, a select, or a parallel map. A parallel map's worker must also issue no host request, use no scheduler operation, and not use an object's identity; [Concurrency](Concurrency#12-multicore-parallelmap) gives the rule.
+Under the last rule a program cannot both use tasks and use `Std.DynamicForeign` or `import c(...)`. The compiler rejects the combination for any scheduler operation, not only a `spawn`: a scope, a channel, a timer, a guard, a select, or a parallel map. A parallel map's worker must also issue no host request, use no scheduler operation, and not use an object's identity; [Concurrency](Concurrency#12-multicore-parallelmap) gives the rule.
 
 ## Inference, conversions, equality, and absence
 

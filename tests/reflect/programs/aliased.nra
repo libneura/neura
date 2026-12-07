@@ -1,13 +1,13 @@
 // Types declared in internal modules and re-exported under a public alias (frost.Suite, oprf.Suite,
 // biscuit.ExternalValue and ExternalMapKey) are in the universe of a program that imports the alias, so the
 // codec round-trips them (docs/design/Reflect030.md, The descriptor model).
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let biscuit = import:Std.Crypto.Token.Biscuit;
-let bridge = import:Std.Reflect.Codec.JsonBridge;
-let frost = import:Std.Crypto.Advanced.Frost;
-let oprf = import:Std.Crypto.Advanced.Oprf;
-let variants = import:Std.Reflect.Dynamic.Variant;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Crypto.Token.Biscuit as biscuit;
+import Std.Reflect.Codec.JsonBridge as bridge;
+import Std.Crypto.Advanced.Frost as frost;
+import Std.Crypto.Advanced.Oprf as oprf;
+import Std.Reflect.Dynamic.Variant as variants;
 
 export let Choice = class (
     export let frost_suite: frost.Suite = frost.Suite.Ristretto255Sha512;
@@ -18,7 +18,7 @@ export let Choice = class (
 );
 
 export let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         last items: biscuit.ExternalValue[list] = new([biscuit.ExternalValue.Integer(7), biscuit.ExternalValue.Null]);
         last entries: [biscuit.ExternalMapKey, biscuit.ExternalValue][list] =
             new([[biscuit.ExternalMapKey.Text("n"), biscuit.ExternalValue.Array(items)]]);

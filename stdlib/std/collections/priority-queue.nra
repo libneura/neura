@@ -1,8 +1,8 @@
-let cell = import:Std.Core.Cell;
-let iterators = import:Std.Collections.Iterator;
-let optional = import:Std.Core.Optional;
-let ordering = import:Std.Core.Ordering;
-let.promote _ = import:Std.Collections.Queue;
+import Std.Core.Cell as cell;
+import Std.Collections.Iterator as iterators;
+import Std.Core.Optional as optional;
+import Std.Core.Ordering as ordering;
+import * from Std.Collections.Queue;
 
 /// @brief Binary min-heaps that dequeue a least element under the supplied comparator.
 /// Equal-priority elements have no FIFO guarantee. The comparator must leave the queue structure
@@ -209,7 +209,7 @@ export let PriorityQueue = module (
 
         /// @brief Formats elements as `[a, b, c]` in heap order. The queue prints "(this collection)" where
         /// its own text reaches it again.
-        export let.override to_string = func -> string {
+        export override let to_string = func -> string {
             if (printing) {
                 return "(this collection)";
             }
@@ -261,7 +261,7 @@ export let PriorityQueue = module (
         };
 
         /// @brief Names the iterator and its position.
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             "PriorityQueueIterator(position " .. position.to_string() .. ")";
     );
 

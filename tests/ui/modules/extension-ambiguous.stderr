@@ -1,15 +1,15 @@
 error[E0315]: ambiguous extension function 'shout'
- --> $DIR/extension-ambiguous.nra:5:12
+ --> $DIR/extension-ambiguous.nra:7:12
   |
-5 | let loud = "ready".shout();
+7 | let loud = "ready".shout();
   |            ^^^^^^^^^^^^^ 2 enabled extension functions accept string
  ::: $DIR/app/words.nra:2:26
   |
-2 |     export let.extension shout = func(text: string, marks: int = 1) -> string => text + "!";
+2 |     export extension let shout = func(text: string, marks: int = 1) -> string => text + "!";
   |                          ----- 'shout' enabled by the set 'words'
  ::: $DIR/app/other.nra:2:26
   |
-2 |     export let.extension shout = func(text: string) -> string => text + "?";
+2 |     export extension let shout = func(text: string) -> string => text + "?";
   |                          ----- 'shout' enabled by the set 'other'
   |
   = help: call one through its set's alias, as in 'words.shout(receiver, ...)'

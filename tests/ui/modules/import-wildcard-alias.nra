@@ -1,0 +1,3 @@
+// The modules under a prefix are imported with 'import * from'; a module
+// path that names one module has no '.*'.
+import Std.Time.*;

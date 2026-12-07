@@ -2,10 +2,10 @@
 // values: an arm with postfix `?`, which leaves the function from inside
 // the arm, and arms of two classes that agree only through the interface
 // the function returns.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let error = import:Std.Core.Error;
-let.promote _ = import:Std.Core.Result;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Core.Error as error;
+import * from Std.Core.Result;
 
 let Shape = interface (
     let area = func -> int;
@@ -49,7 +49,7 @@ let show = func(result: Result<string>) -> void {
 };
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         show(encode(1, "good"));
         show(encode(1, "bad"));
         show(encode(2, "good"));

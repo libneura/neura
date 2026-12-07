@@ -1,0 +1,207 @@
+// Started QUIC operations (Std.Net.Quic.QuicPending, Concurrency.md section
+// 6.1) over loopback, one program as both peers; quic-loopback.py runs it
+// live, records it and replays the recording with --deny-all.
+//
+// 1. The server starts its accept before the client task connects, and
+//    starts the stream accept; both are waited for later.
+// 2. No data loss: the client writes 1,000 chunks with start_write, telling
+//    the server on a channel after each. The server selects over a started
+//    read and that channel until the stream's FIN; a read arm that loses
+//    keeps its read for the next select. Byte count and checksum must match.
+// 3. quic.busy: with a started read pending on a stream, a blocking read and a
+//    second started read both fail with quic.busy; the first read then gets
+//    the client's data.
+// 4. cancel() of a pending started read gives Cancelled, and once wait() has
+//    returned that, the stream's read direction is free again.
+import Std.Concurrent.Channel as channels;
+import Std.Net.Quic.QuicConfig as config;
+import Std.Net.Quic.QuicConnection as connections;
+import Std.Io.Console as console;
+import Std.Time.Duration as durations;
+import Std.Net.Quic.QuicEndpoint as endpoints;
+import Std.Core.Error as errors;
+import Std.Net.Core.IpAddr as ip;
+import Std.Net.Core.Ipv4Addr as ipv4;
+import Std.Core.Optional as optional;
+import Std.Program as program;
+import Std.Net.Quic.QuicPending as quic_pending;
+import Std.Core.Result as result;
+import Std.Net.Core.SocketAddr as socket_addr;
+import Std.Net.Quic.QuicStream as streams;
+import Std.Text.Strings as strings;
+import Std.Net.Quic.SessionTicket as tickets;
+import Std.Net.Tls.TlsConfig as tls;
+import * from Std.Core.Unit;
+
+const Chunks = 1000;
+const ChunkBytes = 100;
+
+let describe = func(failure: errors.Error) -> string => match (failure) {
+    errors.Error.Io { kind, message: _, path: _ } => errors.io_kind_name(kind),
+    errors.Error.Custom(detail) => detail.code(),
+    _ => errors.message(failure),
+};
+
+let utf8_text = func(data: uint8[list]) -> string {
+    let [valid, text] = string.from_utf8(data);
+    return valid ? text : "<invalid>";
+};
+
+let text_of = func(outcome: result.Result<optional.Optional<uint8[list]>>) -> string => match (outcome) {
+    result.Result.Ok(optional.Optional.Some(data)) => utf8_text(data),
+    result.Result.Ok(optional.Optional.None) => "<fin>",
+    result.Result.Err(failure) => "<" .. describe(failure) .. ">",
+};
+
+let unit_text = func(outcome: result.Result<Unit>) -> string => match (outcome) {
+    result.Result.Ok(_) => "ok",
+    result.Result.Err(failure) => "<" .. describe(failure) .. ">",
+};
+
+let quic_config = func(settings: tls.TlsConfig) -> config.QuicConfig => result.expect<config.QuicConfig>(
+    config.create(settings, connections.StackStreamLimit, connections.StackStreamLimit, 0u64, durations.of_seconds(30),
+        1200, config.CongestionAlgorithm.NewReno, false), "QUIC configuration");
+
+let tls_settings = func(server: bool, certificate: string, key: string) -> tls.TlsConfig {
+    let builder = tls.builder();
+    builder.set_versions(tls.TlsVersion.Tls13, tls.TlsVersion.Tls13);
+    builder.set_alpn(new(["spike"]));
+    builder.set_handshake_timeout(durations.of_seconds(10));
+    if (server) {
+        builder.set_certificate(certificate, key);
+    } else {
+        builder.set_server_name("localhost");
+        builder.set_ca_file(certificate);
+    }
+    return result.expect<tls.TlsConfig>(server ? builder.build_server() : builder.build_client(), "TLS configuration");
+};
+
+let chunk = func(index: int) -> uint8[list] {
+    let data: uint8[list] = new;
+    for (let j: int = 0; j < ChunkBytes; j++) {
+        data.append(((index * 31 + j * 7) % 251) as uint8);
+    }
+    return data;
+};
+
+let checksum = func(sum: int64, data: uint8[list]) -> int64 {
+    let total = sum;
+    for (let i: int = 0; i < data.length; i++) {
+        total = (total * 33 + (data[i] as int64)) % 1000000007;
+    }
+    return total;
+};
+
+let client = func(port: int, certificate: string, written: channels.Sender<int>, go: channels.Receiver<int>,
+    notes: channels.Sender<string>) {
+    let target = new socket_addr.SocketAddr(ip.IpAddr.V4(ipv4.localhost()), port);
+    let connection = result.expect<connections.QuicConnection>(connections.connect(target,
+        quic_config(tls_settings(false, certificate, "")), optional.Optional<tickets.SessionTicket>.None, new),
+        "connect");
+    let bulk = result.expect<streams.QuicStream>(connection.open(true), "open");
+    let sum: int64 = 0;
+    let failures = 0;
+    for (let i: int = 0; i < Chunks; i++) {
+        let data = chunk(i);
+        sum = checksum(sum, data);
+        if (unit_text(quic_pending.start_write(bulk, data).wait()) != "ok") {
+            failures = failures + 1;
+        }
+        written.send(i);
+    }
+    let _ = bulk.finish();
+    notes.send("client wrote " .. Chunks.to_string() .. " chunks of " .. ChunkBytes.to_string()
+        .. " bytes, checksum " .. sum.to_string() .. ", failed writes " .. failures.to_string());
+    let quiet = result.expect<streams.QuicStream>(connection.open(true), "open");
+    let _ = quiet.write(strings.to_bytes("hello"));
+    let _ = go.receive();
+    let _ = quiet.write(strings.to_bytes("late"));
+    let _ = go.receive();
+    let _ = quiet.write(strings.to_bytes("again"));
+    let _ = go.receive();
+    let _ = connection.close();
+};
+
+let receive_all = func(stream: streams.QuicStream, written: channels.Receiver<int>) -> string {
+    let total = 0;
+    let sum: int64 = 0;
+    let notices = 0;
+    let finished = false;
+    let reading = quic_pending.start_read(stream, 4096);
+    while (!finished) {
+        select {
+            let outcome = reading.wait() => {
+                match (outcome) {
+                    result.Result.Ok(optional.Optional.Some(data)) => {
+                        total = total + data.length;
+                        sum = checksum(sum, data);
+                        reading = quic_pending.start_read(stream, 4096);
+                    },
+                    result.Result.Ok(optional.Optional.None) => {
+                        finished = true;
+                    },
+                    result.Result.Err(failure) => {
+                        return "server read failed: " .. describe(failure);
+                    },
+                }
+            },
+            let notice = written.receive() => {
+                notices = notices + 1;
+            },
+        }
+    }
+    return "server read " .. total.to_string() .. " bytes, checksum " .. sum.to_string();
+};
+
+export let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        if (args.length != 2) {
+            console.print_line("usage: started <certificate> <key>");
+            return program.ExitCode.Failure;
+        }
+        let any = new socket_addr.SocketAddr(ip.IpAddr.V4(ipv4.localhost()), 0);
+        let endpoint = result.expect<endpoints.QuicEndpoint>(endpoints.bind(any,
+            quic_config(tls_settings(true, args[0], args[1]))), "bind");
+        let written = channels.open<int>(Chunks);
+        let go = channels.open<int>(3);
+        let notes = channels.open<string>(4);
+        scope {
+            last accepting = quic_pending.start_accept(endpoint);
+            spawn client(endpoint.address().port, args[0], written[0], go[1], notes[0]);
+            let connection = result.expect<connections.QuicConnection>(accepting.wait(), "accept");
+            let incoming = quic_pending.start_accept_stream(connection);
+            let bulk = result.expect<streams.QuicStream>(incoming.wait(), "accept stream");
+            console.print_line(receive_all(bulk, written[1]));
+            let quiet = result.expect<streams.QuicStream>(connection.accept(), "accept stream");
+            console.print_line("first read: " .. text_of(quiet.read(64)));
+            last first = quic_pending.start_read(quiet, 64);
+            console.print_line("blocking read while a started one is pending: " .. text_of(quiet.read(64)));
+            last second = quic_pending.start_read(quiet, 64);
+            console.print_line("second started read: " .. text_of(second.wait()));
+            go[0].send(1);
+            console.print_line("the pending started read: " .. text_of(first.wait()));
+            last cancelled = quic_pending.start_read(quiet, 64);
+            cancelled.cancel();
+            console.print_line("a cancelled started read: " .. text_of(cancelled.wait()));
+            // The provider frees the direction when it settles the cancel,
+            // before wait() returns Cancelled: a read right after it is not busy.
+            go[0].send(2);
+            console.print_line("a read after the cancelled one was waited: " .. text_of(quiet.read(64)));
+            // A dropped Pending leaves its read pending until the task ends,
+            // holding the stream's read direction.
+            let _ = quic_pending.start_read(quiet, 64);
+            console.print_line("a read after a dropped started read: " .. text_of(quiet.read(64)));
+            go[0].send(3);
+        }
+        notes[2].close();
+        match (notes[1].receive()) {
+            channels.Received.Value(line) => {
+                console.print_line(line);
+            },
+            _ => {},
+        }
+        let _ = endpoint.close();
+        console.print_line("started done");
+        return program.ExitCode.Ok;
+    };
+);

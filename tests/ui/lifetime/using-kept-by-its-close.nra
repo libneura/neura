@@ -1,9 +1,9 @@
 // E0475 (RULINGS-14, the reviewer's p07): the resource's own close keeps it.
-let closeable = import:Std.Io.Closeable;
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Core.Unit;
+import Std.Io.Closeable as closeable;
+import Std.Io.Console as console;
+import Std.Program as program;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
 
 let kept_any: any = nil;
 let stored: bool = false;
@@ -28,7 +28,7 @@ let work = func() -> Result<int> {
 };
 
 let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let r = work();
         if (kept_any is k: Resource) {
             console.println("kept after close: closed={}", k.closed);

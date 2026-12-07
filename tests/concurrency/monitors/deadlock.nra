@@ -3,12 +3,11 @@
 // guard and calls Right; the right task holds Right's guard and calls Left.
 // Each signals that it holds its own guard and waits for the other's signal
 // before crossing, so both are inside when they cross, under every quantum.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let channels = import:Std.Concurrent.Channel;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Concurrent.Channel as channels;
 
-.Synchronized
-let Left = class (
+synchronized let Left = class (
     export let cross = func(other: Right, mine: channels.Sender<int64>, theirs: channels.Receiver<int64>) -> int64 {
         mine.send(1);
         theirs.receive();
@@ -18,8 +17,7 @@ let Left = class (
     export let touch = func -> int64 => 1;
 );
 
-.Synchronized
-let Right = class (
+synchronized let Right = class (
     export let cross = func(other: Left, mine: channels.Sender<int64>, theirs: channels.Receiver<int64>) -> int64 {
         mine.send(2);
         theirs.receive();
@@ -36,7 +34,7 @@ let go_right = func(left: Left, right: Right, mine: channels.Sender<int64>, thei
     right.cross(left, mine, theirs);
 
 let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let left = new Left();
         let right = new Right();
         let [to_right, from_left, left_closer] = channels.open<int64>(1);

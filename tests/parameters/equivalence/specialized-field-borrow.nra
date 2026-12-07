@@ -1,5 +1,5 @@
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let Box = class<T> (
     export let value: T;
@@ -10,7 +10,7 @@ let Box = class<T> (
 );
 
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let box = new Box<int64>(4);
         let alias: &int64 = box.value;
         alias = 9;

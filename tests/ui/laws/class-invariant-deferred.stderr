@@ -1,7 +1,7 @@
-error[E1421]: law.invariant is deferred to Phase 3
- --> $DIR/class-invariant-deferred.nra:3:21
+error[E1421]: an invariant law is deferred to Phase 3
+ --> $DIR/class-invariant-deferred.nra:3:17
   |
-3 |     let Ready = law.invariant (
-  |                     ^^^^^^^^^
+3 |     let Ready = invariant law (
+  |                 ^^^^^^^^^
 
 For more information about this error, try `neura explain E1421`.

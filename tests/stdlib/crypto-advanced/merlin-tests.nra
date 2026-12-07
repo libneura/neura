@@ -1,9 +1,9 @@
 // test-options: --gpu=off --max-steps 4000000000
-let hex = import:Std.Encoding.Hex;
-let merlin = import:Std.Crypto.Advanced.Merlin;
-let test = import:Std.Test;
-let uint64s = import:Std.Core.UInt64;
-let vectors = import:MerlinVectors;
+import Std.Encoding.Hex as hex;
+import Std.Crypto.Advanced.Merlin as merlin;
+import Std.Test as test;
+import Std.Core.UInt64 as uint64s;
+import MerlinVectors as vectors;
 
 let MerlinTests = module (
     let decode = func(text: string) -> uint8[list] => test.assert_ok(hex.decode(text));

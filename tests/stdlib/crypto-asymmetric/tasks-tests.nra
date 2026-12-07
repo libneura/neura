@@ -1,8 +1,8 @@
 // test-options: --gpu=off --max-steps 2000000000
-let ecdsa = import:Std.Crypto.Asymmetric.Ecdsa;
-let ed25519 = import:Std.Crypto.Asymmetric.Ed25519;
-let test = import:Std.Test;
-let x25519 = import:Std.Crypto.Asymmetric.X25519;
+import Std.Crypto.Asymmetric.Ecdsa as ecdsa;
+import Std.Crypto.Asymmetric.Ed25519 as ed25519;
+import Std.Test as test;
+import Std.Crypto.Asymmetric.X25519 as x25519;
 
 // The public-key primitives work inside spawned tasks: every constant table, Montgomery context and group is
 // built per call (the compiler checks every spawned call). A file of its own, because a program with tasks

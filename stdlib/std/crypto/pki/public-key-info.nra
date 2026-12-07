@@ -1,13 +1,13 @@
-let.promote _ = import:Std.Core.Error;
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Crypto.Algorithm;
-let.promote _ = import:Std.Crypto.Pki.AlgorithmIdentifier;
-let.promote _ = import:Std.Crypto.Pki.Oid;
-let der = import:Std.Crypto.Pki.Der;
-let identifiers = import:Std.Crypto.Pki.AlgorithmIdentifier;
-let oids = import:Std.Crypto.Pki.Oids;
-let writer = import:Std.Crypto.Pki.DerWriter;
+import * from Std.Core.Error;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
+import * from Std.Crypto.Algorithm;
+import * from Std.Crypto.Pki.AlgorithmIdentifier;
+import * from Std.Crypto.Pki.Oid;
+import Std.Crypto.Pki.Der as der;
+import Std.Crypto.Pki.AlgorithmIdentifier as identifiers;
+import Std.Crypto.Pki.Oids as oids;
+import Std.Crypto.Pki.DerWriter as writer;
 
 /// @brief SubjectPublicKeyInfo (RFC 5280, section 4.1.2.7) with the key's algorithm identified (Stdlib.md section
 /// 21.10).
@@ -158,7 +158,7 @@ export let PublicKeyInfo = module (
             return Optional<Algorithm>.None;
         };
 
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: SubjectPublicKeyInfo) {
                 return false;
             }
@@ -173,10 +173,10 @@ export let PublicKeyInfo = module (
             return true;
         };
 
-        export let.override hash_code = func -> uint32 => der.hash_range(der_bytes, 0, der_bytes.length);
+        export override let hash_code = func -> uint32 => der.hash_range(der_bytes, 0, der_bytes.length);
 
         /// @brief "SubjectPublicKeyInfo(<algorithm>[ <parameter set>], <n> key bytes)".
-        export let.override to_string = func -> string {
+        export override let to_string = func -> string {
             last set = parameter_set.byte_length > 0 ? (" " .. parameter_set) : "";
             return $"SubjectPublicKeyInfo({oids.name_of(algorithm.oid.dotted)}{set}, {key.length} key bytes)";
         };

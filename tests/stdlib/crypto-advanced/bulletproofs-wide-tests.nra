@@ -1,10 +1,10 @@
 // test-options: --gpu=off --max-steps 20000000000
-let bulletproofs = import:Std.Crypto.Advanced.Bulletproofs;
-let hex = import:Std.Encoding.Hex;
-let merlin = import:Std.Crypto.Advanced.Merlin;
-let test = import:Std.Test;
-let uint64s = import:Std.Core.UInt64;
-let vectors = import:BulletproofsVectors;
+import Std.Crypto.Advanced.Bulletproofs as bulletproofs;
+import Std.Encoding.Hex as hex;
+import Std.Crypto.Advanced.Merlin as merlin;
+import Std.Test as test;
+import Std.Core.UInt64 as uint64s;
+import BulletproofsVectors as vectors;
 
 let BulletproofsWideTests = module (
     let decode = func(text: string) -> uint8[list] => test.assert_ok(hex.decode(text));

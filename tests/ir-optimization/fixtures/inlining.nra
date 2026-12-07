@@ -1,5 +1,5 @@
 // Calls the optimizer inlines and calls it must keep.
-let console = import:Std.Io.Console;
+import Std.Io.Console as console;
 
 let Inlining = module (
     export let trace: int64 = 0;

@@ -1,8 +1,8 @@
 // Channel ordering (Concurrency.md section 6): a rendezvous, values and parked senders and receivers served
 // first come first served, the outcomes of try_send and try_receive, and close with parked senders.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let channels = import:Std.Concurrent.Channel;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Concurrent.Channel as channels;
 
 let received = func(r: channels.Received<int>) -> string => match (r) {
     channels.Received.Value(value) => "value " + value.to_string(),
@@ -35,7 +35,7 @@ let receive_and_report = func(label: string, incoming: channels.Receiver<int>) -
 };
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line("== rendezvous");
         let [out, incoming, closer] = channels.open<int>(0);
         // Nobody is waiting, so a send that never parks cannot commit.

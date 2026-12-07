@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <map>
+#include <set>
 #include <stdexcept>
 
 namespace neura::nvm {
@@ -33,6 +34,18 @@ std::string describe(const TraceOutcome& outcome) {
     if (outcome.trap == TrapKind::Program) text += " (reason " + std::to_string(outcome.reason) + ")";
     if (!outcome.message.empty()) text += ": " + outcome.message;
     return text;
+}
+
+// A recorded answer that does not use its type's representation ends the run
+// with the invalid completion trap where it is applied (NVM.md, Host
+// services). That trap, with its detail, is the difference a replay reports,
+// before the requests the run did not get to make.
+std::optional<std::string> ill_typed_answer(const Trace& run, const TraceOutcome& expected) {
+    if (run.outcome.completed || run.outcome.trap != TrapKind::InvalidCompletion || run.outcome == expected)
+        return std::nullopt;
+    auto text = "the run ended with " + describe(run.outcome);
+    if (!run.trap.detail.empty()) text += ": " + run.trap.detail;
+    return text + " instead of " + describe(expected);
 }
 
 } // namespace
@@ -153,6 +166,16 @@ public:
                              std::to_string(callback.entries.size()) + " recorded requests";
                 return std::nullopt;
             }
+            if (!result && callback.result) {
+                // The run ended during the callback. When a recorded argument
+                // of the wrong representation ended it, the replay goes on to
+                // its end, which reports that trap (ill_typed_answer).
+                if (const auto ended = execution_.advance();
+                    ended.kind == Event::Kind::Trapped && ended.trap.kind == TrapKind::InvalidCompletion) {
+                    if (announce && answered_) answered_(entry);
+                    return entry.completion;
+                }
+            }
             if (result != callback.result) {
                 difference = nested_where + "returned " + (result ? format_trace_value(*result) : "nothing") +
                              " where the trace recorded " +
@@ -175,7 +198,8 @@ private:
 namespace {
 
 TraceSettings settings_of(const RunLimits& limits) {
-    return {limits.task_quantum, limits.max_tasks, limits.max_queued_messages, limits.max_pending_requests};
+    return {limits.task_quantum, limits.max_tasks, limits.max_queued_messages, limits.max_pending_requests,
+            limits.max_held_answer_cells};
 }
 
 // Records a run of an image with tasks: the same driver as an unrecorded run,
@@ -198,6 +222,7 @@ Trace record_tasks(const nvr::Image& image, const Bindings& bindings, std::span<
         auto entry = recorder.serve(image, event.request);
         entry.task = event.task;
         entry.tick = event.tick;
+        entry.started = event.started;
         auto completion = entry.completion;
         trace.entries.push_back(std::move(entry));
         return completion;
@@ -211,6 +236,7 @@ Trace record_tasks(const nvr::Image& image, const Bindings& bindings, std::span<
         entry.task = event.task;
         entry.tick = event.tick;
         entry.mode = cancellable ? 2 : 1;
+        entry.started = event.started;
         // Until a delivery says otherwise, the run ends without an answer.
         entry.abandoned = true;
         overlapping[event.request.sequence] = trace.entries.size();
@@ -244,8 +270,25 @@ Trace record(const nvr::Image& image, const Bindings& bindings, std::span<const 
     Recorder recorder(execution, bindings);
     recorder.set_image(image);
     Trace trace;
+    // As the live run: while background work is live, the run advances in
+    // slices and the work runs between them, which changes nothing recorded.
+    SteadyTaskClock steady;
+    PendingRequests servicing(clock ? *clock : steady);
+    for (const auto* service : bindings.services) {
+        if (service) servicing.add_background(service->background());
+    }
     for (;;) {
-        const auto event = execution.advance();
+        std::optional<Event> next;
+        if (servicing.background_live()) {
+            next = execution.advance_slice(service_steps);
+            if (!next) {
+                servicing.service();
+                continue;
+            }
+        } else {
+            next = execution.advance();
+        }
+        const auto event = std::move(*next);
         if (event.kind != Event::Kind::HostRequest) {
             trace.outcome = outcome_of(event);
             trace.trap = event.trap;
@@ -275,6 +318,7 @@ Replay replay_tasks(const nvr::Image& image, const Trace& expected, std::span<co
         limits.max_tasks = expected.settings->max_tasks;
         limits.max_queued_messages = expected.settings->max_queued_messages;
         limits.max_pending_requests = expected.settings->max_pending_requests;
+        limits.max_held_answer_cells = expected.settings->max_held_answer_cells;
         result.trace.settings = expected.settings;
     }
     // How each import was served in the recorded run.
@@ -299,6 +343,9 @@ Replay replay_tasks(const nvr::Image& image, const Trace& expected, std::span<co
         bool cancelled = false;
     };
     std::map<std::uint64_t, Waiting> waiting;
+    // The streams on which the run has sent a cancel to a request of a
+    // service on the earlier list, by the request's first argument.
+    std::set<std::uint64_t> cancelled_streams;
     const auto fail = [&](std::string text) {
         result.difference = std::move(text);
         return result;
@@ -327,6 +374,10 @@ Replay replay_tasks(const nvr::Image& image, const Trace& expected, std::span<co
                 return fail(label + (event.overlapping ? " overlaps" : " does not overlap") +
                             " where the trace recorded the opposite");
             }
+            if (event.started != entry.started) {
+                return fail(label + (event.started ? " was started where the trace recorded a request that was not"
+                                                   : " was not started where the trace recorded a started request"));
+            }
             if (event.overlapping) {
                 waiting[event.request.sequence] = {index, false};
             } else {
@@ -335,7 +386,16 @@ Replay replay_tasks(const nvr::Image& image, const Trace& expected, std::span<co
             continue;
         }
         if (event.kind == Event::Kind::Cancel) {
-            if (const auto found = waiting.find(event.sequence); found != waiting.end()) found->second.cancelled = true;
+            if (const auto found = waiting.find(event.sequence); found != waiting.end()) {
+                found->second.cancelled = true;
+                // A cancel that reaches a request of a service on the
+                // earlier list may end its stream (the first argument).
+                const auto& entry = expected.entries[found->second.index];
+                if (cancelled_answer(entry.import, entry.version) == CancelledAnswer::Earlier &&
+                    !entry.arguments.empty()) {
+                    cancelled_streams.insert(entry.arguments.front().bits);
+                }
+            }
             continue;
         }
         if (event.kind == Event::Kind::Poll || event.kind == Event::Kind::Waiting) {
@@ -366,6 +426,21 @@ Replay replay_tasks(const nvr::Image& image, const Trace& expected, std::span<co
                                                                                     : ", which the run did not do"));
                     }
                     const auto& entry = expected.entries[recorded.request];
+                    // Error 15 from a service on the own list (or write
+                    // version 4's [N, 15]) means that a cancel reached the
+                    // operation, so it needs a cancel the
+                    // run sent. On the earlier list it may also be the error
+                    // that ended the stream, so a cancel the run sent to an
+                    // earlier request on the same stream also explains it.
+                    const auto list = cancelled_answer(entry.import, entry.version);
+                    const bool stream_cancelled = list == CancelledAnswer::Earlier && !entry.arguments.empty() &&
+                                                  cancelled_streams.contains(entry.arguments.front().bits);
+                    if (answers_cancelled(entry.import, entry.version, entry.completion) && !found->second.cancelled &&
+                        !stream_cancelled) {
+                        return fail(name_of(recorded.request) + " is answered with " +
+                                    (entry.completion.success ? "code 15 (Cancelled)" : "error 15 (Cancelled)") +
+                                    " at tick " + std::to_string(tick) + ", but the run never cancelled it");
+                    }
                     if (entry.abandoned) {
                         return fail(what + " at tick " + std::to_string(tick) + " names an abandoned request");
                     }
@@ -401,9 +476,18 @@ Replay replay_tasks(const nvr::Image& image, const Trace& expected, std::span<co
         result.trace.peak_stack_cells = execution.peak_stack_cells();
         break;
     }
+    if (auto difference = ill_typed_answer(result.trace, expected.outcome)) return fail(std::move(*difference));
     if (result.trace.entries.size() != expected.entries.size()) {
+        // Say how the run ended, which is what an edited answer or limit
+        // changed, and name a held-answer limit the trace set.
+        std::string held;
+        if (expected.settings && expected.settings->max_held_answer_cells != 0) {
+            held = " under the trace's max-held-answer-cells " +
+                   std::to_string(expected.settings->max_held_answer_cells);
+        }
         return fail("the run made " + std::to_string(result.trace.entries.size()) + " of " +
-                    std::to_string(expected.entries.size()) + " recorded requests");
+                    std::to_string(expected.entries.size()) + " recorded requests; the run ended with " +
+                    describe(result.trace.outcome) + held);
     }
     if (cursor != expected.events.size()) {
         const auto& next = expected.events[cursor];
@@ -421,6 +505,76 @@ Replay replay_tasks(const nvr::Image& image, const Trace& expected, std::span<co
 }
 
 } // namespace
+
+namespace {
+
+struct Classified {
+    std::string_view name;
+    std::uint32_t version;
+    CancelledAnswer list;
+};
+
+// Every service that a provider registers as overlapping and cancellable
+// (docs/runtime/NVM.md), with the version of its cancellable form.
+constexpr Classified cancellable_table[] = {
+    {"neura.clock.sleep", 2, CancelledAnswer::Own},
+    {"neura.console.read", 2, CancelledAnswer::Own},
+    {"neura.http.fetch", 1, CancelledAnswer::Own},
+    {"neura.http.fetch", 2, CancelledAnswer::Own},
+    {"neura.net.accept", 2, CancelledAnswer::Own},
+    {"neura.net.accept", 3, CancelledAnswer::Own},
+    {"neura.net.connect", 2, CancelledAnswer::Own},
+    {"neura.net.quic.accept", 1, CancelledAnswer::Own},
+    {"neura.net.quic.accept_stream", 1, CancelledAnswer::Own},
+    {"neura.net.quic.close", 1, CancelledAnswer::Own},
+    {"neura.net.quic.connect", 1, CancelledAnswer::Own},
+    {"neura.net.quic.stream_read", 1, CancelledAnswer::Own},
+    {"neura.net.quic.stream_read", 2, CancelledAnswer::Own},
+    {"neura.net.quic.stream_write", 1, CancelledAnswer::Own},
+    {"neura.net.raw.receive_from", 2, CancelledAnswer::Own},
+    {"neura.net.read", 2, CancelledAnswer::Own},
+    {"neura.net.send_file", 2, CancelledAnswer::Own},
+    {"neura.net.send_file", 3, CancelledAnswer::Own},
+    {"neura.net.send_zerocopy", 2, CancelledAnswer::Own},
+    {"neura.net.send_zerocopy", 3, CancelledAnswer::Own},
+    {"neura.net.splice", 2, CancelledAnswer::Own},
+    {"neura.net.tls.connect_overlapped", 1, CancelledAnswer::Own},
+    {"neura.net.tls.handshake_overlapped", 1, CancelledAnswer::Own},
+    {"neura.net.tls.read_overlapped", 1, CancelledAnswer::Earlier},
+    {"neura.net.tls.shutdown_write_overlapped", 1, CancelledAnswer::Earlier},
+    {"neura.net.tls.write_overlapped", 1, CancelledAnswer::Earlier},
+    {"neura.net.udp.send_segmented", 2, CancelledAnswer::Own},
+    {"neura.net.unix.seqpacket.connect", 1, CancelledAnswer::Own},
+    {"neura.net.unix.seqpacket.receive", 1, CancelledAnswer::Own},
+    {"neura.net.write", 2, CancelledAnswer::Own},
+    {"neura.net.write", 3, CancelledAnswer::Own},
+    {"neura.net.write", 4, CancelledAnswer::Own},
+};
+
+} // namespace
+
+CancelledAnswer cancelled_answer(std::string_view import, std::uint32_t version) {
+    for (const auto& entry : cancellable_table) {
+        if (entry.name == import && entry.version == version) return entry.list;
+    }
+    return CancelledAnswer::NotCancellable;
+}
+
+bool answers_cancelled(std::string_view import, std::uint32_t version, const HostCompletion& completion) {
+    if (completion.exit_status || cancelled_answer(import, version) == CancelledAnswer::NotCancellable) return false;
+    if (!completion.success) return completion.value.bits == 15;
+    // neura.net.write version 4 answers a cancel after N bytes with [N, 15].
+    return import == "neura.net.write" && version == 4 && completion.value.elements.size() == 2 &&
+           completion.value.elements[1].bits == 15;
+}
+
+std::vector<std::pair<std::string_view, std::uint32_t>> cancellable_services(CancelledAnswer list) {
+    std::vector<std::pair<std::string_view, std::uint32_t>> services;
+    for (const auto& entry : cancellable_table) {
+        if (entry.list == list) services.emplace_back(entry.name, entry.version);
+    }
+    return services;
+}
 
 Replay replay(const nvr::Image& image, const Trace& expected, std::span<const std::string> arguments,
               RunLimits limits, const std::function<void(const TraceEntry&)>& answered) {
@@ -443,16 +597,33 @@ Replay replay(const nvr::Image& image, const Trace& expected, std::span<const st
         result.trace.peak_stack_cells = execution.peak_stack_cells();
             break;
         }
+        const auto index = position;
         const auto completion = replayer.answer(event.request, expected.entries, position, result.trace.entries, "");
         if (!completion) {
             result.difference = replayer.difference;
             return result;
         }
+        // Error 15 from a cancellable service, or write version 4's [N, 15],
+        // means that a cancel reached the operation or an earlier one on its
+        // stream, and nothing cancels a request of an image without tasks.
+        if (answers_cancelled(expected.entries[index].import, expected.entries[index].version, *completion)) {
+            result.difference = "request " + std::to_string(index) + " (" + expected.entries[index].import +
+                                ") is answered with " +
+                                (completion->success ? "code 15 (Cancelled)" : "error 15 (Cancelled)") +
+                                ", but the run never cancelled it";
+            return result;
+        }
         execution.complete(*completion);
     }
+    if (auto difference = ill_typed_answer(result.trace, expected.outcome)) {
+        result.difference = std::move(*difference);
+        return result;
+    }
     if (result.trace.entries.size() != expected.entries.size()) {
+        // Say how the run ended, which is what an edited answer changed.
         result.difference = "the run made " + std::to_string(result.trace.entries.size()) + " of " +
-                            std::to_string(expected.entries.size()) + " recorded requests";
+                            std::to_string(expected.entries.size()) + " recorded requests; the run ended with " +
+                            describe(result.trace.outcome);
         return result;
     }
     if (!(result.trace.outcome == expected.outcome)) {

@@ -1,8 +1,13 @@
 #include "syntax.hpp"
+#include "util/language_limits.hpp"
 #include "util/source_map.hpp"
+#include "lexer/modifier_words.hpp"
+#include "lexer/reserved_words.hpp"
 #include "html_template.hpp"
+#include "nesting.hpp"
 
 #include <algorithm>
+#include <array>
 #include <charconv>
 #include <functional>
 #include <cstddef>
@@ -19,12 +24,32 @@ public:
         : tokens_(tokens), template_neura_(template_neura), tag_sigils_(tag_sigils) {}
 
     Expr template_expression() {
-        auto value = expression();
-        if (!at_end()) expected("the end of the expression");
-        return value;
+        try {
+            auto value = expression();
+            if (!at_end()) expected("the end of the expression");
+            raise_recorded();
+            return value;
+        } catch (const nesting::NestingExceeded& error) {
+            if (!parsing_.outermost()) throw;
+            deep_stack::finish_unwind();
+            throw error.diagnostic;
+        } catch (const Diagnostic& error) {
+            throw stray_hash(error);
+        }
     }
 
+    bool outermost() const { return parsing_.outermost(); }
+
     TemplateForHead template_for_head() {
+        try {
+            return for_head();
+        } catch (const Diagnostic& error) {
+            throw stray_hash(error);
+        }
+    }
+
+private:
+    TemplateForHead for_head() {
         const bool constant = match("const");
         if (!constant) expect("let");
         const auto binding = identifier();
@@ -37,9 +62,11 @@ public:
         advance();
         expect(":");
         auto key = template_expression();
+        raise_recorded();
         return {constant, binding, std::move(annotation), std::move(input), std::move(key)};
     }
 
+public:
     ParsedFile file(std::vector<Diagnostic>* diagnostics = nullptr) {
         ParsedFile result;
         result.file = current().span.file;
@@ -49,6 +76,13 @@ public:
                 result.statements.push_back(statement());
             } catch (const Diagnostic& error) {
                 recover(error, start);
+            } catch (const nesting::NestingExceeded& error) {
+                // The nesting limit ends the parse: what follows is still
+                // inside the construct that passed it (E0809).
+                if (!parsing_.outermost()) throw;
+                deep_stack::finish_unwind();
+                errors_.push_back(error.diagnostic);
+                break;
             }
         }
         if (!errors_.empty()) {
@@ -64,6 +98,17 @@ public:
     }
 
 private:
+    // Declared first: the nesting count starts before anything is parsed.
+    nesting::Parsing parsing_;
+    // A parse that is not a whole file (a template's expression) has no
+    // caller that collects what it recorded, so it throws them together.
+    void raise_recorded() const {
+        if (errors_.empty()) return;
+        auto first = errors_.front();
+        for (std::size_t i = 1; i < errors_.size(); ++i) first.also(errors_[i]);
+        throw first;
+    }
+
     const std::vector<Token>& tokens_;
     bool template_neura_;
     std::vector<std::size_t>* tag_sigils_;
@@ -201,9 +246,10 @@ private:
     // delimiter of the enclosing construct (which is left for the caller), or
     // to a keyword that begins the next statement. A speculative parse
     // never reaches here: it catches errors itself.
-    void recover(const Diagnostic& error, std::size_t start) {
+    void recover(const Diagnostic& thrown, std::size_t start) {
         // Past the limit, the combined error unwinds through every level.
         if (stopped_) throw;
+        const auto error = stray_hash(thrown);
         if (!(skipped_to_end_ && error.span.offset >= tokens_.back().span.offset)) errors_.push_back(error);
         if (errors_.size() >= error_limit()) {
             auto first = errors_.front();
@@ -222,7 +268,7 @@ private:
         // ';' outside a for header ends it, even inside an unclosed
         // delimiter: stop there rather than skip the statements that follow.
         if (cursor_ > start && ((current().kind == TokenKind::Keyword && statement_keyword(current().text)) ||
-                               at_last_declaration())) return;
+                               at_last_declaration() || at_import_statement())) return;
         if (cursor_ > start && at(";")) {
             bool header = false;
             for (auto i = start; i < cursor_ && !header; ++i)
@@ -251,12 +297,45 @@ private:
                     return;
                 }
             } else if (depth == 0 && cursor_ > start &&
-                       ((token.kind == TokenKind::Keyword && statement_keyword(token.text)) || at_last_declaration())) {
+                       ((token.kind == TokenKind::Keyword && statement_keyword(token.text)) || at_last_declaration() ||
+                        at_import_statement())) {
                 return;
             }
             advance();
         }
         skipped_to_end_ = true;
+    }
+
+    // '#' is a token of the language only as the retired tag sigil. When
+    // the parse stops at one that does not begin a tag (a name or '[' after
+    // it, as tag_list reads it), that is the error (E0272, without a fix),
+    // in place of what the parser expected there. A '#' that begins a tag
+    // leaves the error that stopped there, such as a missing ';' before it.
+    Diagnostic stray_hash(const Diagnostic& error) const {
+        if (current().kind != TokenKind::Symbol || current().text != "#") return error;
+        if (next_is(1, "[") || (cursor_ + 1 < tokens_.size() && tokens_[cursor_ + 1].kind == TokenKind::Identifier))
+            return error;
+        return Diagnostic(current().span, "'#' is not a token of the language").with_code("E0272")
+            .label("'#' is the retired tag sigil")
+            .help("a tag is written '.Name', before a declaration, a parameter, a variant or a field");
+    }
+
+    // What record() has collected, so that a speculative parse that is
+    // abandoned leaves nothing behind: the errors it recorded belong to a
+    // reading that was not kept (as SpeculativeDiagnostics does for the sink).
+    struct RecordedMark {
+        std::size_t size;
+        bool stopped;
+    };
+
+    RecordedMark recorded_mark() const { return {errors_.size(), stopped_}; }
+
+    // Removes and returns what was recorded since `mark`.
+    std::vector<Diagnostic> take_recorded(const RecordedMark& mark) {
+        std::vector<Diagnostic> taken(errors_.begin() + static_cast<std::ptrdiff_t>(mark.size), errors_.end());
+        errors_.erase(errors_.begin() + static_cast<std::ptrdiff_t>(mark.size), errors_.end());
+        stopped_ = mark.stopped;
+        return taken;
     }
 
     // Records an error that leaves the parse in a known state, so nothing
@@ -273,7 +352,8 @@ private:
     }
 
     static bool statement_keyword(std::string_view text) {
-        return text == "let" || text == "const" || text == "export" || text == "static" || text == "return" ||
+        return text == "let" || text == "const" || text == "export" || text == "static" || text == "override" ||
+               text == "return" ||
                text == "if" || text == "while" || text == "for" || text == "do" || text == "break" ||
                text == "continue" || text == "destroy";
     }
@@ -337,6 +417,7 @@ private:
     }
 
     TypeSyntax type() {
+        const nesting::Level level(current().span);
         const auto start = cursor_;
         const bool reference = match("&");
         TypeSyntax result{};
@@ -753,8 +834,167 @@ private:
 
     bool at_declaration(std::size_t offset = 0) const {
         return next_keyword(offset, "export") || next_keyword(offset, "static") || next_keyword(offset, "let") ||
-               next_keyword(offset, "const") || at_last_declaration(offset);
+               next_keyword(offset, "const") || at_last_declaration(offset) || at_modified_declaration(offset) ||
+               at_import_statement(offset);
     }
+
+    // An import statement begins with `import`; `import:` is the expression
+    // form (Modules.md, Imports).
+    bool at_import_statement(std::size_t offset = 0) const {
+        return next_keyword(offset, "import") && !next_is(offset + 1, ":");
+    }
+
+    // A declaration's prefix modifier (lexer/modifier_words.hpp): `export`,
+    // `static` and `override` are keywords; `sealed`, `synchronized`,
+    // `extension` and `mut` are reserved words, and `proof` is a word only
+    // before a declaration's introducer.
+    static bool modifier_token(const Token& token) {
+        if (token.kind == TokenKind::Keyword)
+            return token.text == "export" || token.text == "static" || token.text == "override";
+        return token.kind == TokenKind::Identifier && neura::modifier_word(token.text);
+    }
+
+    bool modifier_word(std::size_t offset) const {
+        return cursor_ + offset < tokens_.size() && modifier_token(tokens_[cursor_ + offset]);
+    }
+
+    // Modifiers, at least one, then `let`, `const` or a `last` declaration.
+    // No expression statement begins so: every modifier word but `proof` is
+    // a keyword or a reserved word, and `proof` before `let` is not an
+    // expression either.
+    bool at_modified_declaration(std::size_t offset = 0) const {
+        auto i = offset;
+        while (modifier_word(i)) ++i;
+        return i > offset && (next_keyword(i, "let") || next_keyword(i, "const") || at_last_declaration(i));
+    }
+
+    // A pair of modifiers that do not combine (CoreLanguage.md, Modifiers).
+    static bool modifiers_conflict(std::string_view a, std::string_view b) {
+        const auto pair = [&](std::string_view x, std::string_view y) {
+            return (a == x && b == y) || (a == y && b == x);
+        };
+        if ((a == "proof" && b != "export") || (b == "proof" && a != "export")) return true;
+        return pair("static", "override") || pair("static", "extension") || pair("static", "synchronized") ||
+               pair("override", "extension") || pair("override", "sealed");
+    }
+
+    // A modifier written before a declaration's introducer.
+    struct WrittenModifier {
+        std::string word;
+        Span span;
+    };
+
+    // From the start of `first` to the end of `last`.
+    static Span span_between(const Span& first, const Span& last) {
+        return Span{first.file, first.line, first.column, first.offset, last.offset + last.length - first.offset};
+    }
+
+    // A retired dot form, `head.word` (E0273): the fix deletes the tokens
+    // `deleted` (each '.' and word, so that a comment between them stays)
+    // and writes `inserted` and a space at `at`.
+    static Diagnostic retired_dot_form(const Span& head, const std::vector<Span>& deleted, const std::string& form,
+                                       const std::string& written, const std::string& inserted, const Span& at,
+                                       const std::string& note) {
+        const Span insert{at.file, at.line, at.column, at.offset, 0};
+        const auto& last = deleted.back();
+        const Span whole{head.file, head.line, head.column, head.offset, last.offset + last.length - head.offset};
+        std::vector<DiagnosticEdit> edits;
+        for (const auto& span : deleted) edits.push_back({span, ""});
+        edits.push_back({insert, inserted + " "});
+        return Diagnostic(whole, "the dot modifier '" + form + "' is retired; write '" + written + "'")
+            .with_code("E0273")
+            .label("retired modifier form")
+            .note(note)
+            .suggest("write '" + inserted + "' before '" + written.substr(written.rfind(' ') + 1) + "'",
+                     std::move(edits), Applicability::MachineApplicable);
+    }
+
+    // The keyword-dot modifier `let.override` (and its siblings), retired
+    // for the word before the introducer (E0273). The fix deletes '.word'
+    // and writes the word at its canonical place among the modifiers
+    // already written, without reordering them.
+    static Diagnostic retired_dot_modifier(const std::vector<WrittenModifier>& modifiers, const Token& introducer,
+                                           const Span& dot, const Token& word) {
+        auto at = introducer.span;
+        for (const auto& modifier : modifiers)
+            if (modifier_rank(modifier.word) > modifier_rank(word.text)) {
+                at = modifier.span;
+                break;
+            }
+        return retired_dot_form(introducer.span, {dot, word.span}, introducer.text + "." + word.text,
+                                word.text + " " + introducer.text, word.text, at,
+                                "a modifier is a word before 'let', 'const' or 'last', in any order");
+    }
+
+    // The word at `word` with the blanks after it, up to the next token:
+    // what a fix that deletes the word removes, so that a comment after the
+    // word stays.
+    Span word_and_blanks(const Span& word) const {
+        auto end = current().span.offset;
+        if (const auto file = SourceMap::global().find(word.file)) {
+            const auto& text = file->text();
+            end = std::min(end, std::min(text.find_first_not_of(" \t\r\n", word.offset + word.length), text.size()));
+        }
+        return Span{word.file, word.line, word.column, word.offset, std::max(end, word.offset + word.length) - word.offset};
+    }
+
+    // A tag that is now a modifier word, `.Sealed` or `.Synchronized`
+    // (E0294). The fix removes the tag, or its item of a tag group, and
+    // writes the word at its canonical place among the declaration's
+    // modifiers, which start at token `first`.
+    void retired_modifier_tag(const TagSyntax& tag, const Token& sigil, const std::optional<Span>& group,
+                              const std::optional<Span>& removed_item, std::size_t first) {
+        const auto word = tag.name == "Sealed" ? std::string("sealed") : std::string("synchronized");
+        auto at = first;
+        while (at < tokens_.size()) {
+            const auto& token = tokens_[at];
+            if (!modifier_token(token) || modifier_rank(token.text) > modifier_rank(word)) break;
+            ++at;
+        }
+        // The tag, or the group, with the blanks after it up to the next
+        // character, so that a tag alone on its line leaves no blank line.
+        Span removed = removed_item.value_or(group.value_or(Span{sigil.span.file, sigil.span.line, sigil.span.column,
+                                                                 sigil.span.offset,
+                                                                 tag.span.offset + tag.span.length - sigil.span.offset}));
+        const auto& place = tokens_[std::min(at, tokens_.size() - 1)].span;
+        const Span insert{place.file, place.line, place.column, place.offset, 0};
+        std::vector<DiagnosticEdit> edits{{removed, ""}, {insert, word + " "}};
+        auto applicability = Applicability::MachineApplicable;
+        std::optional<std::string> kept;
+        if (!removed_item) {
+            if (const auto file = SourceMap::global().find(removed.file)) {
+                const auto& text = file->text();
+                const auto end = std::min(text.find_first_not_of(" \t\r\n", removed.offset + removed.length),
+                                          text.size());
+                if (text.compare(end, 2, "//") != 0 && text.compare(end, 2, "/*") != 0) {
+                    // Up to the next line's indentation, or the next word on
+                    // the same line.
+                    removed.length = end - removed.offset;
+                    edits.front().span = removed;
+                } else if (first == 0 || tokens_[first - 1].span.offset < end) {
+                    // A comment lies between the tag and the declaration:
+                    // removing the tag would put it between a documentation
+                    // comment and the declaration, which ends the
+                    // documentation (CoreLanguage.md, Comments). The word
+                    // takes the tag's place instead; `neura fmt` orders the
+                    // modifiers.
+                    edits = {{removed, word}};
+                } else {
+                    // A comment and then more tags follow: neither the tag's
+                    // place (before tags) nor the removal keeps both.
+                    applicability = Applicability::MaybeIncorrect;
+                    kept = "a comment follows the tag; check that the declaration keeps its documentation";
+                }
+            }
+        }
+        auto error = Diagnostic(tag.name_span, "the tag '." + tag.name + "' is retired; write the word '" + word + "'")
+                         .with_code("E0294")
+                         .label("retired tag")
+                         .note("'sealed' and 'synchronized' are modifiers, written before 'let', 'const' or 'last'");
+        if (kept) error.note(*kept);
+        record(error.suggest("write '" + word + "' before the declaration", std::move(edits), applicability));
+    }
+
 
     // `last` is contextual: it starts a declaration only when an identifier
     // follows, which no expression statement can begin with, so `last = v;`,
@@ -766,32 +1006,76 @@ private:
                tokens_[cursor_ + offset + 1].kind == TokenKind::Identifier;
     }
 
+    // A tag begins with '.'. The retired sigil '#' is still recognised
+    // here, so that tag_list can report it (E0272) and go on.
     bool at_tag_sigil(std::size_t offset = 0) const {
         return next_is(offset, "#") || next_is(offset, ".");
     }
 
-    // Tag attachment (docs/lang/Tags.md, docs/lang/Neura0.3.1.md):
-    //   tags := ( sigil tag | sigil '[' tag (',' tag)* [','] ']' )+
-    //   sigil := '#' | '.'
+    // The retired '#' before a tag or a tag group (E0272), with the one-byte
+    // fix to '.'. The tags parse as with '.'. The fix is offered only when a
+    // tag name or '[' follows (the current token), so that it never turns
+    // one malformed tag into another with a different error.
+    void retired_tag_sigil(const Token& sigil) {
+        auto error = Diagnostic(sigil.span, "the '#' tag sigil is retired; write '.'").with_code("E0272")
+                         .label("write '.' here");
+        if (at("[") || current().kind == TokenKind::Identifier)
+            error.suggest("replace '#' with '.'", sigil.span, ".", Applicability::MachineApplicable);
+        record(error);
+    }
+
+    // Tag attachment (docs/lang/Tags.md):
+    //   tags := ( '.' tag | '.' '[' tag (',' tag)* [','] ']' )+
     //   tag  := Name [ '(' [ arg (',' arg)* [','] ] ')' ]
     //   arg  := [ident ':'] literal
     // where a literal is a string, a number, true or false, a qualified
     // name, or a bracketed list of those. Empty when no sigil is next.
-    std::vector<TagSyntax> tag_list() {
+    // Where a tag was written, for a fix that removes it: its sigil and,
+    // in a group, the group when the tag is its only item, or else the
+    // item with one ', ' beside it.
+    struct TagPlace {
+        std::size_t sigil{};
+        std::optional<Span> group;
+        std::optional<Span> item;
+    };
+
+    std::vector<TagSyntax> tag_list(std::vector<TagPlace>* places = nullptr) {
         std::vector<TagSyntax> result;
         while (at_tag_sigil()) {
             const auto start = cursor_;
             const auto& sigil = advance();
             if (tag_sigils_) tag_sigils_->push_back(sigil.span.offset);
+            if (sigil.text == "#") retired_tag_sigil(sigil);
             if (match("[")) {
+                const auto first = result.size();
                 do {
                     result.push_back(tag(cursor_));
                 } while (match(",") && !at("]"));
                 expect("]");
+                if (places) {
+                    const auto count = result.size() - first;
+                    for (auto i = first; i < result.size(); ++i) {
+                        TagPlace place{start, std::nullopt, std::nullopt};
+                        const auto& item = result[i].span;
+                        if (count == 1) {
+                            place.group = span_from(start);
+                        } else if (i + 1 < result.size()) {
+                            const auto& next = result[i + 1].span;
+                            place.item = Span{item.file, item.line, item.column, item.offset, next.offset - item.offset};
+                        } else {
+                            const auto& previous = result[i - 1].span;
+                            const auto from = previous.offset + previous.length;
+                            place.item = Span{previous.file, previous.line, previous.column + previous.length, from,
+                                              item.offset + item.length - from};
+                        }
+                        places->push_back(place);
+                    }
+                }
             } else {
                 if (sigil.text == "." && current().kind != TokenKind::Identifier)
                     throw Diagnostic(sigil.span, "expected a tag name or '[' after '.'").with_code("E0271");
                 result.push_back(tag(start));
+                if (places) places->push_back({start, std::nullopt, std::nullopt});
             }
         }
         return result;
@@ -802,7 +1086,7 @@ private:
             throw Diagnostic(current().span, "expected a tag name").with_code("E0910")
                 .label(current().kind == TokenKind::End ? "expected a tag name before the end of the file"
                                                         : "expected a tag name, " + found_text(current()))
-                .help("a tag is '#Name' or '#Name(arguments)', such as '#Deprecated(use_instead: \"next\")'");
+                .help("a tag is '.Name' or '.Name(arguments)', such as '.Deprecated(use_instead: \"next\")'");
         }
         TagSyntax result{};
         const auto& name = advance();
@@ -820,6 +1104,7 @@ private:
     }
 
     TagArgumentSyntax tag_argument(bool in_list) {
+        const nesting::Level level(current().span);
         TagArgumentSyntax result{};
         if (!in_list && current().kind == TokenKind::Identifier && next_is(1, ":")) {
             result.name = current().text;
@@ -884,7 +1169,9 @@ private:
                                    bool let_initializer = false) {
         if (!at_tag_sigil()) return declaration(owner);
         const auto first = cursor_;
-        auto tags = tag_list();
+        std::vector<TagPlace> places;
+        auto tags = tag_list(&places);
+        const auto declaration_start = cursor_;
         const auto documentation = tag_documentation(first);
         const auto tags_span = span_from(first);
         if (at_startup_block())
@@ -912,6 +1199,13 @@ private:
                 .label(result.name_span.value_or(result.span), "'_' declares no name");
         }
         if (!result.documentation) result.documentation = documentation;
+        for (std::size_t i = 0; i < tags.size() && i < places.size(); ++i)
+            if ((tags[i].name == "Sealed" || tags[i].name == "Synchronized") && tags[i].arguments.empty())
+                retired_modifier_tag(tags[i], tokens_[places[i].sigil], places[i].group, places[i].item,
+                                     declaration_start);
+        // The tags written before the modifiers come first, in source order.
+        tags.insert(tags.end(), std::make_move_iterator(result.tags.begin()),
+                    std::make_move_iterator(result.tags.end()));
         result.tags = std::move(tags);
         return result;
     }
@@ -954,22 +1248,403 @@ private:
         declaration.derive = std::move(syntax);
     }
 
-    Declaration declaration(std::optional<Declaration::Kind> owner = std::nullopt) {
+    // A segment of an import's module path is never a reserved word
+    // (E0284): a path names modules. No module has such a name, so the
+    // import could not resolve and lowering would report nothing else of
+    // the file. The names an import binds, its alias and its listed names,
+    // are lowering's to report with the file's other reserved names
+    // (lowering_reserved.inc).
+    void import_segment_not_reserved(const Token& name) {
+        if (!reserved_name(name.text)) return;
+        record(Diagnostic(name.span, "'" + name.text + "' is a reserved word").with_code("E0284")
+                   .label("a module path names modules").help("a module is never named with a reserved word"));
+    }
+
+    // A name in the list of `import { ... } from M;`, or its alias: `_`
+    // binds nothing, so it is not one.
+    const Token& listed_import_name() {
+        const auto& name = identifier();
+        if (name.text == "_")
+            throw Diagnostic(name.span, "expected a name, found '_'").with_code("E0202")
+                .label("a listed import binds a name, and '_' binds nothing")
+                .help("leave the name out of the list");
+        return name;
+    }
+
+    // `Name(.Name)*` of an import statement, optionally ending in `.*`, as
+    // an Import expression whose span is the path. `last` is the final
+    // segment's token.
+    Expr import_module_path(bool wildcard, const Token** last = nullptr) {
         const auto start = cursor_;
+        const Token* segment = &identifier();
+        import_segment_not_reserved(*segment);
+        std::string name = segment->text;
+        while (match(".")) {
+            if (wildcard && at("*")) {
+                advance();
+                name += ".*";
+                segment = nullptr;
+                break;
+            }
+            segment = &identifier();
+            import_segment_not_reserved(*segment);
+            name += "." + segment->text;
+        }
+        if (last) *last = segment;
+        return make_expression(Expr::Kind::Import, span_from(start), std::move(name));
+    }
+
+    // `"path.nir"` and an optional `.Name` selector, as an Import expression.
+    Expr import_artifact_path(const Token** selector = nullptr) {
+        const auto start = cursor_;
+        const auto path = decode_string_literal(advance().text);
+        std::string name;
+        if (match(".")) {
+            const auto& selected = identifier();
+            name = selected.text;
+            if (selector) *selector = &selected;
+        }
+        auto result = make_expression(Expr::Kind::Import, span_from(start), std::move(name));
+        result.import_path = path;
+        return result;
+    }
+
+    // What `import * from` and `import { ... } from` import: a module path,
+    // with `.*` for every module under a prefix, or an artifact path.
+    Expr import_source() {
+        if (!at_contextual("from")) expected("'from'");
+        advance();
+        if (current().kind == TokenKind::String) return import_artifact_path();
+        return import_module_path(true);
+    }
+
+    // `as alias` after a module, an artifact or a C header; `_` binds nothing.
+    bool import_alias(Declaration& result) {
+        if (!match("as")) return false;
+        const auto& alias = identifier();
+        result.name = alias.text;
+        result.name_span = alias.span;
+        return true;
+    }
+
+    // An import that binds nothing unless it says what: a C header, or an
+    // artifact without a selector (E0712, at the ';').
+    [[noreturn]] void import_needs_alias(const std::string& what) {
+        if (!at(";")) expected("'as' and the name the import binds");
+        throw Diagnostic(current().span, "this import needs 'as' to name what it binds").with_code("E0712")
+            .label("expected 'as' and a name before ';'")
+            .note(what + " has no name of its own to bind")
+            .help("write 'as' and a name, or 'as _' to bind nothing");
+    }
+
+    // An import statement (Modules.md, Imports):
+    //   import Std.Io.Console;              import Std.Io.Console as console;
+    //   import "lib/stats.nir" as stats;    import "lib/stats.nir".Helpers;
+    //   import c("m.h", "libm.a") as m;     import * from Std.Time.*;
+    //   import { Duration, Zero as Nothing } from Std.Time.Duration;
+    //   import extensions from App.Words;
+    // `c`, `from` and `extensions` are words only in these places, with one
+    // token of lookahead. The statement is the declaration that the
+    // expression form makes, so it lowers as that form does.
+    Declaration import_statement() {
+        const auto start = cursor_;
+        Declaration result{};
+        result.kind = Declaration::Kind::Binding;
+        result.documentation = current().documentation;
+        const auto& keyword = advance();
+        // A statement that binds no name is named `_`; its keyword stands
+        // for it where a tool shows the name.
+        result.name = "_";
+        result.name_span = keyword.span;
+        if (at("*")) {
+            advance();
+            result.import_form = Declaration::ImportForm::All;
+            result.promote_import = true;
+            result.initializer = import_source();
+        } else if (at("{")) {
+            advance();
+            result.import_form = Declaration::ImportForm::Items;
+            do {
+                if (at("}")) break;
+                Declaration::ImportItem item;
+                const auto& name = listed_import_name();
+                item.name = item.alias = name.text;
+                item.name_span = item.alias_span = name.span;
+                if (match("as")) {
+                    const auto& alias = listed_import_name();
+                    item.alias = alias.text;
+                    item.alias_span = alias.span;
+                }
+                result.import_items.push_back(std::move(item));
+            } while (match(","));
+            if (result.import_items.empty()) expected("a name to import");
+            expect("}");
+            result.initializer = import_source();
+        } else if (at_contextual("extensions") && next_is_word(1, "from")) {
+            advance();
+            advance();
+            result.import_form = Declaration::ImportForm::Extensions;
+            result.extension_set = true;
+            result.initializer = import_module_path(false);
+        } else if (at_contextual("c") && next_is(1, "(")) {
+            // A C header and any number of static libraries or object
+            // files, all string literals.
+            const auto header = cursor_;
+            advance();
+            expect("(");
+            std::vector<std::string> paths;
+            do {
+                if (at(")") && !paths.empty()) break;
+                if (current().kind != TokenKind::String)
+                    throw Diagnostic(current().span, "expected a header or library path string").with_code("E0202");
+                paths.push_back(decode_string_literal(advance().text));
+            } while (match(","));
+            expect(")");
+            result.import_form = Declaration::ImportForm::Header;
+            auto value = make_expression(Expr::Kind::Import, span_from(header), "C." + c_module_name(paths[0]));
+            value.c_import = std::move(paths);
+            result.initializer = std::move(value);
+            if (!import_alias(result)) import_needs_alias("a C header");
+        } else if (current().kind == TokenKind::String) {
+            result.import_form = Declaration::ImportForm::Path;
+            const Token* selector = nullptr;
+            result.initializer = import_artifact_path(&selector);
+            if (!import_alias(result)) {
+                if (!selector) import_needs_alias("an artifact without a module selector");
+                result.name = selector->text;
+                result.name_span = selector->span;
+            }
+        } else {
+            result.import_form = Declaration::ImportForm::Module;
+            const Token* last = nullptr;
+            result.initializer = import_module_path(false, &last);
+            if (!import_alias(result)) {
+                result.name = last->text;
+                result.name_span = last->span;
+            }
+        }
+        expect(";");
+        result.span = span_from(start);
+        return result;
+    }
+
+    // The retired expression form `import:Path` (E0275), read as before so
+    // that the fix can name what it imports.
+    Expr retired_import_expression(std::size_t start) {
+        const auto& keyword = advance();
+        if (!at(":"))
+            throw Diagnostic(keyword.span, "an import is a statement, not a value").with_code("E0704")
+                .label("'import' begins a statement")
+                .help("write the import at the top of the file or in a module body, as in "
+                      "'import Std.Io.Console as console;', and use the name it binds here");
+        expect(":");
+        if (current().kind == TokenKind::Identifier && current().text == "c" &&
+            tokens_[cursor_ + 1].kind == TokenKind::Symbol && tokens_[cursor_ + 1].text == "(") {
+            // A C header import: a header path and any number of static
+            // libraries or object files, all string literals.
+            advance();
+            expect("(");
+            std::vector<std::string> paths;
+            do {
+                if (current().kind != TokenKind::String)
+                    throw Diagnostic(current().span, "expected a header or library path string").with_code("E0202");
+                paths.push_back(decode_string_literal(advance().text));
+            } while (match(","));
+            expect(")");
+            auto result = make_expression(Expr::Kind::Import, span_from(start), "C." + c_module_name(paths[0]));
+            result.c_import = std::move(paths);
+            return result;
+        }
+        if (current().kind == TokenKind::String) {
+            const auto path = decode_string_literal(advance().text);
+            const auto name = match(".") ? identifier().text : std::string{};
+            auto result = make_expression(Expr::Kind::Import, span_from(start), name);
+            result.import_path = path;
+            return result;
+        }
+        auto name = qualified_name(true);
+        return make_expression(Expr::Kind::Import, span_from(start), std::move(name));
+    }
+
+    // `let.promote` and `let.extensions` are retired with `import:` (E0275);
+    // where no import follows, or the form could not be read as one, they
+    // are E0273, with no fix.
+    static Diagnostic retired_import_modifier(const Span& at, const std::string& form) {
+        return Diagnostic(at, "the dot modifier '" + form + "' is retired; write an import statement")
+            .with_code("E0273")
+            .label("retired modifier form")
+            .note("'import * from M;' promotes the exports of a module, and 'import extensions from M;' "
+                  "enables its extension functions");
+    }
+
+    // `import:` is retired for the import statement (Modules.md, Imports).
+    static Diagnostic retired_import(const Expr& value) {
+        return Diagnostic(value.span, "'import:' expressions are retired; write an import statement")
+            .with_code("E0275")
+            .label("retired import form")
+            .note("an import is a statement at the top of a file or in a module body, as in "
+                  "'import Std.Io.Console;', which binds 'Console'");
+    }
+
+    // The fix of E0275 for a declaration whose whole value is `import:`, at
+    // the top of a file or in a module body (Modules.md, the rewrite table):
+    //   let console = import:Std.Io.Console;   import Std.Io.Console as console;
+    //   let Console = import:Std.Io.Console;   import Std.Io.Console;
+    //   let.promote _ = import:M;              import * from M;
+    //   let.promote errors = import:M;         import M as errors;  import * from M;
+    //   let.extensions words = import:M;       import M as words;   import extensions from M;
+    // A second statement goes on the next line, with the same indentation.
+    // The statement is written from the declaration's tokens, so the fix is
+    // offered only where nothing but blank space stands between them: a
+    // comment inside the declaration would be lost.
+    void fix_retired_import(const Declaration& declaration, std::size_t start, std::size_t semicolon) {
+        const auto& value = *declaration.initializer;
+        if (errors_.empty() || errors_.back().code() != "E0275" || errors_.back().span.offset != value.span.offset)
+            return;
+        const auto& first = tokens_[start];
+        const auto& end = tokens_[semicolon].span;
+        const auto file = SourceMap::global().find(first.span.file);
+        if (!file || cursor_ < 2 || tokens_[semicolon].text != ";") return;
+        const auto& text = file->text();
+        // The value is the whole initializer: '=' before it, ';' after it.
+        std::size_t equals = start;
+        while (equals < semicolon && tokens_[equals].span.offset + tokens_[equals].span.length <= value.span.offset)
+            ++equals;
+        if (equals == start || tokens_[equals - 1].text != "=" ||
+            value.span.offset + value.span.length > end.offset)
+            return;
+        // `let`, `const`, `let.promote` or `let.extensions` and the name,
+        // with nothing else: no tags, modifiers, type or documentation
+        // that the statement could not carry.
+        const bool plain = first.text == "let" || first.text == "const";
+        if (!plain || declaration.type || declaration.exported || declaration.static_member || !declaration.tags.empty() ||
+            declaration.last)
+            return;
+        const auto prefix_tokens = equals - start;  // let [. word] name =
+        if (prefix_tokens != (declaration.promote_import || declaration.extension_set ? 5u : 3u)) return;
+        const bool header = !value.c_import.empty();
+        const bool artifact = value.import_path.has_value();
+        const bool wildcard = value.text.ends_with(".*");
+        const auto colon = tokens_[equals + 1].span;
+        if (tokens_[equals].text != "import" || colon.length != 1 || text[colon.offset] != ':') return;
+        for (auto at = start; at < semicolon; ++at) {
+            const auto from = tokens_[at].span.offset + tokens_[at].span.length;
+            const auto to = tokens_[at + 1].span.offset;
+            if (to < from || to > text.size()) return;
+            for (auto i = from; i < to; ++i)
+                if (text[i] != ' ' && text[i] != '\t' && text[i] != '\r' && text[i] != '\n') return;
+        }
+        // What follows 'import:', as its tokens spell it.
+        std::string path;
+        for (auto at = equals + 2; at < semicolon; ++at) {
+            path += tokens_[at].text;
+            if (tokens_[at].text == ",") path += ' ';
+        }
+        const auto& name = declaration.name;
+        std::string implicit;
+        if (artifact) implicit = value.text;
+        else if (!header && !wildcard) implicit = value.text.substr(value.text.rfind('.') + 1);
+        const Span whole{first.span.file, first.span.line, first.span.column, first.span.offset,
+                         end.offset - first.span.offset};
+        const Span after_end{end.file, end.line, end.column + 1, end.offset + 1, 0};
+        std::string indentation;
+        for (auto at = first.span.offset; at > 0 && (text[at - 1] == ' ' || text[at - 1] == '\t'); --at)
+            indentation.insert(indentation.begin(), text[at - 1]);
+        const auto line_start = first.span.offset - indentation.size();
+        if (line_start != 0 && text[line_start - 1] != '\n') indentation.clear();
+        const auto alias = [&]() -> std::string { return name == implicit ? "" : " as " + name; };
+        std::vector<DiagnosticEdit> edits;
+        std::string written;
+        if (declaration.promote_import && name == "_") {
+            if (header) return;
+            edits = {{whole, "import * from " + path}};
+            written = "import * from " + path + ";";
+        } else if (declaration.promote_import || declaration.extension_set) {
+            if (header || artifact || wildcard || name == "_") return;
+            const auto second = std::string(declaration.promote_import ? "import * from " : "import extensions from ") +
+                                path + ";";
+            edits = {{whole, "import " + path + alias()}, {after_end, "\n" + indentation + second}};
+            written = "import " + path + alias() + "; " + second;
+        } else {
+            if (wildcard) return;
+            edits = {{whole, "import " + path + alias()}};
+            written = "import " + path + alias() + ";";
+        }
+        auto error = retired_import(value);
+        errors_.back() = std::move(error.suggest("write '" + written + "'", std::move(edits),
+                                                 Applicability::MachineApplicable));
+    }
+
+    Declaration declaration(std::optional<Declaration::Kind> owner = std::nullopt) {
+        const nesting::Level level(current().span);
+        const auto start = cursor_;
+        if (at_import_statement()) return import_statement();
         bool expression_body = false;
         Declaration result{};
         std::optional<Span> override_word;
         result.kind = Declaration::Kind::Binding;
         result.documentation = current().documentation;
-        result.exported = match("export");
-        if (result.exported && at_startup_block())
-            throw Diagnostic(tokens_[cursor_ - 1].span, "a startup block takes no tags (no 'export')")
-                .with_code("E0217").label("a startup block is not exported")
-                .suggest("remove 'export'", Span{tokens_[cursor_ - 1].span.file, tokens_[cursor_ - 1].span.line,
-                         tokens_[cursor_ - 1].span.column, tokens_[cursor_ - 1].span.offset,
-                         current().span.offset - tokens_[cursor_ - 1].span.offset}, "",
-                         Applicability::MachineApplicable);
-        result.static_member = match("static");
+        std::vector<WrittenModifier> modifiers;
+        std::optional<Span> proof_word;
+        // The '.promote' or '.extensions' of a retired import declaration.
+        std::optional<Span> import_dot;
+        const auto malformed_extension = [&](const Span& word, const std::string& reason) {
+            return Diagnostic(word, "malformed extension declaration").with_code("E0228").label(reason);
+        };
+        while (modifier_word(0) && !at_startup_block()) {
+            const auto& word = advance();
+            // A repeated word is reported once, against its first copy, and
+            // otherwise ignored: its pairs and its meaning were taken from
+            // the first.
+            if (const auto first = std::ranges::find(modifiers, word.text, &WrittenModifier::word);
+                first != modifiers.end()) {
+                record(Diagnostic(word.span, "the modifier '" + word.text + "' is written twice").with_code("E0274")
+                           .label("written again here").label(first->span, "first written here"));
+                continue;
+            }
+            for (const auto& earlier : modifiers) {
+                if (modifiers_conflict(earlier.word, word.text))
+                    record(Diagnostic(word.span, "'" + word.text + "' does not combine with '" + earlier.word + "'")
+                               .with_code("E0274").label("not with '" + earlier.word + "'")
+                               .label(earlier.span, "'" + earlier.word + "' written here"));
+            }
+            modifiers.push_back({word.text, word.span});
+            if (word.text == "export") {
+                result.exported = true;
+                if (at_startup_block())
+                    throw Diagnostic(word.span, "a startup block takes no tags (no 'export')")
+                        .with_code("E0217").label("a startup block is not exported")
+                        .suggest("remove 'export'", Span{word.span.file, word.span.line, word.span.column,
+                                 word.span.offset, current().span.offset - word.span.offset}, "",
+                                 Applicability::MachineApplicable);
+            } else if (word.text == "static") {
+                result.static_member = true;
+            } else if (word.text == "override") {
+                result.override_member = true;
+                override_word = word.span;
+                result.override_removal = word_and_blanks(word.span);
+                result.override_word = word.span;
+            } else if (word.text == "extension") {
+                result.extension = true;
+                result.extension_word = word.span;
+                // As for 'let.extension', the declaration is not read on.
+                if (block_depth_ > 0)
+                    throw malformed_extension(word.span, "'extension' belongs to a file or a module, not a block");
+                if (owner == Declaration::Kind::Class || owner == Declaration::Kind::Interface)
+                    throw malformed_extension(word.span, "'extension' belongs to a file or a module, not a class");
+            } else if (word.text == "sealed" || word.text == "synchronized") {
+                // The word sets the attribute that the tag of the same name
+                // set (Tags.md): it is read as that tag, with the word's span.
+                result.tags.push_back(TagSyntax{word.span, word.span, word.text == "sealed" ? "Sealed" : "Synchronized",
+                                                {}, true});
+            } else if (word.text == "mut") {
+                record(Diagnostic(word.span, "'mut' does not apply to this declaration").with_code("E0274")
+                           .label("'mut' modifies no declaration yet"));
+            } else {
+                proof_word = word.span;
+            }
+        }
+        const auto introducer = cursor_;
         result.constant = match("const");
         if (!result.constant && at_last_declaration()) {
             advance();
@@ -977,12 +1652,53 @@ private:
         } else if (!result.constant) {
             expect("let");
         }
+        if (!result.override_member && !result.last &&
+            std::ranges::none_of(modifiers, [](const WrittenModifier& modifier) {
+                return modifiers_conflict(modifier.word, "override");
+            })) {
+            auto place = tokens_[introducer].span;
+            for (const auto& modifier : modifiers)
+                if (modifier_rank(modifier.word) > modifier_rank("override")) {
+                    place = modifier.span;
+                    break;
+                }
+            result.override_place = Span{place.file, place.line, place.column, place.offset, 0};
+        }
+        for (const auto& modifier : modifiers) {
+            if (modifier.word == "extension" && result.constant)
+                record(Diagnostic(modifier.span, "'extension' does not combine with '" + tokens_[introducer].text + "'")
+                           .with_code("E0274").label("an extension function is declared with 'let'"));
+            else if (modifier.word == "override" && result.last)
+                record(Diagnostic(modifier.span, "'override' does not combine with 'last'").with_code("E0274")
+                           .label("an override is declared with 'let' or 'const'"));
+            else if (modifier.word == "proof" && result.constant)
+                record(Diagnostic(modifier.span, "'proof' does not combine with '" + tokens_[introducer].text + "'")
+                           .with_code("E0274").label("a proof is declared with 'let'"));
+        }
+        if (at(".") && (next_keyword(1, "override") || next_is_word(1, "extension") ||
+                        (!result.constant && !result.static_member && next_is_word(1, "proof")))) {
+            const auto& word = tokens_[cursor_ + 1];
+            const auto earlier = std::ranges::find(modifiers, word.text, &WrittenModifier::word);
+            if (earlier != modifiers.end()) {
+                // Written before the introducer and again after its dot: as
+                // for an accessor clause, E0274, and the declaration reads as
+                // if '.word' were not written.
+                record(Diagnostic(word.span, "the modifier '" + word.text + "' is written twice").with_code("E0274")
+                           .label("written again here").label(earlier->span, "first written here"));
+                advance();
+                advance();
+            } else {
+                record(retired_dot_modifier(modifiers, tokens_[introducer], current().span, word));
+            }
+        }
+        if (proof_word && !result.constant) {
+            law_fulfillment(result, *proof_word);
+            result.span = span_from(start);
+            return result;
+        }
         if (match(".")) {
-            const auto malformed_extension = [&](const Span& word, const std::string& reason) {
-                return Diagnostic(word, "malformed extension declaration").with_code("E0228").label(reason);
-            };
             if (!result.constant && !result.static_member && at_contextual("proof")) {
-                law_fulfillment(result);
+                law_fulfillment(result, advance().span);
                 result.span = span_from(start);
                 return result;
             }
@@ -991,24 +1707,33 @@ private:
                 // `extension` and `extensions` are words only directly after
                 // `let.` (Calls030.md, Grammar).
                 const auto& word = advance();
+                if (word.text == "extensions") import_dot = span_between(tokens_[cursor_ - 2].span, word.span);
                 result.extension = word.text == "extension";
                 result.extension_set = !result.extension;
                 result.extension_word = word.span;
                 const auto form = "'let." + word.text + "'";
-                if (result.constant)
-                    throw malformed_extension(word.span, form + " is written with 'let', not 'const'");
-                if (result.static_member)
-                    throw malformed_extension(word.span, form + " takes no 'static'");
-                if (block_depth_ > 0)
-                    throw malformed_extension(word.span, form + " belongs to a file or a module, not a block");
-                if (owner == Declaration::Kind::Class || owner == Declaration::Kind::Interface)
-                    throw malformed_extension(word.span, form + " belongs to a file or a module, not a class");
-                if (at(".")) throw malformed_extension(word.span, form + " combines with no other form");
-            } else if (!result.constant && match("promote")) {
+                // `let.extensions` is retired wherever it stands; only the
+                // live form `let.extension` has a place to be wrong in.
+                if (result.extension_set) {
+                    if (at(".")) throw retired_import_modifier(*import_dot, "let.extensions");
+                } else {
+                    if (result.constant)
+                        throw malformed_extension(word.span, form + " is written with 'let', not 'const'");
+                    if (result.static_member)
+                        throw malformed_extension(word.span, form + " takes no 'static'");
+                    if (block_depth_ > 0)
+                        throw malformed_extension(word.span, form + " belongs to a file or a module, not a block");
+                    if (owner == Declaration::Kind::Class || owner == Declaration::Kind::Interface)
+                        throw malformed_extension(word.span, form + " belongs to a file or a module, not a class");
+                    if (at(".")) throw malformed_extension(word.span, form + " combines with no other form");
+                }
+            } else if (!result.constant && at_contextual("promote")) {
+                // `let.promote` is retired for `import * from` (E0275, or
+                // E0273 without an import).
+                import_dot = span_between(tokens_[cursor_ - 1].span, current().span);
+                advance();
                 result.promote_import = true;
-                if (at(".") && next_is_word(1, "extensions"))
-                    throw Diagnostic(tokens_[cursor_ + 1].span, "malformed extension declaration").with_code("E0228")
-                        .label("an extension set is not promoted; call its functions as members or through its alias");
+                if (at(".")) throw retired_import_modifier(*import_dot, "let.promote");
             } else if (!result.constant && at("as")) {
                 if (owner != Declaration::Kind::Class)
                     throw Diagnostic(current().span, "a cast declaration requires a class").with_code("E0512");
@@ -1020,6 +1745,10 @@ private:
                 override_word = current().span;
                 expect("override");
                 result.override_member = true;
+                const auto& dot = tokens_[cursor_ - 2].span;
+                result.override_removal = Span{dot.file, dot.line, dot.column, dot.offset,
+                                               override_word->offset + override_word->length - dot.offset};
+                result.override_word = override_word;
             }
         }
         if (!result.cast_target) {
@@ -1050,6 +1779,9 @@ private:
                     branch.constant = result.constant;
                     branch.exported = result.exported;
                     branch.override_member = result.override_member;
+                    branch.override_word = result.override_word;
+                    branch.override_removal = result.override_removal;
+                    branch.override_place = result.override_place;
                     branch.extension = result.extension;
                     branch.static_member = result.static_member;
                     if (result.cast_target) {
@@ -1230,13 +1962,19 @@ private:
             }
         } else if (!result.type && result.last) {
             throw deferred_last_without_type(result);
+        } else if (import_dot) {
+            throw retired_import_modifier(*import_dot, result.promote_import ? "let.promote" : "let.extensions");
         } else if (!result.type) {
             throw Diagnostic(current().span, "expected a type annotation or an initializer").with_code("E0205")
                 .label("'" + result.name + "' needs a type, a value, or both")
                 .help("write ': T' after the name for its type, and '= value' for its value");
         }
 
-        if (result.extension || result.extension_set) check_extension_form(result);
+        // `let.promote` and `let.extensions` are retired with `import:`
+        // (E0275); without an import they are E0273, with no fix.
+        if (import_dot && (!result.initializer || result.initializer->kind != Expr::Kind::Import))
+            throw retired_import_modifier(*import_dot, result.promote_import ? "let.promote" : "let.extensions");
+        if (result.extension) check_extension_form(result);
 
         // Every declaration ends with ';', including one whose value is a body.
         const auto& final_branch = result.overloads.empty() ? result : result.overloads.back();
@@ -1250,6 +1988,9 @@ private:
             if (body_value && !at(";"))
                 missing_semicolon("every declaration ends with ';', including one whose value is a function, "
                                   "class or module body");
+            if (result.initializer && result.initializer->kind == Expr::Kind::Import && block_depth_ == 0 &&
+                (!owner || *owner == Declaration::Kind::Module))
+                fix_retired_import(result, start, cursor_);
             expect(";");
         }
         if (result.overloads.empty()) result.span = span_from(start);
@@ -1264,8 +2005,8 @@ private:
         return result;
     }
 
-    // `let.extension` declares a function with a receiver parameter, and
-    // `let.extensions` imports a module by an alias (Calls030.md, E0228).
+    // `extension let` declares a function with a receiver parameter
+    // (Calls030.md, E0228).
     static void check_extension_form(const Declaration& declaration) {
         const auto& word = *declaration.extension_word;
         const auto malformed = [&](const std::string& reason) {
@@ -1273,21 +2014,12 @@ private:
         };
         if (declaration.extension) {
             if (declaration.kind != Declaration::Kind::Function)
-                throw malformed("'let.extension' declares a function, as in 'let.extension name = func(receiver: T)'");
+                throw malformed("'extension let' declares a function, as in 'extension let name = func(receiver: T)'");
             const auto no_receiver = [](const Declaration& branch) { return branch.parameters.empty(); };
             if (no_receiver(declaration) || std::ranges::any_of(declaration.overloads, no_receiver))
                 throw malformed("an extension function takes its receiver as its first parameter");
             return;
         }
-        const auto& value = declaration.initializer;
-        if (!value || value->kind != Expr::Kind::Import)
-            throw malformed("'let.extensions' imports a module, as in 'let.extensions alias = import:Module'");
-        if (!value->c_import.empty())
-            throw malformed("a C header has no extension functions");
-        if (value->text.ends_with(".*"))
-            throw malformed("an extension set names one module, not a wildcard");
-        if (declaration.name == "_")
-            throw malformed("an extension set needs an alias, which calls its functions when they are ambiguous");
     }
 
     // `last x;`: a deferred `last` binding is assigned later, so only its
@@ -1403,7 +2135,7 @@ private:
     }
 
     // Class hook clauses (docs/design/Hooks030.md, Class hook clauses):
-    //   hook-clause = "|" ("get" | "set") [ "." "override" ] ":" (expression | block) ";"
+    //   hook-clause = "|" ["override"] ("get" | "set") [ "." "override" ] ":" (expression | block) ";"
     // written after the '(' of a declared class and before its first member.
     // A clause there in an interface, a module, an enum or an anonymous class
     // is E0216 and is dropped. Tags or `export` before a clause are E0215.
@@ -1481,6 +2213,8 @@ private:
         }
         const auto start = cursor_;
         advance();
+        std::optional<Span> override_word;
+        if (at("override")) override_word = advance().span;
         const auto& keyword = current();
         if (keyword.kind != TokenKind::Identifier || (keyword.text != "get" && keyword.text != "set"))
             throw malformed_hook(keyword.span, "expected 'get' or 'set' after '|'")
@@ -1490,11 +2224,23 @@ private:
         HookClause clause;
         clause.setter = keyword.text == "set";
         clause.keyword = keyword.span;
-        if (match(".")) {
+        clause.override_word = override_word;
+        if (at(".")) {
+            const auto& dot = advance();
             if (!at("override"))
                 throw malformed_hook(current().span, "only '.override' may follow 'get' or 'set'")
                     .label("expected 'override', " + found_text(current()));
-            clause.override_word = advance().span;
+            const auto word = advance().span;
+            if (override_word) {
+                record(Diagnostic(word, "the modifier 'override' is written twice").with_code("E0274")
+                           .label("written again here").label(*override_word, "first written here"));
+            } else {
+                clause.override_word = word;
+                // `set.override` is retired for `override set` (E0273).
+                record(retired_dot_form(keyword.span, {dot.span, word}, keyword.text + ".override",
+                                        "override " + keyword.text, "override", keyword.span,
+                                        "'override' stands before 'get' or 'set'"));
+            }
         }
         if (!at(":"))
             throw malformed_hook(current().kind == TokenKind::End ? after_previous() : current().span,
@@ -1562,6 +2308,16 @@ private:
             }
             const auto start = cursor_;
             advance();
+            AccessorClause clause;
+            // The dispatch words before the clause's word, `override` and
+            // `virtual`, in any order (Polymorphism.md, Virtual accessors).
+            while (at("override") || at_contextual("virtual")) {
+                const auto& word = advance();
+                clause.dispatch_words.emplace_back(word.text, word.span);
+                if (clause.dispatch == AccessorClause::Dispatch::None)
+                    clause.dispatch = word.text == "virtual" ? AccessorClause::Dispatch::Virtual
+                                                             : AccessorClause::Dispatch::Override;
+            }
             const auto& keyword = current();
             if (keyword.kind != TokenKind::Identifier || (keyword.text != "get" && keyword.text != "set"))
                 throw Diagnostic(keyword.span, "expected 'get' or 'set' after '|'").with_code("E0202")
@@ -1569,7 +2325,6 @@ private:
                                                           : "expected 'get' or 'set', " + found_text(keyword))
                     .help("an accessor clause is '| get: <expression>;' or '| set: <statement>;'");
             advance();
-            AccessorClause clause;
             clause.setter = keyword.text == "set";
             clause.keyword = keyword.span;
             // `.virtual` and `.override` (parser_records.inc), and the
@@ -1768,6 +2523,7 @@ private:
     }
 
     Statement statement(bool let_initializer = false) {
+        const nesting::Level level(current().span);
         const auto start = cursor_;
         Statement result{};
         if (at_startup_block()) {
@@ -2057,6 +2813,7 @@ private:
     // A payload or element position: `_`, a binding, a variant pattern
     // (a dotted name), or a tuple pattern.
     PatternSyntax sub_pattern(bool positional, bool proof) {
+        const nesting::Level level(current().span);
         if (proof && (at("true") || at("false"))) return proof_boolean_pattern();
         if (at("[")) return tuple_pattern(proof);
         if (current().kind != TokenKind::Identifier) unsupported_pattern();
@@ -2110,6 +2867,7 @@ private:
                         binding.span = field.span;
                         binding.name_span = field.span;
                         binding.name = field.text;
+                        binding.shorthand = true;
                         if (field.text == "_") binding.kind = PatternSyntax::Kind::Wildcard;
                         result.elements.push_back(std::move(binding));
                     }
@@ -2303,6 +3061,7 @@ private:
     // `else if`, each spanning from its `if`. The `;` after a non-final arm
     // is optional. The current token is `if`.
     Expr return_if() {
+        const nesting::Level level(current().span);
         const auto start = cursor_;
         const auto malformed = [&](const std::string& message, const std::string& label) {
             return Diagnostic(current().span, message).with_code("E0264").label(label)
@@ -2412,6 +3171,7 @@ private:
     }
 
     Expr expression(int minimum_precedence = 1, bool range_step = true, std::string_view branch_keyword = {}) {
+        const nesting::Level level(current().span);
         const auto start = cursor_;
         return expression_tail(start, cast(branch_keyword), minimum_precedence, range_step, branch_keyword);
     }
@@ -2421,6 +3181,7 @@ private:
         while (precedence() >= minimum_precedence) {
             const auto priority = precedence();
             const bool shift = at_shift();
+            const auto op_span = current().span;
             auto op = advance().text;
             if (shift) {
                 op += advance().text;
@@ -2434,6 +3195,7 @@ private:
                 left = comparison_chain(start, std::move(op), std::move(left), std::move(right), branch_keyword);
                 continue;
             }
+            nesting::wrap(op_span);
             auto binary = make_expression(Expr::Kind::Binary, span_from(start), op);
             binary.operands.push_back(std::move(left));
             binary.operands.push_back(std::move(right));
@@ -2444,6 +3206,7 @@ private:
         if (minimum_precedence == 1 && (at("..") || at("..="))) {
             // One node for `a .. b`, `a ..= b` and the chain `a .. b .. c`
             // (docs/design/Expressions030.md); lowering checks the shape.
+            nesting::wrap(current().span);
             auto range = make_expression(Expr::Kind::Range, left.span);
             range.operands.push_back(std::move(left));
             while (at("..") || at("..=")) {
@@ -2460,6 +3223,7 @@ private:
         }
         if (minimum_precedence == 1 && at("?")) {
             const auto after = tokens_[cursor_ + 1];
+            nesting::wrap(current().span);
             advance();
             auto when_true = expression(1, false);
             if (!at(":")) {
@@ -2502,6 +3266,8 @@ private:
     // `left ?? right` (docs/design/Matching030.md): looser than '||',
     // tighter than '..' and '? :', and right-associative.
     Expr coalesce(std::size_t start, Expr left, std::string_view branch_keyword) {
+        const nesting::Level level(current().span);
+        nesting::wrap(current().span);
         const auto token = advance().span;
         const auto right_start = cursor_;
         auto right = expression_tail(right_start, cast(branch_keyword), 1, true, branch_keyword, true);
@@ -2520,6 +3286,7 @@ private:
     Expr comparison_chain(std::size_t start, std::string op, Expr left, Expr first,
                           std::string_view branch_keyword) {
         const auto connector = current().text;
+        nesting::wrap(current().span);
         auto result = make_expression(Expr::Kind::ComparisonChain, left.span, std::move(op));
         result.chain_conjunction = connector == "and";
         result.operands.push_back(std::move(left));
@@ -2543,6 +3310,7 @@ private:
     // operators: `-x as int64` converts `-x`, and `a * b as int64` converts
     // only `b`.
     Expr cast(std::string_view branch_keyword) {
+        const nesting::Window window;
         const auto start = cursor_;
         const bool narrowing = std::exchange(narrowing_next_, false);
         return cast_tail(start, unary(branch_keyword), narrowing);
@@ -2558,6 +3326,7 @@ private:
     Expr cast_tail(std::size_t start, Expr result, bool narrowing = false) {
         if (narrowing && at_narrowing()) {
             // `x is y: T` (docs/design/Expressions030.md, Narrowing).
+            nesting::wrap(current().span);
             advance();
             std::optional<Span> negation;
             if (at("not")) negation = advance().span;
@@ -2571,6 +3340,7 @@ private:
             test.operands.push_back(std::move(result));
             result = std::move(test);
             if (negation) {
+                nesting::wrap(*negation);
                 auto negated = make_expression(Expr::Kind::Unary, span_from(start), "!");
                 negated.spelled_not = negated.is_not = true;
                 negated.operator_span = negation;
@@ -2579,6 +3349,7 @@ private:
             }
         }
         while (at("as") || at("is")) {
+            nesting::wrap(current().span);
             const bool test = advance().text == "is";
             // `x is not T` is `!(x is T)` (docs/design/Expressions030.md).
             std::optional<Span> negation;
@@ -2589,6 +3360,7 @@ private:
             conversion.operands.push_back(std::move(result));
             result = std::move(conversion);
             if (negation) {
+                nesting::wrap(*negation);
                 auto negated = make_expression(Expr::Kind::Unary, span_from(start), "!");
                 negated.spelled_not = negated.is_not = true;
                 negated.operator_span = negation;
@@ -2602,6 +3374,7 @@ private:
     Expr unary(std::string_view branch_keyword) {
         const auto start = cursor_;
         if (at("++") || at("--")) {
+            const nesting::Level level(current().span);
             const auto op = advance().text;
             auto operand = unary(branch_keyword);
             if (const auto* access = optional_access(operand))
@@ -2613,6 +3386,7 @@ private:
         }
         if (at("!") || at("not") || at("-") || at("~")) {
             // `not` is `!` spelled as a word (docs/design/Expressions030.md).
+            const nesting::Level level(current().span);
             const auto& token = advance();
             const bool word = token.text == "not";
             const auto operator_span = token.span;
@@ -2630,6 +3404,7 @@ private:
             if (const auto* access = optional_access(operand))
                 throw Diagnostic(*access->operator_span, "malformed optional access: '?.' takes no '" + current().text + "'")
                     .with_code("E0233").label("an optional access gives a value, not a place");
+            nesting::wrap(current().span);
             const auto op = advance().text;
             auto result = make_expression(Expr::Kind::PostfixUpdate, span_from(start), op);
             result.operands.push_back(std::move(operand));
@@ -2689,6 +3464,7 @@ private:
     std::vector<TypeSyntax> postfix_type_arguments() {
         const auto start = cursor_;
         advance();
+        const auto recorded = recorded_mark();
         SpeculativeDiagnostics speculative;
         try {
             auto result = type_arguments();
@@ -2699,11 +3475,13 @@ private:
         } catch (const Diagnostic&) {
             // The angle bracket can instead be an ordering operator.
         }
+        take_recorded(recorded);
         cursor_ = start;
         return {};
     }
 
     Expr postfix(std::string_view branch_keyword) {
+        const nesting::Window window;
         const auto start = cursor_;
         return propagation(start, postfix_tail(start, primary(branch_keyword)));
     }
@@ -2720,6 +3498,7 @@ private:
                 throw Diagnostic(current().span, "'?' is followed by '.'").with_code("E0232")
                     .label("a postfix '?' cannot take a member")
                     .help("to read a member of the success value, write '(r?).name'; for optional access, write 'r?.name'");
+            nesting::wrap(current().span);
             const auto token = advance().span;
             auto propagate = make_expression(Expr::Kind::Propagate, span_from(start), "?");
             propagate.operator_span = token;
@@ -2751,6 +3530,7 @@ private:
         while (true) {
             if (at("?.")) {
                 // `receiver?.member` (docs/design/Matching030.md).
+                nesting::wrap(current().span);
                 const auto token = advance().span;
                 if (current().kind != TokenKind::Identifier)
                     throw Diagnostic(token, "malformed optional access: '?.' must be followed by a member name")
@@ -2764,14 +3544,16 @@ private:
                 result = std::move(member);
                 continue;
             }
-            if (match(".")) {
+            if (at(".")) {
+                nesting::wrap(advance().span);
                 const auto name = identifier().text;
                 auto member = make_expression(Expr::Kind::Member, span_from(start), name);
                 member.operands.push_back(std::move(result));
                 result = std::move(member);
                 continue;
             }
-            if (match("[")) {
+            if (at("[")) {
+                nesting::wrap(advance().span);
                 auto index = expression();
                 expect("]");
                 auto access = make_expression(Expr::Kind::Index, span_from(start));
@@ -2780,7 +3562,8 @@ private:
                 result = std::move(access);
                 continue;
             }
-            if (result.kind == Expr::Kind::Member && match("{")) {
+            if (result.kind == Expr::Kind::Member && at("{")) {
+                nesting::wrap(advance().span);
                 auto construct = make_expression(Expr::Kind::NamedVariant, result.span);
                 construct.operands.push_back(std::move(result));
                 while (!at("}")) {
@@ -2800,6 +3583,7 @@ private:
             if (at("<") && !at_shift() && (result.kind == Expr::Kind::Name || result.kind == Expr::Kind::Member)) {
                 arguments = postfix_type_arguments();
                 if (!arguments.empty() && !at("(")) {
+                    nesting::wrap(result.span);
                     auto application = make_expression(Expr::Kind::TypeApplication, span_from(start));
                     application.operands.push_back(std::move(result));
                     application.type_arguments = std::move(arguments);
@@ -2811,6 +3595,7 @@ private:
                 return result;
             }
             const auto open = advance().span;
+            nesting::wrap(open);
             std::vector<std::string> labels;
             std::vector<Span> label_spans;
             auto operands = argument_list(labels, label_spans);
@@ -3011,34 +3796,10 @@ private:
         }
         if (at_html_factory()) return html_factory(start, false);
         if (at_stylesheet()) throw misplaced_stylesheet(stylesheet(start, false).span);
-        if (match("import")) {
-            expect(":");
-            if (current().kind == TokenKind::Identifier && current().text == "c" &&
-                tokens_[cursor_ + 1].kind == TokenKind::Symbol && tokens_[cursor_ + 1].text == "(") {
-                // A C header import: a header path and any number of static
-                // libraries or object files, all string literals.
-                advance();
-                expect("(");
-                std::vector<std::string> paths;
-                do {
-                    if (current().kind != TokenKind::String)
-                        throw Diagnostic(current().span, "expected a header or library path string").with_code("E0202");
-                    paths.push_back(decode_string_literal(advance().text));
-                } while (match(","));
-                expect(")");
-                auto result = make_expression(Expr::Kind::Import, span_from(start), "C." + c_module_name(paths[0]));
-                result.c_import = std::move(paths);
-                return result;
-            }
-            if (current().kind == TokenKind::String) {
-                const auto path = decode_string_literal(advance().text);
-                const auto name = match(".") ? identifier().text : std::string{};
-                auto result = make_expression(Expr::Kind::Import, span_from(start), name);
-                result.import_path = path;
-                return result;
-            }
-            auto name = qualified_name(true);
-            return make_expression(Expr::Kind::Import, span_from(start), std::move(name));
+        if (at("import")) {
+            auto result = retired_import_expression(start);
+            record(retired_import(result));
+            return result;
         }
 
         const auto& token = current();
@@ -3108,7 +3869,10 @@ private:
                 .help("write 'typeof(value)' for the type of a value, or 'typeof(Type)' for a type");
         const auto operand = cursor_;
         std::optional<std::size_t> type_end;
+        // What each reading recorded is kept only if that reading is.
+        std::vector<Diagnostic> type_recorded;
         {
+            const auto recorded = recorded_mark();
             SpeculativeDiagnostics speculative;
             try {
                 auto written = type();
@@ -3118,11 +3882,13 @@ private:
                 }
             } catch (const Diagnostic&) {
             }
+            type_recorded = take_recorded(recorded);
         }
         cursor_ = operand;
         if (!type_end) {
             result.operands.push_back(expression());
         } else {
+            const auto recorded = recorded_mark();
             SpeculativeDiagnostics speculative;
             try {
                 auto value = expression();
@@ -3132,7 +3898,11 @@ private:
                 }
             } catch (const Diagnostic&) {
             }
-            if (result.operands.empty()) cursor_ = *type_end;
+            if (result.operands.empty()) {
+                take_recorded(recorded);
+                cursor_ = *type_end;
+                for (const auto& error : type_recorded) record(error);
+            }
         }
         expect(")");
         result.span = span_from(start);
@@ -3241,11 +4011,16 @@ private:
         };
         const auto hole_expression = [&](const InterpolationPart& part) {
             Parser nested(part.tokens, false, tag_sigils_);
-            auto value = nested.expression();
-            if (!nested.at_end())
-                throw Diagnostic(nested.current().span, "expected the end of the hole").with_code("E0202")
-                    .label("the hole's expression ends before this");
-            return value;
+            try {
+                auto value = nested.expression();
+                if (!nested.at_end())
+                    throw Diagnostic(nested.current().span, "expected the end of the hole").with_code("E0202")
+                        .label("the hole's expression ends before this");
+                for (const auto& error : nested.errors_) record(error);
+                return value;
+            } catch (const Diagnostic& error) {
+                throw nested.stray_hash(error);
+            }
         };
         std::string text;
         for (const auto& part : *token.parts) {
@@ -3301,6 +4076,69 @@ private:
 
 } // namespace
 
+namespace nesting {
+
+namespace {
+
+// The count of the parsers running on this thread (nesting.hpp).
+struct State {
+    std::size_t depth = 0;
+    std::size_t peak = 0;
+    std::size_t parsers = 0;
+};
+thread_local State state;
+
+} // namespace
+
+void exceeded(const Span& at) {
+    static_assert(limits::syntax_nesting == 4096, "the messages below name the limit");
+    throw NestingExceeded{
+        Diagnostic(at, "the syntax here nests more than 4,096 levels deep").with_code("E0809")
+            .label("this would be level 4,097")
+            .note("each expression, statement, declaration, type and pattern inside another counts one level, and so "
+                  "does each operator of a chain such as 'a + b + c' or 'a.b().c()'")
+            .help("give part of it a name with 'let', or move it into a function")};
+}
+
+Level::Level(const Span& at) : outer_(state.peak) {
+    if (state.depth >= limits::syntax_nesting) {
+        deep_stack::prepare_unwind();
+        exceeded(at);
+    }
+    ++state.depth;
+    state.peak = state.depth;
+}
+
+Level::~Level() {
+    deep_stack::leave();
+    --state.depth;
+    if (outer_ > state.peak) state.peak = outer_;
+}
+
+Window::Window() : outer_(state.peak) { state.peak = state.depth; }
+
+Window::~Window() {
+    deep_stack::leave();
+    if (outer_ > state.peak) state.peak = outer_;
+}
+
+void wrap(const Span& at) {
+    if (state.peak >= limits::syntax_nesting) {
+        deep_stack::prepare_unwind();
+        exceeded(at);
+    }
+    ++state.peak;
+}
+
+Parsing::Parsing() : outermost_(state.parsers == 0) {
+    if (outermost_) state = {};
+    ++state.parsers;
+}
+
+Parsing::~Parsing() { --state.parsers; }
+
+} // namespace nesting
+
 ParsedFile parse(const std::vector<Token>& tokens, std::vector<std::size_t>* tag_sigils) {
     if (tokens.empty() || tokens.back().kind != TokenKind::End) {
         throw std::invalid_argument("parser requires an end-of-file token");
@@ -3320,7 +4158,14 @@ Expr parse_template_expression(const std::vector<Token>& tokens, std::vector<std
 }
 
 TemplateForHead parse_template_for_head(const std::vector<Token>& tokens, std::vector<std::size_t>* tag_sigils) {
-    return Parser(tokens, true, tag_sigils).template_for_head();
+    Parser parser(tokens, true, tag_sigils);
+    try {
+        return parser.template_for_head();
+    } catch (const nesting::NestingExceeded& error) {
+        if (!parser.outermost()) throw;
+        deep_stack::finish_unwind();
+        throw error.diagnostic;
+    }
 }
 
 } // namespace neura

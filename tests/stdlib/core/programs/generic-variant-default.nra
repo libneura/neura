@@ -2,9 +2,9 @@
 // the library's generic Optional, called without the argument. `neura check`
 // accepted it, and `neura build` failed NeuraIR verification after
 // specialization, because the default still named the generic enum's variant.
-let console = import:Std.Io.Console;
-let optional = import:Std.Core.Optional;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Core.Optional as optional;
+import Std.Program as program;
 
 let Repro = module:program.Entry (
     let pick = func(value: optional.Optional<int> = optional.Optional<int>.None) -> int => match (value) {
@@ -12,7 +12,7 @@ let Repro = module:program.Entry (
         optional.Optional.Some(item) => item,
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line("omitted " + pick().to_string());
         console.print_line("passed " + pick(optional.Optional<int>.Some(4)).to_string());
         return pick() == 0 ? program.ExitCode.Ok : program.ExitCode.Failure;

@@ -1,7 +1,7 @@
 // A cast and a subclass field read on a path the loop never takes. LICM's
 // preflight may hoist the kind check (and the field read) to the preheader.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let Cell = class (
     export let value: int = 1;
@@ -26,7 +26,7 @@ let walk = func(values: int[list], c: Cell, n: int) -> int {
 };
 
 let P = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let values: int[list] = new;
         for (let i = 0; i < 200; i = i + 1) {
             values.append(i);

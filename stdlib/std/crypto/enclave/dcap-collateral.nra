@@ -1,27 +1,27 @@
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Core.Unit;
-let.promote _ = import:Std.Crypto.Algorithm;
-let algorithms = import:Std.Crypto.Pki.AlgorithmIdentifier;
-let certificate = import:Std.Crypto.Pki.Certificate;
-let constant_time = import:Std.Crypto.Core.ConstantTime;
-let dcap = import:Std.Crypto.Enclave.Dcap;
-let der = import:Std.Crypto.Pki.Der;
-let ecdsa = import:Std.Crypto.Asymmetric.Ecdsa;
-let error = import:Std.Core.Error;
-let extensions = import:Std.Crypto.Pki.Extensions;
-let hashing = import:Std.Core.Hash;
-let hex = import:Std.Encoding.Hex;
-let instant = import:Std.Time.Instant;
-let json = import:Std.Encoding.Json;
-let name = import:Std.Crypto.Pki.Name;
-let path = import:Std.Crypto.Pki.PathValidation;
-let public_keys = import:Std.Crypto.Pki.PublicKeyInfo;
-let signature = import:Std.Crypto.Pki.SignatureVerifier;
-let strings = import:Std.Text.Strings;
-let utf8 = import:Std.Encoding.Utf8;
-let verifier = import:Std.Crypto.Pki.AlgorithmVerifier;
-let words = import:Std.Crypto.Internal.Words;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
+import * from Std.Crypto.Algorithm;
+import Std.Crypto.Pki.AlgorithmIdentifier as algorithms;
+import Std.Crypto.Pki.Certificate as certificate;
+import Std.Crypto.Core.ConstantTime as constant_time;
+import Std.Crypto.Enclave.Dcap as dcap;
+import Std.Crypto.Pki.Der as der;
+import Std.Crypto.Asymmetric.Ecdsa as ecdsa;
+import Std.Core.Error as error;
+import Std.Crypto.Pki.Extensions as extensions;
+import Std.Core.Hash as hashing;
+import Std.Encoding.Hex as hex;
+import Std.Time.Instant as instant;
+import Std.Encoding.Json as json;
+import Std.Crypto.Pki.Name as name;
+import Std.Crypto.Pki.PathValidation as path;
+import Std.Crypto.Pki.PublicKeyInfo as public_keys;
+import Std.Crypto.Pki.SignatureVerifier as signature;
+import Std.Text.Strings as strings;
+import Std.Encoding.Utf8 as utf8;
+import Std.Crypto.Pki.AlgorithmVerifier as verifier;
+import Std.Crypto.Internal.Words as words;
 
 /// @brief Offline Intel SGX v3 and TDX v4 collateral validation for Dcap.verify.
 ///
@@ -102,7 +102,7 @@ export let DcapCollateral = module (
         /// @brief Whether the signed content, signature and signing certificate are equal.
         /// @see [Std.Crypto.Enclave.DcapCollateral](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-DcapCollateral)
         .Since("0.3.0")
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not right: SignedJson) {
                 return false;
             }
@@ -113,7 +113,7 @@ export let DcapCollateral = module (
         /// @brief A hash of the signed body and supporting bytes.
         /// @see [Std.Crypto.Enclave.DcapCollateral](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-DcapCollateral)
         .Since("0.3.0")
-        export let.override hash_code = func -> uint32 {
+        export override let hash_code = func -> uint32 {
             let hash = body.hash_code();
             for (let byte in raw_signature) {
                 hash = hashing.combine(hash, byte as uint32);
@@ -127,7 +127,7 @@ export let DcapCollateral = module (
         /// @brief The type without the signed body.
         /// @see [Std.Crypto.Enclave.DcapCollateral](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-DcapCollateral)
         .Since("0.3.0")
-        export let.override to_string = func -> string => "DcapCollateral.SignedJson";
+        export override let to_string = func -> string => "DcapCollateral.SignedJson";
     );
 
     let key_usage = func(cert: certificate.Certificate, bit: int) -> bool => match (cert.key_usage) {
@@ -156,8 +156,8 @@ export let DcapCollateral = module (
         }
         let options = new path.ValidationOptions(at);
         options.strict_profile = false;
-        let _ = path.validate(signer, new, new([root]), options)?;
-        last key = ecdsa.parse_public_key(ecdsa.Curve.P256, signer.public_key.key)?;
+        last validated = (path.validate(signer, new, new([root]), options)?).chain[0];
+        last key = ecdsa.parse_public_key(ecdsa.Curve.P256, validated.public_key.key)?;
         let checker = new ecdsa.EcdsaVerifier(key, Algorithm.Sha256);
         if (not checker.verify_raw(words.utf8(info.body), info.signature_bytes())) {
             return failure<json.JsonValue>("invalid Intel signed JSON signature");
@@ -263,7 +263,7 @@ export let DcapCollateral = module (
             fmspc = family;
         };
 
-        export let.override to_string = func -> string => "DcapCollateral.PckTcb";
+        export override let to_string = func -> string => "DcapCollateral.PckTcb";
     );
 
     let pck_extension = func(cert: certificate.Certificate) -> Result<uint8[list]> =>
@@ -760,34 +760,39 @@ export let DcapCollateral = module (
 
         export let verify = func(quote: dcap.Quote, pck_der: uint8[list], trusted_root_der: uint8[list],
             at: instant.Instant, expected: dcap.Platform) -> Result<Unit> {
-            if (quote.platform != expected) {
+            // The quote as its original bytes give it.
+            last signed_quote = dcap.parse(quote.to_bytes())?;
+            if (signed_quote.platform != expected) {
                 return Result<Unit>.Err(error.custom("crypto.unsupported_dcap", "DCAP collateral profile differs from the quote"));
             }
             if (at.nanos < 0 || at.nanos >= 1000000000) {
                 trap_with_message("invalid argument: DCAP collateral needs a normalized instant");
             }
-            check_issuer(quote, pck_issuer)?;
-            last root = parse_certificate(trusted_root_der)?;
-            last issuer = parse_certificate(pck_issuer)?;
-            last pck = parse_certificate(pck_der)?;
+            check_issuer(signed_quote, pck_issuer)?;
+            last given_root = parse_certificate(trusted_root_der)?;
+            last given_issuer = parse_certificate(pck_issuer)?;
+            last given_pck = parse_certificate(pck_der)?;
             last tcb_signer = parse_certificate(tcb.certificate_der())?;
             last qe_signer = parse_certificate(identity.certificate_der())?;
             let options = new path.ValidationOptions(at);
             options.strict_profile = false;
-            last chain = path.validate(pck, new([issuer]), new([root]), options)?;
-            if (chain.chain.length != 3 || not chain.chain[1].equals(issuer)) {
+            last chain = path.validate(given_pck, new([given_issuer]), new([given_root]), options)?;
+            if (chain.chain.length != 3 || not chain.chain[1].equals(given_issuer)) {
                 return failure<Unit>("Intel PCK must chain through the supplied issuer");
             }
+            last pck = chain.chain[0];
+            last issuer = chain.chain[1];
+            last root = chain.chain[2];
             verify_crl(root_crl, root, new([issuer, tcb_signer, qe_signer]), at)?;
             verify_crl(pck_crl, issuer, new([pck]), at)?;
             last platform = authenticate_json(tcb, tcb_signer, root, at)?;
             last quoting = authenticate_json(identity, qe_signer, root, at)?;
-            last qe_status = qe_tcb(quoting, quote.qe_report(), expected, at)?;
+            last qe_status = qe_tcb(quoting, signed_quote.qe_report(), expected, at)?;
             check_status(qe_status, allowed)?;
             last tdx = expected == dcap.Platform.Tdx;
             last pck_tcb = read_pck(pck, tdx)?;
             if (tdx) {
-                last report = quote.report_body();
+                last report = signed_quote.report_body();
                 last platform_status = platform_tcb(platform, pck_tcb, words.slice(report, 0, 16), at)?;
                 check_status(platform_status, allowed)?;
                 last module_status = tdx_module_tcb(platform, report, at)?;
@@ -802,7 +807,7 @@ export let DcapCollateral = module (
             return check_status(platform_tcb(platform, pck_tcb, new, at)?, allowed);
         };
 
-        export let.override to_string = func -> string => "DcapCollateral.Collateral";
+        export override let to_string = func -> string => "DcapCollateral.Collateral";
     );
 
     /// @brief Validates SGX v3 collateral for Dcap.verify. This profile supports
@@ -823,7 +828,8 @@ export let DcapCollateral = module (
             collateral = new Collateral(tcb_info, qe_identity, issuer_der, root_list, pck_list, statuses);
         };
 
-        /// @brief Validates collateral for the quote and PCK previously authenticated by Dcap.verify.
+        /// @brief Validates collateral for the quote and PCK previously authenticated by Dcap.verify. The quote is
+        /// read again from its original bytes.
         /// @see [Std.Crypto.Enclave.DcapCollateral](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-DcapCollateral)
         .[NoDiscard, Since("0.3.0")]
         export let verify = func(quote: dcap.Quote, pck_der: uint8[list], trusted_root_der: uint8[list],
@@ -832,7 +838,7 @@ export let DcapCollateral = module (
         /// @brief The verifier type without the collateral bytes.
         /// @see [Std.Crypto.Enclave.DcapCollateral](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-DcapCollateral)
         .Since("0.3.0")
-        export let.override to_string = func -> string => "DcapCollateral.SgxCollateralVerifier";
+        export override let to_string = func -> string => "DcapCollateral.SgxCollateralVerifier";
     );
 
     /// @brief Validates TDX v4 collateral for Dcap.verify. This profile supports
@@ -854,7 +860,8 @@ export let DcapCollateral = module (
             collateral = new Collateral(tcb_info, qe_identity, issuer_der, root_list, pck_list, statuses);
         };
 
-        /// @brief Validates collateral for the quote and PCK previously authenticated by Dcap.verify.
+        /// @brief Validates collateral for the quote and PCK previously authenticated by Dcap.verify. The quote is
+        /// read again from its original bytes.
         /// @see [Std.Crypto.Enclave.DcapCollateral](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-DcapCollateral)
         .[NoDiscard, Since("0.3.0")]
         export let verify = func(quote: dcap.Quote, pck_der: uint8[list], trusted_root_der: uint8[list],
@@ -863,6 +870,6 @@ export let DcapCollateral = module (
         /// @brief The verifier type without the collateral bytes.
         /// @see [Std.Crypto.Enclave.DcapCollateral](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-DcapCollateral)
         .Since("0.3.0")
-        export let.override to_string = func -> string => "DcapCollateral.TdxCollateralVerifier";
+        export override let to_string = func -> string => "DcapCollateral.TdxCollateralVerifier";
     );
 );

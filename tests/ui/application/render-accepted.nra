@@ -1,8 +1,8 @@
 // Render-compatible templates (no E1010): a hole may read a reassignable binding and a mutable list, call
 // functions that only allocate and read, build strings, call another factory, and create a handler whose
 // body has effects, because the handler runs later.
-let ui = import:Std.Ui;
-let console = import:Std.Io.Console;
+import Std.Ui as ui;
+import Std.Io.Console as console;
 
 let theme = "light";
 let seen: string[list] = new();

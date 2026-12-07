@@ -16,6 +16,7 @@
 #include "neura-ir/scoped_resources.hpp"
 #include "neura-ir/inline_limit.hpp"
 #include "neura-ir/ir.hpp"
+#include "neura-ir/nil_table.hpp"
 #include "neura-ir/nir_format.hpp"
 #include "neura-ir/reference_storage.hpp"
 #include "neura-ir/specialize.hpp"
@@ -246,6 +247,10 @@ neura::IrProgram load_program(const Options& options) {
 
 int emit_ir(const Options& options) {
     auto program = load_program(options);
+    if (options.nil_table && options.output) throw std::runtime_error("--nil-table prints with the listing, not with -o");
+    // The nil-state table reads the program as specialization leaves it,
+    // before storage rewriting and optimization move or inline declarations.
+    std::ostringstream nil_table;
     if (options.output) {
         // .nir holds NeuraIR as lowered, before optimization.
         neura::require_valid_lowered_ir(program, "before writing .nir");
@@ -258,13 +263,16 @@ int emit_ir(const Options& options) {
     if (options.optimize) {
         neura::require_valid_lowered_ir(program, "before specialization");
         neura::specialize(program);
+        if (options.nil_table) neura::print_nil_table(nil_table, program);
         neura::check_using_results(program);
         neura::check_storage(program, neura::StorageStage::Specialized);
         neura::materialize_reference_storage(program);
         neura::elaborate_class_hooks(program);
         neura::optimize(program);
     }
+    if (options.nil_table && !options.optimize) neura::print_nil_table(nil_table, program);
     neura::print_ir(std::cout, program);
+    std::cout << nil_table.str();
     return 0;
 }
 

@@ -1,9 +1,9 @@
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
-let jose = import:Std.Crypto.Internal.JoseJson;
-let json = import:Std.Encoding.Json;
-let utf8 = import:Std.Encoding.Utf8;
-let words = import:Std.Crypto.Internal.Words;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
+import Std.Crypto.Internal.JoseJson as jose;
+import Std.Encoding.Json as json;
+import Std.Encoding.Utf8 as utf8;
+import Std.Crypto.Internal.Words as words;
 
 /// @brief Parses a flattened or general JWE for one explicitly selected recipient. Internal.
 .Since("0.3.0")
@@ -24,7 +24,7 @@ export let JweJson = module (
             encrypted_key = encoded_key;
         };
 
-        export let.override to_string = func -> string => "JweJson.Recipient";
+        export override let to_string = func -> string => "JweJson.Recipient";
     );
 
     export let Envelope = class (
@@ -47,7 +47,7 @@ export let JweJson = module (
             external_aad = context;
         };
 
-        export let.override to_string = func -> string => "JweJson.Envelope";
+        export override let to_string = func -> string => "JweJson.Envelope";
     );
 
     // Limit work before the JSON parser compares object member names and allocates the value tree.

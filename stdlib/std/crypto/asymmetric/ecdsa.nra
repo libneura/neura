@@ -1,21 +1,21 @@
-let.promote _ = import:Std.Core.Error;
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Crypto.Algorithm;
-let.promote _ = import:Std.Crypto.Core.SecretBytes;
-let.promote _ = import:Std.Crypto.PrivateKey;
-let.promote _ = import:Std.Crypto.Signer;
-let.promote _ = import:Std.Crypto.Verifier;
-let asym_hash = import:Std.Crypto.Internal.AsymHash;
-let constant_time = import:Std.Crypto.Core.ConstantTime;
-let crypto_policy = import:Std.Crypto.Core.CryptoPolicy;
-let drbg = import:Std.Crypto.Random.ChaCha20Drbg;
-let entropy = import:Std.Crypto.Random.Entropy;
-let error = import:Std.Core.Error;
-let hashing = import:Std.Core.Hash;
-let mp = import:Std.Crypto.Internal.Mp;
-let weierstrass = import:Std.Crypto.Internal.Weierstrass;
-let words = import:Std.Crypto.Internal.Words;
+import * from Std.Core.Error;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
+import * from Std.Crypto.Algorithm;
+import * from Std.Crypto.Core.SecretBytes;
+import * from Std.Crypto.PrivateKey;
+import * from Std.Crypto.Signer;
+import * from Std.Crypto.Verifier;
+import Std.Crypto.Internal.AsymHash as asym_hash;
+import Std.Crypto.Core.ConstantTime as constant_time;
+import Std.Crypto.Core.CryptoPolicy as crypto_policy;
+import Std.Crypto.Random.ChaCha20Drbg as drbg;
+import Std.Crypto.Random.Entropy as entropy;
+import Std.Core.Error as error;
+import Std.Core.Hash as hashing;
+import Std.Crypto.Internal.Mp as mp;
+import Std.Crypto.Internal.Weierstrass as weierstrass;
+import Std.Crypto.Internal.Words as words;
 
 /// @brief ECDSA over P-256, P-384, P-521 and secp256k1 with deterministic nonces (RFC 6979), and the elliptic-
 /// curve keys that Std.Crypto.Asymmetric.Ecdh and Hpke share (Stdlib.md section 21.8).
@@ -63,7 +63,7 @@ export let Ecdsa = module (
     };
 
     /// @brief The internal group of a curve, built for one operation.
-    .NoDiscard
+    .[Internal, NoDiscard]
     export let group = func(curve: Curve) -> weierstrass.Curve => new(match (curve) {
         Curve.P256 => weierstrass.CurveId.P256,
         Curve.P384 => weierstrass.CurveId.P384,
@@ -112,14 +112,14 @@ export let Ecdsa = module (
             return out;
         };
 
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not key: EcPublicKey) {
                 return false;
             }
             return key.curve == curve && constant_time.ct_eq(encoded, key.to_sec1(false));
         };
 
-        export let.override hash_code = func -> uint32 {
+        export override let hash_code = func -> uint32 {
             let h: uint32 = hashing.combine(256, (curve as int) as uint32);
             for (let b in encoded) {
                 h = hashing.combine(h, b as uint32);
@@ -127,7 +127,7 @@ export let Ecdsa = module (
             return h;
         };
 
-        export let.override to_string = func -> string => "EcPublicKey(" .. name(curve) .. ")";
+        export override let to_string = func -> string => "EcPublicKey(" .. name(curve) .. ")";
     );
 
     /// @brief An elliptic-curve private key: the scalar d (1 <= d < n) as big-endian bytes of the curve's
@@ -171,7 +171,7 @@ export let Ecdsa = module (
         export let public_key = func -> EcPublicKey => new(curve, public_encoded);
 
         /// @brief A fixed placeholder, never the key.
-        export let.override to_string = func -> string => "EcPrivateKey(<redacted>)";
+        export override let to_string = func -> string => "EcPrivateKey(<redacted>)";
     );
 
     /// @brief Signs with RFC 6979 deterministic ECDSA; it also verifies against the matching public key.
@@ -233,7 +233,7 @@ export let Ecdsa = module (
         export let verify = func(message: uint8[list], signature: uint8[list]) -> bool =>
             new EcdsaVerifier(key.public_key(), hash, low_s).verify(message, signature);
 
-        export let.override to_string = func -> string => "EcdsaSigner(<redacted>)";
+        export override let to_string = func -> string => "EcdsaSigner(<redacted>)";
     );
 
     /// @brief Verifies ECDSA signatures under a public key.
@@ -295,7 +295,7 @@ export let Ecdsa = module (
             return parts.length == 2 && verify_core(g, key, digest, parts[0], parts[1], require_low_s);
         };
 
-        export let.override to_string = func -> string => "EcdsaVerifier(" .. name(key.curve) .. ")";
+        export override let to_string = func -> string => "EcdsaVerifier(" .. name(key.curve) .. ")";
     );
 
     /// @brief bits2int of RFC 6979, section 2.3.2: the leftmost qlen bits of the bytes as an integer of the

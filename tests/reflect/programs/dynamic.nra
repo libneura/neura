@@ -1,8 +1,8 @@
 // Descriptors, field reads and writes, invocation and construction (docs/design/Reflect030.md, edge cases 1-8).
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let types = import:Std.Reflect.Type.TypeDescriptor;
-let variants = import:Std.Reflect.Dynamic.Variant;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Reflect.Type.TypeDescriptor as types;
+import Std.Reflect.Dynamic.Variant as variants;
 
 let Point = record (x: int32, y: int32);
 let Shape = class (
@@ -11,12 +11,12 @@ let Shape = class (
 );
 let Square = class : Shape (
     export let side: int32 = 2;
-    export let.override area = func -> int32 => side * side;
+    export override let area = func -> int32 => side * side;
     export let scale = func(by: int32) -> int32 => side * by;
 );
 
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
     let p = new Point(3, 4);
     let d = types.of_value(p);
     console.print_line(d.name + " " + d.qualified_name + " fields=" + d.fields.length.to_string());

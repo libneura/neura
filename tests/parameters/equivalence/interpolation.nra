@@ -2,8 +2,8 @@
 // every hole is evaluated once, in written order, before any text is
 // formatted; an object's to_string runs while formatting, after every hole,
 // and sees what earlier formatting did.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let note = func(text: string, value: int) -> int {
     console.print_line("evaluate " + text);
@@ -12,7 +12,7 @@ let note = func(text: string, value: int) -> int {
 
 let Counter = class (
     export let count: int = 0;
-    export let.override to_string = func -> string {
+    export override let to_string = func -> string {
         count += 1;
         return "counter " + count.to_string();
     };
@@ -23,13 +23,13 @@ let Watcher = class (
     export let init = func(watched: Counter) {
         instance.watched = watched;
     };
-    export let.override to_string = func -> string => "sees " + watched.count.to_string();
+    export override let to_string = func -> string => "sees " + watched.count.to_string();
 );
 
 let Light = enum (Red, Green);
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line($"{note("first", 1)} then {note("second", 2):>3}");
         let counter = new Counter();
         let watcher = new Watcher(counter);

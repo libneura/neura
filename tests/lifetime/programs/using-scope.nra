@@ -1,14 +1,13 @@
 // A `using` around a `scope` block closes only after the scope's children
 // are joined, and a deferred call inside the scope runs before the join
 // (docs/design/Lifetime030.md, "Exit order", edge case 45).
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let closeable = import:Std.Io.Closeable;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Core.Unit;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Io.Closeable as closeable;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
 
-.Synchronized
-let Log = class implements closeable.Closeable (
+synchronized let Log = class implements closeable.Closeable (
     let lines: int = 0;
     export let write = func(line: string) -> void {
         lines = lines + 1;
@@ -41,7 +40,7 @@ let UsingScope = module:program.Entry (
         }
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         match (work()) {
             Result.Ok(count) => {
                 console.print_line("ok " + count.to_string());

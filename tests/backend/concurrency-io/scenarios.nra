@@ -5,13 +5,13 @@
 // socket waits until that socket is closed, and closing a socket releases it.
 // The first argument selects the scenario. Nothing here uses a real clock,
 // socket, or file.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let channels = import:Std.Concurrent.Channel;
-let durations = import:Std.Time.Duration;
-let errors = import:Std.Core.Error;
-let net = import:Std.Net.TcpStream;
-let result = import:Std.Core.Result;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Concurrent.Channel as channels;
+import Std.Time.Duration as durations;
+import Std.Core.Error as errors;
+import Std.Net.TcpStream as net;
+import Std.Core.Result as result;
 
 // An overlapping request that completes at once but is delivered, like every
 // answer, at the next scheduling point.
@@ -23,11 +23,12 @@ let pause = func {
 };
 
 // Waits until the fake provider has `tag` released: the length of what it
-// returns is ten times the tag.
+// returns is ten times the tag, which a read of up to 65,536 bytes allows (a
+// longer answer than the read asked for is an error).
 let wait_for = func(tag: int) -> result.Result<int> {
     return match (open_fake(tag)) {
         result.Result.Err(problem) => result.Result<int>.Err(problem),
-        result.Result.Ok(stream) => match (stream.read(1)) {
+        result.Result.Ok(stream) => match (stream.read(65536)) {
             result.Result.Ok(chunk) => result.Result<int>.Ok(chunk.length),
             result.Result.Err(problem) => result.Result<int>.Err(problem),
         },
@@ -37,8 +38,10 @@ let wait_for = func(tag: int) -> result.Result<int> {
 // Releases `tag` by closing the fake socket of that number.
 let release = func(tag: int) {
     match (open_fake(tag)) {
-        result.Result.Ok(stream) => { stream.close(); },
-        result.Result.Err(_) => { },
+        result.Result.Ok(stream) => {
+            stream.close();
+        },
+        result.Result.Err(_) => {},
     }
 };
 
@@ -102,9 +105,15 @@ let producer = func(tag: int, out: channels.Sender<int>) {
 
 let received = func(label: string, rx: channels.Receiver<int>) {
     match (rx.receive()) {
-        channels.Received.Value(value) => { console.print_line(label + " " + value.to_string()); },
-        channels.Received.Closed => { console.print_line(label + " closed"); },
-        channels.Received.Cancelled => { console.print_line(label + " cancelled"); },
+        channels.Received.Value(value) => {
+            console.print_line(label + " " + value.to_string());
+        },
+        channels.Received.Closed => {
+            console.print_line(label + " closed");
+        },
+        channels.Received.Cancelled => {
+            console.print_line(label + " cancelled");
+        },
     }
 };
 
@@ -138,13 +147,17 @@ let outcome_text = func(outcome: result.Result<int>) -> string {
 
 let with_connection_cases = func {
     console.print_line("ok body, close fails: " + outcome_text(net.with_connection<int>("fake", 66,
-        func(stream: net.TcpStream) -> result.Result<int> { return result.Result<int>.Ok(5); })));
+        func(stream: net.TcpStream) -> result.Result<int> {
+            return result.Result<int>.Ok(5);
+        })));
     console.print_line("err body, close fails: " + outcome_text(net.with_connection<int>("fake", 66,
         func(stream: net.TcpStream) -> result.Result<int> {
             return result.Result<int>.Err(errors.custom("test.failed", "the body failed"));
         })));
     console.print_line("ok body, close works: " + outcome_text(net.with_connection<int>("fake", 7,
-        func(stream: net.TcpStream) -> result.Result<int> { return result.Result<int>.Ok(6); })));
+        func(stream: net.TcpStream) -> result.Result<int> {
+            return result.Result<int>.Ok(6);
+        })));
     console.print_line("err body, close works: " + outcome_text(net.with_connection<int>("fake", 7,
         func(stream: net.TcpStream) -> result.Result<int> {
             return result.Result<int>.Err(errors.custom("test.failed", "the body failed"));
@@ -156,8 +169,8 @@ let with_connection_cases = func {
         })));
 };
 
-export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+export let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
         let which = args[0];
         if (which == "order") {
             scope {
@@ -210,6 +223,18 @@ export let Main = module : program.Entry (
             mixed();
         } else if (which == "with-connection") {
             with_connection_cases();
+        } else if (which == "compute") {
+            // One task parks with nothing outstanding while the root computes
+            // for many quanta and then makes a request: the background-work
+            // tests compare its ticks with and without live work.
+            let ends = channels.open<int>(0);
+            scope {
+                spawn received("idle", ends[1]);
+                console.print_line("compute start");
+                busy(60000);
+                report("after", 0, wait_for(0));
+                ends[0].send(1);
+            }
         } else if (which == "single") {
             scope {
                 report("single", 0, wait_for(0));

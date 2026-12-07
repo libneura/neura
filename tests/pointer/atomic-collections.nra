@@ -5,11 +5,11 @@
 // only if collection reclaims them while the slot keeps its current target.
 // With "tasks", four tasks do the same on one slot, so polls fall between the
 // operations too. The run prints a digest of what every load saw.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let.promote _ = import:Std.Core.Pointer;
+import Std.Io.Console as console;
+import Std.Program as program;
+import * from Std.Core.Pointer;
 
-#Immutable
+.Immutable
 let Version = class (
     export last number: int64;
     export last payload: string;
@@ -44,7 +44,7 @@ let churn = func(slot: AtomicPointer<Version>, start: int64, rounds: int64) -> i
 };
 
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let first: SharedPointer<Version> = new(new Version(0));
         let slot: AtomicPointer<Version> = new(first);
         first.release();

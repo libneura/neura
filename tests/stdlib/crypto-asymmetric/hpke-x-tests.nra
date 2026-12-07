@@ -1,9 +1,9 @@
 // test-options: --gpu=off --max-steps 200000000000
-let drbg = import:Std.Crypto.Random.ChaCha20Drbg;
-let hex = import:Std.Encoding.Hex;
-let hpke = import:Std.Crypto.Asymmetric.Hpke;
-let test = import:Std.Test;
-let vectors = import:HpkeVectors;
+import Std.Crypto.Random.ChaCha20Drbg as drbg;
+import Std.Encoding.Hex as hex;
+import Std.Crypto.Asymmetric.Hpke as hpke;
+import Std.Test as test;
+import HpkeVectors as vectors;
 
 // HPKE (RFC 9180) for DHKEM(X25519) and DHKEM(X448) against the official test vectors and, for P-384 and HKDF-SHA384, an
 // independent reference checked against them (support/hpke-vectors.nra, scripts/crypto-vectors/gen-asymmetric-hpke.py).
@@ -197,9 +197,9 @@ let HpkeXTests = module (
         last recipient = test.assert_ok(hpke.generate_key_pair(kem, random));
         last sender = test.assert_ok(hpke.generate_key_pair(kem));
         last message: uint8[list] = new([104, 105]);
-        last sealed = test.assert_ok(suite.seal(recipient.public_key(), new([1]), new([2]), message));
-        test.assert_equal_string("6869", hex.encode(test.assert_ok(suite.open(sealed.enc, recipient, new([1]), new([2]), sealed.ciphertext))));
-        test.assert_err(suite.open(sealed.enc, recipient, new([9]), new([2]), sealed.ciphertext));
+        last sealed_bytes = test.assert_ok(suite.seal(recipient.public_key(), new([1]), new([2]), message));
+        test.assert_equal_string("6869", hex.encode(test.assert_ok(suite.open(sealed_bytes.enc, recipient, new([1]), new([2]), sealed_bytes.ciphertext))));
+        test.assert_err(suite.open(sealed_bytes.enc, recipient, new([9]), new([2]), sealed_bytes.ciphertext));
         last psk: uint8[list] = new([7, 7, 7, 7]);
         last psk_id: uint8[list] = new([1]);
         last a = test.assert_ok(suite.setup_psk_sender(recipient.public_key(), new, psk, psk_id));

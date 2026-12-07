@@ -1,6 +1,6 @@
-let.promote _ = import:Std.Core.Error;
-let.promote _ = import:Std.Core.Result;
-let kernels = import:Std.Internal.Kernels.Digest;
+import * from Std.Core.Error;
+import * from Std.Core.Result;
+import Std.Internal.Kernels.Digest as kernels;
 
 /// @brief DEFLATE compression and decompression (RFC 1951), raw and inside the zlib (RFC 1950) and gzip
 /// (RFC 1952) formats. Internal: only library source may import it. It is meant for
@@ -581,7 +581,7 @@ export let Deflate = module (
         };
 
         /// @brief Names the decoder.
-        export let.override to_string = func -> string => "Deflate.Inflater(" .. window_bits.to_string() .. ")";
+        export override let to_string = func -> string => "Deflate.Inflater(" .. window_bits.to_string() .. ")";
     );
 
     /// @brief A DEFLATE encoder. With a window of `window_bits` bits it uses no distance beyond 2^window_bits.
@@ -942,7 +942,7 @@ export let Deflate = module (
         };
 
         /// @brief Names the encoder.
-        export let.override to_string = func -> string => "Deflate.Deflater(" .. window_bits.to_string() .. ")";
+        export override let to_string = func -> string => "Deflate.Deflater(" .. window_bits.to_string() .. ")";
     );
 
     /// @brief The canonical codes of the lengths (RFC 1951 section 3.2.2), each bit-reversed for writing least

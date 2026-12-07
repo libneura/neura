@@ -1,7 +1,7 @@
 error[E0497]: '?' outside a function that returns a Result
- --> $DIR/propagate-file-level.nra:6:23
+ --> $DIR/propagate-file-level.nra:7:23
   |
-6 | let value = parse("1")?;
+7 | let value = parse("1")?;
   |                       ^ this context has no result to return an error through
   |
   = help: handle the result with 'match'

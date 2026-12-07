@@ -1,5 +1,5 @@
-let sha256 = import:Std.Digest.Sha256;
-let strings = import:Std.Core.String;
+import Std.Digest.Sha256 as sha256;
+import Std.Core.String as strings;
 
 /// @brief A deterministic 128-bit type fingerprint (docs/design/Reflect030.md, The descriptor model): the first
 /// 16 bytes of SHA-256 of a type's identity string (`kind:qualified-name@declaring-file`). It is the same for the

@@ -51,6 +51,63 @@ class FormatterTests(unittest.TestCase):
         self.assertEqual(self.formatted("let count=1;"), "let count = 1;\n")
         self.assertEqual(self.formatted(""), "")
 
+    def test_modifiers_in_canonical_order(self):
+        # docs/lang/CoreLanguage.md, Modifiers: the parser reads modifiers in
+        # any order and the formatter writes the canonical one, keeping each
+        # word a word and a tag a tag.
+        source = """static export let made: int = 0;
+sealed let Shape = class (
+    override export let sides = func -> int => 4;
+);
+synchronized let Counter = class ();
+extension export let shout = func(text: string) -> string => text;
+sealed let Kept = class ();
+"""
+        self.assertEqual(self.formatted(source), """export static let made: int = 0;
+sealed let Shape = class (
+    export override let sides = func -> int => 4;
+);
+synchronized let Counter = class ();
+export extension let shout = func(text: string) -> string => text;
+sealed let Kept = class ();
+""")
+
+    def test_import_statements(self):
+        # docs/lang/Modules.md, Imports: a list of names stays on one line
+        # when written so, and otherwise has one name per line and a
+        # trailing ','; `from` stays on the line of its '}'.
+        source = """import   Std.Io.Console ;
+import Std.Io.Console as   console;
+import *   from Std.Time.*;
+import {Clock as Watch,Zero} from Std.Time.Clock;
+import {
+Clock as Wall,
+Zero as Z
+}
+from Std.Time.Clock;
+import extensions from App.Words;
+import c( "m.h" , "libm.a" ) as m;
+import "lib.nir" . Helpers;
+"""
+        self.assertEqual(self.formatted(source), """import Std.Io.Console;
+import Std.Io.Console as console;
+import * from Std.Time.*;
+import { Clock as Watch, Zero } from Std.Time.Clock;
+import {
+    Clock as Wall,
+    Zero as Z,
+} from Std.Time.Clock;
+import extensions from App.Words;
+import c("m.h", "libm.a") as m;
+import "lib.nir".Helpers;
+""")
+
+    def test_modifiers_split_by_a_comment_stay_in_place(self):
+        source = "static // made at startup\nexport let made: int = 0;\n"
+        formatted = self.formatted(source)
+        self.assertTrue(formatted.startswith("static // made at startup\n"), formatted)
+        self.assertIn("export let made: int = 0;", formatted)
+
     def test_matching_operators_patterns_and_match_is(self):
         # docs/design/Matching030.md, Grammar: `a?.b` and `r?` without
         # spaces, `a ?? b` with spaces, single spaces around a guard, and
@@ -148,21 +205,21 @@ let other=1;
         self.assertIn('/// This comment is deliberately detached.\n\nlet other', formatted)
 
     def test_class_accessors_tags_and_member_separation(self):
-        source = '''#Final
+        source = '''.Final
 let Gauge=class(export let level:int=0;|get:level;|set:{if(value<0){return;}level=value;};export let reset=func(){level=0;};export let read=func()->int=>level;);'''
         formatted = self.formatted(source)
-        self.assertIn('#Final\nlet Gauge = class (\n', formatted)
+        self.assertIn('.Final\nlet Gauge = class (\n', formatted)
         self.assertIn('    export let level: int = 0;\n        | get: level;\n        | set: {\n', formatted)
         self.assertIn('        };\n\n    export let reset', formatted)
         self.assertIn('    };\n\n    export let read', formatted)
 
-    def test_dot_and_mixed_tags_keep_their_spelling(self):
-        source = """#Note("declaration")
+    def test_dot_tags_keep_their_layout(self):
+        source = """.Note("declaration")
 .[Final, Since("0.3.1")]
 let Cell = class (
     export let value = 1;
 );
-let State = enum (.Likely Ready, #Unlikely Waiting);
+let State = enum (.Likely Ready, .Unlikely Waiting);
 let read = func(.Note("parameter") item: Cell) -> int32 {
     .Note("local")
     let result = item
@@ -171,48 +228,27 @@ let read = func(.Note("parameter") item: Cell) -> int32 {
 };
 """
         self.assertEqual(self.formatted(source), source)
-        self.assertEqual(self.formatted(source, "--tag-style=keep"), source)
         self.assertEqual(execute("--check", source=source.encode()).returncode, 0)
-        hash_source = self.formatted(source, "--tag-style=hash")
-        self.assertEqual(execute("--check", source=hash_source.encode()).returncode, 0)
+
+    def test_retired_hash_sigil_is_refused(self):
+        # '#' before a tag is E0272, also inside an interpolation in an HTML
+        # body, so the formatter leaves the source alone.
+        for source in ('#Note("declaration")\nlet value = 1;\n',
+                       'let f = html() { <p>{ $"Hello {(func(#Note("input") x: int) -> int => x)(3)}" }</p> };'):
+            with self.subTest(source=source):
+                result = execute("--stdin", "--stdin-filepath", "format-contract.nra", source=source.encode())
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(b"E0272", result.stderr)
 
     def test_comments_among_standalone_tags_keep_the_declaration_indent(self):
-        for sigil in ("#", "."):
-            with self.subTest(sigil=sigil):
-                source = f"""let Values = module (
-    {sigil}[Since("0.3.1"), Stable]
+        source = """let Values = module (
+    .[Since("0.3.1"), Stable]
     /// A reading in milliseconds.
-    {sigil}Unit("ms")
+    .Unit("ms")
     export let period = 1;
 );
 """
-                self.assertEqual(self.formatted(source), source)
-
-    def test_tag_conversions_only_replace_sigil_bytes(self):
-        # Preserve a BOM, mixed line endings, unformatted layout, no final
-        # newline, and the sigils inside comments, strings and member access.
-        mixed = (b'\xef\xbb\xbf#Note("literal .Note and #Note")\r\n'
-                 b'.[Final, Since("0.3.1")]  let Cell=class(export let value=1;);\n'
-                 b'let get=func(#Note("param") cell:Cell)=>cell\r\n'
-                 b'    .value; // #Note and .Note')
-        dot = mixed.replace(b'\xbf#Note(', b'\xbf.Note(').replace(b'func(#Note(', b'func(.Note(')
-        hash_source = mixed.replace(b'\n.[Final', b'\n#[Final')
-        self.assertEqual(self.formatted(mixed, "--tag-style=dot").encode(), dot)
-        self.assertEqual(self.formatted(mixed, "--tag-style=hash").encode(), hash_source)
-
-        with tempfile.TemporaryDirectory() as directory:
-            path = pathlib.Path(directory) / 'mixed.nra'
-            path.write_bytes(mixed)
-            self.assertEqual(execute("--check", "--tag-style=dot", str(path)).returncode, 1)
-            self.assertEqual(path.read_bytes(), mixed)
-            self.assertEqual(execute("--write", "--tag-style=dot", str(path)).returncode, 0)
-            self.assertEqual(path.read_bytes(), dot)
-            self.assertEqual(execute("--check", "--tag-style=dot", str(path)).returncode, 0)
-
-    def test_tag_conversion_inside_html_expression_interpolation(self):
-        source = 'let f = html() { <p>{ $"Hello {(func(#Note("input") x: int) -> int => x)(3)}" }</p> };'
-        self.assertEqual(self.formatted(source, "--tag-style=dot"), source.replace("#Note", ".Note"))
-        self.assertEqual(self.formatted(source.replace("#Note", ".Note"), "--tag-style=hash"), source)
+        self.assertEqual(self.formatted(source), source)
 
     def test_generics_shifts_references_and_unary_operators(self):
         source = '''let map=func<T:Renderable>(value:List<List<T>>)->List<T> =>value[0];
@@ -291,16 +327,14 @@ let t=['\t','\\','\'','\x41','\xff'];let n='a'..'z';let y=t[0]+'B';let s=$"{'}'}
         self.assertIn('} else if (let other = false; other) {', formatted)
 
     def test_if_initializer_tags_stay_inline(self):
-        for sigil in ("#", "."):
-            with self.subTest(sigil=sigil):
-                source = (f'let run=func{{if({sigil}Note("m") let p=1;p>0){{return;}}'
-                          f'else if({sigil}[Note("n"), Unit("ms")] let q=2;q>0){{return;}}}};')
-                formatted = self.formatted(source, "--tag-style=keep")
-                self.assertIn(f'    if ({sigil}Note("m") let p = 1; p > 0) {{\n', formatted)
-                self.assertIn(f'    }} else if ({sigil}[Note("n"), Unit("ms")] let q = 2; q > 0) {{\n', formatted)
+        source = ('let run=func{if(.Note("m") let p=1;p>0){return;}'
+                  'else if(.[Note("n"), Unit("ms")] let q=2;q>0){return;}};')
+        formatted = self.formatted(source)
+        self.assertIn('    if (.Note("m") let p = 1; p > 0) {\n', formatted)
+        self.assertIn('    } else if (.[Note("n"), Unit("ms")] let q = 2; q > 0) {\n', formatted)
 
     def test_for_header_and_overload_groups(self):
-        source = '''let Example=module(export let run=func(){for(let i=0;i<10;i++){if(i==3){continue;}else{let last=i;last++;}}}or func(value:int){do{value--;}while(value>0);};);'''
+        source = '''let Example=module(export let run=func(){for(let i=0;i<10;i++){if(i==3){continue;}else{let last_=i;last_++;}}}or func(value:int){do{value--;}while(value>0);};);'''
         formatted = self.formatted(source)
         self.assertIn('for (let i = 0; i < 10; i++) {', formatted)
         self.assertIn('} else {', formatted)
@@ -308,10 +342,10 @@ let t=['\t','\\','\'','\x41','\xff'];let n='a'..'z';let y=t[0]+'B';let s=$"{'}'}
         self.assertIn('} while (value > 0);', formatted)
 
     def test_enum_payloads_and_inline_tags(self):
-        source = '''let Shape=enum(#Likely Empty,Point{x:int,y:int},Line(int,int));
+        source = '''let Shape=enum(.Likely Empty,Point{x:int,y:int},Line(int,int));
 let make=func->Shape=>Shape.Point{x:1,y:2};'''
         formatted = self.formatted(source)
-        self.assertIn('enum (#Likely Empty, Point { x: int, y: int }, Line(int, int))', formatted)
+        self.assertIn('enum (.Likely Empty, Point { x: int, y: int }, Line(int, int))', formatted)
         self.assertIn('Shape.Point { x: 1, y: 2 }', formatted)
 
     def test_named_match_pattern_does_not_flatten_body(self):
@@ -415,7 +449,7 @@ let handle=func(value:Shape){match(value){Shape.Point{x,y}=>{if(x>y){return;}},S
 
     def test_invalid_options(self):
         for flags in [('--write', '--stdin'), ('--check', '--write'), ('--tab-size', '0'),
-                      ('--tab-size', '17'), ('--tab-size', 'two'), ('--tag-style=unknown',), ('--unknown',)]:
+                      ('--tab-size', '17'), ('--tab-size', 'two'), ('--tag-style=dot',), ('--unknown',)]:
             with self.subTest(flags=flags):
                 result = execute(*flags, source=b'let value=1;')
                 self.assertNotEqual(result.returncode, 0)
@@ -431,7 +465,7 @@ let split=func(a:float64,b:float64,label:string)->string{return label;};
 let commented=func(
 // the corners
 a,   b: float64, // after a group
-#Note("text") label : string
+.Note("text") label : string
 )->string{return label;};
 """
         formatted = self.formatted(source)
@@ -481,7 +515,7 @@ let Q=record (
   // first
   id:int64,
   /// the name
-  #Deprecated("no") name:string
+  .Deprecated("no") name:string
 );
 let total=record(first);
 '''
@@ -490,7 +524,7 @@ let Q = record (
     // first
     id: int64,
     /// the name
-    #Deprecated("no") name: string,
+    .Deprecated("no") name: string,
 );
 let total = record(first);
 ''')
@@ -517,11 +551,11 @@ let with = 1;
 ''')
 
     def test_virtual_accessor_words_are_joined(self):
-        # docs/design/Records030.md, Grammar: the words of a clause may be
-        # separated by spaces or comments; neura fmt writes them joined.
+        # The words of a clause may be separated by any spacing;
+        # neura fmt writes them with one space.
         source = '''let Shape=class(
 export let label:string="s";
-| get . virtual : label;
+| virtual   get : label;
 );
 let Named=interface(
 let name:string;
@@ -530,7 +564,7 @@ let name:string;
 '''
         self.assertEqual(self.formatted(source), '''let Shape = class (
     export let label: string = "s";
-        | get.virtual: label;
+        | virtual get: label;
 );
 let Named = interface (
     let name: string;
@@ -583,25 +617,25 @@ let s = new(0);
         # section 6), also after a member that spans several lines, and a
         # group that an earlier formatter split is joined again.
         source = '''let M=module(
-#[Final,Immutable,Since("0.3.0")]
+.[Final,Immutable,Since("0.3.0")]
 export let C=class(export last x:int;);
-#[Since("0.3.0"),NoDiscard]
+.[Since("0.3.0"),NoDiscard]
 export let f=func(a:int)->int=>a;
-#[
+.[
 
 NoDiscard, Pure]
 export let g=func(a:int)->int=>a;
 );
 '''
         self.assertEqual(self.formatted(source), '''let M = module (
-    #[Final, Immutable, Since("0.3.0")]
+    .[Final, Immutable, Since("0.3.0")]
     export let C = class (
         export last x: int;
     );
 
-    #[Since("0.3.0"), NoDiscard]
+    .[Since("0.3.0"), NoDiscard]
     export let f = func(a: int) -> int => a;
-    #[NoDiscard, Pure]
+    .[NoDiscard, Pure]
     export let g = func(a: int) -> int => a;
 );
 ''')
@@ -743,7 +777,7 @@ let h = func(values: int[list]) -> int {
 );
 '''
     def test_islands_shift_indentation_only(self):
-        source = """let ui = import:Std.Ui;
+        source = """import Std.Ui as ui;
 
 let part_row = html(name: string, count: int32) {
         <li class="part" title="two
@@ -769,7 +803,7 @@ let Inner = module (
 };
 );
 """
-        expected = """let ui = import:Std.Ui;
+        expected = """import Std.Ui as ui;
 
 let part_row = html(name: string, count: int32) {
     <li class="part" title="two

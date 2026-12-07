@@ -1,18 +1,18 @@
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Crypto.Algorithm;
-let.promote _ = import:Std.Crypto.Verifier;
-let core = import:Std.Crypto.Internal.FrostGroup;
-let crypto_policy = import:Std.Crypto.Core.CryptoPolicy;
-let drbg = import:Std.Crypto.Random.ChaCha20Drbg;
-let entropy = import:Std.Crypto.Random.Entropy;
-let error = import:Std.Core.Error;
-let hashing = import:Std.Core.Hash;
-let hex = import:Std.Encoding.Hex;
-let mp = import:Std.Crypto.Internal.Mp;
-let secret = import:Std.Crypto.Core.SecretBytes;
-let sets = import:Std.Collections.HashSet;
-let words = import:Std.Crypto.Internal.Words;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
+import * from Std.Crypto.Algorithm;
+import * from Std.Crypto.Verifier;
+import Std.Crypto.Internal.FrostGroup as core;
+import Std.Crypto.Core.CryptoPolicy as crypto_policy;
+import Std.Crypto.Random.ChaCha20Drbg as drbg;
+import Std.Crypto.Random.Entropy as entropy;
+import Std.Core.Error as error;
+import Std.Core.Hash as hashing;
+import Std.Encoding.Hex as hex;
+import Std.Crypto.Internal.Mp as mp;
+import Std.Crypto.Core.SecretBytes as secret;
+import Std.Collections.HashSet as sets;
+import Std.Crypto.Internal.Words as words;
 
 /// @brief RFC 9591 FROST two-round threshold signatures (Stdlib.md section 21.13).
 ///
@@ -34,7 +34,7 @@ export let Frost = module (
 
     .Final
     let Owner = class (
-        export let.override to_string = func -> string => "Frost.Owner";
+        export override let to_string = func -> string => "Frost.Owner";
     );
 
     /// @brief An enrolled participant's public verification key and identifier.
@@ -80,18 +80,18 @@ export let Frost = module (
         /// @brief Whether the identifier and public key both match.
         /// @see [Std.Crypto.Advanced.Frost](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Advanced-Frost)
         .Since("0.3.0")
-        export let.override equals = func(other: class) -> bool =>
+        export override let equals = func(other: class) -> bool =>
             other is Member && suite == (other as Member).suite && same(to_bytes(), (other as Member).to_bytes());
 
         /// @brief A hash of the identifier and public key.
         /// @see [Std.Crypto.Advanced.Frost](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Advanced-Frost)
         .Since("0.3.0")
-        export let.override hash_code = func -> uint32 => hashing.combine(suite.to_string().hash_code(), hash_bytes(to_bytes()));
+        export override let hash_code = func -> uint32 => hashing.combine(suite.to_string().hash_code(), hash_bytes(to_bytes()));
 
         /// @brief The public member type.
         /// @see [Std.Crypto.Advanced.Frost](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Advanced-Frost)
         .Since("0.3.0")
-        export let.override to_string = func -> string => "Frost.Member";
+        export override let to_string = func -> string => "Frost.Member";
     );
 
     /// @brief One public round-one commitment, identified by its participant.
@@ -134,18 +134,18 @@ export let Frost = module (
         /// @brief Whether the three canonical encodings match.
         /// @see [Std.Crypto.Advanced.Frost](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Advanced-Frost)
         .Since("0.3.0")
-        export let.override equals = func(other: class) -> bool =>
+        export override let equals = func(other: class) -> bool =>
             other is Commitment && suite == (other as Commitment).suite && same(wire, (other as Commitment).wire);
 
         /// @brief A hash of the encoded commitment.
         /// @see [Std.Crypto.Advanced.Frost](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Advanced-Frost)
         .Since("0.3.0")
-        export let.override hash_code = func -> uint32 => hashing.combine(suite.to_string().hash_code(), hash_bytes(wire));
+        export override let hash_code = func -> uint32 => hashing.combine(suite.to_string().hash_code(), hash_bytes(wire));
 
         /// @brief The public commitment type.
         /// @see [Std.Crypto.Advanced.Frost](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Advanced-Frost)
         .Since("0.3.0")
-        export let.override to_string = func -> string => "Frost.Commitment";
+        export override let to_string = func -> string => "Frost.Commitment";
     );
 
     /// @brief The public scalar output of one signer in round two.
@@ -180,7 +180,7 @@ export let Frost = module (
         /// @brief Whether the identifier and signature scalar both match.
         /// @see [Std.Crypto.Advanced.Frost](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Advanced-Frost)
         .Since("0.3.0")
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: SignatureShare) {
                 return false;
             }
@@ -190,13 +190,13 @@ export let Frost = module (
         /// @brief A hash of the identifier and signature scalar.
         /// @see [Std.Crypto.Advanced.Frost](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Advanced-Frost)
         .Since("0.3.0")
-        export let.override hash_code = func -> uint32 =>
+        export override let hash_code = func -> uint32 =>
             hashing.combine(suite.to_string().hash_code(), hashing.combine(hash_bytes(tag), hash_bytes(encoding)));
 
         /// @brief The public share type.
         /// @see [Std.Crypto.Advanced.Frost](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Advanced-Frost)
         .Since("0.3.0")
-        export let.override to_string = func -> string => "Frost.SignatureShare";
+        export override let to_string = func -> string => "Frost.SignatureShare";
     );
 
     /// @brief A group's authenticated public key, threshold and roster.
@@ -277,7 +277,7 @@ export let Frost = module (
         /// @brief Whether public key, threshold and ordered roster match.
         /// @see [Std.Crypto.Advanced.Frost](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Advanced-Frost)
         .Since("0.3.0")
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: SigningGroup) {
                 return false;
             }
@@ -296,7 +296,7 @@ export let Frost = module (
         /// @brief A hash of the key, threshold and roster.
         /// @see [Std.Crypto.Advanced.Frost](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Advanced-Frost)
         .Since("0.3.0")
-        export let.override hash_code = func -> uint32 {
+        export override let hash_code = func -> uint32 {
             let hash = hashing.combine(suite.to_string().hash_code(), hashing.combine(hash_bytes(key_bytes), threshold as uint32));
             for (let participant in roster) {
                 hash = hashing.combine(hash, participant.hash_code());
@@ -307,7 +307,7 @@ export let Frost = module (
         /// @brief The threshold and number of members.
         /// @see [Std.Crypto.Advanced.Frost](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Advanced-Frost)
         .Since("0.3.0")
-        export let.override to_string = func -> string => $"Frost.SigningGroup({threshold} of {roster.length})";
+        export override let to_string = func -> string => $"Frost.SigningGroup({threshold} of {roster.length})";
     );
 
     /// @brief One-use, private round-one nonce state.
@@ -356,7 +356,7 @@ export let Frost = module (
         /// @brief A fixed placeholder for the nonce pair.
         /// @see [Std.Crypto.Advanced.Frost](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Advanced-Frost)
         .Since("0.3.0")
-        export let.override to_string = func -> string => "Frost.NonceState(<redacted>)";
+        export override let to_string = func -> string => "Frost.NonceState(<redacted>)";
     );
 
     /// @brief An enrolled signing share and its nonce reuse guard. Keep each share in one task.
@@ -527,7 +527,7 @@ export let Frost = module (
         /// @brief A fixed placeholder for private signing material.
         /// @see [Std.Crypto.Advanced.Frost](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Advanced-Frost)
         .Since("0.3.0")
-        export let.override to_string = func -> string => "Frost.SigningShare(<redacted>)";
+        export override let to_string = func -> string => "Frost.SigningShare(<redacted>)";
     );
 
     .Final
@@ -547,7 +547,7 @@ export let Frost = module (
             challenge_weight = weight;
         };
 
-        export let.override to_string = func -> string => "Frost.Party";
+        export override let to_string = func -> string => "Frost.Party";
     );
 
     /// @brief One coordinator transcript for a validated signing set and message.
@@ -653,7 +653,7 @@ export let Frost = module (
         /// @brief Whether group, message and ordered commitments match.
         /// @see [Std.Crypto.Advanced.Frost](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Advanced-Frost)
         .Since("0.3.0")
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: SigningRound) {
                 return false;
             }
@@ -671,7 +671,7 @@ export let Frost = module (
         /// @brief A hash of the group, message and ordered commitments.
         /// @see [Std.Crypto.Advanced.Frost](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Advanced-Frost)
         .Since("0.3.0")
-        export let.override hash_code = func -> uint32 {
+        export override let hash_code = func -> uint32 {
             let hash = hashing.combine(group.hash_code(), hash_bytes(message_bytes));
             for (let party in parties) {
                 hash = hashing.combine(hash, party.commitment.hash_code());
@@ -682,7 +682,7 @@ export let Frost = module (
         /// @brief The transcript type and signing set size.
         /// @see [Std.Crypto.Advanced.Frost](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Advanced-Frost)
         .Since("0.3.0")
-        export let.override to_string = func -> string => $"Frost.SigningRound({parties.length} signers)";
+        export override let to_string = func -> string => $"Frost.SigningRound({parties.length} signers)";
     );
 
     /// @brief Private shares and public configuration produced by a trusted dealer.
@@ -725,7 +725,7 @@ export let Frost = module (
         /// @brief A fixed placeholder for dealer secrets.
         /// @see [Std.Crypto.Advanced.Frost](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Advanced-Frost)
         .Since("0.3.0")
-        export let.override to_string = func -> string => "Frost.DealerPackage(<redacted>)";
+        export override let to_string = func -> string => "Frost.DealerPackage(<redacted>)";
     );
 
     /// @brief The canonical identifier for a nonzero integer. With no suite argument, it uses ristretto255. Zero traps.

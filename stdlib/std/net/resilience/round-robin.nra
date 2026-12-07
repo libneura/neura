@@ -1,8 +1,8 @@
-let durations = import:Std.Time.Duration;
-let errors = import:Std.Core.Error;
-let balancers = import:Std.Net.Resilience.LoadBalancer;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Core.Unit;
+import Std.Time.Duration as durations;
+import Std.Core.Error as errors;
+import Std.Net.Resilience.LoadBalancer as balancers;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
 
 /// @brief A load balancer that picks the endpoints in list order, cycling, regardless of load.
 /// @see [Std.Net.Resilience.RoundRobin](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Resilience-RoundRobin)
@@ -54,7 +54,7 @@ export let RoundRobin = module (
         export let pending = func(index: int) -> int => waiting[index];
 
         /// @brief Text such as "RoundRobin(3 endpoints)".
-        export let.override to_string = func -> string => "RoundRobin(" .. endpoints.length.to_string() .. " endpoints)";
+        export override let to_string = func -> string => "RoundRobin(" .. endpoints.length.to_string() .. " endpoints)";
     );
 
     /// @brief A round-robin balancer over a copy of `endpoints`.

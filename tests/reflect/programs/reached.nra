@@ -2,11 +2,11 @@
 // (docs/design/Reflect030.md, The descriptor model). Here no file the program loads re-exports
 // Std.Reflect.Internal.Model.TypeDescriptor: a live descriptor answers as class, and a field of that type
 // is not dynamic, so the codec leaves it out.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let bridge = import:Std.Reflect.Codec.JsonBridge;
-let registry = import:Std.Reflect.Core.TypeRegistry;
-let variants = import:Std.Reflect.Dynamic.Variant;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Reflect.Codec.JsonBridge as bridge;
+import Std.Reflect.Core.TypeRegistry as registry;
+import Std.Reflect.Dynamic.Variant as variants;
 
 export let Holder = class (
     export let label: string = "h";
@@ -15,7 +15,7 @@ export let Holder = class (
 );
 
 export let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         last d = registry.at(1);
         console.print_line(d.qualified_name);
         console.print_line(variants.of(d).descriptor().qualified_name);

@@ -1,7 +1,7 @@
-let duration = import:Std.Time.Duration;
-let event_loop = import:Std.Net.Socket.EventLoop;
-let options = import:Std.Net.Socket.SocketOptions;
-let test = import:Std.Test;
+import Std.Time.Duration as duration;
+import Std.Net.Socket.EventLoop as event_loop;
+import Std.Net.Socket.SocketOptions as options;
+import Std.Test as test;
 
 // Part 4 of the 0.3.0 stdlib pass: to_string, equals and hash_code of the Std.Net.Socket value classes agree.
 let ToStringHashTests = module (

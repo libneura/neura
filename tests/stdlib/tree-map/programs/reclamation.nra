@@ -1,8 +1,8 @@
 // run-options: --max-heap-cells 12000
-let console = import:Std.Io.Console;
-let int32 = import:Std.Core.Int32;
-let program = import:Std.Program;
-let tree_map = import:Std.Collections.TreeMap;
+import Std.Io.Console as console;
+import Std.Core.Int32 as int32;
+import Std.Program as program;
+import Std.Collections.TreeMap as tree_map;
 
 // A removed node becomes unreachable at once (Stdlib.md section 9.7). The
 // map keeps 8 entries; each round adds a 2,000-element value and removes the
@@ -21,7 +21,7 @@ export let Main = module:program.Entry (
         return values;
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let map = tree_map.create<int, int[list]>(int32.compare);
         let i = 0;
         while (i < 7) {

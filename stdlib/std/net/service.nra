@@ -1,4 +1,4 @@
-let.promote _ = import:Std.Core.Result;
+import * from Std.Core.Result;
 
 /// @brief A Finagle-style request-to-response function shared by RPC and HTTP (docs/design/Net030.md).
 ///
@@ -28,7 +28,7 @@ export let Service = module (
         export let call = func(request: Req) -> Result<Resp> => handler(request);
 
         /// @brief The fixed text "FunctionService".
-        export let.override to_string = func -> string => "FunctionService";
+        export override let to_string = func -> string => "FunctionService";
     );
 
     /// @brief A service whose calls run `body`.

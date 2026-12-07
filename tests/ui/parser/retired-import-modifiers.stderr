@@ -1,0 +1,34 @@
+error[E0273]: the dot modifier 'let.promote' is retired; write an import statement
+ --> $DIR/retired-import-modifiers.nra:4:4
+  |
+4 | let.promote first;
+  |    ^^^^^^^^ retired modifier form
+  |
+  = note: 'import * from M;' promotes the exports of a module, and 'import extensions from M;' enables its extension functions
+
+error[E0273]: the dot modifier 'let.extensions' is retired; write an import statement
+ --> $DIR/retired-import-modifiers.nra:5:4
+  |
+5 | let.extensions second: int;
+  |    ^^^^^^^^^^^ retired modifier form
+  |
+  = note: 'import * from M;' promotes the exports of a module, and 'import extensions from M;' enables its extension functions
+
+error[E0273]: the dot modifier 'let.extensions' is retired; write an import statement
+ --> $DIR/retired-import-modifiers.nra:7:8
+  |
+7 |     let.extensions inside = 4;
+  |        ^^^^^^^^^^^ retired modifier form
+  |
+  = note: 'import * from M;' promotes the exports of a module, and 'import extensions from M;' enables its extension functions
+
+error[E0275]: 'import:' expressions are retired; write an import statement
+  --> $DIR/retired-import-modifiers.nra:10:28
+   |
+10 |     let.extensions words = import:App.Words;
+   |                            ^^^^^^^^^^^^^^^^ retired import form
+   |
+   = note: an import is a statement at the top of a file or in a module body, as in 'import Std.Io.Console;', which binds 'Console'
+
+Some errors have detailed explanations: E0273, E0275.
+For more information about an error, try `neura explain E0273`.

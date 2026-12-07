@@ -1,5 +1,5 @@
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let log: string = "";
 
@@ -17,7 +17,7 @@ let Session = class(
 );
 
 let Guest = class:Session(
-    | set.override: {
+    | override set: {
         log += "G";
         return value;
     };
@@ -47,7 +47,7 @@ let print_log = func {
 };
 
 let References = module:program.Entry(
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         print_log();
         let item: Session = new;
         last copy = forward(item);

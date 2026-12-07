@@ -1,11 +1,11 @@
 // status: 134
 // stderr: explicit program failure \(trap reason 3\): invalid argument: Blake3 is not a pre-hash function of HashML-DSA or HashSLH-DSA
-let.promote _ = import:Std.Crypto.Algorithm;
-let ml_dsa = import:Std.Crypto.Pqc.MlDsa;
-let program = import:Std.Program;
+import * from Std.Crypto.Algorithm;
+import Std.Crypto.Pqc.MlDsa as ml_dsa;
+import Std.Program as program;
 
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let seed: uint8[list] = new;
         for (let i = 0; i < 32; i++) {
             seed.append(i as uint8);

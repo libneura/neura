@@ -1,7 +1,7 @@
-let random = import:Std.Random.Random;
-let reference = import:ReferenceUtf8;
-let test = import:Std.Test;
-let utf8s = import:Std.Encoding.Utf8;
+import Std.Random.Random as random;
+import ReferenceUtf8 as reference;
+import Std.Test as test;
+import Std.Encoding.Utf8 as utf8s;
 
 // The kernel oracle (CONTRIBUTING.md, "Kernel oracles"). Utf8.validate runs
 // the neura.encoding.utf8_validate kernel; ReferenceUtf8 (support/) is the

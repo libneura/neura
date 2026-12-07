@@ -1,10 +1,10 @@
-let errors = import:Std.Core.Error;
-let hashing = import:Std.Core.Hash;
-let http_headers = import:Std.Net.Http.Headers;
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
-let strings = import:Std.Text.Strings;
-let wire = import:Std.Net.Http.Wire;
+import Std.Core.Error as errors;
+import Std.Core.Hash as hashing;
+import Std.Net.Http.Headers as http_headers;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
+import Std.Text.Strings as strings;
+import Std.Net.Http.Wire as wire;
 
 /// @brief Multipart bodies (RFC 2046 section 5.1) and `multipart/form-data` (RFC 7578): the boundary parameter, a
 /// streaming parser and form parts.
@@ -67,7 +67,7 @@ export let Multipart = module (
         };
 
         /// @brief Equal when every limit is equal.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not limits: MultipartLimits) {
                 return false;
             }
@@ -76,7 +76,7 @@ export let Multipart = module (
         };
 
         /// @brief Combines every limit.
-        export let.override hash_code = func -> uint32 {
+        export override let hash_code = func -> uint32 {
             let hash = hashing.combine(17, max_parts as uint32);
             hash = hashing.combine(hash, max_header_bytes as uint32);
             return hashing.combine(hash, max_header_fields as uint32);
@@ -85,7 +85,7 @@ export let Multipart = module (
         /// @brief The limits as text. Built by concatenation, not `$"…"`: interpolation goes through
         /// Console.vformat, whose object arm makes the task-safety check of this #ThreadSafe class reach every
         /// `to_string` in the program (E0608 once the reflect model is linked).
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             "MultipartLimits{parts=" .. max_parts.to_string() .. ", header_bytes=" .. max_header_bytes.to_string()
             .. ", header_fields=" .. max_header_fields.to_string() .. "}";
     );
@@ -137,7 +137,7 @@ export let Multipart = module (
         };
 
         /// @brief Equal header maps and equal body bytes.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not part: Part) {
                 return false;
             }
@@ -153,7 +153,7 @@ export let Multipart = module (
         };
 
         /// @brief Combines the header map and the body bytes.
-        export let.override hash_code = func -> uint32 {
+        export override let hash_code = func -> uint32 {
             let hash = hashing.combine(17, headers.hash_code());
             for (let b in body) {
                 hash = hashing.combine(hash, b as uint32);
@@ -162,7 +162,7 @@ export let Multipart = module (
         };
 
         /// @brief The header map and the body length.
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             "Part{" .. headers.to_string() .. ", " .. body.length.to_string() .. " bytes}";
     );
 
@@ -326,7 +326,7 @@ export let Multipart = module (
         export let is_done = func -> bool => state == Finished;
 
         /// @brief The parser's progress as text.
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             $"MultipartParser{{state={state}, parts={parts}, buffered={buffer.length}, failed={failed_status}}}";
 
         /// @brief Sets up the delimiter and the virtual CRLF before the body.

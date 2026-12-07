@@ -1,11 +1,11 @@
 // test-options: --gpu=off --max-steps 20000000000
-let algorithm_ids = import:Std.Crypto.Pki.AlgorithmIdentifier;
-let algorithm_verifier = import:Std.Crypto.Pki.AlgorithmVerifier;
-let cases = import:SignatureTestCases;
-let policy = import:Std.Crypto.Core.CryptoPolicy;
-let signature = import:Std.Crypto.Pki.SignatureVerifier;
-let test = import:Std.Test;
-let vectors = import:SignatureVectors;
+import Std.Crypto.Pki.AlgorithmIdentifier as algorithm_ids;
+import Std.Crypto.Pki.AlgorithmVerifier as algorithm_verifier;
+import SignatureTestCases as cases;
+import Std.Crypto.Core.CryptoPolicy as policy;
+import Std.Crypto.Pki.SignatureVerifier as signature;
+import Std.Test as test;
+import SignatureVectors as vectors;
 
 let SignatureRejectionTests = module (
     export let test_classical_signatures_with_flipped_bits = func {

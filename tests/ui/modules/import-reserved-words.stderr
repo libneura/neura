@@ -1,0 +1,17 @@
+error[E0284]: 'loop' is a reserved word
+ --> $DIR/import-reserved-words.nra:5:12
+  |
+5 | import Std.loop.Tools;
+  |            ^^^^ a module path names modules
+  |
+  = help: a module is never named with a reserved word
+
+error[E0284]: 'scope' is a reserved word
+ --> $DIR/import-reserved-words.nra:6:23
+  |
+6 | import Std.Concurrent.scope as tasks;
+  |                       ^^^^^ a module path names modules
+  |
+  = help: a module is never named with a reserved word
+
+For more information about this error, try `neura explain E0284`.

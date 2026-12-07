@@ -1,13 +1,13 @@
 // status: 134
 // stderr: explicit program failure \(trap reason 3\): expected <3>, got <4>
-let program = import:Std.Program;
-let error = import:Std.Core.Error;
-let optional = import:Std.Core.Optional;
-let result = import:Std.Core.Result;
-let test = import:Std.Test;
+import Std.Program as program;
+import Std.Core.Error as error;
+import Std.Core.Optional as optional;
+import Std.Core.Result as result;
+import Std.Test as test;
 
 export let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         test.assert_equal_int32(3, 4);
 
         return program.ExitCode.Ok;

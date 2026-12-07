@@ -1,7 +1,7 @@
 // test-options: --gpu=off --deny-entropy
-let error = import:Std.Core.Error;
-let fn_dsa = import:Std.Crypto.Pqc.FnDsa;
-let test = import:Std.Test;
+import Std.Core.Error as error;
+import Std.Crypto.Pqc.FnDsa as fn_dsa;
+import Std.Test as test;
 
 let FnDsaTests = module (
     let assert_unsupported = func(cause: error.Error) {

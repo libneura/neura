@@ -1,14 +1,14 @@
-let duration = import:Std.Time.Duration;
-let error = import:Std.Core.Error;
-let hashing = import:Std.Core.Hash;
-let instant = import:Std.Time.Instant;
-let local_date = import:Std.Time.LocalDate;
-let local_date_time = import:Std.Time.LocalDateTime;
-let local_time = import:Std.Time.LocalTime;
-let ordering = import:Std.Core.Ordering;
-let randoms = import:Std.Random.Random;
-let test = import:Std.Test;
-let zone_offset = import:Std.Time.ZoneOffset;
+import Std.Time.Duration as duration;
+import Std.Core.Error as error;
+import Std.Core.Hash as hashing;
+import Std.Time.Instant as instant;
+import Std.Time.LocalDate as local_date;
+import Std.Time.LocalDateTime as local_date_time;
+import Std.Time.LocalTime as local_time;
+import Std.Core.Ordering as ordering;
+import Std.Random.Random as randoms;
+import Std.Test as test;
+import Std.Time.ZoneOffset as zone_offset;
 
 let InstantTests = module (
     let check_parts = func(seconds: int64, nanos: int, moment: instant.Instant) -> void {
@@ -205,8 +205,8 @@ let InstantTests = module (
             test.assert(local.at_offset(offset).equals(at));
             test.assert(local.date.to_epoch_day() == local_date.of_epoch_day(local.date.to_epoch_day()).to_epoch_day());
         }
-        let last = local_date_time.of(local_date.of(999999, 12, 31), local_time.of(23, 59, 59, 999999999));
-        test.assert(last.at_offset(zone_offset.Utc).to_local(zone_offset.Utc).equals(last));
+        let last_ = local_date_time.of(local_date.of(999999, 12, 31), local_time.of(23, 59, 59, 999999999));
+        test.assert(last_.at_offset(zone_offset.Utc).to_local(zone_offset.Utc).equals(last_));
         let first = local_date_time.of(local_date.of(-999999, 1, 1), local_time.Midnight);
         test.assert(first.at_offset(zone_offset.Utc).to_local(zone_offset.Utc).equals(first));
     };

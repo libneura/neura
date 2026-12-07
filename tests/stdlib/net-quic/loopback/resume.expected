@@ -1,0 +1,13 @@
+client 0: resumed false, peer 127.0.0.1, port matches true
+client 0: exchange ok
+server 0: read hi, resumed false, peer 127.0.0.1
+ticket: server localhost, alpn spike, lifetime positive true, 0-RTT false, SessionTicket(localhost, spike, 7200 s, ticket redacted)
+client 1: resumed true, peer 127.0.0.1, port matches true
+client 1: exchange ok
+server 1: read hi, resumed true, peer 127.0.0.1
+client 2: resumed true, peer 127.0.0.1, port matches true
+client 2: exchange ok
+server 2: read hi, resumed true, peer 127.0.0.1
+client 2: within one handshake timeout true
+ticket for another name: quic.ticket
+ticket that is not a session: InvalidInput

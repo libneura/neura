@@ -1,9 +1,9 @@
 // Measurement workload for docs/lang/Concurrency.md section 16, phase 4: a
 // parallel map over 64 CPU-bound items. With the argument "sequential" the
 // same items run in a plain loop on the root task, which is the baseline.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let parallel = import:Std.Concurrent.Parallel;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Concurrent.Parallel as parallel;
 
 // The number of primes in [start, start + 200), by trial division.
 let primes_from = func(start: int) -> int {
@@ -27,7 +27,7 @@ let primes_from = func(start: int) -> int {
 };
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let starts: int[] = [
             1000000, 1002000, 1004000, 1006000, 1008000, 1010000, 1012000, 1014000,
             1016000, 1018000, 1020000, 1022000, 1024000, 1026000, 1028000, 1030000,

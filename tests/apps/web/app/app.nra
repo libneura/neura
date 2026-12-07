@@ -2,13 +2,13 @@
 // with Std.Web.mount. A counter with a stylesheet, a keyed list that adds, removes and reverses its items, a form
 // input bound both ways, and a button that closes the root. Each render prints a line, so the check can tell
 // which components rendered for each event. The heading's image and the stylesheet's url() are bundled assets.
-let console = import:Std.Io.Console;
-let error = import:Std.Core.Error;
-let frozen = import:Std.Collections.Frozen;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
-let ui = import:Std.Ui;
-let web = import:Std.Web;
+import Std.Io.Console as console;
+import Std.Core.Error as error;
+import Std.Collections.Frozen as frozen;
+import Std.Program as program;
+import Std.Core.Result as result;
+import Std.Ui as ui;
+import Std.Web as web;
 
 const AppStyles = css {
     .app { font-family: sans-serif; }
@@ -108,7 +108,7 @@ let make_form = func -> ui.Component {
 };
 
 let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         last opened: ui.Root[list] = new;
         last close = new func(event: ui.ClickEvent) {
             console.print_line("before close: " + opened[0].host_stats().to_string());

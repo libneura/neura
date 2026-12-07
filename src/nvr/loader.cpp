@@ -1025,8 +1025,13 @@ void Validator::scheduler(const Function& function, const Exit& exit, const std:
         }
     };
     if (exit.scheduler != SchedulerOp::Spawn && exit.scheduler != SchedulerOp::ChannelOpen &&
-        exit.scheduler != SchedulerOp::Select && exit.scheduler != SchedulerOp::ParallelStart && exit.target != 0) {
+        exit.scheduler != SchedulerOp::Select && exit.scheduler != SchedulerOp::ParallelStart &&
+        exit.scheduler != SchedulerOp::RequestStart && exit.scheduler != SchedulerOp::RequestTake && exit.target != 0) {
         invalid(where + ": scheduler target must be zero for this operation");
+    }
+    if (is_request_operation(exit.scheduler) && image_.minor_version < started_request_minor_version) {
+        invalid(where + ": started host request operations require NVR 1." +
+                std::to_string(started_request_minor_version));
     }
     const auto is_signed64 = [&](std::uint32_t type) {
         return image_.types[type].kind == TypeKind::Signed && image_.types[type].width == 64;
@@ -1190,6 +1195,47 @@ void Validator::scheduler(const Function& function, const Exit& exit, const std:
             return image_.types[type].kind == TypeKind::Array && !collection_components(image_, type);
         }, "an array");
         break;
+    case SchedulerOp::RequestStart: {
+        // A host request that does not park its task (NVR 1.14). The
+        // arguments are the import's, as for a host exit; the result is the
+        // request's uint64 handle. A wait reports an error as its uint32
+        // code, so the import's error type must be uint32.
+        if (exit.target >= image_.imports.size()) {
+            invalid(where + ": request-start: invalid import " + std::to_string(exit.target));
+        }
+        const auto& import = image_.imports[exit.target];
+        arity(import.parameter_types.size());
+        for (std::size_t a = 0; a < exit.arguments.size(); ++a) {
+            assign(exit.arguments[a].type, import.parameter_types[a], where + " argument " + std::to_string(a));
+        }
+        if (!is_unsigned(import.error_type, 32)) {
+            invalid(where + ": request-start: the import's error type must be uint32");
+        }
+        require_slot_type(unsigned64, "uint64");
+        break;
+    }
+    case SchedulerOp::RequestWait:
+        // The outcome: 0 for success, or 1 | code << 32 for an error.
+        arity(1);
+        typed_operand(0, unsigned64, "uint64");
+        require_slot_type(unsigned64, "uint64");
+        break;
+    case SchedulerOp::RequestTake:
+        // The target is the type of the success value taken; the scheduler
+        // checks it against the request's import when it is taken.
+        arity(1);
+        typed_operand(0, unsigned64, "uint64");
+        if (exit.target >= image_.types.size()) {
+            invalid(where + ": request-take: type " + std::to_string(exit.target) + " is out of range");
+        }
+        result(function, exit.result_slot, exit.target, where + " request-take");
+        break;
+    case SchedulerOp::RequestCancel:
+    case SchedulerOp::RequestDrop:
+        arity(1);
+        typed_operand(0, unsigned64, "uint64");
+        no_result();
+        break;
     case SchedulerOp::Select: {
         // Flags in the target: bit 0 says a default arm follows the listed
         // ones. Each arm is a uint32 constant kind and its operands.
@@ -1219,6 +1265,14 @@ void Validator::scheduler(const Function& function, const Exit& exit, const std:
                 index += 3;
                 break;
             case SelectArm::Join:
+                typed_operand(index + 1, unsigned64, "uint64");
+                index += 2;
+                break;
+            case SelectArm::Request:
+                if (image_.minor_version < started_request_minor_version) {
+                    invalid(where + ": a request select arm requires NVR 1." +
+                            std::to_string(started_request_minor_version));
+                }
                 typed_operand(index + 1, unsigned64, "uint64");
                 index += 2;
                 break;

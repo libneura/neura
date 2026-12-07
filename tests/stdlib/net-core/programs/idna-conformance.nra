@@ -1,12 +1,12 @@
 // run-options: --max-steps 600000000
 // args: @AREA_DIR@/data/IdnaTestV2.txt
-let console = import:Std.Io.Console;
-let fs = import:Std.Fs.Fs;
-let idna = import:Std.Net.Core.Idna;
-let path = import:Std.Fs.Path;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
-let strings = import:Std.Text.Strings;
+import Std.Io.Console as console;
+import Std.Fs.Fs as fs;
+import Std.Net.Core.Idna as idna;
+import Std.Fs.Path as path;
+import Std.Program as program;
+import Std.Core.Result as result;
+import Std.Text.Strings as strings;
 
 // Unicode's own UTS 46 conformance data, IdnaTestV2.txt 17.0.0 (data/, provenance in
 // scripts/unicode-17.0.0/PROVENANCE.md): for each row, toASCII with Transitional_Processing=false is
@@ -74,7 +74,7 @@ export let Main = module:program.Entry (
         return false;
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let text = "";
         match (fs.read_text(path.of(args[0]))) {
             result.Result.Ok(content) => {

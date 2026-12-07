@@ -1,23 +1,23 @@
-let datagrams = import:Std.Net.Socket.DatagramSocket;
-let duration = import:Std.Time.Duration;
-let ebpf = import:Std.Net.Mesh.Ebpf;
-let errors = import:Std.Core.Error;
-let ip = import:Std.Net.Core.IpAddr;
-let net_address = import:Std.Net.Core.NetAddress;
-let optional = import:Std.Core.Optional;
-let options = import:Std.Net.Socket.SocketOptions;
-let program = import:Std.Program;
-let raw = import:Std.Net.Socket.RawSocket;
-let socket_addr = import:Std.Net.Core.SocketAddr;
-let strings = import:Std.Text.Strings;
-let tcp = import:Std.Net.Socket.TcpSocket;
-let server = import:Std.Net.Socket.TcpServer;
-let test = import:Std.Test;
-let udp = import:Std.Net.Socket.UdpSocket;
-let unit = import:Std.Core.Unit;
-let unix_addr = import:Std.Net.Core.UnixAddr;
-let seq_listener = import:Std.Net.Socket.UnixSeqPacketListener;
-let seq_socket = import:Std.Net.Socket.UnixSeqPacketSocket;
+import Std.Net.Socket.DatagramSocket as datagrams;
+import Std.Time.Duration as duration;
+import Std.Net.Mesh.Ebpf as ebpf;
+import Std.Core.Error as errors;
+import Std.Net.Core.IpAddr as ip;
+import Std.Net.Core.NetAddress as net_address;
+import Std.Core.Optional as optional;
+import Std.Net.Socket.SocketOptions as options;
+import Std.Program as program;
+import Std.Net.Socket.RawSocket as raw;
+import Std.Net.Core.SocketAddr as socket_addr;
+import Std.Text.Strings as strings;
+import Std.Net.Socket.TcpSocket as tcp;
+import Std.Net.Socket.TcpServer as server;
+import Std.Test as test;
+import Std.Net.Socket.UdpSocket as udp;
+import Std.Core.Unit as unit;
+import Std.Net.Core.UnixAddr as unix_addr;
+import Std.Net.Socket.UnixSeqPacketListener as seq_listener;
+import Std.Net.Socket.UnixSeqPacketSocket as seq_socket;
 
 let OptionalSocketFeatures = module (
     let loopback = func -> socket_addr.SocketAddr =>
@@ -137,7 +137,7 @@ let OptionalSocketFeatures = module (
 
     export let test_raw_loopback = func {
         last socket = test.assert_ok<raw.RawSocket>(raw.open(net_address.AddressFamily.Ipv4, 1));
-        last loop = test.assert_ok<ip.IpAddr>(ip.parse("127.0.0.1"));
+        last loop_ = test.assert_ok<ip.IpAddr>(ip.parse("127.0.0.1"));
         // Echo request: type 8, code 0, identifier 0x4E52, sequence 7, payload "neura".
         last echo: uint8[list] = new([8, 0, 0, 0, 78, 82, 0, 7, 110, 101, 117, 114, 97]);
         last sum = checksum(echo, 0);
@@ -145,13 +145,13 @@ let OptionalSocketFeatures = module (
         echo[3] = (sum & 255) as uint8;
         test.assert_equal<int>(0, checksum(echo, 0));
         socket.set_read_timeout(duration.of_seconds(2));
-        test.assert_equal<int>(echo.length, test.assert_ok<int>(socket.send_to(echo, loop)));
+        test.assert_equal<int>(echo.length, test.assert_ok<int>(socket.send_to(echo, loop_)));
         // The socket also sees its own request on loopback, and possibly other ICMP traffic.
         let replied = false;
         for (let attempt = 0; attempt < 16 && !replied; attempt++) {
             last received = test.assert_ok<datagrams.Datagram<ip.IpAddr>>(socket.receive_from(512));
             if (is_echo_reply(received.data, echo)) {
-                test.assert_equal<ip.IpAddr>(loop, test.assert_some<ip.IpAddr>(received.sender));
+                test.assert_equal<ip.IpAddr>(loop_, test.assert_some<ip.IpAddr>(received.sender));
                 replied = true;
             }
         }

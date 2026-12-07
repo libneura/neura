@@ -1,8 +1,8 @@
-let close_status = import:Std.Net.Realtime.Ws.CloseStatus;
-let hashing = import:Std.Core.Hash;
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Random.Random;
-let.promote _ = import:Std.Core.Result;
+import Std.Net.Realtime.Ws.CloseStatus as close_status;
+import Std.Core.Hash as hashing;
+import * from Std.Core.Optional;
+import * from Std.Random.Random;
+import * from Std.Core.Result;
 
 /// @brief The WebSocket frame codec (RFC 6455 section 5.2): encoding, and an incremental decoder over byte chunks.
 ///
@@ -70,7 +70,7 @@ export let Frame = module (
         export let is_control = func -> bool => opcode >= 8;
 
         /// @brief Equal when every field and every payload byte are.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: Frame) {
                 return false;
             }
@@ -87,7 +87,7 @@ export let Frame = module (
         };
 
         /// @brief Combines the header bits, the opcode and the payload bytes.
-        export let.override hash_code = func -> uint32 {
+        export override let hash_code = func -> uint32 {
             let hash = hashing.combine(17, (opcode as uint32) + (fin ? 16 : 0) + (rsv1 ? 32 : 0) + (rsv2 ? 64 : 0)
                 + (rsv3 ? 128 : 0));
             for (let b in payload) {
@@ -97,7 +97,7 @@ export let Frame = module (
         };
 
         /// @brief The opcode, flags and payload length.
-        export let.override to_string = func -> string {
+        export override let to_string = func -> string {
             let flags = fin ? "FIN" : "";
             if (rsv1) {
                 flags ..= " RSV1";
@@ -336,7 +336,7 @@ export let Frame = module (
         };
 
         /// @brief The role and buffered byte count.
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             "FrameDecoder(" .. receiver.to_string() .. ", " .. buffered().to_string() .. " bytes buffered)";
 
         /// @brief Drops the consumed prefix once it is at least half the buffer.

@@ -1,11 +1,11 @@
-let.promote _ = import:Std.Core.Comparable;
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Ordering;
-let data = import:Std.Core.Internal.UnicodeProperties;
-let lookup = import:Std.Core.Internal.UnicodeLookup;
-let ucd = import:Std.Core.Internal.UnicodeCharacter;
-let unicode_case = import:Std.Text.Internal.UnicodeCase;
-let unicode_names = import:Std.Core.Internal.UnicodeNameLookup;
+import * from Std.Core.Comparable;
+import * from Std.Core.Optional;
+import * from Std.Core.Ordering;
+import Std.Core.Internal.UnicodeProperties as data;
+import Std.Core.Internal.UnicodeLookup as lookup;
+import Std.Core.Internal.UnicodeCharacter as ucd;
+import Std.Text.Internal.UnicodeCase as unicode_case;
+import Std.Core.Internal.UnicodeNameLookup as unicode_names;
 
 /// @brief Unicode characters (Stdlib.md section 8.5): Java's Character over Unicode 17.0.0, in two shapes.
 ///
@@ -86,10 +86,10 @@ export let Character = module (
 
         /// @brief The one-character string.
         .Pure
-        export let.override to_string = func -> string => ucd.text(code_point);
+        export override let to_string = func -> string => ucd.text(code_point);
 
         /// @brief Tests whether another Character holds the same code point.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: Character) {
                 return false;
             }
@@ -98,7 +98,7 @@ export let Character = module (
 
         /// @brief The code point, as for a uint32 (Stdlib.md section 5.2).
         .Pure
-        export let.override hash_code = func -> uint32 => code_point;
+        export override let hash_code = func -> uint32 => code_point;
 
         /// @brief Orders by code point.
         .Pure

@@ -3,10 +3,10 @@
 // bounds check may be proved or hoisted from a length read before it. The
 // first argument picks the case, the second the list's length.
 // tests/backend/tier3_heap_tests.cpp runs each case in tier 3 against tier 0.
-let console = import:Std.Io.Console;
-let int32s = import:Std.Core.Int32;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
+import Std.Io.Console as console;
+import Std.Core.Int32 as int32s;
+import Std.Program as program;
+import Std.Core.Result as result;
 
 let RemoveWhileIndexing = module:program.Entry (
     let filled = func(n: int32) -> int64[list] {
@@ -76,7 +76,7 @@ let RemoveWhileIndexing = module:program.Entry (
         return items.length as int64;
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let kind = "sieve";
         let size = 40;
         if (args.length > 0) {

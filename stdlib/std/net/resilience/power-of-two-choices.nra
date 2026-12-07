@@ -1,9 +1,9 @@
-let durations = import:Std.Time.Duration;
-let errors = import:Std.Core.Error;
-let balancers = import:Std.Net.Resilience.LoadBalancer;
-let randoms = import:Std.Random.Random;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Core.Unit;
+import Std.Time.Duration as durations;
+import Std.Core.Error as errors;
+import Std.Net.Resilience.LoadBalancer as balancers;
+import Std.Random.Random as randoms;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
 
 /// @brief A load balancer by the power of two random choices (M. Mitzenmacher, "The Power of Two Choices in
 /// Randomized Load Balancing", IEEE TPDS 12(10), 2001): pick two distinct endpoints at random and use the one with
@@ -70,7 +70,7 @@ export let PowerOfTwoChoices = module (
         export let pending = func(index: int) -> int => waiting[index];
 
         /// @brief Text such as "PowerOfTwoChoices(3 endpoints)".
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             "PowerOfTwoChoices(" .. endpoints.length.to_string() .. " endpoints)";
     );
 

@@ -1,10 +1,10 @@
-let bytes = import:Std.Io.Internal.Bytes;
-let handoff = import:Std.Net.Internal.Handoff;
-let host = import:Std.Net.Socket.Internal.HostCalls;
-let host_error = import:Std.Core.Internal.HostError;
-let.promote _ = import:Std.Core.Result;
-let socket = import:Std.Net.Internal.Socket;
-let.promote _ = import:Std.Core.Unit;
+import Std.Io.Internal.Bytes as bytes;
+import Std.Net.Internal.Handoff as handoff;
+import Std.Net.Socket.Internal.HostCalls as host;
+import Std.Core.Internal.HostError as host_error;
+import * from Std.Core.Result;
+import Std.Net.Internal.Socket as socket;
+import * from Std.Core.Unit;
 
 /// @brief A connection that a listener accepted for another task to serve (Concurrency.md section 8.4).
 ///
@@ -112,7 +112,7 @@ export let AcceptedConnection = module (
         };
 
         /// @brief "AcceptedConnection(Tcp, ID)" or "AcceptedConnection(Tls, ID)".
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             "AcceptedConnection(" .. kind.to_string() .. ", " .. id.to_string() .. ")";
     );
 );

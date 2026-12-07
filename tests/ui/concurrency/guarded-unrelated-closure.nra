@@ -2,7 +2,7 @@
 // program, reads a reassignable global (E0601). Guard functions are checked by
 // type, over every closure of that type the program creates, so the report
 // labels the other closure; the initializer itself is task-safe.
-let guards = import:Std.Concurrent.Guarded;
+import Std.Concurrent.Guarded as guards;
 
 let Box = class (
     export let n: int = 0;

@@ -1,0 +1,52 @@
+.dh-dither {
+  position: relative;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  min-height: 720px;
+  background: var(--dh-bg, #fff);
+  color: var(--dh-fg, #171717);
+  font-size: 14px;
+  line-height: 1.5;
+}
+.dh-dither-art {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  /* The drawing takes this colour. */
+  color: var(--dh-accent, #2563ff);
+  pointer-events: none;
+  -webkit-mask-image: radial-gradient(ellipse 80% 90% at 50% 50%, #000 45%, transparent 100%);
+  mask-image: radial-gradient(ellipse 80% 90% at 50% 50%, #000 45%, transparent 100%);
+}
+.dh-dither-content {
+  position: relative;
+  isolation: isolate;
+  padding: 32px;
+  text-align: center;
+}
+/* A soft clearing behind the words, so they stay easy to read. */
+.dh-dither-content::before {
+  content: "";
+  position: absolute;
+  inset: -24px -96px;
+  z-index: -1;
+  background: radial-gradient(closest-side, var(--dh-bg, #fff) 45%, transparent);
+}
+.dh-dither h1 {
+  margin: 0;
+  font-size: 44px;
+  font-weight: 500;
+  line-height: 1.08;
+  letter-spacing: -0.04em;
+}
+.dh-dither p {
+  max-width: 360px;
+  margin: 14px auto 0;
+  color: var(--dh-muted, #6b6b6b);
+  font-size: 15px;
+}
+@media (max-width: 640px) {
+  .dh-dither h1 { font-size: 32px; }
+}

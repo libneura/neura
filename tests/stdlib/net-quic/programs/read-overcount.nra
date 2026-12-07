@@ -1,0 +1,44 @@
+// run-options: --deny-all --replay @AREA_DIR@/programs/read-overcount.trace
+// A QUIC stream read that answers more bytes than it was asked for is an
+// error, for a plain and for a started read. The trace is written, not
+// recorded: a client connects to 127.0.0.1:4433, opens a stream, and both
+// `neura.net.quic.stream_read` answers hold 8 bytes for a maximum of 4. A
+// trace's answers are ordinary values, so the library must not trust them.
+import Std.Net.Quic.QuicConfig as config;
+import Std.Net.Quic.QuicConnection as connections;
+import Std.Io.Console as console;
+import Std.Time.Duration as durations;
+import Std.Core.Error as errors;
+import Std.Net.Core.Ipv4Addr as ipv4;
+import Std.Core.Optional as optional;
+import Std.Program as program;
+import Std.Net.Quic.QuicPending as quic_pending;
+import Std.Core.Result as result;
+import Std.Net.Core.SocketAddr as socket_addr;
+import Std.Net.Quic.QuicStream as streams;
+import Std.Net.Quic.SessionTicket as tickets;
+import Std.Net.Tls.TlsConfig as tls;
+
+let text_of = func(outcome: result.Result<optional.Optional<uint8[list]>>) -> string => match (outcome) {
+    result.Result.Ok(_) => "Ok",
+    result.Result.Err(failure) => errors.message(failure),
+};
+
+export let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let builder = tls.builder();
+        builder.set_versions(tls.TlsVersion.Tls13, tls.TlsVersion.Tls13);
+        builder.set_alpn(new(["probe"]));
+        builder.set_server_name("localhost");
+        last settings = result.expect<config.QuicConfig>(config.create(result.expect<tls.TlsConfig>(
+            builder.build_client(), "TLS configuration"), connections.StackStreamLimit, connections.StackStreamLimit,
+            0u64, durations.of_seconds(30), 1200, config.CongestionAlgorithm.NewReno, false), "QUIC configuration");
+        let connection = result.expect<connections.QuicConnection>(connections.connect(socket_addr.of_v4(
+            ipv4.localhost(), 4433), settings, optional.Optional<tickets.SessionTicket>.None, new), "connect");
+        let stream = result.expect<streams.QuicStream>(connection.open(true), "open");
+        console.print_line("plain read: " .. text_of(stream.read(4)));
+        console.print_line("started read: " .. text_of(quic_pending.start_read(stream, 4).wait()));
+        let _ = connection.close();
+        return program.ExitCode.Ok;
+    };
+);

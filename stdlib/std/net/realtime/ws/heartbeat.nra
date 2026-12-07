@@ -1,4 +1,4 @@
-let.promote _ = import:Std.Time.Duration;
+import * from Std.Time.Duration;
 
 /// @brief Ping/pong heartbeat supervision as a state machine over monotonic time (RFC 6455 sections 5.5.2 and
 /// 5.5.3).
@@ -84,7 +84,7 @@ export let Heartbeat = module (
         export let next_deadline = func -> Duration => waiting ? ping_sent_at.plus(timeout) : last_heard.plus(interval);
 
         /// @brief The interval, timeout and state.
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             "Heartbeat(every " .. interval.to_string() .. ", timeout " .. timeout.to_string() .. ", "
             .. (dead ? "dead" : (waiting ? "awaiting pong" : "idle")) .. ")";
     );

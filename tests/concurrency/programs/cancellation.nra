@@ -2,11 +2,11 @@
 // with only a join arm stays parked until the join; an operation that can commit commits even in a cancelled
 // task; a task cancelled before it first runs still starts and sees the request; shutdown reaches every task
 // below the cancelled scope and each scope still drains.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let cancellation = import:Std.Concurrent.Cancellation;
-let channels = import:Std.Concurrent.Channel;
-let tasks = import:Std.Concurrent.Task;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Concurrent.Cancellation as cancellation;
+import Std.Concurrent.Channel as channels;
+import Std.Concurrent.Task as tasks;
 
 let received = func(r: channels.Received<int>) -> string => match (r) {
     channels.Received.Value(value) => "value " + value.to_string(),
@@ -108,7 +108,7 @@ let level = func(depth: int, never: channels.Receiver<int>) -> void {
 };
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line("== cancelling parked operations");
         let [full_out, full_in, full_closer] = channels.open<int>(1);
         full_out.send(1);

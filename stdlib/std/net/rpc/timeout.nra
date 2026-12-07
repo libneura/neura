@@ -1,6 +1,6 @@
-let.promote _ = import:Std.Time.Duration;
-let errors = import:Std.Core.Error;
-let.promote _ = import:Std.Core.Result;
+import * from Std.Time.Duration;
+import Std.Core.Error as errors;
+import * from Std.Core.Result;
 
 /// @brief The `grpc-timeout` header (PROTOCOL-HTTP2.md "Timeout"): `TimeoutValue TimeoutUnit`, a decimal of at
 /// most 8 digits and one of `H` (hours), `M` (minutes), `S` (seconds), `m` (milliseconds), `u` (microseconds),

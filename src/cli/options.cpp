@@ -422,6 +422,9 @@ Options read_options(int argc, char** argv) {
                 throw std::runtime_error("--no-optimize applies only to emit-ir, build, and test");
             }
             options.optimize = false;
+        } else if (arg == "--nil-table") {
+            if (options.command != Command::EmitIr) throw std::runtime_error("--nil-table applies only to emit-ir");
+            options.nil_table = true;
         } else if (arg == "--no-nil-check-elision") {
             if (options.command != Command::Build && options.command != Command::Test) {
                 throw std::runtime_error("--no-nil-check-elision applies only to build and test");
@@ -508,6 +511,12 @@ Options read_options(int argc, char** argv) {
             else if (arg == "--max-pending-requests") options.limits.max_pending_requests = value;
             else if (value > 1024) throw std::runtime_error("--parallel-workers is at most 1024");
             else options.limits.parallel_workers = static_cast<std::uint32_t>(value);
+        } else if (arg == "--max-held-answer-cells") {
+            // Not a native policy setting: a run of a started request's image.
+            if (!runs) throw std::runtime_error("--max-held-answer-cells applies only to run and test");
+            const auto value = parse_limit(arg, next());
+            if (value == 0) throw std::runtime_error("--max-held-answer-cells must be positive");
+            options.limits.max_held_answer_cells = value;
         } else if (arg == "--task-dump" || arg.starts_with("--task-dump=")) {
             if (!runs) throw std::runtime_error("--task-dump applies only to run and test");
             const auto form = arg == "--task-dump" ? std::string_view("text") : arg.substr(12);

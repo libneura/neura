@@ -1,5 +1,5 @@
-let durations = import:Std.Time.Duration;
-let randoms = import:Std.Random.Random;
+import Std.Time.Duration as durations;
+import Std.Random.Random as randoms;
 
 /// @brief Exponential backoff with optional jitter, drawn from an injected random source.
 ///
@@ -73,7 +73,7 @@ export let Backoff = module (
         };
 
         /// @brief Text such as "Backoff(PT0.1S to PT10S, Full jitter)".
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             "Backoff(" .. durations.of_nanos(base).to_string() .. " to " .. durations.of_nanos(cap).to_string() .. ", "
             .. jitter.to_string() .. " jitter)";
 

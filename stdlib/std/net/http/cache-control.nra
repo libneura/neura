@@ -1,9 +1,9 @@
-let.promote _ = import:Std.Core.Error;
-let hashing = import:Std.Core.Hash;
-let headers = import:Std.Net.Http.Headers;
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
-let strings = import:Std.Text.Strings;
+import * from Std.Core.Error;
+import Std.Core.Hash as hashing;
+import Std.Net.Http.Headers as headers;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
+import Std.Text.Strings as strings;
 
 /// @brief The `Cache-Control` field (RFC 9111 section 5.2): parsing, typed access to the request and response
 /// directives, and writing the directives back.
@@ -41,13 +41,13 @@ export let CacheControl = module (
         };
 
         /// @brief The directive as it is written in a field value.
-        export let.override to_string = func -> string => match (argument) {
+        export override let to_string = func -> string => match (argument) {
             Optional.Some(text) => name .. "=" .. write_argument(name, text),
             Optional.None => name,
         };
 
         /// @brief Equal names and arguments.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: Directive) {
                 return false;
             }
@@ -55,7 +55,7 @@ export let CacheControl = module (
         };
 
         /// @brief The hash of the written form.
-        export let.override hash_code = func -> uint32 => hashing.combine(17, strings.hash(to_string()));
+        export override let hash_code = func -> uint32 => hashing.combine(17, strings.hash(to_string()));
     );
 
     /// @brief An ordered list of cache directives with typed accessors for the RFC 9111 directives.
@@ -195,7 +195,7 @@ export let CacheControl = module (
 
         /// @brief The directives as a field value: joined with ", ", arguments as tokens where possible and as
         /// quoted-strings otherwise (always quoted for the field lists of `no-cache` and `private`).
-        export let.override to_string = func -> string {
+        export override let to_string = func -> string {
             last parts: string[list] = new;
             for (let d in directives) {
                 parts.append(d.to_string());
@@ -204,7 +204,7 @@ export let CacheControl = module (
         };
 
         /// @brief Equal when both hold equal directives in the same order.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not list: CacheControl) {
                 return false;
             }
@@ -218,7 +218,7 @@ export let CacheControl = module (
         };
 
         /// @brief Combines the directives' hashes in order.
-        export let.override hash_code = func -> uint32 {
+        export override let hash_code = func -> uint32 {
             let hash: uint32 = 17;
             for (let d in directives) {
                 hash = hashing.combine(hash, d.hash_code());

@@ -20,7 +20,9 @@ nameable.
 
 Usage: reflect.py <neura>
 """
+import os
 import pathlib
+import platform
 import re
 import subprocess
 import sys
@@ -39,9 +41,9 @@ export let Accounts = module (
     export let Owner = record (name: string, age: int32);
     export let Account = class (
         export let owner: Owner = nil;
-        #SerialName("total")
+        .SerialName("total")
         export let balance: int64 = 0;
-        #Sensitive
+        .Sensitive
         export let pin: string = "0000";
         export let init = func { };
     );
@@ -49,15 +51,15 @@ export let Accounts = module (
 '''
 
 APP = '''
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let accounts = import:{source};
-let bridge = import:Std.Reflect.Codec.JsonBridge;
-let types = import:Std.Reflect.Type.TypeDescriptor;
-let variants = import:Std.Reflect.Dynamic.Variant;
+import Std.Io.Console as console;
+import Std.Program as program;
+import {source} as accounts;
+import Std.Reflect.Codec.JsonBridge as bridge;
+import Std.Reflect.Type.TypeDescriptor as types;
+import Std.Reflect.Dynamic.Variant as variants;
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {{
+    export override let main = func(args: string[]) -> program.ExitCode {{
         let account = new accounts.Account();
         account.owner = new accounts.Owner("Ada", 36);
         account.balance = 12;
@@ -77,12 +79,19 @@ APP_EXPECTED = ('{"owner":{"name":"Ada","age":36},"total":12,"pin":"<redacted>"}
                 'Accounts.Account Sensitive\n')
 
 
+# The limits of one command are there to stop a hang. They follow
+# NEURA_TEST_TIMEOUT_SCALE, which comes from CMake (docs/ContinuousIntegration.md):
+# under the sanitizers on a loaded runner the build of one small program has
+# passed 300 seconds.
+TIMEOUT_SCALE = int(os.environ.get('NEURA_TEST_TIMEOUT_SCALE', '1'))
+COMMAND_TIMEOUT = 300 * TIMEOUT_SCALE
 # A build or check that imports every public module lowers the whole library,
-# which takes minutes on a loaded runner: this limit is there to stop a hang.
-WHOLE_LIBRARY_TIMEOUT = 900
+# which takes minutes on a loaded runner, and under the sanitizers has passed
+# 900 seconds.
+WHOLE_LIBRARY_TIMEOUT = 900 * TIMEOUT_SCALE
 
 
-def run(*arguments, cwd=None, timeout=300):
+def run(*arguments, cwd=None, timeout=COMMAND_TIMEOUT):
     return subprocess.run([str(NEURA), *arguments], capture_output=True, text=True, timeout=timeout, cwd=cwd,
                           env={'NEURA_GPU': 'off', 'PATH': '/usr/bin:/bin'})
 
@@ -134,7 +143,10 @@ def public_aliases():
         if internal_path(path):
             continue
         text = file.read_text(encoding='utf-8')
-        imports = dict(re.findall(r'^let (\w+) = import:([\w.]+);', text, re.M))
+        # An import statement binds its alias, or its path's last segment.
+        imports = {}
+        for imported, alias in re.findall(r'^import ([\w.]+)(?: as (\w+))?;', text, re.M):
+            imports[alias or imported.rsplit('.', 1)[-1]] = imported
         for alias, binding, name in re.findall(r'^\s+export let (\w+) = (\w+)\.(\w+);', text, re.M):
             if binding in imports:
                 result.setdefault((imports[binding], name), (module_name(path), alias))
@@ -149,15 +161,63 @@ def public_names():
     names = set()
     for file in (STDLIB / 'std').rglob('*.nra'):
         if not internal_path(file.relative_to(STDLIB).as_posix()):
-            names.update(re.findall(r'export let(?:\.\w+)? (\w+)\b', file.read_text(encoding='utf-8')))
+            names.update(re.findall(r'export (?:(?:static|override|sealed|synchronized|extension) )*let(?:\.\w+)? (\w+)\b',
+                                    file.read_text(encoding='utf-8')))
     return names
 
 
 WALK = '''
 export let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         for (let i: int = 0; i < registry.count(); i++) {
             console.print_line(registry.at(i).identity);
+        }
+        return program.ExitCode.Ok;
+    };
+);
+'''
+
+
+SEAL_IMPORT = '''import Std.Program as program;
+import {module} as sealing;
+export let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {{
+        let seal = sealing.Seal.Library;
+        return program.ExitCode.Ok;
+    }};
+);
+'''
+
+# Imports the public types whose constructors take a shared seal, and prints any seal descriptor, each constructor
+# with a parameter named seal, and the constructors of each Pending instance.
+SEAL_WALK = '''import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Reflect.Core.TypeRegistry as registry;
+import Std.Concurrent.Pending as pending;
+import Std.Net.Quic.QuicConnection as quic_connection;
+import Std.Net.Quic.QuicEndpoint as quic_endpoint;
+import Std.Net.Quic.QuicStream as quic_stream;
+
+let held: pending.Pending<int>[list] = new;
+
+export let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        console.print_line("held " .. held.length.to_string());
+        for (let i: int = 0; i < registry.count(); i++) {
+            last d = registry.at(i);
+            if (d.identity.contains("Seal")) {
+                console.print_line("seal type: " .. d.identity);
+            }
+            if (d.identity.contains("@std/std/concurrent/pending.nra")) {
+                console.print_line("pending: " .. d.identity .. " constructors " .. d.constructors.length.to_string());
+            }
+            for (let c in d.constructors) {
+                for (let p in c.parameters) {
+                    if (p.name == "seal") {
+                        console.print_line(d.qualified_name .. " " .. c.to_string());
+                    }
+                }
+            }
         }
         return program.ExitCode.Ok;
     };
@@ -191,6 +251,168 @@ class ReflectBoundaryTests(unittest.TestCase):
                             result = run('run', *tier, str(image))
                             self.assertEqual(result.returncode, 0, result.stderr)
                             self.assertEqual(result.stdout, expected.read_text())
+
+    def test_reading_a_function_value_dynamically_traps(self):
+        # Before, a program whose universe had a function-typed field or element did not build when it read any
+        # field or element dynamically; now it builds, and only the read of the function value traps.
+        source = '''import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Reflect.Dynamic.Variant as variants;
+let Button = class (
+    export last press: func() -> int32;
+    export let init = func(press: func() -> int32) => set;
+);
+let App = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        console.print_line("before");
+        let read = variants.of(new Button(func -> int32 => 1)).field_named("press");
+        console.print_line("after");
+        return program.ExitCode.Ok;
+    };
+);
+'''
+        with tempfile.TemporaryDirectory() as scratch:
+            directory = pathlib.Path(scratch)
+            (directory / 'press.nra').write_text(source)
+            result = run('build', 'press.nra', '-o', 'press.nvr', cwd=directory)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            for tier in ([], ['--tier=0']):
+                with self.subTest(tier=tier):
+                    result = run('run', *tier, 'press.nvr', cwd=directory)
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertEqual(result.stdout, 'before\n')
+                    self.assertIn('reflection: a value of type func() -> int32 cannot be held dynamically',
+                                  result.stderr)
+
+    def test_calls_that_take_or_give_a_function_value_trap(self):
+        # A method that returns a function is not invocable, and an interface method that takes one cannot be
+        # called through a proxy: each call traps naming the method, as the descriptor says.
+        cases = {
+            'invoke': ('''import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Reflect.Dynamic.Variant as variants;
+let Button = class (
+    export last press: func() -> int32;
+    export let init = func(press: func() -> int32) => set;
+    export let handler = func -> func() -> int32 => press;
+);
+let App = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        console.print_line("before");
+        let result = variants.of(new Button(func -> int32 => 1)).invoke_named("handler", new);
+        console.print_line("after");
+        return program.ExitCode.Ok;
+    };
+);
+''', 'reflection: method handler of Button cannot be invoked dynamically'),
+            'proxy': ('''import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Reflect.Proxy.DynamicProxy as proxies;
+import Std.Reflect.Dynamic.Variant as variants;
+let Clicks = interface (
+    export let on_click = func(handler: func() -> int32) -> int32;
+);
+let Recorder = class implements proxies.InvocationHandler (
+    export let invoke = func(context: proxies.MethodCallContext) -> variants.Variant => variants.of(1 as int32);
+);
+let App = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let clicks: Clicks = proxies.create<Clicks>(new Recorder());
+        console.print_line("before");
+        let result = clicks.on_click(func -> int32 => 1);
+        console.print_line("after");
+        return program.ExitCode.Ok;
+    };
+);
+''', 'reflection: Clicks.on_click cannot be called through a proxy'),
+        }
+        for name, (source, message) in cases.items():
+            with self.subTest(case=name), tempfile.TemporaryDirectory() as scratch:
+                directory = pathlib.Path(scratch)
+                (directory / 'call.nra').write_text(source)
+                result = run('build', 'call.nra', '-o', 'call.nvr', cwd=directory)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                for tier in ([], ['--tier=0']):
+                    with self.subTest(tier=tier):
+                        result = run('run', *tier, 'call.nvr', cwd=directory)
+                        self.assertNotEqual(result.returncode, 0)
+                        self.assertEqual(result.stdout, 'before\n')
+                        self.assertIn(message, result.stderr)
+
+    def test_dynamic_access_beside_function_types_in_every_tier(self):
+        # Before, a class with a function-typed field or a method with a function in its signature made the whole
+        # program fail to build ("type ... is not assignable to type ...") once it read a field or invoked a method
+        # dynamically, as every program that imports Std.Ui did. The other members read, write and invoke; a read of
+        # the function field and an invoke of the method that takes and returns a function trap naming them.
+        source = '''import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Reflect.Type.TypeDescriptor as types;
+import Std.Reflect.Dynamic.Variant as variants;
+{ui}
+let Shape = class (
+    export let callback: func() -> void = new func {{}};
+    export let number: int32 = 1;
+    export let apply = func(f: func(int32) -> int32) -> func(int32) -> int32 => f;
+    export let twice = func(n: int32) -> int32 => n * 2;
+    export let init = func {{}};
+);
+let App = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {{
+        last shape = variants.of(new Shape());
+        console.print_line("number " + shape.field_named("number").to_string());
+        console.print_line("twice " + shape.invoke_named("twice", new([variants.of(3 as int32)])).to_string());
+        shape.set_field_named("number", variants.of(5 as int32));
+        console.print_line("set " + shape.field_named("number").to_string());
+        console.print_line("callback dynamic " + types.of<Shape>().field("callback").dynamic.to_string() +
+            ", apply invocable " + types.of<Shape>().method("apply").invocable.to_string());
+        if (args.length > 0 && args[0] == "read") {{
+            let read = shape.field_named("callback");
+        }} else {{
+            let result = shape.invoke_named("apply", new);
+        }}
+        console.print_line("after");
+        return program.ExitCode.Ok;
+    }};
+);
+'''
+        stdout = 'number 1\ntwice 6\nset 5\ncallback dynamic false, apply invocable false\n'
+        traps = {'read': 'reflection: a value of type func() -> void cannot be held dynamically',
+                 'invoke': 'reflection: method apply of Shape cannot be invoked dynamically'}
+        eager = {'NEURA_TIER_EAGER': '1'}
+        verify = {**eager, 'NEURA_TIER3_VERIFY': '1'}
+        modes = {'tier 0': (['--tier=0', '--jit=off'], {}),
+                 'tier 1': (['--tier=1', '--jit=off'], eager),
+                 'tier 2 interpreter': (['--tier=2', '--jit=off'], eager),
+                 'tier 3 interpreter': (['--tier=2', '--jit=off'], {**verify, 'NEURA_TIER3': 'interp'})}
+        native = sys.platform == 'linux' and platform.machine().lower() in ('x86_64', 'amd64')
+        if native:
+            modes['tier 2 native'] = (['--tier=2', '--jit=on'], eager)
+            modes['tier 3 native'] = (['--tier=2', '--jit=on'], {**verify, 'NEURA_TIER3': 'native'})
+
+        def execute(command, env, cwd):
+            return subprocess.run(command, capture_output=True, text=True, timeout=COMMAND_TIMEOUT, cwd=cwd,
+                                  env={'NEURA_GPU': 'off', 'NEURA_TIER3': 'off', 'PATH': '/usr/bin:/bin', **env})
+
+        for linked, ui in (('alone', ''), ('with Std.Ui', 'import Std.Ui as ui;')):
+            with tempfile.TemporaryDirectory() as scratch:
+                directory = pathlib.Path(scratch)
+                (directory / 'shape.nra').write_text(source.format(ui=ui))
+                result = run('build', 'shape.nra', '-o', 'shape.nvr', cwd=directory)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                commands = {mode: ([str(NEURA), 'run', '--runtime=off', *flags, 'shape.nvr', '--'], env)
+                            for mode, (flags, env) in modes.items()}
+                if native:
+                    result = run('build', '--native', 'shape.nvr', '-o', 'shape', cwd=directory)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    commands['native executable'] = ([str(directory / 'shape')],
+                                                     {**verify, 'NEURA_TIER3': 'native'})
+                for mode, (command, env) in commands.items():
+                    for case, message in traps.items():
+                        with self.subTest(program=linked, mode=mode, case=case):
+                            result = execute([*command, case], env, directory)
+                            self.assertNotEqual(result.returncode, 0, result.stderr)
+                            self.assertEqual(result.stdout, stdout)
+                            self.assertIn(message, result.stderr)
 
     def test_builds_are_deterministic(self):
         with tempfile.TemporaryDirectory() as scratch:
@@ -231,9 +453,9 @@ class ReflectBoundaryTests(unittest.TestCase):
             directory = pathlib.Path(scratch)
             for index, group in enumerate(groups):
                 walk = directory / f'walk{index}.nra'
-                walk.write_text('let console = import:Std.Io.Console;\nlet program = import:Std.Program;\n'
-                                'let registry = import:Std.Reflect.Core.TypeRegistry;\n' +
-                                ''.join(f'let m{i} = import:{m};\n' for i, m in enumerate(group)) + WALK)
+                walk.write_text('import Std.Io.Console as console;\nimport Std.Program as program;\n'
+                                'import Std.Reflect.Core.TypeRegistry as registry;\n' +
+                                ''.join(f'import {m} as m{i};\n' for i, m in enumerate(group)) + WALK)
                 image = directory / f'walk{index}.nvr'
                 result = run('build', str(walk), '-o', str(image), timeout=WHOLE_LIBRARY_TIMEOUT)
                 self.assertEqual(result.returncode, 0, result.stderr)
@@ -266,18 +488,54 @@ class ReflectBoundaryTests(unittest.TestCase):
                         for word in set(re.findall(r'[A-Za-z_]\w*', identity[3:])) - BUILTIN_NAMES:
                             self.assertIn(word, exported, identity)
                 names = directory / f'names{index}.nra'
-                names.write_text(''.join(f'let {b} = import:{m};\n' for m, b in imports.items()) + ''.join(lines))
+                names.write_text(''.join(f'import {m} as {b};\n' for m, b in imports.items()) + ''.join(lines))
                 result = run('check', str(names), timeout=WHOLE_LIBRARY_TIMEOUT)
                 self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_no_seal_has_a_public_alias(self):
         seals = 0
         for file in (STDLIB / 'std').rglob('*.nra'):
+            path = file.relative_to(STDLIB).as_posix()
             text = file.read_text(encoding='utf-8')
             seals += len(re.findall(r'^\s+let Seal = enum', text, re.M))
-            self.assertNotRegex(text, r'export let \w+ = (\w+\.)?Seal\s*;', file.as_posix())
-            self.assertNotRegex(text, r'export let Seal\b', file.as_posix())
+            # No file re-exports a seal under any name: an exported alias whose right side ends in `.Seal`. This
+            # covers the shared seals of Std.Concurrent.Internal.Started and Std.Net.Quic.Internal.HostCalls too.
+            self.assertNotRegex(text, r'export let \w+ = (\w+\.)?Seal\s*;', path)
+            # A seal that several library files share is exported from a module with an `internal` path component,
+            # which a program cannot import (E0702), whose declarations a .nir program body cannot name (the
+            # lowered-IR visibility rule), and whose types reflection leaves out. Everywhere else a seal stays
+            # private to its module.
+            if not internal_path(path):
+                self.assertNotRegex(text, r'export let Seal\b', path)
         self.assertGreaterEqual(seals, 8)
+
+    def test_a_program_cannot_obtain_a_shared_seal(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            directory = pathlib.Path(scratch)
+            for module in ('Std.Concurrent.Internal.Started', 'Std.Net.Quic.Internal.HostCalls'):
+                with self.subTest(module=module):
+                    source = directory / 'imports.nra'
+                    source.write_text(SEAL_IMPORT.format(module=module))
+                    result = run('build', str(source), '-o', str(directory / 'imports.nvr'))
+                    self.assertNotEqual(result.returncode, 0, result.stdout)
+                    self.assertIn('E0702', result.stderr)
+            source = directory / 'seals.nra'
+            source.write_text(SEAL_WALK)
+            image = directory / 'seals.nvr'
+            result = run('build', str(source), '-o', str(image))
+            self.assertEqual(result.returncode, 0, result.stderr)
+            result = run('run', str(image))
+            self.assertEqual(result.returncode, 0, result.stderr)
+            lines = result.stdout.splitlines()
+            # Neither seal has a descriptor.
+            self.assertEqual([line for line in lines if line.startswith('seal type: ')], [])
+            # Each QUIC handle's constructor is listed with its seal parameter's type withheld, so it cannot be
+            # called dynamically; Pending strips its members, so reflection lists no constructor of it at all.
+            for handle in ('QuicConnection', 'QuicEndpoint', 'QuicStream'):
+                self.assertTrue(any(line.startswith(f'{handle}.{handle} init(seal: ?,') for line in lines), lines)
+            pending = [line for line in lines if line.startswith('pending: ')]
+            self.assertTrue(pending, lines)
+            self.assertTrue(all(line.endswith(' constructors 0') for line in pending), pending)
 
 
 if __name__ == '__main__':

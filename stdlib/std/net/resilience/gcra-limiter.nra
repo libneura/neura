@@ -1,12 +1,12 @@
-let.promote _ = import:Std.Time.Clock;
-let durations = import:Std.Time.Duration;
-let errors = import:Std.Core.Error;
-let memory_stores = import:Std.Net.Resilience.InMemoryRateStore;
-let instant = import:Std.Time.Instant;
-let optional = import:Std.Core.Optional;
-let limiters = import:Std.Net.Resilience.RateLimiter;
-let stores = import:Std.Net.Resilience.RateStore;
-let.promote _ = import:Std.Core.Result;
+import * from Std.Time.Clock;
+import Std.Time.Duration as durations;
+import Std.Core.Error as errors;
+import Std.Net.Resilience.InMemoryRateStore as memory_stores;
+import Std.Time.Instant as instant;
+import Std.Core.Optional as optional;
+import Std.Net.Resilience.RateLimiter as limiters;
+import Std.Net.Resilience.RateStore as stores;
+import * from Std.Core.Result;
 
 /// @brief A keyed limiter by the Generic Cell Rate Algorithm (GCRA, the virtual-scheduling form of ITU-T I.371),
 /// over a `RateStore` so that the state can live in memory or in a shared external store.
@@ -107,7 +107,7 @@ export let GcraLimiter = module (
         };
 
         /// @brief Text such as "GcraLimiter(interval PT0.1S, burst 3)".
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             "GcraLimiter(interval " .. durations.of_nanos(interval).to_string() .. ", burst " .. burst.to_string() .. ")";
     );
 

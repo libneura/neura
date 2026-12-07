@@ -1,16 +1,16 @@
-let bytes = import:Std.Io.Internal.Bytes;
-let.promote _ = import:Std.Time.Duration;
-let host = import:Std.Net.Socket.Internal.HostCalls;
-let host_error = import:Std.Core.Internal.HostError;
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
-let socket = import:Std.Net.Internal.Socket;
-let.promote _ = import:Std.Net.Core.SocketAddr;
-let.promote _ = import:Std.Net.Socket.SocketOptions;
-let.promote _ = import:Std.Net.Socket.StreamSocket;
-let support = import:Std.Net.Socket.Internal.Support;
-let.promote _ = import:Std.Net.TcpStream;
-let.promote _ = import:Std.Core.Unit;
+import Std.Io.Internal.Bytes as bytes;
+import * from Std.Time.Duration;
+import Std.Net.Socket.Internal.HostCalls as host;
+import Std.Core.Internal.HostError as host_error;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
+import Std.Net.Internal.Socket as socket;
+import * from Std.Net.Core.SocketAddr;
+import * from Std.Net.Socket.SocketOptions;
+import * from Std.Net.Socket.StreamSocket;
+import Std.Net.Socket.Internal.Support as support;
+import * from Std.Net.TcpStream;
+import * from Std.Core.Unit;
 
 /// @brief A connected TCP socket: `Std.Net.TcpStream` with addresses, options, a half-close and the
 /// `StreamSocket` and `Std.Net.Transport` contracts. Needs the net capability.
@@ -246,7 +246,7 @@ export let TcpSocket = module (
 
         /// @brief Text such as "TcpSocket(to 127.0.0.1:8080)", naming the peer, dialed or accepted, or
         /// "TcpSocket(accepted on 127.0.0.1:9000)" for an accepted socket whose peer the host did not report.
-        export let.override to_string = func -> string => match (peer) {
+        export override let to_string = func -> string => match (peer) {
             Optional.Some(address) => "TcpSocket(to " .. address.to_string() .. ")",
             Optional.None => "TcpSocket(accepted on " .. label .. ")",
         };

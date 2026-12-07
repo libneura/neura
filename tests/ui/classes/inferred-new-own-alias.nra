@@ -1,0 +1,12 @@
+// An alias names a class for a `new` that writes no class only when it is declared where the class itself
+// can be named. A class of the program's own that is called the same, and a binding to it, do not name the
+// library's class: the `new` is E0525, here inside a function declared after them. The library is
+// acme/kit.nra (in inferred-new-own-alias.files).
+import Acme.Kit as kit;
+
+let Hidden = class ( );
+export let Open = Hidden;
+
+let run = func -> int32 {
+    return kit.take_hidden(new);
+};

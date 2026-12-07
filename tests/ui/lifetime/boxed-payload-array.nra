@@ -1,12 +1,12 @@
 // A payload that holds its own enum is boxed, and a box is heap storage: like a class field, it cannot keep an array
 // (E0451), a global one included. The error is at the construction that boxes the payload. A list is the owned
 // alternative, so boxing one is accepted.
-let program = import:Std.Program;
+import Std.Program as program;
 
 let Rows = enum (Row(int[]), Items(int[list]), Next(Rows));
 
 let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let items: int[list] = new([7, 8]);
         let kept = Rows.Next(Rows.Items(items));
         let local: int[] = [1, 2];

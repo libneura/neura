@@ -1,18 +1,18 @@
-let.promote _ = import:Std.Net.AcceptedConnection;
-let bytes = import:Std.Io.Internal.Bytes;
-let handoff = import:Std.Net.Internal.Handoff;
-let.promote _ = import:Std.Time.Duration;
-let host = import:Std.Net.Socket.Internal.HostCalls;
-let host_error = import:Std.Core.Internal.HostError;
-let.promote _ = import:Std.Core.Error;
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
-let socket = import:Std.Net.Internal.Socket;
-let.promote _ = import:Std.Net.Core.SocketAddr;
-let socket_addrs = import:Std.Net.Core.SocketAddr;
-let.promote _ = import:Std.Net.Socket.StreamSocket;
-let support = import:Std.Net.Socket.Internal.Support;
-let.promote _ = import:Std.Core.Unit;
+import * from Std.Net.AcceptedConnection;
+import Std.Io.Internal.Bytes as bytes;
+import Std.Net.Internal.Handoff as handoff;
+import * from Std.Time.Duration;
+import Std.Net.Socket.Internal.HostCalls as host;
+import Std.Core.Internal.HostError as host_error;
+import * from Std.Core.Error;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
+import Std.Net.Internal.Socket as socket;
+import * from Std.Net.Core.SocketAddr;
+import Std.Net.Core.SocketAddr as socket_addrs;
+import * from Std.Net.Socket.StreamSocket;
+import Std.Net.Socket.Internal.Support as support;
+import * from Std.Core.Unit;
 
 /// @brief A TLS 1.2 or 1.3 stream over TCP: a `Std.Net.Socket.StreamSocket` of `Std.Net.Core.SocketAddr` whose
 /// bytes are encrypted by the host's TLS provider. Needs the net capability.
@@ -250,7 +250,7 @@ export let TlsStream = module (
         };
 
         /// @brief Text such as "TlsStream(to 192.0.2.1:443, alpn h2)".
-        export let.override to_string = func -> string {
+        export override let to_string = func -> string {
             last side = match (peer) {
                 Optional.Some(address) => "to " .. address.to_string(),
                 Optional.None => "accepted on " .. label,

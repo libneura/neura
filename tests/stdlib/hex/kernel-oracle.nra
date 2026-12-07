@@ -1,10 +1,10 @@
-let error = import:Std.Core.Error;
-let hexes = import:Std.Encoding.Hex;
-let random = import:Std.Random.Random;
-let reference = import:ReferenceHex;
-let result = import:Std.Core.Result;
-let strings = import:Std.Text.Strings;
-let test = import:Std.Test;
+import Std.Core.Error as error;
+import Std.Encoding.Hex as hexes;
+import Std.Random.Random as random;
+import ReferenceHex as reference;
+import Std.Core.Result as result;
+import Std.Text.Strings as strings;
+import Std.Test as test;
 
 // The kernel oracle (CONTRIBUTING.md, "Kernel oracles"). Std.Encoding.Hex
 // runs the neura.encoding.hex_encode and hex_decode kernels; ReferenceHex

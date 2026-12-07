@@ -1,10 +1,10 @@
 // Prints its arguments and exits with the status the first one names.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Core.Result as result;
 
 export let ExitStatus = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         for (let argument in args) {
             console.print_line("argument: " + argument);
         }

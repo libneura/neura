@@ -4,15 +4,16 @@
 // to itself; only `create` passes the right cell (docs/design/Reflect030.md,
 // The descriptor model). Dynamically it cannot be called, so a builder linked to
 // another builder cannot be forged.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let builders = import:Std.Core.StringBuilder;
-let registry = import:Std.Reflect.Core.TypeRegistry;
-let variants = import:Std.Reflect.Dynamic.Variant;
-let.promote cells = import:Std.Core.Cell;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Core.StringBuilder as builders;
+import Std.Reflect.Core.TypeRegistry as registry;
+import Std.Reflect.Dynamic.Variant as variants;
+import Std.Core.Cell as cells;
+import * from Std.Core.Cell;
 
 export let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line(registry.find_name("StringBuilder.Seal") == nil ? "no StringBuilder.Seal" : "StringBuilder.Seal");
         last real = builders.create();
         last other = builders.create();

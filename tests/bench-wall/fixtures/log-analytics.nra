@@ -7,18 +7,18 @@
 // per host. Floats are printed only as scaled integers.
 // held-out/java/LogAnalytics.java and held-out/csharp/LogAnalytics.cs print
 // the same line.
-let builders = import:Std.Core.StringBuilder;
-let console = import:Std.Io.Console;
-let hash_map = import:Std.Collections.HashMap;
-let int32s = import:Std.Core.Int32;
-let int64s = import:Std.Core.Int64;
-let lists = import:Std.Collections.Lists;
-let optional = import:Std.Core.Optional;
-let ordering = import:Std.Core.Ordering;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
-let sorting = import:Std.Collections.Sorting;
-let strings = import:Std.Text.Strings;
+import Std.Core.StringBuilder as builders;
+import Std.Io.Console as console;
+import Std.Collections.HashMap as hash_map;
+import Std.Core.Int32 as int32s;
+import Std.Core.Int64 as int64s;
+import Std.Collections.Lists as lists;
+import Std.Core.Optional as optional;
+import Std.Core.Ordering as ordering;
+import Std.Program as program;
+import Std.Core.Result as result;
+import Std.Collections.Sorting as sorting;
+import Std.Text.Strings as strings;
 
 export let LogAnalytics = module:program.Entry (
     const BatchSize = 4000;
@@ -203,7 +203,7 @@ export let LogAnalytics = module:program.Entry (
 
     let scaled = func(value: float64) -> int64 => (value * 1000.0) as int64;
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         if (args.length != 1) {
             return program.ExitCode.Failure;
         }

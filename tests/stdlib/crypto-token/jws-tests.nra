@@ -1,13 +1,13 @@
 // test-options: --gpu=off --max-steps 5000000000
-let ecdsa = import:Std.Crypto.Asymmetric.Ecdsa;
-let ed25519 = import:Std.Crypto.Asymmetric.Ed25519;
-let hex = import:Std.Encoding.Hex;
-let jwk = import:Std.Crypto.Token.Jwk;
-let jws = import:Std.Crypto.Token.Jws;
-let test = import:Std.Test;
-let utf8 = import:Std.Encoding.Utf8;
-let vectors = import:JwsVectors;
-let.promote _ = import:Std.Core.Result;
+import Std.Crypto.Asymmetric.Ecdsa as ecdsa;
+import Std.Crypto.Asymmetric.Ed25519 as ed25519;
+import Std.Encoding.Hex as hex;
+import Std.Crypto.Token.Jwk as jwk;
+import Std.Crypto.Token.Jws as jws;
+import Std.Test as test;
+import Std.Encoding.Utf8 as utf8;
+import JwsVectors as vectors;
+import * from Std.Core.Result;
 
 let JwsTests = module (
     let example = func(source: string) -> [string, string, string, string] {

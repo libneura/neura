@@ -182,7 +182,7 @@ constexpr auto keywords = std::to_array<std::string_view>({
     "let", "const", "export", "override", "func", "module", "class", "import", "new",
     "destroy", "if", "else", "while", "do", "for", "in", "break", "continue", "return", "true", "false",
     "as", "is", "nil", "enum", "match", "and", "or", "interface", "implements",
-    "promote", "static", "singleton",
+    "static", "singleton",
     // docs/design/Expressions030.md: the negation word and the type query.
     "not", "typeof",
 });
@@ -425,7 +425,7 @@ private:
                 return TokenKind::Symbol;
             }
         }
-        // '#' begins a tag (docs/lang/Tags.md).
+        // '#' is the retired tag sigil: the parser reports it (E0272).
         constexpr std::string_view symbols = "(){}[]:;,.?=+-*/%!<>&|^~#";
         if (symbols.find(peek()) != std::string_view::npos) {
             advance();

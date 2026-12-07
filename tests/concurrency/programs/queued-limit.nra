@@ -2,9 +2,9 @@
 // no limit set this program buffers twelve values in two channels, six of them from a task, and drains them.
 // Under --max-queued-messages 8 (programs.cmake) the ninth buffered value traps at the send that would exceed
 // the limit, before any state changes, with status 137.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let channels = import:Std.Concurrent.Channel;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Concurrent.Channel as channels;
 
 let fill = func(out: channels.Sender<int>) -> void {
     for (let i: int = 1; i <= 6; i++) {
@@ -14,7 +14,7 @@ let fill = func(out: channels.Sender<int>) -> void {
 };
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let [first_out, first, first_closer] = channels.open<int>(10);
         let [second_out, second, second_closer] = channels.open<int>(10);
         for (let i: int = 1; i <= 6; i++) {

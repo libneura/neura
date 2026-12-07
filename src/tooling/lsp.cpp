@@ -74,7 +74,26 @@ class Server {
         std::exception_ptr reader_error;
         std::thread reader([&] {
             try {
-                while (auto incoming = read_message(std::cin)) {
+                for (;;) {
+                    std::optional<Json> incoming;
+                    try {
+                        incoming = read_message(std::cin);
+                    } catch (const InvalidMessage &error) {
+                        // JSON-RPC's parse error, with a null id: the frame
+                        // was whole, so the next message can still be read.
+                        reply_error(Json{}, -32700, std::string("Parse error: ") + error.what());
+                        continue;
+                    }
+                    if (!incoming)
+                        break;
+                    if (const auto problem = invalid_request(*incoming)) {
+                        // JSON-RPC's invalid request. A response is never
+                        // answered: this server sends no requests, so none
+                        // is awaited, and it is dropped.
+                        if (*problem != Invalid::Response)
+                            reply_error(request_id(*incoming), -32600, "Invalid request: " + invalid_text(*problem));
+                        continue;
+                    }
                     const auto method = (*incoming)["method"].string();
                     std::unique_lock lock(input_mutex_);
                     if (method == "$/cancelRequest") {
@@ -212,6 +231,66 @@ class Server {
     std::map<std::string, std::int64_t> published_;
     std::map<std::string, std::set<std::string>> dependencies_;
     std::map<std::string, std::map<std::string, Json>> diagnostic_reports_;
+    // The imported files, not open in the editor, whose diagnostics were
+    // last published non-empty: they are published again, empty, to clear.
+    std::set<std::string> unopened_published_;
+    // The languageId each document was opened with, by path (by URI for a
+    // document without a file, such as `untitled:`). A document is a root,
+    // analyzed as a program of its own, when its path ends in `.nra`, whatever
+    // languageId a client sent, or when it was opened as "neura". Any other
+    // file reaches analysis through the programs that import it.
+    std::map<std::string, std::string> language_ids_;
+    static std::string document_key(const std::string &uri) {
+        auto path = uri_path(uri);
+        return path.empty() ? uri : path;
+    }
+    bool root(const std::string &uri) const {
+        if (fs::path(uri_path(uri)).extension() == ".nra")
+            return true;
+        const auto found = language_ids_.find(document_key(uri));
+        return found != language_ids_.end() && found->second == "neura";
+    }
+    // A user file a program depends on that the editor has not opened: an
+    // imported `.nra` file, an external template (`html() from "./t.html"`)
+    // or a stylesheet (`css from "./s.css"`), never a library file. Its
+    // errors have no open document to show in, so they are published under
+    // its own address.
+    static bool unopened_user_file(const EditorDocument &doc) { return !doc.open && !doc.library; }
+    // Why a whole JSON message is not a request or notification this server
+    // can take (JSON-RPC 2.0, section 4); the reader answers -32600.
+    enum class Invalid { NotObject, Batch, NoMethod, MethodNotString, BadId, Response };
+    static std::optional<Invalid> invalid_request(const Json &message) {
+        if (message.is_array())
+            return Invalid::Batch;
+        if (!message.is_object())
+            return Invalid::NotObject;
+        if (!message.contains("method"))
+            return message.contains("result") || message.contains("error") ? Invalid::Response : Invalid::NoMethod;
+        if (!message["method"].is_string())
+            return Invalid::MethodNotString;
+        const auto &id = message["id"];
+        if (message.contains("id") && !id.is_null() && !id.is_string() && !id.is_number())
+            return Invalid::BadId;
+        return std::nullopt;
+    }
+    static std::string invalid_text(Invalid problem) {
+        switch (problem) {
+        case Invalid::NotObject: return "the message is not an object";
+        case Invalid::Batch: return "batches are not supported";
+        case Invalid::NoMethod: return "the message has no method";
+        case Invalid::MethodNotString: return "the method is not a string";
+        case Invalid::BadId: return "the id is not a string, a number or null";
+        case Invalid::Response: return "the message is a response";
+        }
+        return {};
+    }
+    // The id to answer an invalid request with: its own when usable, else null.
+    static Json request_id(const Json &message) {
+        if (!message.is_object())
+            return Json{};
+        const auto &id = message["id"];
+        return id.is_string() || id.is_number() ? id : Json{};
+    }
     static void reply_error(const Json &id, int code, std::string message) {
         write_message(
             std::cout,
@@ -224,10 +303,14 @@ class Server {
     }
     void publish(const std::string &uri) {
         const auto changed = uri_path(uri);
-        std::set<std::string> roots{uri};
+        std::set<std::string> roots;
         for (const auto &[root_uri, dependencies] : dependencies_)
             if (dependencies.contains(changed))
                 roots.insert(root_uri);
+        // A template or stylesheet open in the editor is analyzed through the
+        // programs that import it, never as a program of its own.
+        if (root(uri))
+            roots.insert(uri);
         for (const auto &root_uri : roots) {
             session_.analyze(root_uri);
             auto &dependencies = dependencies_[root_uri];
@@ -237,11 +320,20 @@ class Server {
             auto &reports = diagnostic_reports_[root_uri];
             reports.clear();
             for (const auto &[path, doc] : session_.documents)
-                if (doc.open && (dependencies.contains(path) || doc.uri == root_uri))
+                if ((doc.open && (dependencies.contains(path) || doc.uri == root_uri)) ||
+                    (dependencies.contains(path) && unopened_user_file(doc)))
                     reports[path] = session_.diagnostics_for(doc);
         }
+        publish_reports();
+    }
+
+    // Publishes, for every open document and every unopened imported file
+    // that has or had diagnostics, the union of what each analyzed root reported for it,
+    // so that two programs sharing a template do not clear each other's.
+    void publish_reports() {
         for (const auto &[path, doc] : session_.documents) {
-            if (!doc.open)
+            const bool unopened = unopened_user_file(doc);
+            if (!doc.open && !unopened)
                 continue;
             Json::Array combined;
             std::set<std::string> seen;
@@ -252,6 +344,18 @@ class Server {
                 for (const auto &item : report->second.items())
                     if (seen.insert(item.dump()).second)
                         combined.push_back(item);
+            }
+            if (unopened) {
+                if (combined.empty() && !unopened_published_.contains(path))
+                    continue;
+                if (combined.empty())
+                    unopened_published_.erase(path);
+                else
+                    unopened_published_.insert(path);
+                write_message(std::cout, Json{{"jsonrpc", "2.0"},
+                                              {"method", "textDocument/publishDiagnostics"},
+                                              {"params", Json{{"uri", doc.uri}, {"diagnostics", combined}}}});
+                continue;
             }
             write_message(
                 std::cout,
@@ -315,7 +419,7 @@ class Server {
         Json capabilities{
             {"positionEncoding", "utf-16"},
             {"textDocumentSync", Json{{"openClose", true}, {"change", 2}, {"save", Json{{"includeText", false}}}}},
-            {"completionProvider", Json{{"triggerCharacters", Json::Array{".", "#", ":", " "}}, {"resolveProvider", false}}},
+            {"completionProvider", Json{{"triggerCharacters", Json::Array{".", ":", " "}}, {"resolveProvider", false}}},
             {"hoverProvider", true},
             {"definitionProvider", true},
             {"declarationProvider", true},
@@ -484,7 +588,7 @@ class Server {
                                 if (!member.path.starts_with(alias + ".")) continue;
                                 auto at = codec.declaration;
                                 at.length = 0;
-                                add_edit(at, "let " + alias + " = import:" + source + ";\n");
+                                add_edit(at, "import " + source + " as " + alias + ";\n");
                             }
                         }
                     }
@@ -563,7 +667,7 @@ class Server {
                             if (!member.path.starts_with(alias + ".")) continue;
                             auto at = codec.declaration;
                             at.length = 0;
-                            const auto import = "let " + alias + " = import:" + source + ";\n";
+                            const auto import = "import " + source + " as " + alias + ";\n";
                             if (std::ranges::none_of(*schema_edits, [&](const auto &prior) {
                                     return prior.span.file == at.file && prior.span.offset == at.offset &&
                                            prior.replacement == import;
@@ -593,6 +697,25 @@ class Server {
         std::vector<DiagnosticEdit> schema_edits;
         std::optional<std::pair<std::string, std::string>> moved;
     };
+    // The import statement written without 'as' whose binding is the
+    // segment at `span`, in any document of the session.
+    const Declaration *implicit_import_at(const Span &span) const {
+        const auto document = session_.documents.find(span.file);
+        if (document == session_.documents.end()) return nullptr;
+        const Declaration *found = nullptr;
+        const std::function<void(const Declaration &)> visit = [&](const Declaration &declaration) {
+            if ((declaration.import_form == Declaration::ImportForm::Module ||
+                 declaration.import_form == Declaration::ImportForm::Path) &&
+                declaration.initializer && declaration.name_span && declaration.name_span->offset == span.offset &&
+                declaration.name_span->offset >= declaration.initializer->span.offset &&
+                declaration.name_span->offset < declaration.initializer->span.offset + declaration.initializer->span.length)
+                found = &declaration;
+            for (const auto &member : declaration.members) visit(member);
+        };
+        for (const auto &statement : document->second.syntax.statements)
+            if (statement.declaration) visit(*statement.declaration);
+        return found;
+    }
     RenamePlan plan_rename(EditorDocument &doc, std::size_t offset, const std::string &name) {
         const auto *found = session_.symbol_at(doc, offset);
         if (!found)
@@ -609,6 +732,24 @@ class Server {
         auto references = all_references(selected, true, &plan.schema_edits, name);
         plan.edits = plan.schema_edits;
         for (const auto& span : references) plan.edits.push_back({span, name});
+        // An import statement without 'as' binds its path's last segment
+        // (Modules.md, Imports). Renaming what it binds writes 'as' and the
+        // new name after the path; renaming the module it imports keeps the
+        // binding's name with 'as'.
+        for (auto& edit : std::vector<DiagnosticEdit>(plan.edits)) {
+            const auto* import = implicit_import_at(edit.span);
+            if (!import) continue;
+            const auto& path = import->initializer->span;
+            const Span after{path.file, path.line, path.column + path.length, path.offset + path.length, 0};
+            if (selected.declaration == import) {
+                std::erase_if(plan.edits, [&](const DiagnosticEdit& item) {
+                    return item.span.file == edit.span.file && item.span.offset == edit.span.offset;
+                });
+                plan.edits.push_back({after, " as " + name});
+            } else {
+                plan.edits.push_back({after, " as " + import->name});
+            }
+        }
         std::sort(plan.edits.begin(), plan.edits.end(), [](const auto& a, const auto& b) {
             return std::tie(a.span.file, a.span.offset) > std::tie(b.span.file, b.span.offset);
         });
@@ -818,6 +959,7 @@ class Server {
         }
         if (method == "textDocument/didOpen") {
             const auto &item = params["textDocument"];
+            language_ids_[document_key(item["uri"].string())] = item["languageId"].string();
             auto &doc = session_.open(item["uri"].string(), item["text"].string(), item["version"].integer());
             publish(doc.uri);
             return Json{};
@@ -829,12 +971,24 @@ class Server {
         }
         if (method == "textDocument/didClose") {
             const auto uri = params["textDocument"]["uri"].string();
+            // The programs that import the closed file read it from the disk
+            // again, as the editor's text is gone.
+            std::vector<std::string> importers;
+            for (const auto &[root_uri, dependencies] : dependencies_)
+                if (root_uri != uri && dependencies.contains(uri_path(uri)))
+                    importers.push_back(root_uri);
             session_.close(uri);
+            language_ids_.erase(document_key(uri));
             dependencies_.erase(uri);
             diagnostic_reports_.erase(uri);
             Json clear{{"uri", uri}, {"diagnostics", Json::Array{}}};
             write_message(std::cout,
                           Json{{"jsonrpc", "2.0"}, {"method", "textDocument/publishDiagnostics"}, {"params", clear}});
+            for (const auto &importer : importers)
+                if (session_.document(importer))
+                    publish(importer);
+            // An imported file's diagnostics that only this document reported go.
+            publish_reports();
             return Json{};
         }
         if (method == "textDocument/didSave") {
@@ -946,9 +1100,7 @@ class Server {
             options.tab_size =
                 static_cast<unsigned>(std::clamp<std::int64_t>(params["options"]["tabSize"].integer(4), 1, 16));
             options.insert_spaces = params["options"]["insertSpaces"].boolean(true);
-            options.tag_style = parse_tag_style(params["options"]["tagStyle"].string()).value_or(TagStyle::Keep);
-            const bool convert_tags = options.tag_style != TagStyle::Keep;
-            const auto &source = convert_tags && !doc->editor_source.empty() ? doc->editor_source : doc->source;
+            const auto &source = doc->source;
             std::string formatted;
             try {
                 formatted = format_source(source, doc->path, options);
@@ -963,7 +1115,7 @@ class Server {
             // Full-document edits preserve formatter context even when the
             // requested selection cuts through a declaration or comment.
             return Json::Array{Json{{"range", source_range(doc->source, Span{doc->path, 1, 1, 0, doc->source.size()})},
-                                    {"newText", convert_tags ? formatted : doc->editor_text(formatted)}}};
+                                    {"newText", doc->editor_text(formatted)}}};
         }
         if (method == "textDocument/rename")
             return rename(*doc, params);
@@ -983,12 +1135,19 @@ class Server {
             if (!symbol) {
                 for (const auto &token : doc->tokens)
                     if (offset >= token.span.offset && offset <= token.span.offset + token.span.length) {
-                        if (const auto *tag = find_tag(token.text))
+                        if (const auto *tag = find_tag(token.text)) {
+                            // A tag written with the retired '#' sigil gets no hover: its
+                            // diagnostic (E0272) and fix are what the editor shows there.
+                            const auto sigil = std::upper_bound(doc->tag_sigils.begin(), doc->tag_sigils.end(),
+                                                                token.span.offset);
+                            if (sigil != doc->tag_sigils.begin() && doc->source[*std::prev(sigil)] == '#')
+                                return Json{};
                             return Json{{"contents", Json{{"kind", "markdown"},
-                                                          {"value", "```neura\n#" + tag_signature(*tag) + "\n```\n\n" +
+                                                          {"value", "```neura\n." + tag_signature(*tag) + "\n```\n\n" +
                                                                         std::string(tag->meaning) + "\n\nStatus: " +
                                                                         std::string(tag_status_name(tag->status))}}},
                                         {"range", source_range(doc->source, token.span)}};
+                        }
                     }
                 return Json{};
             }
@@ -1040,6 +1199,16 @@ class Server {
                         if (candidate.compiler_id == of->value.items.front().symbol)
                             return session_.location(candidate.selection);
             }
+            // `import A.B;` binds the last segment of its path, which also
+            // names the module: there, the definition is the module's.
+            if (symbol && symbol->declaration && symbol->selection.file == doc->path &&
+                offset >= symbol->selection.offset && offset <= symbol->selection.offset + symbol->selection.length &&
+                implicit_import_at(symbol->selection) == symbol->declaration)
+                for (const auto &reference : session_.references)
+                    if (reference.span.file == symbol->selection.file &&
+                        reference.span.offset == symbol->selection.offset &&
+                        reference.symbol < session_.symbols.size() && &session_.symbols[reference.symbol] != symbol)
+                        return session_.location(session_.symbols[reference.symbol].selection);
             return symbol ? session_.location(symbol->selection) : Json{};
         }
         if (method == "textDocument/typeDefinition") {

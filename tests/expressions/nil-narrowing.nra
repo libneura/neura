@@ -1,4 +1,4 @@
-let program = import:Std.Program;
+import Std.Program as program;
 
 let Entry = class (
     export last ready = true;
@@ -219,7 +219,7 @@ let rejects_nil_pattern = func(entry: Entry) -> bool => match.is (entry) {
 };
 
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         return program.ExitCode.Ok;
     };
 );

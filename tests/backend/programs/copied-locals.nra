@@ -1,5 +1,5 @@
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 // A local initialized from another local holds a copy of that local's value.
 // A store to the source later in the same block must not reach the copy,
@@ -42,7 +42,7 @@ export let CopiedLocals = module:program.Entry (
         return new func() -> int => copy;
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         // The reported case: a while loop whose body copies, then advances.
         let actions: (func() -> int)[list] = new;
         let current = 0;

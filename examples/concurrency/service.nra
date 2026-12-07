@@ -1,12 +1,12 @@
 // Scoped tasks, a cancellable operation, and safe shared state
 // (docs/lang/Concurrency.md). Nothing here needs a clock or a network: the
 // "backends" are functions, so the output is the same on every run.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let cancellation = import:Std.Concurrent.Cancellation;
-let channels = import:Std.Concurrent.Channel;
-let guards = import:Std.Concurrent.Guarded;
-let maps = import:Std.Collections.HashMap;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Concurrent.Cancellation as cancellation;
+import Std.Concurrent.Channel as channels;
+import Std.Concurrent.Guarded as guards;
+import Std.Collections.HashMap as maps;
 
 // A request to the task that owns the price table. The reply travels on a
 // channel the caller supplies, so the table itself never leaves its owner.
@@ -91,7 +91,7 @@ let count_visit = func(visits: guards.Guarded<maps.HashMap<string, int>>, page: 
 };
 
 export let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         // State owned by a task.
         const [requests, incoming, requests_closer] = channels.open<Request>(8);
         scope {

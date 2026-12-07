@@ -2,12 +2,12 @@
 // and "Exit order", edge cases 27, 35, 37 to 40, 47): the body returns Ok
 // or Err, the close succeeds or fails, the block is left by each kind of
 // exit, at one and two levels.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let closeable = import:Std.Io.Closeable;
-let error = import:Std.Core.Error;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Core.Unit;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Io.Closeable as closeable;
+import Std.Core.Error as error;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
 
 let Resource = class implements closeable.Closeable (
     export let name: string;
@@ -152,7 +152,7 @@ let UsingMatrix = module:program.Entry (
         }
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         show("ok, close ok", returns(true, false));
         show("ok, close fails", returns(true, true));
         show("err, close ok", returns(false, false));

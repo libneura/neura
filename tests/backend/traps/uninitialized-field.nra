@@ -1,7 +1,7 @@
 // status: 139
 // stderr: read of an uninitialized field
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let Fields = module:program.Entry (
     let LogEntry = class (
@@ -9,7 +9,7 @@ let Fields = module:program.Entry (
         export let message: string;
     );
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let entry = new LogEntry();
         entry.level = "INFO";
         console.print_line(entry.level);

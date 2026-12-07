@@ -1,7 +1,7 @@
-let.promote _ = import:Std.DynamicForeign.MemoryLayout;
-let.promote _ = import:Std.DynamicForeign.MemorySegment;
-let native = import:Std.DynamicForeign.Internal.Native;
-let scopes = import:Std.DynamicForeign.Internal.Scope;
+import * from Std.DynamicForeign.MemoryLayout;
+import * from Std.DynamicForeign.MemorySegment;
+import Std.DynamicForeign.Internal.Native as native;
+import Std.DynamicForeign.Internal.Scope as scopes;
 
 /// @brief An owner of native memory and libraries (ForeignInterop.md), the counterpart of Java's Arena.
 ///
@@ -19,8 +19,8 @@ export let Arena = module (
         last lifetime: scopes.Scope;
 
         /// @brief Use of_confined or global.
-        export let init = func(scope: scopes.Scope) {
-            lifetime = scope;
+        export let init = func(memory_scope: scopes.Scope) {
+            lifetime = memory_scope;
         };
 
         /// @brief `size` zeroed bytes aligned to `alignment`, a power of two up to 4096.
@@ -65,7 +65,7 @@ export let Arena = module (
         export let is_alive = func -> bool => lifetime.is_alive();
 
         /// @brief The scope shared with the arena's segments, for library code.
-        .Pure
+        .[Internal, Pure]
         export let scope = func -> scopes.Scope => lifetime;
 
         /// @brief Frees the arena's memory and unloads its libraries. Closing twice, or closing the global arena,
@@ -75,7 +75,7 @@ export let Arena = module (
         };
 
         /// @brief Names the arena.
-        export let.override to_string = func -> string => "Arena";
+        export override let to_string = func -> string => "Arena";
     );
 
     /// @brief A new arena that frees its memory when closed (Java's Arena.ofConfined).

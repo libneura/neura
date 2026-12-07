@@ -5,8 +5,8 @@
 // read and the write and lose an update, so the exact total shows that the
 // guard serializes the methods under every quantum. add_twice calls add on its
 // own receiver while it holds the guard, which re-enters it.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 /// One contribution: immutable, so tasks may share it.
 .Immutable
@@ -21,8 +21,7 @@ let Share = class (
 );
 
 /// A running total that tasks share.
-.Synchronized
-let Tally = class (
+synchronized let Tally = class (
     let count: int64 = 0;
     let calls: int64 = 0;
 
@@ -58,7 +57,7 @@ let Tally = class (
 let contribute = func(tally: Tally, share: Share) -> int64 => tally.add_twice(share);
 
 let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let tally = new Tally();
         tally.label = "shared tally";
         scope {

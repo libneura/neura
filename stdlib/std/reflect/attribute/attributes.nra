@@ -1,5 +1,6 @@
-let.promote optional = import:Std.Core.Optional;
-let model = import:Std.Reflect.Internal.Model;
+import Std.Core.Optional as optional;
+import * from Std.Core.Optional;
+import Std.Reflect.Internal.Model as model;
 
 /// @brief Tags as runtime attributes (docs/design/Reflect030.md, The packages). Every tag written on a type,
 /// field, variant, method or parameter is kept in the type's descriptor with its arguments as written. The

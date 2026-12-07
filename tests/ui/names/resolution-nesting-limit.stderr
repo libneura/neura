@@ -1,0 +1,13 @@
+error[E0810]: lowering nests more than 6,144 levels deep here
+ --> $DIR/resolution-nesting-limit.nra:5:157
+  |
+3 | let first: bool = !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!...
+  | --------------------------------------------------------------------------------------------- 'first' starts a chain of 3 declarations, each resolved inside the one before
+4 | let second: bool = !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!...
+5 | ...!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!...
+  |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ this would be level 6,145
+  |
+  = note: a declaration is resolved where it is first used, inside the declaration that uses it, and each level of the expressions, statements and types of every declaration in the chain counts
+  = help: declare each declaration before the declarations that use it, or make the chain shorter
+
+For more information about this error, try `neura explain E0810`.

@@ -1,11 +1,11 @@
-let bytes = import:Std.Io.Internal.Bytes;
-let.promote _ = import:Std.Core.Error;
-let hpack = import:Std.Net.Http.Internal.Hpack;
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
-let strings = import:Std.Text.Strings;
-let.promote _ = import:Std.Net.Transport;
-let.promote _ = import:Std.Core.Unit;
+import Std.Io.Internal.Bytes as bytes;
+import * from Std.Core.Error;
+import Std.Net.Http.Internal.Hpack as hpack;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
+import Std.Text.Strings as strings;
+import * from Std.Net.Transport;
+import * from Std.Core.Unit;
 
 /// @brief The HTTP/2 connection engine (RFC 9113) behind `Std.Net.Http.H2`'s client and server: framing, the
 /// stream states, flow control, HPACK, field checks and connection errors, over any byte
@@ -152,7 +152,7 @@ export let H2Session = module (
         };
 
         /// @brief The fields by name.
-        export let.override to_string = func -> string => "H2Session.Limits{list=" .. header_list_limit.to_string()
+        export override let to_string = func -> string => "H2Session.Limits{list=" .. header_list_limit.to_string()
             .. ", streams=" .. max_streams.to_string() .. ", window=" .. stream_window.to_string() .. ", body="
             .. max_body.to_string() .. ", buffer=" .. connection_buffer.to_string() .. "}";
     );
@@ -178,7 +178,7 @@ export let H2Session = module (
         };
 
         /// @brief "Frame(TYPE, FLAGS, STREAM, LENGTH)".
-        export let.override to_string = func -> string => "Frame(" .. kind.to_string() .. ", " .. flags.to_string()
+        export override let to_string = func -> string => "Frame(" .. kind.to_string() .. ", " .. flags.to_string()
             .. ", " .. stream.to_string() .. ", " .. payload.length.to_string() .. ")";
     );
 
@@ -249,7 +249,7 @@ export let H2Session = module (
         };
 
         /// @brief "Stream(ID, STATE)".
-        export let.override to_string = func -> string => "Stream(" .. id.to_string() .. ", " .. state.to_string() .. ")";
+        export override let to_string = func -> string => "Stream(" .. id.to_string() .. ", " .. state.to_string() .. ")";
     );
 
     /// @brief Asked before each read of a session's transport: it sets how long the read may wait, or fails it with a
@@ -746,7 +746,7 @@ export let H2Session = module (
         };
 
         /// @brief "H2Session(client|server, N streams)".
-        export let.override to_string = func -> string => "H2Session(" .. (server ? "server" : "client") .. ", "
+        export override let to_string = func -> string => "H2Session(" .. (server ? "server" : "client") .. ", "
             .. streams.length.to_string() .. " streams)";
 
         /// @brief Reads more bytes into the input; false at the end of the peer's data.

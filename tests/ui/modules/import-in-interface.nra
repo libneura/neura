@@ -1,0 +1,5 @@
+// An import statement does not stand in an interface body (E0704).
+let Shape = interface (
+    import Std.Core.Float64;
+    export let area = func -> float64;
+);

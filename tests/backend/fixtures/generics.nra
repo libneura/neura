@@ -1,6 +1,6 @@
 // Generic functions and classes behind scalar wrappers, compared against the
 // NeuraIR reference evaluator after specialization.
-let program = import:Std.Program;
+import Std.Program as program;
 
 let Generic = module (
     let Box = class<T> (
@@ -47,7 +47,7 @@ let Generic = module (
 );
 
 let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         return program.ExitCode.Ok;
     };
 );

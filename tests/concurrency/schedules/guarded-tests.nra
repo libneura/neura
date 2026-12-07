@@ -2,9 +2,9 @@
 // schedule exploration and without optimization: the escapes that RETURN-01
 // reproduced are compile errors now, and these programs hold under every
 // schedule explored.
-let atomics = import:Std.Concurrent.AtomicInt64;
-let guards = import:Std.Concurrent.Guarded;
-let test = import:Std.Test;
+import Std.Concurrent.AtomicInt64 as atomics;
+import Std.Concurrent.Guarded as guards;
+import Std.Test as test;
 
 let GuardedTests = module (
     let Box = class (

@@ -1,4 +1,4 @@
-let words = import:Std.Crypto.Internal.Words;
+import Std.Crypto.Internal.Words as words;
 
 /// @brief BLAKE2b of RFC 7693 with an output of 1 to 64 bytes and an optional key of up to 64 bytes, and the
 /// variable-length hash H' of Argon2 (RFC 9106, section 3.3). Internal. The initial value is SHA-512's
@@ -136,7 +136,7 @@ export let Blake2b = module (
             }
         };
 
-        export let.override to_string = func -> string => "Blake2b.Hasher(<redacted>)";
+        export override let to_string = func -> string => "Blake2b.Hasher(<redacted>)";
     );
 
     /// @brief BLAKE2b with `length` bytes of output (1 to 64) of the bytes.

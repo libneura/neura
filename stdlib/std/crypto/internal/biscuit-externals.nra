@@ -1,7 +1,7 @@
-let errors = import:Std.Core.Error;
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Core.Unit;
+import Std.Core.Error as errors;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
 
 /// @brief The opt-in application function registry for Biscuit Datalog. Internal.
 export let BiscuitExternals = module (
@@ -50,7 +50,7 @@ export let BiscuitExternals = module (
         export let call = func(left: ExternalValue, right: Optional<ExternalValue>) -> Result<ExternalValue> =>
             callback(left, right);
 
-        export let.override to_string = func -> string => "Biscuit ExternalFunction";
+        export override let to_string = func -> string => "Biscuit ExternalFunction";
     );
 
     let letter = func(byte: uint8) -> bool => (byte >= 65 && byte <= 90) || (byte >= 97 && byte <= 122);
@@ -104,7 +104,7 @@ export let BiscuitExternals = module (
             return fail<ExternalValue>("unregistered Biscuit external function");
         };
 
-        export let.override to_string = func -> string => "Biscuit External Registry";
+        export override let to_string = func -> string => "Biscuit External Registry";
     );
 
     export let bind = func(functions: ExternalFunction[list]) -> Result<Registry> {

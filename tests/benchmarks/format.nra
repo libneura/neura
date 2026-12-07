@@ -1,14 +1,14 @@
 // sizes: 100 200
 // scaling: 2.1
 // Formats n integers in decimal, hexadecimal, and zero-padded form.
-let builders = import:Std.Core.StringBuilder;
-let console = import:Std.Io.Console;
-let int32s = import:Std.Core.Int32;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
+import Std.Core.StringBuilder as builders;
+import Std.Io.Console as console;
+import Std.Core.Int32 as int32s;
+import Std.Program as program;
+import Std.Core.Result as result;
 
 export let FormatBenchmark = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let n = result.value_or<int32>(int32s.parse(args[0]), 0);
         let text = builders.create();
         let value = -2000000000;

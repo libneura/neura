@@ -1,8 +1,8 @@
 // Accessors (Types.md, Accessors): outside access calls the getter and the
 // setter; the receiver of a read-modify-write is evaluated once, then the
 // getter runs, the new value is computed, and the setter runs.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let Counter = class (
     export let count: int = 0;
@@ -39,7 +39,7 @@ let operand = func(number: int) -> int {
 };
 
 let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let counter = new Counter();
         console.print_line("-- assignment");
         pick(counter, "a").count = operand(5);

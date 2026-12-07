@@ -1,10 +1,10 @@
 // Two classes named Row in different modules, each the type argument of the
 // same generic functions (IRtoNeuronConversion resolves each specialization
 // by its symbol, not by its name).
-let box = import:Box;
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let shelf = import:Shelf;
+import Box as box;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Shelf as shelf;
 
 let Row = class (
     export last key: string;
@@ -14,7 +14,7 @@ let Row = class (
 );
 
 export let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let mine: Row[list] = new;
         mine.append(new Row("a", 1));
         let theirs: shelf.Row[list] = new;

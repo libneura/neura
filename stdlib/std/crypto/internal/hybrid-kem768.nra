@@ -1,15 +1,15 @@
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Core.Unit;
-let.promote _ = import:Std.Crypto.Algorithm;
-let.promote _ = import:Std.Crypto.Core.SecretBytes;
-let.promote _ = import:Std.Crypto.KeyEncapsulation;
-let constant_time = import:Std.Crypto.Core.ConstantTime;
-let crypto_policy = import:Std.Crypto.Core.CryptoPolicy;
-let error = import:Std.Core.Error;
-let ml_kem = import:Std.Crypto.Pqc.MlKem;
-let sha3 = import:Std.Crypto.Hash.Sha3;
-let words = import:Std.Crypto.Internal.Words;
-let x25519 = import:Std.Crypto.Asymmetric.X25519;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
+import * from Std.Crypto.Algorithm;
+import * from Std.Crypto.Core.SecretBytes;
+import * from Std.Crypto.KeyEncapsulation;
+import Std.Crypto.Core.ConstantTime as constant_time;
+import Std.Crypto.Core.CryptoPolicy as crypto_policy;
+import Std.Core.Error as error;
+import Std.Crypto.Pqc.MlKem as ml_kem;
+import Std.Crypto.Hash.Sha3 as sha3;
+import Std.Crypto.Internal.Words as words;
+import Std.Crypto.Asymmetric.X25519 as x25519;
 
 /// @brief Shared ML-KEM-768 and X25519 operations for the two distinct hybrid KEMs.
 .Since("0.3.0")

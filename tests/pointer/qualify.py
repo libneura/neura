@@ -28,16 +28,16 @@ if NATIVE:
         ("tier 3 native", "native", ["--tier=2", "--jit=on"]),
     ]
 
-POINTER = """let cell = import:Std.Core.Cell;
-let.promote _ = import:Std.Core.Pointer;
+POINTER = """import Std.Core.Cell as cell;
+import * from Std.Core.Pointer;
 """
-ENTRY = """let program = import:Std.Program;
-let console = import:Std.Io.Console;
+ENTRY = """import Std.Program as program;
+import Std.Io.Console as console;
 """
-FOREIGN = """let descriptor = import:Std.DynamicForeign.FunctionDescriptor;
-let layouts = import:Std.DynamicForeign.ValueLayout;
-let segments = import:Std.DynamicForeign.MemorySegment;
-let methods = import:Std.DynamicForeign.MethodHandle;
+FOREIGN = """import Std.DynamicForeign.FunctionDescriptor as descriptor;
+import Std.DynamicForeign.ValueLayout as layouts;
+import Std.DynamicForeign.MemorySegment as segments;
+import Std.DynamicForeign.MethodHandle as methods;
 
 let native = func -> methods.MethodHandle {
     return new(segments.of_address(1), descriptor.of_void(layouts.Address), -1);
@@ -48,7 +48,7 @@ let native = func -> methods.MethodHandle {
 def program(body, declarations=""):
     return POINTER + ENTRY + declarations + """
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
 """ + body + """
         return program.ExitCode.Ok;
     };
@@ -321,7 +321,7 @@ let nil_text = func(kind: string) -> string {
         self.assertEqual(json.loads(checked.stderr.splitlines()[0])["code"], "E0403", checked.stderr)
 
     def test_erasure_reflection_and_native_packing(self):
-        declarations = "let types = import:Std.Reflect.Type.TypeDescriptor;\n" + FOREIGN + """
+        declarations = "import Std.Reflect.Type.TypeDescriptor as types;\n" + FOREIGN + """
 let invoke_erased = func<T>(value: T) {
     native().invoke(value);
 };
@@ -407,7 +407,7 @@ let invoke_generic = func<T>(value: T) {
             self.assertFalse(any("monitor" in item for item in diagnostic["notes"]), result.stderr)
         return diagnostic
 
-    KINDS_HEADER = POINTER + """let parallel = import:Std.Concurrent.Parallel;
+    KINDS_HEADER = POINTER + """import Std.Concurrent.Parallel as parallel;
 .Immutable
 let Fixed = class (
     export last n: int = 0;
@@ -436,7 +436,7 @@ let use = func(a: UniquePointer<Mutable>, b: SharedPointer<int[]>, c: WeakPointe
             ("shared value", "E0418", "SharedPointer needs a managed object type", "SharedPointer<int>"),
             ("weak value", "E0418", "WeakPointer needs a managed object type", "WeakPointer<bool>"),
             ("soft tuple", "E0418", "SoftPointer needs a managed object type", "SoftPointer<[int, int]>"),
-            ("atomic interface", "E0418", "AtomicPointer needs an #Immutable class type", "AtomicPointer<Shape>"),
+            ("atomic interface", "E0418", "AtomicPointer needs an .Immutable class type", "AtomicPointer<Shape>"),
             ("atomic mutable", "E0580", "an AtomicPointer can hold only a deeply immutable value",
              "AtomicPointer<Mutable>"),
         ):
@@ -538,9 +538,9 @@ let use = func(pointer: SharedPointer<Fixed>) {
 };
 """, "E0415", "cannot change a managed pointer", "as WeakPointer")
 
-    SHARED_DECLARATIONS = """let optional = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Core.Unit;
+    SHARED_DECLARATIONS = """import Std.Core.Optional as optional;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
 
 let Node = class (
     export let value: int64 = 0;
@@ -630,7 +630,7 @@ let scoped = func(owner: SharedPointer<Node>) -> Result<Unit> {
         console.println("{}", weak.is_alive());
         root.release();
         console.println("{}", weak.is_alive());
-""", """let optional = import:Std.Core.Optional;
+""", """import Std.Core.Optional as optional;
 
 .Immutable
 let Config = class (
@@ -775,7 +775,7 @@ let keep = func(item: Registered) {
             }
         }
 """, """
-#Immutable
+.Immutable
 let Config = class (
     export last debug: bool;
     export let init = func(enabled: bool) {
@@ -806,7 +806,7 @@ let Box = class (
         last final = slot.load();
         console.println("{} {}", counter.read(), final.read().number == 104 || final.read().number == 204);
 """, """
-#Immutable
+.Immutable
 let Version = class (
     export last number: int;
     export let init = func(value: int) {
@@ -857,7 +857,7 @@ let use = func -> int {
             with self.subTest(rejected=name):
                 self.reject(declarations + body + "\n", code, message, use, monitor_note=True)
 
-    SOFT_DECLARATIONS = """let optional = import:Std.Core.Optional;
+    SOFT_DECLARATIONS = """import Std.Core.Optional as optional;
 
 let Blob = class (
     export last values: int64[list];
@@ -1187,7 +1187,7 @@ let measure = func(size: int) -> int {
         }
         cache.clear();
         console.println("{}", cache.is_available());
-""", """let optional = import:Std.Core.Optional;
+""", """import Std.Core.Optional as optional;
 
 .Immutable
 let Config = class (
@@ -1359,7 +1359,7 @@ let shift = func(owner: UniquePointer<Point>, by: int64) -> UniquePointer<Point>
                 let _ = view.invoke_named("give", new);
             }
         }
-""", """let variants = import:Std.Reflect.Dynamic.Variant;
+""", """import Std.Reflect.Dynamic.Variant as variants;
 
 let Point = class (
     export let x: int64 = 0;
@@ -1390,8 +1390,8 @@ let Keeper = class (
         # not shared with another task, whatever its value type.
         view_note = "a ConstPointer reads storage that a Pointer in its task can still change"
         declarations = POINTER + ENTRY + '''
-let channels = import:Std.Concurrent.Channel;
-let parallel = import:Std.Concurrent.Parallel;
+import Std.Concurrent.Channel as channels;
+import Std.Concurrent.Parallel as parallel;
 let consume = func(view: ConstPointer<int64>) -> int64 => view.read();
 '''
         cases = (
@@ -1420,7 +1420,7 @@ let reject = func(views: ConstPointer<int64>[]) {
         for name, message, body, use in cases:
             with self.subTest(path=name):
                 diagnostic = self.reject(declarations + body, "E0602", message, use, (view_note,))
-                self.assertTrue(any(span.get("label") == "'ConstPointer<int64>' is marked #NotThreadSafe here"
+                self.assertTrue(any(span.get("label") == "'ConstPointer<int64>' is marked .NotThreadSafe here"
                                     for span in diagnostic["spans"]), diagnostic)
         # A read view in a const global is not task-safe for a spawned call.
         self.reject(declarations + '''
@@ -1434,7 +1434,7 @@ let reject = func {
 
     def test_const_pointer_cannot_be_sent(self):
         view_note = "a ConstPointer reads storage that a Pointer in its task can still change"
-        declarations = POINTER + "let channels = import:Std.Concurrent.Channel;\n"
+        declarations = POINTER + "import Std.Concurrent.Channel as channels;\n"
         # A sender that comes from elsewhere: the value sent is checked at the
         # send, as a plain send and as a select arm.
         self.reject(declarations + '''
@@ -1457,7 +1457,7 @@ let reject = func(view: ConstPointer<int64>, out: channels.Sender<ConstPointer<i
 
     def test_const_pointer_with_frozen_list_stays_in_its_task(self):
         declarations = '''
-let frozen = import:Std.Collections.Frozen;
+import Std.Collections.Frozen as frozen;
 let consume = func(view: ConstPointer<frozen.FrozenList<int>>) {
     console.println("{}", view.read().get(0));
 };
@@ -1772,7 +1772,7 @@ let reject = func {
 };
 ''', "spawn read"),
             ("E0602", "not transferable", '''
-let parallel = import:Std.Concurrent.Parallel;
+import Std.Concurrent.Parallel as parallel;
 let read = func(view: ConstPointer<int>) -> int => view.read();
 let reject = func(views: ConstPointer<int>[]) {
     let _ = parallel.map<ConstPointer<int>, int>(views, read, parallel.limits(1000, 1000));

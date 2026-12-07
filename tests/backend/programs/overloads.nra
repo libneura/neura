@@ -1,5 +1,5 @@
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let write = func(text: string) {
     write(text, text.byte_length);
@@ -51,7 +51,7 @@ let Derived = class:MultiInt (
 
 let DefaultInt = class:MultiInt ();
 
-let select = func(value: MultiInt) -> string => "object"
+let select_ = func(value: MultiInt) -> string => "object"
     or func(value: int64) -> string => "converted";
 
 let as_text = func(value: int16) -> string => value.to_string()
@@ -88,7 +88,7 @@ let App = module:program.Entry (
         write(wide.format());
         write(derived as string);
         write((inherited_default as int16).to_string());
-        write(select(narrow));
+        write(select_(narrow));
         write(as_text(narrow));
         write(narrow);
         write(false ? narrow : wide);
@@ -103,7 +103,7 @@ let App = module:program.Entry (
         write(string.substring("éab", 2));
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         exercise();
         return program.ExitCode.Ok;
     };

@@ -3,8 +3,8 @@
 // element and a property, each place evaluated once and each accessor run
 // once; a right-side chain and a parenthesized one; the statement in a
 // `for` step; and, last, a trap in the right side, which skips the store.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let Label = class (
     export let text: string = "";
@@ -37,7 +37,7 @@ let label = func(value: Label) -> Label {
 };
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let text = "a";
         text ..= "b";
         text ..= "c" .. "d" .. text;

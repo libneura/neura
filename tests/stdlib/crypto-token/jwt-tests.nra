@@ -1,18 +1,18 @@
 // test-options: --gpu=off --deny-clock
-let fixed_clock = import:Std.Time.FixedClock;
-let hex = import:Std.Encoding.Hex;
-let instant = import:Std.Time.Instant;
-let int64s = import:Std.Core.Int64;
-let json = import:Std.Encoding.Json;
-let jwk = import:Std.Crypto.Token.Jwk;
-let signed_vectors = import:JwsVectors;
-let jwt = import:Std.Crypto.Token.Jwt;
-let system_clock = import:Std.Time.SystemClock;
-let test = import:Std.Test;
-let utf8 = import:Std.Encoding.Utf8;
-let vectors = import:JwtVectors;
-let.promote _ = import:Std.Core.Error;
-let.promote _ = import:Std.Core.Optional;
+import Std.Time.FixedClock as fixed_clock;
+import Std.Encoding.Hex as hex;
+import Std.Time.Instant as instant;
+import Std.Core.Int64 as int64s;
+import Std.Encoding.Json as json;
+import Std.Crypto.Token.Jwk as jwk;
+import JwsVectors as signed_vectors;
+import Std.Crypto.Token.Jwt as jwt;
+import Std.Time.SystemClock as system_clock;
+import Std.Test as test;
+import Std.Encoding.Utf8 as utf8;
+import JwtVectors as vectors;
+import * from Std.Core.Error;
+import * from Std.Core.Optional;
 
 let JwtTests = module (
     let clock_at = func(seconds: int64) -> fixed_clock.FixedClock =>

@@ -2,7 +2,7 @@
 // are made into boxes.
 // E0467 (RULINGS-11 item 2): a reference to a field of the target, given to a
 // function that writes through it.
-let.promote _ = import:Std.Core.Pointer;
+import * from Std.Core.Pointer;
 
 let Point = class (
     export let x: int64 = 0;

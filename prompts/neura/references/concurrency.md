@@ -1,6 +1,6 @@
 # Concurrency: tasks, channels, and select
 
-Neura has structured concurrency with no `async`/`await`. A call runs as a *task* with `spawn`, every task belongs to a `scope` that waits for it, and tasks share no mutable state except through channels, a few handle types, monitors (classes whose methods are `#Synchronized`), and `#Immutable` objects. The compiler enforces the isolation. Specification: [Concurrency](https://github.com/Kayyo321/neura/blob/main/docs/lang/Concurrency.md).
+Neura has structured concurrency with no `async`/`await`. A call runs as a *task* with `spawn`, every task belongs to a `scope` that waits for it, and tasks share no mutable state except through channels, a few handle types, monitors (classes whose methods are `synchronized`), and `#Immutable` objects. The compiler enforces the isolation. Specification: [Concurrency](https://github.com/Kayyo321/neura/blob/main/docs/lang/Concurrency.md).
 
 ## Contents
 
@@ -21,15 +21,15 @@ Neura has structured concurrency with no `async`/`await`. A call runs as a *task
 - One deterministic scheduler runs tasks on one core, switching at waits (join, channel, timer, host I/O) and at compiler-inserted polls. Only `Parallel.map` uses several cores.
 - `spawn` does not switch tasks: a child first runs when the parent waits or its turn ends. Do not rely on this order; tests can explore other schedules.
 - Expected failures are returned values (`join` hands them back). A trap in any task ends the whole run at once.
-- A program that uses any scheduler operation cannot also use `Std.DynamicForeign` or `import:c(...)`.
+- A program that uses any scheduler operation cannot also use `Std.DynamicForeign` or `import c(...)`.
 - `scope`, `spawn`, and `select` are contextual words: `scope {`, `scope (name) {`, `spawn name(...)`, and `select {` are forms; elsewhere they are ordinary identifiers.
 
 ## `scope`, `spawn`, and `join`
 
 <!-- example: run -->
 ```neura
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let say = func(text: string) -> int {
     console.print_line(text);
@@ -46,7 +46,7 @@ let report = func -> int {
 };
 
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line(report().to_string());
         return program.ExitCode.Ok;
     };
@@ -70,9 +70,9 @@ right task
 
 <!-- example: run -->
 ```neura
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let channels = import:Std.Concurrent.Channel;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Concurrent.Channel as channels;
 
 let produce = func(out: channels.Sender<int>, closer: channels.Closer<int>, count: int) {
     for (let i in 0 .. count) {
@@ -82,7 +82,7 @@ let produce = func(out: channels.Sender<int>, closer: channels.Closer<int>, coun
 };
 
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let [sender, receiver, closer] = channels.open<int>(2);   // capacity 2; 0 = rendezvous
         let total = 0;
         scope {
@@ -115,8 +115,8 @@ total 30
 
 <!-- example: check -->
 ```neura
-let console = import:Std.Io.Console;
-let channels = import:Std.Concurrent.Channel;
+import Std.Io.Console as console;
+import Std.Concurrent.Channel as channels;
 
 let drain = func(inbox: channels.Receiver<int>, spare: channels.Receiver<int>) {
     for (let round: int = 0; round < 3; round++) {
@@ -150,10 +150,10 @@ let drain = func(inbox: channels.Receiver<int>, spare: channels.Receiver<int>) {
 
 <!-- example: check -->
 ```neura
-let cancellation = import:Std.Concurrent.Cancellation;
-let durations = import:Std.Time.Duration;
-let timers = import:Std.Concurrent.Timer;
-let result = import:Std.Core.Result;
+import Std.Concurrent.Cancellation as cancellation;
+import Std.Time.Duration as durations;
+import Std.Concurrent.Timer as timers;
+import Std.Core.Result as result;
 
 let count_until_stopped = func -> int {
     let laps = 0;
@@ -211,10 +211,10 @@ Prefer one task owning state and serving requests over a channel (send a reply `
 
 <!-- example: check -->
 ```neura
-let guards = import:Std.Concurrent.Guarded;
-let atomics = import:Std.Concurrent.AtomicInt64;
-let semaphores = import:Std.Concurrent.Semaphore;
-let maps = import:Std.Collections.HashMap;
+import Std.Concurrent.Guarded as guards;
+import Std.Concurrent.AtomicInt64 as atomics;
+import Std.Concurrent.Semaphore as semaphores;
+import Std.Collections.HashMap as maps;
 
 let count_visit = func(visits: guards.Guarded<maps.HashMap<string, int>>, page: string) {
     visits.with<bool>(func(table: maps.HashMap<string, int>) -> bool {   // exclusive access
@@ -243,16 +243,15 @@ let tally = func -> int64 {
 
 ## Monitors
 
-A *monitor* is a class whose instances tasks share and whose methods exclude one another. `#Synchronized` on the class marks every exported method with a body; each runs under a per-instance guard, first come, first served.
+A *monitor* is a class whose instances tasks share and whose methods exclude one another. `synchronized` on the class marks every exported method with a body; each runs under a per-instance guard, first come, first served.
 
 <!-- example: run -->
 ```neura
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 /// A running total that tasks share.
-#Synchronized
-let Tally = class (
+synchronized let Tally = class (
     let count: int64 = 0;
 
     export let add = func(amount: int64) -> int64 {
@@ -271,7 +270,7 @@ let Tally = class (
 let contribute = func(tally: Tally) -> int64 => tally.add_twice(25);
 
 let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let tally: Tally = new;
         scope {
             for (let i = 0; i < 8; i++) {
@@ -290,13 +289,13 @@ let Main = module:program.Entry (
 
 The compiler lets tasks share an instance only when the class is a monitor (the **shared-object rule**):
 
-- every exported method of the class and its bases is `#Synchronized` (constructors, destructors, and bodyless requirements are exempt); accessors of such a class take the guard too;
+- every exported method of the class and its bases is `synchronized` (constructors, destructors, and bodyless requirements are exempt); accessors of such a class take the guard too;
 - every exported field is `last` or `const` of an immutable type, or has accessors;
 - **every field has a transferable type**: numbers, text, `#Immutable` objects, other monitors, `Std.Concurrent` handles. A monitor cannot hold a list, an array, or a map directly; keep one in a `Guarded<T>` field or with an owner task;
 - its state is reached only through `instance` (or a bare member name) inside its own methods; touching another instance's field is rejected;
 - every subclass is a monitor, and the class is not `#NotThreadSafe`.
 
-A spawn that shares a class breaking a rule is rejected with the reason as a label. Re-entry works only for calls on the receiver: calling back into the same instance through a function value or another reference while holding the guard traps with `invalid state: guard already held`. A synchronized method that waits (join, receive, timer, scope exit) holds its guard while it waits, so keep waits out of monitor methods. In a program without `spawn`, synchronized methods compile to plain methods. `#Synchronized` cannot go on a constructor, destructor, static, or bodyless method (`E0921`); an override of a synchronized method must be synchronized (`E0922`).
+A spawn that shares a class breaking a rule is rejected with the reason as a label. Re-entry works only for calls on the receiver: calling back into the same instance through a function value or another reference while holding the guard traps with `invalid state: guard already held`. A synchronized method that waits (join, receive, timer, scope exit) holds its guard while it waits, so keep waits out of monitor methods. In a program without `spawn`, synchronized methods compile to plain methods. `synchronized` cannot go on a constructor, destructor, static, or bodyless method (`E0921`); an override of a synchronized method must be synchronized (`E0922`).
 
 Choose a monitor for an object with a few short operations that tasks call directly; choose `Guarded<T>` for a collection or any state whose methods you do not own; choose an owner task and a channel for anything that waits.
 
@@ -306,7 +305,7 @@ Choose a monitor for an object with a few short operations that tasks call direc
 
 <!-- example: check -->
 ```neura
-#[Immutable, Final]
+.[Immutable, Final]
 let Reading = class (
     export last sensor: string;
     export last celsius: int32;
@@ -317,13 +316,13 @@ let Reading = class (
     };
 );
 
-#ThreadSafe
+.ThreadSafe
 let describe = func(reading: Reading) -> string => reading.sensor + " " + reading.celsius.to_string();
 
 let report = func -> string {
     let reading: Reading = new("greenhouse", 22);
     scope {
-        let text = spawn describe(reading);   // an #Immutable object crosses to the task
+        let text = spawn describe(reading);   // an .Immutable object crosses to the task
         return text.join();
     }
 };
@@ -333,17 +332,17 @@ let report = func -> string {
 
 <!-- example: run -->
 ```neura
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let parallel = import:Std.Concurrent.Parallel;
-let tasks = import:Std.Concurrent.Tasks;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Concurrent.Parallel as parallel;
+import Std.Concurrent.Tasks as tasks;
 
 let square = func(value: int) -> int => value * value;
 let one = func -> int => 1;
 let two = func -> int => 2;
 
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let squares = parallel.map<int, int>([1, 2, 3, 4], square, parallel.limits(100000, 100000));
         console.println("{} {}", squares[3], squares.length);
         let calls: (func() -> int)[list] = new([one, two]);

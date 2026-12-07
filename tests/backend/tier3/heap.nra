@@ -5,10 +5,10 @@
 // fields, a read after `destroy`, and narrow element widths. The first
 // argument picks the case, the second the size. tests/backend/tier3_heap_tests.cpp
 // runs it at every tier and limit.
-let console = import:Std.Io.Console;
-let int32s = import:Std.Core.Int32;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
+import Std.Io.Console as console;
+import Std.Core.Int32 as int32s;
+import Std.Program as program;
+import Std.Core.Result as result;
 
 let Tier3Heap = module:program.Entry (
     const Mask: int64 = 1048575;
@@ -188,8 +188,8 @@ let Tier3Heap = module:program.Entry (
         let sum: int64 = 0;
         for (let i = 0; i < n; i = i + 1) {
             values.append(cell.value + (i as int64));
-            let last = values[values.length - 1];
-            values.append(last + cell.next);
+            let last_ = values[values.length - 1];
+            values.append(last_ + cell.next);
             sum = (sum + values[values.length - 1] + (values.length as int64)) & Mask;
             cell.next = cell.next + 1;
         }
@@ -278,7 +278,7 @@ let Tier3Heap = module:program.Entry (
         return sum;
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let kind = "objects";
         let size = 100;
         if (args.length > 0) {

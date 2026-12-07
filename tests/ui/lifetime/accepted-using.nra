@@ -1,11 +1,11 @@
 // Edge cases 27, 28, 32, 34, 43, 45 and 46 (docs/design/Lifetime030.md):
-// the forms of `using`, and `using` as an ordinary name elsewhere.
-let console = import:Std.Io.Console;
-let closeable = import:Std.Io.Closeable;
-let files = import:Std.Fs.File;
-let paths = import:Std.Fs.Path;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Core.Unit;
+// the forms of `using`, and `using` as a member's name elsewhere.
+import Std.Io.Console as console;
+import Std.Io.Closeable as closeable;
+import Std.Fs.File as files;
+import Std.Fs.Path as paths;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
 
 let first_bytes = func(path: paths.Path) -> Result<int> {
     using (source = files.open(path, files.OpenMode.Read)?) {
@@ -14,8 +14,7 @@ let first_bytes = func(path: paths.Path) -> Result<int> {
     }
 };
 
-.Synchronized
-let Log = class implements closeable.Closeable (
+synchronized let Log = class implements closeable.Closeable (
     let lines: int = 0;
     export let write = func(line: string) -> void {
         lines = lines + 1;
@@ -72,9 +71,9 @@ let Config = class (
     export let run = func() -> void {};
 );
 
-let using = func(a: Config, b: int) -> Config => a;
+let Tools = module (export let using = func(a: Config, b: int) -> Config => a;);
 
 let names = func(config: Config) -> void {
-    let kept = using(config, 1);
-    using(config, 2).run();
+    let kept = Tools.using(config, 1);
+    Tools.using(config, 2).run();
 };

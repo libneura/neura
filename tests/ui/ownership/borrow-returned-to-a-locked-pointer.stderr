@@ -1,9 +1,9 @@
 error[E0462]: 'counter' is lent to this with_mut callback and cannot be captured by a function value that returns it to 'update'
-  --> $DIR/borrow-returned-to-a-locked-pointer.nra:16:22
+  --> $DIR/borrow-returned-to-a-locked-pointer.nra:15:22
    |
-15 |     owner.with_mut(func(counter: Counter) {
+14 |     owner.with_mut(func(counter: Counter) {
    |     ----- this owner lends its target to the callback until it returns
-16 |         guard.update(func(old: Counter) -> Counter => counter);
+15 |         guard.update(func(old: Counter) -> Counter => counter);
    |                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    |
    = note: the owner holds the only reference to its target; a reference kept after the callback could reach the target while the owner moves it or lends it again

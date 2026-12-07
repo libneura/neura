@@ -2,12 +2,12 @@
 // the number of workers. The items carry scalars, text, tuples, payload
 // enums, and a function value with a transferable capture. Items and tasks
 // may call kernel-backed library code: a kernel call is not a host request.
-let console = import:Std.Io.Console;
-let crc32s = import:Std.Digest.Crc32;
-let sha256s = import:Std.Digest.Sha256;
-let strings = import:Std.Text.Strings;
-let program = import:Std.Program;
-let parallel = import:Std.Concurrent.Parallel;
+import Std.Io.Console as console;
+import Std.Digest.Crc32 as crc32s;
+import Std.Digest.Sha256 as sha256s;
+import Std.Text.Strings as strings;
+import Std.Program as program;
+import Std.Concurrent.Parallel as parallel;
 
 let Shape = enum (Dot, Circle(int), Box { width: int, height: int });
 
@@ -46,7 +46,7 @@ let checksum = func(text: string) -> uint32 => crc32s.of(strings.to_bytes(text))
 let digest_length = func(text: string) -> int => sha256s.of(strings.to_bytes(text)).length;
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let starts: int[] = [27, 97, 871, 6171, 77031, 837799, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
         let lengths = parallel.map<int, int>(starts, collatz, parallel.limits(10000000, 100000));
         let line = "";

@@ -20,15 +20,15 @@ The following public declarations are taken from the module source; each links t
 - **UnicodeScript** · [`export let UnicodeScript = enum ( Adlam, Ahom, AnatolianHieroglyphs, Arabic, Armenian, Avestan, Balinese, Bamum, BassaVah, Batak, Bengali, BeriaErfe, Bhaiksuki, Bopomofo, Brahmi, Braille, Buginese, Buhid, CanadianAboriginal, Carian, CaucasianAlbanian, Chakma, Cham, Cherokee, Chorasmian, Common, Coptic, Cuneiform, Cypriot, CyproMinoan, Cyrillic, Deseret, Devanagari, DivesAkuru, Dogra, Duployan, EgyptianHieroglyphs, Elbasan, Elymaic, Ethiopic, Garay, Georgian, Glagolitic, Gothic, Grantha, Greek, Gujarati, GunjalaGondi, Gurmukhi, GurungKhema, Han, Hangul, HanifiRohingya, Hanunoo, Hatran, Hebrew, Hiragana, ImperialAramaic, Inherited, InscriptionalPahlavi, InscriptionalParthian, Javanese, Kaithi, Kannada, Katakana, Kawi, KayahLi, Kharoshthi, KhitanSmallScript, Khmer, Khojki, Khudawadi, KiratRai, Lao, Latin, Lepcha, Limbu, LinearA, LinearB, Lisu, Lycian, Lydian, Mahajani, Makasar, Malayalam, Mandaic, Manichaean, Marchen, MasaramGondi, Medefaidrin, MeeteiMayek, MendeKikakui, MeroiticCursive, MeroiticHieroglyphs, Miao, Modi, Mongolian, Mro, Multani, Myanmar, Nabataean, NagMundari, Nandinagari, NewTaiLue, Newa, Nko, Nushu, NyiakengPuachueHmong, Ogham, OlChiki, OlOnal, OldHungarian, OldItalic, OldNorthArabian, OldPermic, OldPersian, OldSogdian, OldSouthArabian, OldTurkic, OldUyghur, Oriya, Osage, Osmanya, PahawhHmong, Palmyrene, PauCinHau, PhagsPa, Phoenician, PsalterPahlavi, Rejang, Runic, Samaritan, Saurashtra, Sharada, Shavian, Siddham, Sidetic, SignWriting, Sinhala, Sogdian, SoraSompeng, Soyombo, Sundanese, Sunuwar, SylotiNagri, Syriac, Tagalog, Tagbanwa, TaiLe, TaiTham, TaiViet, TaiYo, Takri, Tamil, Tangsa, Tangut, Telugu, Thaana, Thai, Tibetan, Tifinagh, Tirhuta, Todhri, TolongSiki, Toto, TuluTigalari, Ugaritic, Unknown, Vai, Vithkuqi, Wancho, WarangCiti, Yezidi, Yi, ZanabazarSquare )`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/unicode-script.nra#L57)
   A value of the Script property.
 - **UnicodeScript** · [`export let of = func(code_point: uint32) -> UnicodeScript`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/unicode-script.nra#L101)
-  The script of a code point; Unknown for unassigned code points, noncharacters, and values above 0x10FFFF. Tagged `#Pure`, `#ThreadSafe`.
+  The script of a code point; Unknown for unassigned code points, noncharacters, and values above 0x10FFFF. Tagged `.Pure`, `.ThreadSafe`.
 - **UnicodeScript** · [`export let name = func(script: UnicodeScript) -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/unicode-script.nra#L106)
-  The Unicode long name, such as `Old_Italic`. Tagged `#Pure`, `#ThreadSafe`.
+  The Unicode long name, such as `Old_Italic`. Tagged `.Pure`, `.ThreadSafe`.
 - **UnicodeScript** · [`export let code = func(script: UnicodeScript) -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/unicode-script.nra#L111)
-  The four-letter ISO 15924 code, such as `Ital`. Tagged `#Pure`, `#ThreadSafe`.
+  The four-letter ISO 15924 code, such as `Ital`. Tagged `.Pure`, `.ThreadSafe`.
 - **UnicodeScript** · [`export let for_name = func(text: string) -> Optional<UnicodeScript>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/unicode-script.nra#L117)
-  The UnicodeScript with this name, compared with UAX #44 loose matching: ASCII case, spaces, underscores, and hyphens are ignored. None for any other name. Tagged `#Pure`, `#ThreadSafe`.
+  The UnicodeScript with this name, compared with UAX #44 loose matching: ASCII case, spaces, underscores, and hyphens are ignored. None for any other name. Tagged `.Pure`, `.ThreadSafe`.
 - **UnicodeScript** · [`export let all = func() -> UnicodeScript[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/unicode-script.nra#L125)
-  Every variant in declaration order. Tagged `#Pure`, `#ThreadSafe`.
+  Every variant in declaration order. Tagged `.Pure`, `.ThreadSafe`.
 <!-- END SOURCE API -->
 
 ## Detailed contracts
@@ -84,8 +84,8 @@ The following sections are taken from the [standard library specification](Stdli
 
 <!-- example: check -->
 ```neura
-let character = import:Std.Core.Character;
-let unicode_script = import:Std.Core.UnicodeScript;
+import Std.Core.Character as character;
+import Std.Core.UnicodeScript as unicode_script;
 
 let sigma = character.of(931);
 let lower = sigma.to_lower();                        // σ, U+03C3

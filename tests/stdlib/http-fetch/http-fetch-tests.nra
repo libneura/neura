@@ -1,8 +1,8 @@
-let durations = import:Std.Time.Duration;
-let error = import:Std.Core.Error;
-let http = import:Std.Net.Http.Fetch;
-let strings = import:Std.Text.Strings;
-let test = import:Std.Test;
+import Std.Time.Duration as durations;
+import Std.Core.Error as error;
+import Std.Net.Http.Fetch as http;
+import Std.Text.Strings as strings;
+import Std.Test as test;
 
 // Requests, responses, error classification and the default native capability policy.
 let FetchTests = module (

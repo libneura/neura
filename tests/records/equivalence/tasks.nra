@@ -1,8 +1,8 @@
 // A record is shared between tasks as an #Immutable object is: passed to
 // `spawn` and sent on a channel, the same object arrives (edge case 36).
-let channels = import:Std.Concurrent.Channel;
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Concurrent.Channel as channels;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let Point = record (x: int, y: int);
 let Path = record (start: Point, end: Point, label: string);
@@ -15,7 +15,7 @@ let forward = func(paths: channels.Sender<Path>, path: Path) -> int {
 };
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let path = new Path(new Point(1, 2), new Point(4, 6), "diagonal");
         const [sender, receiver, closer] = channels.open<Path>(1);
         scope {

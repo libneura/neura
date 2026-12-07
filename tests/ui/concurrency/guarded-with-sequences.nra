@@ -2,8 +2,8 @@
 // initializer, so a program may use Sequence<Box> and Guarded.create<Box>
 // together: Sequence's closures capture lists and iterators, which would
 // otherwise make every func() -> Box closure untransferable.
-let guards = import:Std.Concurrent.Guarded;
-let sequences = import:Std.Collections.Sequence;
+import Std.Concurrent.Guarded as guards;
+import Std.Collections.Sequence as sequences;
 
 let Box = class (
     export let n: int = 0;

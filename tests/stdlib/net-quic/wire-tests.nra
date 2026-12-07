@@ -1,8 +1,8 @@
-let datagram = import:Std.Net.Quic.DatagramFrame;
-let error = import:Std.Core.Error;
-let stream_id = import:Std.Net.Quic.StreamId;
-let test = import:Std.Test;
-let varint = import:Std.Net.Quic.VarInt;
+import Std.Net.Quic.DatagramFrame as datagram;
+import Std.Core.Error as error;
+import Std.Net.Quic.StreamId as stream_id;
+import Std.Test as test;
+import Std.Net.Quic.VarInt as varint;
 
 // Std.Net.Quic wire rules: variable-length integers (RFC 9000 section 16 and A.1), stream IDs (section 2.1)
 // and DATAGRAM frames (RFC 9221 section 4).

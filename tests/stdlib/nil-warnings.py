@@ -16,11 +16,13 @@ def main():
     if not sources:
         raise SystemExit(f"no Neura standard-library sources under {stdlib}")
     environment = os.environ | {"NEURA_GPU": "off", "NO_COLOR": "1"}
+    # One module's limit, scaled as CTest scales the entry's own (NEURA_TEST_TIMEOUT_SCALE, CMakeLists.txt).
+    limit = 90 * int(os.environ.get("NEURA_TEST_TIMEOUT_SCALE", "1"))
 
     def check(source):
         result = subprocess.run(
             [neura, "check", "--error-format=json", "--warn-library", source],
-            cwd=source.parent, env=environment, capture_output=True, timeout=90,
+            cwd=source.parent, env=environment, capture_output=True, timeout=limit,
             text=True, encoding="utf-8", errors="replace",
         )
         warnings = []

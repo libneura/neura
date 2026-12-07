@@ -1,10 +1,10 @@
-let error = import:Std.Core.Error;
-let optional = import:Std.Core.Optional;
-let regex = import:Std.Text.Regex;
-let regex_check = import:RegexCheck;
-let result = import:Std.Core.Result;
-let strings = import:Std.Text.Strings;
-let test = import:Std.Test;
+import Std.Core.Error as error;
+import Std.Core.Optional as optional;
+import Std.Text.Regex as regex;
+import RegexCheck as regex_check;
+import Std.Core.Result as result;
+import Std.Text.Strings as strings;
+import Std.Test as test;
 
 // Hand-written Regex tests: every compile error, the members of Regex and
 // RegexMatch, replacement and split rules, the limits, and the documented

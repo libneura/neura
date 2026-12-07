@@ -1,8 +1,11 @@
-let.promote _ = import:Std.Net.Quic.CongestionController;
-let.promote _ = import:Std.Time.Duration;
+import * from Std.Net.Quic.CongestionController;
+import * from Std.Time.Duration;
 
 /// @brief LEDBAT, Low Extra Delay Background Transport (RFC 6817 section 2.4.2), as a QUIC congestion
 /// controller for background transfers that yield to other traffic.
+///
+/// A library state machine: it does not drive a connection's sending in 0.3.1, which the pinned QUIC stack does
+/// with its own NewReno (see `CongestionController`).
 ///
 /// Each acknowledgment carries a one-way delay sample (`delay_nanos`), kept in microseconds. The current delay
 /// is the minimum of the last `CurrentFilter` (4) samples (a MIN filter, which section 2.4.2 allows); the base
@@ -150,7 +153,7 @@ export let Ledbat = module (
         export let name = func -> string => "Ledbat";
 
         /// @brief Text such as "Ledbat(window 2400, in flight 0)".
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             "Ledbat(window " .. cwnd.to_string() .. ", in flight " .. in_flight.to_string() .. ")";
 
         /// @brief update_base_delay of section 2.4.2.

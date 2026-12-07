@@ -1,12 +1,12 @@
-let cell = import:Std.Core.Cell;
-let hash_set = import:Std.Collections.HashSet;
-let immutable_set = import:Std.Collections.ImmutableSet;
-let int32 = import:Std.Core.Int32;
-let random = import:Std.Random.Random;
-let set_interface = import:Std.Collections.Set;
-let sets = import:Std.Collections.Sets;
-let test = import:Std.Test;
-let tree_set = import:Std.Collections.TreeSet;
+import Std.Core.Cell as cell;
+import Std.Collections.HashSet as hash_set;
+import Std.Collections.ImmutableSet as immutable_set;
+import Std.Core.Int32 as int32;
+import Std.Random.Random as random;
+import Std.Collections.Set as set_interface;
+import Std.Collections.Sets as sets;
+import Std.Test as test;
+import Std.Collections.TreeSet as tree_set;
 
 let ImmutableSetTests = module (
     export let test_members = func() -> void {

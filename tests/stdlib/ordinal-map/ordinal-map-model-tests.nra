@@ -1,7 +1,7 @@
-let model_random = import:ModelRandom;
-let optional = import:Std.Core.Optional;
-let ordinal_map = import:Std.Collections.OrdinalMap;
-let test = import:Std.Test;
+import ModelRandom as model_random;
+import Std.Core.Optional as optional;
+import Std.Collections.OrdinalMap as ordinal_map;
+import Std.Test as test;
 
 // Drives an OrdinalMap and a trivially correct model (a presence flag and a
 // value per key) with the same seeded operations, comparing size, entries,

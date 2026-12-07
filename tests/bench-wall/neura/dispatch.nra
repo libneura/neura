@@ -4,10 +4,10 @@
 // methods on every shape and folds the results into a checksum. Cube
 // extends Square and overrides one of its methods. The size is the first
 // argument; java/Dispatch.java prints the same line.
-let console = import:Std.Io.Console;
-let int32s = import:Std.Core.Int32;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
+import Std.Io.Console as console;
+import Std.Core.Int32 as int32s;
+import Std.Program as program;
+import Std.Core.Result as result;
 
 export let Dispatch = module:program.Entry (
     const Shapes: int = 1000;
@@ -35,7 +35,7 @@ export let Dispatch = module:program.Entry (
             super.init(length);
         };
 
-        export let.override weight = func() -> int64 => side * side * side;
+        export override let weight = func() -> int64 => side * side * side;
     );
 
     let Rectangle = class implements Shape (
@@ -78,7 +78,7 @@ export let Dispatch = module:program.Entry (
         export let mix = func(value: int64) -> int64 => (value >> 1) + radius;
     );
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         last n = result.value_or<int32>(int32s.parse(args[0]), 0);
         last shapes: Shape[list] = new;
         let seed: int64 = 12345;

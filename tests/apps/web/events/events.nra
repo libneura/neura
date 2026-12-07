@@ -2,12 +2,12 @@
 // `neura.ui.root.open` (no element, an element inside another root, more than U-9 roots), every event kind
 // beyond click, input and submit, the input-overflow record, and `Root.reset`. Each mount error, event and
 // overflow is printed as one line; events-test.mjs drives the page and checks the lines and the DOM.
-let console = import:Std.Io.Console;
-let error = import:Std.Core.Error;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
-let ui = import:Std.Ui;
-let web = import:Std.Web;
+import Std.Io.Console as console;
+import Std.Core.Error as error;
+import Std.Program as program;
+import Std.Core.Result as result;
+import Std.Ui as ui;
+import Std.Web as web;
 
 const EventStyles = css {
     #scroller { height: 40px; overflow: auto; }
@@ -59,7 +59,7 @@ let spare = func(name: string) -> ui.Component =>
     ui.component<string>(new ui.State<string>(name), new func(text: string) -> ui.View => empty_view(text));
 
 let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         last count = new ui.State<int32>(0);
         last held: ui.Root[list] = new;
         last on_flood = new func(event: ui.ClickEvent) {

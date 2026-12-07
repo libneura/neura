@@ -1,14 +1,14 @@
-let.promote _ = import:Std.Core.Error;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Crypto.AeadCipher;
-let.promote _ = import:Std.Crypto.Algorithm;
-let.promote _ = import:Std.Crypto.SymmetricKey;
-let aead = import:Std.Crypto.Internal.Aead;
-let aes = import:Std.Crypto.Internal.Aes;
-let aes_cmac = import:Std.Crypto.Mac.AesCmac;
-let constant_time = import:Std.Crypto.Core.ConstantTime;
-let crypto_policy = import:Std.Crypto.Core.CryptoPolicy;
-let words = import:Std.Crypto.Internal.Words;
+import * from Std.Core.Error;
+import * from Std.Core.Result;
+import * from Std.Crypto.AeadCipher;
+import * from Std.Crypto.Algorithm;
+import * from Std.Crypto.SymmetricKey;
+import Std.Crypto.Internal.Aead as aead;
+import Std.Crypto.Internal.Aes as aes;
+import Std.Crypto.Mac.AesCmac as aes_cmac;
+import Std.Crypto.Core.ConstantTime as constant_time;
+import Std.Crypto.Core.CryptoPolicy as crypto_policy;
+import Std.Crypto.Internal.Words as words;
 
 /// @brief AES-SIV of RFC 5297: deterministic and nonce-based authenticated encryption (Stdlib.md section 21.7).
 ///
@@ -58,8 +58,8 @@ export let AesSiv = module (
         export let seal = func(nonce: uint8[list], plaintext: uint8[list], associated_data: uint8[list]) -> uint8[list] =>
             seal_items(items_of(nonce, associated_data), plaintext);
 
-        export let open = func(nonce: uint8[list], sealed: uint8[list], associated_data: uint8[list])
-            -> Result<uint8[list]> => open_items(items_of(nonce, associated_data), sealed);
+        export let open = func(nonce: uint8[list], sealed_bytes: uint8[list], associated_data: uint8[list])
+            -> Result<uint8[list]> => open_items(items_of(nonce, associated_data), sealed_bytes);
 
         let items_of = func(nonce: uint8[list], data: uint8[list]) -> uint8[list][list] {
             let items: uint8[list][list] = new([data]);
@@ -80,12 +80,12 @@ export let AesSiv = module (
 
         /// @brief The plaintext of `seal_items`' output, or the "crypto.authentication" error.
         .NoDiscard
-        export let open_items = func(items: uint8[list][list], sealed: uint8[list]) -> Result<uint8[list]> {
-            if (sealed.length < 16) {
+        export let open_items = func(items: uint8[list][list], sealed_bytes: uint8[list]) -> Result<uint8[list]> {
+            if (sealed_bytes.length < 16) {
                 return aead.failure();
             }
-            last iv = words.slice(sealed, 0, 16);
-            let plaintext = ctr(iv, words.slice(sealed, 16, sealed.length));
+            last iv = words.slice(sealed_bytes, 0, 16);
+            let plaintext = ctr(iv, words.slice(sealed_bytes, 16, sealed_bytes.length));
             if (not constant_time.ct_eq(s2v(items, plaintext), iv)) {
                 words.wipe(plaintext);
                 return aead.failure();
@@ -141,6 +141,6 @@ export let AesSiv = module (
             return out;
         };
 
-        export let.override to_string = func -> string => "AesSiv(<redacted>)";
+        export override let to_string = func -> string => "AesSiv(<redacted>)";
     );
 );

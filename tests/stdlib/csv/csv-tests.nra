@@ -1,7 +1,7 @@
-let csv = import:Std.Encoding.Csv;
-let error = import:Std.Core.Error;
-let result = import:Std.Core.Result;
-let test = import:Std.Test;
+import Std.Encoding.Csv as csv;
+import Std.Core.Error as error;
+import Std.Core.Result as result;
+import Std.Test as test;
 
 // CSV (RFC 4180) as Stdlib.md section 13.1 specifies it.
 let CsvTests = module (

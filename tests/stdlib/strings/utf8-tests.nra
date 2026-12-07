@@ -1,7 +1,7 @@
-let error = import:Std.Core.Error;
-let result = import:Std.Core.Result;
-let strings = import:Std.Text.Strings;
-let test = import:Std.Test;
+import Std.Core.Error as error;
+import Std.Core.Result as result;
+import Std.Text.Strings as strings;
+import Std.Test as test;
 
 // UTF-8 decoding and encoding. The vectors and totals were generated with
 // python3 (generators/utf8-vectors.py): bytes.decode('utf-8', 'replace') for

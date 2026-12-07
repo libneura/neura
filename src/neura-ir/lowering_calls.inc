@@ -1023,6 +1023,23 @@ std::vector<std::pair<SymbolId, SymbolId>> Lowering::enabled_extension_sets(cons
             resolve(alias);
             if (symbol(alias).type.kind == TypeKind::Module) result.emplace_back(symbol(alias).type.symbol, alias);
         }
+        // `import extensions from M;` names its set by the alias that an
+        // import of M beside it binds, or else by the module.
+        const auto statements = entries_[scope].extension_modules;
+        for (const auto& [module, at] : statements) {
+            auto alias = module;
+            for (const auto& [name, id] : names) {
+                const auto* declaration = id < entries_.size() ? entries_[id].declaration : nullptr;
+                if (!declaration || !declaration->initializer || declaration->initializer->kind != ExprKind::Import)
+                    continue;
+                resolve(id);
+                if (symbol(id).kind == SymbolKind::Import && symbol(id).type.symbol == module) {
+                    alias = id;
+                    break;
+                }
+            }
+            result.emplace_back(module, alias);
+        }
     }
     return result;
 }
@@ -1153,9 +1170,9 @@ std::optional<IrNode> Lowering::extension_member(const Expr& expr, const IrNode&
         const auto help = path.empty()
             ? "'" + expr.text + "' is an extension function of the module " +
                   symbol(symbol(elsewhere.front()).owner).name +
-                  ", whose set this file or module does not enable; a set is enabled with 'let.extensions'"
+                  ", whose set this file or module does not enable; a set is enabled with 'import extensions from'"
             : "'" + expr.text + "' is an extension function of " + path +
-                  "; enable its set in this file or module with 'let.extensions <alias> = import:" + path + ";'";
+                  "; enable its set in this file or module with 'import extensions from " + path + ";'";
         auto error = Diagnostic(expr.span, "unknown or inaccessible member '" + expr.text + "' of " +
                                                describe(receiver_type(receiver.type)))
             .with_code("E0305")
@@ -1173,10 +1190,18 @@ std::optional<IrNode> Lowering::extension_member(const Expr& expr, const IrNode&
             error.label(name_span(candidate.group), "'" + expr.text + "' " + from);
         }
         const auto& first = candidates.front();
-        error.help(first.alias == no_symbol
-                       ? std::string("call one of them as an ordinary function, with the receiver first")
-                       : "call one through its set's alias, as in '" + symbol(first.alias).name + "." + expr.text +
-                             "(receiver, ...)'");
+        // A set that `import extensions from M;` enables has an alias only
+        // when an import of M beside it binds one; otherwise its entry
+        // names the module, which is no name the program can write.
+        if (first.alias == no_symbol)
+            error.help("call one of them as an ordinary function, with the receiver first");
+        else if (symbol(first.alias).kind == SymbolKind::Module)
+            error.help("give the module '" + symbol(first.alias).name + "' a name with an import beside its set, "
+                       "'import <its path> as name;', and call the function through it: 'name." + expr.text +
+                       "(receiver, ...)'");
+        else
+            error.help("call one through its set's alias, as in '" + symbol(first.alias).name + "." + expr.text +
+                       "(receiver, ...)'");
         throw error;
     }
     if (!for_call)
@@ -1591,6 +1616,7 @@ IrNode Lowering::name_of(const Expr& expr, Context& context) {
             .help("write a name or a dotted path, such as 'nameof(Invoice.total)'");
     const auto target = name_of_target(expr.operands.front(), context);
     program_.name_uses.emplace_back(expr.operands.front().span, target);
+    if (expr.operands.front().kind == ExprKind::Name) qualify_bare_name_of(target, context, expr.operands.front().span);
     auto result = node(IrOp::String, expr.span, string_type);
     result.text = symbol(target).name;
     return result;

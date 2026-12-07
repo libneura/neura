@@ -1,11 +1,11 @@
-let filesystem = import:Std.Fs.Fs;
-let hashing = import:Std.Core.Hash;
-let ips = import:Std.Net.Core.IpAddr;
-let paths = import:Std.Fs.Path;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Net.Core.SocketAddr;
-let strings = import:Std.Text.Strings;
-let v4 = import:Std.Net.Core.Ipv4Addr;
+import Std.Fs.Fs as filesystem;
+import Std.Core.Hash as hashing;
+import Std.Net.Core.IpAddr as ips;
+import Std.Fs.Path as paths;
+import * from Std.Core.Result;
+import * from Std.Net.Core.SocketAddr;
+import Std.Text.Strings as strings;
+import Std.Net.Core.Ipv4Addr as v4;
 
 /// @brief The stub-resolver configuration file `resolv.conf`: name servers, the search list and options.
 ///
@@ -137,7 +137,7 @@ export let ResolvConf = module (
 
         /// @brief Equal when the servers, search list and options are equal (unknown options and problems are
         /// not compared).
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: ResolvConf) {
                 return false;
             }
@@ -158,7 +158,7 @@ export let ResolvConf = module (
         };
 
         /// @brief Combines the compared fields.
-        export let.override hash_code = func -> uint32 {
+        export override let hash_code = func -> uint32 {
             let hash = hashing.combine(17, (ndots * 10000 + timeout_seconds * 100 + attempts) as uint32);
             hash = hashing.combine(hash, hashing.of_bool(rotate));
             hash = hashing.combine(hash, hashing.of_bool(edns0));
@@ -173,7 +173,7 @@ export let ResolvConf = module (
 
         /// @brief Text such as "ResolvConf(nameservers [10.0.0.1], search [corp.example], ndots 1, timeout 5,
         /// attempts 2)", with " rotate" and " edns0" when set.
-        export let.override to_string = func -> string {
+        export override let to_string = func -> string {
             last names: string[list] = new;
             for (let ip in servers) {
                 names.append(ips.to_string(ip));

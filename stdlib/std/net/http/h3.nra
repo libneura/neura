@@ -1,9 +1,9 @@
-let.promote _ = import:Std.Core.Error;
-let hashing = import:Std.Core.Hash;
-let header_map = import:Std.Net.Http.Headers;
-let.promote _ = import:Std.Core.Result;
-let strings = import:Std.Text.Strings;
-let.promote _ = import:Std.Core.Unit;
+import * from Std.Core.Error;
+import Std.Core.Hash as hashing;
+import Std.Net.Http.Headers as header_map;
+import * from Std.Core.Result;
+import Std.Text.Strings as strings;
+import * from Std.Core.Unit;
 
 /// @brief HTTP/3 (RFC 9114) wire data: QUIC variable-length integers (RFC 9000 section 16), frame and stream
 /// types, settings and error codes, and the frame header and SETTINGS payload codecs. Connection and QPACK
@@ -97,7 +97,7 @@ export let H3 = module (
         };
 
         /// @brief Equal values and offsets.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: Decoded) {
                 return false;
             }
@@ -105,12 +105,12 @@ export let H3 = module (
         };
 
         /// @brief Combines the value and the offset.
-        export let.override hash_code = func -> uint32 =>
+        export override let hash_code = func -> uint32 =>
             hashing.combine(hashing.combine(17, hashing.of_int64((value & 9223372036854775807) as int64)),
                 next.hash_code());
 
         /// @brief "value@next".
-        export let.override to_string = func -> string => value.to_string() .. "@" .. next.to_string();
+        export override let to_string = func -> string => value.to_string() .. "@" .. next.to_string();
     );
 
     /// @brief A frame header: the type and the payload length, and the offset of the payload.
@@ -131,7 +131,7 @@ export let H3 = module (
         };
 
         /// @brief Equal fields.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: FrameHeader) {
                 return false;
             }
@@ -139,10 +139,10 @@ export let H3 = module (
         };
 
         /// @brief Combines the fields.
-        export let.override hash_code = func -> uint32 => hashing.combine(17, strings.hash(to_string()));
+        export override let hash_code = func -> uint32 => hashing.combine(17, strings.hash(to_string()));
 
         /// @brief The fields by name.
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             "FrameHeader{type=" .. frame_type.to_string() .. ", length=" .. length.to_string() .. ", payload_offset="
             .. payload_offset.to_string() .. "}";
     );
@@ -176,7 +176,7 @@ export let H3 = module (
         };
 
         /// @brief Equal settings in the same order.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: Settings) {
                 return false;
             }
@@ -184,10 +184,10 @@ export let H3 = module (
         };
 
         /// @brief The hash of the text form.
-        export let.override hash_code = func -> uint32 => hashing.combine(17, strings.hash(to_string()));
+        export override let hash_code = func -> uint32 => hashing.combine(17, strings.hash(to_string()));
 
         /// @brief "Settings{id=value, ...}".
-        export let.override to_string = func -> string {
+        export override let to_string = func -> string {
             let text = "Settings{";
             for (let i = 0; i < ids.length; i++) {
                 if (i > 0) {
@@ -337,7 +337,7 @@ export let H3 = module (
             Result<Unit>.Err(unavailable("HTTP/3 connection close is unavailable"));
 
         /// @brief The authority.
-        export let.override to_string = func -> string => "H3Connection{" .. authority .. "}";
+        export override let to_string = func -> string => "H3Connection{" .. authority .. "}";
     );
 
     /// @brief Returns `Io(Unsupported)` because HTTP/3 connection establishment, control streams and QPACK

@@ -1,11 +1,11 @@
-let.promote _ = import:Std.Core.Error;
-let hashing = import:Std.Core.Hash;
-let idna = import:Std.Net.Core.Idna;
-let optional = import:Std.Core.Optional;
-let percent = import:Std.Net.Core.PercentEncoding;
-let queries = import:Std.Net.Core.Query;
-let.promote _ = import:Std.Core.Result;
-let strings = import:Std.Text.Strings;
+import * from Std.Core.Error;
+import Std.Core.Hash as hashing;
+import Std.Net.Core.Idna as idna;
+import Std.Core.Optional as optional;
+import Std.Net.Core.PercentEncoding as percent;
+import Std.Net.Core.Query as queries;
+import * from Std.Core.Result;
+import Std.Text.Strings as strings;
 
 /// @brief URI references (RFC 3986): parsing by the appendix A grammar, reference resolution (section 5.2),
 /// normalization (section 6.2.2 and, for http and https, 6.2.3), recomposition (section 5.3), and a builder
@@ -175,7 +175,7 @@ export let Uri = module (
         };
 
         /// @brief Equal when every component is equal as written (not normalized).
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: Uri) {
                 return false;
             }
@@ -184,11 +184,11 @@ export let Uri = module (
 
         /// @brief The hash of the recomposed text, consistent with equals.
         .Pure
-        export let.override hash_code = func -> uint32 => hashing.combine(17, to_string().hash_code());
+        export override let hash_code = func -> uint32 => hashing.combine(17, to_string().hash_code());
 
         /// @brief The recomposed reference (RFC 3986 section 5.3).
         .Pure
-        export let.override to_string = func -> string => compose(scheme, userinfo, host, port, path, query, fragment);
+        export override let to_string = func -> string => compose(scheme, userinfo, host, port, path, query, fragment);
 
         /// @brief A new Uri with the same components (the language has no expression for the receiver).
         let copy = func -> Uri => new Uri(Seal.Token, scheme, userinfo, host, port, path, query, fragment);
@@ -542,7 +542,7 @@ export let Uri = module (
         };
 
         /// @brief The text the components recompose to, unchecked.
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             compose(scheme_text, userinfo_text, host_text, port_value, path_text, query_text, fragment_text);
     );
 

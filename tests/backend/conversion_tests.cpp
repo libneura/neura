@@ -863,6 +863,119 @@ NEURA_TEST(conversion, tuples_cross_host_calls_and_callbacks_boxed) {
     check(echo.visited.has_value() && *echo.visited == visit_result, "the callback takes and gives one tuple");
 }
 
+// A starting host binding (NeuraIR 1.20, Concurrency.md section 6): a host
+// binding whose result is Started<T>. Lowering accepts T as host data or
+// Unit and records the success type; any other T is E0710 at the
+// declaration. The library is copied with one more module, as above.
+NEURA_TEST(conversion, starting_host_bindings_are_checked_in_lowering) {
+    const auto library = fs::temp_directory_path() / ("neura-starting-" + std::to_string(::getpid()));
+    const auto program_dir = library.string() + "-program";
+    fs::remove_all(library);
+    fs::remove_all(program_dir);
+    fs::create_directories(library / "std" / "probe");
+    fs::create_directories(program_dir);
+    fs::copy(library_root() / "std", library / "std", fs::copy_options::recursive | fs::copy_options::skip_existing);
+    const auto main = fs::path(program_dir) / "main.nra";
+    std::ofstream(main, std::ios::binary) << R"(import Std.Probe.Starting as probe;
+import Std.Program as program;
+export let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        last value = probe.number(4);
+        return program.ExitCode.Ok;
+    };
+);
+)";
+    const auto probe = [&](const std::string& success, const std::string& extra = {}) {
+        std::ofstream(library / "std" / "probe" / "starting.nra", std::ios::binary)
+            << "import Std.Concurrent.Internal.Started as started;\n"
+               "export let Starting = module (\n"
+               "    export let Box = class (\n"
+               "        export let init = func { };\n"
+               "    );\n"
+               "    export let number = func(n: int64) -> int64 {\n"
+               "        last request = start_number(n);\n"
+               "        return match (request.wait()) {\n"
+               "            started.HostOutcome.Ok(_) => 1,\n"
+               "            started.HostOutcome.Error(_) => -1,\n"
+               "        };\n"
+               "    };\n"
+               "    let start_number = func(n: int64) -> started.Started<" + success +
+                   "> host(\"neura.probe.number\", 1);\n" + extra +
+               ");\n";
+    };
+    const auto cleanup = [&] {
+        fs::remove_all(library);
+        fs::remove_all(program_dir);
+    };
+    try {
+        probe("int64");
+        const auto program = lower_sources({fs::canonical(main)}, {fs::canonical(program_dir)}, library);
+        bool found = false;
+        for (const auto& symbol : program.symbols) {
+            if (symbol.name != "start_number") continue;
+            found = true;
+            check(symbol.host_binding && symbol.host_binding->started, "start_number is a starting binding");
+            check_equal(symbol.host_binding->success.name, std::string("int64"), "its success type");
+            check_equal(symbol.host_binding->version, std::uint32_t{1}, "its version");
+        }
+        check(found, "start_number is in the program");
+
+        probe("Box");
+        bool rejected = false;
+        try {
+            lower_sources({fs::canonical(main)}, {fs::canonical(program_dir)}, library);
+        } catch (const Diagnostic& error) {
+            rejected = true;
+            check_equal(std::string(error.code()), std::string("E0710"), "the code");
+            check_equal(std::string(error.what()),
+                        std::string("a starting host binding returns Started<T> with T host data or Unit"),
+                        "the message");
+            check_equal(error.span.line, std::size_t{13}, "reported at the declaration");
+            check(error.span.file.ends_with("starting.nra"), "in the library module: " + error.span.file);
+        }
+        check(rejected, "Started<Box> is rejected");
+
+        // Started<T> is declared in std/concurrent and has only a uint64
+        // field, so the Std.Concurrent handle rule alone would make it
+        // transferable; #NotThreadSafe is checked first (Concurrency.md
+        // section 5.1), so even library code cannot spawn with one.
+        probe("int64", "    let keep = func(request: started.Started<int64>) -> int64 => 0;\n"
+                       "    export let give_away = func() -> int64 {\n"
+                       "        last request = start_number(1);\n"
+                       "        scope {\n"
+                       "            spawn keep(request);\n"
+                       "        }\n"
+                       "        return 0;\n"
+                       "    };\n");
+        std::ofstream(main, std::ios::binary) << R"(import Std.Probe.Starting as probe;
+import Std.Program as program;
+export let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        last value = probe.give_away();
+        return program.ExitCode.Ok;
+    };
+);
+)";
+        bool kept = false;
+        try {
+            // Transfers are checked on the specialized program, which the build makes.
+            backend::build(lower_sources({fs::canonical(main)}, {fs::canonical(program_dir)}, library));
+        } catch (const Diagnostic& error) {
+            kept = true;
+            check_equal(std::string(error.code()), std::string("E0602"), "a started request is not transferable");
+            check(std::string(error.what()).find("is not transferable") != std::string::npos, error.what());
+            // The library's spawn is reported at the program's call that reaches it.
+            check(error.span.file.ends_with("main.nra"), "reported in the program: " + error.span.file);
+            check_equal(error.span.line, std::size_t{5}, "at the call of give_away");
+        }
+        check(kept, "a spawn with a Started<int64> is rejected");
+    } catch (...) {
+        cleanup();
+        throw;
+    }
+    cleanup();
+}
+
 #endif
 
 

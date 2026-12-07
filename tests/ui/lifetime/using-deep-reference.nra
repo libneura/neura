@@ -2,9 +2,9 @@
 // primitive reference eight enums deep: the close may replace the returned
 // value, so the `using` is E0473 at any depth. The rule used to stop after
 // eight levels and accept this program.
-let closeable = import:Std.Io.Closeable;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Core.Unit;
+import Std.Io.Closeable as closeable;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
 
 let E1 = enum (Empty, Next(E2));
 let E2 = enum (Empty, Next(E3));

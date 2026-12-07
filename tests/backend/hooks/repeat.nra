@@ -1,4 +1,4 @@
-let program = import:Std.Program;
+import Std.Program as program;
 let reads: int = 0;
 let admissions: int = 0;
 let Session = class(
@@ -7,7 +7,7 @@ let Session = class(
 );
 
 let Main = module:program.Entry(
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let item: Session = nil;
         admissions = 0;
         let batch: Session[] = [item];

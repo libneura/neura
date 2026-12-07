@@ -6,7 +6,7 @@
 // kernel that sorts a list in place writes that list: a function that passes
 // it a list it did not allocate is not pure, and the write blocks reuse of a
 // read of the list.
-let sorting = import:Std.Collections.Sorting;
+import Std.Collections.Sorting as sorting;
 
 let Purity = module (
     export let trace: int64 = 0;

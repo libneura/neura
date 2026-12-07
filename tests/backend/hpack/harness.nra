@@ -1,13 +1,13 @@
-let.promote _ = import:Std.Core.Error;
-let fs = import:Std.Fs.Fs;
-let h2 = import:Std.Net.Http.H2;
-let hex = import:Std.Encoding.Hex;
-let hpack = import:Std.Net.Http.Internal.Hpack;
-let huffman = import:Std.Net.Http.Internal.Huffman;
-let int32 = import:Std.Core.Int32;
-let path = import:Std.Fs.Path;
-let.promote _ = import:Std.Core.Result;
-let strings = import:Std.Text.Strings;
+import * from Std.Core.Error;
+import Std.Fs.Fs as fs;
+import Std.Net.Http.H2 as h2;
+import Std.Encoding.Hex as hex;
+import Std.Net.Http.Internal.Hpack as hpack;
+import Std.Net.Http.Internal.Huffman as huffman;
+import Std.Core.Int32 as int32;
+import Std.Fs.Path as path;
+import * from Std.Core.Result;
+import Std.Text.Strings as strings;
 
 /// @brief Test-only bridge to the internal modules Std.Net.Http.Internal.Huffman and Std.Net.Http.Internal.Hpack.
 /// tests/backend/hpack.cmake installs it as Std.TestSupport.HpackHarness in a scratch copy of the standard

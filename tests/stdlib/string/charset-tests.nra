@@ -1,7 +1,7 @@
-let charsets = import:Std.Text.Charsets;
-let error = import:Std.Core.Error;
-let test = import:Std.Test;
-let text = import:Std.Core.String;
+import Std.Text.Charsets as charsets;
+import Std.Core.Error as error;
+import Std.Test as test;
+import Std.Core.String as text;
 
 let CharsetTests = module (
     export let test_utf8_ascii_and_latin1 = func {

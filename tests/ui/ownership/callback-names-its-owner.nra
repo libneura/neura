@@ -1,6 +1,6 @@
 // E0463: an owner cannot be used inside its own with_read or with_mut
 // callback, which runs while the owner is borrowed.
-let.promote _ = import:Std.Core.Pointer;
+import * from Std.Core.Pointer;
 
 let Point = class (
     export let x: int64 = 0;

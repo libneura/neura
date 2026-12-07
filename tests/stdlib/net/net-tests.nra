@@ -1,13 +1,13 @@
 // test-options: --allow-net
-let closeable = import:Std.Io.Closeable;
-let duration = import:Std.Time.Duration;
-let error = import:Std.Core.Error;
-let result = import:Std.Core.Result;
-let strings = import:Std.Text.Strings;
-let tcp_listener = import:Std.Net.TcpListener;
-let tcp_stream = import:Std.Net.TcpStream;
-let test = import:Std.Test;
-let unit = import:Std.Core.Unit;
+import Std.Io.Closeable as closeable;
+import Std.Time.Duration as duration;
+import Std.Core.Error as error;
+import Std.Core.Result as result;
+import Std.Text.Strings as strings;
+import Std.Net.TcpListener as tcp_listener;
+import Std.Net.TcpStream as tcp_stream;
+import Std.Test as test;
+import Std.Core.Unit as unit;
 
 // Runs against real sockets on the loopback interface.
 let NetTests = module (
@@ -146,11 +146,11 @@ let NetTests = module (
             streams.append(connect(port));
             streams.append(test.assert_ok<tcp_stream.TcpStream>(listener.accept()));
         }
-        let last = connect(port);
+        let last_ = connect(port);
         expect_kind<tcp_stream.TcpStream>(listener.accept(), error.IoErrorKind.Other);
         expect_kind<tcp_stream.TcpStream>(tcp_stream.connect("127.0.0.1", port, duration.of_seconds(5)), error.IoErrorKind.Other);
         expect_kind<tcp_listener.TcpListener>(tcp_listener.bind("127.0.0.1", 0), error.IoErrorKind.Other);
-        test.assert_ok<unit.Unit>(last.close());
+        test.assert_ok<unit.Unit>(last_.close());
         let _ = test.assert_ok<tcp_stream.TcpStream>(listener.accept());
     };
 

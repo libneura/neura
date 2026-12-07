@@ -1,8 +1,8 @@
-let calendar = import:Std.Time.Internal.Calendar;
-let.promote _ = import:Std.Core.Comparable;
-let hashing = import:Std.Core.Hash;
-let.promote _ = import:Std.Core.Ordering;
-let result = import:Std.Core.Result;
+import Std.Time.Internal.Calendar as calendar;
+import * from Std.Core.Comparable;
+import Std.Core.Hash as hashing;
+import * from Std.Core.Ordering;
+import Std.Core.Result as result;
 
 /// @brief A signed count of nanoseconds in one int64, about 292 years either way (Stdlib.md section 12.1).
 ///
@@ -88,7 +88,7 @@ export let Duration = module (
 
         /// @brief Tests equality of signed nanosecond counts.
         /// Reading the argument can run its class hook.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: Duration) {
                 return false;
             }
@@ -97,14 +97,14 @@ export let Duration = module (
 
         /// @brief Hashes the signed nanosecond count.
         .Pure
-        export let.override hash_code = func -> uint32 => hashing.combine(17, hashing.of_int64(total));
+        export override let hash_code = func -> uint32 => hashing.combine(17, hashing.of_int64(total));
 
         /// @brief ISO 8601: PT, then hours, minutes, and seconds with their unit letters, zero units omitted,
         /// the fraction trimmed of trailing zeros.
         ///
         /// Zero is PT0S; a negative duration is - and the text of its magnitude.
         .Pure
-        export let.override to_string = func -> string {
+        export override let to_string = func -> string {
             last magnitude = magnitude_of(total);
             if (magnitude == 0) {
                 return "PT0S";
@@ -256,7 +256,7 @@ export let Duration = module (
         };
 
         /// @brief Names the accumulator and its magnitude.
-        export let.override to_string = func -> string => "Accumulator(" .. magnitude.to_string() .. ")";
+        export override let to_string = func -> string => "Accumulator(" .. magnitude.to_string() .. ")";
     );
 
     /// @brief Returns the valid time-unit suffixes at the current parser stage.

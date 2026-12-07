@@ -1,5 +1,5 @@
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 let Session = class (
     | set: nil;
 );
@@ -8,7 +8,7 @@ let result: any = nil;
 let raw: any = nil;
 let pass = func(value: any) -> any => value;
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let absent: Session = new;
         let packed: any = absent;
         let list: any[list] = new([packed]);

@@ -1,8 +1,8 @@
-let ff1 = import:Std.Crypto.Symmetric.Ff1;
-let hex = import:Std.Encoding.Hex;
-let int32s = import:Std.Core.Int32;
-let test = import:Std.Test;
-let vectors = import:SymmetricVectors;
+import Std.Crypto.Symmetric.Ff1 as ff1;
+import Std.Encoding.Hex as hex;
+import Std.Core.Int32 as int32s;
+import Std.Test as test;
+import SymmetricVectors as vectors;
 
 // FF1 against every sample of NIST's FF1samples.pdf (support/symmetric-vectors.nra).
 let Ff1Tests = module (
@@ -24,12 +24,12 @@ let Ff1Tests = module (
         let cipher = new ff1.Ff1(decode("2b7e151628aed2a6abf7158809cf4f3c"), 65536);
         test.assert_equal_int32(2, cipher.min_length);
         let message: int[list] = new([0, 65535, 12345, 7, 40000]);
-        last sealed = cipher.encrypt(message, new([1, 2, 3]));
-        test.assert_equal_int32(5, sealed.length);
-        for (let x in sealed) {
+        last sealed_ = cipher.encrypt(message, new([1, 2, 3]));
+        test.assert_equal_int32(5, sealed_.length);
+        for (let x in sealed_) {
             test.assert(x >= 0 && x < 65536);
         }
-        last opened = cipher.decrypt(sealed, new([1, 2, 3]));
+        last opened = cipher.decrypt(sealed_, new([1, 2, 3]));
         for (let k = 0; k < 5; k++) {
             test.assert_equal_int32(message[k], opened[k]);
         }

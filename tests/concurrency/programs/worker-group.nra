@@ -1,9 +1,9 @@
 // Std.Concurrent.WorkerGroup (Concurrency.md section 9): a bounded queue sheds overload with try_submit, a group
 // drains its queued jobs when it is closed, and cancellation stops its workers with jobs still queued.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let channels = import:Std.Concurrent.Channel;
-let groups = import:Std.Concurrent.WorkerGroup;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Concurrent.Channel as channels;
+import Std.Concurrent.WorkerGroup as groups;
 
 let handle = func(job: int) -> void {
     console.print_line("handled job " + job.to_string());
@@ -78,7 +78,7 @@ let stop_on_cancellation = func -> void {
 };
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line("== shedding overload");
         shed_overload();
         console.print_line("== draining on close");

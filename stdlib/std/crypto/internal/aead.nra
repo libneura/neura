@@ -1,6 +1,6 @@
-let error = import:Std.Core.Error;
-let.promote _ = import:Std.Core.Result;
-let words = import:Std.Crypto.Internal.Words;
+import Std.Core.Error as error;
+import * from Std.Core.Result;
+import Std.Crypto.Internal.Words as words;
 
 /// @brief Checks and results shared by the AEADs of Std.Crypto.Symmetric. Internal.
 .Since("0.3.0")

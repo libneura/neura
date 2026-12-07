@@ -1,8 +1,8 @@
-let.promote _ = import:Std.Crypto.Algorithm;
-let crypto_policy = import:Std.Crypto.Core.CryptoPolicy;
-let digest_sha256 = import:Std.Digest.Sha256;
-let sha2_core = import:Std.Crypto.Internal.Sha2Core;
-let.promote _ = import:Std.Crypto.StreamingDigest;
+import * from Std.Crypto.Algorithm;
+import Std.Crypto.Core.CryptoPolicy as crypto_policy;
+import Std.Digest.Sha256 as digest_sha256;
+import Std.Crypto.Internal.Sha2Core as sha2_core;
+import * from Std.Crypto.StreamingDigest;
 
 /// @brief The SHA-2 family of FIPS 180-4: SHA-224, SHA-256, SHA-384, SHA-512 and SHA-512/256 (Stdlib.md section
 /// 20.4).
@@ -45,7 +45,7 @@ export let Sha2 = module (
         /// @brief Pads the message, ends the digest, and returns the 28-byte hash.
         export let finish = func -> uint8[list] => core.finish();
 
-        export let.override to_string = func -> string => "SHA-224";
+        export override let to_string = func -> string => "SHA-224";
     );
 
     /// @brief The SHA-224 hash of the bytes.
@@ -88,7 +88,7 @@ export let Sha2 = module (
         /// @brief Pads the message, ends the digest, and returns the 32-byte hash.
         export let finish = func -> uint8[list] => core.finish();
 
-        export let.override to_string = func -> string => "SHA-256";
+        export override let to_string = func -> string => "SHA-256";
     );
 
     /// @brief The SHA-256 hash of the bytes.
@@ -131,7 +131,7 @@ export let Sha2 = module (
         /// @brief Pads the message, ends the digest, and returns the 48-byte hash.
         export let finish = func -> uint8[list] => core.finish();
 
-        export let.override to_string = func -> string => "SHA-384";
+        export override let to_string = func -> string => "SHA-384";
     );
 
     /// @brief The SHA-384 hash of the bytes.
@@ -174,7 +174,7 @@ export let Sha2 = module (
         /// @brief Pads the message, ends the digest, and returns the 64-byte hash.
         export let finish = func -> uint8[list] => core.finish();
 
-        export let.override to_string = func -> string => "SHA-512";
+        export override let to_string = func -> string => "SHA-512";
     );
 
     /// @brief The SHA-512 hash of the bytes.
@@ -217,7 +217,7 @@ export let Sha2 = module (
         /// @brief Pads the message, ends the digest, and returns the 32-byte hash.
         export let finish = func -> uint8[list] => core.finish();
 
-        export let.override to_string = func -> string => "SHA-512/256";
+        export override let to_string = func -> string => "SHA-512/256";
     );
 
     /// @brief The SHA-512/256 hash of the bytes.

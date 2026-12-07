@@ -1,11 +1,11 @@
 // status: 134
 // stderr: explicit program failure \(trap reason 3\): no such element
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let randoms = import:Std.Random.Random;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Random.Random as randoms;
 
 export let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let r = randoms.seeded(1);
         console.print_line("before");
         let empty: string[list] = new;

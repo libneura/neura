@@ -1,9 +1,9 @@
-let error = import:Std.Core.Error;
-let hashing = import:Std.Core.Hash;
-let machine = import:Std.Text.Internal.RegexMachine;
-let optional = import:Std.Core.Optional;
-let parser = import:Std.Text.Internal.RegexParser;
-let result = import:Std.Core.Result;
+import Std.Core.Error as error;
+import Std.Core.Hash as hashing;
+import Std.Text.Internal.RegexMachine as machine;
+import Std.Core.Optional as optional;
+import Std.Text.Internal.RegexParser as parser;
+import Std.Core.Result as result;
 
 /// @brief Regular expressions (Stdlib.md section 8.4).
 ///
@@ -40,7 +40,7 @@ export let Regex = module (
 
         /// @brief Compares flags by their three Boolean values.
         /// Reading the argument can run its class hook.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not flags: RegexFlags) {
                 return false;
             }
@@ -50,12 +50,12 @@ export let Regex = module (
 
         /// @brief Encodes the enabled flags as a bit mask.
         .Pure
-        export let.override hash_code = func -> uint32 =>
+        export override let hash_code = func -> uint32 =>
             (ignore_ascii_case ? 1 : 0) | (multi_line ? 2 : 0) | (dot_all ? 4 : 0);
 
         /// @brief Formats the flags as a RegexFlags description.
         .Pure
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             "RegexFlags(ignore_ascii_case=" .. ignore_ascii_case.to_string() ..
             ", multi_line=" .. multi_line.to_string() .. ", dot_all=" .. dot_all.to_string() .. ")";
     );
@@ -95,7 +95,7 @@ export let Regex = module (
 
         /// @brief Tests equality of input, capture offsets, and group names.
         /// Reading the argument can run its class hook.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not found: RegexMatch) {
                 return false;
             }
@@ -104,12 +104,12 @@ export let Regex = module (
 
         /// @brief Combines the hashes of the input, capture offsets, and group names.
         .Pure
-        export let.override hash_code = func -> uint32 =>
+        export override let hash_code = func -> uint32 =>
             hashing.combine(hashing.combine(input.hash_code(), slots.hash_code()), names.hash_code());
 
         /// @brief Returns the whole matched substring.
         .Pure
-        export let.override to_string = func -> string => text();
+        export override let to_string = func -> string => text();
 
         /// @brief The group's text, or None when the group did not participate. An index outside 0 through
         /// the Regex's group_count traps with "invalid argument: no such group".
@@ -248,7 +248,7 @@ export let Regex = module (
 
         /// @brief Tests equality of the original pattern and recorded compilation options.
         /// Reading the argument can run its class hook.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not expression: Regex) {
                 return false;
             }
@@ -257,12 +257,12 @@ export let Regex = module (
 
         /// @brief Hashes the original pattern and recorded compilation options.
         .Pure
-        export let.override hash_code = func -> uint32 =>
+        export override let hash_code = func -> uint32 =>
             hashing.combine(pattern.hash_code(), compile_options().hash_code());
 
         /// @brief Returns the original pattern text.
         .Pure
-        export let.override to_string = func -> string => pattern;
+        export override let to_string = func -> string => pattern;
 
         /// @brief Returns the option bits or -1 for an uninitialized program.
         let compile_options = func -> int => program == nil ? -1 : program.options;

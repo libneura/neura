@@ -2,7 +2,7 @@ error[E0912]: class 'Q' extends the final class 'P'
  --> $DIR/extend.nra:3:17
   |
 2 | let P = record (x: int);
-  |         ------ 'P' is marked #Final here
+  |         ------ 'P' is marked .Final here
 3 | let Q = class : P ();
   |                 ^ extends a final class
   |

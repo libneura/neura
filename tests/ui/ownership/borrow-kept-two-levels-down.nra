@@ -1,6 +1,6 @@
 // E0462 (RULINGS-10 Q5, kept conservative): a callback two levels inside the
 // lent one that keeps the outer target is rejected at the middle callback.
-let.promote _ = import:Std.Core.Pointer;
+import * from Std.Core.Pointer;
 
 let Point = class (
     export let x: int64 = 0;
@@ -13,7 +13,7 @@ let run = func(first: UniquePointer<Point>, second: UniquePointer<Point>) {
     first.with_mut(func(point: Point) {
         second.with_mut(func(other: Point) {
             let third: UniquePointer<Point> = new(new Point());
-            third.with_mut(func(last: Point) {
+            third.with_mut(func(last_: Point) {
                 kept = point;
             });
         });

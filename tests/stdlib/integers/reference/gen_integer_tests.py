@@ -186,12 +186,12 @@ def generate(signed, w):
     vals = boundary_values(signed, w)
     pairs = [(a, c) for a in vals for c in vals]
     out = []
-    out.append(f"""let error = import:Std.Core.Error;
-let ints = import:Std.Core.{M};
-let optional = import:Std.Core.Optional;
-let ordering = import:Std.Core.Ordering;
-let result = import:Std.Core.Result;
-let test = import:Std.Test;
+    out.append(f"""import Std.Core.Error as error;
+import Std.Core.{M} as ints;
+import Std.Core.Optional as optional;
+import Std.Core.Ordering as ordering;
+import Std.Core.Result as result;
+import Std.Test as test;
 
 // {M} against reference vectors computed with Python's unbounded integers
 // (generated; the operands are the boundary values of Stdlib.md section 17:

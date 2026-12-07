@@ -140,7 +140,7 @@ jobs:
             timeout-scale: 12
           # Windows runs the interpreter. Tests for PostgreSQL (a Windows
           # limit of 0.3.1) are not registered; the PE launcher's native-pe-*
-          # tests are, and with TLS and HTTP/2 (B7) so are their tests. The
+          # tests are, and with TLS and HTTP/2 so are their tests. The
           # crypto suites are left out here and run in the crypto-windows
           # jobs.
           - triple: x86_64-windows-msvc
@@ -206,9 +206,10 @@ jobs:
           path: server-downloads
           key: server-sources-${{ hashFiles('packaging/server-components.lock.toml') }}
 
-      # Windows (B7): OpenSSL and nghttp2 from the same lock, by the
+      # Windows: OpenSSL and nghttp2 from the same lock, by the
       # PowerShell twin of the script. Its fetch step is the only one that
-      # downloads; it checks each archive's SHA-256 and signature, and the
+      # downloads; it checks each archive's SHA-256 and signature (NASM's
+      # archive, for which no signature is pinned, by its SHA-256), and the
       # build checks them again. A tag always builds the components; no
       # built components are restored for Windows. PostgreSQL is a Windows
       # limit of 0.3.1.
@@ -297,7 +298,8 @@ jobs:
           "-DNEURA_TEST_TIMEOUT_SCALE=$env:TIMEOUT_SCALE"
 
       # As on POSIX: the archive links the pinned libraries, never vcpkg's or
-      # another OpenSSL on the runner.
+      # another OpenSSL on the runner. Its OpenSSL is assembled by the locked
+      # NASM: a manifest without that openssl-assembler line fails here.
       - name: Require the pinned server components (Windows)
         if: ${{ runner.os == 'Windows' }}
         shell: pwsh
@@ -313,7 +315,16 @@ jobs:
             }
           }
           & "$env:NEURA_SERVER_COMPONENTS\openssl\bin\openssl.exe" version
-          Get-Content -LiteralPath "$env:NEURA_SERVER_COMPONENTS\components.txt"
+          $manifest = Get-Content -LiteralPath "$env:NEURA_SERVER_COMPONENTS\components.txt"
+          $manifest
+          $lock = Get-Content -Raw -LiteralPath packaging/server-components.lock.toml
+          if ($lock -notmatch '(?s)\[providers\.nasm\][^\[]*?\nversion = "([^"]*)"[^\[]*?\nsha256 = "([0-9a-f]{64})"') {
+            "::error::the lock has no NASM version and SHA-256"
+            $status = 1
+          } elseif ($manifest -notcontains "openssl-assembler nasm $($Matches[1]) $($Matches[2])") {
+            "::error::components.txt has no line 'openssl-assembler nasm $($Matches[1]) $($Matches[2])'"
+            $status = 1
+          }
           exit $status
 
       # The build must compile against and link the pinned libraries, never a
@@ -647,6 +658,17 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+      # The qualify job checks the Windows archives against the manifest of
+      # the components they link (packaging/qualify.py, check 15).
+      - name: Upload the server component manifest (Windows)
+        if: ${{ runner.os == 'Windows' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: server-components-${{ matrix.triple }}
+          path: ${{ runner.temp }}/server-components/components.txt
+          if-no-files-found: error
+          retention-days: 30
+
       - name: Upload the build log and the test report
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -793,8 +815,9 @@ jobs:
         shell: pwsh
         run: git config --global core.autocrlf false
 
-      # Only the qualification script and the examples are used from the
-      # checkout. Nothing is built on this runner.
+      # Only the qualification script, the examples and (on Windows) the
+      # server component lock are used from the checkout. Nothing is built
+      # on this runner.
       - name: Check out the repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -805,6 +828,13 @@ jobs:
         with:
           name: archive-${{ matrix.triple }}
           path: dist
+
+      - name: Download the server component manifest (Windows)
+        if: ${{ runner.os == 'Windows' }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: server-components-${{ matrix.triple }}
+          path: server-components
 
       - name: Select Python for Windows qualification
         if: ${{ runner.os == 'Windows' }}
@@ -903,6 +933,16 @@ jobs:
           if [ -f previous/chosen ]; then
             set -- "$@" --previous "previous/$(cat previous/chosen)" --require-previous
           fi
+          # The archives link OpenSSL and nghttp2 (windows-release). Check 15
+          # needs a curl with HTTP/2: System32's and Git's have none, so the
+          # first candidate that lists HTTP2 is passed (none: check 15 fails).
+          for curl in /c/msys64/usr/bin/curl.exe /c/msys64/mingw64/bin/curl.exe /c/msys64/ucrt64/bin/curl.exe; do
+            if [ -x "$curl" ] && "$curl" --version 2>/dev/null | grep -q '^Features:.* HTTP2'; then
+              set -- "$@" --curl "$(cygpath -w "$curl")"
+              break
+            fi
+          done
+          set -- "$@" --server-components --server-manifest server-components/components.txt
           python packaging/qualify.py "$@" 2>&1 | tee "qualify-$TRIPLE.txt"
 
       - name: Upload the qualification report

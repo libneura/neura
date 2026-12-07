@@ -1,0 +1,61 @@
+// Declarations internal to the standard library (docs/design/Reflect030.md, The descriptor model): reflection
+// treats them as a program does. A type tagged `.Internal` is not in the universe, and a field, constructor
+// or method tagged `.Internal` is listed as not exported, so the dynamic layer refuses it.
+import Std.Crypto.Pki.Certificate as certificate;
+import Std.Collections.Frozen as frozen;
+import Std.Reflect.Core.TypeRegistry as registry;
+import Std.Data.Sql as sql;
+import Std.Test as test;
+import Std.Reflect.Type.TypeDescriptor as types;
+import Std.Ui as ui;
+
+let InternalTests = module (
+    export let test_an_internal_type_is_not_in_the_universe = func() -> void {
+        test.assert(types.of<certificate.Certificate>() != nil);
+        test.assert(types.of<ui.Root>() != nil);
+        for (let name in ["Certificate.CertificateParts", "Ui.Ticket", "Ui.Launch"]) {
+            test.assert(registry.find_name(name) == nil);
+        }
+        for (let i: int = 0; i < registry.count(); i++) {
+            last name = registry.at(i).name;
+            test.assert(name != "CertificateParts" && name != "Ticket" && name != "Launch");
+            // Nor a type that mentions one: a list of them, or a function value's signature.
+            test.assert(name != "Ticket[list]" && not name.contains("Launch"));
+        }
+    };
+
+    export let test_a_constructor_taking_an_internal_type_is_not_usable = func() -> void {
+        last made = types.of<certificate.Certificate>().constructors[0];
+        test.assert(made.parameters[0].type_name() == "?");
+    };
+
+    export let test_internal_constructors_are_not_exported = func() -> void {
+        test.assert(not types.of<ui.Url>().constructors[0].exported);
+        test.assert(not types.of<ui.Modifiers>().constructors[0].exported);
+        test.assert(not types.of<frozen.FrozenList<string>>().constructors[0].exported);
+    };
+
+    export let test_internal_fields_are_not_exported = func() -> void {
+        last pass = types.of<ui.View>().field("pass");
+        test.assert(not pass.exported);
+        test.assert(not pass.writable());
+        test.assert(not types.of<ui.Url>().field("text").exported);
+        test.assert(not types.of<ui.Component>().field("dirty").exported);
+    };
+
+    export let test_internal_methods_are_not_exported = func() -> void {
+        last render = types.of<ui.Component>().method("render_now");
+        test.assert(not render.exported);
+        test.assert(not render.invocable);
+        last wire = types.of<sql.Value>().method("wire_text");
+        test.assert(not wire.exported);
+        test.assert(not wire.invocable);
+    };
+
+    export let test_public_members_stay_exported = func() -> void {
+        last count = types.of<ui.Component>().method("render_count");
+        test.assert(count.exported && count.invocable);
+        test.assert(types.of<sql.Value>().method("as_text").exported);
+        test.assert(types.of<ui.Modifiers>().field("alt").exported);
+    };
+);

@@ -7,10 +7,10 @@
 //   7 narrowing conversion, 8 none (the loop finishes).
 // tests/backend/tier_tests.cpp runs every check at every iteration from 0 to
 // 11.
-let console = import:Std.Io.Console;
-let int32s = import:Std.Core.Int32;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
+import Std.Io.Console as console;
+import Std.Core.Int32 as int32s;
+import Std.Program as program;
+import Std.Core.Result as result;
 
 let RegionGuards = module:program.Entry (
     let Cell = class (
@@ -72,7 +72,7 @@ let RegionGuards = module:program.Entry (
         return total;
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let mode = result.value_or<int32>(int32s.parse(args[0]), 8);
         let k = result.value_or<int32>(int32s.parse(args[1]), 0);
         console.println("total {}", accumulate(mode, k));

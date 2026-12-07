@@ -1,10 +1,10 @@
 // status: 134
 // stderr: unsupported: Std\.Net\.Realtime\.WebTransport\.Session\.quic_open_stream is not implemented in Neura 0\.3\.0
-let program = import:Std.Program;
-let session = import:Std.Net.Realtime.WebTransport.Session;
+import Std.Program as program;
+import Std.Net.Realtime.WebTransport.Session as session;
 
 export let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         last value = new session.WebTransportSession(0, 0, true);
         let _ = value.open_stream(true);
         return program.ExitCode.Ok;

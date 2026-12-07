@@ -1,12 +1,11 @@
-let test = import:Std.Test;
+import Std.Test as test;
 
 // Schedule exploration of a monitor (Concurrency.md sections 8.1 and 14.4).
 // Each task reads the count, makes a call that is a scheduling point, and
 // writes the count back. Every schedule must give the exact total, which
 // holds only because the synchronized methods exclude one another.
 let TallyTests = module (
-    .Synchronized
-    let Tally = class (
+    synchronized let Tally = class (
         let count: int32 = 0;
 
         export let add = func(times: int32) {

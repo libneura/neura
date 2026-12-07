@@ -1,18 +1,18 @@
 // An HTTP/2 client of Std.Net.Http.H2 for tests/stdlib/net-http-proto/h2-interop.py. `h2c PORT` connects with
 // prior knowledge to 127.0.0.1; `tls ADDRESS CA` connects with TLS and ALPN h2, trusting CA. It sends GET
 // /hello, POST /echo with 100,000 octets and GET /big?300000, and prints one line per exchange.
-let config = import:Std.Net.Tls.TlsConfig;
-let console = import:Std.Io.Console;
-let duration = import:Std.Time.Duration;
-let h2 = import:Std.Net.Http.H2;
-let headers = import:Std.Net.Http.Headers;
-let int32 = import:Std.Core.Int32;
-let messages = import:Std.Net.Http.Message;
-let methods = import:Std.Net.Http.Method;
-let optional = import:Std.Core.Optional;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
-let strings = import:Std.Text.Strings;
+import Std.Net.Tls.TlsConfig as config;
+import Std.Io.Console as console;
+import Std.Time.Duration as duration;
+import Std.Net.Http.H2 as h2;
+import Std.Net.Http.Headers as headers;
+import Std.Core.Int32 as int32;
+import Std.Net.Http.Message as messages;
+import Std.Net.Http.Method as methods;
+import Std.Core.Optional as optional;
+import Std.Program as program;
+import Std.Core.Result as result;
+import Std.Text.Strings as strings;
 
 let describe = func(response: messages.HttpResponse<uint8[list]>) -> string {
     last length = optional.value_or<string>(response.headers.get("x-body-length"), "-");
@@ -53,7 +53,7 @@ let open = func(args: string[]) -> result.Result<h2.H2Client> {
 };
 
 export let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         match (open(args)) {
             result.Result.Ok(client) => {
                 match (run(client)) {

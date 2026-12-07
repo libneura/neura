@@ -2,11 +2,11 @@
 // in recency order. Every access records a snapshot in a rolling audit log.
 // On misses and writes the cache also retains that snapshot until replacement
 // or eviction. The checksum covers the retired log, pending log and LRU order.
-let console = import:Std.Io.Console;
-let int32s = import:Std.Core.Int32;
-let lists = import:Std.Collections.Lists;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
+import Std.Io.Console as console;
+import Std.Core.Int32 as int32s;
+import Std.Collections.Lists as lists;
+import Std.Program as program;
+import Std.Core.Result as result;
 
 export let MixedLifetime = module:program.Entry (
     const Mask: int64 = 1073741823;
@@ -37,7 +37,7 @@ export let MixedLifetime = module:program.Entry (
     let fold = func(checksum: int64, sample: Snapshot) -> int64 =>
         (checksum * 31 + (sample.key as int64) + sample.value) & Mask;
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         if (args.length != 1) {
             return program.ExitCode.Failure;
         }

@@ -1,4 +1,4 @@
-let.promote _ = import:Std.Collections.Set;
+import * from Std.Collections.Set;
 
 /// @brief Comparisons of sets of different classes through the read-only interface
 /// (Stdlib.md section 9.10).

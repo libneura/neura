@@ -1,10 +1,10 @@
-let http_headers = import:Std.Net.Http.Headers;
-let multipart = import:Std.Net.Http.Multipart;
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
-let strings = import:Std.Text.Strings;
-let test = import:Std.Test;
-let wire = import:Std.Net.Http.Wire;
+import Std.Net.Http.Headers as http_headers;
+import Std.Net.Http.Multipart as multipart;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
+import Std.Text.Strings as strings;
+import Std.Test as test;
+import Std.Net.Http.Wire as wire;
 
 // Std.Net.Http.Multipart on the examples of RFC 2046 section 5.1.1 and
 // RFC 7578 sections 4.2, 4.5 and 4.6, and the boundary parameter.

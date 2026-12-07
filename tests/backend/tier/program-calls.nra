@@ -4,10 +4,10 @@
 // loop, a console write inside a called function, and traps two and three
 // frames deep. The first argument picks the case, the second the size.
 // tests/backend/tier_programs_tests.cpp runs it at every tier.
-let console = import:Std.Io.Console;
-let int32s = import:Std.Core.Int32;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
+import Std.Io.Console as console;
+import Std.Core.Int32 as int32s;
+import Std.Program as program;
+import Std.Core.Result as result;
 
 let ProgramCalls = module:program.Entry (
     const Mask: int64 = 1048575;
@@ -96,7 +96,7 @@ let ProgramCalls = module:program.Entry (
         return total;
     };
 
-    let loop = func(size: int32) -> int64 {
+    let loop_ = func(size: int32) -> int64 {
         let total: int64 = 0;
         for (let i = 0; i < size; i = i + 1) {
             total = add(total, twist(i as int64));
@@ -151,7 +151,7 @@ let ProgramCalls = module:program.Entry (
         return total;
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let kind = "calls";
         let size = 20;
         if (args.length > 0) {
@@ -161,7 +161,7 @@ let ProgramCalls = module:program.Entry (
             size = result.value_or<int32>(int32s.parse(args[1]), 20);
         }
         if (kind == "calls") {
-            report("loop", loop(size * 10));
+            report("loop", loop_(size * 10));
             report("fib", fib((size % 18) as int64));
             let even: int64 = 0;
             if (is_even((size * 7) as int64)) {

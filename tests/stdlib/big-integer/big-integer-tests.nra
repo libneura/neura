@@ -1,10 +1,10 @@
-let big = import:Std.Math.BigInteger;
-let comparable = import:Std.Core.Comparable;
-let error = import:Std.Core.Error;
-let optional = import:Std.Core.Optional;
-let ordering = import:Std.Core.Ordering;
-let result = import:Std.Core.Result;
-let test = import:Std.Test;
+import Std.Math.BigInteger as big;
+import Std.Core.Comparable as comparable;
+import Std.Core.Error as error;
+import Std.Core.Optional as optional;
+import Std.Core.Ordering as ordering;
+import Std.Core.Result as result;
+import Std.Test as test;
 
 // BigInteger members with literal expectations (Stdlib.md section 10.2).
 let BigIntegerTests = module (

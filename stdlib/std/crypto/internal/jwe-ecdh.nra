@@ -1,13 +1,13 @@
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Core.Unit;
-let constant_time = import:Std.Crypto.Core.ConstantTime;
-let ecdh = import:Std.Crypto.Asymmetric.Ecdh;
-let ecdsa = import:Std.Crypto.Asymmetric.Ecdsa;
-let jose = import:Std.Crypto.Internal.JoseJson;
-let json = import:Std.Encoding.Json;
-let sha2 = import:Std.Crypto.Hash.Sha2;
-let words = import:Std.Crypto.Internal.Words;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
+import Std.Crypto.Core.ConstantTime as constant_time;
+import Std.Crypto.Asymmetric.Ecdh as ecdh;
+import Std.Crypto.Asymmetric.Ecdsa as ecdsa;
+import Std.Crypto.Internal.JoseJson as jose;
+import Std.Encoding.Json as json;
+import Std.Crypto.Hash.Sha2 as sha2;
+import Std.Crypto.Internal.Words as words;
 
 /// @brief The protected ECDH-ES parameters and the RFC 7518 Concat KDF. Internal.
 .Since("0.3.0")
@@ -25,7 +25,7 @@ export let JweEcdh = module (
             apv = recipient;
         };
 
-        export let.override to_string = func -> string => "JweEcdh.Parameters";
+        export override let to_string = func -> string => "JweEcdh.Parameters";
     );
 
     let curve_name = func(curve: ecdsa.Curve) -> string => match (curve) {

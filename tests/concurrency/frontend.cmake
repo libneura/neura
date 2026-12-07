@@ -10,12 +10,12 @@ file(REMOVE_RECURSE "${TEST_DIR}")
 file(MAKE_DIRECTORY "${TEST_DIR}")
 
 set(prelude [=[
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 ]=])
 set(entry_open [=[
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
 ]=])
 set(entry_close [=[
         return program.ExitCode.Ok;
@@ -151,15 +151,22 @@ check_accepted(join_twice "${work}" [=[
         }
 ]=] "4\ntrue\n")
 
-# Programs that use the three words as names keep their meaning (C3).
-check_accepted(words_as_names "let pick = func -> int => 2;\n" [=[
-        let scope = 3;
-        let spawn = func(x: int) -> int => x + scope;
-        let select = spawn(4);
-        scope = select + pick();
-        console.print_line(scope.to_string());
-        console.print_line(spawn(scope).to_string());
-]=] "9\n12\n")
+# Members named with the three words keep their meaning, reached through
+# their owner (C3).
+check_accepted(words_as_names [=[
+let pick = func -> int => 2;
+let Names = class (
+    export let scope: int = 3;
+    export let spawn = func(x: int) -> int => x + instance.scope;
+    export let init = func { };
+);
+]=] [=[
+        let names = new Names();
+        let chosen = names.spawn(4);
+        names.scope = chosen + pick();
+        console.print_line(names.scope.to_string());
+        console.print_line(names.spawn(names.scope).to_string());
+]=] "9\n18\n")
 
 check_accepted(words_as_members [=[
 let Words = module (
@@ -210,7 +217,7 @@ let Shape = enum (Circle(int), Dot);
 ]=] "7:30" "spawn requires a call of a function, a method, or a function value")
 
 check_rejection(argument_not_transferable_map [=[
-let maps = import:Std.Collections.HashMap;
+import Std.Collections.HashMap as maps;
 let update = func(cache: maps.HashMap<string, string>) { };
 ]=] [=[
         let cache = maps.create<string, string>();
@@ -282,11 +289,11 @@ let Shape = interface (
 );
 let Square = class implements Shape (
     export let init = func { };
-    export let.override area = func -> int { hits = hits + 1; return 4; };
+    export let area = func -> int { hits = hits + 1; return 4; };
 );
 let Dot = class implements Shape (
     export let init = func { };
-    export let.override area = func -> int => 0;
+    export let area = func -> int => 0;
 );
 let measure = func(kind: int) -> int {
     let shape: Shape = new Dot();
@@ -312,7 +319,7 @@ let noisy = func(x: int) -> int { seen = seen + x; return x; };
 ]=] "11:24" "not task-safe")
 
 check_rejection(return_task [=[
-let tasks = import:Std.Concurrent.Task;
+import Std.Concurrent.Task as tasks;
 let work = func(x: int) -> int => x + 1;
 let leak = func -> tasks.Task<int> {
     scope {
@@ -323,20 +330,20 @@ let leak = func -> tasks.Task<int> {
 ]=] "" "8:16" "Task<int32> cannot leave its scope: it cannot be returned from a function")
 
 check_rejection(task_field [=[
-let tasks = import:Std.Concurrent.Task;
+import Std.Concurrent.Task as tasks;
 let Holder = class (
     let pending: tasks.Task<int>;
 );
 ]=] "" "5:18" "cannot leave its scope: it cannot be stored in a field or global")
 
 check_rejection(task_enum_payload [=[
-let tasks = import:Std.Concurrent.Task;
+import Std.Concurrent.Task as tasks;
 let Pending = enum (None, Some(tasks.Task<int>));
 ]=] "" "4:32" "cannot leave its scope: it cannot be an enum payload")
 
 check_rejection(task_type_argument [=[
-let tasks = import:Std.Concurrent.Task;
-let cells = import:Std.Core.Cell;
+import Std.Concurrent.Task as tasks;
+import Std.Core.Cell as cells;
 let work = func(x: int) -> int => x + 1;
 ]=] [=[
         scope {
@@ -352,7 +359,7 @@ check_rejection(task_captured_by_lambda "${work}" [=[
 ]=] "8:40" "cannot leave its scope: a lambda cannot capture it")
 
 check_rejection(task_passed_to_spawn [=[
-let tasks = import:Std.Concurrent.Task;
+import Std.Concurrent.Task as tasks;
 let work = func(x: int) -> int => x + 1;
 let wait = func(task: tasks.Task<int>) -> int => task.join();
 ]=] [=[
@@ -372,7 +379,7 @@ check_rejection(task_assigned_to_outer_binding "${work}" [=[
 ]=] "9:25" "can be stored only in a local declared inside that scope")
 
 check_rejection(task_appended_to_outer_list [=[
-let tasks = import:Std.Concurrent.Task;
+import Std.Concurrent.Task as tasks;
 let work = func(x: int) -> int => x + 1;
 ]=] [=[
         scope {
@@ -384,7 +391,7 @@ let work = func(x: int) -> int => x + 1;
 ]=] "10:32" "can be stored only in a local declared inside that scope")
 
 check_rejection(task_stored_through_parameter [=[
-let tasks = import:Std.Concurrent.Task;
+import Std.Concurrent.Task as tasks;
 let keep = func(pending: tasks.Task<int>[list], task: tasks.Task<int>) {
     pending.append(task);
 };
@@ -397,22 +404,22 @@ scope {
 ]=] "" "3:1" "a scope block is only allowed inside a function body")
 
 check_rejection(spawn_with_native_bindings [=[
-let foreign = import:Std.DynamicForeign.Linker;
+import Std.DynamicForeign.Linker as foreign;
 let work = func(x: int) -> int => x + 1;
 ]=] [=[
         scope {
             let task = spawn work(1);
         }
-]=] "8:24" "a program that spawns a task cannot use Std.DynamicForeign or import:c")
+]=] "8:24" "a program that spawns a task cannot use Std.DynamicForeign or import c")
 
 # The same rule without a spawn: the loader refuses any image that has a scheduler operation beside native
 # bindings, so the compiler says so first.
 check_rejection(native_library_with_a_channel "
-let foreign = import:Std.DynamicForeign.Linker;
-let channels = import:Std.Concurrent.Channel;
+import Std.DynamicForeign.Linker as foreign;
+import Std.Concurrent.Channel as channels;
 " [=[
         let [sender, receiver, closer] = channels.open<int>(1);
-]=] "8:42" "a program that uses a scope, a channel, or another scheduler operation cannot use Std.DynamicForeign or import:c")
+]=] "8:42" "a program that uses a scope, a channel, or another scheduler operation cannot use Std.DynamicForeign or import c")
 
 # Hook dispatch follows all clause targets of the static type. A base
 # reference can run the derived getter, even when the base getter is safe.
@@ -423,7 +430,7 @@ let Base = class (
     export let id = func() -> int => 7;
 );
 let Token = class:Base (
-    | get.override: {
+    | override get: {
         count = 1;
         return instance;
     };
@@ -441,7 +448,7 @@ check_rejection(hooked_spawn "${hooked_getter}" [=[
 ]=] "21:25" [[error\[E0601\]: the spawned call is not task-safe: .*uses the reassignable binding 'count']])
 check_labels(hooked_spawn [[calls '\$class_get']] "uses the reassignable binding 'count' here")
 
-check_rejection(hooked_parallel "let parallel = import:Std.Concurrent.Parallel;\n${hooked_getter}" [=[
+check_rejection(hooked_parallel "import Std.Concurrent.Parallel as parallel;\n${hooked_getter}" [=[
         last values = parallel.map<int, int>([1], func(x: int) -> int => x + child(), parallel.limits(10000, 10000));
 ]=] "21:23" [[error\[E0601\]: the worker of a parallel map is not task-safe: .*uses the reassignable binding 'count']])
 
@@ -452,23 +459,23 @@ check_accepted(hooked_root "${hooked_getter}" [=[
 
 check_rejection(hooked_thread_safe [=[
 let count: int = 0;
-let record = func() {
+let record_ = func() {
     count = 1;
 };
 let Token = class (
     | set: {
-        record();
+        record_();
         return value;
     };
     export let id = func() -> int => 7;
 );
-#ThreadSafe
+.ThreadSafe
 let admitted = func() -> int {
     last value: Token = new Token();
     return value.id();
 };
 ]=] "" "14:1" [[error\[E0608\]: .*uses the reassignable binding 'count']])
-check_labels(hooked_thread_safe [[calls '\$class_set']] "calls 'record'")
+check_labels(hooked_thread_safe [[calls '\$class_set']] "calls 'record_'")
 
 check_accepted(hooked_spawn_safe [=[
 const Answer: int = 42;
@@ -483,7 +490,7 @@ let Token = class (
     | set: value;
     export let id = func() -> int => 7;
 );
-#ThreadSafe
+.ThreadSafe
 let child = func() -> int {
     last value: Token = new Token();
     return value.id();
@@ -537,26 +544,26 @@ endif()
 # Std.Io.Console, Std.Net, Std.Time, Std.Log, and JSON with its big numbers), every library function is task-safe
 # except console input, whose read-ahead buffer belongs to the root task. A new entry here is a library
 # function that a spawned task can no longer call.
-file(WRITE "${TEST_DIR}/audit.nra" "let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let maps = import:Std.Collections.HashMap;
-let lists = import:Std.Collections.ArrayList;
-let trees = import:Std.Collections.TreeMap;
-let floats = import:Std.Core.Float64;
-let durations = import:Std.Time.Duration;
-let clocks = import:Std.Time.SystemClock;
-let instants = import:Std.Time.Instant;
-let fixed_clocks = import:Std.Time.FixedClock;
-let stopwatches = import:Std.Time.Stopwatch;
-let loggers = import:Std.Log.Logger;
-let streams = import:Std.Net.TcpStream;
-let listeners = import:Std.Net.TcpListener;
-let strings = import:Std.Text.Strings;
-let regex = import:Std.Text.Regex;
-let random = import:Std.Random.Random;
-let json = import:Std.Encoding.Json;
+file(WRITE "${TEST_DIR}/audit.nra" "import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Collections.HashMap as maps;
+import Std.Collections.ArrayList as lists;
+import Std.Collections.TreeMap as trees;
+import Std.Core.Float64 as floats;
+import Std.Time.Duration as durations;
+import Std.Time.SystemClock as clocks;
+import Std.Time.Instant as instants;
+import Std.Time.FixedClock as fixed_clocks;
+import Std.Time.Stopwatch as stopwatches;
+import Std.Log.Logger as loggers;
+import Std.Net.TcpStream as streams;
+import Std.Net.TcpListener as listeners;
+import Std.Text.Strings as strings;
+import Std.Text.Regex as regex;
+import Std.Random.Random as random;
+import Std.Encoding.Json as json;
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let table = maps.create<string, int>();
         table.set(\"a\", 1);
         console.print_line(table.to_string());
@@ -583,8 +590,8 @@ endif()
 # ---------------------------------------------------------------------------
 # Phase 2 forms: `scope (name)` and `select` (sections 6 and 7).
 
-set(channels_import "let channels = import:Std.Concurrent.Channel;\n")
-set(cancellation_import "let cancellation = import:Std.Concurrent.Cancellation;\nlet observe = func -> bool => cancellation.requested();\n")
+set(channels_import "import Std.Concurrent.Channel as channels;\n")
+set(cancellation_import "import Std.Concurrent.Cancellation as cancellation;\nlet observe = func -> bool => cancellation.requested();\n")
 set(box_class [=[
 let Box = class (
     export let value: int;
@@ -679,9 +686,9 @@ check_accepted(select_join_arm "${work}" [=[
 ]=] "joined 42\n")
 
 check_accepted(select_timer_arm [=[
-let result = import:Std.Core.Result;
-let timers = import:Std.Concurrent.Timer;
-let durations = import:Std.Time.Duration;
+import Std.Core.Result as result;
+import Std.Concurrent.Timer as timers;
+import Std.Time.Duration as durations;
 ]=] [=[
         match (timers.after(durations.of_millis(1))) {
             result.Result.Ok(timer) => {
@@ -740,23 +747,25 @@ check_accepted(select_nested "${channels_import}" [=[
         }
 ]=] "outer\ninner 2\n")
 
-# The contextual words stay ordinary names next to the forms they begin: a local named select, a function named
-# scope called as a statement, and fields named spawn and select.
+# Members named with the words sit next to the forms the words begin: a function named scope called through its
+# module as a statement, and fields named spawn and select.
 check_accepted(words_next_to_forms [=[
-let channels = import:Std.Concurrent.Channel;
-let scope = func(x: int) { console.print_line("function scope " + x.to_string()); };
+import Std.Concurrent.Channel as channels;
+let Log = module (
+    export let scope = func(x: int) { console.print_line("function scope " + x.to_string()); };
+);
 let Box = class (
     export let spawn: int = 4;
     export let select: int = 5;
     export let init = func { };
 );
 ]=] [=[
-        let select = 3;
-        scope(select);
+        let chosen = 3;
+        Log.scope(chosen);
         let box = new Box();
-        console.print_line((box.spawn + box.select + select).to_string());
+        console.print_line((box.spawn + box.select + chosen).to_string());
         let [sender, receiver, closer] = channels.open<int>(1);
-        sender.send(select);
+        sender.send(chosen);
         scope {
             select {
                 let message = receiver.receive() => { console.print_line("received"); },
@@ -839,30 +848,30 @@ check_rejection(channel_of_list "${channels_import}" [=[
 ]=] "6:42" "a value of type string\\[list\\] is not transferable, so it cannot be a channel's element type")
 
 check_rejection(channel_of_task [=[
-let channels = import:Std.Concurrent.Channel;
-let tasks = import:Std.Concurrent.Task;
+import Std.Concurrent.Channel as channels;
+import Std.Concurrent.Task as tasks;
 ]=] [=[
         let [sender, receiver, closer] = channels.open<tasks.Task<int>>(1);
 ]=] "7:56" "a value of type Task<int32> cannot leave its scope: it cannot be a type argument")
 
 check_rejection(channel_of_scope_handle [=[
-let channels = import:Std.Concurrent.Channel;
-let scopes = import:Std.Concurrent.Scope;
+import Std.Concurrent.Channel as channels;
+import Std.Concurrent.Scope as scopes;
 ]=] [=[
         let [sender, receiver, closer] = channels.open<scopes.Scope>(1);
 ]=] "7:56" "a value of type Scope cannot leave its scope: it cannot be a type argument")
 
 check_rejection(channel_of_big_integer [=[
-let channels = import:Std.Concurrent.Channel;
-let big_integers = import:Std.Math.BigInteger;
+import Std.Concurrent.Channel as channels;
+import Std.Math.BigInteger as big_integers;
 ]=] [=[
         let [sender, receiver, closer] = channels.open<big_integers.BigInteger>(1);
 ]=] "7:42" "a value of type BigInteger is not transferable, so it cannot be a channel's element type")
 
 # Duration is #Immutable, so tasks share its instances (Types.md, immutable classes).
 check_accepted(channel_of_duration [=[
-let channels = import:Std.Concurrent.Channel;
-let durations = import:Std.Time.Duration;
+import Std.Concurrent.Channel as channels;
+import Std.Time.Duration as durations;
 ]=] [=[
         let [sender, receiver, closer] = channels.open<durations.Duration>(1);
         let _ = sender.send(durations.of_millis(1500));
@@ -902,22 +911,24 @@ let relay = func<T>(value: T) {
 ]=] "9:38" "a value of type Box is not transferable, so it cannot be a channel's element type")
 
 # open rejects such a channel, so a program reaches the check on a sent value only by building the end itself.
-check_rejection(send_of_a_class "${box_class}${channels_import}" [=[
-        let sender = new channels.Sender<Box>(new channels.State());
-        sender.send(new Box(1));
-]=] "11:9" "a value of type Box is not transferable, so it cannot be sent on a channel")
+# Only `open` makes a channel's ends, and it refuses Box, so a sending end of
+# Box comes in as a parameter.
+check_rejection(send_of_a_class "${box_class}${channels_import}let post = func(sender: channels.Sender<Box>) {
+    sender.send(new Box(1));
+};
+" [=[
+]=] "9:5" "a value of type Box is not transferable, so it cannot be sent on a channel")
 
-check_rejection(select_send_of_a_class "${box_class}${channels_import}" [=[
-        let [plain, receiver, closer] = channels.open<int>(1);
-        plain.send(1);
-        let sender = new channels.Sender<Box>(new channels.State());
-        select {
-            sender.send(new Box(2)) => { },
-        }
-]=] "14:25" "a value of type Box is not transferable, so it cannot be sent on a channel")
+check_rejection(select_send_of_a_class "${box_class}${channels_import}let post = func(sender: channels.Sender<Box>) {
+    select {
+        sender.send(new Box(2)) => { },
+    }
+};
+" [=[
+]=] "10:21" "a value of type Box is not transferable, so it cannot be sent on a channel")
 
 check_rejection(scope_handle_returned [=[
-let scopes = import:Std.Concurrent.Scope;
+import Std.Concurrent.Scope as scopes;
 let leak = func -> scopes.Scope {
     scope (group) {
         return group;
@@ -926,7 +937,7 @@ let leak = func -> scopes.Scope {
 ]=] "" "6:16" "a value of type Scope cannot leave its scope: it cannot be returned from a function")
 
 check_rejection(scope_handle_in_a_field [=[
-let scopes = import:Std.Concurrent.Scope;
+import Std.Concurrent.Scope as scopes;
 let Holder = class (
     let handle: scopes.Scope;
 );
@@ -940,7 +951,7 @@ check_rejection(scope_handle_captured_by_lambda "" [=[
 ]=] "6:31" "a value of type Scope cannot leave its scope: a lambda cannot capture it")
 
 check_rejection(scope_handle_passed_to_spawn [=[
-let scopes = import:Std.Concurrent.Scope;
+import Std.Concurrent.Scope as scopes;
 let stop = func(group: scopes.Scope) { group.cancel(); };
 ]=] [=[
         scope (group) {
@@ -987,7 +998,7 @@ check_rejection(scope_with_no_name "" [=[
 # Library helpers that spawn. The compiler checks the spawn inside the helper and reports it where the user's
 # code calls the helper, with the call chain or the capture that breaks the rule and the library line that
 # starts the task.
-set(groups_import "let groups = import:Std.Concurrent.WorkerGroup;\nlet tasks = import:Std.Concurrent.Tasks;\nlet result = import:Std.Core.Result;\n")
+set(groups_import "import Std.Concurrent.WorkerGroup as groups;\nimport Std.Concurrent.Tasks as tasks;\nimport Std.Core.Result as result;\n")
 
 check_rejection(group_of_class_jobs "${box_class}${groups_import}\
 let handle = func(job: Box) -> void { };
@@ -1023,10 +1034,10 @@ check_labels(group_work_captures_an_object
 # a ui.State is reported at the program's call that runs the commands, with labels at
 # the library's capture and at the program's own capture of the state.
 check_rejection(command_work_captures_a_state [=[
-let ui = import:Std.Ui;
-let result = import:Std.Core.Result;
-let commands = import:Std.Ui.Commands;
-let model = import:Std.Ui.ModelHost;
+import Std.Ui as ui;
+import Std.Core.Result as result;
+import Std.Ui.Commands as commands;
+import Std.Ui.ModelHost as model;
 let status = html(n: int32) { <output>{n}</output> };
 ]=] [=[
         let count = new ui.State<int32>(0);
@@ -1072,8 +1083,8 @@ check_labels(tasks_all_ok_call_captures_an_object
 # The union rule for function values ranges over the closures that code which can run creates. Std.Io.Console
 # holds a byte source that reads the root task's read-ahead buffer, but a program that never asks for it can read
 # through a Utf8Reader in a task; one that does ask for it cannot.
-set(reader_declarations "let readers = import:Std.Io.Utf8Reader;
-let result = import:Std.Core.Result;
+set(reader_declarations "import Std.Io.Utf8Reader as readers;
+import Std.Core.Result as result;
 let nothing = func(max: int) -> result.Result<uint8[list]> {
     let empty: uint8[list] = new;
     return result.Result<uint8[list]>.Ok(empty);
@@ -1122,5 +1133,151 @@ check_accepted(named_scope_in_a_generic_function "let run = func<T>(value: T) ->
         console.print_line(run<int>(1).to_string());
         console.print_line(run<string>("a").to_string());
 ]=] "5\n5\n")
+
+# Started host requests (NeuraIR 1.20): a select arm `p.wait()` on a
+# Std.Concurrent.Pending is a request arm (kind 4); a wait arm whose
+# select_handle() is neither an object nor uint64 is E0606; a Pending is
+# #NotThreadSafe, so it is not transferable even though it is declared in
+# std/concurrent (Concurrency.md section 5.1). Each runs with --virtual-time.
+set(pending_import [=[
+import Std.Concurrent.Pending as pending;
+import Std.Time.Duration as durations;
+import Std.Core.Result as result;
+import * from Std.Core.Unit;
+]=])
+
+check_accepted(select_request_arm "${pending_import}" [=[
+        last sleeping = pending.start_sleep(durations.of_millis(1));
+        select {
+            let outcome = sleeping.wait() => {
+                console.print_line(match (outcome) { result.Result.Ok(_) => "Ok", result.Result.Err(_) => "Err" });
+            },
+        }
+]=] "Ok\n")
+
+check_accepted(select_request_arm_constant_binding "${pending_import}" [=[
+        last sleeping = pending.start_sleep(durations.of_millis(1));
+        select {
+            const outcome = sleeping.wait() => {
+                console.print_line("const");
+            },
+        }
+]=] "const\n")
+
+check_accepted(select_request_arm_discarded "${pending_import}" [=[
+        last sleeping = pending.start_sleep(durations.of_millis(1));
+        select {
+            let _ = sleeping.wait() => {
+                console.print_line("discarded");
+            },
+        }
+]=] "discarded\n")
+
+check_rejection(select_wait_arm_on_a_text_handle [=[
+let Odd = class (
+    export let init = func { };
+    export let wait = func -> int => 1;
+    export let select_handle = func -> string => "handle";
+    export let wait_selected = func(code: uint32) -> int => 1;
+);
+]=] [=[
+        last odd = new Odd();
+        select {
+            odd.wait() => { },
+        }
+]=] "13:13" "error\\[E0606\\]: a wait arm waits on a Std.Concurrent.Timer or a Std.Concurrent.Pending")
+
+# A program's own class cannot forge a request arm with a uint64 handle.
+check_rejection(select_wait_arm_on_a_forged_request [=[
+let Forged = class (
+    export let init = func { };
+    export let wait = func -> int => 1;
+    export let select_handle = func -> uint64 => 0;
+    export let wait_selected = func(code: uint32) -> int => 1;
+);
+]=] [=[
+        last forged = new Forged();
+        select {
+            forged.wait() => { },
+        }
+]=] "13:13" "error\\[E0606\\]: a wait arm waits on a Std.Concurrent.Timer or a Std.Concurrent.Pending")
+
+check_rejection(pending_not_transferable "${pending_import}let hold = func(request: pending.Pending<result.Result<Unit>>) { };\n" [=[
+        last sleeping = pending.start_sleep(durations.of_millis(1));
+        scope {
+            spawn hold(sleeping);
+        }
+]=] "12:24" "error\\[E0602\\]: a value of type Pending<Result<Unit>> is not transferable")
+
+# Only the library starts a request: a program cannot name Started<T>, the
+# result of a starting host binding, because its module is internal (and a
+# host binding outside the standard library is E0710 in any case).
+check_rejection(started_is_internal [=[
+import Std.Concurrent.Internal.Started as started;
+let start_mine = func(nanos: int64) -> started.Started<int64> host("neura.clock.sleep", 2);
+]=] [=[
+        last request = start_mine(1);
+]=] "3:8" "error\\[E0702\\]: cannot import internal standard library module 'Std.Concurrent.Internal.Started'")
+
+# A program cannot build a Pending around a handle it chose: its constructor and
+# `of` take Std.Concurrent.Internal.Started.Seal, which no program can import
+# (E0702 above), so `of` and `new` without it are refused; a subclass is
+# refused as generic inheritance; re-wrapping a real Pending's
+# select_handle() needs the seal as well.
+check_rejection(pending_of_without_seal "import Std.Concurrent.Pending as pending;\n" [=[
+        last forged = pending.of<int>(2u64, func -> int => 1);
+]=] "6:23" "error\\[E0407\\]: expected 3 argument\\(s\\)")
+
+check_rejection(pending_new_without_seal "import Std.Concurrent.Pending as pending;\n" [=[
+        last forged = new pending.Pending<int>(2u64, func -> int => 1);
+]=] "6:23" "error\\[E0407\\]: expected 3 argument\\(s\\)")
+
+check_rejection(pending_subclass [=[
+import Std.Concurrent.Pending as pending;
+let Mine = class : pending.Pending<int> ( export let init = func { }; );
+]=] [=[
+        console.print_line("x");
+]=] "4:20" "error\\[E0503\\]: generic inheritance is not supported")
+
+check_rejection(pending_rewrapped_handle "${pending_import}" [=[
+        last real = pending.start_sleep(durations.of_millis(1));
+        last copy = pending.of<result.Result<Unit>>(real.select_handle(), func -> result.Result<Unit> => real.wait());
+]=] "10:21" "error\\[E0407\\]: expected 3 argument\\(s\\)")
+
+# A wait arm's receiver is a Std.Concurrent.Timer or a Pending; a program
+# class whose select_handle() gives an object, which would otherwise trap at
+# run time, is refused at the arm, and a Timer arm is accepted.
+check_rejection(select_wait_arm_on_a_fake_timer [=[
+let Box = class (
+    export let init = func { };
+);
+let FakeTimer = class (
+    last box: Box;
+    export let init = func {
+        box = new Box();
+    };
+    export let wait = func -> int => 1;
+    export let select_handle = func -> Box => box;
+    export let wait_selected = func(code: uint32) -> int => 1;
+);
+]=] [=[
+        last fake = new FakeTimer();
+        select {
+            fake.wait() => { },
+        }
+]=] "19:13" "error\\[E0606\\]: a wait arm waits on a Std.Concurrent.Timer or a Std.Concurrent.Pending")
+
+check_accepted(select_wait_arm_on_a_timer [=[
+import Std.Concurrent.Timer as timers;
+import Std.Time.Duration as durations;
+import Std.Core.Result as result;
+]=] [=[
+        last timer = result.expect<timers.Timer>(timers.after(durations.of_millis(1)), "clock");
+        select {
+            let outcome = timer.wait() => {
+                console.print_line(outcome.to_string());
+            },
+        }
+]=] "Fired\n")
 
 message(STATUS "concurrency frontend conformance passed")

@@ -1,6 +1,6 @@
-let.promote _ = import:Std.Core.Error;
-let.promote _ = import:Std.Core.Result;
-let strings = import:Std.Text.Strings;
+import * from Std.Core.Error;
+import * from Std.Core.Result;
+import Std.Text.Strings as strings;
 
 /// @brief Punycode (RFC 3492): the Bootstring encoding of a sequence of Unicode code points as ASCII letters,
 /// digits, and hyphens, used by IDNA for `xn--` labels.

@@ -1,6 +1,6 @@
-let durations = import:Std.Time.Duration;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Core.Unit;
+import Std.Time.Duration as durations;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
 
 /// @brief The contract of a client-side load balancer over a fixed list of endpoints.
 ///
@@ -44,6 +44,6 @@ export let LoadBalancer = module (
         };
 
         /// @brief Text such as "Selection(index 2)".
-        export let.override to_string = func -> string => "Selection(index " .. index.to_string() .. ")";
+        export override let to_string = func -> string => "Selection(index " .. index.to_string() .. ")";
     );
 );

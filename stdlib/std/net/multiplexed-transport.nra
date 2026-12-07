@@ -1,7 +1,7 @@
-let.promote _ = import:Std.Net.FramedTransport;
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Core.Unit;
+import * from Std.Net.FramedTransport;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
 
 /// @brief A framed transport carrying many independent logical streams over one connection
 /// (docs/design/Net030.md).

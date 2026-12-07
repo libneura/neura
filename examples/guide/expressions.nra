@@ -4,7 +4,7 @@
 // Narrowing in `if` is shown in docs/lang/Types.md: it lowers as `match.is`
 // does, which the optimizer simplifies, and the examples hold only code the
 // structural passes leave alone (ir-optimization-structure).
-let reflect = import:Std.Reflect.Core.TypeInfo;
+import Std.Reflect.Core.TypeInfo as reflect;
 
 let Expressions = module (
     export let Shape = class (
@@ -51,10 +51,10 @@ let Expressions = module (
         return count;
     };
 
-    /// @brief The squares of 0 through `last`, with an inclusive range.
-    export let squares = func(last: int32) -> int32[list] {
+    /// @brief The squares of 0 through `upper`, with an inclusive range.
+    export let squares = func(upper: int32) -> int32[list] {
         let result: int32[list] = new();
-        for (let value in 0 ..= last) {
+        for (let value in 0 ..= upper) {
             result.append(value * value);
         }
         return result;

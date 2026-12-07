@@ -1,17 +1,17 @@
-let.promote _ = import:Std.Core.Error;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Crypto.Algorithm;
-let.promote _ = import:Std.Crypto.Signer;
-let.promote _ = import:Std.Crypto.Verifier;
-let asym_hash = import:Std.Crypto.Internal.AsymHash;
-let crypto_policy = import:Std.Crypto.Core.CryptoPolicy;
-let drbg = import:Std.Crypto.Random.ChaCha20Drbg;
-let entropy = import:Std.Crypto.Random.Entropy;
-let error = import:Std.Core.Error;
-let mp = import:Std.Crypto.Internal.Mp;
-let rsa = import:Std.Crypto.Asymmetric.Rsa;
-let rsa_core = import:Std.Crypto.Internal.RsaCore;
-let words = import:Std.Crypto.Internal.Words;
+import * from Std.Core.Error;
+import * from Std.Core.Result;
+import * from Std.Crypto.Algorithm;
+import * from Std.Crypto.Signer;
+import * from Std.Crypto.Verifier;
+import Std.Crypto.Internal.AsymHash as asym_hash;
+import Std.Crypto.Core.CryptoPolicy as crypto_policy;
+import Std.Crypto.Random.ChaCha20Drbg as drbg;
+import Std.Crypto.Random.Entropy as entropy;
+import Std.Core.Error as error;
+import Std.Crypto.Internal.Mp as mp;
+import Std.Crypto.Asymmetric.Rsa as rsa;
+import Std.Crypto.Internal.RsaCore as rsa_core;
+import Std.Crypto.Internal.Words as words;
 
 /// @brief RSASSA-PSS signatures of RFC 8017, section 8.1, with MGF1 over the same hash (Stdlib.md section
 /// 21.8).
@@ -121,7 +121,7 @@ export let RsaPss = module (
         export let verify = func(message: uint8[list], signature: uint8[list]) -> bool =>
             new RsaPssVerifier(key.public_key, hash, salt_length).verify(message, signature);
 
-        export let.override to_string = func -> string => "RsaPssSigner(<redacted>)";
+        export override let to_string = func -> string => "RsaPssSigner(<redacted>)";
     );
 
     /// @brief Verifies RSASSA-PSS signatures under a public key.
@@ -198,7 +198,7 @@ export let RsaPss = module (
             return rsa_core.pss_verify(hash, mask_hash, digest, em, em_bits, salt_length);
         };
 
-        export let.override to_string = func -> string => "RsaPssVerifier(" .. key.bits().to_string() .. " bits)";
+        export override let to_string = func -> string => "RsaPssVerifier(" .. key.bits().to_string() .. " bits)";
     );
 
     /// @brief I2OSP(value, length) of RFC 8017, section 4.1, for a value of k bytes, or an empty list when the

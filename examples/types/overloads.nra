@@ -1,5 +1,5 @@
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let write = func(text: string) {
     write(text, text.byte_length);
@@ -23,7 +23,7 @@ let MultiInt = class (
 );
 
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         last initial: int16 = 12;
         last value: MultiInt = new(initial); // target-typed new selects init(int16)
         write("Neura", 3);

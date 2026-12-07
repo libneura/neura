@@ -7,14 +7,14 @@
 // Native code keeps the hardware's NaN of an arithmetic result until its
 // bits are observed, and every observation must be tier 0's. The first argument picks the case, the second the number
 // of rounds. tests/backend/tier3_float_tests.cpp runs it at every tier.
-let console = import:Std.Io.Console;
-let float32s = import:Std.Core.Float32;
-let float64s = import:Std.Core.Float64;
-let int32s = import:Std.Core.Int32;
-let lists = import:Std.Collections.Lists;
-let math = import:Std.Math.Math;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
+import Std.Io.Console as console;
+import Std.Core.Float32 as float32s;
+import Std.Core.Float64 as float64s;
+import Std.Core.Int32 as int32s;
+import Std.Collections.Lists as lists;
+import Std.Math.Math as math;
+import Std.Program as program;
+import Std.Core.Result as result;
 
 let Tier3Floats = module:program.Entry (
     let Box = class (
@@ -430,7 +430,7 @@ let Tier3Floats = module:program.Entry (
         console.println("plain lengths {:x}", total.to_bits());
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let kind = args[0];
         let size = 1;
         if (args.length > 1) {

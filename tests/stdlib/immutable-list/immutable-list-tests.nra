@@ -1,11 +1,11 @@
-let array_list = import:Std.Collections.ArrayList;
-let cell = import:Std.Core.Cell;
-let immutable_list = import:Std.Collections.ImmutableList;
-let list = import:Std.Collections.List;
-let lists = import:Std.Collections.Lists;
-let model_random = import:ModelRandom;
-let ordering = import:Std.Core.Ordering;
-let test = import:Std.Test;
+import Std.Collections.ArrayList as array_list;
+import Std.Core.Cell as cell;
+import Std.Collections.ImmutableList as immutable_list;
+import Std.Collections.List as list;
+import Std.Collections.Lists as lists;
+import ModelRandom as model_random;
+import Std.Core.Ordering as ordering;
+import Std.Test as test;
 
 let ImmutableListTests = module (
     let compare = func(a: int, b: int) -> ordering.Ordering {

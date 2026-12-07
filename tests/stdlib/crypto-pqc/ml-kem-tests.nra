@@ -1,13 +1,13 @@
 // test-options: --gpu=off --max-steps 1000000000
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Crypto.Core.SecretBytes;
-let.promote _ = import:Std.Crypto.KeyEncapsulation;
-let drbg = import:Std.Crypto.Random.ChaCha20Drbg;
-let error = import:Std.Core.Error;
-let hex = import:Std.Encoding.Hex;
-let ml_kem = import:Std.Crypto.Pqc.MlKem;
-let test = import:Std.Test;
-let vectors = import:MlKemVectors;
+import * from Std.Core.Result;
+import * from Std.Crypto.Core.SecretBytes;
+import * from Std.Crypto.KeyEncapsulation;
+import Std.Crypto.Random.ChaCha20Drbg as drbg;
+import Std.Core.Error as error;
+import Std.Encoding.Hex as hex;
+import Std.Crypto.Pqc.MlKem as ml_kem;
+import Std.Test as test;
+import MlKemVectors as vectors;
 
 // ML-KEM against NIST's ACVP test sets ML-KEM-keyGen-FIPS203 and ML-KEM-encapDecap-FIPS203 (support/,
 // scripts/crypto-vectors/gen-pqc-ml-kem.py).

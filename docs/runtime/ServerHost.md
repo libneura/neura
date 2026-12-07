@@ -10,13 +10,13 @@ A server image is an ordinary program whose `main` calls `Std.App.run` with its 
 
 <!-- example: check -->
 ```neura
-let app = import:Std.App;
-let program = import:Std.Program;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Core.Unit;
+import Std.App as app;
+import Std.Program as program;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
 
 let Hello = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode => app.run(serve);
+    export override let main = func(args: string[]) -> program.ExitCode => app.run(serve);
 
     let serve = func(context: app.Context) -> Result<Unit> =>
         context.serve(app.handler_of(new func(request: app.Request) -> Result<app.Response> =>
@@ -58,13 +58,13 @@ The host writes `Content-Length`, `Transfer-Encoding` and `Connection` itself an
 
 <!-- example: check -->
 ```neura
-let app = import:Std.App;
-let program = import:Std.Program;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Core.Unit;
+import Std.App as app;
+import Std.Program as program;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
 
 let Events = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode => app.run(serve);
+    export override let main = func(args: string[]) -> program.ExitCode => app.run(serve);
 
     let serve = func(context: app.Context) -> Result<Unit> =>
         context.serve(app.handler_of(new func(request: app.Request) -> Result<app.Response> => events()));

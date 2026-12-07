@@ -377,7 +377,32 @@ bool concurrent_image(const Image& image) {
     return false;
 }
 
+// Whether `exit` is a select with a Request arm (NVR 1.14). The writer and
+// the loader read arm kinds the same way: a uint32 constant whose payload is
+// the kind in little-endian order.
+bool selects_a_request(const Image& image, const Exit& exit) {
+    if (exit.kind != ExitKind::Scheduler || exit.scheduler != SchedulerOp::Select) return false;
+    for (std::size_t index = 0; index < exit.arguments.size();) {
+        const auto& kind = exit.arguments[index];
+        if (kind.kind != ValueKind::Constant || kind.index >= image.constants.size()) return false;
+        std::uint32_t code = 0;
+        const auto& payload = image.constants[kind.index].payload;
+        for (std::size_t byte = 0; byte < payload.size() && byte < 4; ++byte) {
+            code |= static_cast<std::uint32_t>(payload[byte]) << (8 * byte);
+        }
+        if (code == static_cast<std::uint32_t>(SelectArm::Request)) return true;
+        index += code == static_cast<std::uint32_t>(SelectArm::Send) ? 3 : 2;
+    }
+    return false;
+}
+
 std::uint16_t required_minor_version(const Image& image) {
+    for (const auto& function : image.functions)
+        for (const auto& block : function.blocks)
+            for (const auto& exit : block.exits)
+                if ((exit.kind == ExitKind::Scheduler && is_request_operation(exit.scheduler)) ||
+                    selects_a_request(image, exit))
+                    return started_request_minor_version;
     for (const auto& function : image.functions)
         for (const auto& block : function.blocks)
             for (const auto& exit : block.exits)

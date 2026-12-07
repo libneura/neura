@@ -1,8 +1,8 @@
 // E0475 (RULINGS-12): a resource whose class has a set clause, which runs when
 // the binding is admitted and here keeps the resource past the close.
-let closeable = import:Std.Io.Closeable;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Core.Unit;
+import Std.Io.Closeable as closeable;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
 
 let kept_any: Resource = nil;
 let stored: bool = false;

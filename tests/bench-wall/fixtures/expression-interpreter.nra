@@ -8,12 +8,12 @@
 // The first expression has 32 nested additions. Values stay in [0, Modulus).
 // held-out/java/ExpressionInterpreter.java and
 // held-out/csharp/ExpressionInterpreter.cs print the same line.
-let builders = import:Std.Core.StringBuilder;
-let console = import:Std.Io.Console;
-let hash_map = import:Std.Collections.HashMap;
-let int32s = import:Std.Core.Int32;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
+import Std.Core.StringBuilder as builders;
+import Std.Io.Console as console;
+import Std.Collections.HashMap as hash_map;
+import Std.Core.Int32 as int32s;
+import Std.Program as program;
+import Std.Core.Result as result;
 
 export let ExpressionInterpreter = module:program.Entry (
     const StatementCount = 240;
@@ -76,13 +76,13 @@ export let ExpressionInterpreter = module:program.Entry (
 
         export let init = func(value: int64) => set;
 
-        export let.override evaluate = func(env: Environment) -> int64 => value;
+        export override let evaluate = func(env: Environment) -> int64 => value;
 
-        export let.override render = func(out: builders.StringBuilder) {
+        export override let render = func(out: builders.StringBuilder) {
             out.append_int(value);
         };
 
-        export let.override size = func() -> int => 1;
+        export override let size = func() -> int => 1;
     );
 
     let VariableNode = class:Node (
@@ -90,13 +90,13 @@ export let ExpressionInterpreter = module:program.Entry (
 
         export let init = func(name: string) => set;
 
-        export let.override evaluate = func(env: Environment) -> int64 => env.read(name);
+        export override let evaluate = func(env: Environment) -> int64 => env.read(name);
 
-        export let.override render = func(out: builders.StringBuilder) {
+        export override let render = func(out: builders.StringBuilder) {
             out.append(name);
         };
 
-        export let.override size = func() -> int => 1;
+        export override let size = func() -> int => 1;
     );
 
     let NegateNode = class:Node (
@@ -104,16 +104,16 @@ export let ExpressionInterpreter = module:program.Entry (
 
         export let init = func(operand: Node) => set;
 
-        export let.override evaluate = func(env: Environment) -> int64 =>
+        export override let evaluate = func(env: Environment) -> int64 =>
             (Modulus - operand.evaluate(env)) % Modulus;
 
-        export let.override render = func(out: builders.StringBuilder) {
+        export override let render = func(out: builders.StringBuilder) {
             out.append("(-");
             operand.render(out);
             out.append(")");
         };
 
-        export let.override size = func() -> int => 1 + operand.size();
+        export override let size = func() -> int => 1 + operand.size();
     );
 
     let BinaryNode = class:Node (
@@ -123,7 +123,7 @@ export let ExpressionInterpreter = module:program.Entry (
 
         export let init = func(operator: string, left: Node, right: Node) => set;
 
-        export let.override render = func(out: builders.StringBuilder) {
+        export override let render = func(out: builders.StringBuilder) {
             out.append("(");
             left.render(out);
             out.append(" ");
@@ -133,7 +133,7 @@ export let ExpressionInterpreter = module:program.Entry (
             out.append(")");
         };
 
-        export let.override size = func() -> int => 1 + left.size() + right.size();
+        export override let size = func() -> int => 1 + left.size() + right.size();
     );
 
     let AddNode = class:BinaryNode (
@@ -141,7 +141,7 @@ export let ExpressionInterpreter = module:program.Entry (
             super.init("+", left, right);
         };
 
-        export let.override evaluate = func(env: Environment) -> int64 {
+        export override let evaluate = func(env: Environment) -> int64 {
             last a = left.evaluate(env);
             last b = right.evaluate(env);
             return (a + b) % Modulus;
@@ -153,7 +153,7 @@ export let ExpressionInterpreter = module:program.Entry (
             super.init("-", left, right);
         };
 
-        export let.override evaluate = func(env: Environment) -> int64 {
+        export override let evaluate = func(env: Environment) -> int64 {
             last a = left.evaluate(env);
             last b = right.evaluate(env);
             return (a - b + Modulus) % Modulus;
@@ -165,7 +165,7 @@ export let ExpressionInterpreter = module:program.Entry (
             super.init("*", left, right);
         };
 
-        export let.override evaluate = func(env: Environment) -> int64 {
+        export override let evaluate = func(env: Environment) -> int64 {
             last a = left.evaluate(env);
             last b = right.evaluate(env);
             return a * b % Modulus;
@@ -177,7 +177,7 @@ export let ExpressionInterpreter = module:program.Entry (
             super.init("/", left, right);
         };
 
-        export let.override evaluate = func(env: Environment) -> int64 {
+        export override let evaluate = func(env: Environment) -> int64 {
             last a = left.evaluate(env);
             last b = right.evaluate(env);
             return a / (b + 1);
@@ -189,7 +189,7 @@ export let ExpressionInterpreter = module:program.Entry (
             super.init("%", left, right);
         };
 
-        export let.override evaluate = func(env: Environment) -> int64 {
+        export override let evaluate = func(env: Environment) -> int64 {
             last a = left.evaluate(env);
             last b = right.evaluate(env);
             return a % (b + 1);
@@ -201,7 +201,7 @@ export let ExpressionInterpreter = module:program.Entry (
             super.init("<", left, right);
         };
 
-        export let.override evaluate = func(env: Environment) -> int64 {
+        export override let evaluate = func(env: Environment) -> int64 {
             last a = left.evaluate(env);
             last b = right.evaluate(env);
             return a < b ? 1 : 0;
@@ -213,7 +213,7 @@ export let ExpressionInterpreter = module:program.Entry (
             super.init(">", left, right);
         };
 
-        export let.override evaluate = func(env: Environment) -> int64 {
+        export override let evaluate = func(env: Environment) -> int64 {
             last a = left.evaluate(env);
             last b = right.evaluate(env);
             return a > b ? 1 : 0;
@@ -225,7 +225,7 @@ export let ExpressionInterpreter = module:program.Entry (
             super.init("==", left, right);
         };
 
-        export let.override evaluate = func(env: Environment) -> int64 {
+        export override let evaluate = func(env: Environment) -> int64 {
             last a = left.evaluate(env);
             last b = right.evaluate(env);
             return a == b ? 1 : 0;
@@ -238,7 +238,7 @@ export let ExpressionInterpreter = module:program.Entry (
 
         export let init = func(name: string, arguments: Node[list]) => set;
 
-        export let.override render = func(out: builders.StringBuilder) {
+        export override let render = func(out: builders.StringBuilder) {
             out.append(name);
             out.append("(");
             for (let i = 0; i < arguments.length; i++) {
@@ -250,7 +250,7 @@ export let ExpressionInterpreter = module:program.Entry (
             out.append(")");
         };
 
-        export let.override size = func() -> int {
+        export override let size = func() -> int {
             let total = 1;
             for (let argument in arguments) {
                 total += argument.size();
@@ -264,7 +264,7 @@ export let ExpressionInterpreter = module:program.Entry (
             super.init("min", arguments);
         };
 
-        export let.override evaluate = func(env: Environment) -> int64 {
+        export override let evaluate = func(env: Environment) -> int64 {
             last a = arguments[0].evaluate(env);
             last b = arguments[1].evaluate(env);
             return a < b ? a : b;
@@ -276,7 +276,7 @@ export let ExpressionInterpreter = module:program.Entry (
             super.init("max", arguments);
         };
 
-        export let.override evaluate = func(env: Environment) -> int64 {
+        export override let evaluate = func(env: Environment) -> int64 {
             last a = arguments[0].evaluate(env);
             last b = arguments[1].evaluate(env);
             return a > b ? a : b;
@@ -288,7 +288,7 @@ export let ExpressionInterpreter = module:program.Entry (
             super.init("if", arguments);
         };
 
-        export let.override evaluate = func(env: Environment) -> int64 {
+        export override let evaluate = func(env: Environment) -> int64 {
             if (arguments[0].evaluate(env) != 0) {
                 return arguments[1].evaluate(env);
             }
@@ -301,7 +301,7 @@ export let ExpressionInterpreter = module:program.Entry (
             super.init("square", arguments);
         };
 
-        export let.override evaluate = func(env: Environment) -> int64 {
+        export override let evaluate = func(env: Environment) -> int64 {
             last value = arguments[0].evaluate(env);
             return value * value % Modulus;
         };
@@ -582,7 +582,7 @@ export let ExpressionInterpreter = module:program.Entry (
         return parser.script();
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         if (args.length != 1) {
             return program.ExitCode.Failure;
         }

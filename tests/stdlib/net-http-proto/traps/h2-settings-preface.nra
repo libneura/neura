@@ -1,12 +1,12 @@
 // status: 134
 // stderr: invalid argument: h2 settings
-let duration = import:Std.Time.Duration;
-let h2 = import:Std.Net.Http.H2;
-let program = import:Std.Program;
+import Std.Time.Duration as duration;
+import Std.Net.Http.H2 as h2;
+import Std.Program as program;
 
 // A server must give up on a silent client: a preface timeout of zero is refused.
 export let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         last settings = new h2.H2Settings().with_timeouts(duration.of_nanos(0), duration.of_minutes(5));
         return settings.preface_timeout.is_zero() ? program.ExitCode.Ok : program.ExitCode.Failure;
     };

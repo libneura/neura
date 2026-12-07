@@ -1,9 +1,9 @@
-let errors = import:Std.Core.Error;
-let.promote _ = import:Std.Net.Filter;
-let optional = import:Std.Core.Optional;
-let limiters = import:Std.Net.Resilience.RateLimiter;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Net.Service;
+import Std.Core.Error as errors;
+import * from Std.Net.Filter;
+import Std.Core.Optional as optional;
+import Std.Net.Resilience.RateLimiter as limiters;
+import * from Std.Core.Result;
+import * from Std.Net.Service;
 
 /// @brief A filter that admits each request through a keyed `RateLimiter`, one permit per request, with the key
 /// computed from the request (a client IP, a tenant, an API key).
@@ -57,7 +57,7 @@ export let RateLimitFilter = module (
         };
 
         /// @brief The fixed text "RateLimitFilter".
-        export let.override to_string = func -> string => "RateLimitFilter";
+        export override let to_string = func -> string => "RateLimitFilter";
     );
 
     /// @brief A filter over `limiter` keyed by `key`.

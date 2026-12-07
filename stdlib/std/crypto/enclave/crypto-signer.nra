@@ -1,8 +1,8 @@
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Crypto.Algorithm;
-let.promote _ = import:Std.Crypto.KeyStoreProvider;
-let.promote _ = import:Std.Crypto.Signer;
-let crypto_policy = import:Std.Crypto.Core.CryptoPolicy;
+import * from Std.Core.Result;
+import * from Std.Crypto.Algorithm;
+import * from Std.Crypto.KeyStoreProvider;
+import * from Std.Crypto.Signer;
+import Std.Crypto.Core.CryptoPolicy as crypto_policy;
 
 /// @brief A Signer backed by an opaque key handle and the provider that owns it.
 /// @see [Std.Crypto.Enclave.CryptoSigner](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-CryptoSigner)
@@ -54,6 +54,6 @@ export let CryptoSigner = module (
         /// @brief Redacts the key handle.
         /// @see [Std.Crypto.Enclave.CryptoSigner](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-CryptoSigner)
         .Since("0.3.0")
-        export let.override to_string = func -> string => "CryptoSigner(<redacted>)";
+        export override let to_string = func -> string => "CryptoSigner(<redacted>)";
     );
 );

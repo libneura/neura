@@ -1,11 +1,11 @@
 // Propagation evaluates the acquisition before registering its cleanup and
 // leaves already entered blocks in reverse order.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let closeable = import:Std.Io.Closeable;
-let error = import:Std.Core.Error;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Core.Unit;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Io.Closeable as closeable;
+import Std.Core.Error as error;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
 
 let Resource = class implements closeable.Closeable (
     let name: string;
@@ -42,7 +42,7 @@ let PropagationCleanup = module:program.Entry (
             Result.Err(failure) => { log("error"); },
         }
     };
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         show(run(true));
         show(run(false));
         return program.ExitCode.Ok;

@@ -1,8 +1,8 @@
-let.promote _ = import:Std.Crypto.Algorithm;
-let hmac = import:Std.Crypto.Mac.Hmac;
-let sha2 = import:Std.Crypto.Hash.Sha2;
-let sha3 = import:Std.Crypto.Hash.Sha3;
-let words = import:Std.Crypto.Internal.Words;
+import * from Std.Crypto.Algorithm;
+import Std.Crypto.Mac.Hmac as hmac;
+import Std.Crypto.Hash.Sha2 as sha2;
+import Std.Crypto.Hash.Sha3 as sha3;
+import Std.Crypto.Internal.Words as words;
 
 /// @brief Digests and HMAC chosen by an `Algorithm` value, for the public-key schemes whose hash is a
 /// parameter (ECDSA with RFC 6979, RSA-PSS, RSA-OAEP, MGF1, PKCS #1 v1.5). Internal.

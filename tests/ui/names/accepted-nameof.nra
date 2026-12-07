@@ -1,6 +1,6 @@
 // nameof operands that are accepted (docs/design/Calls030.md, edge cases
 // 86, 89 and 90).
-let console = import:Std.Io.Console;
+import Std.Io.Console as console;
 
 let Invoice = class (
     export let total: int64 = 0;

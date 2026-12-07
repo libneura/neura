@@ -4,7 +4,7 @@
 // allocations take again), lists of two widths appended to until they grow,
 // and a constructor called in a loop. It writes nothing: the test compares
 // the heaps the runs leave, word for word.
-let program = import:Std.Program;
+import Std.Program as program;
 
 let Tier3Alloc = module:program.Entry (
     const Mask: int64 = 1048575;
@@ -65,7 +65,7 @@ let Tier3Alloc = module:program.Entry (
         return sum + (bytes.length as int64) + (words.length as int64) + (nodes.length as int64);
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         if (churn(600) < 0) {
             return program.ExitCode.Ok;
         }

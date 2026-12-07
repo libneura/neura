@@ -1,5 +1,5 @@
-let.promote _ = import:Std.Collections.Collection;
-let optional = import:Std.Core.Optional;
+import * from Std.Collections.Collection;
+import Std.Core.Optional as optional;
 
 /// @brief A read-only sequence with positions (ArrayList, LinkedList, ImmutableList).
 /// @see [Std.Collections.List](https://github.com/Kayyo321/neura/wiki/Stdlib-Collections-List)

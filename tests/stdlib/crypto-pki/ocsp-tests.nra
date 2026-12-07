@@ -1,16 +1,16 @@
-let certificate = import:Std.Crypto.Pki.Certificate;
-let der = import:Std.Crypto.Pki.Der;
-let hex = import:Std.Encoding.Hex;
-let instant = import:Std.Time.Instant;
-let int64s = import:Std.Core.Int64;
-let ocsp = import:Std.Crypto.Pki.Ocsp;
-let test = import:Std.Test;
-let vectors = import:OcspVectors;
-let verifiers = import:TestVerifiers;
-let.promote _ = import:Std.Core.Error;
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Crypto.Pki.Certificate;
+import Std.Crypto.Pki.Certificate as certificate;
+import Std.Crypto.Pki.Der as der;
+import Std.Encoding.Hex as hex;
+import Std.Time.Instant as instant;
+import Std.Core.Int64 as int64s;
+import Std.Crypto.Pki.Ocsp as ocsp;
+import Std.Test as test;
+import OcspVectors as vectors;
+import TestVerifiers as verifiers;
+import * from Std.Core.Error;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
+import * from Std.Crypto.Pki.Certificate;
 
 // OCSP against `openssl ocsp` records, their fields read by `openssl ocsp -req_text` and Python `cryptography`,
 // CertID hashes from hashlib, and the signature truth table (support/ocsp-vectors.nra, gen-pki-ocsp.py).
@@ -215,6 +215,76 @@ let OcspTests = module (
         let _ = test.assert_err(ocsp.parse_response(new([48, 3, 10, 1, 0])));
         let _ = test.assert_err(ocsp.parse_response(new([48, 3, 10, 1, 4])));
         let _ = test.assert_err(ocsp.parse_response(der.copy_range(bytes, 0, bytes.length - 3)));
+    };
+
+    // The verdict follows the signed bytes: verify reads the entries from ResponseData as signed. resp-two signs
+    // a good entry for leaf and a revoked entry for neg-expired (serial 6b).
+    export let test_verdict_follows_signed_bytes = func {
+        last at = now();
+        last v = verifier();
+        last subject = cert("neg-expired");
+        // An entry's serial list set to 6b after parsing.
+        last parsed = response("resp-two");
+        last basic = test.assert_some(parsed.basic);
+        last serial = basic.responses[0].cert_id.serial;
+        while (serial.length > 1) {
+            serial.remove_at(serial.length - 1);
+        }
+        serial[0] = 107 as uint8;
+        last changed = test.assert_ok(ocsp.verify(parsed, subject, cert("inter"), v, at, 300, new));
+        test.assert(changed.status == ocsp.CertStatus.Revoked);
+        // A response built from the signed bytes and signature with entries of its own.
+        last first = basic.responses[1];
+        last made = new ocsp.SingleResponse(first.cert_id, ocsp.CertStatus.Good, Optional<instant.Instant>.None, -1,
+            first.this_update, first.next_update);
+        last body = new ocsp.BasicResponse(basic.tbs_bytes, basic.responder_name, basic.responder_key_hash,
+            basic.produced_at, new([made]), basic.extensions, basic.signature_algorithm, basic.signature,
+            basic.certificates);
+        last built = new ocsp.OcspResponse(parsed.status, Optional<ocsp.BasicResponse>.Some(body), parsed.der_bytes);
+        last given = test.assert_ok(ocsp.verify(built, subject, cert("inter"), v, at, 300, new));
+        test.assert(given.status == ocsp.CertStatus.Revoked);
+        test.assert_equal_int32(1, given.revocation_reason);
+        // A certificate sent with the response is read from its encoding: resp-delegated is signed by a delegated
+        // responder whose certificate carries id-kp-OCSPSigning; its parsed purpose list emptied after parsing.
+        last delegated = response("resp-delegated");
+        last responder_certificate = test.assert_some(delegated.basic).certificates[0];
+        last usage = test.assert_some(responder_certificate.extended_key_usage);
+        while (usage.purposes.length > 0) {
+            usage.purposes.remove_at(usage.purposes.length - 1);
+        }
+        last sent = test.assert_ok(ocsp.verify(delegated, cert("leaf"), cert("inter"), v, at, 300, new));
+        test.assert(sent.status == ocsp.CertStatus.Good);
+    };
+
+    // The certificate and the issuer are read from their encodings. resp-two signs a good entry for leaf and a
+    // revoked entry for neg-expired; neg-expired's parsed serial list set to leaf's serial after parsing.
+    export let test_certificate_follows_its_encoding = func {
+        last at = now();
+        last v = verifier();
+        last subject = cert("neg-expired");
+        last leaf_serial = cert("leaf").serial;
+        last serial = subject.serial;
+        while (serial.length > 1) {
+            serial.remove_at(serial.length - 1);
+        }
+        serial[0] = leaf_serial[0];
+        for (let i = 1; i < leaf_serial.length; i++) {
+            serial.append(leaf_serial[i]);
+        }
+        last status = test.assert_ok(ocsp.verify(response("resp-two"), subject, cert("inter"), v, at, 300, new));
+        test.assert(status.status == ocsp.CertStatus.Revoked);
+        last basic = test.assert_some(response("resp-two").basic);
+        for (let single in basic.responses) {
+            last names_leaf = single.cert_id.matches(cert("leaf"), cert("inter"));
+            test.assert(single.cert_id.matches(subject, cert("inter")) == !names_leaf);
+        }
+        last id = ocsp.for_certificate(subject, cert("inter"), ocsp.CertIdHash.Sha1);
+        test.assert(id.equals(ocsp.for_certificate(cert("neg-expired"), cert("inter"), ocsp.CertIdHash.Sha1)));
+        // The issuer's parsed key changed after parsing.
+        last issuer = cert("inter");
+        issuer.public_key.key[0] = issuer.public_key.key[0] ^ 1;
+        last by_issuer = test.assert_ok(ocsp.verify(response("resp-two"), cert("neg-expired"), issuer, v, at, 300, new));
+        test.assert(by_issuer.status == ocsp.CertStatus.Revoked);
     };
 
     let find = func(haystack: uint8[list], needle: uint8[list]) -> int {

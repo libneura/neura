@@ -1,4 +1,4 @@
-let.promote _ = import:Std.DynamicForeign.MemoryLayout;
+import * from Std.DynamicForeign.MemoryLayout;
 
 /// @brief The scalar layouts of fixed width (ForeignInterop.md), the counterparts of Java's ValueLayout
 /// constants such as JAVA_INT.

@@ -1,7 +1,7 @@
-let channels = import:Std.Concurrent.Channel;
-let error = import:Std.Core.Error;
-let result = import:Std.Core.Result;
-let ui = import:Std.Ui;
+import Std.Concurrent.Channel as channels;
+import Std.Core.Error as error;
+import Std.Core.Result as result;
+import Std.Ui as ui;
 
 /// @brief Work that waits, started from a handler and finished in a later turn. A `Command<I, O>`
 /// runs `work(input)` as a task; `run(root)` is the root's event loop with the scope that owns
@@ -26,7 +26,7 @@ export let Commands = module (
         export let init = func(generation: uint64, state: CommandState<O>) => set;
 
         /// @brief `Finished(generation N)`.
-        export let.override to_string = func -> string => "Finished(generation " .. generation.to_string() .. ")";
+        export override let to_string = func -> string => "Finished(generation " .. generation.to_string() .. ")";
     );
 
     // The task of one command run: it runs `work` in a scope of its own, so that stopping the run
@@ -194,7 +194,7 @@ export let Commands = module (
         };
 
         /// @brief `Command(generation N, M in flight)`.
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             "Command(generation " .. generation_count.to_string() .. ", " .. in_flight.length.to_string() .. " in flight)";
     );
 

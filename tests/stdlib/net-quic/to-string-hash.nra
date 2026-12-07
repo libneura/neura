@@ -1,7 +1,7 @@
-let instant = import:Std.Time.Instant;
-let strings = import:Std.Text.Strings;
-let test = import:Std.Test;
-let ticket = import:Std.Net.Quic.SessionTicket;
+import Std.Time.Instant as instant;
+import Std.Text.Strings as strings;
+import Std.Test as test;
+import Std.Net.Quic.SessionTicket as ticket;
 
 // Part 4 of the 0.3.0 stdlib pass: to_string, equals and hash_code of Std.Net.Quic.SessionTicket agree, and the
 // text never shows the ticket bytes.

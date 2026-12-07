@@ -1,0 +1,53 @@
+// The deadline a task arms by taking `_` in a select ends with that task
+// (Concurrency.md section 6). Argument "orphan": the task arms a 60 s timer
+// and returns, then the root parks on a channel nobody sends to; with the
+// deadline gone, the run is a deadlock at once, with no clock reading at
+// 60 s. Argument "handed": the task gives the timer to the root before it
+// returns, and the root's wait arms it again, so it fires at 60 s.
+import Std.Concurrent.Channel as channels;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Time.Duration as durations;
+import Std.Core.Result as result;
+import Std.Concurrent.Timer as timers;
+
+let arm_and_return = func(out: channels.Sender<timers.Timer>, hand_over: bool) -> bool {
+    match (timers.after(durations.of_seconds(60))) {
+        result.Result.Ok(timer) => {
+            select {
+                timer.wait() => {
+                    return false;
+                },
+                _ => {
+                    if (hand_over) {
+                        let _ = out.send(timer);
+                    }
+                    return true;
+                },
+            }
+        },
+        result.Result.Err(_) => {
+            return false;
+        },
+    }
+};
+
+export let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        last hand_over = args[0] == "handed";
+        let [out, incoming, closer] = channels.open<timers.Timer>(1);
+        scope {
+            let armed = spawn arm_and_return(out, hand_over);
+            console.print_line("armed through _: " + armed.join().to_string());
+        }
+        match (incoming.receive()) {
+            channels.Received.Value(timer) => {
+                console.print_line("the handed timer: " + timer.wait().to_string());
+            },
+            _ => {
+                console.print_line("nothing received");
+            },
+        }
+        return program.ExitCode.Ok;
+    };
+);

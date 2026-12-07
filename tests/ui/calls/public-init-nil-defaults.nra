@@ -1,5 +1,5 @@
-let fs = import:Std.Fs.Fs;
-let log = import:Std.Log.Logger;
+import Std.Fs.Fs as fs;
+import Std.Log.Logger as log;
 
 let make_metadata = func -> fs.FileMetadata => new fs.FileMetadata(fs.FileKind.Other, 0);
 

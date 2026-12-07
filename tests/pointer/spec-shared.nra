@@ -1,10 +1,10 @@
 // The SharedPointer and WeakPointer examples of docs/lang/Neura0.3.1.md
 // (sections 2.5, 2.6, 2.7, and 4), as written there except that the list
 // field of section 4 is constructed with new.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let optional = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Pointer;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Core.Optional as optional;
+import * from Std.Core.Pointer;
 
 let Node = class (
     export let value: int64 = 0;
@@ -27,7 +27,7 @@ let Point = class (
 );
 
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         // Section 2.5
         {
             let root: SharedPointer<Node> = new(new Node(1));

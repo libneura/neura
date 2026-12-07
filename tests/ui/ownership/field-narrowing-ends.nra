@@ -2,7 +2,7 @@
 // reference to the holder, ends the narrowing, and a binding that is assigned
 // somewhere is not narrowed at all. For an owner field the help does not
 // suggest binding the field, which would copy the owner out (E0461).
-let.promote _ = import:Std.Core.Pointer;
+import * from Std.Core.Pointer;
 
 let Point = class (
     export let x: int64 = 0;

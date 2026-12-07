@@ -1,10 +1,10 @@
-let.promote _ = import:Std.Core.Error;
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
-let base64 = import:Std.Encoding.Base64;
-let error = import:Std.Core.Error;
-let json = import:Std.Encoding.Json;
-let utf8 = import:Std.Encoding.Utf8;
+import * from Std.Core.Error;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
+import Std.Encoding.Base64 as base64;
+import Std.Core.Error as error;
+import Std.Encoding.Json as json;
+import Std.Encoding.Utf8 as utf8;
 
 /// @brief Strict JSON objects and base64url for Std.Crypto.Token (JOSE, PASETO and macaroons). Internal.
 ///

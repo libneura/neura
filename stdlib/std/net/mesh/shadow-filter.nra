@@ -1,9 +1,9 @@
-let channels = import:Std.Concurrent.Channel;
-let hashing = import:Std.Core.Hash;
-let.promote _ = import:Std.Net.Filter;
-let.promote _ = import:Std.Random.Random;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Net.Service;
+import Std.Concurrent.Channel as channels;
+import Std.Core.Hash as hashing;
+import * from Std.Net.Filter;
+import * from Std.Random.Random;
+import * from Std.Core.Result;
+import * from Std.Net.Service;
 
 /// @brief Traffic mirroring: a filter that copies a configurable share of requests to a shadow service and answers
 /// from the primary service only.
@@ -92,7 +92,7 @@ export let ShadowFilter = module (
         export let dropped = func -> int64 => dropped_count;
 
         /// @brief Text such as "ShadowFilter(500 bp, 3 mirrored, 1 dropped)".
-        export let.override to_string = func -> string => "ShadowFilter(" .. rate.to_string() .. " bp, "
+        export override let to_string = func -> string => "ShadowFilter(" .. rate.to_string() .. " bp, "
             .. mirrored_count.to_string() .. " mirrored, " .. dropped_count.to_string() .. " dropped)";
     );
 
@@ -150,7 +150,7 @@ export let ShadowFilter = module (
         export let shadow_failures = func -> int64 => failed_count;
 
         /// @brief Text such as "ConcurrentShadowFilter(500 bp, 3 mirrored, 0 failed)".
-        export let.override to_string = func -> string => "ConcurrentShadowFilter(" .. rate.to_string() .. " bp, "
+        export override let to_string = func -> string => "ConcurrentShadowFilter(" .. rate.to_string() .. " bp, "
             .. mirrored_count.to_string() .. " mirrored, " .. failed_count.to_string() .. " failed)";
     );
 
@@ -169,7 +169,7 @@ export let ShadowFilter = module (
         };
 
         /// @brief Equal when both counts are.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: WorkerReport) {
                 return false;
             }
@@ -178,11 +178,11 @@ export let ShadowFilter = module (
         };
 
         /// @brief Combines the counts.
-        export let.override hash_code = func -> uint32 =>
+        export override let hash_code = func -> uint32 =>
             hashing.combine((handled & 4294967295) as uint32, (failed & 4294967295) as uint32);
 
         /// @brief Text such as "WorkerReport(3 handled, 1 failed)".
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             "WorkerReport(" .. handled.to_string() .. " handled, " .. failed.to_string() .. " failed)";
     );
 

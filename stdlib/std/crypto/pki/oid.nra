@@ -1,6 +1,6 @@
-let.promote _ = import:Std.Core.Error;
-let.promote _ = import:Std.Core.Result;
-let builders = import:Std.Core.StringBuilder;
+import * from Std.Core.Error;
+import * from Std.Core.Result;
+import Std.Core.StringBuilder as builders;
 
 /// @brief ASN.1 object identifiers (Stdlib.md section 21.10).
 ///
@@ -30,17 +30,17 @@ export let Oid = module (
         /// @brief Whether the dotted form equals the text.
         export let matches = func(text: string) -> bool => dotted == text;
 
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: Oid) {
                 return false;
             }
             return dotted == that.dotted;
         };
 
-        export let.override hash_code = func -> uint32 => dotted.hash_code();
+        export override let hash_code = func -> uint32 => dotted.hash_code();
 
         /// @brief The dotted-decimal form.
-        export let.override to_string = func -> string => dotted;
+        export override let to_string = func -> string => dotted;
     );
 
     let fail = func(offset: int, message: string) -> Result<Oid> =>

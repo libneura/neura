@@ -55,19 +55,30 @@ SOURCE_NAMES = {"CMakeLists.txt", "LICENSE"}
 NEURA_KEYWORDS = {
     "let", "const", "export", "override", "func", "module", "class", "import", "new", "destroy", "if", "else",
     "while", "do", "for", "in", "break", "continue", "return", "true", "false", "as", "is", "nil", "enum",
-    "match", "and", "or", "interface", "implements", "promote", "static", "singleton", "not", "typeof",
+    "match", "and", "or", "interface", "implements", "static", "singleton", "not", "typeof",
 }
 NEURA_DIGITS = r"[0-9]+(?:'[0-9]+)*"
 NEURA_SUFFIX = r"(?:[su](?:8|16|32|64)|bf16|f(?:16|32|64))"
 NEURA_NUMBER = rf"\b{NEURA_DIGITS}(?:\.{NEURA_DIGITS})?(?:[eE][+-]?{NEURA_DIGITS})?{NEURA_SUFFIX}?\b"
-# A tag or group opener is marked like a keyword. Dots are also used for
-# member access, so highlighting checks the preceding code token.
+# A tag or group opener has its own mark. Dots are also used for member
+# access, so highlighting checks the preceding code token.
 NEURA_TOKEN = re.compile(
     r'(?P<c>//[^\n]*|/\*.*?\*/)|(?P<s>"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\')'
     r"|(?P<t>#[ \t]*(?:\[[ \t]*)?[A-Za-z_][A-Za-z0-9_]*|\.[ \t]*(?:\[[ \t]*)?[A-Z][A-Za-z0-9_]*|[#.][ \t]*\[)"
-    rf"|(?P<n>{NEURA_NUMBER})|(?P<w>\b[A-Za-z_][A-Za-z0-9_]*\b)|(?P<p>[^\s])",
+    rf"|(?P<n>{NEURA_NUMBER})|(?P<w>\b[A-Za-z_][A-Za-z0-9_]*\b)"
+    r"|(?P<o>->|=>|[=!<>]=|&&|\|\||[-+*/%=<>!&|^~?])|(?P<p>[^\s])",
     re.DOTALL,
 )
+# How the highlighter sorts keywords, as an editor theme does (the grammar in neura-vscode): control flow and the
+# word operators apart from declarations, and the constant values apart from both.
+CONTROL_KEYWORDS = {"if", "else", "while", "do", "for", "in", "break", "continue", "return", "match",
+                    "and", "or", "not", "as", "is", "typeof"}
+CONSTANT_KEYWORDS = {"true", "false", "nil"}
+PRIMITIVE_TYPE = re.compile(r"u?int(?:8|16|32|64)?|byte|float(?:16|32|64)?|bfloat16|bool|string|void")
+# A name that is called, or bound to a function: `name(` or `name = func`.
+CALLED = re.compile(r"\s*(?:\(|=\s*func\b)")
+# A dot and a capitalized name that continue an expression: member access, not a tag.
+MEMBER_ACCESS = re.compile(r"(\.[ \t]*)([A-Z][A-Za-z0-9_]*)")
 # The word of an accessor clause (Types.md, Accessors), followed by its colon.
 ACCESSOR_CLAUSE = re.compile(r"(?:get|set)\s*:")
 # References that a page or stylesheet loads, which `fingerprint` versions.
@@ -84,7 +95,7 @@ Report = Callable[[str, int, str], None]
 
 
 def highlight(language: str, source: str) -> str | None:
-    """Neura source as HTML with comments, strings, numbers, and keywords marked."""
+    """Neura source as HTML with comments, strings, numbers, keywords, types, calls, tags, and operators marked."""
     if language not in ("neura", "nra"):
         return None
     out, position = [], 0
@@ -117,10 +128,25 @@ def highlight(language: str, source: str) -> str | None:
         if (kind == "w" and text in ("get", "set") and ACCESSOR_CLAUSE.match(source, match.start())
                 and re.search(r"\|\s*$", source[:match.start()])):
             keyword = True
-        if kind == "p" or (kind == "w" and not keyword):
-            out.append(html.escape(text, quote=False))
-        else:
-            out.append(f'<span class="{"k" if kind in ("w", "t") else kind}">{html.escape(text, quote=False)}</span>')
+        shown = html.escape(text, quote=False)
+        if kind == "p":
+            # A capitalized member after a dot is a type name, as a word of that spelling is.
+            member = MEMBER_ACCESS.fullmatch(text)
+            out.append(f'{member.group(1)}<span class="ty">{member.group(2)}</span>' if member else shown)
+            position = match.end()
+            continue
+        if kind == "w" and keyword:
+            kind = "b" if text in CONSTANT_KEYWORDS else "kc" if text in CONTROL_KEYWORDS else "k"
+        elif kind == "w":
+            if PRIMITIVE_TYPE.fullmatch(text) or text[0].isupper():
+                kind = "ty"
+            elif CALLED.match(source, match.end()):
+                kind = "f"
+            else:
+                out.append(shown)
+                position = match.end()
+                continue
+        out.append(f'<span class="{kind}">{shown}</span>')
         position = match.end()
     out.append(html.escape(source[position:], quote=False))
     return "".join(out)

@@ -1,7 +1,7 @@
-let desktop = import:Std.Desktop;
-let program = import:Std.Program;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Core.Unit;
+import Std.Desktop as desktop;
+import Std.Program as program;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
 
 // Rejected: a bridge operation runs as its own task, so its implementation cannot capture the Context, which
 // belongs to the task that runs `start`. `neura check` reports E0602 at this program's call of `run`.
@@ -15,6 +15,6 @@ let CaptureContext = module:program.Entry (
         return context.run(dispatcher);
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode =>
+    export override let main = func(args: string[]) -> program.ExitCode =>
         desktop.run_application(new desktop.Registry(new(["fixture.title"])), start);
 );

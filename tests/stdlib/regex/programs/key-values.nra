@@ -1,15 +1,15 @@
-let console = import:Std.Io.Console;
-let error = import:Std.Core.Error;
-let optional = import:Std.Core.Optional;
-let program = import:Std.Program;
-let regex = import:Std.Text.Regex;
-let result = import:Std.Core.Result;
-let strings = import:Std.Text.Strings;
+import Std.Io.Console as console;
+import Std.Core.Error as error;
+import Std.Core.Optional as optional;
+import Std.Program as program;
+import Std.Text.Regex as regex;
+import Std.Core.Result as result;
+import Std.Text.Strings as strings;
 
 // Parses key=value fields with named groups, rewrites them, and splits a
 // list. Checks the Regex path end to end, including the image round trip.
 export let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let line = "user=ada level=3 tag=é🙂 empty=";
         match (regex.compile("(?<key>\\w+)=(?<value>\\S*)")) {
             result.Result.Ok(field) => {

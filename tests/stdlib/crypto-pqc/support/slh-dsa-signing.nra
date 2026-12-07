@@ -1,9 +1,9 @@
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Crypto.Algorithm;
-let digest = import:Std.Digest.Sha256;
-let hex = import:Std.Encoding.Hex;
-let slh_dsa = import:Std.Crypto.Pqc.SlhDsa;
-let test = import:Std.Test;
+import * from Std.Core.Result;
+import * from Std.Crypto.Algorithm;
+import Std.Digest.Sha256 as digest;
+import Std.Encoding.Hex as hex;
+import Std.Crypto.Pqc.SlhDsa as slh_dsa;
+import Std.Test as test;
 
 // The signing check of the SLH-DSA signing test files: one entry per small SHAKE parameter set
 // (slh-dsa-sign-shake-128s-tests.nra and the others).

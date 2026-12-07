@@ -1,9 +1,9 @@
-let.promote _ = import:Std.Core.Error;
-let hashing = import:Std.Core.Hash;
-let optional = import:Std.Core.Optional;
-let percent = import:Std.Net.Core.PercentEncoding;
-let.promote _ = import:Std.Core.Result;
-let strings = import:Std.Text.Strings;
+import * from Std.Core.Error;
+import Std.Core.Hash as hashing;
+import Std.Core.Optional as optional;
+import Std.Net.Core.PercentEncoding as percent;
+import * from Std.Core.Result;
+import Std.Text.Strings as strings;
 
 /// @brief Uniform Resource Names (RFC 8141): parsing of `urn:<NID>:<NSS>` with the optional r-component
 /// (`?+`), q-component (`?=`) and f-component (`#`), and URN-equivalence (RFC 8141 section 3).
@@ -66,7 +66,7 @@ export let Urn = module (
         export let decoded_nss = func -> Result<string> => percent.decode(nss);
 
         /// @brief URN-equivalence (RFC 8141 section 3).
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: Urn) {
                 return false;
             }
@@ -75,11 +75,11 @@ export let Urn = module (
 
         /// @brief The hash of the equivalence key, consistent with equals.
         .Pure
-        export let.override hash_code = func -> uint32 => hashing.combine(17, equivalence_key().hash_code());
+        export override let hash_code = func -> uint32 => hashing.combine(17, equivalence_key().hash_code());
 
         /// @brief The text as parsed.
         .Pure
-        export let.override to_string = func -> string => text;
+        export override let to_string = func -> string => text;
     );
 
     /// @brief Parses a URN.

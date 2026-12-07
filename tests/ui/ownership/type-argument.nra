@@ -1,5 +1,5 @@
 // E0466: a UniquePointer is not a type argument, here of Optional.
-let.promote _ = import:Std.Core.Pointer;
+import * from Std.Core.Pointer;
 
 let Point = class (
     export let x: int64 = 0;
@@ -12,7 +12,7 @@ let make = func -> UniquePointer<Point> {
     return made;
 };
 
-let optional = import:Std.Core.Optional;
+import Std.Core.Optional as optional;
 
 let run = func -> int64 {
     let maybe = optional.Optional<UniquePointer<Point>>.Some(make());

@@ -1,7 +1,7 @@
 // Edge cases 72, 77, 79, 81, 82 and 85: optional access and coalescing that are accepted, and conditionals that keep their meaning.
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Core.Error;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
+import * from Std.Core.Error;
 let Owner = class (
     export let name: string = "";
 );

@@ -61,7 +61,7 @@ export let NetworkBuffer = class (
 Both enum type names and their variants must use `PascalCase`:
 <!-- example: check -->
 ```neura
-let program = import:Std.Program;
+import Std.Program as program;
 
 let HttpMethod = enum (Get, Post, Delete);
 
@@ -81,7 +81,7 @@ const DefaultTimeoutMs = 5000;
 All function definitions, exported routines, and class methods must use `snake_case`:
 <!-- example: check -->
 ```neura
-let program = import:Std.Program;
+import Std.Program as program;
 
 let Logging = module (
     export let log = func(message: string) -> void;
@@ -93,7 +93,7 @@ let Logging = module (
 );
 
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         return program.ExitCode.Ok;
     };
 );
@@ -128,8 +128,8 @@ let describe = func(config: Config) -> string {
 An import alias shares its file's scope with the members the file declares. Choose an alias that no member of the file uses, such as `hashing` for `Std.Core.Hash` in a module that exports its own `hash` function:
 <!-- example: check -->
 ```neura
-let hashing = import:Std.Core.Hash;
-let optional = import:Std.Core.Optional;
+import Std.Core.Hash as hashing;
+import Std.Core.Optional as optional;
 ```
 
 #### Function Parameters (`snake_case`)
@@ -148,7 +148,7 @@ let format_log = func(log_message: string, log_level: int) -> string {
 - **Source Files**: Name source files in `kebab-case` with the `.nra` extension (e.g., `hello-world.nra`, `module-interface.nra`).
 - **Directories**: Use lowercase or `kebab-case` for directory names (e.g., `examples/hello-world/`, `docs/style/`).
 - **One Primary Module per File**: In general, files should represent a single primary module or a set of closely related components.
-- **Imports first**: Put the file's imports at its top, one per line, before any declaration.
+- **Imports first**: Put the file's import statements at its top, one per line, before any declaration. Write `import Std.Io.Console as console;` with a `snake_case` alias for a module you call through, and `import Std.Io.Console;` when the module's own name reads well at the use site. Promote with `import { ... } from` when a few names are used often, and keep `import * from` for a module whose exports the file uses throughout.
 
 ---
 
@@ -181,7 +181,7 @@ let format_log = func(log_message: string, log_level: int) -> string {
 - **Statement blocks take no `;`**: the bodies of `if`, `else`, `while`, `for`, `do`, `match` statements, `scope`, `select`, and a bare `{ }` block end at `}`.
   <!-- example: check -->
   ```neura
-  let console = import:Std.Io.Console;
+  import Std.Io.Console as console;
 
   let Report = module (
       export let print_all = func(lines: string[]) {
@@ -301,8 +301,8 @@ let timeout_ms = func(retrying: bool, attempts: int) -> int {
   ```neura
   let Shapes = module (
       /// The area of a square of the given width.
-      #[Since("0.2.0"), Stable]
-      #Deprecated(as_of: "0.3.0", use_instead: area, reason: "it takes the width twice")
+      .[Since("0.2.0"), Stable]
+      .Deprecated(as_of: "0.3.0", use_instead: area, reason: "it takes the width twice")
       export let square_area = func(width: int32, height: int32) -> int32 {
           return width * height;
       };
@@ -317,7 +317,7 @@ let timeout_ms = func(retrying: bool, attempts: int) -> int {
   <!-- example: check -->
   ```neura
   let Meter = class (
-      #Unit("mm")
+      .Unit("mm")
       export let reading: int = 0;
           | get: reading;
           | set: {
@@ -326,7 +326,7 @@ let timeout_ms = func(retrying: bool, attempts: int) -> int {
               }
           };
 
-      #Deprecated(use_instead: reading)
+      .Deprecated(use_instead: reading)
       export let raw: int = 0;
   );
   ```
@@ -337,13 +337,12 @@ let timeout_ms = func(retrying: bool, attempts: int) -> int {
   - `#Deprecated(as_of:, use_instead:, reason:)` before removing a declaration, with `use_instead` naming the replacement so that `neura check --fix` can apply it.
   - `#Internal` on a declaration that the other modules of the library use and its users must not.
 - Avoid tags on the members of an anonymous class that should stay fields-only: a tag makes the body a class of its own, so it no longer matches the same fields written elsewhere. Declare a named class when its fields need tags.
-- Write `#Pure`, `#Immutable`, `#ThreadSafe`, and `#Synchronized` where the property is part of a declaration's contract, such as an exported function of a library or a class that tasks share; the compiler checks each one, so the tag documents a promise that holds. Do not tag a function only to help the optimizer, which infers purity on its own.
-- Mark a class `#Synchronized` when every exported method should take the guard, rather than tagging each method, and keep a monitor's methods short: a method that waits holds its guard. Keep a collection that tasks share in a `Std.Concurrent.Guarded` field or with an owner task:
+- Write `#Pure`, `#Immutable`, `#ThreadSafe`, and `synchronized` where the property is part of a declaration's contract, such as an exported function of a library or a class that tasks share; the compiler checks each one, so the tag documents a promise that holds. Do not tag a function only to help the optimizer, which infers purity on its own.
+- Mark a class `synchronized` when every exported method should take the guard, rather than marking each method, and keep a monitor's methods short: a method that waits holds its guard. Keep a collection that tasks share in a `Std.Concurrent.Guarded` field or with an owner task:
   <!-- example: check -->
   ```neura
   /// A count that tasks share.
-  #Synchronized
-  let Hits = class (
+  synchronized let Hits = class (
       let count: int64 = 0;
 
       export let record = func() -> int64 {
@@ -355,7 +354,7 @@ let timeout_ms = func(retrying: bool, attempts: int) -> int {
   );
 
   /// A value that tasks share without a guard.
-  #Immutable
+  .Immutable
   let Point = class (
       export last x: int32;
       export last y: int32;
@@ -375,11 +374,11 @@ let timeout_ms = func(retrying: bool, attempts: int) -> int {
 - Place comments above the relevant code or inline with a single space after code:
   <!-- example: check -->
   ```neura
-  let program = import:Std.Program;
+  import Std.Program as program;
 
   let HelloWorld = module:program.Entry ( // Inherits from Std.Program.Entry
       // Implementation of entrypoint
-      export let.override main = func(args: string[]) -> program.ExitCode {
+      export override let main = func(args: string[]) -> program.ExitCode {
           return program.ExitCode.Ok;
       };
   );
@@ -393,8 +392,8 @@ Here is a complete example demonstrating the coding style conventions:
 
 <!-- example: run -->
 ```neura
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 // Constants: PascalCase
 const DefaultPort = "8080";
@@ -410,7 +409,7 @@ let ServiceMonitor = module (
 
     // Classes: PascalCase, documented, then tagged
     /// The settings of one monitored service.
-    #Final
+    .Final
     export let ServiceConfig = class (
         // Set once by the constructor: last
         export last service_name: string;
@@ -425,7 +424,7 @@ let ServiceMonitor = module (
         };
 
         // Methods: snake_case
-        #NoDiscard
+        .NoDiscard
         export let connection_info = func() -> string {
             return service_name + ":" + DefaultPort;
         };
@@ -446,7 +445,7 @@ let ServiceMonitor = module (
 // Module inheritance: PascalCase
 let App = module:program.Entry (
     // Main entrypoint: snake_case
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let monitor_config: ServiceMonitor.ServiceConfig = new(ServiceMonitor.default_service_name);
         last health = ServiceMonitor.run_health_check(monitor_config);
         if (health == ServiceMonitor.Health.Healthy) {

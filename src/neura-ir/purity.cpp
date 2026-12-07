@@ -1188,7 +1188,7 @@ PurityAnalysis::PurityAnalysis(const IrProgram& program, std::function<bool(Symb
                 summary.result.inside.insert(k);
             }
         } else {
-            summary.reason = Reason{"is declared in a prebuilt module without #Pure", symbol(id).span};
+            summary.reason = Reason{"is declared in a prebuilt module without .Pure", symbol(id).span};
         }
         // Whatever a prebuilt module's tag says, its effects are not recorded.
         const Cause why{"is declared in a prebuilt module", symbol(id).span, no_symbol};
@@ -1256,7 +1256,7 @@ PurityAnalysis::PurityAnalysis(const IrProgram& program, std::function<bool(Symb
             } else {
                 summary.allocation_unknown = true;
                 for (auto* fact : {&summary.allocates, &summary.traps, &summary.scheduler, &summary.class_init})
-                    *fact = Cause{"has no #HostEffects contract", item.span, no_symbol};
+                    *fact = Cause{"has no .HostEffects contract", item.span, no_symbol};
                 all_slots(summary.leaks);
                 host_writes(item, summary);
             }
@@ -1699,21 +1699,21 @@ void check_pure_tags(const IrProgram& program, const std::function<bool(SymbolId
             if (called.kind != SymbolKind::Function || called.name == "$invoke") continue;
             hops.emplace_back(callee, span);
         }
-        auto text = "#Pure " + std::string(method ? "method" : "function") + " '" + item.name + "' is not pure: ";
+        auto text = ".Pure " + std::string(method ? "method" : "function") + " '" + item.name + "' is not pure: ";
         text += hops.empty() ? "it " + reason->operation
                              : "it reaches '" + program.symbols[hops.back().first].name + "', which " +
                                    reason->operation;
         const auto at = tag_span(item, TagId::Pure).value_or(item.span);
-        auto error = Diagnostic(at, std::move(text)).with_code("E0917").label("the function is marked #Pure here");
+        auto error = Diagnostic(at, std::move(text)).with_code("E0917").label("the function is marked .Pure here");
         for (const auto& [callee, span] : hops) error.label(span, "calls '" + program.symbols[callee].name + "'");
         error.label(reason->span, reason->operation + " here");
         if (const auto name = specialized ? specialization(id) : std::nullopt) {
             error.note("in the specialization '" + *name + "': a generic function is checked with the type "
                        "arguments of each specialization, whose members it calls");
         }
-        error.note("a #Pure function may allocate and trap, but it writes only objects it allocates, reads no "
+        error.note("a .Pure function may allocate and trap, but it writes only objects it allocates, reads no "
                    "reassignable state, and calls only pure functions");
-        error.help("remove #Pure, or move the effect to the caller");
+        error.help("remove .Pure, or move the effect to the caller");
         throw error;
     }
 }

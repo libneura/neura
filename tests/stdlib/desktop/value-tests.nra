@@ -1,5 +1,5 @@
-let desktop = import:Std.Desktop;
-let test = import:Std.Test;
+import Std.Desktop as desktop;
+import Std.Test as test;
 
 let ValueTests = module (
     let agree = func(a: class, b: class) -> void {

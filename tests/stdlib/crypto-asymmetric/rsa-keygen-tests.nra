@@ -1,12 +1,12 @@
 // test-options: --gpu=off --max-steps 20000000000
-let.promote _ = import:Std.Crypto.Algorithm;
-let drbg = import:Std.Crypto.Random.ChaCha20Drbg;
-let hex = import:Std.Encoding.Hex;
-let rsa = import:Std.Crypto.Asymmetric.Rsa;
-let rsa_oaep = import:Std.Crypto.Asymmetric.RsaOaep;
-let rsa_pss = import:Std.Crypto.Asymmetric.RsaPss;
-let test = import:Std.Test;
-let vectors = import:RsaVectors;
+import * from Std.Crypto.Algorithm;
+import Std.Crypto.Random.ChaCha20Drbg as drbg;
+import Std.Encoding.Hex as hex;
+import Std.Crypto.Asymmetric.Rsa as rsa;
+import Std.Crypto.Asymmetric.RsaOaep as rsa_oaep;
+import Std.Crypto.Asymmetric.RsaPss as rsa_pss;
+import Std.Test as test;
+import RsaVectors as vectors;
 
 // RSA key generation from a seeded ChaCha20Drbg against an independent Python reference of the same
 // FIPS 186-5 A.1.3 procedure (support/rsa-vectors.nra, scripts/crypto-vectors/gen-asymmetric-rsa.py). The

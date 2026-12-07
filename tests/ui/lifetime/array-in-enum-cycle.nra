@@ -2,7 +2,7 @@
 // payload: both hold an array, whichever the storage check asks about first.
 // `first` makes it ask about A before the store of a B in a field, which is
 // E0451 as it would be without `first`.
-let program = import:Std.Program;
+import Std.Program as program;
 let A = enum (Nil, X(B), Y(int[]));
 let B = enum (Z(A), W(int));
 let first = func -> int {
@@ -19,7 +19,7 @@ let BLink = class (
     };
 );
 let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let n = first();
         let local: int[] = [1, 2];
         let link = new BLink(B.Z(A.Y(local)));

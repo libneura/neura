@@ -1,6 +1,6 @@
 // typeof accepts a value or a type, in any expression position
 // (docs/design/Expressions030.md, typeof, edge cases 19-23).
-let reflect = import:Std.Reflect.Core.TypeInfo;
+import Std.Reflect.Core.TypeInfo as reflect;
 
 let Box = class<T> ( export let item: T; export let init = func(item: T) => set; );
 

@@ -1,10 +1,10 @@
 // The entry of the browser counter check (tests/apps/web/check.py): three clicks, then the root's counters,
 // history paths, and closing the root.
-let counter = import:Std.Probe.Counter;
-let program = import:Std.Program;
+import Std.Probe.Counter as counter;
+import Std.Program as program;
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         return counter.run(3) == 0 ? program.ExitCode.Ok : program.ExitCode.Failure;
     };
 );

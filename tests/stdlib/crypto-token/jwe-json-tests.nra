@@ -1,17 +1,17 @@
 // test-options: --gpu=off --deny-all --max-steps 800000000
-let.promote _ = import:Std.Core.Result;
-let ecdsa = import:Std.Crypto.Asymmetric.Ecdsa;
-let error = import:Std.Core.Error;
-let hex = import:Std.Encoding.Hex;
-let json = import:Std.Encoding.Json;
-let jwe = import:Std.Crypto.Token.Jwe;
-let pbes2_vectors = import:JweGcmkwPbes2Vectors;
-let rsa = import:Std.Crypto.Asymmetric.Rsa;
-let rsa_vectors = import:JweRsaVectors;
-let strings = import:Std.Text.Strings;
-let test = import:Std.Test;
-let utf8 = import:Std.Encoding.Utf8;
-let vectors = import:JweJsonVectors;
+import * from Std.Core.Result;
+import Std.Crypto.Asymmetric.Ecdsa as ecdsa;
+import Std.Core.Error as error;
+import Std.Encoding.Hex as hex;
+import Std.Encoding.Json as json;
+import Std.Crypto.Token.Jwe as jwe;
+import JweGcmkwPbes2Vectors as pbes2_vectors;
+import Std.Crypto.Asymmetric.Rsa as rsa;
+import JweRsaVectors as rsa_vectors;
+import Std.Text.Strings as strings;
+import Std.Test as test;
+import Std.Encoding.Utf8 as utf8;
+import JweJsonVectors as vectors;
 
 let JweJsonTests = module (
     const Columns = 8;

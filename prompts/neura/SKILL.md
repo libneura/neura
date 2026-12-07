@@ -1,6 +1,6 @@
 ---
 name: neura
-description: Write, read, debug, and review Neura (.nra) source code and drive the `neura` command-line toolchain. Use whenever a task involves a .nra file, a .nvr or .nir artifact, the `neura` CLI (check, build, run, test, explain, tags, emit-ir, decompile, build --native), the Neura standard library (Std.*), or the Neura language itself, including modules, imports, `let.promote`, `last` bindings, target-typed `new`, accessors (`| get:` / `| set:`), anonymous classes, `#` tags (`#NoDiscard`, `#Final`, `#Pure`, `#Synchronized`, ...), interfaces, classes, generics, enums and `match`, `===`, comparison chains, ranges, tasks and monitors (`scope`, `spawn`, `select`), error codes such as E0201, and foreign interop.
+description: Write, read, debug, and review Neura (.nra) source code and drive the `neura` command-line toolchain. Use whenever a task involves a .nra file, a .nvr or .nir artifact, the `neura` CLI (check, build, run, test, explain, tags, emit-ir, decompile, build --native), the Neura standard library (Std.*), or the Neura language itself, including modules, import statements, `last` bindings, target-typed `new`, accessors (`| get:` / `| set:`), anonymous classes, `#` tags (`#NoDiscard`, `#Final`, `#Pure`, `synchronized`, ...), interfaces, classes, generics, enums and `match`, `===`, comparison chains, ranges, tasks and monitors (`scope`, `spawn`, `select`), error codes such as E0201, and foreign interop.
 ---
 
 # Neura
@@ -29,13 +29,13 @@ Read the reference that matches the task before writing code. They are in `refer
 | [references/syntax.md](references/syntax.md) | Writing any code: bindings and `last`, functions, overloads, variadics, closures, control flow, loops, operators, `===`, comparison chains, ranges, tuples and destructuring, enums, `match`, classes, statics, singletons, interfaces, generics, casts, primitive references, `nil`, `destroy`, tags, doc comments. |
 | [references/classes.md](references/classes.md) | Writing a class: choosing a field's form, `last` fields, accessors, target-typed `new`, typed destructuring, anonymous classes, and their error codes. |
 | [references/tags.md](references/tags.md) | Any `#` tag: syntax and placement, what each implemented tag checks, informational and reserved tags, and which tags a public API carries. |
-| [references/modules.md](references/modules.md) | Imports, `let.promote` and wildcards, module interfaces and inheritance, multi-file projects, `#Internal`, the program entry point and exit codes, initialization order, prebuilt `.nir` modules. |
+| [references/modules.md](references/modules.md) | Import statements, `import * from` and wildcards, module interfaces and inheritance, multi-file projects, `#Internal`, the program entry point and exit codes, initialization order, prebuilt `.nir` modules. |
 | [references/stdlib.md](references/stdlib.md) | Using `Std.*`: the module-per-type pattern, which members are fields, `#NoDiscard`, console output and formatting, strings, `Optional`/`Result`/`Error`, collections, files, JSON, time, randomness, environment, logging, tests. |
 | [references/stdlib-api.md](references/stdlib-api.md) | Looking up the exact exported signatures and tags of every standard library module (generated from `stdlib/`). Search it with grep rather than reading it whole. |
-| [references/concurrency.md](references/concurrency.md) | Tasks: `scope`, `spawn`, `join`, `select`, channels, cancellation, timers, `Guarded`, monitors (`#Synchronized`), `#Immutable` sharing, `Parallel.map`, and the isolation rules. |
+| [references/concurrency.md](references/concurrency.md) | Tasks: `scope`, `spawn`, `join`, `select`, channels, cancellation, timers, `Guarded`, monitors (`synchronized`), `#Immutable` sharing, `Parallel.map`, and the isolation rules. |
 | [references/cli.md](references/cli.md) | Running the toolchain: every `neura` command and option, `explain`, `tags`, `check --fix`, diagnostic formats and warnings, capabilities, limits, tiers, native executables, tests, exit statuses. |
 | [references/errors-and-diagnostics.md](references/errors-and-diagnostics.md) | A compile error or warning you do not understand, a runtime trap, or an exit status. Explains the error codes and `--error-format=json`, and lists real compiler messages with their codes and fixes. |
-| [references/foreign.md](references/foreign.md) | Calling C: `Std.DynamicForeign` and `import:c("header.h")`. |
+| [references/foreign.md](references/foreign.md) | Calling C: `Std.DynamicForeign` and `import c("header.h")`. |
 | [references/style.md](references/style.md) | Naming, layout, and the modern idioms for `.nra` files. |
 
 ## A modern program
@@ -44,12 +44,12 @@ A runnable program is a module that inherits `Std.Program.Entry` and overrides `
 
 <!-- example: run -->
 ```neura
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let lists = import:Std.Collections.ArrayList;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Collections.ArrayList as lists;
 
 /// A to-do item; its title is fixed and its state changes only through `finish`.
-#Final
+.Final
 let Task = class (
     export last title: string;
     export last priority: int;
@@ -68,7 +68,7 @@ let Task = class (
 );
 
 /// A list of tasks with a checked limit.
-#Final
+.Final
 let Board = class (
     last tasks: lists.ArrayList<Task> = lists.create<Task>();
 
@@ -81,7 +81,7 @@ let Board = class (
             limit = value;
         };
 
-    #NoDiscard(reason: "a full board refuses the task")
+    .NoDiscard(reason: "a full board refuses the task")
     export let add = func(task: Task) -> bool {
         if (tasks.size() >= limit) {
             return false;
@@ -102,7 +102,7 @@ let Board = class (
 );
 
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let board: Board = new;
         board.limit = 2;
 
@@ -161,7 +161,7 @@ neura explain E0441                    # what an error code means, with a fixed 
 | `// deprecated, use area` comment | `#Deprecated(use_instead: area)` |
 | A comment saying "the result must be checked" | `#NoDiscard` |
 | `file.write(bytes);` | `let _ = file.write(bytes);` or handle the `Result` |
-| A mutable object passed to `spawn` (rejected) | A `#Synchronized` monitor, an `#Immutable` object, a `Guarded<T>`, or a channel |
+| A mutable object passed to `spawn` (rejected) | A `synchronized` monitor, an `#Immutable` object, a `Guarded<T>`, or a channel |
 | Matching `path:line:col: error: message` in a script | `--error-format=short` (`error[E0201]: ...`) or `--error-format=json` |
 
 ## Other rules that trip up newcomers
@@ -173,7 +173,7 @@ neura explain E0441                    # what an error code means, with a fixed 
 3. Types follow names: `let count: int32 = 0;`, `func(value: int) -> int`. A `void` function may omit `-> void`; a function with no parameters may omit `()`: `let reset = func { ... };`, `let answer = func -> int => 42;`.
 4. Local `let` and `const` bindings require an initializer (`E0404`); a deferred `last x: T;` is the only form without one.
 5. Members are private unless marked `export`. A class that implements an interface method must `export` the implementing member, or the compiler reports `member '...' does not match the interface requirement`. An accessor cannot implement an interface member.
-6. Overriding uses `let.override` (or `const.override`), including when you give a body to an inherited bodyless signature such as `main`.
+6. Overriding uses `override let` (or `override const`), including when you give a body to an inherited bodyless signature such as `main`.
 7. Constructors are `init` methods; `new Class(args)` or a target-typed `new(args)` calls them. In a derived class, `super.init(...)` must be the first statement. `instance` names the receiver (like `this`). Name `init`'s parameters differently from the fields they set.
 
 **Types and expressions**
@@ -201,9 +201,9 @@ neura explain E0441                    # what an error code means, with a fixed 
 
 **Imports**
 
-25. Every module you use must be imported; there is no prelude. Each `Std` type lives in its own module named after the type, and the module exports the type plus factory functions: `let maps = import:Std.Collections.HashMap;` then `maps.HashMap<string, int>` for the type and `maps.create<string, int>()` for a new map.
+25. Every module you use must be imported; there is no prelude. Each `Std` type lives in its own module named after the type, and the module exports the type plus factory functions: `import Std.Collections.HashMap as maps;` then `maps.HashMap<string, int>` for the type and `maps.create<string, int>()` for a new map.
 26. An import alias shares the file's scope with its declarations. Pick an alias no member uses (`hashing` for `Std.Core.Hash` if the file exports `hash`).
-27. `let.promote _ = import:Std.Core.Optional;` brings a module's exports into scope unqualified (`Optional<int>.Some(1)`). See [references/modules.md](references/modules.md).
+27. `import * from Std.Core.Optional;` brings a module's exports into scope unqualified (`Optional<int>.Some(1)`). See [references/modules.md](references/modules.md).
 
 ## Working method
 

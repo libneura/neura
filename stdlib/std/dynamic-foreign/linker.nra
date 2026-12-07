@@ -1,15 +1,15 @@
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.DynamicForeign.FunctionDescriptor;
-let.promote _ = import:Std.DynamicForeign.MemoryLayout;
-let.promote _ = import:Std.DynamicForeign.MemorySegment;
-let.promote _ = import:Std.DynamicForeign.MethodHandle;
-let lookups = import:Std.DynamicForeign.SymbolLookup;
-let.promote _ = import:Std.DynamicForeign.Arena;
-let.promote _ = import:Std.DynamicForeign.ForeignValue;
-let codec = import:Std.DynamicForeign.Internal.Codec;
-let native = import:Std.DynamicForeign.Internal.Native;
-let upcalls = import:Std.DynamicForeign.Internal.Upcalls;
-let strings = import:Std.Text.Strings;
+import * from Std.Core.Optional;
+import * from Std.DynamicForeign.FunctionDescriptor;
+import * from Std.DynamicForeign.MemoryLayout;
+import * from Std.DynamicForeign.MemorySegment;
+import * from Std.DynamicForeign.MethodHandle;
+import Std.DynamicForeign.SymbolLookup as lookups;
+import * from Std.DynamicForeign.Arena;
+import * from Std.DynamicForeign.ForeignValue;
+import Std.DynamicForeign.Internal.Codec as codec;
+import Std.DynamicForeign.Internal.Native as native;
+import Std.DynamicForeign.Internal.Upcalls as upcalls;
+import Std.Text.Strings as strings;
 
 /// @brief Links native functions for calls from Neura (ForeignInterop.md), the counterpart of Java's Linker.
 ///
@@ -96,7 +96,7 @@ export let Linker = module (
         let wide_signed = func -> bool => not strings.contains(native.triple(), "-windows-");
 
         /// @brief Names the linker.
-        export let.override to_string = func -> string => "Linker";
+        export override let to_string = func -> string => "Linker";
     );
 
     /// @brief The signed carrier of a size in bytes.

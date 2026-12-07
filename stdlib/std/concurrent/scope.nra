@@ -1,9 +1,9 @@
-let duration = import:Std.Time.Duration;
-let instant = import:Std.Time.Instant;
-let optional = import:Std.Core.Optional;
-let result = import:Std.Core.Result;
-let system_clock = import:Std.Time.SystemClock;
-let.promote _ = import:Std.Core.Unit;
+import Std.Time.Duration as duration;
+import Std.Time.Instant as instant;
+import Std.Core.Optional as optional;
+import Std.Core.Result as result;
+import Std.Time.SystemClock as system_clock;
+import * from Std.Core.Unit;
 
 /// @brief The handle that `scope (name) { ... }` binds (Concurrency.md section 7). It cancels the scope's tasks
 /// and sets their deadline. A handle is scope-bound: it cannot leave its block.
@@ -15,8 +15,8 @@ export let Scope = module (
     export let Scope = class (
         last id: uint64;
 
-        let init = func(scope: uint64) {
-            id = scope;
+        let init = func(scope_id: uint64) {
+            id = scope_id;
         };
 
         /// @brief Requests cancellation of the scope's tasks and all their descendants. Idempotent, and it
@@ -65,14 +65,14 @@ export let Scope = module (
         };
 
         /// @brief Names the scope and its identifier.
-        export let.override to_string = func -> string => "Scope(" .. id.to_string() .. ")";
+        export override let to_string = func -> string => "Scope(" .. id.to_string() .. ")";
     );
 
-    let cancel_scope = func(scope: uint64) scheduler("scope.cancel");
+    let cancel_scope = func(scope_id: uint64) scheduler("scope.cancel");
 
-    let scope_cancelled = func(scope: uint64) -> bool scheduler("scope.is_cancelled");
+    let scope_cancelled = func(scope_id: uint64) -> bool scheduler("scope.is_cancelled");
 
-    let set_scope_deadline = func(scope: uint64, at: int64) scheduler("scope.set_deadline");
+    let set_scope_deadline = func(scope_id: uint64, at: int64) scheduler("scope.set_deadline");
 
-    let scope_deadline = func(scope: uint64) -> int64 scheduler("scope.deadline");
+    let scope_deadline = func(scope_id: uint64) -> int64 scheduler("scope.deadline");
 );

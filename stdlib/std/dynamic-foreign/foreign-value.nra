@@ -1,4 +1,4 @@
-let.promote _ = import:Std.DynamicForeign.MemorySegment;
+import * from Std.DynamicForeign.MemorySegment;
 
 /// @brief A value passed to or returned from a native function (ForeignInterop.md).
 ///

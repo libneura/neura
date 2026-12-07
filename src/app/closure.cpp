@@ -26,8 +26,10 @@ struct Import {
     Span span;
 };
 
-// The `import:Name.Name` forms of a source file, outside comments and
-// string literals.
+// The modules a source file imports by name, outside comments and string
+// literals: `import:Name.Name`, and the import statements `import Name.Name`,
+// `import * from Name.Name`, `import { ... } from Name.Name` and `import
+// extensions from Name.Name` (Modules.md, Imports).
 std::vector<Import> imports_of(const std::string& text, const std::string& file) {
     std::vector<Import> found;
     std::size_t line = 1, column = 1;
@@ -54,15 +56,63 @@ std::vector<Import> imports_of(const std::string& text, const std::string& file)
             ++i;
             while (i < text.size() && text[i] != '"' && text[i] != '\n') i += text[i] == '\\' ? 2 : 1;
             if (i < text.size()) ++i;
-        } else if (text.compare(i, 7, "import:") == 0 && (i == 0 || !name_char(text[i - 1]))) {
-            auto end = i + 7;
-            while (end < text.size() && (name_char(text[end]) || (text[end] == '.' && end + 1 < text.size() &&
-                                                                   name_start(text[end + 1]))))
-                ++end;
-            const auto module = text.substr(i + 7, end - i - 7);
+        } else if (text.compare(i, 6, "import") == 0 && (i == 0 || !name_char(text[i - 1])) &&
+                   (i + 6 == text.size() || !name_char(text[i + 6]))) {
+            // The module path's start: after `import:`, or after `import`
+            // and, for the forms that name it after `from`, the word `from`.
+            // Past blank space and comments, which may stand between any
+            // two tokens of an import.
+            const auto blanks = [&](std::size_t at) {
+                for (;;) {
+                    while (at < text.size() &&
+                           (text[at] == ' ' || text[at] == '\t' || text[at] == '\r' || text[at] == '\n'))
+                        ++at;
+                    if (text.compare(at, 2, "//") != 0) return at;
+                    const auto end = text.find('\n', at);
+                    at = end == std::string::npos ? text.size() : end;
+                }
+            };
+            const auto word = [&](std::size_t at, std::string_view expected) {
+                return text.compare(at, expected.size(), expected) == 0 &&
+                       (at + expected.size() == text.size() || !name_char(text[at + expected.size()]));
+            };
+            auto from = i + 6;
+            if (from < text.size() && text[from] == ':') {
+                ++from;
+            } else {
+                from = blanks(from);
+                std::size_t source = std::string::npos;
+                if (from < text.size() && text[from] == '*') {
+                    source = blanks(from + 1);
+                } else if (from < text.size() && text[from] == '{') {
+                    // The list holds names, `as` and commas; its '}' is
+                    // the first one outside a comment.
+                    auto close = blanks(from + 1);
+                    while (close < text.size() && text[close] != '}') close = blanks(close + 1);
+                    if (close < text.size()) source = blanks(close + 1);
+                } else if (word(from, "extensions")) {
+                    source = blanks(from + 10);
+                }
+                if (source != std::string::npos) from = word(source, "from") ? blanks(source + 4) : i + 6;
+            }
+            // `Name(.Name)*`, with blank space or comments around a dot.
+            std::string module;
+            auto end = from;
+            while (end < text.size() && name_start(text[end])) {
+                auto stop = end;
+                while (stop < text.size() && name_char(text[stop])) ++stop;
+                module.append(text, end, stop - end);
+                end = stop;
+                const auto dot = blanks(end);
+                if (dot >= text.size() || text[dot] != '.') break;
+                const auto next = blanks(dot + 1);
+                if (next >= text.size() || !name_start(text[next])) break;
+                module += '.';
+                end = next;
+            }
             if (!module.empty() && module.front() >= 'A' && module.front() <= 'Z' && module.find('(') == std::string::npos)
                 found.push_back({module, Span{file, line, column, i, end - i}});
-            i = end;
+            i = module.empty() ? i + 6 : end;
         } else {
             ++i;
         }

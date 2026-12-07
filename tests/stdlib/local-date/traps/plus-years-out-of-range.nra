@@ -1,11 +1,11 @@
 // status: 134
 // stderr: explicit program failure \(trap reason 3\): invalid argument: date out of range
-let console = import:Std.Io.Console;
-let local_date = import:Std.Time.LocalDate;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Time.LocalDate as local_date;
+import Std.Program as program;
 
 export let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let date = local_date.of(2024, 2, 29);
         console.print_line("before");
         console.print_line(date.plus_years(997976).to_string());

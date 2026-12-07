@@ -84,11 +84,15 @@ endfunction()
 # ---------------------------------------------------------------------------
 # The echo service.
 run_all(echo --allow-net)
-foreach(service IN ITEMS connect read write)
+foreach(service IN ITEMS connect read)
     if(NOT trace MATCHES "\nrequest neura[.]net[.]${service} 2 ")
         message(FATAL_ERROR "echo: the trace holds no version 2 ${service} request")
     endif()
 endforeach()
+# Writes use version 4, which takes the stream's write timeout (0: none set) and answers the count with its code.
+if(NOT trace MATCHES "\nrequest neura[.]net[.]write 4 \\[[0-9]+, [^\n]*, 0\\] ")
+    message(FATAL_ERROR "echo: the trace holds no version 4 write request without a timeout\n${trace}")
+endif()
 # Accepts use version 3, whose answer holds the peer: the trace records it, and the replays above handed it back.
 if(NOT trace MATCHES "\nrequest neura[.]net[.]accept 3 \\[[0-9]+\\] task [0-9]+ tick [0-9]+ cancellable\nok \\[[0-9]+, \"127[.]0[.]0[.]1\", [0-9]+\\]\n")
     message(FATAL_ERROR "echo: the accepts are not recorded as cancellable overlapping version 3 requests with the peer\n${trace}")
@@ -106,7 +110,7 @@ string(REPLACE "hello from client 1" "hello from client 7" tampered "${trace}")
 file(WRITE "${TEST_DIR}/tampered.trace" "${tampered}")
 neura(diverged run --replay tampered.trace echo.nvr)
 if(NOT diverged_status STREQUAL "1" OR
-   NOT diverged_stderr MATCHES "replay of tampered.trace diverged: request [0-9]+ \\(neura[.]net[.]write version 2\\) differs in argument 1")
+   NOT diverged_stderr MATCHES "replay of tampered.trace diverged: request [0-9]+ \\(neura[.]net[.]write version 4\\) differs in argument 1")
     message(FATAL_ERROR "echo: a tampered trace should stop the replay with status 1\n${diverged_status}\n${diverged_stderr}")
 endif()
 

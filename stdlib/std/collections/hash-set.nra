@@ -1,6 +1,6 @@
-let hash_core = import:Std.Collections.Internal.HashCore;
-let.promote _ = import:Std.Collections.Iterator;
-let.promote _ = import:Std.Collections.MutableSet;
+import Std.Collections.Internal.HashCore as hash_core;
+import * from Std.Collections.Iterator;
+import * from Std.Collections.MutableSet;
 
 /// @brief Insertion-ordered hash sets with built-in or caller-supplied element operations.
 /// Removing and reinserting an element moves it to the end. At most `max(size(), 7)`
@@ -194,7 +194,7 @@ export let HashSet = module (
 
         /// @brief Another HashSet of the same size whose elements this set all
         /// contains.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: HashSet<T>) {
                 return false;
             }
@@ -212,7 +212,7 @@ export let HashSet = module (
         };
 
         /// @brief The wrapping sum of the element hashes.
-        export let.override hash_code = func -> uint32 {
+        export override let hash_code = func -> uint32 {
             let total: uint64 = 0;
             last live = core.live;
             last length = live.length;
@@ -228,7 +228,7 @@ export let HashSet = module (
 
         /// @brief Formats elements as `{a, b, c}` in iteration order. The set prints "(this collection)"
         /// where its own text reaches it again.
-        export let.override to_string = func -> string {
+        export override let to_string = func -> string {
             if (printing) {
                 return "(this collection)";
             }
@@ -390,7 +390,7 @@ export let HashSet = module (
         };
 
         /// @brief Names the iterator and its position.
-        export let.override to_string = func -> string => "HashSetIterator(position " .. position.to_string() .. ")";
+        export override let to_string = func -> string => "HashSetIterator(position " .. position.to_string() .. ")";
     );
 
     /// @brief Creates an empty set using `equals` and `hash_code` for its elements.

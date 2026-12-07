@@ -3,8 +3,8 @@
 // (property.requirement, generated), a virtual accessor and its override
 // (accessor.virtual), and a static requirement with its implementation and a
 // conformance call (static.implements, NeuraIR 1.13).
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let Records = module:program.Entry (
     let Point = record (x: int32, y: int32);
@@ -16,12 +16,12 @@ let Records = module:program.Entry (
 
     let Shape = class implements Named (
         export let name: string = "shape";
-            | get.virtual: name;
+            | virtual get: name;
     );
 
     let Circle = class : Shape (
-        export let.override name: string;
-            | get.override: "circle of " + name;
+        export override let name: string;
+            | override get: "circle of " + name;
     );
 
     let Label = class implements Named (
@@ -42,7 +42,7 @@ let Records = module:program.Entry (
 
     let twice = func<T: Additive<T>>(value: T) -> T => T.add(value, T.add(value, T.zero()));
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let point = new with(new Point(1, 2)) { y: 5 };
         let names: Named[] = [new Circle(), new Label()];
         console.print_line(point.to_string() + " " + names[0].name + " " + names[1].name + " " +

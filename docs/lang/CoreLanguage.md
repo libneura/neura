@@ -4,7 +4,7 @@ This page defines the core of the language: bindings, functions, control flow, t
 
 ## Source and bindings
 
-Source files are UTF-8; `//` introduces a comment through the end of the line. Identifiers use letters, digits and underscores and cannot start with a digit. Keywords are reserved. A binding is introduced by `let`, `const`, or `last`, with an optional type annotation, and ends with `;`. String and character literals have the [escapes](#escapes) below; the exact Unicode identifier rules remain open.
+Source files are UTF-8; `//` introduces a comment through the end of the line. Identifiers use letters, digits and underscores and cannot start with a digit. Keywords and the [reserved words](#reserved-words) are not names. A binding is introduced by `let`, `const`, or `last`, with an optional type annotation, and ends with `;`. String and character literals have the [escapes](#escapes) below; the exact Unicode identifier rules remain open.
 
 | Introducer | Assigned | Where |
 | --- | --- | --- |
@@ -32,7 +32,7 @@ let describe = func(value: int32) -> string {
 };
 ```
 
-`last x = e;` and `last x: T = e;` behave like a local `const`: assigning `x` again is error `E0401`. `last x: T;` declares `x` without a value; its type is required (`E0444`). `last` is a contextual word, not a keyword. It introduces a declaration only where a statement or member can start and an identifier follows it, as in `last x`, `export last x`, and `static last x`. Elsewhere it is an ordinary name, so `let last = func ...;`, `last = 3;`, `last(x);`, `last.next`, and `last[0] = 1;` keep their meaning. `last` does not destructure: `last [a, b] = e;` and `last [a]: [T] = e;` are error `E0536`, because an index into a binding named `last` cannot contain `,` or be followed by `:`; destructure with `const [a, b] = e;` instead. `last [i] = e;` stays an assignment to an element of `last`.
+`last x = e;` and `last x: T = e;` behave like a local `const`: assigning `x` again is error `E0401`. `last x: T;` declares `x` without a value; its type is required (`E0444`). `last` is a [reserved word](#reserved-words). It introduces a declaration where a statement or member can start and an identifier follows it, as in `last x`, `export last x`, and `static last x`; it names only a member, so `items.last()` is a call and `let last = 3;` is [E0284](../diagnostics/E0284.md). `last` does not destructure: `last [a, b] = e;` and `last [a]: [T] = e;` are error `E0536`, because an index into a binding named `last` cannot contain `,` or be followed by `:`; destructure with `const [a, b] = e;` instead. `last [i] = e;` stays an assignment to an element of `last`.
 
 An annotation names the type, so the value need not repeat it. `new` without a class constructs the annotated type ([target-typed `new`](ObjectLifecycle.md#target-typed-new)), a destructuring declaration can annotate its names with a tuple type and give each name its own value ([typed and listed destructuring](Types.md#typed-and-listed-destructuring)), and a class body can be written where a type is expected ([anonymous classes](Types.md#anonymous-classes)).
 
@@ -53,6 +53,70 @@ let point: class (
 A declaration may be preceded by [tags](Tags.md), such as `#Deprecated(use_instead: "next")` or `#[Inline(always: true), Since("0.2.0")]`, on the lines above it. A tag tells the compiler how to treat the declaration: to warn at its uses, to restrict who may extend or use it, to require that its result be used, or to inline it. Tags apply to `let`, `const`, and `last` declarations alike, including a field written with [accessor clauses](Types.md#accessors) (the tags go above the field, the clauses below it) and the members of an [anonymous class](Types.md#anonymous-classes). `neura tags` lists them.
 
 Bindings are visible from their declaration to the end of their enclosing block; nested blocks introduce scopes. Duplicate names in the same scope are errors. A nested block, and a function body, may declare a name that an enclosing scope or a parameter already has; the new binding hides the outer one for the rest of its block. Whether shadowing stays allowed is an open language decision ([Status](Status.md#open-language-decisions)). Exported module and class members form their public interface; unexported members are accessible within their declaring module or class. Visibility and inheritance rules beyond these are not specified.
+
+### Reserved words
+
+Besides the keywords, these words are reserved: `record`, `last`, `virtual`, `extension`, `defer`, `using`, `scope`, `spawn`, `select`, `iterator`, `loop`, `unless`, `with`, `mut`, `sealed` and `synchronized`. Each begins its own forms where this specification gives them, and some have no form yet. A reserved word may name a member that is a value (a field, a method or function, a property, or a constant or global of a module or class), and nothing else:
+
+- directly after `.` or `?.`, as in `items.last()` and `source.iterator()`;
+- as the declared name of such a member of a class, record, interface or module;
+- as a label that names a member or a payload field: a record component in `new Span(first: 1, last: 9)`, a field in `new with (span) { last: 9 }`, a variant's named payload in `Pair.Both { first: 1, last: 2 }` and in the pattern `Pair.Both { first: a, last: end }`.
+
+Anything else a program names with one (a local, a parameter, a file-level declaration, an enum variant, a generic parameter, an import alias or a pattern's binding) is [E0284](../diagnostics/E0284.md). So is a declaration that introduces a type or a namespace (a class, record, interface, enum, type alias or module), even as a member of a module. A use of a member so named by its bare name, without a receiver, is E0284 too, `nameof(last)` included; `instance.last`, `Counter.last` for a static member and `Lists.select` for a member of a module reach it. The shorthand pattern `{ last }` binds a local named `last`, so it is E0284 too; write `{ last: end }`. A named argument of a function, `f(last: 1)`, is reported once, at the parameter. The fix that `neura check --fix` applies renames a local, a parameter, a global or a function and its uses, argument labels included, to the word with `_` appended; a type, a variant, a generic parameter, an import alias and a shorthand binding need a name chosen by hand. For a bare member use the fix writes the receiver in front (`instance.`, the class's name for a static member, the module's name for a member of a module) where that name reaches the member there.
+
+<!-- example: check -->
+```neura
+let Span = record (first: int, last: int);
+
+let widen = func(span: Span) -> Span => new Span(first: span.first, last: span.last + 1);
+```
+
+### Modifiers
+
+A modifier is a word written before what it modifies. A declaration's modifiers stand before its `let`, `const` or `last`, as in `export static const Limit = 3;` and `export override let area = func -> int => 4;`. Eight words are declaration modifiers:
+
+| Modifier | Applies to | Meaning |
+| --- | --- | --- |
+| `export` | a member of a module, class, record or interface | The member is part of the public interface. |
+| `static` | a member of a class | The member belongs to the class, not to an instance. |
+| `override` | a member of a class or module | The member replaces an inherited member of a base class or module ([Polymorphism](Polymorphism.md#subtypes-and-dynamic-dispatch)). A member that only implements an interface's requirement takes no `override` ([E0591](../diagnostics/E0591.md)). |
+| `sealed` | a class or interface | Extended or implemented only inside the module that declares it, or inside its file at top level ([Tags](Tags.md#final-and-sealed)). |
+| `synchronized` | a class or an instance method | The method, or every exported method of the class, runs under its instance's guard ([Tags](Tags.md#synchronized)). |
+| `extension` | a function in a file or module | An extension function, callable as a member of its first parameter's type ([Modules](Modules.md#extension-sets)). |
+| `mut` | nothing yet | Reserved; it modifies no declaration in this release. |
+| `proof` | a `let` that names a law | A proof of a law declared without one, or of an inherited law ([laws](../design/Laws031.md)). |
+
+The parser accepts the modifiers in any order. `neura fmt` writes them in the canonical order, `export static override sealed synchronized extension mut proof`, and keeps each a word. A modifier written twice is [E0274](../diagnostics/E0274.md), and so is a pair that does not combine:
+
+| Modifier | Does not combine with |
+| --- | --- |
+| `static` | `override`, `extension`, `synchronized` |
+| `override` | `static`, `extension`, `sealed`, `last` |
+| `extension` | `static`, `override`, `const` or `last` |
+| `proof` | every modifier but `export`, and `const` or `last` |
+
+`sealed` and `synchronized` stand for the tags `Sealed` and `Synchronized`: the compiler records them as those tags, after the tags written above the declaration, and the tag rules that name them apply, such as `.Final` with `sealed` ([E0907](../diagnostics/E0907.md)). The tags `.Sealed` and `.Synchronized` are retired ([E0294](../diagnostics/E0294.md)).
+
+A few words are modifiers in one position only, and nowhere else: `virtual` and `override` before the `get` or `set` of an accessor clause (`| virtual get:`, `| override set:`), `invariant` before `law` (`invariant law (...)`), and `reverse` before `rewrite` in a proof (`reverse rewrite`). The earlier spellings that wrote a modifier after a dot, such as `let.override`, `get.virtual` and `law.invariant`, are retired ([E0273](../diagnostics/E0273.md)); writing the word both before and after the dot is E0274. `neura check --fix` rewrites each retired form, putting the word among the modifiers already written in the canonical order.
+
+<!-- example: check -->
+```neura
+let Shape = class (
+    export let area = func -> int => 0;
+);
+
+sealed let Square = class : Shape (
+    export override let area = func -> int => 4;
+);
+
+synchronized let Counter = class (
+    let count: int = 0;
+    export let add = func -> int {
+        count = count + 1;
+        return count;
+    };
+);
+```
 
 ### Deferred assignment
 
@@ -130,7 +194,7 @@ Join alternatives with `or func` in one file, module, or class declaration. Each
 
 <!-- example: check -->
 ```neura
-let console = import:Std.Io.Console;
+import Std.Io.Console as console;
 
 let write = func(text: string) {
     write(text, text.byte_length);
@@ -166,7 +230,7 @@ let distance = func(x, y: float64, label: string) -> string {
 let clamp = func(
     // The bounds share one type.
     low, high: int,
-    #Note("the value to limit") value: int
+    .Note("the value to limit") value: int
 ) -> int {
     if (value < low) {
         return low;
@@ -202,15 +266,15 @@ An argument written `name: value` is a named argument: it gives its value to the
 
 <!-- example: run -->
 ```neura
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let schedule = func(job: string, retries: int = 3, urgent: bool = false) -> string {
     return job + " " + retries.to_string() + " " + urgent.to_string();
 };
 
 let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line(schedule("backup"));
         console.print_line(schedule("backup", urgent: true));
         console.print_line(schedule(urgent: true, job: "restore", retries: 0));
@@ -378,11 +442,11 @@ Signatures, captures, and local types in a closure can mention the type paramete
 
 The operand is one call of a function, a method, a static function, or a function value. A block, a `new` expression, `spawn`, an optional-chained call, and any other expression are [E0219](../diagnostics/E0219.md), and the call's result type must be `void` ([E0471](../diagnostics/E0471.md)), because nothing can read a deferred call's result. `defer` is written in a function body, a lambda, a constructor or a destructor; at file level it is [E0472](../diagnostics/E0472.md). A trap in a deferred call ends the run, and the deferred calls registered before it do not run: nothing runs after a trap or `Process.exit`.
 
-`defer` is a keyword only at the start of a statement and before a name, `{`, `new` or `spawn`. Everywhere else it is an ordinary identifier, so `defer(x);` calls a function named `defer`.
+`defer` is a [reserved word](#reserved-words): it begins this statement at the start of a statement before a name, `{`, `new` or `spawn`, and it names only a member.
 
 <!-- example: check -->
 ```neura
-let console = import:Std.Io.Console;
+import Std.Io.Console as console;
 
 let Audit = class (
     export let end_section = func(name: string) -> void {
@@ -408,13 +472,13 @@ let import_items = func(audit: Audit, count: int) -> int {
 
 A failed close is never ignored, so `using` is written in a function or lambda that returns `Result<T>` ([E0473](../diagnostics/E0473.md)). Its `T` holds no storage that belongs to the frame, such as an array: a returned value passes through the close, which may replace it. This holds for `Result<int[]>` as written and for a generic `Result<T>` that a call such as `read<int[]>(...)` makes one; return a list instead. On a `return`, the returned value is combined with the close by the rule of `Std.Io.Closeable.release`: a successful close leaves it unchanged; a failed close after `Ok` returns the close error; a failed close after `Err` returns a `Context` error whose cause is the original error and whose message is `closing the resource also failed: ` and the close error's message. Two nested blocks apply the rule innermost first. On falling off the end, `break` or `continue`, a failed close returns its error from the function, after the cleanups of the enclosing blocks; execution does not go on as if it had succeeded. The resource stays closed when `close` fails.
 
-The resource may not leave its block ([E0475](../diagnostics/E0475.md)): it is not returned, stored outside the block, sent on a channel, captured by a function value that a callee retains, or passed to a parameter whose [retention summary](../IrOptimization.md#effect-summaries) is "retained elsewhere" or unknown. A value that retains it, such as a reader built over it, is scoped with it. A `spawn` that captures it belongs in a `scope` inside the `using` block, which joins the task before the close. The form binds one resource, without a type annotation, and its block takes no `;` ([E0220](../diagnostics/E0220.md)). `using` is a keyword only at the start of a statement before `(`, a name and `=`, or before a balanced `(...)` and `{`; elsewhere it is an ordinary identifier.
+The resource may not leave its block ([E0475](../diagnostics/E0475.md)): it is not returned, stored outside the block, sent on a channel, captured by a function value that a callee retains, or passed to a parameter whose [retention summary](../IrOptimization.md#effect-summaries) is "retained elsewhere" or unknown. A value that retains it, such as a reader built over it, is scoped with it. A `spawn` that captures it belongs in a `scope` inside the `using` block, which joins the task before the close. The form binds one resource, without a type annotation, and its block takes no `;` ([E0220](../diagnostics/E0220.md)). `using` is a [reserved word](#reserved-words): it begins this statement at the start of a statement before `(`, a name and `=`, or before a balanced `(...)` and `{`, and it names only a member.
 
 <!-- example: check -->
 ```neura
-let files = import:Std.Fs.File;
-let paths = import:Std.Fs.Path;
-let.promote _ = import:Std.Core.Result;
+import Std.Fs.File as files;
+import Std.Fs.Path as paths;
+import * from Std.Core.Result;
 
 let first_bytes = func(path: paths.Path) -> Result<int> {
     using (source = files.open(path, files.OpenMode.Read)?) {
@@ -438,7 +502,7 @@ A generator that reads outer bindings keeps them in its state, which lives as lo
 
 <!-- example: check -->
 ```neura
-let sequence = import:Std.Collections.Sequence;
+import Std.Collections.Sequence as sequence;
 
 let squares = iterator(count: int) -> int {
     for (let index = 0; index < count; index++) {
@@ -468,7 +532,7 @@ Neura supports pre-test, post-test, infinite, three-part, and for-each loops. Th
 
 <!-- example: check -->
 ```neura
-let console = import:Std.Io.Console;
+import Std.Io.Console as console;
 
 let sum_to = func(limit: int32, names: string[list]) -> int32 {
     let total: int32 = 0;
@@ -509,7 +573,7 @@ For an `Iterable<T>`, the loop evaluates its source once and calls `iterator()` 
 
 A call can run as a *task*: an independently suspendable call that shares no mutable state with the task that started it. Three forms start tasks, wait for them, and choose between waits. [Concurrency](Concurrency.md) specifies them together with the runtime, the library, and the status of each part.
 
-`scope`, `spawn`, and `select` are contextual words. The lexer produces identifiers for them, and the parser reads them as these forms only in the positions below. Everywhere else they are ordinary names, so `let scope = 3;`, `spawn(x)`, and a module member named `select` keep their meaning.
+`scope`, `spawn`, and `select` are [reserved words](#reserved-words). The parser reads them as these forms in the positions below; they name only a member, so a module member named `select` is reached as `Module.select`, and `let scope = 3;` is [E0284](../diagnostics/E0284.md).
 
 ```text
 scope-statement  = "scope" [ "(" identifier ")" ] block
@@ -542,7 +606,7 @@ The parent evaluates the callee, a method's receiver, and then the arguments fro
 
 <!-- example: check -->
 ```neura
-let console = import:Std.Io.Console;
+import Std.Io.Console as console;
 
 let say = func(text: string) -> int {
     console.print_line(text);
@@ -573,9 +637,9 @@ At the default quantum, `report()` prints `parent continues`, then `left task` a
 
 <!-- example: run -->
 ```neura
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let channels = import:Std.Concurrent.Channel;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Concurrent.Channel as channels;
 
 let drain = func(inbox: channels.Receiver<int>, spare: channels.Receiver<int>) {
     for (let round: int = 0; round < 3; round++) {
@@ -600,7 +664,7 @@ let drain = func(inbox: channels.Receiver<int>, spare: channels.Receiver<int>) {
 };
 
 let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let [inbox_sender, inbox, inbox_closer] = channels.open<int>(1);
         let [spare_sender, spare, spare_closer] = channels.open<int>(1);
         inbox_sender.send(1);
@@ -625,7 +689,7 @@ A `Task<T>` or `Scope`, and an array, list, or tuple of them, is *scope-bound* a
 
 <!-- example: check -->
 ```neura
-let cancellation = import:Std.Concurrent.Cancellation;
+import Std.Concurrent.Cancellation as cancellation;
 
 let count_until_stopped = func -> int {
     let laps = 0;
@@ -717,14 +781,14 @@ A conditional expression `condition ? when_true : when_false` evaluates its Bool
 
 <!-- example: run -->
 ```neura
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let greet = func(name: string, count: int) -> string =>
     "Hello, " .. name .. "! You have " .. count.to_string() .. " messages.";
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line(greet("Ada", 3));
         console.print_line(("[" .. "x") .. "]");
         return program.ExitCode.Ok;
@@ -757,8 +821,8 @@ A character outside ASCII, such as `'é'`, and a `\u{...}` escape above `\u{FF}`
 
 <!-- example: run -->
 ```neura
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let count = func(text: string, wanted: byte) -> int {
     let found = 0;
@@ -771,7 +835,7 @@ let count = func(text: string, wanted: byte) -> int {
 };
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let letter = 'A';
         let code: int32 = '\n';
         console.print_line((letter + 1).to_string() + " " + code.to_string() + " " +
@@ -801,11 +865,11 @@ A string is UTF-8 text, so the bytes that a literal's `\x` escapes and character
 
 <!-- example: run -->
 ```neura
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let same = "caf\u{E9}" == "café" && "\xC3\xA9" == "\u{e9}" && "\u{1F600}" == "😀";
         console.print_line(same.to_string() + " " + "it\'s".byte_length.to_string() + " " + "a\0b".byte_length.to_string());
         let latin: byte = '\u{E9}';
@@ -840,15 +904,15 @@ let owner_name = func(pet: Pet) -> string => pet?.owner?.name ?? "nobody";
 
 <!-- example: run -->
 ```neura
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let report = func(name: string, paid: float64, items: int) -> string {
     return $"{name}: {items:>4} items, {paid:.2f} paid, {{braces}}";
 };
 
 let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let width = 8;
         console.print_line(report("order", 12.5, 3));
         console.print_line($"[{"right":>{width}}] {$"nested {width}"}");
@@ -901,14 +965,14 @@ let kind = nameof(Invoice);          // "Invoice"
 
 <!-- example: run -->
 ```neura
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let Shape = class ( );
 let Circle = class : Shape ( );
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let shape: Shape = new Circle();
         let none: Shape = nil;
         let held: any = 7 as int64;
@@ -941,8 +1005,8 @@ true
 
 <!-- example: run -->
 ```neura
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let sign = func(x: int) -> string {
     return if (x > 0) -> "Positive";
@@ -956,7 +1020,7 @@ let label = func(name: string) -> string {
 };
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line(sign(4) + " " + sign(0) + " " + sign(-1) + " " + label("") + " " + label("Ada"));
         return program.ExitCode.Ok;
     };
@@ -971,7 +1035,7 @@ Positive Zero Negative anonymous Ada
 | --- | --- |
 | `return if (c1) -> v1; else if (c2) -> v2; else -> v3;` | It returns the value of the conditional `c1 ? v1 : c2 ? v2 : v3`: the conditions are evaluated in order until one holds, and only the selected value is evaluated and returned. Each arm is checked against the function's result type, which is the conditional's type, so arms of two classes that share an interface the function returns are accepted. An arm that leaves the function itself, such as one with postfix `?`, leaves from inside the arm. It behaves as `if (c1) { return v1; } else if (c2) { return v2; } else { return v3; }`. The `;` after a non-final arm is optional, so `return if (c) -> a else -> b;` is the same statement. The final `else` is required. |
 | `return v unless g;` | The `bool` guard is evaluated first; when it is true nothing happens, otherwise `v` is evaluated and returned. It is `if (!(g)) { return v; }`. The guard covers the whole value, including a `return if` or a `return match`. |
-| `unless` is a guard only after a complete return value. | Elsewhere it is an ordinary name: `return unless;` and `return unless(x);` use a binding or function named `unless`, and `return unless unless flag;` is guarded by `flag`. A bare `return;` takes no guard. |
+| `unless` is a guard only after a complete return value. | It is a [reserved word](#reserved-words), so it names only a member. A bare `return;` takes no guard. |
 | A guarded return can fall through. | It does not end a function that returns a value (`E0405`); a `return if` with its final `else` always returns. |
 | Arms are `-> value`. | A missing `->`, a missing final `else`, and an arm written as a block are `E0264`. Arms written as blocks that `yield` a value wait for the lifetime milestone. |
 
@@ -980,3 +1044,35 @@ Positive Zero Negative anonymous Ada
 A comparison can use one subject and several alternatives. For example, `x == 0 or 1 or 2` tests whether `x` equals any of those values, and `x != 0 and 1` tests whether it differs from both. The subject is evaluated once. Each alternative is evaluated left to right and compared with the captured subject using the original operator. An `or` chain stops at the first true comparison. An `and` chain stops at the first false comparison.
 
 The chain consumes its alternatives before the surrounding `&&` or `||`. An alternative can be an arithmetic or bitwise expression. Use parentheses around comparisons that follow a chain connector. Each chain uses a single connector throughout. Join independent comparisons with `&&` or `||`, as in `x == 0 && y == 1`.
+
+## Limits
+
+A program is accepted or rejected by its text alone: the limits below are constants of the language, the same on every platform. The compiler runs its work on a thread whose stack has the same explicit size everywhere, 2 GiB, and each limit is chosen so that the deepest walk the compiler makes over a program at that limit uses at most a quarter of it. Only the commands that parse or lower source start that thread ([Tooling](Tooling.md#the-compilers-thread)).
+
+| Limit | Value | Past it |
+| --- | --- | --- |
+| Syntax nesting | 4,096 levels | [E0809](../diagnostics/E0809.md) |
+| Lowering nesting | 6,144 levels | [E0810](../diagnostics/E0810.md) |
+| NeuraIR written to a `.nir` file | 1,024 levels of nodes and types together | [E0811](../diagnostics/E0811.md), see [the format](../NirFormat.md) |
+| Interpolated strings inside one another | 8 | [E0227](../diagnostics/E0227.md) |
+| Template elements inside one another | 255 | [E1015](../diagnostics/E1015.md) |
+| Generic specialization | 32 nested instances, 4,096 instances, 4,096 parts of one instance's type arguments | [E0808](../diagnostics/E0808.md), see [Polymorphism](Polymorphism.md) |
+
+**Syntax nesting.** The parser counts one level for each expression, statement, declaration, type, pattern, tag argument, law proposition, proof step and template element that is inside another, and one more for each operator of a chain that it reads from left to right: each binary operator of `a + b + c`, each call, member access, optional access, index and postfix `?` of `a.b(c)[d]?`, each `as` and `is`, each `??`, and the `? :` of a conditional. A parenthesized expression counts as an expression, so the `1` of a file-level `let v = ((1));` is at level 5: its statement, its declaration, its initializer and one level for each parenthesis. For example, a file-level `let` holds at most 4,093 nested parentheses or a chain of 4,092 `+` operators, and the body of a program's `main` 4,090 nested calls, 1,363 nested lambdas called in place, or 2,045 chained `.to_string()` calls. The parser reports the first construct that would be level 4,097 and checks nothing after it. The holes of a template continue the count of the element that holds them. An [external template](../apps/Html.md#external-templates) is counted as a file of its own: its outermost element is at level 1, where the same template written in the source file continues the count of the declaration that holds it.
+
+**Lowering nesting.** Lowering counts one level for each expression, statement, type, pattern and law item it lowers inside another, one more for each `if`, and one for each declaration it lowers or resolves inside another. A declaration whose type or value is used before lowering has resolved it is resolved at its first use, inside the declaration that uses it, so a chain of such uses nests: in `let a = b; let b = c; ...`, or in enums declared before the enums they hold, each declaration of the chain is lowered inside the one before, and the levels of all of them count together. Declaring each declaration before its uses keeps the chain flat. A cycle of declarations, such as enums that hold one another, nests as deep as the cycle is long. The code that lowering produces may nest at most as deep, so the arms of one `match` and the comparisons of one comparison chain, which lower one inside the next, count one level each. For example, a chain of aliases `let A0 = A1; let A1 = A2; ...` declared before their targets may be 3,071 long, and so may a chain or a cycle of enums whose payloads name the next enum; a `match` may have 6,141 arms. Some statements lower into more levels than they parse into, so lowering's limit is the one they reach first: the body of `main` holds 3,070 nested `if` blocks, 3,069 nested `for` loops or 2,047 nested `match` expressions, and a chain of 3,070 `?.` accesses or `??` operators.
+
+**Guaranteed nesting.** The table gives the depth to which each construct can be relied on to nest, written in a file-level declaration or in the body of a function declared in a file-level module. Each number is the smallest boundary of its row, rounded down, so it holds on every platform and leaves room for the code around the construct; code that is itself nested deeply leaves fewer levels for what is inside it. Every construct in the table nests at least 1,000 deep. Constructs it does not name, such as array literals, index chains or `? :`, have no guaranteed depth beyond the syntax and lowering limits, and interpolated strings, template elements and generic instances keep the smaller limits of the first table.
+
+| Construct | Guaranteed |
+| --- | --- |
+| Parentheses; the operators of one chain, such as `1 + 1 + ...` or `a as int as int ...`; nested calls; `!`; nested `while` loops and blocks that `defer` a call; nested patterns; tuple types; nested modules; parentheses in an interpolation hole or a test | 4,000 levels |
+| Nested `if` blocks, `for` loops and `for ... in` loops; chains of `?.` accesses and `??` operators | 3,000 levels |
+| Chains of aliases, of enums whose payloads name the next enum, and cycles of such enums, each declared before the declaration it names | 3,000 declarations |
+| Chained method calls, such as `s.to_string().to_string()`; nested `match` expressions | 2,000 levels |
+| Nested lambdas, each called in place | 1,000 levels |
+| The arms of one `match`; the comparisons of one comparison chain | 6,000 |
+
+Levels of different constructs add up, and so do the levels of declarations resolved inside one another: four enums, each declared before the enum it holds and holding it in a tuple type 2,000 deep, pass lowering's limit, although each tuple type alone is far within it.
+
+**A walk that no limit counts.** When a chain of enums is declared in order, each holding the enum declared before it, nothing is resolved inside anything and lowering's limit does not count the chain. Using the value members of its last enum, such as `to_string`, makes the compiler check them one enum inside the next. Its stack holds such a chain up to about 6.7 million enums; a longer one would overflow the stack and crash the compiler.

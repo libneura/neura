@@ -1,9 +1,9 @@
-let.promote _ = import:Std.Core.Comparable;
-let.promote _ = import:Std.Core.Error;
-let hashing = import:Std.Core.Hash;
-let.promote _ = import:Std.Net.Core.NetAddress;
-let.promote _ = import:Std.Core.Ordering;
-let.promote _ = import:Std.Core.Result;
+import * from Std.Core.Comparable;
+import * from Std.Core.Error;
+import Std.Core.Hash as hashing;
+import * from Std.Net.Core.NetAddress;
+import * from Std.Core.Ordering;
+import * from Std.Core.Result;
 
 /// @brief IPv4 addresses (RFC 791): the 32-bit value, dotted-decimal text, and the special-purpose ranges of
 /// RFC 1918, RFC 3927, RFC 5737 and RFC 5771.
@@ -88,7 +88,7 @@ export let Ipv4Addr = module (
         };
 
         /// @brief Tests whether another address is an `Ipv4Addr` with the same value.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: Ipv4Addr) {
                 return false;
             }
@@ -97,11 +97,11 @@ export let Ipv4Addr = module (
 
         /// @brief Combines 17 with the value.
         .Pure
-        export let.override hash_code = func -> uint32 => hashing.combine(17, bits);
+        export override let hash_code = func -> uint32 => hashing.combine(17, bits);
 
         /// @brief The dotted-decimal form, for example `192.0.2.1`.
         .Pure
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             octet(0).to_string() .. "." .. octet(1).to_string() .. "." .. octet(2).to_string() .. "."
             .. octet(3).to_string();
 

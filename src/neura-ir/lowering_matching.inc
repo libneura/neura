@@ -48,6 +48,49 @@ std::string article(const std::string& text) {
     return (vowel ? "an " : "a ") + text;
 }
 
+// Whether a statement region holds a yield, where lower_generator_body looks
+// for one: in the bodies and alternatives of its statements.
+bool holds_yield(std::span<const IrNode> nodes) {
+    return std::ranges::any_of(nodes, [](const IrNode& item) {
+        return item.op == IrOp::Yield || holds_yield(item.body) || holds_yield(item.alternative);
+    });
+}
+
+// Whether `nodes` unpack the any that `local` holds.
+bool unpacks(std::span<const IrNode> nodes, SymbolId local) {
+    return std::ranges::any_of(nodes, [&](const IrNode& item) {
+        return (item.op == IrOp::AnyUnpack && !item.operands.empty() && item.operands.front().op == IrOp::Load &&
+                item.operands.front().symbol == local) ||
+               unpacks(item.operands, local) || unpacks(item.body, local) || unpacks(item.alternative, local);
+    });
+}
+
+// The saved subject of a type test of an any, which the arms' tests and
+// unpacks read, in a block of its own when an arm yields: a generator keeps
+// a local whose scope holds a yield in its state, and an unpack reads only a
+// constant local. `body` is the statement's: `save` and the tests that read
+// the subject from `first`, then what follows from `rest`; each caller
+// passes the index at which it pushed the save. Only a subject
+// that is unpacked and followed by a yield is moved, so a statement that
+// built before builds to the same image.
+void scope_any_subject(std::vector<IrNode>& body, std::size_t save, std::size_t first, std::size_t rest) {
+    const auto local = body[save].symbol;
+    const std::span<const IrNode> all(body);
+    if (body[save].op != IrOp::Initialize || body[save].operands.empty() ||
+        body[save].operands.front().type.kind != TypeKind::Any || !unpacks(all.subspan(first, rest - first), local) ||
+        !holds_yield(all.subspan(rest)))
+        return;
+    auto scoped = node(IrOp::Block, body[save].span);
+    scoped.body.push_back(std::move(body[save]));
+    for (auto i = first; i < rest; ++i) scoped.body.push_back(std::move(body[i]));
+    std::vector<IrNode> result;
+    for (std::size_t i = 0; i < first; ++i)
+        if (i != save) result.push_back(std::move(body[i]));
+    result.push_back(std::move(scoped));
+    for (auto i = rest; i < body.size(); ++i) result.push_back(std::move(body[i]));
+    body = std::move(result);
+}
+
 } // namespace
 
 // The steps of one arm's phase one, in written order: a statement, or a
@@ -225,6 +268,7 @@ Lowering::CoverPattern Lowering::lower_pattern(const PatternSyntax& pattern, con
                                                std::vector<PatternStep>& steps,
                                                std::vector<IrNode>& declarations, Context& context,
                                                SymbolId owner) {
+    const Nest nest(*this, pattern.span);
     using Kind = PatternSyntax::Kind;
     const auto& type = value.type;
     switch (pattern.kind) {
@@ -238,6 +282,7 @@ Lowering::CoverPattern Lowering::lower_pattern(const PatternSyntax& pattern, con
         if (type.kind == TypeKind::Void)
             throw Diagnostic(pattern.span, "a pattern cannot bind a value of type void").with_code("E0416");
         const auto local = add(SymbolKind::Local, pattern.name, pattern.name_span, owner);
+        if (pattern.shorthand) shorthand_bindings_.insert(local);
         names.emplace(pattern.name, local);
         symbol(local).type = type;
         symbol(local).constant = true;
@@ -411,6 +456,7 @@ Lowering::IsCover Lowering::is_pattern(const PatternSyntax& pattern, const IrNod
         reject_erasure(subject, tested, pattern.span);
         auto& names = context.scopes.back();
         const auto local = add(SymbolKind::Local, pattern.name, pattern.name_span, owner);
+        if (pattern.shorthand) shorthand_bindings_.insert(local);
         names.emplace(pattern.name, local);
         symbol(local).type = tested;
         symbol(local).constant = true;
@@ -459,6 +505,7 @@ Lowering::IsCover Lowering::any_pattern(const PatternSyntax& pattern, const IrNo
     }
     if (pattern.kind == Kind::Binding) {
         const auto bound_local = add(SymbolKind::Local, pattern.name, pattern.name_span, owner);
+        if (pattern.shorthand) shorthand_bindings_.insert(bound_local);
         context.scopes.back().emplace(pattern.name, bound_local);
         symbol(bound_local).type = tested;
         symbol(bound_local).constant = true;
@@ -539,6 +586,7 @@ IrNode Lowering::general_match(const Statement& stmt, Context& context, bool pro
     auto save = node(IrOp::Initialize, subject.span);
     save.symbol = temporary;
     save.operands.push_back(std::move(subject));
+    const auto saved_at = result.body.size();
     result.body.push_back(std::move(save));
     auto unset = node(IrOp::Initialize, stmt.span);
     unset.symbol = selected;
@@ -633,7 +681,9 @@ IrNode Lowering::general_match(const Statement& stmt, Context& context, bool pro
         throw error;
     }
     for (auto& item : declarations) result.body.push_back(std::move(item));
+    const auto tests_at = result.body.size();
     for (auto& item : tests) result.body.push_back(std::move(item));
+    const auto tests_end = result.body.size();
 
     // Phase two: the selected arm's result.
     std::optional<IrType> match_type;
@@ -667,6 +717,7 @@ IrNode Lowering::general_match(const Statement& stmt, Context& context, bool pro
         remaining = std::move(branch);
     }
     result.body.push_back(std::move(remaining));
+    scope_any_subject(result.body, saved_at, tests_at, tests_end);
     return result;
 }
 
@@ -785,12 +836,16 @@ IrNode Lowering::narrowing_if(const Statement& stmt, Context& context, std::vect
         region.clear();
         region.push_back(std::move(branch));
     }
+    const auto saved_at = result.body.size();
     for (auto& item : head) result.body.push_back(std::move(item));
     auto unset = node(IrOp::Initialize, stmt.span);
     unset.symbol = selected;
     unset.operands.push_back(arm_index(arms, stmt.span));
     result.body.push_back(std::move(unset));
     const auto declared_at = result.body.size();
+    const bool head_saved = !head.empty();
+    const auto region_size = region.size();
+    const auto declared = declarations.size();
     for (auto& item : region) result.body.push_back(std::move(item));
     // The `_` arm.
     auto pending = node(IrOp::Branch, stmt.span);
@@ -832,6 +887,12 @@ IrNode Lowering::narrowing_if(const Statement& stmt, Context& context, std::vect
     } else {
         result.body.insert(result.body.begin() + static_cast<std::ptrdiff_t>(declared_at),
                            std::make_move_iterator(declarations.begin()), std::make_move_iterator(declarations.end()));
+    }
+    // A first narrowing's subject is saved ahead of the steps; the steps end
+    // before the `_` arm's branch.
+    if (head_saved) {
+        const auto steps_at = escapes ? declared_at : declared_at + declared;
+        scope_any_subject(result.body, saved_at, steps_at, steps_at + region_size);
     }
     return result;
 }

@@ -1,7 +1,7 @@
-let.promote _ = import:Std.Crypto.Algorithm;
-let crypto_policy = import:Std.Crypto.Core.CryptoPolicy;
-let.promote _ = import:Std.Crypto.ExtendableOutput;
-let words = import:Std.Crypto.Internal.Words;
+import * from Std.Crypto.Algorithm;
+import Std.Crypto.Core.CryptoPolicy as crypto_policy;
+import * from Std.Crypto.ExtendableOutput;
+import Std.Crypto.Internal.Words as words;
 
 /// @brief BLAKE3: hashing, keyed hashing, key derivation and extendable output (Stdlib.md section 21.4).
 ///
@@ -152,7 +152,7 @@ export let Blake3 = module (
             return out;
         };
 
-        export let.override to_string = func -> string => "Blake3.Node(<redacted>)";
+        export override let to_string = func -> string => "Blake3.Node(<redacted>)";
     );
 
     /// @brief A running BLAKE3 hash in one of its three modes. `finish` returns 32 bytes; `squeeze` and `read`
@@ -280,7 +280,7 @@ export let Blake3 = module (
             return out;
         };
 
-        export let.override to_string = func -> string => "BLAKE3(<redacted>)";
+        export override let to_string = func -> string => "BLAKE3(<redacted>)";
     );
 
     /// @brief The first `length` bytes of the BLAKE3 hash of the bytes.

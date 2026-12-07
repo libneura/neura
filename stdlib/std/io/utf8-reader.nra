@@ -1,6 +1,6 @@
-let bytes = import:Std.Io.Internal.Bytes;
-let.promote _ = import:Std.Core.Optional;
-let result = import:Std.Core.Result;
+import Std.Io.Internal.Bytes as bytes;
+import * from Std.Core.Optional;
+import Std.Core.Result as result;
 
 /// @brief Reads UTF-8 text from a byte source (Stdlib.md section 11.1), requesting up to 8,192 bytes at a time.
 /// Invalid UTF-8 fails with InvalidData.
@@ -171,7 +171,7 @@ export let Utf8Reader = module (
             result.Result<Optional<uint32>>.Err(bytes.invalid_utf8(""));
 
         /// @brief Names the reader.
-        export let.override to_string = func -> string => "Utf8Reader";
+        export override let to_string = func -> string => "Utf8Reader";
     );
 
     /// @brief Creates a UTF-8 reader over the supplied byte source.

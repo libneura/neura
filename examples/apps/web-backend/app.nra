@@ -3,15 +3,15 @@
 // server echoes with POST /api/echo. A reverse proxy serves the bundle and passes /api/ to neura-server-host, so
 // the page and the server share one origin. Each call runs as a command, so the page keeps taking input while it
 // waits, and its outcome is shown in the status line.
-let commands = import:Std.Ui.Commands;
-let console = import:Std.Io.Console;
-let error = import:Std.Core.Error;
-let http = import:Std.Net.Http.Fetch;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
-let strings = import:Std.Text.Strings;
-let ui = import:Std.Ui;
-let web = import:Std.Web;
+import Std.Ui.Commands as commands;
+import Std.Io.Console as console;
+import Std.Core.Error as error;
+import Std.Net.Http.Fetch as http;
+import Std.Program as program;
+import Std.Core.Result as result;
+import Std.Text.Strings as strings;
+import Std.Ui as ui;
+import Std.Web as web;
 
 const PageStyles = css {
     .page { font-family: system-ui, sans-serif; max-width: 30rem; margin: 3rem auto; }
@@ -55,13 +55,13 @@ let Call = class (
 
     export let init = func(method: string, path: string, body: string) => set;
 
-    export let.override to_string = func -> string => method + " " + path;
+    export override let to_string = func -> string => method + " " + path;
 
-    export let.override equals = func(other: class) -> bool =>
+    export override let equals = func(other: class) -> bool =>
         other is Call && (other as Call).method == method && (other as Call).path == path
         && (other as Call).body == body;
 
-    export let.override hash_code = func -> uint32 => (method + " " + path + " " + body).hash_code();
+    export override let hash_code = func -> uint32 => (method + " " + path + " " + body).hash_code();
 );
 
 // Percent-encodes `text` for a query value: unreserved ASCII stays, every other byte becomes %XX.
@@ -118,7 +118,7 @@ let describe = func(state: commands.CommandState<string>) -> string => match (st
 };
 
 let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         last name = new ui.State<string>("Ada");
         last message = new ui.State<string>("");
         last call = new commands.Command<Call, string>(send_call);

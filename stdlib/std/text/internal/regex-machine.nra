@@ -1,4 +1,4 @@
-let parser = import:Std.Text.Internal.RegexParser;
+import Std.Text.Internal.RegexParser as parser;
 
 /// @brief The regular expression compiler and Pike machine (Stdlib.md section 8.4).
 ///
@@ -59,7 +59,7 @@ export let RegexMachine = module (
         export let stack_caps: (int[list])[list] = new;
 
         /// @brief Names the program and its instruction count.
-        export let.override to_string = func -> string => "Program(" .. insts.length.to_string() .. " instructions)";
+        export override let to_string = func -> string => "Program(" .. insts.length.to_string() .. " instructions)";
     );
 
     /// @brief Compiles a syntax tree with `groups` capturing groups.
@@ -239,7 +239,7 @@ export let RegexMachine = module (
         };
 
         /// @brief Names the compiler and its instruction count.
-        export let.override to_string = func -> string => "Compiler(" .. insts.length.to_string() .. " instructions)";
+        export override let to_string = func -> string => "Compiler(" .. insts.length.to_string() .. " instructions)";
     );
 
     /// @brief A class instruction with its ASCII members as a 128-bit set, so that matching an ASCII scalar is

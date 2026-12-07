@@ -1,16 +1,16 @@
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Crypto.Algorithm;
-let.promote _ = import:Std.Crypto.PrivateKey;
-let constant_time = import:Std.Crypto.Core.ConstantTime;
-let crypto_policy = import:Std.Crypto.Core.CryptoPolicy;
-let drbg = import:Std.Crypto.Random.ChaCha20Drbg;
-let entropy = import:Std.Crypto.Random.Entropy;
-let error = import:Std.Core.Error;
-let mp = import:Std.Crypto.Internal.Mp;
-let groups = import:Std.Crypto.Internal.OprfGroup;
-let secret = import:Std.Crypto.Core.SecretBytes;
-let words = import:Std.Crypto.Internal.Words;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
+import * from Std.Crypto.Algorithm;
+import * from Std.Crypto.PrivateKey;
+import Std.Crypto.Core.ConstantTime as constant_time;
+import Std.Crypto.Core.CryptoPolicy as crypto_policy;
+import Std.Crypto.Random.ChaCha20Drbg as drbg;
+import Std.Crypto.Random.Entropy as entropy;
+import Std.Core.Error as error;
+import Std.Crypto.Internal.Mp as mp;
+import Std.Crypto.Internal.OprfGroup as groups;
+import Std.Crypto.Core.SecretBytes as secret;
+import Std.Crypto.Internal.Words as words;
 
 /// @brief Oblivious PRFs in RFC 9497 with five prime-order ciphersuites and batched evaluation.
 /// Context and wire data are bound to the selected mode. Bind a verifiable client to an authenticated
@@ -260,7 +260,7 @@ export let Oprf = module (
         /// @brief Compares the ordered evaluated elements and proof by value.
         /// @see [Std.Crypto.Advanced.Oprf](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Advanced-Oprf)
         .Since("0.3.0")
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: Evaluation) {
                 return false;
             }
@@ -278,7 +278,7 @@ export let Oprf = module (
         /// @brief Hashes the ordered evaluated elements and proof.
         /// @see [Std.Crypto.Advanced.Oprf](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Advanced-Oprf)
         .Since("0.3.0")
-        export let.override hash_code = func -> uint32 {
+        export override let hash_code = func -> uint32 {
             let hash: uint32 = 49;
             for (let element in elements) {
                 for (let byte in element) {
@@ -294,7 +294,7 @@ export let Oprf = module (
         /// @brief The response type without the wire data.
         /// @see [Std.Crypto.Advanced.Oprf](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Advanced-Oprf)
         .Since("0.3.0")
-        export let.override to_string = func -> string => "Oprf.Evaluation";
+        export override let to_string = func -> string => "Oprf.Evaluation";
     );
 
     /// @brief One client exchange. The state owns each input and blind until finalization or discard.
@@ -410,7 +410,7 @@ export let Oprf = module (
         /// @brief A fixed placeholder for the private exchange.
         /// @see [Std.Crypto.Advanced.Oprf](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Advanced-Oprf)
         .Since("0.3.0")
-        export let.override to_string = func -> string => "Oprf.BlindState(<redacted>)";
+        export override let to_string = func -> string => "Oprf.BlindState(<redacted>)";
     );
 
     let configured_key = func(group: groups.Group, mode: Mode, server_key: uint8[list]) -> class {
@@ -524,7 +524,7 @@ export let Oprf = module (
         /// @brief The client type without a printed key or transcript.
         /// @see [Std.Crypto.Advanced.Oprf](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Advanced-Oprf)
         .Since("0.3.0")
-        export let.override to_string = func -> string => "Oprf.Client";
+        export override let to_string = func -> string => "Oprf.Client";
     );
 
     let wipe_bytes = func(items: uint8[list][list]) {
@@ -715,7 +715,7 @@ export let Oprf = module (
         /// @brief A fixed placeholder for the private server key.
         /// @see [Std.Crypto.Advanced.Oprf](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Advanced-Oprf)
         .Since("0.3.0")
-        export let.override to_string = func -> string => "Oprf.Server(<redacted>)";
+        export override let to_string = func -> string => "Oprf.Server(<redacted>)";
     );
 
     /// @brief RFC 9497 DeriveKeyPair with a 32-byte seed and separate key-derivation info.

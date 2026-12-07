@@ -1,8 +1,8 @@
 // Parameter defaults that are payload-free variants of generic enums
 // (docs/design/Calls030.md): each instance of the enum names its own copy of
 // the variant, so the default survives specialization (E0899 regression).
-let optional = import:Std.Core.Optional;
-let test = import:Std.Test;
+import Std.Core.Optional as optional;
+import Std.Test as test;
 
 let DefaultVariantTests = module (
     let Maybe = enum<T> (Nothing, Just(T));

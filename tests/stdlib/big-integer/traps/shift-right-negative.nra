@@ -1,9 +1,9 @@
 // status: 134
 // stderr: explicit program failure \(trap reason 3\): invalid argument: negative shift count
-let big = import:Std.Math.BigInteger;
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
+import Std.Math.BigInteger as big;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Core.Result as result;
 
 export let Main = module:program.Entry (
     let test_bit_probe: int64 = 5;
@@ -17,7 +17,7 @@ export let Main = module:program.Entry (
         return limbs;
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line("before");
         console.print_line(big.Ten.shift_right(-1).to_string());
         console.print_line("unreachable");

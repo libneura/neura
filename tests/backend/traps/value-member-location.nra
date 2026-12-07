@@ -1,0 +1,26 @@
+// status: 139
+// stderr: frame depth limit exceeded: .* called from value-member-location[.]nra:23:28
+// The generated to_string of a tree nested 20,000 levels deep through its first payload calls itself once per level
+// and reaches the frame limit inside a generated function, which has no source line of its own: the trap names the
+// line of the nearest frame that has one, the call of to_string, as the caller's.
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let Tree = enum (Leaf(int), Node(Tree, Tree));
+
+let build = func(count: int) -> Tree {
+    let tree = Tree.Leaf(0);
+    for (let i in 0 .. count) {
+        tree = Tree.Node(tree, Tree.Leaf(i));
+    }
+    return tree;
+};
+
+let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let tree = build(20000);
+        console.print_line("built");
+        console.print_line(tree.to_string());
+        return program.ExitCode.Ok;
+    };
+);

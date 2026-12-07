@@ -26,12 +26,12 @@ export let Shapes = module (
 '''
 
 APP = '''
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let shapes = import:{source};
+import Std.Io.Console as console;
+import Std.Program as program;
+import {source} as shapes;
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {{
+    export override let main = func(args: string[]) -> program.ExitCode {{
         let a = new shapes.Point(1, 2);
         let segment = new shapes.Segment(a, new shapes.Point(3, 4), "s");
         let same = new shapes.Segment(new shapes.Point(1, 2), new shapes.Point(3, 4), "s");
@@ -67,6 +67,16 @@ def segment_hash():
     return combine([combine([1, 2]), combine([3, 4]), text])
 
 
+
+def newest_nir_minor():
+    """The newest NeuraIR minor version this reader accepts, from src/neura-ir/nir_format.hpp."""
+    header = (pathlib.Path(__file__).resolve().parents[2] / 'src' / 'neura-ir' / 'nir_format.hpp').read_text()
+    constants = dict(re.findall(r'constexpr std::uint16_t (\w+) = (\w+);', header))
+    value = constants['nir_minor_version']
+    while not value.isdigit():
+        value = constants[value]
+    return int(value)
+
 class RecordBoundaryTests(unittest.TestCase):
     def setUp(self):
         self.scratch = tempfile.TemporaryDirectory()
@@ -91,10 +101,10 @@ class RecordBoundaryTests(unittest.TestCase):
         # and a derived module's functions carry its name; nothing claims
         # the `record` or `derive` spelling. Without names none is shown.
         (self.directory / 'decompiled.nra').write_text('''
-let console = import:Std.Io.Console;
-let json = import:Std.Encoding.Json;
-let program = import:Std.Program;
-let.promote _ = import:Std.Core.Result;
+import Std.Io.Console as console;
+import Std.Encoding.Json as json;
+import Std.Program as program;
+import * from Std.Core.Result;
 
 let Named = interface (
     let name: string;
@@ -108,7 +118,7 @@ let Badge = class implements Named (
 let UserJson = derive json.Codec<User>;
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let named: Named[] = [new User(1 as int64, "ada"), new Badge()];
         for (let item in named) {
             console.print_line(item.name);
@@ -162,11 +172,11 @@ export let Main = module : program.Entry (
         self.assertEqual(run('emit-ir', legacy, cwd=self.directory).returncode, 0)
 
         app = self.directory / 'app.nra'
-        app_text = """let palette = import:{source};
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+        app_text = """import {source} as palette;
+import Std.Io.Console as console;
+import Std.Program as program;
 let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {{
+    export override let main = func(args: string[]) -> program.ExitCode {{
         let color = palette.Color.Rgb {{ blue: 4, red: 3 }};
         let red = match (color) {{ palette.Color.None => 0, palette.Color.Rgb {{ blue: _, red: value }} => value, }};
         console.print_line(color.to_string());
@@ -207,7 +217,7 @@ let Main = module:program.Entry (
 
     def test_exported_wrapper_retains_its_trusted_generic_payload(self):
         library = self.directory / 'envelope.nra'
-        library.write_text("""let errors = import:Std.Core.Error;
+        library.write_text("""import Std.Core.Error as errors;
 export let Envelope = module (
     export let Box = enum<T> (Item(T));
     export let sample = func() -> Box<errors.Error> =>
@@ -221,11 +231,11 @@ export let Envelope = module (
         chained = 'concat_text' in run('emit-ir', module, cwd=self.directory).stdout
         self.assertEqual(module.read_bytes()[6:8], bytes([15 if chained else 13, 0]))
         app = self.directory / 'wrapper-app.nra'
-        app.write_text("""let wrap = import:"envelope.nir".Envelope;
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+        app.write_text("""import "envelope.nir".Envelope as wrap;
+import Std.Io.Console as console;
+import Std.Program as program;
 let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line(wrap.sample().to_string());
         return program.ExitCode.Ok;
     };
@@ -260,16 +270,16 @@ export let Library = module (
 '''
 
 PROPERTIES_APP = '''
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let library = import:{source};
+import Std.Io.Console as console;
+import Std.Program as program;
+import {source} as library;
 
 let Local = class implements library.Named (
     export let name: string = "local";
 );
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {{
+    export override let main = func(args: string[]) -> program.ExitCode {{
         let items: library.Named[] = [new library.Plain(), new Local()];
         for (let item in items) {{
             console.print_line(item.name);
@@ -318,27 +328,27 @@ VIRTUAL = '''
 export let Shapes = module (
     export let Shape = class (
         export let label: string = "shape";
-            | get.virtual: label;
+            | virtual get: label;
     );
     export let Circle = class : Shape (
-        export let.override label: string;
-            | get.override: "circle of " + label;
+        export override let label: string;
+            | override get: "circle of " + label;
     );
 );
 '''
 
 VIRTUAL_APP = '''
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let shapes = import:{source};
+import Std.Io.Console as console;
+import Std.Program as program;
+import {source} as shapes;
 
 let Ring = class : shapes.Circle (
-    export let.override label: string;
-        | get.override: "ring, " + label;
+    export override let label: string;
+        | override get: "ring, " + label;
 );
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {{
+    export override let main = func(args: string[]) -> program.ExitCode {{
         let all: shapes.Shape[] = [new shapes.Shape(), new shapes.Circle(), new Ring()];
         for (let shape in all) {{
             console.print_line(shape.label);
@@ -398,9 +408,9 @@ export let Numbers = module (
 '''
 
 STATIC_APP = '''
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let numbers = import:{source};
+import Std.Io.Console as console;
+import Std.Program as program;
+import {source} as numbers;
 
 let Money = class implements numbers.Additive<Money> (
     export last cents: int64;
@@ -410,7 +420,7 @@ let Money = class implements numbers.Additive<Money> (
 );
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {{
+    export override let main = func(args: string[]) -> program.ExitCode {{
         let items: Money[] = [new Money(1), new Money(2), new Money(39)];
         console.print_line(numbers.sum<Money>(items).cents.to_string());
         return program.ExitCode.Ok;
@@ -455,7 +465,7 @@ class StaticRequirementTests(unittest.TestCase):
         # companion, and lowering loads both for the bound; source and .nir
         # build the same image.
         library = '''
-let.promote _ = import:Std.Core.Arithmetic;
+import * from Std.Core.Arithmetic;
 export let Totals = module (
     export let sum = func<T: Additive<T>>(items: T[]) -> T {
         let total = T.zero();
@@ -467,12 +477,12 @@ export let Totals = module (
 );
 '''
         app = '''
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let totals = import:{source};
+import Std.Io.Console as console;
+import Std.Program as program;
+import {source} as totals;
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {{
+    export override let main = func(args: string[]) -> program.ExitCode {{
         let items: int32[] = [1, 2, 39];
         console.print_line(totals.sum<int32>(items).to_string());
         return program.ExitCode.Ok;
@@ -500,12 +510,15 @@ export let Main = module : program.Entry (
             (directory / 'numbers.nra').write_text(STATIC)
             self.assertEqual(run('emit-ir', 'numbers.nra', '-o', 'numbers.nir', cwd=directory).returncode, 0)
             data = bytearray((directory / 'numbers.nir').read_bytes())
-            # NeuraIR 1.19 adds soft-pointer cells and is the newest supported minor.
-            data[6] = 20
+            # The newest minor is the reader's own constant, so the next one
+            # stays newer whatever revision is added.
+            newest = newest_nir_minor()
+            data[6] = newest + 1
             (directory / 'newer.nir').write_bytes(bytes(data))
             result = run('emit-ir', 'newer.nir', cwd=directory)
             self.assertNotEqual(result.returncode, 0)
-            self.assertIn('NeuraIR format 1.20 is not supported; this reader accepts 1.0 through 1.19', result.stderr)
+            self.assertIn(f'NeuraIR format 1.{newest + 1} is not supported; this reader accepts 1.0 through 1.{newest}',
+                          result.stderr)
 
     def test_images_from_source_and_through_nir_are_the_same(self):
         directory = pathlib.Path(__file__).resolve().parent / 'equivalence'

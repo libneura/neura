@@ -1,11 +1,11 @@
 // test-options: --gpu=off
-let ecdsa = import:Std.Crypto.Asymmetric.Ecdsa;
-let hex = import:Std.Encoding.Hex;
-let jwk = import:Std.Crypto.Token.Jwk;
-let jws = import:Std.Crypto.Token.Jws;
-let test = import:Std.Test;
-let utf8 = import:Std.Encoding.Utf8;
-let vectors = import:JwsFormatVectors;
+import Std.Crypto.Asymmetric.Ecdsa as ecdsa;
+import Std.Encoding.Hex as hex;
+import Std.Crypto.Token.Jwk as jwk;
+import Std.Crypto.Token.Jws as jws;
+import Std.Test as test;
+import Std.Encoding.Utf8 as utf8;
+import JwsFormatVectors as vectors;
 
 let JwsFormatTests = module (
     let bytes = func(text: string) -> uint8[list] => test.assert_ok(hex.decode(text));

@@ -1,6 +1,6 @@
-let program = import:Std.Program;
-let channels = import:Std.Concurrent.Channel;
-let guarded = import:Std.Concurrent.Guarded;
+import Std.Program as program;
+import Std.Concurrent.Channel as channels;
+import Std.Concurrent.Guarded as guarded;
 
 .Immutable
 let Session = class(
@@ -17,7 +17,7 @@ let nil_session = func -> Session {
 };
 
 let Main = module:program.Entry(
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let [out, inbox, closer] = channels.open<Session>(1);
         out.send(nil_session());
         match (inbox.receive()) {

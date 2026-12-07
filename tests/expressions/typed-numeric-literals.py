@@ -144,11 +144,11 @@ let page = html() {
 
 
 def check_rounding(binary, root, fixture):
-    fixture.write_text("""let console = import:Std.Io.Console;
-let program = import:Std.Program;
+    fixture.write_text("""import Std.Io.Console as console;
+import Std.Program as program;
 
 let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let tie = 1.000'488'281'25f16;
         let above = 1.000'488'281'250'000'000'000'01f16;
         let negative_zero = -0f32;

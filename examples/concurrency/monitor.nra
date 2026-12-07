@@ -1,10 +1,10 @@
 // The checked tags (docs/lang/Tags.md): a monitor that tasks share, an
 // immutable value class whose instances tasks share, and pure and task-safe
 // functions. The compiler checks each promise: an exported method left out of
-// #Synchronized, a let field in the #Immutable class, or a write to a module
+// synchronized, a let field in the #Immutable class, or a write to a module
 // binding in a #Pure function is a compile-time error.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 /// A reading taken by one sensor. Nothing in it changes after construction,
 /// so tasks may share it.
@@ -26,8 +26,7 @@ let fahrenheit = func(celsius: int64) -> int64 => celsius * 9 / 5 + 32;
 
 /// The statistics of every reading, shared by the tasks that record them.
 /// Every exported method runs under the instance's guard.
-.Synchronized
-let Statistics = class (
+synchronized let Statistics = class (
     let count: int64 = 0;
     let total: int64 = 0;
     let warmest: int64 = -1000;
@@ -37,17 +36,17 @@ let Statistics = class (
         | get: title;
         | set: title = value;
 
-    export let record = func(reading: Reading) -> int64 {
+    export let record_reading = func(reading: Reading) -> int64 {
         count = count + 1;
         total = total + reading.celsius;
         remember_warmest(reading.celsius);
         return count;
     };
 
-    /// Calls record on its own receiver, which re-enters the guard it holds.
+    /// Calls record_reading on its own receiver, which re-enters the guard it holds.
     export let record_all = func(first: Reading, second: Reading) -> int64 {
-        record(first);
-        return record(second);
+        record_reading(first);
+        return record_reading(second);
     };
 
     export let report = func -> string =>
@@ -67,7 +66,7 @@ let measure = func(statistics: Statistics, sensor: string, base: int64) -> int64
     statistics.record_all(new Reading(sensor, base), new Reading(sensor, base + 2));
 
 let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let statistics = new Statistics();
         statistics.title = "greenhouse";
         scope {

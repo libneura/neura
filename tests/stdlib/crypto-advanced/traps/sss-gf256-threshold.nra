@@ -1,11 +1,11 @@
 // test-options: --gpu=off
 // status: 134
 // stderr: invalid argument: GF\(2\^8\) Shamir threshold
-let program = import:Std.Program;
-let sss = import:Std.Crypto.Advanced.Sss;
+import Std.Program as program;
+import Std.Crypto.Advanced.Sss as sss;
 
 let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let _ = sss.combine(new, 1);
         return program.ExitCode.Ok;
     };

@@ -29,6 +29,7 @@ class Client:
                                   'sourceRoots': [str(root)], 'stdlibPath': str(REPOSITORY / 'stdlib'),
                                   'trusted': True}})
         assert result['capabilities']['positionEncoding'] == 'utf-16'
+        self.capabilities = result['capabilities']
         self.notify('initialized', {})
 
     def read(self):
@@ -110,6 +111,256 @@ class LanguageServerTests(unittest.TestCase):
     def tearDown(self):
         self.client.close()
         self.directory.cleanup()
+
+    def test_unparsable_message_gets_a_parse_error_and_the_server_keeps_serving(self):
+        # The JSON reader stops at 128 levels; a message nested deeper, or one that is not JSON, is answered with
+        # JSON-RPC's parse error and a null id, and the next message is served.
+        deep = b'{"jsonrpc":"2.0","id":99,"method":"initialize","params":{"x":' + b'[' * 200 + b']' * 200 + b'}}'
+        for body in (deep, b'{"jsonrpc": "2.0", "id": 98, '):
+            self.client.process.stdin.write(f'Content-Length: {len(body)}\r\n\r\n'.encode() + body)
+            self.client.process.stdin.flush()
+            message = self.client.messages.get(timeout=30)
+            while not isinstance(message, BaseException) and 'id' not in message:
+                self.client.notifications.append(message)
+                message = self.client.messages.get(timeout=30)
+            self.assertNotIsInstance(message, BaseException)
+            self.assertIsNone(message['id'])
+            self.assertEqual(message['error']['code'], -32700)
+        path = self.root / 'after.nra'
+        self.client.open(path, 'let value = 1;\n')
+        symbols = self.client.request('textDocument/documentSymbol', {'textDocument': {'uri': path.as_uri()}})
+        self.assertIsInstance(symbols, list)
+
+    def send_raw(self, body):
+        self.client.process.stdin.write(f'Content-Length: {len(body)}\r\n\r\n'.encode() + body)
+        self.client.process.stdin.flush()
+
+    def next_reply(self):
+        message = self.client.messages.get(timeout=30)
+        while not isinstance(message, BaseException) and 'id' not in message:
+            self.client.notifications.append(message)
+            message = self.client.messages.get(timeout=30)
+        self.assertNotIsInstance(message, BaseException)
+        return message
+
+    def test_json_that_is_not_a_request_gets_invalid_request_and_the_server_keeps_serving(self):
+        # A whole frame of JSON that is not a request or notification is answered with JSON-RPC's invalid request,
+        # with its id when it has a usable one and null otherwise; batches are not supported. Before, a message
+        # that was not an object ended the server.
+        cases = [(b'[]', None), (b'42', None), (b'"x"', None), (b'true', None), (b'null', None), (b'{}', None),
+                 (b'{"jsonrpc":"2.0","method":5}', None), (b'{"jsonrpc":"2.0","id":1}', 1),
+                 (b'{"jsonrpc":"2.0","id":"k","method":7}', 'k'),
+                 (b'{"jsonrpc":"2.0","id":{"a":1},"method":"x"}', None),
+                 (b'[{"jsonrpc":"2.0","id":7,"method":"shutdown"}]', None)]
+        for body, id in cases:
+            with self.subTest(body=body):
+                self.send_raw(body)
+                message = self.next_reply()
+                self.assertEqual(message['id'], id)
+                self.assertEqual(message['error']['code'], -32600)
+        # A response is not answered (the server sends no requests); the next reply is the next request's.
+        self.send_raw(b'{"jsonrpc":"2.0","id":5,"result":null}')
+        path = self.root / 'after-invalid.nra'
+        self.client.open(path, 'let value = 1;\n')
+        symbols = self.client.request('textDocument/documentSymbol', {'textDocument': {'uri': path.as_uri()}})
+        self.assertIsInstance(symbols, list)
+        self.assertFalse([n for n in self.client.notifications if n.get('id') == 5])
+
+    # External templates: an error inside one has no open document to show in, so the server publishes it under
+    # the template's own address, and clears it there.
+    def template_diagnostics(self, template):
+        """The diagnostics of each publication for `template`, oldest first, after the server has caught up."""
+        self.client.request('workspace/symbol', {'query': 'view'})
+        return [n['params']['diagnostics'] for n in self.client.notifications
+                if n.get('method') == 'textDocument/publishDiagnostics' and n['params']['uri'] == template.as_uri()]
+
+    def open_template_program(self, name='app.nra', version=1):
+        path = self.root / name
+        source = 'let view = html() from "./t.html";\n'
+        path.write_text(source)
+        self.client.open(path, source, version)
+        return path, source
+
+    def test_an_error_in_an_external_template_is_published_for_the_template(self):
+        template = self.root / 't.html'
+        template.write_text('<p>\n  {missing}\n</p>\n')
+        self.open_template_program()
+        published = self.template_diagnostics(template)
+        self.assertTrue(published, 'nothing was published for the template')
+        [diagnostic] = published[-1]
+        self.assertEqual(diagnostic['code'], 'E0304')
+        self.assertEqual(diagnostic['range'], {'start': {'line': 1, 'character': 3},
+                                               'end': {'line': 1, 'character': 10}})
+
+    def test_fixing_an_external_template_clears_its_diagnostics(self):
+        template = self.root / 't.html'
+        template.write_text('<p>{missing}</p>\n')
+        path, source = self.open_template_program()
+        self.assertTrue(self.template_diagnostics(template)[-1])
+        template.write_text('<p>fixed</p>\n')
+        self.client.notify('textDocument/didChange', {'textDocument': {'uri': path.as_uri(), 'version': 2},
+                                                      'contentChanges': [{'text': source}]})
+        self.assertEqual(self.template_diagnostics(template)[-1], [])
+
+    def test_closing_the_importing_document_clears_the_template(self):
+        template = self.root / 't.html'
+        template.write_text('<p>{missing}</p>\n')
+        path, _ = self.open_template_program()
+        self.assertTrue(self.template_diagnostics(template)[-1])
+        self.client.notify('textDocument/didClose', {'textDocument': {'uri': path.as_uri()}})
+        self.assertEqual(self.template_diagnostics(template)[-1], [])
+
+    def test_two_programs_sharing_a_template_do_not_clear_each_other(self):
+        template = self.root / 't.html'
+        template.write_text('<p>{missing}</p>\n')
+        first, _ = self.open_template_program('first.nra')
+        self.open_template_program('second.nra')
+        self.client.notify('textDocument/didClose', {'textDocument': {'uri': first.as_uri()}})
+        [diagnostic] = self.template_diagnostics(template)[-1]
+        self.assertEqual(diagnostic['code'], 'E0304')
+
+    def test_an_error_in_an_external_stylesheet_is_published_for_it_and_cleared(self):
+        stylesheet = self.root / 's.css'
+        stylesheet.write_text('p { color: red;\n')
+        path = self.root / 'app.nra'
+        source = 'const Page = css from "./s.css";\n'
+        path.write_text(source)
+        self.client.open(path, source)
+        [diagnostic] = self.template_diagnostics(stylesheet)[-1]
+        self.assertEqual(diagnostic['code'], 'E0253')
+        self.assertEqual(diagnostic['range'], {'start': {'line': 0, 'character': 2},
+                                               'end': {'line': 0, 'character': 3}})
+        stylesheet.write_text('p { color: red; }\n')
+        self.client.notify('textDocument/didChange', {'textDocument': {'uri': path.as_uri(), 'version': 2},
+                                                      'contentChanges': [{'text': source}]})
+        self.assertEqual(self.template_diagnostics(stylesheet)[-1], [])
+
+    def test_a_template_open_in_the_editor_is_published_once_and_follows_its_text(self):
+        template = self.root / 't.html'
+        template.write_text('<p>fine</p>\n')
+        self.open_template_program()
+        self.assertEqual(self.template_diagnostics(template), [])
+        # Opened and broken in the editor, without saving: its text is the editor's.
+        self.client.notify('textDocument/didOpen', {'textDocument': {'uri': template.as_uri(), 'languageId': 'html',
+                           'version': 1, 'text': '<p>{missing}</p>\n'}})
+        published = self.template_diagnostics(template)
+        self.assertTrue(published)
+        [diagnostic] = published[-1]
+        self.assertEqual(diagnostic['code'], 'E0304')
+        self.assertEqual(diagnostic['range'], {'start': {'line': 0, 'character': 4},
+                                               'end': {'line': 0, 'character': 11}})
+        self.client.notify('textDocument/didChange', {'textDocument': {'uri': template.as_uri(), 'version': 2},
+                                                      'contentChanges': [{'text': '<p>fixed</p>\n'}]})
+        self.assertEqual(self.template_diagnostics(template)[-1], [])
+        # Closed with the error back in the editor's text but not on disk: the disk's text is analyzed again.
+        self.client.notify('textDocument/didChange', {'textDocument': {'uri': template.as_uri(), 'version': 3},
+                                                      'contentChanges': [{'text': '<p>{missing}</p>\n'}]})
+        self.assertTrue(self.template_diagnostics(template)[-1])
+        self.client.notify('textDocument/didClose', {'textDocument': {'uri': template.as_uri()}})
+        self.assertEqual(self.template_diagnostics(template)[-1], [])
+
+    # Which documents are roots, analyzed as programs of their own: one whose path ends in .nra, whatever
+    # languageId the client opened it with or if the server learns of it in another way, and one of another
+    # extension that the client opened as languageId "neura". Any other file is analyzed only through the programs
+    # that import it.
+    def test_a_template_with_another_extension_opened_first_waits_for_its_importer(self):
+        template = self.root / 't.view'
+        template.write_text('<p>{missing}</p>\n')
+        self.client.notify('textDocument/didOpen', {'textDocument': {'uri': template.as_uri(), 'languageId': 'html',
+                           'version': 1, 'text': '<p>{missing}</p>\n'}})
+        self.assertFalse([d for d in self.template_diagnostics(template) if d])
+        path = self.root / 'app.nra'
+        source = 'let view = html() from "./t.view";\n'
+        path.write_text(source)
+        self.client.open(path, source)
+        [diagnostic] = self.template_diagnostics(template)[-1]
+        self.assertEqual(diagnostic['code'], 'E0304')
+
+    def test_a_nra_file_is_a_root_whatever_its_language_id(self):
+        # A generic client sends its own name for the language, or none.
+        for index, language in enumerate(('nra', 'plaintext', '')):
+            path = self.root / f'p{index}.nra'
+            path.write_text('let x: int32 = missing;\n')
+            self.client.notify('textDocument/didOpen', {'textDocument': {'uri': path.as_uri(), 'languageId': language,
+                               'version': 1, 'text': path.read_text()}})
+            [diagnostic] = self.template_diagnostics(path)[-1]
+            self.assertEqual(diagnostic['code'], 'E0304', language)
+        # Another extension is a root when it was opened as "neura".
+        other = self.root / 'script.txt'
+        other.write_text('let x: int32 = missing;\n')
+        self.client.notify('textDocument/didOpen', {'textDocument': {'uri': other.as_uri(), 'languageId': 'neura',
+                           'version': 1, 'text': other.read_text()}})
+        [diagnostic] = self.template_diagnostics(other)[-1]
+        self.assertEqual(diagnostic['code'], 'E0304')
+
+    def test_a_nra_file_learned_of_without_didopen_is_a_root(self):
+        # Saved without being opened: its own errors are published. A file of another extension is not analyzed.
+        program = self.root / 'saved.nra'
+        program.write_text('let x: int32 = missing;\n')
+        other = self.root / 'saved.view'
+        other.write_text('let x: int32 = missing;\n')
+        for path in (program, other):
+            self.client.notify('textDocument/didSave', {'textDocument': {'uri': path.as_uri()}})
+        [diagnostic] = self.template_diagnostics(program)[-1]
+        self.assertEqual(diagnostic['code'], 'E0304')
+        self.assertFalse([d for d in self.template_diagnostics(other) if d])
+        # An open program stays a root when a watched file changes: it is analyzed again and its error goes.
+        opened = self.root / 'opened.nra'
+        opened.write_text('import Lib as lib;\nlet x = lib.value();\n')
+        module = self.root / 'lib.nra'
+        module.write_text(self.BROKEN_MODULE)
+        self.client.open(opened, opened.read_text())
+        self.assertTrue(self.template_diagnostics(module)[-1])
+        module.write_text(self.BROKEN_MODULE.replace('missing', '1'))
+        self.client.notify('workspace/didChangeWatchedFiles', {'changes': [{'uri': module.as_uri(), 'type': 2}]})
+        self.assertEqual(self.template_diagnostics(module)[-1], [])
+        self.assertEqual(self.template_diagnostics(opened)[-1], [])
+
+    # An imported user .nra file the editor has not opened is published the same way.
+    BROKEN_MODULE = 'let Lib = module (\n    export let value = func -> int32 => missing;\n);\n'
+
+    def open_module_program(self, name='app.nra', version=1):
+        path = self.root / name
+        source = 'import Lib as lib;\nlet x = lib.value();\n'
+        path.write_text(source)
+        self.client.open(path, source, version)
+        return path, source
+
+    def test_an_error_in_an_unopened_imported_module_is_published_for_it(self):
+        module = self.root / 'lib.nra'
+        module.write_text(self.BROKEN_MODULE)
+        self.open_module_program()
+        [diagnostic] = self.template_diagnostics(module)[-1]
+        self.assertEqual(diagnostic['code'], 'E0304')
+        self.assertEqual(diagnostic['range'], {'start': {'line': 1, 'character': 40},
+                                               'end': {'line': 1, 'character': 47}})
+
+    def test_fixing_an_unopened_imported_module_clears_its_diagnostics(self):
+        module = self.root / 'lib.nra'
+        module.write_text(self.BROKEN_MODULE)
+        path, source = self.open_module_program()
+        self.assertTrue(self.template_diagnostics(module)[-1])
+        module.write_text(self.BROKEN_MODULE.replace('missing', '1'))
+        self.client.notify('textDocument/didChange', {'textDocument': {'uri': path.as_uri(), 'version': 2},
+                                                      'contentChanges': [{'text': source}]})
+        self.assertEqual(self.template_diagnostics(module)[-1], [])
+
+    def test_closing_the_importing_document_clears_the_module(self):
+        module = self.root / 'lib.nra'
+        module.write_text(self.BROKEN_MODULE)
+        path, _ = self.open_module_program()
+        self.assertTrue(self.template_diagnostics(module)[-1])
+        self.client.notify('textDocument/didClose', {'textDocument': {'uri': path.as_uri()}})
+        self.assertEqual(self.template_diagnostics(module)[-1], [])
+
+    def test_two_programs_sharing_a_module_do_not_clear_each_other(self):
+        module = self.root / 'lib.nra'
+        module.write_text(self.BROKEN_MODULE)
+        first, _ = self.open_module_program('first.nra')
+        self.open_module_program('second.nra')
+        self.client.notify('textDocument/didClose', {'textDocument': {'uri': first.as_uri()}})
+        [diagnostic] = self.template_diagnostics(module)[-1]
+        self.assertEqual(diagnostic['code'], 'E0304')
 
     def test_unsaved_symbols_completion_hover_and_tokens(self):
         path = self.root / 'new.nra'
@@ -193,7 +444,7 @@ class LanguageServerTests(unittest.TestCase):
         module_source = ('let Math = module (\n'
                          '    export let add = func(a: int32, b: int32) -> int32 => a + b;\n'
                          ');\n')
-        main_source = ('let math = import:Math;\n'
+        main_source = ('import Math as math;\n'
                        'let compute = func -> int32 => math.add(2, 3);\n')
         self.client.open(module, module_source)
         self.client.open(main, main_source)
@@ -210,17 +461,70 @@ class LanguageServerTests(unittest.TestCase):
                          {module.as_uri(), main.as_uri()})
         self.assertTrue(all(edit['newText'] == 'sum' for item in rename['documentChanges'] for edit in item['edits']))
 
+    def test_import_statements_in_definition_tokens_and_rename(self):
+        module = self.root / 'math.nra'
+        main = self.root / 'main.nra'
+        wildcard = self.root / 'wildcard.nra'
+        module_source = ('let Math = module (\n'
+                         '    export let add = func(a: int32, b: int32) -> int32 => a + b;\n'
+                         ');\n')
+        main_source = ('import Math;\n'
+                       'let compute = func -> int32 => Math.add(2, 3);\n')
+        wildcard_source = ('import * from Math;\n'
+                           'let compute = func -> int32 => add(4, 5);\n')
+        self.client.open(module, module_source)
+        self.client.open(main, main_source)
+        self.client.open(wildcard, wildcard_source)
+        names = [symbol['name'] for symbol in self.client.request('textDocument/documentSymbol', params(main))]
+        self.assertEqual(names, ['Math', 'compute'])
+        # `import * from Math;` binds no name: its words are keywords, not a declaration.
+        data = self.client.request('textDocument/semanticTokens/full', params(wildcard))['data']
+        line = column = 0
+        tokens = {}
+        for index in range(0, len(data), 5):
+            line += data[index]
+            column = data[index + 1] if data[index] else column + data[index + 1]
+            tokens[(line, column)] = (data[index + 2], data[index + 3], data[index + 4])
+        self.assertEqual(tokens[(0, 0)], (6, 14, 0))
+        self.assertEqual(tokens[(0, 9)], (4, 14, 0))
+        # `from` is the word only after `*`, `}` or `extensions`: a listed name or an alias spelled so is a name.
+        words = self.root / 'words.nra'
+        listed = self.root / 'listed.nra'
+        self.client.open(words, 'let Words = module (\n    export let from = func -> int32 => 1;\n);\n')
+        self.client.open(listed, 'import { from, from as other } from Words;\nlet one = func -> int32 => from() + other();\n')
+        data = self.client.request('textDocument/semanticTokens/full', params(listed))['data']
+        line = column = 0
+        keywords = set()
+        for index in range(0, len(data), 5):
+            line += data[index]
+            column = data[index + 1] if data[index] else column + data[index + 1]
+            if data[index + 3] == 14:
+                keywords.add((line, column, data[index + 2]))
+        self.assertEqual({entry for entry in keywords if entry[0] == 0}, {(0, 0, 6), (0, 20, 2), (0, 31, 4)})
+        # On the segment that `import Math;` binds, the definition is the module's.
+        definition = self.client.request('textDocument/definition', params(main, 0, 8))
+        self.assertEqual(definition['uri'], module.as_uri())
+        definition = self.client.request('textDocument/definition', params(main, 1, 32))
+        self.assertEqual((definition['uri'], definition['range']['start']), (main.as_uri(), {'line': 0, 'character': 7}))
+        # Renaming the binding keeps the path and names the binding with 'as'.
+        rename = self.client.request('textDocument/rename', {**params(main, 1, 32), 'newName': 'm'})
+        edits = {item['textDocument']['uri']: item['edits'] for item in rename['documentChanges']}
+        self.assertEqual(set(edits), {main.as_uri()})
+        self.assertIn({'range': {'start': {'line': 0, 'character': 11}, 'end': {'line': 0, 'character': 11}},
+                       'newText': ' as m'}, edits[main.as_uri()])
+        self.assertEqual(sorted(edit['newText'] for edit in edits[main.as_uri()]), [' as m', 'm'])
+
     def test_record_field_rename_pins_each_derived_wire_name(self):
         path = self.root / 'model.nra'
-        source = ('let json = import:Std.Encoding.Json;\n'
+        source = ('import Std.Encoding.Json as json;\n'
                   'let User = record (name: string);\n'
                   'let A = derive json.Codec<User>;\n'
                   'let B = derive json.Codec<User> { field User.name: "nickname"; };\n'
-                  'let console = import:Std.Io.Console;\n'
-                  'let program = import:Std.Program;\n'
-                  'let.promote _ = import:Std.Core.Result;\n'
+                  'import Std.Io.Console as console;\n'
+                  'import Std.Program as program;\n'
+                  'import * from Std.Core.Result;\n'
                   'let App = module:program.Entry (\n'
-                  '    export let.override main = func(args: string[]) -> program.ExitCode {\n'
+                  '    export override let main = func(args: string[]) -> program.ExitCode {\n'
                   '        last user = new User("Ada");\n'
                   '        match (A.encode(user)) { Result.Ok(text) => { console.print_line(text); }, '
                   'Result.Err(_) => { return program.ExitCode.Failure; }, }\n'
@@ -256,7 +560,7 @@ class LanguageServerTests(unittest.TestCase):
         # docs/design/Records030.md, Tooling: a renamed variant reachable from
         # an unpinned derivation keeps its wire name through a new mapping.
         path = self.root / 'modes.nra'
-        source = ('let json = import:Std.Encoding.Json;\n'
+        source = ('import Std.Encoding.Json as json;\n'
                   'let Mode = enum (Fast, Slow);\n'
                   'let ModeJson = derive json.Codec<Mode>;\n'
                   'let pick = func() -> Mode => Mode.Fast;\n')
@@ -274,10 +578,10 @@ class LanguageServerTests(unittest.TestCase):
         # field of the same name in another variant stays, and an unpinned
         # derivation keeps the old wire name.
         path = self.root / 'payload.nra'
-        source = ('let console = import:Std.Io.Console;\n'
-                  'let json = import:Std.Encoding.Json;\n'
-                  'let program = import:Std.Program;\n'
-                  'let.promote _ = import:Std.Core.Result;\n'
+        source = ('import Std.Io.Console as console;\n'
+                  'import Std.Encoding.Json as json;\n'
+                  'import Std.Program as program;\n'
+                  'import * from Std.Core.Result;\n'
                   'let Mode = enum (Fast, Slow { speed: int, limit: int }, Odd { speed: int });\n'
                   'let ModeJson = derive json.Codec<Mode>;\n'
                   'let Other = derive json.Codec<Mode> { field Mode.Slow.speed: "pace"; };\n'
@@ -289,7 +593,7 @@ class LanguageServerTests(unittest.TestCase):
                   '    };\n'
                   '};\n'
                   'let App = module:program.Entry (\n'
-                  '    export let.override main = func(args: string[]) -> program.ExitCode {\n'
+                  '    export override let main = func(args: string[]) -> program.ExitCode {\n'
                   '        let slow = Mode.Slow { speed: 3, limit: 4 };\n'
                   '        console.print_line((describe(slow) + describe(Mode.Odd { speed: 9 })).to_string());\n'
                   '        match (ModeJson.encode(slow)) { Result.Ok(text) => { console.print_line(text); }, '
@@ -413,7 +717,7 @@ class LanguageServerTests(unittest.TestCase):
         other = self.root / 'partial-class.nra'
         self.client.open(other, 'let Box = class (\n    export let label: string = "";\n        |')
         items = self.client.request('textDocument/completion', params(other, 2, 9))['items']
-        self.assertEqual([item['label'] for item in items], ['get', 'set'])
+        self.assertEqual([item['label'] for item in items], ['get', 'set', 'virtual', 'override'])
 
     def test_unfinished_member_inside_a_module(self):
         # Edge cases 141 and 143 one level down: the module around the
@@ -443,7 +747,7 @@ class LanguageServerTests(unittest.TestCase):
     def test_property_rename_reaches_requirement_fields_and_overrides(self):
         # docs/design/Records030.md, Tooling: a property is one name across
         # its interface requirement, the field that satisfies it, the
-        # `let.override` of that field and every use, from any of them.
+        # `override let` of that field and every use, from any of them.
         path = self.root / 'property.nra'
         source = ('let Named = interface (\n'
                   '    let name: string;\n'
@@ -451,11 +755,11 @@ class LanguageServerTests(unittest.TestCase):
                   ');\n'
                   'let Shape = class implements Named (\n'
                   '    export let name: string = "shape";\n'
-                  '        | get.virtual: name;\n'
+                  '        | virtual get: name;\n'
                   ');\n'
                   'let Circle = class: Shape (\n'
-                  '    export let.override name: string;\n'
-                  '        | get.override: "circle of " + name;\n'
+                  '    export override let name: string;\n'
+                  '        | override get: "circle of " + name;\n'
                   ');\n'
                   'let read = func(n: Named) -> string => n.name;\n')
         self.client.open(path, source)
@@ -477,28 +781,76 @@ class LanguageServerTests(unittest.TestCase):
         result = subprocess.run([BINARY, 'check', path], capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_method_rename_reaches_requirement_and_implementations(self):
+        # docs/lang/Polymorphism.md, Interfaces: a member that implements a
+        # requirement is bound to it without `override`, so the method is one
+        # name across the requirement, every implementation and every call.
+        path = self.root / 'implemented.nra'
+        source = ('let Shape = interface (\n'
+                  '    let area = func() -> int;\n'
+                  ');\n'
+                  'let Square = class implements Shape (\n'
+                  '    export let area = func() -> int => 4;\n'
+                  ');\n'
+                  'let Circle = class implements Shape (\n'
+                  '    export let area = func() -> int => 3;\n'
+                  ');\n'
+                  'let read = func(s: Shape) -> int => s.area();\n')
+        self.client.open(path, source)
+        places = [(1, 8), (4, 15), (7, 15), (9, 38)]
+        for line, character in places:
+            with self.subTest(at=(line, character)):
+                rename = self.client.request('textDocument/rename',
+                                             {**params(path, line, character), 'newName': 'size'})
+                edits = [edit for item in rename['documentChanges'] for edit in item['edits']]
+                self.assertEqual(sorted((edit['range']['start']['line'], edit['range']['start']['character'])
+                                        for edit in edits), places)
+        # Go to implementation on the requirement lists both members.
+        implementations = self.client.request('textDocument/implementation', params(path, 1, 8))
+        self.assertEqual(sorted(item['range']['start']['line'] for item in implementations), [4, 7])
+        path.write_text(source.replace('area', 'size'))
+        result = subprocess.run([BINARY, 'check', path], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        # An implementation of a library interface's method keeps its name:
+        # renaming it alone would end the conformance.
+        library = self.root / 'closed.nra'
+        self.client.open(library,
+                         'import Std.Io.Closeable as closeable;\n'
+                         'import Std.Core.Result as result;\n'
+                         'import Std.Core.Unit as unit;\n'
+                         'let Door = class implements closeable.Closeable (\n'
+                         '    export let close = func() -> result.Result<unit.Unit> =>'
+                         ' result.Result<unit.Unit>.Ok(unit.Unit.Value);\n'
+                         ');\n')
+        with self.assertRaises(AssertionError) as refused:
+            self.client.request('textDocument/rename', {**params(library, 4, 15), 'newName': 'shut'})
+        self.assertIn('Rename would modify a library declaration', str(refused.exception))
+
     def test_record_completion_paths(self):
-        # docs/design/Records030.md, Language server: `let.override` offers
+        # docs/design/Records030.md, Language server: `override let` offers
         # the base's virtual properties, `T.` the static requirements of T's
         # bounds, and a derivation's mapping paths the fields, variants and
         # named payload fields of the shapes.
         path = self.root / 'paths.nra'
         cases = [
-            ('let Shape = class (\n    export let label: string = "s";\n        | get.virtual: label;\n'
-             '    export let plain: int = 1;\n);\nlet Circle = class: Shape (\n    export let.override ',
+            ('let Shape = class (\n    export let label: string = "s";\n        | virtual get: label;\n'
+             '    export let plain: int = 1;\n);\nlet Circle = class: Shape (\n    export override let ',
+             '\n);\n', {'label'}, {'plain'}),
+            ('let Shape = class (\n    export let label: string = "s";\n        | virtual get: label;\n'
+             '    export let plain: int = 1;\n);\nlet Circle = class: Shape (\n    export override let ',
              '\n);\n', {'label'}, {'plain'}),
             ('let Additive = interface<T> (\n    static let zero = func() -> T;\n'
              '    static let add = func(a: T, b: T) -> T;\n    let other = func() -> int;\n);\n'
              'let sum = func<T: Additive<T>>(items: T[]) -> T {\n    let total = T.',
              '\n};\n', {'zero', 'add'}, {'other'}),
-            ('let json = import:Std.Encoding.Json;\nlet User = record (id: int, name: string);\n'
+            ('import Std.Encoding.Json as json;\nlet User = record (id: int, name: string);\n'
              'let UserJson = derive json.Codec<User> {\n    field User.', '\n};\n', {'id', 'name'}, set()),
-            ('let json = import:Std.Encoding.Json;\nlet Mode = enum (Fast, Slow { speed: int }, Odd(int));\n'
+            ('import Std.Encoding.Json as json;\nlet Mode = enum (Fast, Slow { speed: int }, Odd(int));\n'
              'let ModeJson = derive json.Codec<Mode> {\n    variant Mode.', '\n};\n', {'Fast', 'Slow', 'Odd'},
              set()),
-            ('let json = import:Std.Encoding.Json;\nlet Mode = enum (Fast, Slow { speed: int }, Odd(int));\n'
+            ('import Std.Encoding.Json as json;\nlet Mode = enum (Fast, Slow { speed: int }, Odd(int));\n'
              'let ModeJson = derive json.Codec<Mode> {\n    field Mode.', '\n};\n', {'Slow'}, {'Fast', 'Odd'}),
-            ('let json = import:Std.Encoding.Json;\nlet Mode = enum (Fast, Slow { speed: int }, Odd(int));\n'
+            ('import Std.Encoding.Json as json;\nlet Mode = enum (Fast, Slow { speed: int }, Odd(int));\n'
              'let ModeJson = derive json.Codec<Mode> {\n    field Mode.Slow.', '\n};\n', {'speed'}, set()),
         ]
         for source, closing, expected, absent in cases:
@@ -517,10 +869,10 @@ class LanguageServerTests(unittest.TestCase):
         # as, and a `using` binding as a local; the generated state class
         # and its members are not shown.
         path = self.root / 'lifetime.nra'
-        source = ('let console = import:Std.Io.Console;\n'
-                  'let closeable = import:Std.Io.Closeable;\n'
-                  'let.promote _ = import:Std.Core.Result;\n'
-                  'let.promote _ = import:Std.Core.Unit;\n'
+        source = ('import Std.Io.Console as console;\n'
+                  'import Std.Io.Closeable as closeable;\n'
+                  'import * from Std.Core.Result;\n'
+                  'import * from Std.Core.Unit;\n'
                   'let Resource = class implements closeable.Closeable (\n'
                   '    export let close = func -> Result<Unit> => Result<Unit>.Ok(Unit.Value);\n'
                   ');\n'
@@ -569,7 +921,7 @@ class LanguageServerTests(unittest.TestCase):
         # applied to the files on disk; it inserts the mapping that keeps a
         # derived wire name and says so, and refuses what the editor refuses.
         path = self.root / 'cli-model.nra'
-        source = ('let json = import:Std.Encoding.Json;\n'
+        source = ('import Std.Encoding.Json as json;\n'
                   'let User = record (name: string);\n'
                   'let UserJson = derive json.Codec<User>;\n'
                   'let greet = func(u: User) -> string => u.name;\n')
@@ -605,8 +957,8 @@ class LanguageServerTests(unittest.TestCase):
         (project / 'sub').mkdir(parents=True)
         (project / 'lib.nra').write_text('export let Lib = module (\n'
                                          '    export let plus = func(a: int, b: int) -> int => a + b;\n);\n')
-        (project / 'app.nra').write_text('let lib = import:Lib;\nlet use = func() -> int => lib.plus(1, 2);\n')
-        (project / 'sub' / 'more.nra').write_text('let lib = import:Lib;\n'
+        (project / 'app.nra').write_text('import Lib as lib;\nlet use = func() -> int => lib.plus(1, 2);\n')
+        (project / 'sub' / 'more.nra').write_text('import Lib as lib;\n'
                                                   'let again = func() -> int => lib.plus(3, 4);\n')
         rename = lambda *arguments: subprocess.run([BINARY, 'rename', *arguments], capture_output=True, text=True,
                                                    cwd=project)
@@ -621,7 +973,7 @@ class LanguageServerTests(unittest.TestCase):
         self.assertIn('moved', result.stderr)
         self.assertFalse((project / 'lib.nra').exists())
         self.assertIn('export let Tools = module', (project / 'tools.nra').read_text())
-        self.assertIn('import:Tools;', (project / 'sub' / 'more.nra').read_text())
+        self.assertIn('import Tools', (project / 'sub' / 'more.nra').read_text())
         for source in ('app.nra', 'sub/more.nra'):
             check = subprocess.run([BINARY, 'check', '-I', '.', source], capture_output=True, text=True, cwd=project)
             self.assertEqual(check.returncode, 0, check.stderr)
@@ -631,25 +983,6 @@ class LanguageServerTests(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertIn('already exists', result.stderr)
         self.assertEqual({item: item.read_text() for item in project.rglob('*.nra')}, before)
-
-    def test_accessor_dispatch_word_completion(self):
-        # Edge case 144: after `| get.`, `override:` under `let.override`
-        # and `virtual:` under an ordinary field.
-        base = ('let Shape = class (\n    export let label: string = "s";\n        | get.virtual: label;\n);\n'
-                'let Circle = class: Shape (\n    export let.override label: string;\n')
-        for name, source, line, expected in (
-                ('override.nra', base + '        | get.', 6, 'override:'),
-                ('second.nra', base + '        | get.override: "c";\n        | set.', 7, 'override:'),
-                ('virtual.nra', 'let Shape = class (\n    export let label: string = "s";\n        | get.', 2,
-                 'virtual:')):
-            with self.subTest(name=name):
-                path = self.root / name
-                self.client.open(path, source)
-                items = self.client.request('textDocument/completion', params(path, line, 14))['items']
-                self.assertEqual([item['label'] for item in items], [expected])
-                reports = [n['params']['diagnostics'] for n in self.client.notifications
-                           if n['method'] == 'textDocument/publishDiagnostics' and n['params']['uri'] == path.as_uri()]
-                self.assertEqual([item['code'] for item in reports[-1]], ['E0202'])
 
     def test_incomplete_json_derivation_keeps_previous_symbols(self):
         path = self.root / 'model.nra'
@@ -664,7 +997,7 @@ class LanguageServerTests(unittest.TestCase):
         module = self.root / 'math.nra'
         main = self.root / 'main.nra'
         self.client.open(module, 'let Math = module (export let add = func(a: int32, b: int32) -> int32 => a + b;);\n')
-        self.client.open(main, 'let math = import:Math;\nlet compute = func -> int32 => math.add(2, 3);\n')
+        self.client.open(main, 'import Math as math;\nlet compute = func -> int32 => math.add(2, 3);\n')
         prepared = self.client.request('textDocument/prepareRename', params(main, 1, 37))
         self.assertEqual(prepared['range'], {'start': {'line': 1, 'character': 36},
                                              'end': {'line': 1, 'character': 39}})
@@ -763,7 +1096,7 @@ class LanguageServerTests(unittest.TestCase):
         module.write_bytes(b'let Math = module (\r\n'
                            b'    export let add = func(a: int32, b: int32) -> int32 => a + b;\r\n'
                            b');\r\n')
-        self.client.open(main, 'let math = import:Math;\nlet compute = func -> int32 => math.add(2, 3);\n')
+        self.client.open(main, 'import Math as math;\nlet compute = func -> int32 => math.add(2, 3);\n')
         definition = self.client.request('textDocument/definition', params(main, 1, 36))
         self.assertEqual(definition['uri'], module.as_uri())
         actions = self.client.request('textDocument/codeAction', {**params(module),
@@ -800,15 +1133,15 @@ class LanguageServerTests(unittest.TestCase):
             'text': 'let Math = module (\n    export let add = func(a: int32, b: int32) -> int32 => a + b;\n);\n'}})
         symbols = self.client.request('textDocument/documentSymbol', params(module))
         self.assertEqual([s['name'] for s in symbols], ['Math'])
-        self.client.open(main, 'let math = import:Math;\nlet compute = func -> int32 => math.add(2, 3);\n')
+        self.client.open(main, 'import Math as math;\nlet compute = func -> int32 => math.add(2, 3);\n')
         definition = self.client.request('textDocument/definition', params(main, 1, 36))
         self.assertEqual(definition['uri'], editor_uri)
 
     def test_real_entry_detection_and_configuration(self):
         path = self.root / 'app.nra'
-        source = ('let program = import:Std.Program;\n'
+        source = ('import Std.Program as program;\n'
                   'let App = module:program.Entry (\n'
-                  ' export let.override main = func(args: string[]) -> program.ExitCode {\n'
+                  ' export override let main = func(args: string[]) -> program.ExitCode {\n'
                   '  return program.ExitCode.Ok;\n'
                   ' };\n'
                   ');\n'
@@ -828,9 +1161,9 @@ class LanguageServerTests(unittest.TestCase):
         alias = self.root / 'alias'
         link_directory(alias, actual)
         path = alias / 'app.nra'
-        source = ('let program = import:Std.Program;\n'
+        source = ('import Std.Program as program;\n'
                   'let App = module:program.Entry (\n'
-                  ' export let.override main = func(args: string[]) -> program.ExitCode {\n'
+                  ' export override let main = func(args: string[]) -> program.ExitCode {\n'
                   '  return program.ExitCode.Ok;\n'
                   ' };\n'
                   ');\n')

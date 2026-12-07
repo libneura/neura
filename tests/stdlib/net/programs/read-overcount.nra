@@ -1,0 +1,36 @@
+// run-options: --deny-all --replay @AREA_DIR@/programs/read-overcount.trace
+// A host read that answers more bytes than it was asked for is an error, for
+// a plain and for a started read. The checked-in trace was recorded live and
+// then edited so that both `neura.net.read` answers hold 8 bytes for a
+// maximum of 4, and the two console lines to what the program then prints; a
+// trace's answers are ordinary values, so the library must not trust them.
+import Std.Io.Console as console;
+import Std.Time.Duration as duration;
+import Std.Core.Error as errors;
+import Std.Program as program;
+import Std.Core.Result as result;
+import Std.Text.Strings as strings;
+import Std.Net.TcpListener as tcp_listener;
+import Std.Net.TcpPending as tcp_pending;
+import Std.Net.TcpStream as tcp_stream;
+
+let text_of = func(outcome: result.Result<uint8[list]>) -> string => match (outcome) {
+    result.Result.Ok(bytes) => "Ok, " .. bytes.length.to_string() .. " bytes",
+    result.Result.Err(failure) => errors.message(failure),
+};
+
+export let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let listener = result.expect<tcp_listener.TcpListener>(tcp_listener.bind("127.0.0.1", 0), "bind");
+        let client = result.expect<tcp_stream.TcpStream>(tcp_stream.connect("127.0.0.1", listener.local_port,
+            duration.of_seconds(5)), "connect");
+        let server = result.expect<tcp_stream.TcpStream>(listener.accept(), "accept");
+        let _ = server.write(strings.to_bytes("pingpong"));
+        console.print_line("plain read: " .. text_of(client.read(4)));
+        console.print_line("started read: " .. text_of(tcp_pending.start_read(client, 4).wait()));
+        let _ = client.close();
+        let _ = server.close();
+        let _ = listener.close();
+        return program.ExitCode.Ok;
+    };
+);

@@ -1,14 +1,14 @@
-let externals = import:Std.Crypto.Internal.BiscuitExternals;
-let expr = import:Std.Crypto.Internal.BiscuitExpr;
-let datalog = import:Std.Crypto.Internal.BiscuitDatalog;
-let keys = import:Std.Crypto.Internal.BiscuitKeys;
-let hex = import:Std.Encoding.Hex;
-let int64s = import:Std.Core.Int64;
-let words = import:Std.Crypto.Internal.Words;
-let uint64s = import:Std.Core.UInt64;
-let utf8 = import:Std.Encoding.Utf8;
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
+import Std.Crypto.Internal.BiscuitExternals as externals;
+import Std.Crypto.Internal.BiscuitExpr as expr;
+import Std.Crypto.Internal.BiscuitDatalog as datalog;
+import Std.Crypto.Internal.BiscuitKeys as keys;
+import Std.Encoding.Hex as hex;
+import Std.Core.Int64 as int64s;
+import Std.Crypto.Internal.Words as words;
+import Std.Core.UInt64 as uint64s;
+import Std.Encoding.Utf8 as utf8;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
 
 /// @brief Strict protobuf, signature, and credential encoding for Biscuit v3. Internal.
 export let BiscuitWire = module (
@@ -31,7 +31,7 @@ export let BiscuitWire = module (
             bytes = data;
         };
 
-        export let.override to_string = func -> string => "Biscuit Wire Field(<redacted>)";
+        export override let to_string = func -> string => "Biscuit Wire Field(<redacted>)";
     );
 
     let Reader = class (
@@ -77,7 +77,7 @@ export let BiscuitWire = module (
             return Result<uint8[list]>.Ok(bytes);
         };
 
-        export let.override to_string = func -> string => "Biscuit Wire Reader(<redacted>)";
+        export override let to_string = func -> string => "Biscuit Wire Reader(<redacted>)";
     );
 
     let Message = class (
@@ -101,7 +101,7 @@ export let BiscuitWire = module (
             return invalid<Field>("missing required protobuf field");
         };
 
-        export let.override to_string = func -> string => "Biscuit Wire Message(<redacted>)";
+        export override let to_string = func -> string => "Biscuit Wire Message(<redacted>)";
     );
 
     let contains_tag = func(tags: int[], tag: int) -> bool {
@@ -167,7 +167,7 @@ export let BiscuitWire = module (
             signature = signed;
         };
 
-        export let.override to_string = func -> string => "Biscuit External Signature";
+        export override let to_string = func -> string => "Biscuit External Signature";
     );
 
     let SignatureBlock = class (
@@ -186,7 +186,7 @@ export let BiscuitWire = module (
             external = third_party;
         };
 
-        export let.override to_string = func -> string => "Biscuit Signature Block";
+        export override let to_string = func -> string => "Biscuit Signature Block";
     );
 
     let read_external = func(bytes: uint8[list]) -> Result<External> {
@@ -706,7 +706,7 @@ export let BiscuitWire = module (
             proof = end_proof;
         };
 
-        export let.override to_string = func -> string => "Verified Biscuit(<redacted>)";
+        export override let to_string = func -> string => "Verified Biscuit(<redacted>)";
     );
 
     let contains_key = func(past: keys.PublicKey[list], wanted: keys.PublicKey) -> bool {
@@ -969,9 +969,9 @@ export let BiscuitWire = module (
         return Result<bool>.Ok(true);
     };
 
-    let encode_scope = func(scope: datalog.Scope, public_keys: keys.PublicKey[list]) -> Result<uint8[list]> {
+    let encode_scope = func(trust_scope: datalog.Scope, public_keys: keys.PublicKey[list]) -> Result<uint8[list]> {
         let out: uint8[list] = new;
-        match (scope) {
+        match (trust_scope) {
             datalog.Scope.Authority => {
                 write_scalar(out, 1, 0);
             },
@@ -1007,9 +1007,9 @@ export let BiscuitWire = module (
             let _ = encode_ops(expression, 1, code, custom, defaults, version)?;
             write_bytes(out, 3, expression);
         }
-        for (let scope in query.scopes) {
+        for (let trust_scope in query.scopes) {
             require_version(version, 4);
-            write_bytes(out, 4, encode_scope(scope, public_keys)?);
+            write_bytes(out, 4, encode_scope(trust_scope, public_keys)?);
         }
         return Result<uint8[list]>.Ok(out);
     };
@@ -1045,9 +1045,9 @@ export let BiscuitWire = module (
             }
             write_bytes(content, 6, encoded);
         }
-        for (let scope in block.scopes) {
+        for (let trust_scope in block.scopes) {
             require_version(version, 4);
-            write_bytes(content, 7, encode_scope(scope, public_keys)?);
+            write_bytes(content, 7, encode_scope(trust_scope, public_keys)?);
         }
         last fields = 1 + custom.length - start + block.facts.length + block.rules.length + block.checks.length
             + block.scopes.length + public_keys.length - key_start;
@@ -1098,7 +1098,7 @@ export let BiscuitWire = module (
         return out;
     };
 
-    let encode_token = func(blocks: uint8[list][list], key_id: Optional<uint64>, sealed: bool, proof: uint8[list])
+    let encode_token = func(blocks: uint8[list][list], key_id: Optional<uint64>, is_sealed: bool, proof: uint8[list])
         -> Result<uint8[list]> {
         let out: uint8[list] = new;
         match (key_id) {
@@ -1112,7 +1112,7 @@ export let BiscuitWire = module (
             write_bytes(out, 3, blocks[i]);
         }
         let end: uint8[list] = new;
-        write_bytes(end, sealed ? 2 : 1, proof);
+        write_bytes(end, is_sealed ? 2 : 1, proof);
         write_bytes(out, 4, end);
         words.wipe(end);
         if (out.length > MaxBytes) {

@@ -1,6 +1,6 @@
-let kernel_status = import:Std.Core.Internal.KernelStatus;
-let kernels = import:Std.Internal.Kernels.Encoding;
-let.promote _ = import:Std.Core.Result;
+import Std.Core.Internal.KernelStatus as kernel_status;
+import Std.Internal.Kernels.Encoding as kernels;
+import * from Std.Core.Result;
 
 /// @brief Base 64 (RFC 4648; Stdlib.md section 13.1) with the standard alphabet (section 4) and the URL- and
 /// filename-safe alphabet (section 5).

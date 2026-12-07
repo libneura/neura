@@ -1,9 +1,9 @@
-let app = import:Std.App;
-let error = import:Std.Core.Error;
-let strings = import:Std.Text.Strings;
-let test = import:Std.Test;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Core.Unit;
+import Std.App as app;
+import Std.Core.Error as error;
+import Std.Text.Strings as strings;
+import Std.Test as test;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
 
 // Std.App outside the server host: the request and response values, the handler adapter, and a context with
 // no assigned request. tests/server/server_host_test.py covers the host.

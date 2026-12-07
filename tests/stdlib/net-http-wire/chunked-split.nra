@@ -1,8 +1,8 @@
-let chunked = import:Std.Net.Http.Chunked;
-let.promote _ = import:Std.Core.Result;
-let strings = import:Std.Text.Strings;
-let test = import:Std.Test;
-let wire = import:Std.Net.Http.Wire;
+import Std.Net.Http.Chunked as chunked;
+import * from Std.Core.Result;
+import Std.Text.Strings as strings;
+import Std.Test as test;
+import Std.Net.Http.Wire as wire;
 
 // Std.Net.Http.Chunked.ChunkedDecoder over arbitrary splits: a split may fall
 // inside a size line, an extension, a CRLF, the data or the trailer section.

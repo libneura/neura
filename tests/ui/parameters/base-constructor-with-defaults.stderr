@@ -1,0 +1,7 @@
+error[E0506]: class 'Derived' needs a constructor to initialize its base
+  --> $DIR/base-constructor-with-defaults.nra:17:31
+   |
+17 | let make = func -> Derived => new Derived();
+   |                               ^^^^^^^^^^^^^
+
+For more information about this error, try `neura explain E0506`.

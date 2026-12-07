@@ -50,7 +50,7 @@ let Base = class (
 );
 .Final
 let Derived = class:Base (
-    export let.override make = func() -> Entry => nil;
+    export override let make = func() -> Entry => nil;
 );
 
 let wrap_iface = func(p: Provider) -> Entry => p.get();
@@ -86,13 +86,13 @@ export let Library = module (
     assert state(run("emit-ir", "--no-optimize", module).stdout, "wrap") == "unknown"
     consumer = work / "consumer.nra"
     consumer.write_text("""
-let program = import:Std.Program;
-let library = import:"library.nir".Library;
+import Std.Program as program;
+import "library.nir".Library as library;
 let Derived = class:library.Base (
-    export let.override make = func() -> library.Entry => nil;
+    export override let make = func() -> library.Entry => nil;
 );
 let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let d: library.Base = new Derived();
         return library.wrap(d).ready ? program.ExitCode.Ok : program.ExitCode.Failure;
     };

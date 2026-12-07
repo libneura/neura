@@ -1,10 +1,10 @@
-let file = import:Std.Fs.File;
-let path = import:Std.Fs.Path;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
+import Std.Fs.File as file;
+import Std.Fs.Path as path;
+import Std.Program as program;
+import Std.Core.Result as result;
 
 let FileLifetime = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         // The first member occupies one slot. The second can fill all
         // 1,024 provider slots only if the first member's file was closed.
         let count = args[0] == "open" ? 1 : 1024;

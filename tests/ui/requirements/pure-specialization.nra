@@ -1,5 +1,5 @@
 // #Pure on a generic function is decided per specialization (edge case 109).
-let console = import:Std.Io.Console;
+import Std.Io.Console as console;
 let Additive = interface<T> (
     static let zero = func() -> T;
     static let add = func(left: T, right: T) -> T;

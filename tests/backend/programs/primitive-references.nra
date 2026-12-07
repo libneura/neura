@@ -1,5 +1,5 @@
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let global_count: int = 10;
 const global_alias: &int = global_count;
@@ -116,7 +116,7 @@ let App = module:program.Entry (
         console.print_line(private_alias.to_string());
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         exercise();
         return program.ExitCode.Ok;
     };

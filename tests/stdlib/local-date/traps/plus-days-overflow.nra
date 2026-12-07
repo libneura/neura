@@ -1,11 +1,11 @@
 // status: 136
 // stderr: source arithmetic failure \(trap reason 1\) in function [0-9]+ block [0-9]+ at std/time/local-date[.]nra
-let console = import:Std.Io.Console;
-let local_date = import:Std.Time.LocalDate;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Time.LocalDate as local_date;
+import Std.Program as program;
 
 export let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let first = local_date.of(-999999, 1, 1);
         console.print_line("before");
         console.print_line(first.plus_days(-9223372036854775807).to_string());

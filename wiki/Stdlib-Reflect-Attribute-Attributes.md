@@ -11,30 +11,30 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **Attributes** · [`export let Attribute = model.Attribute`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/reflect/attribute/attributes.nra#L12)
+- **Attributes** · [`export let Attribute = model.Attribute`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/reflect/attribute/attributes.nra#L13)
   A tag and its arguments. Since 0.3.0.
-- **Attributes** · [`export let AttributeTarget = enum (Type, Field, Variant, Method, Parameter)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/reflect/attribute/attributes.nra#L16)
+- **Attributes** · [`export let AttributeTarget = enum (Type, Field, Variant, Method, Parameter)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/reflect/attribute/attributes.nra#L17)
   The kind of declaration an attribute was written on. Since 0.3.0.
-- **Attributes** · [`export let of_type = func(type: model.TypeDescriptor) -> Attribute[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/reflect/attribute/attributes.nra#L20)
+- **Attributes** · [`export let of_type = func(type: model.TypeDescriptor) -> Attribute[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/reflect/attribute/attributes.nra#L21)
   The tags of a type. Since 0.3.0.
-- **Attributes** · [`export let of_field = func(field: model.FieldInfo) -> Attribute[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/reflect/attribute/attributes.nra#L24)
+- **Attributes** · [`export let of_field = func(field: model.FieldInfo) -> Attribute[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/reflect/attribute/attributes.nra#L25)
   The tags of a field. Since 0.3.0.
-- **Attributes** · [`export let find = func(items: Attribute[list], tag: string) -> Attribute`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/reflect/attribute/attributes.nra#L28)
+- **Attributes** · [`export let find = func(items: Attribute[list], tag: string) -> Attribute`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/reflect/attribute/attributes.nra#L29)
   The first attribute named `tag` among `items`, or nil. Since 0.3.0.
-- **Attributes** · [`export let has = func(items: Attribute[list], tag: string) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/reflect/attribute/attributes.nra#L32)
+- **Attributes** · [`export let has = func(items: Attribute[list], tag: string) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/reflect/attribute/attributes.nra#L33)
   Whether `items` has an attribute named `tag`. Since 0.3.0.
-- **Attributes** · [`export let serial_name = func(field: model.FieldInfo) -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/reflect/attribute/attributes.nra#L36)
+- **Attributes** · [`export let serial_name = func(field: model.FieldInfo) -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/reflect/attribute/attributes.nra#L37)
   The wire name of a field: its `#SerialName` argument, or its declared name. Since 0.3.0.
-- **Attributes** · [`export let skipped = func(field: model.FieldInfo) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/reflect/attribute/attributes.nra#L49)
+- **Attributes** · [`export let skipped = func(field: model.FieldInfo) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/reflect/attribute/attributes.nra#L50)
   Whether a field is tagged `#Skip`: serializers leave it out. Since 0.3.0.
-- **Attributes** · [`export let sensitive = func(field: model.FieldInfo) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/reflect/attribute/attributes.nra#L53)
+- **Attributes** · [`export let sensitive = func(field: model.FieldInfo) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/reflect/attribute/attributes.nra#L54)
   Whether a field is tagged `#Sensitive`: serializers write a placeholder instead of its value. Since 0.3.0.
-- **Attributes** · [`export let variant_serial_name = func(variant: model.VariantInfo) -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/reflect/attribute/attributes.nra#L58)
+- **Attributes** · [`export let variant_serial_name = func(variant: model.VariantInfo) -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/reflect/attribute/attributes.nra#L59)
   The wire name of a variant: its `#SerialName` argument, or its declared name. Since 0.3.0.
-- **Attributes** · [`export let type_serial_name = func(type: model.TypeDescriptor) -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/reflect/attribute/attributes.nra#L62)
+- **Attributes** · [`export let type_serial_name = func(type: model.TypeDescriptor) -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/reflect/attribute/attributes.nra#L63)
   The name of a type in a schema: its `#SerialName` argument, or its qualified name. Since 0.3.0.
-- **Attributes** · [`export let type_sensitive = func(type: model.TypeDescriptor) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/reflect/attribute/attributes.nra#L66)
+- **Attributes** · [`export let type_sensitive = func(type: model.TypeDescriptor) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/reflect/attribute/attributes.nra#L67)
   Whether a type is tagged `#Sensitive`: serializers write a placeholder for every value of it. Since 0.3.0.
-- **Attributes** · [`export let written = func(field: model.FieldInfo) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/reflect/attribute/attributes.nra#L72)
+- **Attributes** · [`export let written = func(field: model.FieldInfo) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/reflect/attribute/attributes.nra#L73)
   Whether serializers write a field at all: it is exported, a Variant can hold its value, and it is not tagged `#Skip`. Since 0.3.0.
 <!-- END SOURCE API -->

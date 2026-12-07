@@ -1,0 +1,8 @@
+// An implementation of a deprecated interface method (W0001).
+let Shape = interface (
+    .Deprecated(use_instead: "measure")
+    let area = func() -> int;
+);
+let Square = class implements Shape (
+    export let area = func() -> int => 4;
+);

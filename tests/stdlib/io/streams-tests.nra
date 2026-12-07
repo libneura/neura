@@ -1,14 +1,14 @@
-let buffered_reader = import:Std.Io.BufferedReader;
-let buffered_writer = import:Std.Io.BufferedWriter;
-let byte_buffer = import:Std.Io.ByteBuffer;
-let cell = import:Std.Core.Cell;
-let error = import:Std.Core.Error;
-let optional = import:Std.Core.Optional;
-let result = import:Std.Core.Result;
-let test = import:Std.Test;
-let unit = import:Std.Core.Unit;
-let utf8_reader = import:Std.Io.Utf8Reader;
-let utf8_writer = import:Std.Io.Utf8Writer;
+import Std.Io.BufferedReader as buffered_reader;
+import Std.Io.BufferedWriter as buffered_writer;
+import Std.Io.ByteBuffer as byte_buffer;
+import Std.Core.Cell as cell;
+import Std.Core.Error as error;
+import Std.Core.Optional as optional;
+import Std.Core.Result as result;
+import Std.Test as test;
+import Std.Core.Unit as unit;
+import Std.Io.Utf8Reader as utf8_reader;
+import Std.Io.Utf8Writer as utf8_writer;
 
 let StreamsTests = module (
     let bytes_of = func(text: string) -> uint8[list] {

@@ -1,9 +1,9 @@
-let hashing = import:Std.Core.Hash;
-let host = import:Std.Net.Socket.Internal.HostCalls;
-let host_error = import:Std.Core.Internal.HostError;
-let.promote _ = import:Std.Core.Result;
-let strings = import:Std.Text.Strings;
-let.promote _ = import:Std.Core.Unit;
+import Std.Core.Hash as hashing;
+import Std.Net.Socket.Internal.HostCalls as host;
+import Std.Core.Internal.HostError as host_error;
+import * from Std.Core.Result;
+import Std.Text.Strings as strings;
+import * from Std.Core.Unit;
 
 /// @brief Event-loop backends: which kernel readiness or completion interface the runtime's driver waits with
 /// (`io_uring`, `epoll`, `kqueue`, or portable `poll`), how one is chosen for a platform, and the hook that asks
@@ -48,7 +48,7 @@ export let EventLoop = module (
             major > major_version || (major == major_version && minor >= minor_version);
 
         /// @brief Equal when the system and version are.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: Platform) {
                 return false;
             }
@@ -56,11 +56,11 @@ export let EventLoop = module (
         };
 
         /// @brief A hash consistent with equals.
-        export let.override hash_code = func -> uint32 =>
+        export override let hash_code = func -> uint32 =>
             hashing.combine(hashing.combine(system.hash_code(), major as uint32), minor as uint32);
 
         /// @brief Text such as "linux 6.1".
-        export let.override to_string = func -> string => system .. " " .. major.to_string() .. "." .. minor.to_string();
+        export override let to_string = func -> string => system .. " " .. major.to_string() .. "." .. minor.to_string();
     );
 
     /// @brief The default preference: `IoUring`, `Epoll`, `Kqueue`, `Poll`.

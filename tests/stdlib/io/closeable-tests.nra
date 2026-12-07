@@ -1,8 +1,8 @@
-let closeable = import:Std.Io.Closeable;
-let error = import:Std.Core.Error;
-let result = import:Std.Core.Result;
-let test = import:Std.Test;
-let unit = import:Std.Core.Unit;
+import Std.Io.Closeable as closeable;
+import Std.Core.Error as error;
+import Std.Core.Result as result;
+import Std.Test as test;
+import Std.Core.Unit as unit;
 
 // Std.Io.Closeable.release is the closing rule of the scoped helpers such as File.with_open (Concurrency.md
 // section 7, "Resources"): a close that succeeds leaves the outcome alone, a close that fails after Ok is the

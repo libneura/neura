@@ -1,6 +1,6 @@
-let.promote _ = import:Std.Core.Optional;
-let mp = import:Std.Crypto.Internal.Mp;
-let words = import:Std.Crypto.Internal.Words;
+import * from Std.Core.Optional;
+import Std.Crypto.Internal.Mp as mp;
+import Std.Crypto.Internal.Words as words;
 
 /// @brief The prime-order short Weierstrass groups P-256, P-384, P-521 (FIPS 186-5, SP 800-186) and secp256k1
 /// (SEC 2): points, the scalar field modulo n, and the SEC1 point codec. Internal: ECDSA, ECDH, HPKE, and later
@@ -31,7 +31,7 @@ export let Weierstrass = module (
             z = pz;
         };
 
-        export let.override to_string = func -> string => "Weierstrass.Point";
+        export override let to_string = func -> string => "Weierstrass.Point";
     );
 
     /// @brief The hexadecimal constants of a curve: p, a, b, n, Gx, Gy.
@@ -210,7 +210,7 @@ export let Weierstrass = module (
         export let negate = func(p: Point) -> Point => new(p.x, field.neg(p.y), p.z);
 
         /// @brief Selects `a` when `choice` is 1 and `b` when it is 0.
-        export let select = func(choice: uint32, first: Point, second: Point) -> Point =>
+        export let select_point = func(choice: uint32, first: Point, second: Point) -> Point =>
             new(mp.select(choice, first.x, second.x), mp.select(choice, first.y, second.y),
                 mp.select(choice, first.z, second.z));
 
@@ -224,7 +224,7 @@ export let Weierstrass = module (
                 last digit = (k[window / 8] >> ((window % 8) * 4)) & 15;
                 let chosen = identity();
                 for (let i = 0; i < 16; i++) {
-                    chosen = select(mp.eq32(i as uint32, digit), table[i], chosen);
+                    chosen = select_point(mp.eq32(i as uint32, digit), table[i], chosen);
                 }
                 acc = add(acc, chosen);
             }
@@ -352,6 +352,6 @@ export let Weierstrass = module (
             return Optional<uint32[list]>.Some(s);
         };
 
-        export let.override to_string = func -> string => "Weierstrass.Curve(" .. id.to_string() .. ")";
+        export override let to_string = func -> string => "Weierstrass.Curve(" .. id.to_string() .. ")";
     );
 );

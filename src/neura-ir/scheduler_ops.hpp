@@ -58,6 +58,14 @@ inline constexpr std::array scheduler_operations{
     // Finishes the items a list names, in its order, and yields the array of
     // their results.
     SchedulerOperation{"parallel.finish", 25, "l", 'a'},
+    // Started host requests (NVR 1.14). A starting host binding's call is
+    // the start (request-start); these take its uint64 handle. The take's
+    // type argument is the success type, Unit for a service that succeeds
+    // without a value.
+    SchedulerOperation{"request.wait", 27, "u", 'u'},
+    SchedulerOperation{"request.take", 28, "u", 'v', true},
+    SchedulerOperation{"request.cancel", 29, "u", '0'},
+    SchedulerOperation{"request.drop", 30, "u", '0'},
     // Checked by the compiler and absent from the image: the argument's
     // type must be transferable (Concurrency.md section 5.1). The value
     // passes through unchanged.
@@ -75,11 +83,13 @@ inline constexpr std::string_view select_operation = "select";
 inline constexpr std::string_view select_with_default = "select+default";
 inline constexpr std::uint8_t select_code = 20;
 // Arm kinds, as in the image: receive(object), send(object, value),
-// join(task), timer wait(object).
+// join(task), timer wait(object), and a started host request's wait
+// (uint64 handle, NVR 1.14).
 inline constexpr std::uint32_t select_receive = 0;
 inline constexpr std::uint32_t select_send = 1;
 inline constexpr std::uint32_t select_join = 2;
 inline constexpr std::uint32_t select_timer = 3;
+inline constexpr std::uint32_t select_request = 4;
 
 inline std::optional<SchedulerOperation> scheduler_operation(std::string_view name) {
     for (const auto& operation : scheduler_operations) {

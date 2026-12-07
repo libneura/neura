@@ -1,6 +1,6 @@
-let console = import:Std.Io.Console;
-let math = import:Std.Math.Math;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Math.Math as math;
+import Std.Program as program;
 
 let sum_roots = func(values: float64[], left: int, right: int, rounds: int, report: bool) -> uint64 {
     let total = -0.0;
@@ -18,7 +18,7 @@ let sum_roots = func(values: float64[], left: int, right: int, rounds: int, repo
 };
 
 let FunctionEntryLoops = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let nan = float64.from_bits(9'223'092'407'043'655'969u64);
         let values = [4.0, 9.0, -0.0, nan];
         let choice = "";

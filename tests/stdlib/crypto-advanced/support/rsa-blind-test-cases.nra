@@ -1,8 +1,8 @@
-let blind = import:Std.Crypto.Advanced.RsaBlindSignature;
-let hex = import:Std.Encoding.Hex;
-let rsa = import:Std.Crypto.Asymmetric.Rsa;
-let test = import:Std.Test;
-let vectors = import:RsaBlindVectors;
+import Std.Crypto.Advanced.RsaBlindSignature as blind;
+import Std.Encoding.Hex as hex;
+import Std.Crypto.Asymmetric.Rsa as rsa;
+import Std.Test as test;
+import RsaBlindVectors as vectors;
 
 export let RsaBlindTestCases = module (
     export let bytes = func(value: string) -> uint8[list] => test.assert_ok(hex.decode(value));

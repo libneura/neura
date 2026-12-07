@@ -1,7 +1,7 @@
-let errors = import:Std.Core.Error;
-let hashing = import:Std.Core.Hash;
-let.promote _ = import:Std.Core.Result;
-let strings = import:Std.Text.Strings;
+import Std.Core.Error as errors;
+import Std.Core.Hash as hashing;
+import * from Std.Core.Result;
+import Std.Text.Strings as strings;
 
 /// @brief Domain names (RFC 1035 sections 2.3.4, 3.1 and 5.1): a sequence of labels of 1 to 63 bytes whose wire
 /// form, length bytes and the final root byte included, is at most 255 bytes.
@@ -133,7 +133,7 @@ export let Name = module (
         export let key = func -> string => strings.to_ascii_lower(to_string());
 
         /// @brief Equal when the labels match ignoring ASCII case.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: DnsName) {
                 return false;
             }
@@ -147,7 +147,7 @@ export let Name = module (
         };
 
         /// @brief The hash of the lowered labels.
-        export let.override hash_code = func -> uint32 {
+        export override let hash_code = func -> uint32 {
             let hash: uint32 = 31;
             for (let part in parts) {
                 hash = hashing.combine(hash, part.length as uint32);
@@ -159,7 +159,7 @@ export let Name = module (
         };
 
         /// @brief The master-file text with a trailing dot ("www.example.com."); "." for the root.
-        export let.override to_string = func -> string {
+        export override let to_string = func -> string {
             if (parts.length == 0) {
                 return ".";
             }

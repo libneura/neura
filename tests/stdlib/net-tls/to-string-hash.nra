@@ -1,5 +1,5 @@
-let spiffe = import:Std.Net.Tls.Spiffe;
-let test = import:Std.Test;
+import Std.Net.Tls.Spiffe as spiffe;
+import Std.Test as test;
 
 // Part 4 of the 0.3.0 stdlib pass: to_string, equals and hash_code of Std.Net.Tls.SpiffeId agree.
 let ToStringHashTests = module (

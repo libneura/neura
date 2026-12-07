@@ -18,6 +18,7 @@ and must print the library's text.
 Usage: format_corpus.py <neura>
 """
 import concurrent.futures
+import os
 import pathlib
 import re
 import subprocess
@@ -46,13 +47,13 @@ SPECIFICATIONS = [
     '>8.3', 'x8', '#?', '+s', ' d', '-f', '^#x', '=8',
 ]
 
-PRELUDE = '''let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let errors = import:Std.Core.Error;
-let result = import:Std.Core.Result;
+PRELUDE = '''import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Core.Error as errors;
+import Std.Core.Result as result;
 
 let Label = class (
-    export let.override to_string = func -> string => "label";
+    export override let to_string = func -> string => "label";
 );
 let Light = enum (Red, Green);
 
@@ -67,8 +68,15 @@ let report = func(index: int, problem: errors.Error) {
 '''
 
 
+# The limit of one command follows NEURA_TEST_TIMEOUT_SCALE, which comes from
+# CMake (docs/ContinuousIntegration.md): under the sanitizers one build runs
+# many times longer.
+TIMEOUT_SCALE = int(os.environ.get('NEURA_TEST_TIMEOUT_SCALE', '1'))
+
+
 def neura(*arguments, cwd):
-    return subprocess.run([str(NEURA), *arguments], capture_output=True, text=True, timeout=300, cwd=cwd,
+    return subprocess.run([str(NEURA), *arguments], capture_output=True, text=True,
+                          timeout=300 * TIMEOUT_SCALE, cwd=cwd,
                           env={'NEURA_GPU': 'off', 'PATH': '/usr/bin:/bin', 'COLUMNS': '200'})
 
 
@@ -93,7 +101,7 @@ def main():
                         '            }\n        }\n')
         library = root / 'library.nra'
         library.write_text(PRELUDE + 'let Main = module:program.Entry (\n'
-                           '    export let.override main = func(args: string[]) -> program.ExitCode {\n' +
+                           '    export override let main = func(args: string[]) -> program.ExitCode {\n' +
                            ''.join(body) + '        return program.ExitCode.Ok;\n    };\n);\n')
         built = neura('build', str(library), '-o', str(root / 'library.nvr'), cwd=root)
         if built.returncode != 0:
@@ -148,7 +156,7 @@ def main():
                         ' ok " + $"{' + name + ':' + spec + '}" + "|");\n        }\n')
         program = root / 'interpolated.nra'
         program.write_text(PRELUDE + 'let Main = module:program.Entry (\n'
-                           '    export let.override main = func(args: string[]) -> program.ExitCode {\n' +
+                           '    export override let main = func(args: string[]) -> program.ExitCode {\n' +
                            ''.join(body) + '        return program.ExitCode.Ok;\n    };\n);\n')
         built = neura('build', str(program), '-o', str(root / 'interpolated.nvr'), cwd=root)
         if built.returncode != 0:

@@ -10,10 +10,10 @@ A desktop child is a program whose `main` returns `Std.Desktop.run_application(r
 
 <!-- example: check -->
 ```neura
-let desktop = import:Std.Desktop;
-let program = import:Std.Program;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Core.Unit;
+import Std.Desktop as desktop;
+import Std.Program as program;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
 
 let Parts = module:program.Entry (
     // A bridge operation runs as its own task: it reaches the host through call.host() and call.window().
@@ -35,7 +35,7 @@ let Parts = module:program.Entry (
         return context.run(dispatcher);
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode =>
+    export override let main = func(args: string[]) -> program.ExitCode =>
         desktop.run_application(new desktop.Registry(new(["parts.rename"])), start);
 );
 ```
@@ -72,7 +72,7 @@ CTest registers these runners as `desktop-native-child`, `desktop-shell`, `deskt
 - **Calls.** `Context.run` spawns one task per `Call` frame. That task opens a scope, spawns the implementation in it, and waits for either the implementation or a `Cancel`; on a `Cancel` it cancels the scope, waits for the implementation to return, and writes no `Return`, because the host has already answered the caller. Request bytes reach the task as text when they are UTF-8 and as hex digits otherwise, because a byte list is not transferable.
 - **What an implementation may do.** It is a spawned call, so it must be task-safe and capture only transferable values (numbers, text, `#Immutable` objects, monitors such as `Window`, `Host` and `GrantedFile`, and `Std.Concurrent` handles). It reaches the window host through `call.host()` and `call.window()`, never through a captured `Context`; capturing one is `E0602` at the program's call of `run`. Event handlers given to `Dispatcher.on_event` run on the task that called `run` and may use the context.
 - **The end.** When the channel ends (the last window closed, `quit`, or the host gone), every call that has not reported finishing, a cancelled one included, is abandoned: the process ends at once with the application's status, with no scheduling point in between, because an operation that never parks and never asks would otherwise hold it forever with nobody waiting for its reply. When no call is left, `run` returns and `start` may continue. `run_application` ends the process with the application's status once `start` returns, so the reader task never keeps it alive.
-- **Limits of this form.** A desktop child's image uses tasks, so it needs a runtime with the tasks NVR minor ([NVR](../runtime/NVR.md#scheduler-operations-15)), and, under the first concurrent image profile, it cannot use `Std.DynamicForeign` or `import:c(...)`. Timers in operations need `--allow-clock`; D-4 itself is enforced by the host, which sends `Cancel`, so the child needs no clock for it.
+- **Limits of this form.** A desktop child's image uses tasks, so it needs a runtime with the tasks NVR minor ([NVR](../runtime/NVR.md#scheduler-operations-15)), and, under the first concurrent image profile, it cannot use `Std.DynamicForeign` or `import c(...)`. Timers in operations need `--allow-clock`; D-4 itself is enforced by the host, which sends `Cancel`, so the child needs no clock for it.
 
 A renderer that ends abnormally (its process crashes or is killed; in future, its NVM traps) leaves its window open: the host logs the reason, cancels the window's calls in flight (the child receives `Cancel`, the caller nothing), and loads the window's start route once more, which the window's protocol handler answers with a static failure page that has a Reload link to that route. Following it is a fresh execution of the bundle. Electron 45 answers the clipboard asynchronously; the host awaits both clipboard services.
 

@@ -1,0 +1,94 @@
+// A cancelled overlapped TLS write ends its stream, driven by
+// tests/stdlib/net-tls/loopback.py with CERT KEY. The driver's client
+// completes the handshake and then reads nothing. A task adopts the
+// connection, builds 8 MiB of data, says so on a channel and writes the
+// data, which the full socket holds up until the scope's deadline cancels
+// the write. The deadline is set only once the task has said so: set
+// before, it could pass while the data was built on a slow runner, and the
+// write was then issued already cancelled and never waited on the socket. The task returns the stream, and the
+// main task, which nothing cancels, reads from it: the read reports the
+// error that ended the stream, Cancelled. The driver records the run and
+// replays it, so the trace holds an error 15 answer to a read the run never
+// cancelled, after a cancel of a write on the same stream.
+import Std.Net.AcceptedConnection as accepted;
+import Std.Concurrent.Channel as channels;
+import Std.Net.Tls.TlsAcceptor as acceptors;
+import Std.Net.Tls.TlsConfig as config;
+import Std.Io.Console as console;
+import Std.Time.Duration as duration;
+import Std.Core.Error as errors;
+import Std.Program as program;
+import Std.Core.Result as result;
+import Std.Net.Core.SocketAddr as socket_addr;
+import Std.Net.Tls.TlsStream as streams;
+
+let describe = func(failure: errors.Error) -> string => match (failure) {
+    errors.Error.Io { kind, message: _, path: _ } => kind.to_string(),
+    _ => "other",
+};
+
+// Adopts the connection, builds the data, says so on `ready` and writes
+// until the write ends; returns the stream and how the write ended.
+let write_all = func(connection: accepted.AcceptedConnection, ready: channels.Sender<string>)
+        -> result.Result<[streams.TlsStream, string]> {
+    last stream = streams.adopt(connection)?;
+    let data: uint8[list] = new;
+    for (let i = 0; i < 8388608; i = i + 1) {
+        data.append(120);
+    }
+    ready.send("writing");
+    last outcome = match (stream.write(data)) {
+        result.Result.Ok(_) => "written",
+        result.Result.Err(failure) => describe(failure),
+    };
+    return result.Result<[streams.TlsStream, string]>.Ok([stream, outcome]);
+};
+
+// Runs write_all in a task of a scope that cancels it 1.5 seconds after the
+// task has built its data.
+let write_cancelled = func(connection: accepted.AcceptedConnection) -> result.Result<[streams.TlsStream, string]> {
+    let [ready, readied, _] = channels.open<string>(1);
+    scope (writing) {
+        last writer = spawn write_all(connection, ready);
+        let _ = readied.receive();
+        writing.cancel_after(duration.of_millis(1500))?;
+        return writer.join();
+    }
+};
+
+let run = func(certificate: string, key: string) -> result.Result<string> {
+    last builder = config.builder();
+    builder.set_certificate(certificate, key);
+    builder.set_handshake_timeout(duration.of_seconds(10));
+    last listener = acceptors.bind(socket_addr.parse("127.0.0.1:0")?, builder.build_server()?)?;
+    console.print_line(listener.address().to_string());
+    last connection = listener.accept_handle()?;
+    let [stream, outcome] = write_cancelled(connection)?;
+    console.print_line("write: " + outcome);
+    match (stream.read(16)) {
+        result.Result.Ok(chunk) => {
+            console.print_line("read: " + chunk.length.to_string() + " bytes");
+        },
+        result.Result.Err(failure) => {
+            console.print_line("read: " + describe(failure));
+        },
+    }
+    let _ = stream.close();
+    let _ = listener.close();
+    return result.Result<string>.Ok("done");
+};
+
+export let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        match (run(args[0], args[1])) {
+            result.Result.Ok(text) => {
+                console.print_line(text);
+                return program.ExitCode.Ok;
+            },
+            result.Result.Err(failure) => {
+                console.print_line("failed: " + failure.to_string());
+                return program.ExitCode.Failure;
+            },
+        }
+    };
+);

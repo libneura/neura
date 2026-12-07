@@ -31,8 +31,8 @@ TIMEOUT = 120 * int(os.environ.get('NEURA_TEST_TIMEOUT_SCALE', '1'))
 BASE_ENV = dict(os.environ) if os.name == 'nt' else {'PATH': '/usr/bin:/bin'}
 TIERS = [['--tier=0'], ['--tier=1'], ['--tier=2'], ['--jit=on' if os.name != 'nt' else '--jit=off']]
 
-HEADER = """let console = import:Std.Io.Console;
-let program = import:Std.Program;
+HEADER = """import Std.Io.Console as console;
+import Std.Program as program;
 
 let note = func(text: string) -> string {
     console.print_line("eval " + text);
@@ -42,7 +42,7 @@ let note = func(text: string) -> string {
 
 MAIN = """
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
 BODY
         return program.ExitCode.Ok;
     };
@@ -150,8 +150,8 @@ let grow = func(count: int) -> string {
         let joined = text + text + note("c");
         console.print_line(joined.byte_length.to_string());""")
 
-STEPS = """let console = import:Std.Io.Console;
-let program = import:Std.Program;
+STEPS = """import Std.Io.Console as console;
+import Std.Program as program;
 
 let join = func(a: string, b: string) -> string => a + (b + a);
 """ + MAIN.replace('BODY', """        console.print_line(join(LEFT, RIGHT) == "" ? "empty" : "joined");""")
@@ -160,8 +160,8 @@ IR = """let joined = func(a: string, b: string, c: string) -> string => (a + b) 
 let literal = func() -> string => "x" + "y";
 """
 
-STATIC = """let console = import:Std.Io.Console;
-let program = import:Std.Program;
+STATIC = """import Std.Io.Console as console;
+import Std.Program as program;
 
 let suffix = "s";
 

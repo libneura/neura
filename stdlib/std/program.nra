@@ -1,5 +1,5 @@
-let.promote _ = import:Std.Core.Error;
-let host_error = import:Std.Core.Internal.HostError;
+import * from Std.Core.Error;
+import Std.Core.Internal.HostError as host_error;
 
 /// @brief The program entry contract (Stdlib.md section 11.3). A program's entry module inherits Entry and
 /// overrides main; arguments arrive only through its parameter.

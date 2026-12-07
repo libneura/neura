@@ -19,7 +19,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **TlsConnector** · [`export let TlsConnector = class implements Connector<SocketAddr, TlsStream>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/tls-connector.nra#L27)
-  Dials `address()` and completes a TLS client handshake for each `connect`. Tagged `#Final`.
+  Dials `address()` and completes a TLS client handshake for each `connect`. Tagged `.Final`.
 - **TlsConnector.TlsConnector** · [`export last config: TlsConfig`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/tls-connector.nra#L31)
   The client configuration.
 - **TlsConnector.TlsConnector** · [`export let init = func(address: SocketAddr, client: TlsConfig)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/tls-connector.nra#L35)
@@ -27,11 +27,11 @@ The following public declarations are taken from the module source; each links t
 - **TlsConnector.TlsConnector** · [`export let address = func -> SocketAddr`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/tls-connector.nra#L44)
   The address this connector dials.
 - **TlsConnector.TlsConnector** · [`export let connect = func -> Result<TlsStream>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/tls-connector.nra#L48)
-  Opens a TLS stream to `address()`; fails with Unsupported in a build without TLS. Tagged `#NoDiscard`.
-- **TlsConnector.TlsConnector** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/tls-connector.nra#L66)
+  Opens a TLS stream to `address()`; fails with Unsupported in a build without TLS. Tagged `.NoDiscard`.
+- **TlsConnector.TlsConnector** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/tls-connector.nra#L66)
   Text such as "TlsConnector(192.0.2.1:443)".
 - **TlsConnector** · [`export let version_code = func(version: TlsVersion) -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/tls-connector.nra#L71)
-  The host's version number: 12 or 13. Tagged `#Pure`.
+  The host's version number: 12 or 13. Tagged `.Pure`.
 <!-- END SOURCE API -->
 
 ## Detailed contracts

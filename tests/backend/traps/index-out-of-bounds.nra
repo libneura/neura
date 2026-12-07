@@ -1,10 +1,10 @@
 // status: 139
 // stderr: index out of bounds: index 2 for length 2
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let Bounds = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let names: string[] = ["Ada", "Lin"];
         let position: uint8 = 2;
         console.print_line(names[position - 1]);

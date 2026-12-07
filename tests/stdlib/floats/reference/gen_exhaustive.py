@@ -39,10 +39,10 @@ for name, module, fname in (("float16", "Float16", "float16"), ("bfloat16", "BFl
         check_range({c * size}, {(c + 1) * size}, {digests[c]});
     }};
 """)
-    text = f"""let floats = import:Std.Core.{module};
-let hashing = import:Std.Core.Hash;
-let result = import:Std.Core.Result;
-let test = import:Std.Test;
+    text = f"""import Std.Core.{module} as floats;
+import Std.Core.Hash as hashing;
+import Std.Core.Result as result;
+import Std.Test as test;
 
 // Every {name} bit pattern (Stdlib.md sections 7.5 and 17): to_string then
 // parse returns the same value (every NaN parses to NaN), and the digest of

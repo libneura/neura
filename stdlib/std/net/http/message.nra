@@ -1,7 +1,7 @@
-let header_maps = import:Std.Net.Http.Headers;
-let methods = import:Std.Net.Http.Method;
-let.promote _ = import:Std.Core.Optional;
-let statuses = import:Std.Net.Http.Status;
+import Std.Net.Http.Headers as header_maps;
+import Std.Net.Http.Method as methods;
+import * from Std.Core.Optional;
+import Std.Net.Http.Status as statuses;
 
 /// @brief The protocol-agnostic HTTP message model: `HttpRequest<Body>` and `HttpResponse<Body>` over any body
 /// type, the same for HTTP/1.1, HTTP/2 and HTTP/3 (RFC 9110 section 6).
@@ -69,7 +69,7 @@ export let Message = module (
         export let method_name = func -> string => methods.name(method);
 
         /// @brief The text "HttpRequest(METHOD target VERSION)".
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             "HttpRequest(" .. methods.name(method) .. " " .. target .. " " .. version_text(version) .. ")";
     );
 
@@ -104,7 +104,7 @@ export let Message = module (
         export let reason = func -> string => statuses.reason_phrase(status);
 
         /// @brief The text "HttpResponse(STATUS VERSION)".
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             "HttpResponse(" .. status.to_string() .. " " .. version_text(version) .. ")";
     );
 

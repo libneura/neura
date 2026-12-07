@@ -1,9 +1,9 @@
-let errors = import:Std.Core.Error;
-let hex = import:Std.Encoding.Hex;
-let names = import:Std.Net.Dns.Name;
-let result = import:Std.Core.Result;
-let test = import:Std.Test;
-let wire = import:Std.Net.Dns.Wire;
+import Std.Core.Error as errors;
+import Std.Encoding.Hex as hex;
+import Std.Net.Dns.Name as names;
+import Std.Core.Result as result;
+import Std.Test as test;
+import Std.Net.Dns.Wire as wire;
 
 // Domain names: text form, label limits, and the wire codec with compression (RFC 1035 sections 2.3.4, 4.1.4).
 let NameTests = module (

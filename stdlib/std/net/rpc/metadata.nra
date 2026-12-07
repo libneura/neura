@@ -1,10 +1,10 @@
-let base64 = import:Std.Encoding.Base64;
-let errors = import:Std.Core.Error;
-let hashing = import:Std.Core.Hash;
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
-let strings = import:Std.Text.Strings;
-let.promote _ = import:Std.Core.Unit;
+import Std.Encoding.Base64 as base64;
+import Std.Core.Error as errors;
+import Std.Core.Hash as hashing;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
+import Std.Text.Strings as strings;
+import * from Std.Core.Unit;
 
 /// @brief gRPC call metadata: ASCII headers and binary `-bin` headers (gRPC over HTTP/2, "Custom-Metadata";
 /// doc/PROTOCOL-HTTP2.md in grpc/grpc, fetched to std-net/rfc/grpc-PROTOCOL-HTTP2.md).
@@ -209,7 +209,7 @@ export let Metadata = module (
         };
 
         /// @brief Equal when the entries are equal in order.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: Metadata) {
                 return false;
             }
@@ -226,7 +226,7 @@ export let Metadata = module (
         };
 
         /// @brief Combines every name and value.
-        export let.override hash_code = func -> uint32 {
+        export override let hash_code = func -> uint32 {
             let hash: uint32 = 17;
             for (let i = 0; i < names.length; i++) {
                 hash = hashing.combine(hashing.combine(hash, strings.hash(names[i])), strings.hash(values[i]));
@@ -235,7 +235,7 @@ export let Metadata = module (
         };
 
         /// @brief `name: value` lines joined by `, `.
-        export let.override to_string = func -> string {
+        export override let to_string = func -> string {
             last parts: string[list] = new;
             for (let i = 0; i < names.length; i++) {
                 parts.append(names[i] .. ": " .. values[i]);

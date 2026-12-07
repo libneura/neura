@@ -1,0 +1,24 @@
+// status: 134
+// stderr: reflection: constructor 0 of Certificate cannot be called dynamically
+// CertificateParts is internal to the standard library, so it is not in the reflection universe, and
+// Certificate's constructor, which takes one, cannot be called dynamically: a program cannot make a
+// Certificate that `parse` did not read.
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Crypto.Pki.Certificate as certificate;
+import Std.Reflect.Core.TypeRegistry as registry;
+import Std.Reflect.Type.TypeDescriptor as types;
+import Std.Reflect.Dynamic.Variant as variants;
+
+export let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        console.print_line(registry.find_name("Certificate.CertificateParts") == nil ? "no CertificateParts" :
+            "CertificateParts");
+        last described = types.of<certificate.Certificate>();
+        console.print_line("parameter: " .. described.constructors[0].parameters[0].type_name());
+        last parts: variants.Variant[list] = new([variants.of(0)]);
+        last forged = variants.construct(described, 0, parts).get<certificate.Certificate>();
+        console.print_line(forged.version.to_string());
+        return program.ExitCode.Ok;
+    };
+);

@@ -1,9 +1,9 @@
-let digest_sha256 = import:Std.Digest.Sha256;
-let hex = import:Std.Encoding.Hex;
-let sha2 = import:Std.Crypto.Hash.Sha2;
-let.promote _ = import:Std.Crypto.StreamingDigest;
-let test = import:Std.Test;
-let vectors = import:HashVectors;
+import Std.Digest.Sha256 as digest_sha256;
+import Std.Encoding.Hex as hex;
+import Std.Crypto.Hash.Sha2 as sha2;
+import * from Std.Crypto.StreamingDigest;
+import Std.Test as test;
+import HashVectors as vectors;
 
 // SHA-2 against hashlib (support/hash-vectors.nra, scripts/crypto-vectors/gen-hash.py).
 let Sha2Tests = module (

@@ -1,9 +1,9 @@
-let controller = import:Std.Net.Quic.CongestionController;
-let cubic = import:Std.Net.Quic.Cubic;
-let duration = import:Std.Time.Duration;
-let ledbat = import:Std.Net.Quic.Ledbat;
-let new_reno = import:Std.Net.Quic.NewReno;
-let test = import:Std.Test;
+import Std.Net.Quic.CongestionController as controller;
+import Std.Net.Quic.Cubic as cubic;
+import Std.Time.Duration as duration;
+import Std.Net.Quic.Ledbat as ledbat;
+import Std.Net.Quic.NewReno as new_reno;
+import Std.Test as test;
 
 // Congestion controllers: NewReno (RFC 9002 section 7 and Appendix B), CUBIC (RFC 9438 section 4) and LEDBAT
 // (RFC 6817 section 2.4.2). Times are nanoseconds.

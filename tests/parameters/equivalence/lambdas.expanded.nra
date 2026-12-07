@@ -1,6 +1,6 @@
 // The lambdas and calls of lambdas.untyped.nra with every type written.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let transform = func<T, U>(items: T[list], convert: func(T) -> U) -> U[list] {
     let result: U[list] = new;
@@ -17,7 +17,7 @@ let adder = func -> func(int, int) -> int {
 };
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let names: string[list] = new(["a", "bc", "def"]);
         let lengths = transform<string, int32>(names, func(word: string) -> int32 => word.byte_length);
         console.print_line(lengths.to_string());

@@ -1,10 +1,10 @@
 // status: 134
 // stderr: explicit program failure \(trap reason 3\): invalid argument: not a finite value
-let big = import:Std.Math.BigInteger;
-let console = import:Std.Io.Console;
-let decimals = import:Std.Math.BigDecimal;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
+import Std.Math.BigInteger as big;
+import Std.Io.Console as console;
+import Std.Math.BigDecimal as decimals;
+import Std.Program as program;
+import Std.Core.Result as result;
 
 export let Main = module:program.Entry (
     let zero: float64 = 0.0;
@@ -17,7 +17,7 @@ export let Main = module:program.Entry (
         return nil;
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line("before");
         console.print_line(decimals.of_float64(zero / zero).to_string());
         console.print_line("unreachable");

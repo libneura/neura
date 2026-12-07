@@ -1,9 +1,9 @@
-let.promote _ = import:Std.Crypto.Algorithm;
-let.promote _ = import:Std.Crypto.Mac.Authenticator;
-let aes = import:Std.Crypto.Internal.Aes;
-let constant_time = import:Std.Crypto.Core.ConstantTime;
-let crypto_policy = import:Std.Crypto.Core.CryptoPolicy;
-let words = import:Std.Crypto.Internal.Words;
+import * from Std.Crypto.Algorithm;
+import * from Std.Crypto.Mac.Authenticator;
+import Std.Crypto.Internal.Aes as aes;
+import Std.Crypto.Core.ConstantTime as constant_time;
+import Std.Crypto.Core.CryptoPolicy as crypto_policy;
+import Std.Crypto.Internal.Words as words;
 
 /// @brief AES-CMAC (NIST SP 800-38B, RFC 4493) with 128-, 192- and 256-bit keys (Stdlib.md section 21.5).
 /// @see [Std.Crypto.Mac.AesCmac](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Mac-AesCmac)
@@ -80,7 +80,7 @@ export let AesCmac = module (
 
         export let verify = func(tag: uint8[list]) -> bool => constant_time.ct_eq(finish(), tag);
 
-        export let.override to_string = func -> string => "AesCmac(<redacted>)";
+        export override let to_string = func -> string => "AesCmac(<redacted>)";
     );
 
     /// @brief The 16-byte AES-CMAC tag of the message under the key.

@@ -1,7 +1,7 @@
-let.promote _ = import:Std.Time.Clock;
-let durations = import:Std.Time.Duration;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Core.Unit;
+import * from Std.Time.Clock;
+import Std.Time.Duration as durations;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
 
 /// @brief A sliding-window failure-rate circuit breaker with Closed, Open, and HalfOpen states.
 ///
@@ -144,10 +144,10 @@ export let CircuitBreaker = module (
         };
 
         /// @brief Records a call that succeeded.
-        export let record_success = func -> Result<Unit> => record(false);
+        export let record_success = func -> Result<Unit> => record_outcome(false);
 
         /// @brief Records a call that failed.
-        export let record_failure = func -> Result<Unit> => record(true);
+        export let record_failure = func -> Result<Unit> => record_outcome(true);
 
         /// @brief The calls in the closed window, after dropping expired time buckets.
         .NoDiscard
@@ -170,10 +170,10 @@ export let CircuitBreaker = module (
         };
 
         /// @brief Text such as "CircuitBreaker(Closed)".
-        export let.override to_string = func -> string => "CircuitBreaker(" .. current.to_string() .. ")";
+        export override let to_string = func -> string => "CircuitBreaker(" .. current.to_string() .. ")";
 
         /// @brief Records one outcome in the current state.
-        let record = func(failed: bool) -> Result<Unit> {
+        let record_outcome = func(failed: bool) -> Result<Unit> {
             match (current) {
                 CircuitState.Open => {
                     return Result<Unit>.Ok(Unit.Value);

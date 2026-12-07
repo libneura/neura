@@ -1,7 +1,7 @@
 // A value holding a borrow of a local of an inner block, assigned to a binding of an outer block, outlives the
 // borrow (E0452), as an array would (E0451). Before, it built and the read trapped (review lang-m2b, a12).
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let S = enum (Empty, Borrow(&int));
 
@@ -13,7 +13,7 @@ let peek = func(s: S) -> int => match (s) {
 let total: int = 5;
 
 let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let kept: S = S.Empty;
         scope {
             let local: int = 41;

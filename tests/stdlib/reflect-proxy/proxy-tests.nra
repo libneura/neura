@@ -1,10 +1,11 @@
 // Std.Reflect.Proxy (docs/design/Reflect030.md, Proxies): interface proxies whose calls reach a handler, with
 // arguments packed into Variants and results unpacked to the method's type, and forwarding to a real object.
-let.promote optional = import:Std.Core.Optional;
-let proxies = import:Std.Reflect.Proxy.DynamicProxy;
-let types = import:Std.Reflect.Type.TypeDescriptor;
-let variants = import:Std.Reflect.Dynamic.Variant;
-let test = import:Std.Test;
+import Std.Core.Optional as optional;
+import * from Std.Core.Optional;
+import Std.Reflect.Proxy.DynamicProxy as proxies;
+import Std.Reflect.Type.TypeDescriptor as types;
+import Std.Reflect.Dynamic.Variant as variants;
+import Std.Test as test;
 
 let Point = record (x: int32, y: int32);
 

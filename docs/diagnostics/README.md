@@ -92,6 +92,12 @@ Errors about declarations, scopes, and name resolution.
 | [E0269](E0269.md) | Unicode escape that is not a scalar value |
 | [E0270](E0270.md) | string literal escapes that are not valid UTF-8 |
 | [E0271](E0271.md) | dot tag without a name or group |
+| [E0272](E0272.md) | retired '#' tag sigil |
+| [E0273](E0273.md) | retired dot modifier |
+| [E0274](E0274.md) | modifier written twice or in a combination that does not apply |
+| [E0275](E0275.md) | retired import expression |
+| [E0284](E0284.md) | reserved word used as a name |
+| [E0294](E0294.md) | retired modifier tag |
 | [E0301](E0301.md) | duplicate local binding |
 | [E0302](E0302.md) | duplicate declaration |
 | [E0303](E0303.md) | duplicate parameter or field name |
@@ -232,6 +238,7 @@ Errors about inheritance, interfaces, construction, destruction, field accessors
 | [E0522](E0522.md) | setter on a field named value |
 | [E0523](E0523.md) | accessor on a primitive reference field |
 | [E0524](E0524.md) | reference to a field with accessors |
+| [E0525](E0525.md) | target-typed new of a class that cannot be named |
 | [E0530](E0530.md) | anonymous class field initializer that never runs |
 | [E0531](E0531.md) | anonymous class uses an enclosing type parameter |
 | [E0532](E0532.md) | unexported field in a fields-only anonymous class |
@@ -240,8 +247,8 @@ Errors about inheritance, interfaces, construction, destruction, field accessors
 | [E0536](E0536.md) | destructuring declared with last |
 | [E0537](E0537.md) | constructor shorthand names no instance field |
 | [E0538](E0538.md) | duplicate class hook clause |
-| [E0539](E0539.md) | class hook replaces an inherited one without `.override` |
-| [E0540](E0540.md) | `.override` on a class hook that overrides nothing |
+| [E0539](E0539.md) | class hook replaces an inherited one without `override` |
+| [E0540](E0540.md) | `override` on a class hook that overrides nothing |
 | [E0541](E0541.md) | class hook on a class with synchronized methods |
 | [E0542](E0542.md) | class hook that does not yield its class |
 | [E0543](E0543.md) | class hook that returns a new object |
@@ -262,6 +269,7 @@ Errors about inheritance, interfaces, construction, destruction, field accessors
 | [E0578](E0578.md) | conformance declared by a module |
 | [E0579](E0579.md) | unknown or misplaced derivation |
 | [E0590](E0590.md) | unsupported JSON codec shape |
+| [E0591](E0591.md) | override on a member that replaces nothing |
 | [E0580](E0580.md) | type is not deeply immutable |
 | [E0581](E0581.md) | frozen storage is exposed or changed |
 
@@ -278,9 +286,9 @@ Errors about tasks, scopes, and isolation.
 | [E0605](E0605.md) | scope-bound value leaves its scope |
 | [E0606](E0606.md) | invalid select |
 | [E0607](E0607.md) | scope block outside a function body |
-| [E0608](E0608.md) | #ThreadSafe function that is not task-safe |
-| [E0609](E0609.md) | #ThreadSafe class whose instances cannot be shared |
-| [E0610](E0610.md) | #NotThreadSafe class that promises sharing |
+| [E0608](E0608.md) | .ThreadSafe function that is not task-safe |
+| [E0609](E0609.md) | .ThreadSafe class whose instances cannot be shared |
+| [E0610](E0610.md) | .NotThreadSafe class that promises sharing |
 
 ## E07xx: Modules and imports
 
@@ -298,6 +306,8 @@ Errors about imports, artifacts, and C headers.
 | [E0708](E0708.md) | C import failed |
 | [E0709](E0709.md) | C header or library not found |
 | [E0710](E0710.md) | invalid host or scheduler binding |
+| [E0711](E0711.md) | selective import of a name the module does not export |
+| [E0712](E0712.md) | import without the alias it needs |
 | [E0780](E0780.md) | kernel binding outside the standard library |
 | [E0781](E0781.md) | kernel binding does not match its kernel |
 | [E0782](E0782.md) | unknown kernel or kernel ABI version |
@@ -317,6 +327,9 @@ Errors about circuit conversion and the image.
 | [E0806](E0806.md) | external function without a runtime binding |
 | [E0807](E0807.md) | literal not representable in the circuit |
 | [E0808](E0808.md) | generic specialization limit exceeded |
+| [E0809](E0809.md) | syntax nesting limit exceeded |
+| [E0810](E0810.md) | lowering nesting limit exceeded |
+| [E0811](E0811.md) | NeuraIR too deep for a .nir file |
 | [E0899](E0899.md) | internal compiler error |
 
 ## E09xx: Tags
@@ -342,13 +355,13 @@ Errors about `#` tags before declarations ([Tags](../lang/Tags.md)).
 | [E0914](E0914.md) | extension of a sealed type outside its module |
 | [E0915](E0915.md) | unknown warning in a tag |
 | [E0916](E0916.md) | result tag on a function without a result |
-| [E0917](E0917.md) | #Pure function that is not pure |
-| [E0918](E0918.md) | assignable field in an #Immutable class |
-| [E0919](E0919.md) | field of a mutable type in an #Immutable class |
-| [E0920](E0920.md) | #Immutable class with a base or subclass that is not #Immutable |
-| [E0921](E0921.md) | #Synchronized on a method without a body to guard |
+| [E0917](E0917.md) | .Pure function that is not pure |
+| [E0918](E0918.md) | assignable field in an .Immutable class |
+| [E0919](E0919.md) | field of a mutable type in an .Immutable class |
+| [E0920](E0920.md) | .Immutable class with a base or subclass that is not .Immutable |
+| [E0921](E0921.md) | `synchronized` on a method without a body to guard |
 | [E0922](E0922.md) | override of a synchronized method that is not synchronized |
-| [E0923](E0923.md) | #HostEffects on a function that is not a host binding without a body |
+| [E0923](E0923.md) | .HostEffects on a function that is not a host binding without a body |
 | [E1100](E1100.md) | string chain operand that is not a string |
 
 ## E10xx: Applications
@@ -440,8 +453,8 @@ Warnings do not stop compilation unless `-Werror` or a `#Deny` tag makes them er
 | --- | --- | --- |
 | [W0001](W0001.md) | `deprecated` | use of a deprecated declaration |
 | [W0002](W0002.md) | `experimental` | use of an experimental declaration |
-| [W0003](W0003.md) | `unused-result` | discarded result of a #NoDiscard call |
-| [W0004](W0004.md) | `inline` | #Inline(always: true) function that cannot be inlined |
+| [W0003](W0003.md) | `unused-result` | discarded result of a .NoDiscard call |
+| [W0004](W0004.md) | `inline` | .Inline(always: true) function that cannot be inlined |
 | [W0005](W0005.md) | `setter-never-stores` | setter that never stores its field |
 | [W0006](W0006.md) | `nil-access` | access through a reference that may be nil |
 | [W0007](W0007.md) | `nil-argument` | possibly nil value goes into a non-nil binding |

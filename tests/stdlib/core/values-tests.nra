@@ -1,9 +1,9 @@
-let cell = import:Std.Core.Cell;
-let hash = import:Std.Core.Hash;
-let ordering = import:Std.Core.Ordering;
-let unit = import:Std.Core.Unit;
-let version = import:Std.Core.Version;
-let test = import:Std.Test;
+import Std.Core.Cell as cell;
+import Std.Core.Hash as hash;
+import Std.Core.Ordering as ordering;
+import Std.Core.Unit as unit;
+import Std.Core.Version as version;
+import Std.Test as test;
 
 let ValuesTests = module (
     export let test_ordering = func() -> void {

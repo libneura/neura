@@ -1,7 +1,7 @@
-let channels = import:Std.Concurrent.Channel;
-let error = import:Std.Core.Error;
-let result = import:Std.Core.Result;
-let task_handles = import:Std.Concurrent.Task;
+import Std.Concurrent.Channel as channels;
+import Std.Core.Error as error;
+import Std.Core.Result as result;
+import Std.Concurrent.Task as task_handles;
 
 /// @brief Helpers that run a group of calls as tasks and combine their results (Concurrency.md section 4.2).
 /// Each helper opens its own scope, so it has cancelled and drained every call it started before it returns.

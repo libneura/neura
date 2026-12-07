@@ -2,8 +2,8 @@
 // stderr: source arithmetic failure \(trap reason 1\)
 // An increment through accessors computes with the field's type and traps on
 // overflow before the setter runs (Types.md, Accessors).
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let Tally = class (
     export let count: uint8 = 254;
@@ -15,7 +15,7 @@ let Tally = class (
 );
 
 let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let tally = new Tally();
         tally.count++;
         tally.count++;

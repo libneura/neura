@@ -1,11 +1,11 @@
 // status: 134
 // stderr: explicit program failure \(trap reason 3\): loading: disk gone
-let program = import:Std.Program;
-let error = import:Std.Core.Error;
-let result = import:Std.Core.Result;
+import Std.Program as program;
+import Std.Core.Error as error;
+import Std.Core.Result as result;
 
 export let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let failed = result.Result<int>.Err(error.custom("io.gone", "disk gone"));
         let value = result.expect<int>(failed, "loading");
 

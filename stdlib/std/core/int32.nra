@@ -1,10 +1,10 @@
-let integer_kernels = import:Std.Internal.Kernels.IntegerText;
-let integer_text = import:Std.Core.Internal.IntegerText;
-let kernel_status = import:Std.Core.Internal.KernelStatus;
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Ordering;
-let.promote _ = import:Std.Core.Result;
-let unsigned = import:Std.Core.UInt32;
+import Std.Internal.Kernels.IntegerText as integer_kernels;
+import Std.Core.Internal.IntegerText as integer_text;
+import Std.Core.Internal.KernelStatus as kernel_status;
+import * from Std.Core.Optional;
+import * from Std.Core.Ordering;
+import * from Std.Core.Result;
+import Std.Core.UInt32 as unsigned;
 
 /// @brief Companion functions for int32 (Stdlib.md section 7.1).
 ///

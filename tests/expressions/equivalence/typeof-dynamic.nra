@@ -5,10 +5,10 @@
 // classes and functions, type operands, typeof(T) in a generic function,
 // value equality and identity, and single evaluation of the operand. The
 // harness also runs it unoptimized, from .nir and without names.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let reflect = import:Std.Reflect.Core.TypeInfo;
-let optional = import:Std.Core.Optional;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Reflect.Core.TypeInfo as reflect;
+import Std.Core.Optional as optional;
 
 export let Shapes = module (
     export let Named = interface ( export let label = func -> string; );
@@ -30,7 +30,7 @@ let next = func -> int {
 };
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let named: Shapes.Named = new Shapes.Ring();
         show("interface value", typeof(named));
         show("enum", typeof(Shapes.Color.Green));

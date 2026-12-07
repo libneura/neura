@@ -6,7 +6,7 @@ A module groups values, functions, classes, enums, interfaces, and nested module
 
 - [Declaring a module](#declaring-a-module)
 - [Imports](#imports)
-- [Simplifying imports with `let.promote`](#simplifying-imports-with-letpromote)
+- [Simplifying imports with `import * from`](#simplifying-imports-with-import--from)
 - [Module interfaces and inheritance](#module-interfaces-and-inheritance)
 - [Constant modules](#constant-modules)
 - [Multi-file projects](#multi-file-projects)
@@ -56,9 +56,9 @@ let where = Geometry.Quadrant.First;
 
 <!-- example: check -->
 ```neura
-let console = import:Std.Io.Console;          // standard library module
-let maps = import:Std.Collections.HashMap;    // module named after its type
-let program = import:Std.Program;
+import Std.Io.Console as console;          // standard library module
+import Std.Collections.HashMap as maps;    // module named after its type
+import Std.Program as program;
 
 let greet = func {
     console.print_line("Hello");
@@ -67,22 +67,23 @@ let greet = func {
 };
 ```
 
-- `import:Qualified.Name` evaluates to the module. Bind it to a short `snake_case` alias.
+- `import Qualified.Name;` binds the module to its last segment, `Name`; `import Qualified.Name as alias;` binds a short `snake_case` alias instead. Imports are statements at the top of a file or in a module body, never in a function or class body (`E0704`).
 - Each file imports what it uses; an alias in one file is not visible in another. There is no prelude: even `Std.Core.Optional` and `Std.Core.Result` must be imported (primitive companion member calls such as `"x".trim()` are the exception).
 - The alias shares the file's scope with the file's own declarations. A clash is `duplicate declaration of 'name'`; rename the alias (for example `hashing` for `Std.Core.Hash` when the file exports `hash`, or `int32s` for `Std.Core.Int32`).
-- `let _ = import:Some.Module;` records an initialization dependency without introducing a name.
+- `import Some.Module as _;` records an initialization dependency without introducing a name.
 - An unknown module: `cannot resolve import 'Acme.Nothing'`. Check the spelling and the `-I` source roots.
 
-## Simplifying imports with `let.promote`
+## Simplifying imports with `import * from`
 
-`let.promote` makes a module's exports usable without a qualifier. It works at file level and inside module bodies, not inside functions.
+`import * from Module;` makes a module's exports usable without a qualifier, and `import { A, B as C } from Module;` only the names it lists. Both bind no alias: write a second import for that. They work at file level and inside module bodies, not inside functions.
 
 <!-- example: check -->
 ```neura
-let.promote clock = import:Std.Time.Clock;       // promote and keep the alias
-let.promote _ = import:Std.Time.Duration;        // promote without an alias
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
+import Std.Time.Clock as clock;
+import * from Std.Time.Clock;       // promote; the line above keeps the alias
+import * from Std.Time.Duration;        // promote without an alias
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
 
 let zero: Duration = Zero;                        // was duration.Zero
 let wait = of_seconds(3);                         // was duration.of_seconds(3)
@@ -95,8 +96,9 @@ Both `Std.Core.Optional` and `Std.Core.Result` export `value_or`, `expect`, `map
 
 <!-- example: rejected: ambiguous promoted name 'value_or' -->
 ```neura
-let.promote optional = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
+import Std.Core.Optional as optional;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
 
 let maybe: Optional<int> = Optional<int>.Some(2);
 let fallback = value_or<int>(maybe, 0);
@@ -108,8 +110,9 @@ Wildcards promote every module directly inside a namespace directory:
 
 <!-- example: check -->
 ```neura
-let.promote _ = import:Std.Time.*;               // Duration, Instant, Clock, LocalDate, ...
-let.promote maps = import:Std.Collections.HashMap;
+import * from Std.Time.*;               // Duration, Instant, Clock, LocalDate, ...
+import Std.Collections.HashMap as maps;
+import * from Std.Collections.HashMap;
 
 let span: Duration = of_minutes(5);
 let table: HashMap<string, int> = maps.create<string, int>();
@@ -117,20 +120,20 @@ let table: HashMap<string, int> = maps.create<string, int>();
 
 Rules and advice:
 
-- Promotion only applies to imports: `let.promote _ = SomeLocalModule;` fails with `let.promote requires an unannotated import alias`.
+- `import { name } from M;` with a name `M` does not export fails with `E0711`.
 - Wildcards do not recurse into subdirectories and cannot reach `Internal` standard library modules.
-- Your own declarations and local bindings win over promoted names. Using a name that two promoted modules both export is an error, so be careful promoting many modules that share function names: most collection modules export `create`, and several also export `of`. The pattern that scales is **promote for type names, keep an alias for factories**: `let.promote maps = import:Std.Collections.HashMap;` then `HashMap<K, V>` as the type and `maps.create<K, V>()` to build one.
-- After `let.promote _ = import:Std.Collections.*;`, the name `HashMap` resolves to the class, so `HashMap.create<...>()` fails with `unknown or inaccessible member 'create'`. Import the module under an alias for its functions.
+- Your own declarations and local bindings win over promoted names. Using a name that two promoted modules both export is an error, so be careful promoting many modules that share function names: most collection modules export `create`, and several also export `of`. The pattern that scales is **promote for type names, keep an alias for factories**: `import Std.Collections.HashMap as maps;` and `import { HashMap } from Std.Collections.HashMap;`, then `HashMap<K, V>` as the type and `maps.create<K, V>()` to build one.
+- After `import * from Std.Collections.*;`, the name `HashMap` resolves to the class, so `HashMap.create<...>()` fails with `unknown or inaccessible member 'create'`. Import the module under an alias for its functions.
 - Promoted names are not re-exported from your module.
 
 ## Module interfaces and inheritance
 
-A bodyless function signature in a module is a *requirement*. Another module inherits it with `module:Base` and implements it with `let.override`. The derived module's interface is the base's exports plus its own, and inherited implementations call the derived module's overrides.
+A bodyless function signature in a module is a *requirement*. Another module inherits it with `module:Base` and implements it with `override let`. The derived module's interface is the base's exports plus its own, and inherited implementations call the derived module's overrides.
 
 <!-- example: run -->
 ```neura
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let Logger = module (
     export let default_level: string = "INFO";
@@ -154,19 +157,19 @@ let Logger = module (
 let ConsoleLogger = module:Logger (                           // implements Logger
     export let prefix: string = "stdout";
 
-    export let.override log = func(message: string) -> void {
+    export override let log = func(message: string) -> void {
         console.print_line(prefix + " -> " + message);
     };
 );
 
 let QuietLogger = module:Logger (
-    export const.override default_level: string = "WARN";     // override data, constant
-    export let.override log = func(message: string) -> void {
+    export override const default_level: string = "WARN";     // override data, constant
+    export override let log = func(message: string) -> void {
     };
 );
 
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         ConsoleLogger.log("started");
         let entry = new Logger.LogEntry();
         entry.message = "inherited " + QuietLogger.default_level;
@@ -182,7 +185,7 @@ stdout -> started
 stdout -> [INFO] inherited WARN
 ```
 
-- `let.override` (or `const.override` to make the replacement constant) is required for every inherited member you redefine, including when supplying a body for a requirement.
+- `override let` (or `override const` to make the replacement constant) is required for every inherited member you redefine, including when supplying a body for a requirement.
 - A module inherits one base. The entry point is the most common use: `module:program.Entry` implements `Std.Program.Entry.main`.
 - Module interfaces are resolved at compile time; modules are not values you can pass. For run-time polymorphism use `interface` and classes ([syntax.md](syntax.md#interfaces)).
 - Do not call a base module's requirement directly (`Logger.log(...)`); call it through an implementing module.
@@ -211,10 +214,10 @@ my-app/
 │   ├── main.nra                  # entry module
 │   └── acme/
 │       ├── text/
-│       │   └── greeter.nra       # import:Acme.Text.Greeter  (declares `Greeter`)
-│       ├── http-client.nra       # import:Acme.HttpClient    (declares `HttpClient`)
+│       │   └── greeter.nra       # import Acme.Text.Greeter;  (declares `Greeter`)
+│       ├── http-client.nra       # import Acme.HttpClient;    (declares `HttpClient`)
 │       └── http-client/
-│           └── retry.nra         # import:Acme.HttpClient.Retry
+│           └── retry.nra         # import Acme.HttpClient.Retry;
 └── tests/
     └── greeter-tests.nra
 ```
@@ -228,12 +231,12 @@ let Greeter = module (
 
 <!-- example: fragment: src/main.nra of the project above, which needs greeter.nra beside it -->
 ```neura
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let greeter = import:Acme.Text.Greeter;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Acme.Text.Greeter as greeter;
 
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line(greeter.greet("Neura"));
         return program.ExitCode.Ok;
     };
@@ -242,8 +245,8 @@ let App = module:program.Entry (
 
 <!-- example: fragment: tests/greeter-tests.nra of the project above, run with -I src -->
 ```neura
-let test = import:Std.Test;
-let greeter = import:Acme.Text.Greeter;
+import Std.Test as test;
+import Acme.Text.Greeter as greeter;
 
 let GreeterTests = module (
     export let test_greet = func {
@@ -270,7 +273,7 @@ neura test -I src tests/greeter-tests.nra  # tests need the source root
 ```neura
 let Retry = module (
     /// Shared with the other modules of acme/http-client; not part of the public API.
-    #Internal
+    .Internal
     export let backoff_ms = func(attempt: int) -> int => 100 * attempt;
 
     export let delays = func(attempts: int) -> int[list] {
@@ -330,12 +333,12 @@ neura emit-ir stats.nra -o lib/stats.nir
 
 <!-- example: fragment: imports lib/stats.nir, a prebuilt artifact this page does not provide -->
 ```neura
-let stats = import:"lib/stats.nir";              // the module that matches the file name
-let helpers = import:"lib/stats.nir".Helpers;    // pick one module of several
+import "lib/stats.nir" as stats;              // the module that matches the file name
+import "lib/stats.nir".Helpers as helpers;    // pick one module of several
 ```
 
-Relative paths are searched beside the importing file and in `-I` roots. For a named import such as `import:Stats`, the compiler tries `stats.nra`, then `stats.nir`. The artifact carries its dependencies; a library meant to be imported must not define its own entry override when the consumer does.
+Relative paths are searched beside the importing file and in `-I` roots. For a named import such as `import Stats;`, the compiler tries `stats.nra`, then `stats.nir`. The artifact carries its dependencies; a library meant to be imported must not define its own entry override when the consumer does.
 
 ## The `Std` namespace
 
-`Std.*` always resolves to the trusted standard library installed with the tool (below `share/neura/stdlib`, or a checkout's `stdlib/`). Project files and `-I` roots cannot replace it, and modules with an `Internal` component are reachable only from the library itself. The retired built-in modules `SysIo` and `Test` are errors that name their replacements (`Std.Io.Console` with `Std.Program`, and `Std.Test`). C headers are imported with `import:c("header.h")`; see [foreign.md](foreign.md).
+`Std.*` always resolves to the trusted standard library installed with the tool (below `share/neura/stdlib`, or a checkout's `stdlib/`). Project files and `-I` roots cannot replace it, and modules with an `Internal` component are reachable only from the library itself. The retired built-in modules `SysIo` and `Test` are errors that name their replacements (`Std.Io.Console` with `Std.Program`, and `Std.Test`). C headers are imported with `import c("header.h")`; see [foreign.md](foreign.md).

@@ -1,20 +1,23 @@
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Crypto.Algorithm;
-let.promote _ = import:Std.Crypto.Pki.AlgorithmIdentifier;
-let.promote _ = import:Std.Crypto.Pki.PublicKeyInfo;
-let.promote _ = import:Std.Crypto.Pki.SignatureVerifier;
-let composite = import:Std.Crypto.Internal.CompositeMlDsa65;
-let crypto_policy = import:Std.Crypto.Core.CryptoPolicy;
-let ecdsa = import:Std.Crypto.Asymmetric.Ecdsa;
-let ed25519 = import:Std.Crypto.Asymmetric.Ed25519;
-let ed448 = import:Std.Crypto.Asymmetric.Ed448;
-let ml_dsa = import:Std.Crypto.Pqc.MlDsa;
-let oids = import:Std.Crypto.Pki.Oids;
-let pkcs1 = import:Std.Crypto.Asymmetric.RsaPkcs1v15;
-let pss = import:Std.Crypto.Asymmetric.RsaPss;
-let rsa = import:Std.Crypto.Asymmetric.Rsa;
-let slh_dsa = import:Std.Crypto.Pqc.SlhDsa;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
+import * from Std.Crypto.Algorithm;
+import * from Std.Crypto.Pki.AlgorithmIdentifier;
+import * from Std.Crypto.Pki.PublicKeyInfo;
+import * from Std.Crypto.Pki.SignatureVerifier;
+import Std.Crypto.Internal.CompositeMlDsa65 as composite;
+import Std.Crypto.Core.CryptoPolicy as crypto_policy;
+import Std.Crypto.Pki.Der as der;
+import Std.Crypto.Asymmetric.Ecdsa as ecdsa;
+import Std.Crypto.Asymmetric.Ed25519 as ed25519;
+import Std.Crypto.Asymmetric.Ed448 as ed448;
+import Std.Crypto.Pki.AlgorithmIdentifier as identifiers;
+import Std.Crypto.Pqc.MlDsa as ml_dsa;
+import Std.Crypto.Pki.Oids as oids;
+import Std.Crypto.Asymmetric.RsaPkcs1v15 as pkcs1;
+import Std.Crypto.Asymmetric.RsaPss as pss;
+import Std.Crypto.Pki.PublicKeyInfo as public_keys;
+import Std.Crypto.Asymmetric.Rsa as rsa;
+import Std.Crypto.Pqc.SlhDsa as slh_dsa;
 
 /// @brief Signature verification for certificates, certification requests, OCSP and Certificate Transparency.
 /// @see [Std.Crypto.Pki.AlgorithmVerifier](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Pki-AlgorithmVerifier)
@@ -30,11 +33,28 @@ export let AlgorithmVerifier = module (
         .Since("0.3.0")
         export let init = func {};
 
-        /// @brief Checks the signature under the supplied key and signature AlgorithmIdentifier.
+        /// @brief Checks the signature under the supplied key and signature AlgorithmIdentifier, each read again
+        /// from its `der_bytes`; an encoding that does not parse is Invalid.
         /// @see [Std.Crypto.Pki.AlgorithmVerifier](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Pki-AlgorithmVerifier)
         .[NoDiscard, Since("0.3.0")]
         export let verify_signature = func(algorithm: AlgorithmIdentifier, key: SubjectPublicKeyInfo,
             signed: uint8[list], signature: uint8[list]) -> SignatureCheck {
+            last read_algorithm = match (der.parse(algorithm.der_bytes)) {
+                Result.Ok(element) => identifiers.parse(element),
+                Result.Err(e) => Result<AlgorithmIdentifier>.Err(e),
+            };
+            last read_key = public_keys.parse_der(key.der_bytes);
+            return match (read_algorithm) {
+                Result.Ok(a) => match (read_key) {
+                    Result.Ok(k) => check(a, k, signed, signature),
+                    Result.Err(_) => SignatureCheck.Invalid,
+                },
+                Result.Err(_) => SignatureCheck.Invalid,
+            };
+        };
+
+        let check = func(algorithm: AlgorithmIdentifier, key: SubjectPublicKeyInfo, signed: uint8[list],
+            signature: uint8[list]) -> SignatureCheck {
             last dotted = algorithm.oid.dotted;
             if (dotted == oids.RsaSsaPss) {
                 return verify_pss(algorithm, key, signed, signature);
@@ -71,7 +91,7 @@ export let AlgorithmVerifier = module (
         /// @brief The verifier's class name.
         /// @see [Std.Crypto.Pki.AlgorithmVerifier](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Pki-AlgorithmVerifier)
         .Since("0.3.0")
-        export let.override to_string = func -> string => "AlgorithmVerifier";
+        export override let to_string = func -> string => "AlgorithmVerifier";
     );
 
     let checked = func(valid: bool) -> SignatureCheck => valid ? SignatureCheck.Valid : SignatureCheck.Invalid;

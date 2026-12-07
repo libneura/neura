@@ -1,9 +1,9 @@
-let program = import:Std.Program;
-let test = import:Std.Test;
+import Std.Program as program;
+import Std.Test as test;
 
 let Point = class (
     export let x = 0;
-    export let.override equals = func(other: class) -> bool {
+    export override let equals = func(other: class) -> bool {
         if (!(other is Point)) {
             return false;
         }
@@ -101,7 +101,7 @@ let Main = module:program.Entry (
         test.assert(!(a === b));
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         verify_loops();
         verify_updates();
         verify_selection_and_equality();

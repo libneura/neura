@@ -1,7 +1,7 @@
 // Primitives through their companions (edge cases 100 to 102): every sized
 // integer and float is Additive and Multiplicative, integers and bool are
 // Ordered, and an inferred type argument conforms as a written one does.
-let.promote _ = import:Std.Core.Arithmetic;
+import * from Std.Core.Arithmetic;
 let sum = func<T: Additive<T>>(items: T[]) -> T {
     let total = T.zero();
     for (let item in items) {

@@ -1,15 +1,15 @@
-let durations = import:Std.Time.Duration;
-let errors = import:Std.Core.Error;
-let filters = import:Std.Net.Filter;
-let fixed_clock = import:Std.Time.FixedClock;
-let gradients = import:Std.Net.Resilience.GradientLimit;
-let instant = import:Std.Time.Instant;
-let limit_filters = import:Std.Net.Resilience.ConcurrencyLimitFilter;
-let limits = import:Std.Net.Resilience.AdaptiveLimit;
-let result = import:Std.Core.Result;
-let services = import:Std.Net.Service;
-let test = import:Std.Test;
-let vegas = import:Std.Net.Resilience.VegasLimit;
+import Std.Time.Duration as durations;
+import Std.Core.Error as errors;
+import Std.Net.Filter as filters;
+import Std.Time.FixedClock as fixed_clock;
+import Std.Net.Resilience.GradientLimit as gradients;
+import Std.Time.Instant as instant;
+import Std.Net.Resilience.ConcurrencyLimitFilter as limit_filters;
+import Std.Net.Resilience.AdaptiveLimit as limits;
+import Std.Core.Result as result;
+import Std.Net.Service as services;
+import Std.Test as test;
+import Std.Net.Resilience.VegasLimit as vegas;
 
 // Adaptive concurrency limits and the concurrency limit filter. Expected estimates come from a Python model of the
 // formulas documented in VegasLimit and GradientLimit:
@@ -163,7 +163,7 @@ let ConcurrencyLimitTests = module (
             drops.append(dropped);
         };
 
-        export let.override to_string = func -> string => "Recording";
+        export override let to_string = func -> string => "Recording";
     );
 
     // A backend that takes `latency` on the fixed clock, fails requests starting with "!", and calls `outer` again
@@ -189,7 +189,7 @@ let ConcurrencyLimitTests = module (
             return result.Result<string>.Ok("ok " + request);
         };
 
-        export let.override to_string = func -> string => "Backend";
+        export override let to_string = func -> string => "Backend";
     );
 
     let code_of = func(e: errors.Error) -> string => match (e) {

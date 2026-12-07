@@ -1,6 +1,6 @@
 // Case 78: a yield admits its hooked result once before consumer events.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 let sets = 0;
 let Item = class (
     | set: {
@@ -15,7 +15,7 @@ let App = module:program.Entry (
         yield item;
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let iter = one().iterator();
         if (!iter.has_next() || sets != 1) {
             console.println("yield setters {}", sets);

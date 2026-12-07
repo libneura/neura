@@ -1,10 +1,10 @@
 // A sleep in a program without tasks: the browser answers the request later, and the run stays suspended at it
 // without blocking the page (docs/runtime/Providers.md, "Scheduling").
-let console = import:Std.Io.Console;
-let durations = import:Std.Time.Duration;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
-let system_clock = import:Std.Time.SystemClock;
+import Std.Io.Console as console;
+import Std.Time.Duration as durations;
+import Std.Program as program;
+import Std.Core.Result as result;
+import Std.Time.SystemClock as system_clock;
 
 let now = func -> int64 {
     return match (system_clock.create().monotonic()) {
@@ -14,7 +14,7 @@ let now = func -> int64 {
 };
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let started = now();
         match (system_clock.create().sleep(durations.of_millis(50))) {
             result.Result.Ok(_) => {

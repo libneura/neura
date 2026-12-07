@@ -1,0 +1,64 @@
+// Cancellation of a started request (Concurrency.md section 7), under
+// --virtual-time. Argument "cancel": a task in a scope starts a 60 s sleep
+// and waits for it; the root cancels the scope after 1 ms, the started
+// request is cancelled, and the wait returns Cancelled at once, with no clock
+// reading at 60 s. Argument "finish": a task starts a 60 s sleep and returns
+// without waiting; its request is cancelled and dropped when it finishes, and
+// the root, which then parks on a channel nobody sends to, ends in the
+// deadlock trap at once: the trace has a cancelled delivery and no clock
+// reading at 60 s.
+import Std.Concurrent.Channel as channels;
+import Std.Io.Console as console;
+import Std.Core.Error as errors;
+import Std.Program as program;
+import Std.Time.Duration as durations;
+import Std.Core.Result as result;
+import Std.Concurrent.Pending as pending;
+import Std.Concurrent.Timer as timers;
+import * from Std.Core.Unit;
+
+let describe = func(outcome: result.Result<Unit>) -> string => match (outcome) {
+    result.Result.Ok(_) => "Ok",
+    result.Result.Err(errors.Error.Io { kind, message: _, path: _ }) => errors.io_kind_name(kind),
+    result.Result.Err(failure) => errors.message(failure),
+};
+
+let wait_long = func -> string {
+    last sleeping = pending.start_sleep(durations.of_seconds(60));
+    return "the started sleep: " + describe(sleeping.wait());
+};
+
+let start_and_return = func -> bool {
+    let _ = pending.start_sleep(durations.of_seconds(60));
+    return true;
+};
+
+let pause = func {
+    match (timers.after(durations.of_millis(1))) {
+        result.Result.Ok(timer) => {
+            let _ = timer.wait();
+        },
+        result.Result.Err(_) => {},
+    }
+};
+
+export let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        if (args[0] == "cancel") {
+            scope (work) {
+                let waiting = spawn wait_long();
+                pause();
+                work.cancel();
+                console.print_line(waiting.join());
+            }
+            return program.ExitCode.Ok;
+        }
+        scope {
+            let started = spawn start_and_return();
+            console.print_line("started and returned: " + started.join().to_string());
+        }
+        let [never, waiting, closer] = channels.open<int>(0);
+        let _ = waiting.receive();
+        return program.ExitCode.Ok;
+    };
+);

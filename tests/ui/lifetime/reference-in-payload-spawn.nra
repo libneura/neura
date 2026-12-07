@@ -1,6 +1,6 @@
 // A value that holds a borrow of a local cannot be sent to a task: the task's closure would capture the borrow
 // (E0452), as for `&T`.
-let program = import:Std.Program;
+import Std.Program as program;
 
 let S = enum (Empty, Borrow(&int));
 
@@ -10,7 +10,7 @@ let peek = func(s: S) -> int => match (s) {
 };
 
 let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let local: int = 41;
         scope {
             last task = spawn peek(S.Borrow(local));

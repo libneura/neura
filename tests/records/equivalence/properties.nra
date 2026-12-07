@@ -2,8 +2,8 @@
 // 74, 75 and 76): dispatch to fields, adapters and accessors; the order of a
 // compound assignment through an interface; a getter's side effect on each
 // read; and a nil receiver.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let Named = interface (
     let name: string;
@@ -54,7 +54,7 @@ let operand = func(value: int) -> int {
 let label = func<T: Named>(value: T) -> string => value.name;
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let named: Named[] = [new Plain(), new Traced()];
         for (let item in named) {
             console.print_line(item.name);

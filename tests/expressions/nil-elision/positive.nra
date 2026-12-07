@@ -1,5 +1,5 @@
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let Node = class (
     export last value: int = 17;
@@ -15,7 +15,7 @@ let guarded = func(item: Node = nil) -> int {
 let make = func -> Node => new Node();
 
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.println("{} {} {}", guarded(new Node()), guarded(nil), make().value);
         return program.ExitCode.Ok;
     };

@@ -1,6 +1,6 @@
 // A factory retains the handlers bound in its view, so a capturing function value passed for an on: hole
 // escapes with the view and needs `new func`: the escape rule applies through the factory's retention summary.
-let ui = import:Std.Ui;
+import Std.Ui as ui;
 
 let button = html(label: string, press: func(ui.ClickEvent) -> void) {
     <button type="button" on:click={press}>{label}</button>

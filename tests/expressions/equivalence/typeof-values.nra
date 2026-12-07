@@ -5,9 +5,9 @@
 // classes and functions, type operands, typeof(T) in a generic function,
 // value equality and identity, and single evaluation of the operand. The
 // harness also runs it unoptimized, from .nir and without names.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let reflect = import:Std.Reflect.Core.TypeInfo;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Reflect.Core.TypeInfo as reflect;
 
 let Shape = class ( export let sides: int = 0; );
 let Circle = class : Shape ( export let radius: int = 1; );
@@ -23,7 +23,7 @@ let show = func(label: string, info: reflect.TypeInfo) {
 let describe = func<T>(value: T) -> string => typeof(value).name;
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let shape: Shape = new Circle();
         let none: Shape = nil;
         let held: any = 7 as int64;

@@ -1,10 +1,10 @@
-let bytes = import:Std.Io.Internal.Bytes;
-let.promote _ = import:Std.Io.Closeable;
-let.promote _ = import:Std.Fs.Internal.FileHandle;
-let host_error = import:Std.Core.Internal.HostError;
-let.promote _ = import:Std.Fs.Path;
-let result = import:Std.Core.Result;
-let.promote _ = import:Std.Core.Unit;
+import Std.Io.Internal.Bytes as bytes;
+import * from Std.Io.Closeable;
+import * from Std.Fs.Internal.FileHandle;
+import Std.Core.Internal.HostError as host_error;
+import * from Std.Fs.Path;
+import Std.Core.Result as result;
+import * from Std.Core.Unit;
 
 /// @brief An open file (Stdlib.md section 11.2), unbuffered.
 ///
@@ -136,7 +136,7 @@ export let File = module (
         };
 
         /// @brief Names the file with its path and whether it is open.
-        export let.override to_string = func -> string => "File(" .. handle.path .. (open_now ? ")" : ", closed)");
+        export override let to_string = func -> string => "File(" .. handle.path .. (open_now ? ")" : ", closed)");
     );
 
     /// @brief Opens the normalized path using the selected mode and returns an owned file.

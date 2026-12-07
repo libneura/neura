@@ -24,12 +24,12 @@ Save this as `app.nra`. It is [`examples/apps/web-counter/app.nra`](../../exampl
 ```neura
 // Your first Neura web app (docs/apps/WebApp.md): a page with a heading and a counter component, styled by a
 // stylesheet and mounted on the element #app. A click renders the counter alone; the heading is not rendered again.
-let console = import:Std.Io.Console;
-let error = import:Std.Core.Error;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
-let ui = import:Std.Ui;
-let web = import:Std.Web;
+import Std.Io.Console as console;
+import Std.Core.Error as error;
+import Std.Program as program;
+import Std.Core.Result as result;
+import Std.Ui as ui;
+import Std.Web as web;
 
 const PageStyles = css {
     .page { font-family: system-ui, sans-serif; max-width: 30rem; margin: 3rem auto; }
@@ -59,7 +59,7 @@ let make_counter = func -> ui.Component {
 };
 
 let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         last counter = make_counter();
         last title = new ui.State<string>("My first Neura app");
         last page = ui.component<string>(title, new func(value: string) -> ui.View =>

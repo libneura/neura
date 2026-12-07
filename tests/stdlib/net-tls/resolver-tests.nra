@@ -1,14 +1,14 @@
-let files = import:Std.Fs.File;
-let fs = import:Std.Fs.Fs;
-let path = import:Std.Fs.Path;
-let unit = import:Std.Core.Unit;
-let duration = import:Std.Time.Duration;
-let error = import:Std.Core.Error;
-let fixed_clock = import:Std.Time.FixedClock;
-let instant = import:Std.Time.Instant;
-let resolver = import:Std.Net.Tls.DynamicCertResolver;
-let result = import:Std.Core.Result;
-let test = import:Std.Test;
+import Std.Fs.File as files;
+import Std.Fs.Fs as fs;
+import Std.Fs.Path as path;
+import Std.Core.Unit as unit;
+import Std.Time.Duration as duration;
+import Std.Core.Error as error;
+import Std.Time.FixedClock as fixed_clock;
+import Std.Time.Instant as instant;
+import Std.Net.Tls.DynamicCertResolver as resolver;
+import Std.Core.Result as result;
+import Std.Test as test;
 
 // Std.Net.Tls.DynamicCertResolver: bundle checks and rotation driven by an injected loader, change detector
 // and clock.
@@ -43,7 +43,7 @@ let ResolverTests = module (
             return result.Result<bool>.Ok(answer);
         };
 
-        export let.override to_string = func -> string => "Source";
+        export override let to_string = func -> string => "Source";
     );
 
     let code_of = func(failure: error.Error) -> string => match (error.root_cause(failure)) {

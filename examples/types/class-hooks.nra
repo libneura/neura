@@ -1,9 +1,9 @@
 // Class hook clauses (docs/design/Hooks030.md, Class hook clauses): a rule
 // about every reference of a class, where an accessor is a rule about one
 // field. The administrator's nil keeps its policy when stored in Desk.current.
-let console = import:Std.Io.Console;
-let failure = import:Std.Core.Failure;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Core.Failure as failure;
+import Std.Program as program;
 
 let Session = class (
     | get: instance;
@@ -20,7 +20,7 @@ let Session = class (
 
 // An administrator's references accept nil; the getter is inherited.
 let Admin = class:Session (
-    | set.override: value;
+    | override set: value;
 
     export let init = func(user: string) {
         super.init(user);
@@ -36,7 +36,7 @@ let Desk = class (
 );
 
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let desk: Desk = new;
         last current = desk.current;
         if (current is Session) {

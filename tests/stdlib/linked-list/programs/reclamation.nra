@@ -1,7 +1,7 @@
 // run-options: --max-heap-cells 20000
-let console = import:Std.Io.Console;
-let linked_list = import:Std.Collections.LinkedList;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Collections.LinkedList as linked_list;
+import Std.Program as program;
 
 // Adds and removes 2,000 elements of 100 cells each by every kind of
 // removal. If removed nodes stayed reachable the loop would need about
@@ -17,7 +17,7 @@ export let Main = module:program.Entry (
         return values;
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let items = linked_list.create<int[list]>();
         let total: int64 = 0;
         let round = 0;

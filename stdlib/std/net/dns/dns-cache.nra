@@ -1,9 +1,9 @@
-let.promote _ = import:Std.Time.Clock;
-let durations = import:Std.Time.Duration;
-let messages = import:Std.Net.Dns.Message;
-let.promote _ = import:Std.Core.Result;
-let string_maps = import:Std.Collections.StringMap;
-let.promote _ = import:Std.Core.Optional;
+import * from Std.Time.Clock;
+import Std.Time.Duration as durations;
+import Std.Net.Dns.Message as messages;
+import * from Std.Core.Result;
+import Std.Collections.StringMap as string_maps;
+import * from Std.Core.Optional;
 
 /// @brief A TTL cache of DNS answers over an injected clock, with negative caching (RFC 2308) and a size bound.
 ///
@@ -58,7 +58,7 @@ export let DnsCache = module (
         };
 
         /// @brief Text such as "Entry(expires 300000000000)".
-        export let.override to_string = func -> string => "Entry(expires " .. expires_at.to_string() .. ")";
+        export override let to_string = func -> string => "Entry(expires " .. expires_at.to_string() .. ")";
     );
 
     /// @brief The cache.
@@ -163,9 +163,9 @@ export let DnsCache = module (
                 return -1;
             }
             let ttl = records[0].ttl;
-            for (let record in records) {
-                if (record.ttl < ttl) {
-                    ttl = record.ttl;
+            for (let resource_record in records) {
+                if (resource_record.ttl < ttl) {
+                    ttl = resource_record.ttl;
                 }
             }
             ttl = clamp(ttl, min_ttl, max_ttl);
@@ -199,7 +199,7 @@ export let DnsCache = module (
         };
 
         /// @brief Text such as "DnsCache(3 of 1024 entries)".
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             "DnsCache(" .. entries.size().to_string() .. " of " .. capacity.to_string() .. " entries)";
 
         /// @brief The monotonic time in nanoseconds, or -1 when the clock fails.
@@ -294,10 +294,10 @@ export let DnsCache = module (
     /// MINIMUM (RFC 2308 sections 3 and 5), or -1 when there is no SOA.
     .NoDiscard
     export let negative_ttl = func(authority: messages.ResourceRecord[list]) -> int64 {
-        for (let record in authority) {
-            match (record.data) {
+        for (let resource_record in authority) {
+            match (resource_record.data) {
                 messages.RecordData.Soa { mname, rname, serial, refresh, retry, expire, minimum } => {
-                    return record.ttl < minimum ? record.ttl : minimum;
+                    return resource_record.ttl < minimum ? resource_record.ttl : minimum;
                 },
                 _ => {
                 },
@@ -310,9 +310,9 @@ export let DnsCache = module (
     let aged = func(records: messages.ResourceRecord[list], elapsed: int64) -> messages.ResourceRecord[list] {
         last seconds = elapsed / 1000000000;
         last out: messages.ResourceRecord[list] = new;
-        for (let record in records) {
-            last left = record.ttl - seconds;
-            out.append(record.with_ttl(left < 0 ? 0 : left));
+        for (let resource_record in records) {
+            last left = resource_record.ttl - seconds;
+            out.append(resource_record.with_ttl(left < 0 ? 0 : left));
         }
         return out;
     };

@@ -1,11 +1,11 @@
-let float64s = import:Std.Core.Float64;
-let int32s = import:Std.Core.Int32;
-let int64s = import:Std.Core.Int64;
-let random = import:Std.Random.Random;
-let sorting = import:Std.Collections.Sorting;
-let test = import:Std.Test;
-let uint32s = import:Std.Core.UInt32;
-let uint64s = import:Std.Core.UInt64;
+import Std.Core.Float64 as float64s;
+import Std.Core.Int32 as int32s;
+import Std.Core.Int64 as int64s;
+import Std.Random.Random as random;
+import Std.Collections.Sorting as sorting;
+import Std.Test as test;
+import Std.Core.UInt32 as uint32s;
+import Std.Core.UInt64 as uint64s;
 
 // The kernel oracle (CONTRIBUTING.md, "Kernel oracles") of
 // Sorting.sort_ascending, which runs the neura.sort.* kernels. Its oracle is

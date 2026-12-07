@@ -1,8 +1,8 @@
-let linked_list = import:Std.Collections.LinkedList;
-let model_random = import:ModelRandom;
-let optional = import:Std.Core.Optional;
-let ordering = import:Std.Core.Ordering;
-let test = import:Std.Test;
+import Std.Collections.LinkedList as linked_list;
+import ModelRandom as model_random;
+import Std.Core.Optional as optional;
+import Std.Core.Ordering as ordering;
+import Std.Test as test;
 
 // Drives a LinkedList and a plain built-in list with the same seeded list
 // and deque operations, comparing sizes, contents, iteration order, and

@@ -1,8 +1,8 @@
-let json = import:Std.Encoding.Json;
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
+import Std.Encoding.Json as json;
+import Std.Io.Console as console;
+import Std.Program as program;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
 
 let User = record (id: uint64, name: string, active: bool);
 let Team = record (lead: Optional<User>, score: Optional<int>);
@@ -15,7 +15,7 @@ let EventJson = derive json.Codec<Event> {
 };
 
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         last user = new User(18446744073709551615, "Ada", true);
         match (UserJson.encode(user)) {
             Result.Ok(text) => { console.print_line(text); },

@@ -1,7 +1,7 @@
 // The bound n exceeds the length, but a data-dependent break always leaves
 // before the access goes out of range. The heap guard fails on every entry.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let scan = func(values: int[list], n: int) -> int {
     let total = 0;
@@ -17,7 +17,7 @@ let scan = func(values: int[list], n: int) -> int {
 };
 
 let P = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let values: int[list] = new;
         for (let i = 0; i < 2000; i = i + 1) {
             values.append(1);

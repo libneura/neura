@@ -1,16 +1,16 @@
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Crypto.AeadCipher;
-let.promote _ = import:Std.Crypto.SymmetricKey;
-let aes_gcm = import:Std.Crypto.Symmetric.AesGcm;
-let aes_gcm_siv = import:Std.Crypto.Symmetric.AesGcmSiv;
-let chacha20_poly1305 = import:Std.Crypto.Symmetric.ChaCha20Poly1305;
-let hex = import:Std.Encoding.Hex;
-let int32s = import:Std.Core.Int32;
-let online = import:Std.Crypto.Symmetric.OnlineCipher;
-let results = import:Std.Core.Result;
-let test = import:Std.Test;
-let vectors = import:StreamVectors;
-let xchacha20_poly1305 = import:Std.Crypto.Symmetric.XChaCha20Poly1305;
+import * from Std.Core.Result;
+import * from Std.Crypto.AeadCipher;
+import * from Std.Crypto.SymmetricKey;
+import Std.Crypto.Symmetric.AesGcm as aes_gcm;
+import Std.Crypto.Symmetric.AesGcmSiv as aes_gcm_siv;
+import Std.Crypto.Symmetric.ChaCha20Poly1305 as chacha20_poly1305;
+import Std.Encoding.Hex as hex;
+import Std.Core.Int32 as int32s;
+import Std.Crypto.Symmetric.OnlineCipher as online;
+import Std.Core.Result as results;
+import Std.Test as test;
+import StreamVectors as vectors;
+import Std.Crypto.Symmetric.XChaCha20Poly1305 as xchacha20_poly1305;
 
 // STREAM against an independent Python reference over cryptography's AEADs (no standard vectors exist;
 // support/stream-vectors.nra, scripts/crypto-vectors/gen-stream.py), and its rejection of changed, reordered,
@@ -46,8 +46,8 @@ let StreamTests = module (
             plaintexts: uint8[list][list], expected: uint8[list][list]) {
         let encryptor = new online.StreamEncryptor<K>(cipher, prefix, data);
         for (let i = 0; i < plaintexts.length; i++) {
-            last sealed = encryptor.seal_segment(plaintexts[i], i == plaintexts.length - 1);
-            test.assert_equal_string(hex.encode(expected[i]), hex.encode(sealed));
+            last sealed_bytes = encryptor.seal_segment(plaintexts[i], i == plaintexts.length - 1);
+            test.assert_equal_string(hex.encode(expected[i]), hex.encode(sealed_bytes));
         }
         test.assert(encryptor.is_ended());
         last whole = hex.encode(joined(plaintexts));
@@ -90,17 +90,17 @@ let StreamTests = module (
             last data = decode(rows[i + 3]);
             last count = test.assert_ok(int32s.parse(rows[i + 4]));
             last plaintexts = split(rows[i + 5], count);
-            last sealed = split(rows[i + 6], count);
+            last sealed_bytes = split(rows[i + 6], count);
             if (rows[i] == "aes-gcm") {
-                check<SymmetricKey<aes_gcm.AesGcm>>(new aes_gcm.AesGcm(key), prefix, data, plaintexts, sealed);
+                check<SymmetricKey<aes_gcm.AesGcm>>(new aes_gcm.AesGcm(key), prefix, data, plaintexts, sealed_bytes);
             } else if (rows[i] == "aes-gcm-siv") {
-                check<SymmetricKey<aes_gcm_siv.AesGcmSiv>>(new aes_gcm_siv.AesGcmSiv(key), prefix, data, plaintexts, sealed);
+                check<SymmetricKey<aes_gcm_siv.AesGcmSiv>>(new aes_gcm_siv.AesGcmSiv(key), prefix, data, plaintexts, sealed_bytes);
             } else if (rows[i] == "chacha20-poly1305") {
                 check<SymmetricKey<chacha20_poly1305.ChaCha20Poly1305>>(new chacha20_poly1305.ChaCha20Poly1305(key), prefix,
-                    data, plaintexts, sealed);
+                    data, plaintexts, sealed_bytes);
             } else {
                 check<SymmetricKey<xchacha20_poly1305.XChaCha20Poly1305>>(new xchacha20_poly1305.XChaCha20Poly1305(key),
-                    prefix, data, plaintexts, sealed);
+                    prefix, data, plaintexts, sealed_bytes);
             }
         }
     };

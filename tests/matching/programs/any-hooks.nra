@@ -1,6 +1,6 @@
-let program = import:Std.Program;
-let console = import:Std.Io.Console;
-let.promote _ = import:Std.Core.Optional;
+import Std.Program as program;
+import Std.Io.Console as console;
+import * from Std.Core.Optional;
 let trace = "";
 let discard_next = false;
 let hide_next = false;
@@ -19,7 +19,7 @@ let emit = func(label: string) {
     trace = "";
 };
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let fresh: any = new Session();
         let copied: any = fresh;
         if (!(copied is Session) || copied is Other) { return program.ExitCode.Failure; }

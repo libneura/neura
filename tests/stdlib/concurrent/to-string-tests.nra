@@ -1,9 +1,9 @@
-let atomic = import:Std.Concurrent.AtomicInt64;
-let channels = import:Std.Concurrent.Channel;
-let guarded = import:Std.Concurrent.Guarded;
-let parallel = import:Std.Concurrent.Parallel;
-let semaphore = import:Std.Concurrent.Semaphore;
-let test = import:Std.Test;
+import Std.Concurrent.AtomicInt64 as atomic;
+import Std.Concurrent.Channel as channels;
+import Std.Concurrent.Guarded as guarded;
+import Std.Concurrent.Parallel as parallel;
+import Std.Concurrent.Semaphore as semaphore;
+import Std.Test as test;
 
 let ToStringTests = module (
     export let test_atomic_shows_its_value = func() -> void {

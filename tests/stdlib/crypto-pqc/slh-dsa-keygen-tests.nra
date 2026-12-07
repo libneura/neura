@@ -1,10 +1,10 @@
 // test-options: --gpu=off --max-steps 20000000000
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Crypto.Algorithm;
-let hex = import:Std.Encoding.Hex;
-let slh_dsa = import:Std.Crypto.Pqc.SlhDsa;
-let test = import:Std.Test;
-let vectors = import:SlhDsaVectors;
+import * from Std.Core.Result;
+import * from Std.Crypto.Algorithm;
+import Std.Encoding.Hex as hex;
+import Std.Crypto.Pqc.SlhDsa as slh_dsa;
+import Std.Test as test;
+import SlhDsaVectors as vectors;
 
 // SLH-DSA against NIST's ACVP test sets SLH-DSA-keyGen-FIPS205, SLH-DSA-sigGen-FIPS205 and
 // SLH-DSA-sigVer-FIPS205 (support/, scripts/crypto-vectors/gen-pqc-slh-dsa.py).

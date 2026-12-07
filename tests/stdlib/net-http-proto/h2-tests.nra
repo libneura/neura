@@ -1,6 +1,6 @@
-let error = import:Std.Core.Error;
-let h2 = import:Std.Net.Http.H2;
-let test = import:Std.Test;
+import Std.Core.Error as error;
+import Std.Net.Http.H2 as h2;
+import Std.Test as test;
 
 // Std.Net.Http.H2 wire data. The preface bytes are the hex of RFC 9113 section 3.4; constants are RFC 9113
 // sections 4.1, 6, 6.5.2, 7 and RFC 8441 section 3. Frame header and SETTINGS vectors from:

@@ -1,0 +1,8 @@
+error[E0901]: .Sealed does not apply to a field
+ --> $DIR/retired-modifier-tag-field.nra:4:6
+  |
+4 |     .Sealed x: int,
+  |      ^^^^^^ .Sealed applies to classes and interfaces
+  |             - this is a field
+
+For more information about this error, try `neura explain E0901`.

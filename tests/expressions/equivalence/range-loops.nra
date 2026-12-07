@@ -5,8 +5,8 @@
 // reversed and stepped ranges, and with `break`, `continue`, closures and
 // bounds evaluated once. range-loops.expected was produced by the compiler
 // that built every range, before the counted loop.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let Log = class (
     export let text: string = "";
@@ -43,7 +43,7 @@ let up_to = func(fallback: int, limit: Limit = nil) -> string {
 };
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         {
             let counted = "";
             for (let value in 0 .. 5) {

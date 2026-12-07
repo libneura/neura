@@ -1,7 +1,7 @@
-let array_deque = import:Std.Collections.ArrayDeque;
-let model_random = import:ModelRandom;
-let optional = import:Std.Core.Optional;
-let test = import:Std.Test;
+import Std.Collections.ArrayDeque as array_deque;
+import ModelRandom as model_random;
+import Std.Core.Optional as optional;
+import Std.Test as test;
 
 // Drives an ArrayDeque and a plain built-in list (index 0 is the first
 // element) with the same seeded operations, comparing size, contents,

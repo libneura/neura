@@ -11,18 +11,19 @@
 //   GET  /big?N       a statement with a text parameter of N bytes: its length, or the error's code
 //   GET  /two         holds a connection and acquires a second: the second acquire's error code
 //   GET  /many        pages a cursor over 1,000 rows of 50 short text columns: the rows it read
-let app = import:Std.App;
-let errors = import:Std.Core.Error;
-let program = import:Std.Program;
-let sql = import:Std.Data.Sql;
-let strings = import:Std.Text.Strings;
-let integers = import:Std.Core.Int32;
-let.promote optional = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Core.Unit;
+import Std.App as app;
+import Std.Core.Error as errors;
+import Std.Program as program;
+import Std.Data.Sql as sql;
+import Std.Text.Strings as strings;
+import Std.Core.Int32 as integers;
+import Std.Core.Optional as optional;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
 
 let SqlProbe = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode => app.run(serve);
+    export override let main = func(args: string[]) -> program.ExitCode => app.run(serve);
 
     /// @brief Serves one request with the pool "main".
     let serve = func(context: app.Context) -> Result<Unit> {

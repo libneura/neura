@@ -1,5 +1,5 @@
-let masque = import:Std.Net.Http.Masque;
-let test = import:Std.Test;
+import Std.Net.Http.Masque as masque;
+import Std.Test as test;
 
 // Std.Net.Http.Masque. Request vectors: RFC 9298 section 3.4 Figure 5 (:path
 // /.well-known/masque/udp/192.0.2.6/443/, :authority example.org, capsule-protocol ?1), RFC 9298 section 3

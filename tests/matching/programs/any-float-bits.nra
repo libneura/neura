@@ -1,5 +1,5 @@
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let App = module:program.Entry (
     .NoInline
@@ -14,7 +14,7 @@ let App = module:program.Entry (
         _ => 65536,
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         for (let bits in [0, 1, 127, 128, 1023, 1024, 31743, 31744, 31745, 32256, 32513, 32639,
                           32640, 32641, 32704, 32767, 32768, 64512, 64513, 65024, 65408, 65409, 65535]) {
             let expected = bits as uint16;

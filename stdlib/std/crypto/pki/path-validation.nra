@@ -1,22 +1,23 @@
-let.promote _ = import:Std.Core.Error;
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Core.Unit;
-let.promote _ = import:Std.Crypto.Pki.Certificate;
-let.promote _ = import:Std.Crypto.Pki.Extensions;
-let.promote _ = import:Std.Crypto.Pki.GeneralName;
-let.promote _ = import:Std.Crypto.Pki.PublicKeyInfo;
-let.promote _ = import:Std.Crypto.Pki.SignatureVerifier;
-let algorithm_verifier = import:Std.Crypto.Pki.AlgorithmVerifier;
-let crypto_policy = import:Std.Crypto.Core.CryptoPolicy;
-let error = import:Std.Core.Error;
-let extensions = import:Std.Crypto.Pki.Extensions;
-let general_names = import:Std.Crypto.Pki.GeneralName;
-let host_name = import:Std.Crypto.Pki.HostName;
-let instant = import:Std.Time.Instant;
-let name_constraints = import:Std.Crypto.Internal.PkiNameConstraints;
-let oids = import:Std.Crypto.Pki.Oids;
-let policy_tree = import:Std.Crypto.Internal.PkiPolicyTree;
+import * from Std.Core.Error;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
+import * from Std.Crypto.Pki.Certificate;
+import * from Std.Crypto.Pki.Extensions;
+import * from Std.Crypto.Pki.GeneralName;
+import * from Std.Crypto.Pki.PublicKeyInfo;
+import * from Std.Crypto.Pki.SignatureVerifier;
+import Std.Crypto.Pki.AlgorithmVerifier as algorithm_verifier;
+import Std.Crypto.Pki.Certificate as certificates;
+import Std.Crypto.Core.CryptoPolicy as crypto_policy;
+import Std.Core.Error as error;
+import Std.Crypto.Pki.Extensions as extensions;
+import Std.Crypto.Pki.GeneralName as general_names;
+import Std.Crypto.Pki.HostName as host_name;
+import Std.Time.Instant as instant;
+import Std.Crypto.Internal.PkiNameConstraints as name_constraints;
+import Std.Crypto.Pki.Oids as oids;
+import Std.Crypto.Internal.PkiPolicyTree as policy_tree;
 
 /// @brief Certification path building and RFC 5280, section 6.1 path validation (Stdlib.md section 21.10).
 ///
@@ -85,7 +86,7 @@ export let PathValidation = module (
             verifier = signature_verifier;
         };
 
-        export let.override to_string = func -> string => "ValidationOptions(" .. time.to_string() .. ")";
+        export override let to_string = func -> string => "ValidationOptions(" .. time.to_string() .. ")";
     );
 
     /// @brief A validated path: the certificates from the leaf to the trust anchor, and the outputs of section
@@ -106,7 +107,7 @@ export let PathValidation = module (
         /// @brief The trust anchor.
         export let anchor = func -> Certificate => chain[chain.length - 1];
 
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: ValidatedPath) {
                 return false;
             }
@@ -121,7 +122,7 @@ export let PathValidation = module (
             return true;
         };
 
-        export let.override hash_code = func -> uint32 {
+        export override let hash_code = func -> uint32 {
             let h: uint64 = 17;
             for (let c in chain) {
                 h = (h * 31 + c.hash_code() as uint64) & 4294967295;
@@ -129,7 +130,7 @@ export let PathValidation = module (
             return h as uint32;
         };
 
-        export let.override to_string = func -> string => $"ValidatedPath({chain.length} certificates)";
+        export override let to_string = func -> string => $"ValidatedPath({chain.length} certificates)";
     );
 
     /// @brief The failure of one validation: a code such as "pki.signature" (see Stdlib.md section 21.10) and a
@@ -167,22 +168,34 @@ export let PathValidation = module (
             }
         };
 
-        export let.override to_string = func -> string => "Search";
+        export override let to_string = func -> string => "Search";
     );
+
+    /// @brief The certificates parsed again from their encodings, in order.
+    let from_encodings = func(given: Certificate[list]) -> Result<Certificate[list]> {
+        let parsed: Certificate[list] = new;
+        for (let c in given) {
+            parsed.append(certificates.from_encoding(c)?);
+        }
+        return Result<Certificate[list]>.Ok(parsed);
+    };
 
     /// @brief Builds and validates a path from the leaf to one of the anchors. Failures are `Custom` errors
     /// whose code names the check: pki.no_path, pki.signature, pki.validity, pki.issuer_name, pki.not_ca,
     /// pki.path_length, pki.key_usage, pki.name_constraints, pki.policy, pki.unknown_critical_extension,
     /// pki.extended_key_usage, pki.host_name, pki.profile, pki.weak_key or pki.budget. When several candidate
-    /// paths fail, the error of the first is returned.
+    /// paths fail, the error of the first is returned. The verdict follows the certificates' encodings: every
+    /// certificate given is parsed again from its `der_bytes` when the call starts, and the returned chain holds
+    /// those parses, not the objects given. An encoding that does not parse is its `Parse` error.
     .[NoDiscard, Since("0.3.0")]
     export let validate = func(leaf: Certificate, intermediates: Certificate[list], anchors: Certificate[list],
         options: ValidationOptions) -> Result<ValidatedPath> {
         if (anchors.length == 0) {
             return failure<ValidatedPath>("pki.no_path", "no trust anchors");
         }
-        let search = new Search(leaf, intermediates, anchors, options);
-        let path: Certificate[list] = new([leaf]);
+        last parsed_leaf = certificates.from_encoding(leaf)?;
+        let search = new Search(parsed_leaf, from_encodings(intermediates)?, from_encodings(anchors)?, options);
+        let path: Certificate[list] = new([parsed_leaf]);
         match (extend(search, path)) {
             Optional.Some(found) => {
                 return Result<ValidatedPath>.Ok(found);
@@ -531,13 +544,13 @@ export let PathValidation = module (
                 Optional.None => {},
             }
         }
-        if (options.dns_name.byte_length > 0 && not host_name.matches_dns(leaf, options.dns_name)) {
+        if (options.dns_name.byte_length > 0 && not host_name.dns_in(leaf, options.dns_name)) {
             return failure<ValidatedPath>("pki.host_name", "the leaf does not match " .. options.dns_name);
         }
-        if (options.ip_address.length > 0 && not host_name.matches_ip(leaf, options.ip_address)) {
+        if (options.ip_address.length > 0 && not host_name.ip_in(leaf, options.ip_address)) {
             return failure<ValidatedPath>("pki.host_name", "the leaf does not match the IP address");
         }
-        if (options.email_address.byte_length > 0 && not host_name.matches_email(leaf, options.email_address)) {
+        if (options.email_address.byte_length > 0 && not host_name.email_in(leaf, options.email_address)) {
             return failure<ValidatedPath>("pki.host_name", "the leaf does not match " .. options.email_address);
         }
         let chain: Certificate[list] = new;

@@ -28,17 +28,17 @@ The following public declarations are taken from the module source; each links t
 - **Optional** · [`export let expect = func<T>(o: Optional<T>, detail: string) -> T`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/optional.nra#L33)
   The value, or a trap with "no such element: " and the detail.
 - **Optional** · [`export let to_result = func<T>(o: Optional<T>, failure: Error) -> Result<T>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/optional.nra#L46)
-  Wraps a present payload in Ok or uses the supplied error for None. Tagged `#NoDiscard`.
+  Wraps a present payload in Ok or uses the supplied error for None. Tagged `.NoDiscard`.
 - **Optional** · [`export let map = func<T, U>(o: Optional<T>, f: func(T) -> U) -> Optional<U>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/optional.nra#L53)
-  Applies the function only to a present payload and wraps its output in Some. Tagged `#NoDiscard`.
+  Applies the function only to a present payload and wraps its output in Some. Tagged `.NoDiscard`.
 - **Optional** · [`export let and_then = func<T, U>(o: Optional<T>, f: func(T) -> Optional<U>) -> Optional<U>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/optional.nra#L60)
-  Applies the function only to a present payload and returns its optional result. Tagged `#NoDiscard`.
+  Applies the function only to a present payload and returns its optional result. Tagged `.NoDiscard`.
 - **Optional** · [`export let filter = func<T>(o: Optional<T>, keep: func(T) -> bool) -> Optional<T>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/optional.nra#L67)
-  Keeps the present payload only when it passes the predicate. Tagged `#NoDiscard`.
+  Keeps the present payload only when it passes the predicate. Tagged `.NoDiscard`.
 - **Optional** · [`export let value_or_else = func<T>(o: Optional<T>, make: func() -> T) -> T`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/optional.nra#L79)
   Calls `make` only for None.
 - **Optional** · [`export let or_else = func<T>(o: Optional<T>, other: func() -> Optional<T>) -> Optional<T>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/optional.nra#L86)
-  Calls the fallback only for None and returns its optional result. Tagged `#NoDiscard`.
+  Calls the fallback only for None and returns its optional result. Tagged `.NoDiscard`.
 - **Optional** · [`export let equals = func<T>(a: Optional<T>, b: Optional<T>) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/optional.nra#L92)
   Both None, or both Some with equal values.
 - **Optional** · [`export let hash = func<T>(o: Optional<T>) -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/optional.nra#L107)

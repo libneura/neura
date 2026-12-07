@@ -1,13 +1,13 @@
-let bits = import:Std.Crypto.Pki.BitString;
-let der = import:Std.Crypto.Pki.Der;
-let hex = import:Std.Encoding.Hex;
-let int64s = import:Std.Core.Int64;
-let oid = import:Std.Crypto.Pki.Oid;
-let test = import:Std.Test;
-let vectors = import:DerVectors;
-let writer = import:Std.Crypto.Pki.DerWriter;
-let.promote _ = import:Std.Core.Error;
-let.promote _ = import:Std.Core.Result;
+import Std.Crypto.Pki.BitString as bits;
+import Std.Crypto.Pki.Der as der;
+import Std.Encoding.Hex as hex;
+import Std.Core.Int64 as int64s;
+import Std.Crypto.Pki.Oid as oid;
+import Std.Test as test;
+import DerVectors as vectors;
+import Std.Crypto.Pki.DerWriter as writer;
+import * from Std.Core.Error;
+import * from Std.Core.Result;
 
 // DER reader and writer against `openssl asn1parse -genstr` encodings, malformed inputs built per X.690 rule,
 // and the recorded certificates (support/der-vectors.nra, scripts/crypto-vectors/gen-pki.py).

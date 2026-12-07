@@ -3,8 +3,8 @@
 // implementation found on a base, two bounds with one requirement, named
 // arguments in written order, a local that hides the type parameter, and a
 // class whose static initializer runs at the first call.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let Additive = interface<T> (
     static let zero = func() -> T;
@@ -58,7 +58,7 @@ let shadowed = func<T: Additive<T>>() -> int {
 };
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line("start");
         // The first use of Money is the call of T.zero() in first<Money>.
         console.print_line(first<Money>().cents.to_string());

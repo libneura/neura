@@ -1,0 +1,6 @@
+// The private key class limits its field the same way (E0911); its exported
+// field `public_key` stays usable from a program.
+import Std.Crypto.Asymmetric.Rsa as rsa;
+
+let public_bits = func(key: rsa.RsaPrivateKey) -> int => key.public_key.bits();
+let numbers = func(key: rsa.RsaPrivateKey) -> string => key.core.to_string();

@@ -21,7 +21,7 @@ The following public declarations are taken from the module source; each links t
 - **Commands** · [`export let CommandState = enum<O> (Idle, Running, Succeeded(O), Failed(error.PortableError), Cancelled)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui/commands.nra#L18)
   The state of a command: never run, running, or how its latest run ended.
 - **Commands** · [`export let Command = class<I, O>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui/commands.nra#L69)
-  Work that waits. `work` runs as a task in the scope of `Commands.run`, so it must be task-safe and its captures, `I` and `O` transferable (E0601, E0602); its failure reaches the component as a `PortableError`. `state` is a `ui.State` that components render. Each `run`, each `cancel` of a running command and each unmount of the component the command is bound to raise its generation, and a completion of an older generation changes nothing. `work` learns of a cancellation through `Std.Concurrent.Cancellation.requested()` or a parked operation that returns `Cancelled`. Tagged `#Final`, `#NotThreadSafe`.
+  Work that waits. `work` runs as a task in the scope of `Commands.run`, so it must be task-safe and its captures, `I` and `O` transferable (E0601, E0602); its failure reaches the component as a `PortableError`. `state` is a `ui.State` that components render. Each `run`, each `cancel` of a running command and each unmount of the component the command is bound to raise its generation, and a completion of an older generation changes nothing. `work` learns of a cancellation through `Std.Concurrent.Cancellation.requested()` or a parked operation that returns `Cancelled`. Tagged `.Final`, `.NotThreadSafe`.
 - **Commands.Command** · [`export last state: ui.State<CommandState<O>>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui/commands.nra#L72)
   `Idle` until the first run, `Running` while the latest run works, then how it ended.
 - **Commands.Command** · [`export let init = func(work: func(I) -> result.Result<O>)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui/commands.nra#L79)
@@ -40,7 +40,7 @@ The following public declarations are taken from the module source; each links t
   Unmounting the owner: cancel the runs in flight and raise the generation.
 - **Commands.Command** · [`export let finish = func(ticket: uint64, outcomes: channels.Receiver<Finished<O>>) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui/commands.nra#L160)
   Applies a finished run in the root's turn; false when its generation is old.
-- **Commands.Command** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui/commands.nra#L197)
+- **Commands.Command** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui/commands.nra#L197)
   `Command(generation N, M in flight)`.
 - **Commands** · [`export let run = func(root: ui.Root)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui/commands.nra#L207)
   Runs `root`'s turns, as `root.run()` does, inside a scope that owns every command task the root starts. Each turn is either the next event or the completion of a command. With commands in flight and no event queued, the root waits for both together when its host is a `ui.TaskHost`, and otherwise for the next completion first. It returns when the root is closed or faulted, or when the host has no more events and no command is in flight; it cancels the commands still running and returns after their tasks have finished.

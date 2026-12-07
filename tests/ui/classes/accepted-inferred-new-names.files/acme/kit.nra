@@ -1,0 +1,28 @@
+let Kit = module (
+    let Hidden = class (
+        export let v: int32 = 10;
+    );
+
+    let Inner = module (
+        export let Deep = class (
+            export let v: int32 = 11;
+        );
+    );
+
+    export let Shown = class (
+        export let v: int32 = 12;
+    );
+
+    export let Outer = class (
+        export let Nested = class (
+            export let v: int32 = 13;
+        );
+    );
+
+    export let Renamed = Hidden;
+
+    export let take_hidden = func(h: Hidden) -> int32 => h.v;
+    export let take_deep = func(d: Inner.Deep) -> int32 => d.v;
+    export let take_shown = func(s: Shown) -> int32 => s.v;
+    export let take_nested = func(n: Outer.Nested) -> int32 => n.v;
+);

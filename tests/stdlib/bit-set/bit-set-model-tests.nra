@@ -1,6 +1,6 @@
-let bit_set = import:Std.Collections.BitSet;
-let model_random = import:ModelRandom;
-let test = import:Std.Test;
+import Std.Collections.BitSet as bit_set;
+import ModelRandom as model_random;
+import Std.Test as test;
 
 // Drives a BitSet and a trivially correct model (a bool per value from 0 to
 // Limit - 1) with the same seeded operations, comparing size, members,

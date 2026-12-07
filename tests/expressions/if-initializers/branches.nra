@@ -1,5 +1,5 @@
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let Entry = module:program.Entry (
     let calls: int = 0;
@@ -9,7 +9,7 @@ let Entry = module:program.Entry (
         return calls;
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         last value: int;
         if (.Note("Count once") let value = next(); value == 1) {
             console.print_line(value.to_string());

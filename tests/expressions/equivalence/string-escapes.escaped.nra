@@ -1,11 +1,11 @@
 // String escapes (docs/design/Expressions030.md, Escapes): a literal written
 // with \u, \x and \' escapes builds the image of the same text written
 // out, since the lexer decodes escapes into the literal's bytes.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line("caf\u{E9} \xC3\xA9 \u{1F600} it\'s \u{41}\x42");
         let latin: byte = '\u{E9}';
         console.print_line(latin.to_string());

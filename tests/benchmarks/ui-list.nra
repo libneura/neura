@@ -3,14 +3,14 @@
 // Budget B-W8 on the model host: a keyed list control of 1,000 rows, then n clicks that each
 // replace one row, render the list once and commit. The figures cover the Neura side of a turn
 // only: the model host does not reconcile views against a document.
-let console = import:Std.Io.Console;
-let controls = import:Std.Ui.Controls;
-let frozen = import:Std.Collections.Frozen;
-let int32s = import:Std.Core.Int32;
-let model = import:Std.Ui.ModelHost;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
-let ui = import:Std.Ui;
+import Std.Io.Console as console;
+import Std.Ui.Controls as controls;
+import Std.Collections.Frozen as frozen;
+import Std.Core.Int32 as int32s;
+import Std.Ui.ModelHost as model;
+import Std.Program as program;
+import Std.Core.Result as result;
+import Std.Ui as ui;
 
 .Immutable
 let Row = class (
@@ -25,7 +25,7 @@ let row_view = html(key: string, count: int32) {
 };
 
 export let UiListBenchmark = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let n = result.value_or<int32>(int32s.parse(args[0]), 0);
         let initial: Row[list] = new;
         for (let i = 0; i < 1000; i = i + 1) {

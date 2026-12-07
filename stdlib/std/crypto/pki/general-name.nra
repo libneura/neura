@@ -1,12 +1,12 @@
-let.promote _ = import:Std.Core.Error;
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Crypto.Pki.Oid;
-let der = import:Std.Crypto.Pki.Der;
-let hex = import:Std.Encoding.Hex;
-let names = import:Std.Crypto.Pki.Name;
-let oid_module = import:Std.Crypto.Pki.Oid;
-let writer = import:Std.Crypto.Pki.DerWriter;
+import * from Std.Core.Error;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
+import * from Std.Crypto.Pki.Oid;
+import Std.Crypto.Pki.Der as der;
+import Std.Encoding.Hex as hex;
+import Std.Crypto.Pki.Name as names;
+import Std.Crypto.Pki.Oid as oid_module;
+import Std.Crypto.Pki.DerWriter as writer;
 
 /// @brief The GeneralName CHOICE of RFC 5280, section 4.2.1.6 (Stdlib.md section 21.10).
 /// @see [Std.Crypto.Pki.GeneralName](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Pki-GeneralName)
@@ -45,7 +45,7 @@ export let GeneralName = module (
         };
 
         /// @brief Equal when the encodings are equal.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: GeneralName) {
                 return false;
             }
@@ -60,11 +60,11 @@ export let GeneralName = module (
             return true;
         };
 
-        export let.override hash_code = func -> uint32 => der.hash_range(der_bytes, 0, der_bytes.length);
+        export override let hash_code = func -> uint32 => der.hash_range(der_bytes, 0, der_bytes.length);
 
         /// @brief "DNS:<name>", "email:<address>", "URI:<uri>", "IP:<address>[/<mask>]", "DirName:<name>",
         /// "RID:<oid>", "othername:<oid>", or "<kind>:<hex>" for the rest.
-        export let.override to_string = func -> string {
+        export override let to_string = func -> string {
             match (kind) {
                 GeneralNameKind.DnsName => {
                     return "DNS:" .. text;

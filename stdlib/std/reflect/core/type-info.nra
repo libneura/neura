@@ -1,4 +1,4 @@
-let kinds = import:Std.Reflect.Type.TypeKind;
+import Std.Reflect.Type.TypeKind as kinds;
 
 /// @brief What `typeof(...)` returns (docs/design/Expressions030.md, typeof): the kind of a type, its name with
 /// type arguments, and its qualified name. Reflection data is part of the program, so it is the same in an image

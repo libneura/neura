@@ -13,8 +13,8 @@ NEURA = Path(sys.argv[1]).resolve()
 ENV = dict(os.environ, NEURA_GPU="off")
 
 PREFIX = """\
-let ui = import:Std.Ui;
-let optional = import:Std.Core.Optional;
+import Std.Ui as ui;
+import Std.Core.Optional as optional;
 
 let child = html(title: string) { <span>{title}</span> };
 
@@ -39,14 +39,14 @@ FRAGMENT = """
         </section>
     """
 MAIN = """\
-let ui = import:Std.Ui;
-let program = import:Std.Program;
-let pages = import:"./pages.nir".Pages;
+import Std.Ui as ui;
+import Std.Program as program;
+import "./pages.nir".Pages as pages;
 
 let App = module:program.Entry (
     let receive = func(event: ui.ClickEvent) { };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let parts: int32[] = [0, -1, 2];
         last rendered = pages.show(false, parts, "title", receive);
         return rendered == nil ? program.ExitCode.Failure : program.ExitCode.Ok;
@@ -54,12 +54,12 @@ let App = module:program.Entry (
 );
 """
 OVERLOAD = """\
-let program = import:Std.Program;
+import Std.Program as program;
 let view = html(value: int32) { <p>{value}</p> }
     or html(value: string) { <p>{value}</p> };
 
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         last numeric = view(42);
         last text = view("text");
         return numeric == nil || text == nil ? program.ExitCode.Failure : program.ExitCode.Ok;
@@ -68,8 +68,16 @@ let App = module:program.Entry (
 """
 
 
+# The limit of one command follows NEURA_TEST_TIMEOUT_SCALE, which comes from
+# CMake (docs/ContinuousIntegration.md): under the sanitizers one build runs
+# many times longer.
+TIMEOUT_SCALE = int(os.environ.get('NEURA_TEST_TIMEOUT_SCALE', '1'))
+COMMAND_TIMEOUT = 60 * TIMEOUT_SCALE
+
+
 def neura(root, *arguments, error=None):
-    process = subprocess.run([NEURA, *arguments], cwd=root, env=ENV, capture_output=True, text=True, timeout=60)
+    process = subprocess.run([NEURA, *arguments], cwd=root, env=ENV, capture_output=True, text=True,
+                             timeout=COMMAND_TIMEOUT)
     if error:
         if process.returncode != 1 or error not in process.stderr:
             raise AssertionError(f"{arguments}: expected {error}\n{process.stderr}")
@@ -114,7 +122,7 @@ def check_descriptor(dump):
 
 
 def build_routes(root, prefix):
-    (root / "app.nra").write_text(MAIN.replace('import:"./pages.nir".Pages', "import:Pages"), encoding="utf-8")
+    (root / "app.nra").write_text(MAIN.replace('import "./pages.nir".Pages', "import Pages"), encoding="utf-8")
     neura(root, "build", "app.nra", "pages.nra", "-o", f"{prefix}-source.nvr")
     neura(root, "build", "--no-source-map", "app.nra", "pages.nra", "-o", f"{prefix}-stripped.nvr")
     neura(root, "emit-ir", "app.nra", "pages.nra", "-o", "program.nir")
@@ -183,14 +191,42 @@ def file_boundaries(root):
         neura(root, "check", "--error-format=short", source.name, error="E1011")
 
 
+def nesting(root):
+    # A hole continues the count of the element that holds it, and reports the limit as E0809 at the construct
+    # that passes it. An external template counts from its own first element; an inline one is three levels
+    # deeper, inside its statement, declaration and initializer.
+    def hole(depth):
+        return "<p>{" + "(" * depth + "1" + ")" * depth + "}</p>"
+
+    external = root / "deep.nra"
+    external.write_text('let view = html() from "./deep.html";\n', encoding="utf-8")
+    template = root / "deep.html"
+    template.write_text(hole(4094), encoding="utf-8")
+    neura(root, "check", "--error-format=short", external.name)
+    for depth in (4095, 40960):
+        template.write_text(hole(depth), encoding="utf-8")
+        message = neura(root, "check", "--error-format=short", external.name, error="E0809")
+        if "deep.html:1:4100" not in message:
+            raise AssertionError(f"expected the first level past the limit in the external source\n{message}")
+    inline = root / "deep-inline.nra"
+    inline.write_text("let view = html() { " + hole(4091) + " };\n", encoding="utf-8")
+    neura(root, "check", "--error-format=short", inline.name)
+    for depth in (4092, 40960):
+        inline.write_text("let view = html() { " + hole(depth) + " };\n", encoding="utf-8")
+        message = neura(root, "check", "--error-format=short", inline.name, error="E0809")
+        if "deep-inline.nra:1:4117" not in message:
+            raise AssertionError(f"expected the first level past the limit in the inline source\n{message}")
+    template.unlink()
+
+
 def library_values(root):
     source = root / "values.nra"
     program = """\
-let ui = import:Std.Ui;
-let program = import:Std.Program;
+import Std.Ui as ui;
+import Std.Program as program;
 
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {{
+    export override let main = func(args: string[]) -> program.ExitCode {{
         {body}
         return program.ExitCode.Ok;
     }};
@@ -214,7 +250,7 @@ last urls = [ui.url("./item"), ui.url("HTTPS://example.org/item"), ui.url("http:
         source.write_text(program.format(body=body), encoding="utf-8")
         neura(root, "build", source.name, "-o", "values.nvr")
         run = subprocess.run([NEURA, "run", "values.nvr"], cwd=root, env=ENV, capture_output=True, text=True,
-                             timeout=60)
+                             timeout=COMMAND_TIMEOUT)
         if run.returncode == 0 or error not in run.stderr:
             raise AssertionError(f"expected trap containing {error!r}\n{run.stderr}")
 
@@ -234,6 +270,7 @@ def main():
         root.mkdir()
         compare_views(root)
         file_boundaries(root)
+        nesting(root)
         library_values(root)
         descriptor_limits(root)
         (root / "overload.nra").write_text(OVERLOAD, encoding="utf-8")

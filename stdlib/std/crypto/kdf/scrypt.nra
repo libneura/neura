@@ -1,9 +1,9 @@
-let.promote _ = import:Std.Crypto.Algorithm;
-let crypto_policy = import:Std.Crypto.Core.CryptoPolicy;
-let pbkdf2 = import:Std.Crypto.Kdf.Pbkdf2;
-let salsa20 = import:Std.Crypto.Internal.Salsa20;
-let sha2 = import:Std.Crypto.Hash.Sha2;
-let words = import:Std.Crypto.Internal.Words;
+import * from Std.Crypto.Algorithm;
+import Std.Crypto.Core.CryptoPolicy as crypto_policy;
+import Std.Crypto.Kdf.Pbkdf2 as pbkdf2;
+import Std.Crypto.Internal.Salsa20 as salsa20;
+import Std.Crypto.Hash.Sha2 as sha2;
+import Std.Crypto.Internal.Words as words;
 
 /// @brief The scrypt password-based key derivation function of RFC 7914 (Stdlib.md section 21.6).
 ///

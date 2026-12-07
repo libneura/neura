@@ -1,7 +1,7 @@
 // Every contract of Std.Core.Arithmetic for every conforming primitive
 // (docs/design/Records030.md, Primitive conformance and the contracts):
 // four for each sized integer, three for each float, two for bool.
-let.promote _ = import:Std.Core.Arithmetic;
+import * from Std.Core.Arithmetic;
 let additive = func<T: Additive<T>>(a: T) -> T => T.add(a, T.zero());
 let multiplicative = func<T: Multiplicative<T>>(a: T) -> T => T.multiply(a, T.one());
 let ordered = func<T: Ordered<T>>(a: T) -> bool => T.compare(a, a) == T.compare(a, a);

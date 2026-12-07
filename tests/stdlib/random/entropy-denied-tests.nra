@@ -1,7 +1,7 @@
 // test-options: --deny-entropy
-let error = import:Std.Core.Error;
-let randoms = import:Std.Random.Random;
-let test = import:Std.Test;
+import Std.Core.Error as error;
+import Std.Random.Random as randoms;
+import Std.Test as test;
 
 // With --deny-entropy, from_entropy fails with CapabilityDenied.
 let EntropyDeniedTests = module (

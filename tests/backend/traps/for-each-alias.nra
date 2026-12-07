@@ -1,7 +1,7 @@
 // status: 134
 // stderr: collection modified during iteration \(trap reason 5\) .* at for-each-alias\.nra:19:9
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 // A removal followed by an append leaves the length unchanged, and both go
 // through an alias, but the list's structural version still changes.
@@ -12,7 +12,7 @@ let Alias = module:program.Entry (
         values.append(first);
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let numbers: int32[list] = new([1, 2, 3]);
         let total: int32 = 0;
         let alias: int32[list] = numbers;

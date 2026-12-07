@@ -1,4 +1,4 @@
-let words = import:Std.Crypto.Internal.Words;
+import Std.Crypto.Internal.Words as words;
 
 /// @brief The Salsa20 core shared by scrypt (RFC 7914) and the Macaroons XSalsa20-Poly1305 secret box.
 .Since("0.3.0")

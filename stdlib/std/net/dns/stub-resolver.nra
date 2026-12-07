@@ -1,18 +1,18 @@
-let caches = import:Std.Net.Dns.DnsCache;
-let errors = import:Std.Core.Error;
-let hosts_files = import:Std.Net.Dns.HostsFile;
-let ips = import:Std.Net.Core.IpAddr;
-let messages = import:Std.Net.Dns.Message;
-let names = import:Std.Net.Dns.Name;
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Random.Random;
-let resolv_confs = import:Std.Net.Dns.ResolvConf;
-let.promote _ = import:Std.Core.Result;
-let strings = import:Std.Text.Strings;
-let durations = import:Std.Time.Duration;
-let tcp_dns = import:Std.Net.Dns.TcpDnsTransport;
-let transports = import:Std.Net.Dns.DnsTransport;
-let udp_dns = import:Std.Net.Dns.UdpDnsTransport;
+import Std.Net.Dns.DnsCache as caches;
+import Std.Core.Error as errors;
+import Std.Net.Dns.HostsFile as hosts_files;
+import Std.Net.Core.IpAddr as ips;
+import Std.Net.Dns.Message as messages;
+import Std.Net.Dns.Name as names;
+import * from Std.Core.Optional;
+import * from Std.Random.Random;
+import Std.Net.Dns.ResolvConf as resolv_confs;
+import * from Std.Core.Result;
+import Std.Text.Strings as strings;
+import Std.Time.Duration as durations;
+import Std.Net.Dns.TcpDnsTransport as tcp_dns;
+import Std.Net.Dns.DnsTransport as transports;
+import Std.Net.Dns.UdpDnsTransport as udp_dns;
 
 /// @brief A stub resolver in Neura: the hosts table, then the cache, then the network, with search-list expansion,
 /// CNAME chasing, response matching, truncation fallback, retries, rotation and split-horizon routing.
@@ -70,7 +70,7 @@ export let StubResolver = module (
         };
 
         /// @brief Text such as "Upstream(MemoryTransport(a, 2 records))".
-        export let.override to_string = func -> string => "Upstream(" .. primary.to_string() .. ")";
+        export override let to_string = func -> string => "Upstream(" .. primary.to_string() .. ")";
     );
 
     /// @brief Where an answer came from.
@@ -115,8 +115,8 @@ export let StubResolver = module (
         .NoDiscard
         export let addresses = func -> ips.IpAddr[list] {
             last out: ips.IpAddr[list] = new;
-            for (let record in records) {
-                match (record.data) {
+            for (let resource_record in records) {
+                match (resource_record.data) {
                     messages.RecordData.A(v4) => {
                         out.append(ips.IpAddr.V4(v4));
                     },
@@ -131,7 +131,7 @@ export let StubResolver = module (
         };
 
         /// @brief Text such as "Answer(www.example.com. IN A, 2 records, Network)".
-        export let.override to_string = func -> string => "Answer(" .. question.to_string() .. ", "
+        export override let to_string = func -> string => "Answer(" .. question.to_string() .. ", "
             .. records.length.to_string() .. " records, rcode " .. rcode.to_string() .. ", " .. source.to_string() .. ")";
     );
 
@@ -150,7 +150,7 @@ export let StubResolver = module (
         };
 
         /// @brief Text such as "Route(corp.example.)".
-        export let.override to_string = func -> string => "Route(" .. suffix.to_string() .. ")";
+        export override let to_string = func -> string => "Route(" .. suffix.to_string() .. ")";
     );
 
     /// @brief The resolver.
@@ -340,7 +340,7 @@ export let StubResolver = module (
         };
 
         /// @brief Text such as "StubResolver(2 servers, 1 routes)".
-        export let.override to_string = func -> string => "StubResolver(" .. servers.length.to_string() .. " servers, "
+        export override let to_string = func -> string => "StubResolver(" .. servers.length.to_string() .. " servers, "
             .. routes.length.to_string() .. " routes)";
 
         /// @brief The hosts-table answer to an A or AAAA question.
@@ -381,25 +381,25 @@ export let StubResolver = module (
                 let stepping = true;
                 while (stepping) {
                     stepping = false;
-                    for (let record in response.answers) {
-                        if (record.name.equals(current) && (record.rtype == question.qtype || question.qtype == messages.TypeAny)) {
-                            collected.append(record);
+                    for (let resource_record in response.answers) {
+                        if (resource_record.name.equals(current) && (resource_record.rtype == question.qtype || question.qtype == messages.TypeAny)) {
+                            collected.append(resource_record);
                             done = true;
                         }
                     }
                     if (done) {
                         break;
                     }
-                    for (let record in response.answers) {
-                        if (record.name.equals(current) && record.rtype == messages.TypeCname) {
-                            match (record.data) {
+                    for (let resource_record in response.answers) {
+                        if (resource_record.name.equals(current) && resource_record.rtype == messages.TypeCname) {
+                            match (resource_record.data) {
                                 messages.RecordData.Cname(target) => {
                                     links++;
                                     if (links > MaxCnameChain || contains_name(seen, target)) {
                                         return Result<Answer>.Err(errors.custom("dns.cname_chain",
                                             "CNAME loop or chain longer than " .. MaxCnameChain.to_string()));
                                     }
-                                    collected.append(record);
+                                    collected.append(resource_record);
                                     seen.append(target);
                                     current = target;
                                     moved = true;
@@ -493,9 +493,9 @@ export let StubResolver = module (
             origin: Source) -> Result<Answer> {
             let current = question.name;
             last finals: messages.ResourceRecord[list] = new;
-            for (let record in records) {
-                if (record.rtype == messages.TypeCname) {
-                    match (record.data) {
+            for (let resource_record in records) {
+                if (resource_record.rtype == messages.TypeCname) {
+                    match (resource_record.data) {
                         messages.RecordData.Cname(target) => {
                             current = target;
                         },
@@ -503,7 +503,7 @@ export let StubResolver = module (
                         },
                     }
                 } else {
-                    finals.append(record);
+                    finals.append(resource_record);
                 }
             }
             return Result<Answer>.Ok(new Answer(question, current, alias_targets(records), finals, code, origin));
@@ -542,8 +542,8 @@ export let StubResolver = module (
     /// @brief The CNAME targets among records.
     let alias_targets = func(records: messages.ResourceRecord[list]) -> names.DnsName[list] {
         last out: names.DnsName[list] = new;
-        for (let record in records) {
-            match (record.data) {
+        for (let resource_record in records) {
+            match (resource_record.data) {
                 messages.RecordData.Cname(target) => {
                     out.append(target);
                 },

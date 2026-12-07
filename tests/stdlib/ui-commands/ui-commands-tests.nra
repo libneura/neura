@@ -1,11 +1,11 @@
-let cancellation = import:Std.Concurrent.Cancellation;
-let channels = import:Std.Concurrent.Channel;
-let commands = import:Std.Ui.Commands;
-let error = import:Std.Core.Error;
-let model = import:Std.Ui.ModelHost;
-let result = import:Std.Core.Result;
-let test = import:Std.Test;
-let ui = import:Std.Ui;
+import Std.Concurrent.Cancellation as cancellation;
+import Std.Concurrent.Channel as channels;
+import Std.Ui.Commands as commands;
+import Std.Core.Error as error;
+import Std.Ui.ModelHost as model;
+import Std.Core.Result as result;
+import Std.Test as test;
+import Std.Ui as ui;
 
 let counter_view = html(count: int32, on_add: func(ui.ClickEvent) -> void) {
     <button type="button" on:click={on_add}>{count}</button>

@@ -1,5 +1,5 @@
-let.promote _ = import:Std.Crypto.Pki.Extensions;
-let oids = import:Std.Crypto.Pki.Oids;
+import * from Std.Crypto.Pki.Extensions;
+import Std.Crypto.Pki.Oids as oids;
 
 /// @brief The valid_policy_tree of RFC 5280, section 6.1, with the operations of sections 6.1.3 (d) to (f),
 /// 6.1.4 (a) and (b), and 6.1.5 (g). Internal: only library source may import it.
@@ -31,7 +31,7 @@ export let PkiPolicyTree = module (
             parent = parent_index;
         };
 
-        export let.override to_string = func -> string => $"PolicyNode({valid_policy} at depth {depth})";
+        export override let to_string = func -> string => $"PolicyNode({valid_policy} at depth {depth})";
     );
 
     /// @brief A valid_policy_tree; `is_null` once it became NULL.
@@ -245,7 +245,7 @@ export let PkiPolicyTree = module (
             return out;
         };
 
-        export let.override to_string = func -> string => is_null ? "PolicyTree(NULL)" : $"PolicyTree({nodes.length} nodes)";
+        export override let to_string = func -> string => is_null ? "PolicyTree(NULL)" : $"PolicyTree({nodes.length} nodes)";
     );
 
     let contains = func(items: string[list], value: string) -> bool {

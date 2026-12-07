@@ -223,6 +223,6 @@ export let PqcKeccak = module (
             s[24] = a24;
         };
 
-        export let.override to_string = func -> string => "PqcKeccak.Xof";
+        export override let to_string = func -> string => "PqcKeccak.Xof";
     );
 );

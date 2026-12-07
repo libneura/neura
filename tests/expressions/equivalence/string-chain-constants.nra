@@ -1,8 +1,8 @@
 // String chains in module-level and class static constants (docs/design/
 // Expressions030.md, Decisions taken in the implementation, step 5): a chain
 // over constants is a constant expression, as one written with + is.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let greeting = "Hello";
 let name = "Ada";
@@ -14,7 +14,7 @@ let Holder = class (
 );
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line(banner);
         console.print_line(plus);
         console.print_line(Holder.label);

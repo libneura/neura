@@ -1,5 +1,5 @@
-let error = import:Std.Core.Error;
-let int64s = import:Std.Core.Int64;
+import Std.Core.Error as error;
+import Std.Core.Int64 as int64s;
 
 /// @brief Shared calendar arithmetic, text, and parsing for Std.Time (Stdlib.md section 12.1).
 ///
@@ -323,7 +323,7 @@ export let Calendar = module (
         };
 
         /// @brief Names the scanner and its cursor.
-        export let.override to_string = func -> string => "Scanner(at " .. cursor.to_string() .. ")";
+        export override let to_string = func -> string => "Scanner(at " .. cursor.to_string() .. ")";
     );
 
     /// @brief A year: exactly four digits, or a sign and at least four digits; -999999 through 999999.

@@ -5,12 +5,12 @@
 // joins the fields with "|", and folds the bytes of the joined text into a
 // checksum. The size is the first argument; java/TextSplit.java prints the
 // same line.
-let builders = import:Std.Core.StringBuilder;
-let console = import:Std.Io.Console;
-let int32s = import:Std.Core.Int32;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
-let strings = import:Std.Text.Strings;
+import Std.Core.StringBuilder as builders;
+import Std.Io.Console as console;
+import Std.Core.Int32 as int32s;
+import Std.Program as program;
+import Std.Core.Result as result;
+import Std.Text.Strings as strings;
 
 export let TextSplit = module:program.Entry (
     const Fields: int = 8;
@@ -18,7 +18,7 @@ export let TextSplit = module:program.Entry (
 
     let Words: string[] = ["alpha", "beta", "gamma", "delta"];
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         last n = result.value_or<int32>(int32s.parse(args[0]), 0);
         let seed: int64 = 12345;
         let matches = 0;

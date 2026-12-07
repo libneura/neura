@@ -1,12 +1,12 @@
 // test-options: --gpu=off --max-steps 100000000000
-let.promote _ = import:Std.Crypto.Algorithm;
-let hex = import:Std.Encoding.Hex;
-let rsa = import:Std.Crypto.Asymmetric.Rsa;
-let rsa_oaep = import:Std.Crypto.Asymmetric.RsaOaep;
-let rsa_pkcs1v15 = import:Std.Crypto.Asymmetric.RsaPkcs1v15;
-let rsa_pss = import:Std.Crypto.Asymmetric.RsaPss;
-let test = import:Std.Test;
-let vectors = import:RsaVectors;
+import * from Std.Crypto.Algorithm;
+import Std.Encoding.Hex as hex;
+import Std.Crypto.Asymmetric.Rsa as rsa;
+import Std.Crypto.Asymmetric.RsaOaep as rsa_oaep;
+import Std.Crypto.Asymmetric.RsaPkcs1v15 as rsa_pkcs1v15;
+import Std.Crypto.Asymmetric.RsaPss as rsa_pss;
+import Std.Test as test;
+import RsaVectors as vectors;
 
 // RSA-PSS, RSA-OAEP and PKCS #1 v1.5 verification against an independent RFC 8017 computation checked by
 // cryptography, cryptography's PKCS #1 v1.5 signatures, and Wycheproof (support/rsa-vectors.nra,

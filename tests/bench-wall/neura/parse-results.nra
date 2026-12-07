@@ -5,12 +5,12 @@
 // Result values and matches on them: the count of each outcome and a
 // checksum of the parsed values and error offsets. The size is the first
 // argument; java/ParseResults.java prints the same line.
-let console = import:Std.Io.Console;
-let errors = import:Std.Core.Error;
-let int32s = import:Std.Core.Int32;
-let optional = import:Std.Core.Optional;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
+import Std.Io.Console as console;
+import Std.Core.Error as errors;
+import Std.Core.Int32 as int32s;
+import Std.Core.Optional as optional;
+import Std.Program as program;
+import Std.Core.Result as result;
 
 export let ParseResults = module:program.Entry (
     const Records: int = 1000;
@@ -93,7 +93,7 @@ export let ParseResults = module:program.Entry (
         }
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         last n = result.value_or<int32>(int32s.parse(args[0]), 0);
         last lines: string[list] = new;
         let seed: int64 = 12345;

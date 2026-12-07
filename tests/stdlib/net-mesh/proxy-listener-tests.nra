@@ -1,14 +1,14 @@
-let errors = import:Std.Core.Error;
-let hex = import:Std.Encoding.Hex;
-let listeners = import:Std.Net.Listener;
-let connectors = import:Std.Net.Connector;
-let pp = import:Std.Net.Mesh.ProxyProtocol;
-let ppl = import:Std.Net.Mesh.ProxyProtocolListener;
-let result = import:Std.Core.Result;
-let sockets = import:Std.Net.Core.SocketAddr;
-let strings = import:Std.Text.Strings;
-let test = import:Std.Test;
-let units = import:Std.Core.Unit;
+import Std.Core.Error as errors;
+import Std.Encoding.Hex as hex;
+import Std.Net.Listener as listeners;
+import Std.Net.Connector as connectors;
+import Std.Net.Mesh.ProxyProtocol as pp;
+import Std.Net.Mesh.ProxyProtocolListener as ppl;
+import Std.Core.Result as result;
+import Std.Net.Core.SocketAddr as sockets;
+import Std.Text.Strings as strings;
+import Std.Test as test;
+import Std.Core.Unit as units;
 
 // The PROXY protocol listener and connector over in-memory connections. The version 2 header is the "tcp4" vector
 // of proxy-protocol-tests.nra (generated there with Python struct; command recorded in that file); the version 1
@@ -56,7 +56,7 @@ let ProxyListenerTests = module (
             return strings.from_bytes_lossy(out);
         };
 
-        export let.override to_string = func -> string => "MemConn(" + name + ")";
+        export override let to_string = func -> string => "MemConn(" + name + ")";
     );
 
     let FakeListener = class implements listeners.Listener<string, MemConn> (
@@ -76,7 +76,7 @@ let ProxyListenerTests = module (
             return result.Result<MemConn>.Ok(pending[next_index - 1]);
         };
         export let close = func -> result.Result<units.Unit> => result.Result<units.Unit>.Ok(units.Unit.Value);
-        export let.override to_string = func -> string => "FakeListener";
+        export override let to_string = func -> string => "FakeListener";
     );
 
     let FakeConnector = class implements connectors.Connector<string, MemConn> (
@@ -88,7 +88,7 @@ let ProxyListenerTests = module (
             made.append(conn);
             return result.Result<MemConn>.Ok(conn);
         };
-        export let.override to_string = func -> string => "FakeConnector";
+        export override let to_string = func -> string => "FakeConnector";
     );
 
     let read_mem = func(conn: MemConn, n: int) -> result.Result<uint8[list]> {

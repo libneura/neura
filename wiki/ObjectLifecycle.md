@@ -28,7 +28,7 @@ let message = new Message("Hello");
 
 Field initializers run before the body of their declaring class's `init`. A field without an initializer starts uninitialized. Except for a [`last` field](#last-fields), the compiler does not check that a constructor stores to such a field, and reading it before a store traps at run time (reason: `read of an uninitialized field`). A class without a declared `init` has an implicit zero-argument constructor when its base can be initialized with no arguments; otherwise `new` is rejected with `class 'C' needs a constructor to initialize its base`. Code that assigns fields after `new` is accepted for the same reason.
 
-For a derived class, `super.init(...)` must be the first statement of each declared constructor. It initializes the direct base before derived field initializers and the rest of the derived constructor execute. A class without a declared constructor implicitly invokes the base's zero-argument constructor. `new Derived(...)` selects from the constructors declared by `Derived`, and `super.init(...)` selects from the direct base. Both use [function overload resolution](CoreLanguage#function-overloads). Failure during construction and the state of a partially constructed object are not specified.
+For a derived class, `super.init(...)` must be the first statement of each declared constructor. It initializes the direct base before derived field initializers and the rest of the derived constructor execute. A class without a declared constructor implicitly invokes the base's zero-argument constructor. `new Derived(...)` selects from the constructors declared by `Derived`, and `super.init(...)` selects from the direct base. A derived class uses its direct base's constructor as `new` does, so a class outside the base needs that constructor exported ([E0507](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0507.md)), whether it calls `super.init(...)`, declares an `=> set` constructor, or has no constructor. Both use [function overload resolution](CoreLanguage#function-overloads). Failure during construction and the state of a partially constructed object are not specified.
 
 ### Constructor shorthand
 
@@ -36,8 +36,8 @@ For a derived class, `super.init(...)` must be the first statement of each decla
 
 <!-- example: run -->
 ```neura
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let Point = class (
     export last x: int;
@@ -47,7 +47,7 @@ let Point = class (
 );
 
 let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let point = new Point(3, 4);
         console.print_line((point.x + point.y).to_string());
         return program.ExitCode.Ok;
@@ -123,7 +123,7 @@ The class to construct is the expected type of the `new`, which comes from:
 
 Where the expected type, or the type written after `new`, is a list, `new` constructs a list, not an object: its one argument is the initializer, a list literal or a range, as in `new([1, 2, 3])`, `new(0 .. count)` and `new int[list]([1, 2, 3])`, and `new` alone is an empty list ([Arrays and lists](Collections#construction-and-length)). Among overloads, a `new(...)` of that form fits an alternative whose parameter is a list that its literal fits, and also a class it can construct, so write the type, `new int[list](...)`, where both fit.
 
-A generic class takes its type arguments from the expected type, so `let box: Box<string> = new("text");` constructs `Box<string>`. The expected type must be a concrete class. With no expected type, or with an interface, the umbrella type `class`, a singleton, a type parameter, or a type that is not a class, the `new` is [E0420](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0420.md). An abstract class is rejected as for `new T()`.
+A generic class takes its type arguments from the expected type, so `let box: Box<string> = new("text");` constructs `Box<string>`. The expected type must be a concrete class. With no expected type, or with an interface, the umbrella type `class`, a singleton, a type parameter, or a type that is not a class, the `new` is [E0420](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0420.md). An abstract class is rejected as for `new T()`. The class is held to what its written name is held to: its name could be written in the place of the `new` ([E0525](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0525.md) for a class that is not exported to that place, or that belongs to a standard library module only the library imports), and its [tags](Tags#internal) apply ([E0911](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0911.md)).
 
 <!-- example: check -->
 ```neura

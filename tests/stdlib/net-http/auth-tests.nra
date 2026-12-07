@@ -1,12 +1,12 @@
-let errors = import:Std.Core.Error;
-let fixed_clocks = import:Std.Time.FixedClock;
-let http = import:Std.Net.Http;
-let instants = import:Std.Time.Instant;
-let logging = import:Std.Log.Logger;
-let optional = import:Std.Core.Optional;
-let result = import:Std.Core.Result;
-let strings = import:Std.Text.Strings;
-let test = import:Std.Test;
+import Std.Core.Error as errors;
+import Std.Time.FixedClock as fixed_clocks;
+import Std.Net.Http as http;
+import Std.Time.Instant as instants;
+import Std.Log.Logger as logging;
+import Std.Core.Optional as optional;
+import Std.Core.Result as result;
+import Std.Text.Strings as strings;
+import Std.Test as test;
 
 // Std.Net.Http authentication, same-origin and CORS middleware, and the request log.
 let AuthTests = module (

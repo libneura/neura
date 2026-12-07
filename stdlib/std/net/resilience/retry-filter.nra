@@ -1,9 +1,9 @@
-let backoffs = import:Std.Net.Resilience.Backoff;
-let.promote _ = import:Std.Time.Clock;
-let.promote _ = import:Std.Net.Filter;
-let.promote _ = import:Std.Core.Result;
-let budgets = import:Std.Net.Resilience.RetryBudget;
-let.promote _ = import:Std.Net.Service;
+import Std.Net.Resilience.Backoff as backoffs;
+import * from Std.Time.Clock;
+import * from Std.Net.Filter;
+import * from Std.Core.Result;
+import Std.Net.Resilience.RetryBudget as budgets;
+import * from Std.Net.Service;
 
 /// @brief A filter that retries a request while the result matches a retry predicate, with exponential backoff
 /// and a retry budget.
@@ -71,7 +71,7 @@ export let RetryFilter = module (
         export let budget_refusals = func -> int64 => refused;
 
         /// @brief Text such as "RetryFilter(3 attempts)".
-        export let.override to_string = func -> string => "RetryFilter(" .. max_attempts.to_string() .. " attempts)";
+        export override let to_string = func -> string => "RetryFilter(" .. max_attempts.to_string() .. " attempts)";
     );
 
     /// @brief A filter that retries every `Err`.

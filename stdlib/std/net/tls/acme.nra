@@ -1,24 +1,24 @@
-let certificates = import:Std.Crypto.Pki.Certificate;
-let csr = import:Std.Crypto.Pki.Csr;
-let addresses = import:Std.Net.Core.SocketAddr;
-let chunked = import:Std.Net.Http.Chunked;
-let headers = import:Std.Net.Http.Headers;
-let host_error = import:Std.Core.Internal.HostError;
-let socket = import:Std.Net.Internal.Socket;
-let tls = import:Std.Net.Socket.Internal.HostCalls;
-let tls_stream = import:Std.Net.Tls.TlsStream;
-let wire = import:Std.Net.Http.Wire;
-let duration = import:Std.Time.Duration;
-let http = import:Std.Net.Http;
-let jose = import:Std.Crypto.Internal.JoseJson;
-let json = import:Std.Encoding.Json;
-let.promote _ = import:Std.Core.Optional;
-let uri = import:Std.Net.Core.Uri;
-let base64 = import:Std.Encoding.Base64;
-let errors = import:Std.Core.Error;
-let.promote _ = import:Std.Core.Result;
-let sha256 = import:Std.Digest.Sha256;
-let strings = import:Std.Text.Strings;
+import Std.Crypto.Pki.Certificate as certificates;
+import Std.Crypto.Pki.Csr as csr;
+import Std.Net.Core.SocketAddr as addresses;
+import Std.Net.Http.Chunked as chunked;
+import Std.Net.Http.Headers as headers;
+import Std.Core.Internal.HostError as host_error;
+import Std.Net.Internal.Socket as socket;
+import Std.Net.Socket.Internal.HostCalls as tls;
+import Std.Net.Tls.TlsStream as tls_stream;
+import Std.Net.Http.Wire as wire;
+import Std.Time.Duration as duration;
+import Std.Net.Http as http;
+import Std.Crypto.Internal.JoseJson as jose;
+import Std.Encoding.Json as json;
+import * from Std.Core.Optional;
+import Std.Net.Core.Uri as uri;
+import Std.Encoding.Base64 as base64;
+import Std.Core.Error as errors;
+import * from Std.Core.Result;
+import Std.Digest.Sha256 as sha256;
+import Std.Text.Strings as strings;
 
 /// @brief ACME (RFC 8555) certificate provisioning and challenge computations.
 ///
@@ -364,7 +364,7 @@ export let Acme = module (
         };
 
         /// @brief Text such as "AcmeClient(https://ca.example/directory)".
-        export let.override to_string = func -> string => "AcmeClient(" .. directory_url .. ")";
+        export override let to_string = func -> string => "AcmeClient(" .. directory_url .. ")";
 
         let ready = func -> Result<bool> {
             if (signer == nil) {

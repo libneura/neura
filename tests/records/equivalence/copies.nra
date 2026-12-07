@@ -1,8 +1,8 @@
 // Copy construction (docs/design/Records030.md, edge cases 41, 42, 51 to
 // 54): one allocation sharing the source's children, the order of events,
 // and the trap of a nil source before any replacement runs.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let Team = record (name: string);
 let User = record (id: int64, name: string, active: bool, team: Team);
@@ -25,7 +25,7 @@ let h = func() -> int64 {
 };
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let user = make();
         // Case 41: the children are shared.
         let renamed = new with(user) { name: "Grace" };

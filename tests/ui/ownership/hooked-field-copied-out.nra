@@ -1,5 +1,5 @@
 // E0461 in a program with class hooks: a hooked class's owner field.
-let.promote _ = import:Std.Core.Pointer;
+import * from Std.Core.Pointer;
 
 let Point = class (
     export let x: int64 = 0;

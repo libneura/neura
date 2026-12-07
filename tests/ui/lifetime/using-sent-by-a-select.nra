@@ -1,12 +1,11 @@
 // E0475 (review finding 6): a select's send arm sends the resource on a
 // channel.
-let closeable = import:Std.Io.Closeable;
-let channels = import:Std.Concurrent.Channel;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Core.Unit;
+import Std.Io.Closeable as closeable;
+import Std.Concurrent.Channel as channels;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
 
-.Synchronized
-let Log = class implements closeable.Closeable (
+synchronized let Log = class implements closeable.Closeable (
     export let write = func() -> void {};
     export let close = func -> Result<Unit> => Result<Unit>.Ok(Unit.Value);
 );

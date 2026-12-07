@@ -1,5 +1,5 @@
 // E0461: an owner read from a field cannot be passed on as a value.
-let.promote _ = import:Std.Core.Pointer;
+import * from Std.Core.Pointer;
 
 let Point = class (
     export let x: int64 = 0;

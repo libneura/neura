@@ -118,10 +118,10 @@ class DebugProtocol(unittest.TestCase):
         return stack[0]
 
     def test_breakpoint_step_locals_condition_and_source(self):
-        source = '''let program = import:Std.Program;
-let console = import:Std.Io.Console;
+        source = '''import Std.Program as program;
+import Std.Io.Console as console;
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let counter: int32 = 1;
         let values: int32[] = [3, 5];
         counter += 1;
@@ -182,10 +182,10 @@ let App = module:program.Entry (
     def test_crlf_source_breakpoints_and_checksum(self):
         # W08: the compiler reads a CR LF file as LF, and the file is unchanged
         # since compilation while only its line endings differ from that text.
-        source = '''let program = import:Std.Program;
-let console = import:Std.Io.Console;
+        source = '''import Std.Program as program;
+import Std.Io.Console as console;
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let counter: int32 = 1;
         counter += 1;
         console.print_line("crlf output");
@@ -225,8 +225,8 @@ let App = module:program.Entry (
         # raw, and a field with a getter or a virtual accessor shows its
         # stored value; inspecting runs no getter, override, adapter or
         # to_string (the getter and the override would print).
-        path = self.source('records.nra', '''let console = import:Std.Io.Console;
-let program = import:Std.Program;
+        path = self.source('records.nra', '''import Std.Io.Console as console;
+import Std.Program as program;
 let User = record (id: int64, name: string);
 let Badge = class (
     export let label: string = "stored";
@@ -237,17 +237,17 @@ let Badge = class (
 );
 let Shape = class (
     export let kind: string = "shape";
-        | get.virtual: kind;
+        | virtual get: kind;
 );
 let Circle = class: Shape (
-    export let.override kind: string;
-        | get.override: {
+    export override let kind: string;
+        | override get: {
             console.print_line("override ran");
             return "circle of " + kind;
         };
 );
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let user = new User(7 as int64, "ada");
         let badge = new Badge();
         let circle: Shape = new Circle();
@@ -282,8 +282,8 @@ let App = module:program.Entry (
         self.assertEqual(outputs, 'ada\n')
 
     def test_hooked_nil_inspection_uses_raw_storage(self):
-        source = '''let program = import:Std.Program;
-let console = import:Std.Io.Console;
+        source = '''import Std.Program as program;
+import Std.Io.Console as console;
 let log: string = "";
 let Session = class (
     | get: { log += "g"; return instance; };
@@ -296,7 +296,7 @@ let Box = class (
 );
 let global: Session = nil;
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let item: Session = nil;
         let box: Box = new;
         let items: Session[list] = new([item]);
@@ -347,7 +347,7 @@ let App = module:program.Entry (
         self.assertIn(before.strip('"') + '\n', output)
 
     def test_any_reads_named_words_without_hooks_or_steps(self):
-        source = r'''let program = import:Std.Program;
+        source = r'''import Std.Program as program;
 let counter: int = 0;
 let Session = class (
     | get: { counter += 1; return instance; };
@@ -370,7 +370,7 @@ let Group = module (
 );
 let global: any = nil;
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let truth: any = true;
         let small: any = -128 as int8;
         let minimum: int64 = -9223372036854775808;
@@ -478,11 +478,11 @@ let App = module:program.Entry (
         self.client.event('terminated')
 
     def test_any_prebuilt_artifacts_with_marked_legacy_and_missing_names(self):
-        source = '''let program = import:Std.Program;
-let console = import:Std.Io.Console;
+        source = '''import Std.Program as program;
+import Std.Io.Console as console;
 let erased: any = 42;
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line("entry");
         return program.ExitCode.Ok;
     };
@@ -542,15 +542,15 @@ let App = module:program.Entry (
                     client.close()
 
     def test_hook_step_and_trapping_admission_preserve_previous_field(self):
-        source = '''let program = import:Std.Program;
-let failure = import:Std.Core.Failure;
+        source = '''import Std.Program as program;
+import Std.Core.Failure as failure;
 let Session = class (
     | get: instance;
     | set: value;
 );
 let Accepted = class:Session ();
 let Rejected = class:Session (
-    | set.override: {
+    | override set: {
         failure.trap("rejected");
         return value;
     };
@@ -559,7 +559,7 @@ let Box = class (
     export let item: Session = nil;
 );
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let box: Box = new;
         let first: Accepted = nil;
         box.item = first;
@@ -598,15 +598,15 @@ let App = module:program.Entry (
         self.assertEqual(self.client.event('exited')['exitCode'], 134)
 
     def test_breakpoint_in_a_startup_block_stops_before_main(self):
-        source = '''let program = import:Std.Program;
-let console = import:Std.Io.Console;
+        source = '''import Std.Program as program;
+import Std.Io.Console as console;
 let first = 4;
 static scope {
     let doubled = first * 2;
     console.print_line("startup " + doubled.to_string());
 }
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line("main");
         return program.ExitCode.Ok;
     };
@@ -644,11 +644,11 @@ let App = module:program.Entry (
         # by its source names with its flags, inspecting it advances nothing,
         # and a cleanup stops at its `defer` and at the closing brace of its
         # `using` block.
-        source = """let console = import:Std.Io.Console;
-let closeable = import:Std.Io.Closeable;
-let program = import:Std.Program;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Core.Unit;
+        source = """import Std.Io.Console as console;
+import Std.Io.Closeable as closeable;
+import Std.Program as program;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
 let Resource = class implements closeable.Closeable (
     export let close = func -> Result<Unit> => Result<Unit>.Ok(Unit.Value);
 );
@@ -667,7 +667,7 @@ let App = module:program.Entry (
         }
         return Result<int>.Ok(1);
     };
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let items = squares(3).iterator();
         console.print_line(items.next().to_string());
         console.print_line(items.next().to_string());
@@ -684,7 +684,7 @@ let App = module:program.Entry (
         self.assertTrue(all(item['verified'] for item in result['breakpoints']))
         self.client.request('configurationDone')
         stops = []
-        for _ in range(7):
+        for _ in range(6):
             self.assertEqual(self.client.event('stopped')['reason'], 'breakpoint')
             frame = self.frame()
             stops.append(frame['line'])
@@ -703,9 +703,9 @@ let App = module:program.Entry (
             self.client.request('continue')
         # The yield twice; the defer when it saves its argument, then the
         # body, then the deferred call when the block is left; then the
-        # closing brace of the `using` block, where it closes.
-        self.assertEqual(stops[:6], [13, 13, 19, 20, 19, 21])
-        self.assertEqual(set(stops[6:]), {21})
+        # closing brace of the `using` block, where it closes, once: the
+        # return from `close` is no new visit of the line.
+        self.assertEqual(stops, [13, 13, 19, 20, 19, 21])
         self.assertEqual(self.client.event('exited')['exitCode'], 0)
         self.client.event('terminated')
         outputs = ''.join(e['body']['output'] for e in self.client.events if e.get('event') == 'output')
@@ -715,8 +715,8 @@ let App = module:program.Entry (
         # docs/design/Lifetime030.md, Tooling: a local whose scope contains a
         # `yield` lives in the generator's state, and a condition or an
         # evaluation in the `$resume` frame reads it by its source name.
-        path = self.source('moved.nra', """let console = import:Std.Io.Console;
-let program = import:Std.Program;
+        path = self.source('moved.nra', """import Std.Io.Console as console;
+import Std.Program as program;
 let App = module:program.Entry (
     let squares = iterator(count: int) -> int {
         for (let index = 0; index < count; index++) {
@@ -724,7 +724,7 @@ let App = module:program.Entry (
             yield square;
         }
     };
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         for (let value in squares(5)) {
             console.print_line(value.to_string());
         }
@@ -752,9 +752,9 @@ let App = module:program.Entry (
         self.assertEqual(outputs, '0\n1\n4\n9\n16\n')
 
     def test_pending_breakpoint_keeps_id_and_condition_short_circuits(self):
-        path = self.source('pending.nra', """let program = import:Std.Program;
+        path = self.source('pending.nra', """import Std.Program as program;
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let counter: int32 = 1;
         counter += 1;
         return program.ExitCode.Ok;
@@ -780,10 +780,10 @@ let App = module:program.Entry (
         self.client.event('terminated')
 
     def test_breakpoint_locations_use_utf16_columns(self):
-        source = """let program = import:Std.Program;
-let console = import:Std.Io.Console;
+        source = """import Std.Program as program;
+import Std.Io.Console as console;
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line("😀"); let marker: int32 = 1;
         return program.ExitCode.Ok;
     };
@@ -814,15 +814,15 @@ let App = module:program.Entry (
         # The debugger builds through its own pipeline (src/tooling/debug.cpp),
         # which boxes a recursive enum's payloads as `neura build` does
         # (docs/lang/Types.md, "Recursive enums").
-        source = """let program = import:Std.Program;
-let console = import:Std.Io.Console;
+        source = """import Std.Program as program;
+import Std.Io.Console as console;
 let Tree = enum (Leaf(int), Node(Tree, Tree));
 let sum = func(tree: Tree) -> int => match (tree) {
     Tree.Leaf(value) => value,
     Tree.Node(left, right) => sum(left) + sum(right),
 };
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let tree = Tree.Node(Tree.Leaf(1), Tree.Node(Tree.Leaf(2), Tree.Leaf(3)));
         let total = sum(tree);
         let doubled = total * 2;
@@ -846,10 +846,202 @@ let App = module:program.Entry (
         outputs = [e['body']['output'] for e in self.client.events if e.get('event') == 'output']
         self.assertIn('12 Node(Leaf(1), Node(Leaf(2), Leaf(3)))\n', ''.join(outputs))
 
-    def test_trap_inspection_and_no_reverse_debug_claim(self):
-        path = self.source('trap.nra', '''let program = import:Std.Program;
+    VALUE_MEMBERS = """import Std.Program as program;
+import Std.Io.Console as console;
+let Tree = enum (Leaf(int), Node(Tree, Tree));
+let Flat = enum (Leaf(int), Pair(int, int));
+let sum = func(tree: Tree) -> int => match (tree) {
+    Tree.Leaf(value) => value,
+    Tree.Node(left, right) => sum(left) + sum(right),
+};
+let show = func(flat: Flat) -> string => flat.to_string();
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let tree = Tree.Node(Tree.Leaf(1), Tree.Node(Tree.Leaf(2), Tree.Leaf(3)));
+        let flat = Flat.Pair(2, 3);
+        let pair: [int, string] = [4, "x"];
+        let items = [tree, tree];
+        console.print_line(tree.to_string() + " " + (tree === tree).to_string() + " " + (tree.hash_code() == tree.hash_code()).to_string());
+        console.print_line(show(flat) + " " + (flat === flat).to_string());
+        console.print_line(pair.to_string() + " " + (pair === pair).to_string());
+        console.print_line(items.to_string());
+        let both = sum(tree) + sum(tree);
+        for (let i in 0 .. 3) {
+            console.print_line(flat.to_string());
+        }
+        console.print_line(both.to_string());
+        return program.ExitCode.Ok;
+    };
+);
+"""
+
+    def stop_lines(self, path, lines):
+        self.launch(path)
+        self.client.request('setBreakpoints', {'source': {'path': str(path)},
+                                               'breakpoints': [{'line': line} for line in lines]})
+        self.client.request('configurationDone')
+        stops = []
+        while True:
+            message = self.client.next()
+            self.client.events.append(message)
+            if message.get('event') == 'exited':
+                self.assertEqual(message['body']['exitCode'], 0)
+                return stops
+            if message.get('event') == 'stopped':
+                self.assertEqual(message['body']['reason'], 'breakpoint')
+                stops.append(self.frame()['line'])
+                self.assertLess(len(stops), 50, stops)
+                self.client.request('continue')
+
+    def test_a_line_stops_once_per_visit_through_value_members(self):
+        # A breakpoint stops once each time a frame of user code reaches its
+        # line. The generated ===, hash_code and to_string of an enum, a
+        # recursive enum, a tuple and a list (line 16 to 19), and the user
+        # calls the line makes (line 20), are not new visits of it; a loop body
+        # is visited once per iteration (line 22). Flat's generated members are
+        # first asked for on line 17, and the calls on line 22 do not stop
+        # there.
+        path = self.source('members.nra', self.VALUE_MEMBERS)
+        self.assertEqual(self.stop_lines(path, [16, 17, 18, 19, 20, 22, 24]), [16, 17, 18, 19, 20, 22, 22, 22, 24])
+        outputs = ''.join(e['body']['output'] for e in self.client.events if e.get('event') == 'output')
+        self.assertIn('Node(Leaf(1), Node(Leaf(2), Leaf(3))) true true\nPair(2, 3) true\n[4, x] true\n', outputs)
+
+    def test_stepping_enters_user_code_and_passes_value_members(self):
+        path = self.source('members.nra', self.VALUE_MEMBERS)
+        self.launch(path)
+        self.client.request('setBreakpoints', {'source': {'path': str(path)}, 'breakpoints': [{'line': 16}, {'line': 20}]})
+        self.client.request('configurationDone')
+        self.assertEqual(self.client.event('stopped')['reason'], 'breakpoint')
+        thread = self.client.request('threads')['threads'][0]['id']
+        self.client.request('next', {'threadId': thread})
+        self.assertEqual(self.client.event('stopped')['reason'], 'step')
+        self.assertEqual(self.frame()['line'], 17)
+        self.client.request('continue')
+        self.assertEqual(self.client.event('stopped')['reason'], 'breakpoint')
+        self.assertEqual(self.frame()['line'], 20)
+        self.client.request('stepIn', {'threadId': thread})
+        self.assertEqual(self.client.event('stopped')['reason'], 'step')
+        self.assertIn('sum', self.frame()['name'])
+        self.client.request('stepOut', {'threadId': thread})
+        self.assertEqual(self.client.event('stopped')['reason'], 'step')
+        frame = self.frame()
+        self.assertIn('main', frame['name'])
+        self.assertEqual(frame['line'], 20)
+        self.client.request('next', {'threadId': thread})
+        self.assertEqual(self.client.event('stopped')['reason'], 'step')
+        self.assertEqual(self.frame()['line'], 21)
+        self.client.request('setBreakpoints', {'source': {'path': str(path)}, 'breakpoints': []})
+        self.client.request('continue')
+        self.assertEqual(self.client.event('exited')['exitCode'], 0)
+
+    def test_a_step_from_the_last_line_of_a_function_ends_in_its_caller(self):
+        # `show` (line 9) has one line, which calls a generated to_string. A
+        # step over or into it ends where `show` returns: main, on line 17.
+        for step in ('next', 'stepIn'):
+            with self.subTest(step=step):
+                if step == 'stepIn':
+                    self.client.close()
+                    self.client = Client()
+                    self.client.request('initialize', {'adapterID': 'neura', 'linesStartAt1': True, 'columnsStartAt1': True})
+                path = self.source('members.nra', self.VALUE_MEMBERS)
+                self.launch(path)
+                self.client.request('setBreakpoints', {'source': {'path': str(path)}, 'breakpoints': [{'line': 9}]})
+                self.client.request('configurationDone')
+                self.assertEqual(self.client.event('stopped')['reason'], 'breakpoint')
+                self.assertIn('show', self.frame()['name'])
+                thread = self.client.request('threads')['threads'][0]['id']
+                self.client.request(step, {'threadId': thread})
+                self.assertEqual(self.client.event('stopped')['reason'], 'step')
+                frame = self.frame()
+                self.assertIn('main', frame['name'])
+                self.assertEqual(frame['line'], 17)
+                self.client.request('setBreakpoints', {'source': {'path': str(path)}, 'breakpoints': []})
+                self.client.request('continue')
+                self.assertEqual(self.client.event('exited')['exitCode'], 0)
+
+    def test_a_trap_in_a_generated_member_names_the_callers_line(self):
+        # A generated to_string has no source line of its own: the trap names
+        # the nearest frame that has one, as the caller's, and its frames in
+        # the stack trace have no source and line 0.
+        source = """import Std.Program as program;
+import Std.Io.Console as console;
+let Tree = enum (Leaf(int), Node(Tree, Tree));
+let App = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let tree = Tree.Leaf(0);
+        for (let i in 0 .. 20000) {
+            tree = Tree.Node(tree, Tree.Leaf(i));
+        }
+        console.print_line(tree.to_string());
+        return program.ExitCode.Ok;
+    };
+);
+"""
+        path = self.source('deep.nra', source)
+        self.launch(path)
+        self.client.request('configurationDone')
+        self.assertEqual(self.client.event('stopped', timeout=120)['reason'], 'exception')
+        thread = self.client.request('threads')['threads'][0]['id']
+        description = self.client.request('exceptionInfo', {'threadId': thread})['description']
+        self.assertRegex(description, r'^frame depth limit exceeded: .* called from deep\.nra:10:\d+$')
+        stack = self.client.request('stackTrace', {'threadId': thread})
+        top = stack['stackFrames'][0]
+        self.assertEqual(top['name'], 'aggregate to_string')
+        self.assertNotIn('source', top)
+        self.assertEqual((top['line'], top['column']), (0, 0))
+        stack = self.client.request('stackTrace', {'threadId': thread, 'startFrame': stack['totalFrames'] - 2})
+        main = next(frame for frame in stack['stackFrames'] if frame['name'] == 'App.main')
+        self.assertEqual((main['source']['name'], main['line']), ('deep.nra', 10))
+        self.client.request('continue')
+        self.assertEqual(self.client.event('exited')['exitCode'], 139)
+
+    def test_a_class_payloads_own_to_string_runs_through_a_generated_member(self):
+        # The generated to_string of an enum calls its class payload's own
+        # to_string (line 5). A breakpoint there stops once; a step out of it
+        # ends on the line that called the generated member, not in it; a step
+        # in from that line reaches the class's to_string.
+        source = """import Std.Program as program;
+import Std.Io.Console as console;
+let Label = class (
+    export let text: string = "";
+    export override let to_string = func -> string => "<" + text + ">";
+);
+let Tag = enum (Plain(int), Named(Label));
+let App = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let label: Label = new;
+        label.text = "a";
+        let tag = Tag.Named(label);
+        console.print_line(tag.to_string());
+        console.print_line("done");
+        return program.ExitCode.Ok;
+    };
+);
+"""
+        path = self.source('label.nra', source)
+        self.assertEqual(self.stop_lines(path, [5]), [5])
+        for line, step, name, expected in ((5, 'stepOut', 'App.main', 13), (13, 'stepIn', 'Label.to_string', 5)):
+            with self.subTest(step=step):
+                self.client.close()
+                self.client = Client()
+                self.client.request('initialize', {'adapterID': 'neura', 'linesStartAt1': True, 'columnsStartAt1': True})
+                self.launch(path)
+                self.client.request('setBreakpoints', {'source': {'path': str(path)}, 'breakpoints': [{'line': line}]})
+                self.client.request('configurationDone')
+                self.assertEqual(self.client.event('stopped')['reason'], 'breakpoint')
+                self.client.request('setBreakpoints', {'source': {'path': str(path)}, 'breakpoints': []})
+                thread = self.client.request('threads')['threads'][0]['id']
+                self.client.request(step, {'threadId': thread})
+                self.assertEqual(self.client.event('stopped')['reason'], 'step')
+                frame = self.frame()
+                self.assertEqual((frame['name'], frame['line']), (name, expected))
+                self.client.request('continue')
+                self.assertEqual(self.client.event('exited')['exitCode'], 0)
+
+    def test_trap_inspection_and_no_reverse_debug_claim(self):
+        path = self.source('trap.nra', '''import Std.Program as program;
+let App = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
         let value: int32 = 0;
         value = 1 / value;
         return program.ExitCode.Ok;
@@ -868,14 +1060,14 @@ let App = module:program.Entry (
         self.client.event('terminated')
 
     def test_spawned_task_has_real_threads_frames_and_values(self):
-        source = """let program = import:Std.Program;
-let console = import:Std.Io.Console;
+        source = """import Std.Program as program;
+import Std.Io.Console as console;
 let do_work = func(input: int32) -> int32 {
     let result = input + 1;
     return result;
 };
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         scope {
             last task = spawn do_work(4);
             last outcome = task.join();
@@ -900,11 +1092,79 @@ let App = module:program.Entry (
         self.assertEqual(self.client.event('exited')['exitCode'], 0)
         self.client.event('terminated')
 
-    def test_stdin_is_separate_from_protocol_and_wait_is_cancellable(self):
-        path = self.source('input.nra', """let program = import:Std.Program;
-let console = import:Std.Io.Console;
+    def test_started_request_runs_and_stops_between_start_and_wait(self):
+        # A started host request (Std.Concurrent.Pending, docs/lang/Concurrency.md
+        # section 6) under the debugger: a breakpoint between the start and
+        # the wait stops in the task with the request pending, and the
+        # program then selects on it, waits for it and exits normally. A 0 ms
+        # sleep has completed before the task parks, so its answer is
+        # delivered by the same poll that reports every task parked: the
+        # adapter must run the woken task then, not wait for another event.
+        for millis in (0, 1):
+            with self.subTest(millis=millis):
+                if millis:
+                    self.client.close()
+                    self.client = Client()
+                    self.client.request('initialize', {'adapterID': 'neura', 'linesStartAt1': True,
+                                                       'columnsStartAt1': True})
+                self.started_request_session(millis)
+
+    def started_request_session(self, millis):
+        source = """import Std.Program as program;
+import Std.Io.Console as console;
+import Std.Time.Duration as durations;
+import Std.Concurrent.Pending as pending;
+import Std.Core.Result as result;
+import * from Std.Core.Unit;
+let sleep_once = func(millis: int64) -> string {
+    last sleeping = pending.start_sleep(durations.of_millis(millis));
+    let marker = millis + 1;
+    select {
+        let outcome = sleeping.wait() => {
+            marker = marker + 1;
+        },
+    }
+    return match (sleeping.wait()) {
+        result.Result.Ok(_) => "slept " + marker.to_string(),
+        result.Result.Err(_) => "failed",
+    };
+};
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
+        scope {
+            last task = spawn sleep_once(MILLIS);
+            console.print_line(task.join());
+        }
+        return program.ExitCode.Ok;
+    };
+);
+""".replace('MILLIS', str(millis))
+        path = self.source(f'started-{millis}.nra', source)
+        self.launch(path)
+        self.client.request('setBreakpoints', {'source': {'path': str(path)}, 'breakpoints': [{'line': 9}]})
+        self.client.request('configurationDone')
+        stopped = self.client.event('stopped')
+        stack = self.client.request('stackTrace', {'threadId': stopped['threadId']})['stackFrames']
+        self.assertIn('sleep_once', stack[0]['name'])
+        self.assertEqual(stack[0]['line'], 9)
+        self.assertEqual(self.client.request('evaluate', {'frameId': stack[0]['id'], 'expression': 'millis'})['result'],
+                         str(millis))
+        self.client.request('continue')
+        try:
+            exited = self.client.event('exited', timeout=30)
+        except queue.Empty:
+            received = [(e.get('event'), e.get('body')) for e in self.client.events]
+            self.fail(f'no exited event after continue; events received: {received}')
+        self.assertEqual(exited['exitCode'], 0)
+        self.client.event('terminated')
+        outputs = ''.join(e['body']['output'] for e in self.client.events if e.get('event') == 'output')
+        self.assertIn(f'slept {millis + 2}', outputs)
+
+    def test_stdin_is_separate_from_protocol_and_wait_is_cancellable(self):
+        path = self.source('input.nra', """import Std.Program as program;
+import Std.Io.Console as console;
+let App = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
         last line = console.read_line();
         console.print_line("input received");
         return program.ExitCode.Ok;
@@ -933,10 +1193,10 @@ let App = module:program.Entry (
         finally:
             del os.environ['NEURA_DAP_REMOVED']
         self.client.request('initialize', {'adapterID': 'neura', 'linesStartAt1': True, 'columnsStartAt1': True})
-        path = self.source('environment.nra', """let console = import:Std.Io.Console;
-let program = import:Std.Program;
+        path = self.source('environment.nra', """import Std.Io.Console as console;
+import Std.Program as program;
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         for (let name in args) {
             match (program.Environment.get(name)) {
                 program.Environment.Lookup.Found(value) => {
@@ -973,9 +1233,9 @@ let App = module:program.Entry (
                 self.assertIn(message, failed['message'])
 
     def test_http_client_scope(self):
-        path = self.source('http-scope.nra', """let program = import:Std.Program;
+        path = self.source('http-scope.nra', """import Std.Program as program;
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         return program.ExitCode.Ok;
     };
 );
@@ -991,9 +1251,9 @@ let App = module:program.Entry (
         self.client.event('terminated')
 
     def test_pause_and_disconnect_in_running_loop(self):
-        path = self.source('loop.nra', '''let program = import:Std.Program;
+        path = self.source('loop.nra', '''import Std.Program as program;
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let counter: int32 = 0;
         while (true) { counter += 1; }
         return program.ExitCode.Ok;

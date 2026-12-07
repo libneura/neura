@@ -1,15 +1,15 @@
 // The portfolio of examples/apps/portfolio.nra in a browser page, for tests/apps/web/app-check.py: the same
 // router, pages and contact form, mounted with Std.Web.mount. The page's journey (portfolio-test.mjs) opens a
 // deep link, follows a link, sends the empty form, fills it in and sends it again. Each message sent is printed.
-let console = import:Std.Io.Console;
-let error = import:Std.Core.Error;
-let controls = import:Std.Ui.Controls;
-let forms = import:Std.Ui.Forms;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
-let routing = import:Std.Ui.Routing;
-let ui = import:Std.Ui;
-let web = import:Std.Web;
+import Std.Io.Console as console;
+import Std.Core.Error as error;
+import Std.Ui.Controls as controls;
+import Std.Ui.Forms as forms;
+import Std.Program as program;
+import Std.Core.Result as result;
+import Std.Ui.Routing as routing;
+import Std.Ui as ui;
+import Std.Web as web;
 
 let shell_view = html(home: ui.Url, go_home: func(ui.ClickEvent) -> void, contact: ui.Url,
                       go_contact: func(ui.ClickEvent) -> void, page: ui.View) {
@@ -48,7 +48,7 @@ let contact_page = func(form: forms.Form, name: forms.Field<string>, email: form
 };
 
 let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let name = new forms.Field<string>("name", "Name", "", forms.required_text("Please enter your name"));
         let email = new forms.Field<string>("email", "E-mail", "", forms.email("Please enter an e-mail address"));
         let message = new forms.Field<string>("message", "Message", "", forms.required_text("Please write a message"));

@@ -1,9 +1,9 @@
 // test-options: --gpu=off --max-steps 200000000 --deny-entropy
-let hex = import:Std.Encoding.Hex;
-let paseto = import:Std.Crypto.Token.Paseto;
-let secret_key = import:Std.Crypto.Core.SecretKey;
-let test = import:Std.Test;
-let vectors = import:PasetoVectors;
+import Std.Encoding.Hex as hex;
+import Std.Crypto.Token.Paseto as paseto;
+import Std.Crypto.Core.SecretKey as secret_key;
+import Std.Test as test;
+import PasetoVectors as vectors;
 
 let PasetoLocalTests = module (
     let bytes = func(text: string) -> uint8[list] => test.assert_ok(hex.decode(text));

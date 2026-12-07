@@ -1,23 +1,23 @@
 // grpc.testing.TestService over Std.Net.Rpc.Grpc, for the grpc-go 1.84 interop cases of run.py.
 // `server` serves on a free loopback port and prints it; `client PORT CASE` runs one case against a server.
-let calls = import:Std.Net.Rpc.Call;
-let console = import:Std.Io.Console;
-let duration = import:Std.Time.Duration;
-let errors = import:Std.Core.Error;
-let grpc = import:Std.Net.Rpc.Grpc;
-let health = import:Std.Net.Rpc.Health;
-let listeners = import:Std.Net.TcpListener;
-let meta = import:Std.Net.Rpc.Metadata;
-let optional = import:Std.Core.Optional;
-let program = import:Std.Program;
-let proto = import:Std.Net.Rpc.ProtoWire;
-let reflection = import:Std.Net.Rpc.Reflection;
-let result = import:Std.Core.Result;
-let.promote _ = import:Std.Net.Service;
-let serving = import:Std.Net.Rpc.GrpcServer;
-let statuses = import:Std.Net.Rpc.Status;
-let strings = import:Std.Text.Strings;
-let unit = import:Std.Core.Unit;
+import Std.Net.Rpc.Call as calls;
+import Std.Io.Console as console;
+import Std.Time.Duration as duration;
+import Std.Core.Error as errors;
+import Std.Net.Rpc.Grpc as grpc;
+import Std.Net.Rpc.Health as health;
+import Std.Net.TcpListener as listeners;
+import Std.Net.Rpc.Metadata as meta;
+import Std.Core.Optional as optional;
+import Std.Program as program;
+import Std.Net.Rpc.ProtoWire as proto;
+import Std.Net.Rpc.Reflection as reflection;
+import Std.Core.Result as result;
+import * from Std.Net.Service;
+import Std.Net.Rpc.GrpcServer as serving;
+import Std.Net.Rpc.Status as statuses;
+import Std.Text.Strings as strings;
+import Std.Core.Unit as unit;
 
 const TestService: string = "grpc.testing.TestService";
 
@@ -136,7 +136,7 @@ let Unary = class implements Service<calls.RpcRequest, calls.RpcResponse> (
     };
 
     export let call = func(request: calls.RpcRequest) -> result.Result<calls.RpcResponse> => body(request);
-    export let.override to_string = func -> string => "Unary";
+    export override let to_string = func -> string => "Unary";
 );
 
 let empty_call = func(request: calls.RpcRequest) -> result.Result<calls.RpcResponse> =>
@@ -451,7 +451,7 @@ let run_case = func(channel: grpc.GrpcChannel, name: string) -> result.Result<un
 };
 
 export let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         if (args.length >= 1 && args[0] == "server") {
             match (listeners.bind("127.0.0.1", 0)) {
                 result.Result.Ok(listener) => {

@@ -1,6 +1,6 @@
-let bytes = import:Std.Io.Internal.Bytes;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Core.Unit;
+import Std.Io.Internal.Bytes as bytes;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
 
 /// @brief Writes UTF-8 text to a byte sink (Stdlib.md section 11.1). The bound write method is a text sink.
 /// @see [Std.Io.Utf8Writer](https://github.com/Kayyo321/neura/wiki/Stdlib-Io-Utf8Writer)
@@ -27,7 +27,7 @@ export let Utf8Writer = module (
             sink(bytes.of_string(text .. "\n"));
 
         /// @brief Names the writer.
-        export let.override to_string = func -> string => "Utf8Writer";
+        export override let to_string = func -> string => "Utf8Writer";
     );
 
     /// @brief Creates a UTF-8 writer over the supplied byte sink.

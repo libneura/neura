@@ -1,7 +1,7 @@
-let data = import:Std.Text.Internal.UnicodeCaseData;
-let scalars = import:Std.Text.Scalars;
-let string_builder = import:Std.Core.StringBuilder;
-let strings = import:Std.Text.Strings;
+import Std.Text.Internal.UnicodeCaseData as data;
+import Std.Text.Scalars as scalars;
+import Std.Core.StringBuilder as string_builder;
+import Std.Text.Strings as strings;
 
 /// @brief Applies generated Unicode case mappings with locale-specific context rules.
 export let UnicodeCase = module (

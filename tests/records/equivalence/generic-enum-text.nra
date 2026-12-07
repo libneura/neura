@@ -2,10 +2,10 @@
 // parameter, a local, a module binding, a match binding and a generic
 // function. Before payload enums had value members, each call was rejected
 // with a misleading E0427 ("qualify a variant with its enum type").
-let console = import:Std.Io.Console;
-let error = import:Std.Core.Error;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
+import Std.Io.Console as console;
+import Std.Core.Error as error;
+import Std.Program as program;
+import Std.Core.Result as result;
 
 let State = enum<O> (Idle, Running, Succeeded(O), Failed(error.PortableError), Cancelled);
 
@@ -16,7 +16,7 @@ let describe = func(state: State<int32>) -> string => state.to_string();
 let generic = func<T>(state: State<T>) -> string => state.to_string();
 
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         last idle = State<int32>.Idle;
         console.print_line(describe(idle));
         last show = new func(state: State<string>) -> string => state.to_string();

@@ -2,12 +2,12 @@
 // image mounts a counter on #app, takes clicks until Close closes the root, and mounts a new counter on the same
 // state, again and again. Each mount prints the state's subscribers, so the page can check that unmounting leaves
 // none behind; the page reads neura.ui.stats and the runtime's memory after cycle 100 and after the last.
-let console = import:Std.Io.Console;
-let error = import:Std.Core.Error;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
-let ui = import:Std.Ui;
-let web = import:Std.Web;
+import Std.Io.Console as console;
+import Std.Core.Error as error;
+import Std.Program as program;
+import Std.Core.Result as result;
+import Std.Ui as ui;
+import Std.Web as web;
 
 let counter_view = html(count: int32, on_add: func(ui.ClickEvent) -> void, on_close: func(ui.ClickEvent) -> void) {
     <button type="button" id="add" on:click={on_add}>{count}</button>
@@ -15,7 +15,7 @@ let counter_view = html(count: int32, on_add: func(ui.ClickEvent) -> void, on_cl
 };
 
 let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         last state = new ui.State<int32>(0);
         last held: ui.Root[list] = new;
         last add = new func(event: ui.ClickEvent) {

@@ -1,13 +1,13 @@
 // A UI command: a click starts work that waits, as a task, and a later turn shows its result. The
 // root runs with run_with_commands, whose scope owns the task; the model host scripts the click and
 // waits for the completion.
-let commands = import:Std.Ui.Commands;
-let console = import:Std.Io.Console;
-let error = import:Std.Core.Error;
-let model = import:Std.Ui.ModelHost;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
-let ui = import:Std.Ui;
+import Std.Ui.Commands as commands;
+import Std.Io.Console as console;
+import Std.Core.Error as error;
+import Std.Ui.ModelHost as model;
+import Std.Program as program;
+import Std.Core.Result as result;
+import Std.Ui as ui;
 
 let status_view = html(text: string, on_load: func(ui.ClickEvent) -> void) {
     <p role="status">{text}</p>
@@ -31,7 +31,7 @@ let describe = func(state: commands.CommandState<int32>) -> string => match (sta
 };
 
 let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let load = new commands.Command<string, int32>(count_projects);
         let on_load = new func(event: ui.ClickEvent) {
             load.run("ada");

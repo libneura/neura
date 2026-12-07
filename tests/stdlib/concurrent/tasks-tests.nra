@@ -1,9 +1,9 @@
-let cancellation = import:Std.Concurrent.Cancellation;
-let channels = import:Std.Concurrent.Channel;
-let error = import:Std.Core.Error;
-let result = import:Std.Core.Result;
-let tasks = import:Std.Concurrent.Tasks;
-let test = import:Std.Test;
+import Std.Concurrent.Cancellation as cancellation;
+import Std.Concurrent.Channel as channels;
+import Std.Core.Error as error;
+import Std.Core.Result as result;
+import Std.Concurrent.Tasks as tasks;
+import Std.Test as test;
 
 // Std.Concurrent.Tasks: results in call order, the first failure or success by completion order, the cancellation
 // of the remaining calls, and a drained scope. A call's running time is a count of loop rounds, which the

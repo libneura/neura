@@ -1,9 +1,9 @@
 // test-options: --gpu=off --max-steps 4000000000
-let hex = import:Std.Encoding.Hex;
-let int64s = import:Std.Core.Int64;
-let ristretto = import:Std.Crypto.Advanced.Ristretto255;
-let test = import:Std.Test;
-let vectors = import:Ristretto255Vectors;
+import Std.Encoding.Hex as hex;
+import Std.Core.Int64 as int64s;
+import Std.Crypto.Advanced.Ristretto255 as ristretto;
+import Std.Test as test;
+import Ristretto255Vectors as vectors;
 
 let Ristretto255Tests = module (
     let decode = func(text: string) -> uint8[list] => test.assert_ok(hex.decode(text));

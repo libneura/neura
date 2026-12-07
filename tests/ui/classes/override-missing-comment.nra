@@ -1,0 +1,10 @@
+// E0502's suggestion puts 'override' before the introducer, not inside a
+// comment that contains ' let '.
+let Base = class (
+    export let f = func -> int => 1;
+);
+
+let Sub = class : Base (
+    export // we let it replace the base
+    let f = func -> int => 2;
+);

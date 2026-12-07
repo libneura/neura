@@ -4,10 +4,10 @@
 // whose product overflows or is never reached. The first argument picks the
 // case, the rest are its sizes. tests/backend/tier3_pass_tests.cpp runs it at
 // every tier, at every step limit, and with the passes off.
-let console = import:Std.Io.Console;
-let int32s = import:Std.Core.Int32;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
+import Std.Io.Console as console;
+import Std.Core.Int32 as int32s;
+import Std.Program as program;
+import Std.Core.Result as result;
 
 let Tier3Passes = module:program.Entry (
     let report = func(label: string, value: int64) {
@@ -81,7 +81,7 @@ let Tier3Passes = module:program.Entry (
         return fallback;
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let kind = "window";
         if (args.length > 0) {
             kind = args[0];

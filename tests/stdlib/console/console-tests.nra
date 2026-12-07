@@ -1,6 +1,6 @@
-let console = import:Std.Io.Console;
-let test = import:Std.Test;
-let unit = import:Std.Core.Unit;
+import Std.Io.Console as console;
+import Std.Test as test;
+import Std.Core.Unit as unit;
 
 // Console output with the real streams. Input and failure cases replay
 // checked-in traces under programs/ and traps/.

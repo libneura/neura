@@ -1,6 +1,6 @@
-let math = import:Std.Math.Math;
-let test = import:Std.Test;
-let vectors = import:MathVectors;
+import Std.Math.Math as math;
+import Std.Test as test;
+import MathVectors as vectors;
 
 // Std.Math.Math against checked-in vectors (support/math-vectors.nra): every
 // result must have exactly the bit pattern of the fdlibm 5.3 reference, and

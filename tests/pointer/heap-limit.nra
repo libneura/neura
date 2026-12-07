@@ -13,9 +13,9 @@
 //   spawn in it;
 // - "cache": a target that only a SoftPointer holds, which eviction must drop
 //   before the final request fits; "owned": the same target still owned.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let.promote _ = import:Std.Core.Pointer;
+import Std.Io.Console as console;
+import Std.Program as program;
+import * from Std.Core.Pointer;
 
 let Node = class (
     export let next: Node = nil;
@@ -79,7 +79,7 @@ let make = func -> SharedPointer<Holder> {
 };
 
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let mode = args.length != 0 ? args[0] : "plain";
         let kept = chain(300);
         let extra: int64 = 0;

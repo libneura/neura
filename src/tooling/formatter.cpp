@@ -2,6 +2,7 @@
 
 #include "lexer/island.hpp"
 #include "lexer/lexer.hpp"
+#include "lexer/modifier_words.hpp"
 #include "parser/html_template.hpp"
 #include "parser/syntax.hpp"
 #include "util/line_endings.hpp"
@@ -112,6 +113,9 @@ struct Hints {
     std::set<std::size_t> comma_lists;
     // The '}' that ends a do-while body, which `while` follows on its line.
     std::set<std::size_t> do_closes;
+    // The '}' that ends the names of an import statement, which `from`
+    // follows on its line (Modules.md, Imports).
+    std::set<std::size_t> import_closes;
     // The ':' before a declaration's base, written without spaces, as in
     // `class:Base (` and `interface<T>:Iterable<T> (`.
     std::set<std::size_t> base_colons;
@@ -368,7 +372,30 @@ private:
         return result;
     }
 
+    // `import { A, B as C } from M;`: its names are a list, kept on one
+    // line when written so, and otherwise one per line with a trailing ','.
+    void import_items(const Declaration& value) {
+        const Token* open = nullptr;
+        const Token* close = nullptr;
+        const Token* last = nullptr;
+        in_span(value.span, [&](const Token& token) {
+            if (close) return;
+            if (!open && token.text == "{") open = &token;
+            else if (open && token.text == "}") close = &token;
+            else if (open) last = &token;
+        });
+        if (!open || !close) return;
+        hints_.comma_lists.insert(open->span.offset);
+        hints_.import_closes.insert(close->span.offset);
+        const auto text = source_.substr(open->span.offset, close->span.offset - open->span.offset);
+        if (text.find_first_of("\r\n") == std::string_view::npos)
+            hints_.inline_braces.insert(open->span.offset);
+        else if (last && last->text != ",")
+            hints_.trailing_commas.insert(close->span.offset);
+    }
+
     void declaration(const Declaration& value, bool inline_tags = false) {
+        if (value.import_form == Declaration::ImportForm::Items) import_items(value);
         if (value.named_payload) {
             bool found = false;
             in_span(value.span, [&](const Token& token) {
@@ -1088,6 +1115,7 @@ std::string render(std::string_view source, const std::vector<Token>& tokens, co
         // Tokens that never begin a wrapped line: they join the line before.
         const bool joins = text == "{" || text == ";" || text == "," || text == ")" || text == "]" || text == "}" ||
                            (before == "}" && (text == "else" || text == "or" || text == "while")) ||
+                           (before == "}" && previous && hints.import_closes.contains(previous->offset)) ||
                            hints.deferred_calls.contains(item.offset);
         bool continuation = false;
         // A wrapped line that begins after `=` or `=>`, or with `or`, holds a
@@ -1220,6 +1248,7 @@ std::string render(std::string_view source, const std::vector<Token>& tokens, co
             const bool next_is_member = next == "." && !hints.tag_sigils.contains(items[i + 1].offset);
             if (text == "}" && !hints.proposition_closes.contains(item.offset) && next != ";" && next != "," && next != ")" && next != "]" && !next_is_member &&
                 next != "(" && next != "}" && next != "else" && !(next == "while" && do_close) && next != "or" && next != "callback" &&
+                !hints.import_closes.contains(item.offset) &&
                 next != "=>" && next != "+" && next != "-" && next != "*" && next != "/" && next != "==" && next != "?" && next != ":" &&
                 !(i + 1 < items.size() && hints.guards.contains(items[i + 1].offset))) out.line();
         } else {
@@ -1297,27 +1326,76 @@ void write(const fs::path& file, const std::string& original, const std::string&
 #endif
 }
 
-} // namespace
-
-std::optional<TagStyle> parse_tag_style(std::string_view value) {
-    if (value == "keep") return TagStyle::Keep;
-    if (value == "dot") return TagStyle::Dot;
-    if (value == "hash") return TagStyle::Hash;
-    return std::nullopt;
+// A declaration's modifier's place in the canonical order
+// (lexer/modifier_words.hpp). The parser accepts the modifiers in any order;
+// the formatter writes them in that one.
+std::optional<std::size_t> modifier_rank(const Token& token) {
+    if (token.kind != TokenKind::Keyword && token.kind != TokenKind::Identifier) return std::nullopt;
+    if (!neura::modifier_word(token.text)) return std::nullopt;
+    return neura::modifier_rank(token.text);
 }
+
+bool introducer(const Token& token) {
+    return (token.kind == TokenKind::Keyword || token.kind == TokenKind::Identifier) &&
+           (token.text == "let" || token.text == "const" || token.text == "last");
+}
+
+// The source with each run of two or more modifiers before 'let', 'const' or
+// 'last' written in the canonical order, when a run was not. A run is
+// reordered only when its words are separated by spaces alone, so that no
+// comment or line break moves.
+std::optional<std::string> canonical_modifiers(std::string_view source, const std::vector<Token>& tokens) {
+    std::string result;
+    std::size_t copied = 0;
+    for (std::size_t first = 0; first < tokens.size();) {
+        if (!modifier_rank(tokens[first])) {
+            ++first;
+            continue;
+        }
+        auto end = first;
+        while (end < tokens.size() && modifier_rank(tokens[end])) ++end;
+        const auto next = end;
+        if (end - first < 2 || end == tokens.size() || !introducer(tokens[end])) {
+            first = next;
+            continue;
+        }
+        bool spaces = true;
+        for (auto i = first; i + 1 < end && spaces; ++i) {
+            const auto gap_begin = tokens[i].span.offset + tokens[i].span.length;
+            const auto gap = source.substr(gap_begin, tokens[i + 1].span.offset - gap_begin);
+            spaces = !gap.empty() && gap.find_first_not_of(" \t") == std::string_view::npos;
+        }
+        std::vector<const Token*> words;
+        for (auto i = first; i < end; ++i) words.push_back(&tokens[i]);
+        std::ranges::stable_sort(words, {}, [](const Token* token) { return *modifier_rank(*token); });
+        bool ordered = true;
+        for (auto i = first; i < end; ++i) ordered = ordered && words[i - first] == &tokens[i];
+        if (spaces && !ordered) {
+            result += source.substr(copied, tokens[first].span.offset - copied);
+            for (std::size_t i = 0; i < words.size(); ++i) {
+                if (i != 0) result += ' ';
+                result += words[i]->text;
+            }
+            copied = tokens[end - 1].span.offset + tokens[end - 1].span.length;
+        }
+        first = next;
+    }
+    if (copied == 0) return std::nullopt;
+    result += source.substr(copied);
+    return result;
+}
+
+} // namespace
 
 std::string format_source(std::string_view source, const std::string& file, FormatOptions options) {
     if (options.tab_size == 0 || options.tab_size > 16) throw std::invalid_argument("format tab size must be between 1 and 16");
+    // The modifiers are put in order first; the checks below then compare
+    // the formatted text with the reordered source.
+    const auto reordered = canonical_modifiers(source, lex(source, file));
+    if (reordered) source = *reordered;
     const auto tokens = lex(source, file);
     std::vector<std::size_t> tag_sigils;
     const auto syntax = parse(tokens, &tag_sigils);
-    if (options.tag_style != TagStyle::Keep) {
-        std::string converted(source);
-        const char sigil = options.tag_style == TagStyle::Dot ? '.' : '#';
-        for (const auto offset : tag_sigils) converted[offset] = sigil;
-        (void)parse(lex(converted, file));
-        return converted;
-    }
     const auto hints = SyntaxHints(tokens, source, tag_sigils).collect(syntax);
     auto formatted = render(source, tokens, hints, options);
     const auto result = lex(formatted, file);
@@ -1363,20 +1441,15 @@ int run_formatter(const std::vector<std::string>& arguments) {
         else if (argument == "--stdin") stdin_source = true;
         else if (argument == "--stdin-filepath") { stdin_path = value(); stdin_source = true; }
         else if (argument == "--use-tabs") options.insert_spaces = false;
-        else if (argument.starts_with("--tag-style=")) {
-            const auto style = parse_tag_style(std::string_view(argument).substr(std::string_view("--tag-style=").size()));
-            if (!style) throw std::invalid_argument("--tag-style expects dot, hash, or keep");
-            options.tag_style = *style;
-        } else if (argument == "--tab-size") {
+        else if (argument == "--tab-size") {
             const auto& number = value();
             const auto [end, error] = std::from_chars(number.data(), number.data() + number.size(), options.tab_size);
             if (error != std::errc{} || end != number.data() + number.size() || options.tab_size == 0 || options.tab_size > 16)
                 throw std::invalid_argument("--tab-size expects an integer between 1 and 16");
         } else if (argument == "--help" || argument == "-h") {
-            std::cout << "usage: neura fmt [--check | --write] [--tag-style=dot|hash|keep] [--tab-size N] [--use-tabs] <file.nra>...\n"
-                         "       neura fmt [--check] [--tag-style=dot|hash|keep] --stdin [--stdin-filepath <file.nra>]\n"
-                         "Without --write or --check, print one formatted source. No files means stdin.\n"
-                         "Tag style defaults to keep. Dot and hash change only tag sigils.\n";
+            std::cout << "usage: neura fmt [--check | --write] [--tab-size N] [--use-tabs] <file.nra>...\n"
+                         "       neura fmt [--check] --stdin [--stdin-filepath <file.nra>]\n"
+                         "Without --write or --check, print one formatted source. No files means stdin.\n";
             return 0;
         } else if (!argument.empty() && argument.front() == '-') throw std::invalid_argument("unknown fmt option: " + argument);
         else files.emplace_back(argument);
@@ -1395,14 +1468,9 @@ int run_formatter(const std::vector<std::string>& arguments) {
         for (const auto& file : files) sources.push_back({file, read(file), {}});
     }
     // Validate the whole batch before changing the first file. Formatting
-    // normalizes CR LF (W08). Explicit tag conversions preserve every byte
-    // except the selected sigils, including the original line endings.
-    const bool convert_tags = options.tag_style != TagStyle::Keep;
-    for (auto& source : sources) {
-        const auto file = source.file.string();
-        source.formatted = convert_tags ? format_source(source.original, file, options)
-                                       : format_source(util::normalize_crlf(source.original), file, options);
-    }
+    // normalizes CR LF (W08).
+    for (auto& source : sources)
+        source.formatted = format_source(util::normalize_crlf(source.original), source.file.string(), options);
     bool changed = false;
     for (const auto& source : sources) {
         const bool different =

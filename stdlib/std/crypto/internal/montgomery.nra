@@ -1,5 +1,5 @@
-let mp = import:Std.Crypto.Internal.Mp;
-let words = import:Std.Crypto.Internal.Words;
+import Std.Crypto.Internal.Mp as mp;
+import Std.Crypto.Internal.Words as words;
 
 /// @brief The X25519 and X448 functions of RFC 7748 over the Montgomery ladder. Internal: the public classes are
 /// Std.Crypto.Asymmetric.X25519 and X448.

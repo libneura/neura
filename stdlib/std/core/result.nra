@@ -1,6 +1,7 @@
-let.promote error = import:Std.Core.Error;
-let hashing = import:Std.Core.Hash;
-let.promote _ = import:Std.Core.Optional;
+import Std.Core.Error as error;
+import * from Std.Core.Error;
+import Std.Core.Hash as hashing;
+import * from Std.Core.Optional;
 
 /// @brief The one representation of a fallible outcome (Stdlib.md section 6.2). An operation with no value
 /// returns Result<Unit>.

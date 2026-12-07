@@ -1,16 +1,16 @@
-let.promote _ = import:Std.Core.Error;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Crypto.Algorithm;
-let.promote _ = import:Std.Crypto.Core.SecretBytes;
-let.promote _ = import:Std.Crypto.KeyEncapsulation;
-let.promote _ = import:Std.Crypto.PrivateKey;
-let core = import:Std.Crypto.Internal.MlKemCore;
-let crypto_policy = import:Std.Crypto.Core.CryptoPolicy;
-let drbg = import:Std.Crypto.Random.ChaCha20Drbg;
-let entropy = import:Std.Crypto.Random.Entropy;
-let error = import:Std.Core.Error;
-let hashing = import:Std.Core.Hash;
-let words = import:Std.Crypto.Internal.Words;
+import * from Std.Core.Error;
+import * from Std.Core.Result;
+import * from Std.Crypto.Algorithm;
+import * from Std.Crypto.Core.SecretBytes;
+import * from Std.Crypto.KeyEncapsulation;
+import * from Std.Crypto.PrivateKey;
+import Std.Crypto.Internal.MlKemCore as core;
+import Std.Crypto.Core.CryptoPolicy as crypto_policy;
+import Std.Crypto.Random.ChaCha20Drbg as drbg;
+import Std.Crypto.Random.Entropy as entropy;
+import Std.Core.Error as error;
+import Std.Core.Hash as hashing;
+import Std.Crypto.Internal.Words as words;
 
 /// @brief ML-KEM, the module-lattice key-encapsulation mechanism of FIPS 203, in its three parameter sets
 /// (Stdlib.md section 21.9).
@@ -102,7 +102,7 @@ export let MlKem = module (
         .NoDiscard
         export let to_bytes = func -> uint8[list] => words.copy(encoded);
 
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not key: MlKemPublicKey) {
                 return false;
             }
@@ -118,7 +118,7 @@ export let MlKem = module (
             return true;
         };
 
-        export let.override hash_code = func -> uint32 {
+        export override let hash_code = func -> uint32 {
             let h: uint32 = hashing.combine(17, (parameter_set as int) as uint32);
             for (let b in encoded) {
                 h = hashing.combine(h, b as uint32);
@@ -126,7 +126,7 @@ export let MlKem = module (
             return h;
         };
 
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             "MlKemPublicKey(" .. name(parameter_set) .. ", " .. encoded.length.to_string() .. " bytes)";
     );
 
@@ -169,7 +169,7 @@ export let MlKem = module (
         export let public_key = func -> MlKemPublicKey => new(parameter_set, public_key_bytes());
 
         /// @brief A fixed placeholder, never the key.
-        export let.override to_string = func -> string => "MlKemPrivateKey(<redacted>)";
+        export override let to_string = func -> string => "MlKemPrivateKey(<redacted>)";
     );
 
     /// @brief An ML-KEM parameter set as a `KeyEncapsulation`. The shared secret is a 32-byte `SecretBytes`
@@ -327,6 +327,6 @@ export let MlKem = module (
             return Result<MlKemPrivateKey>.Ok(new(parameter_set, bytes));
         };
 
-        export let.override to_string = func -> string => "MlKem(<redacted>)";
+        export override let to_string = func -> string => "MlKem(<redacted>)";
     );
 );

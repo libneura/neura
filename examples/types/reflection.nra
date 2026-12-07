@@ -1,7 +1,7 @@
-let bridge = import:Std.Reflect.Codec.JsonBridge;
-let proxies = import:Std.Reflect.Proxy.DynamicProxy;
-let types = import:Std.Reflect.Type.TypeDescriptor;
-let variants = import:Std.Reflect.Dynamic.Variant;
+import Std.Reflect.Codec.JsonBridge as bridge;
+import Std.Reflect.Proxy.DynamicProxy as proxies;
+import Std.Reflect.Type.TypeDescriptor as types;
+import Std.Reflect.Dynamic.Variant as variants;
 
 let Reflection = module (
     /// A record and a class that reflection describes without any written code.

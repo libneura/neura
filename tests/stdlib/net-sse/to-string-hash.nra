@@ -1,8 +1,8 @@
-let.promote _ = import:Std.Core.Optional;
-let sse_client = import:Std.Net.Realtime.Sse.Client;
-let sse_event = import:Std.Net.Realtime.Sse.SseEvent;
-let parser = import:Std.Net.Realtime.Sse.Parser;
-let test = import:Std.Test;
+import * from Std.Core.Optional;
+import Std.Net.Realtime.Sse.Client as sse_client;
+import Std.Net.Realtime.Sse.SseEvent as sse_event;
+import Std.Net.Realtime.Sse.Parser as parser;
+import Std.Test as test;
 
 // Part 4 of the 0.3.0 stdlib pass: to_string, equals and hash_code of the Std.Net.Realtime.Sse value classes
 // agree, and the parser text shows its limits but not its buffers.

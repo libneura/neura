@@ -1,5 +1,5 @@
-let lookup = import:Std.Core.Internal.UnicodeLookup;
-let data = import:Std.Core.Internal.UnicodeProperties;
+import Std.Core.Internal.UnicodeLookup as lookup;
+import Std.Core.Internal.UnicodeProperties as data;
 
 /// @brief The code point functions behind Std.Core.Character. Every function is total over uint32: a value
 /// above 0x10FFFF has the properties of an unassigned code point unless a function documents a trap.

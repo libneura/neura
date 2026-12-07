@@ -1,4 +1,4 @@
-let iterators = import:Std.Collections.Iterator;
+import Std.Collections.Iterator as iterators;
 
 /// @brief A source of iterators. For-each over an Iterable calls iterator() once and
 /// then has_next() and next() for each element.

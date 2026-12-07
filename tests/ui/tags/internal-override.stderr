@@ -1,0 +1,14 @@
+error[E0911]: method 'weigh' is internal to its library
+  --> $DIR/internal-override.nra:12:25
+   |
+12 |     export override let weigh = func -> int32 => 40;
+   |                         ^^^^^ used outside the library that declares it
+  ::: $DIR/acme/kit.nra:6:9
+   |
+ 6 |         .Internal
+   |         --------- 'weigh' is marked internal here
+   |
+   = note: an .Internal declaration is usable only from files in '$DIR/acme' and its subdirectories
+   = help: give the method another name: only the declaring library overrides this method
+
+For more information about this error, try `neura explain E0911`.

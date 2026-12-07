@@ -1,18 +1,18 @@
-let.promote _ = import:Std.Core.Error;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Crypto.Algorithm;
-let.promote _ = import:Std.Crypto.Core.SecretBytes;
-let.promote _ = import:Std.Crypto.PrivateKey;
-let.promote _ = import:Std.Crypto.Signer;
-let.promote _ = import:Std.Crypto.Verifier;
-let core = import:Std.Crypto.Internal.SlhDsaCore;
-let crypto_policy = import:Std.Crypto.Core.CryptoPolicy;
-let drbg = import:Std.Crypto.Random.ChaCha20Drbg;
-let entropy = import:Std.Crypto.Random.Entropy;
-let error = import:Std.Core.Error;
-let hashing = import:Std.Core.Hash;
-let prehash = import:Std.Crypto.Internal.PqcPrehash;
-let words = import:Std.Crypto.Internal.Words;
+import * from Std.Core.Error;
+import * from Std.Core.Result;
+import * from Std.Crypto.Algorithm;
+import * from Std.Crypto.Core.SecretBytes;
+import * from Std.Crypto.PrivateKey;
+import * from Std.Crypto.Signer;
+import * from Std.Crypto.Verifier;
+import Std.Crypto.Internal.SlhDsaCore as core;
+import Std.Crypto.Core.CryptoPolicy as crypto_policy;
+import Std.Crypto.Random.ChaCha20Drbg as drbg;
+import Std.Crypto.Random.Entropy as entropy;
+import Std.Core.Error as error;
+import Std.Core.Hash as hashing;
+import Std.Crypto.Internal.PqcPrehash as prehash;
+import Std.Crypto.Internal.Words as words;
 
 /// @brief SLH-DSA, the stateless hash-based signature scheme of FIPS 205, in its twelve parameter sets
 /// (Stdlib.md section 21.9).
@@ -114,7 +114,7 @@ export let SlhDsa = module (
         .NoDiscard
         export let to_bytes = func -> uint8[list] => words.copy(encoded);
 
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not key: SlhDsaPublicKey) {
                 return false;
             }
@@ -130,7 +130,7 @@ export let SlhDsa = module (
             return true;
         };
 
-        export let.override hash_code = func -> uint32 {
+        export override let hash_code = func -> uint32 {
             let h: uint32 = hashing.combine(23, (parameter_set as int) as uint32);
             for (let b in encoded) {
                 h = hashing.combine(h, b as uint32);
@@ -138,7 +138,7 @@ export let SlhDsa = module (
             return h;
         };
 
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             "SlhDsaPublicKey(" .. name(parameter_set) .. ", " .. encoded.length.to_string() .. " bytes)";
     );
 
@@ -178,7 +178,7 @@ export let SlhDsa = module (
         export let public_key = func -> SlhDsaPublicKey => new(parameter_set, public_key_bytes());
 
         /// @brief A fixed placeholder, never the key.
-        export let.override to_string = func -> string => "SlhDsaPrivateKey(<redacted>)";
+        export override let to_string = func -> string => "SlhDsaPrivateKey(<redacted>)";
     );
 
     /// @brief slh_keygen_internal (FIPS 205, Algorithm 18) from the three n-byte seeds; another length traps.
@@ -359,7 +359,7 @@ export let SlhDsa = module (
             }
         };
 
-        export let.override to_string = func -> string => "SlhDsaSigner(<redacted>)";
+        export override let to_string = func -> string => "SlhDsaSigner(<redacted>)";
     );
 
     /// @brief Verifies SLH-DSA signatures under a public key. `verify` is pure SLH-DSA with an empty context.
@@ -412,6 +412,6 @@ export let SlhDsa = module (
         export let verify = func(message: uint8[list], signature: uint8[list]) -> bool =>
             verify_with_context(message, signature, new);
 
-        export let.override to_string = func -> string => "SlhDsaVerifier(" .. name(key.parameter_set) .. ")";
+        export override let to_string = func -> string => "SlhDsaVerifier(" .. name(key.parameter_set) .. ")";
     );
 );

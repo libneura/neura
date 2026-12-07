@@ -1,5 +1,5 @@
 // Edge cases 24, 26, 27, 28 and 33: guards, nested variants, the field shorthand, tuple subjects.
-let.promote _ = import:Std.Core.Optional;
+import * from Std.Core.Optional;
 let Shape = enum (Dot, Line(int), Box { size: [int, int], label: Optional<string> });
 let Tree = enum (Leaf(int), Node(Tree, Tree));
 let Light = enum (Red, Yellow, Green);

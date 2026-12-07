@@ -1,6 +1,6 @@
-let array_list = import:Std.Collections.ArrayList;
-let linked_list = import:Std.Collections.LinkedList;
-let test = import:Std.Test;
+import Std.Collections.ArrayList as array_list;
+import Std.Collections.LinkedList as linked_list;
+import Std.Test as test;
 
 // The list contract's sequence() member: a lazy pipeline over the list's
 // iterator, in list order.

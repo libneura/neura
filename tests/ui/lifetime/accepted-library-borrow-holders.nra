@@ -1,14 +1,14 @@
 // Library generics that do not keep or return a T they are given, or return only what they built, accept a type
 // that holds a borrow: ArrayList, HashSet, ArrayDeque, LinkedList, Cell.of and Optional.map (review lang-m2b s02,
 // s05, s20).
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let lists = import:Std.Collections.ArrayList;
-let sets = import:Std.Collections.HashSet;
-let deques = import:Std.Collections.ArrayDeque;
-let linked = import:Std.Collections.LinkedList;
-let cell = import:Std.Core.Cell;
-let optional = import:Std.Core.Optional;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Collections.ArrayList as lists;
+import Std.Collections.HashSet as sets;
+import Std.Collections.ArrayDeque as deques;
+import Std.Collections.LinkedList as linked;
+import Std.Core.Cell as cell;
+import Std.Core.Optional as optional;
 
 let S = enum (Empty, Borrow(&int));
 
@@ -20,7 +20,7 @@ let peek = func(s: S) -> int => match (s) {
 let total: int = 5;
 
 let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let list = lists.create<S>();
         let set = sets.create<S>();
         let deque = deques.create<S>();

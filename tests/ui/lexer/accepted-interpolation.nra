@@ -1,6 +1,6 @@
 // Interpolated strings that are accepted (docs/design/Calls030.md, edge
 // cases 72, 73, 74, 76 and 77).
-let console = import:Std.Io.Console;
+import Std.Io.Console as console;
 
 let Box = class (
     export let get = func(key: string) -> string => key;

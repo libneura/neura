@@ -1,11 +1,11 @@
-let base64 = import:Std.Encoding.Base64;
-let errors = import:Std.Core.Error;
-let framing = import:Std.Net.Rpc.Framing;
-let metadata = import:Std.Net.Rpc.Metadata;
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
-let status = import:Std.Net.Rpc.Status;
-let strings = import:Std.Text.Strings;
+import Std.Encoding.Base64 as base64;
+import Std.Core.Error as errors;
+import Std.Net.Rpc.Framing as framing;
+import Std.Net.Rpc.Metadata as metadata;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
+import Std.Net.Rpc.Status as status;
+import Std.Text.Strings as strings;
 
 /// @brief gRPC-Web framing (grpc/grpc doc/PROTOCOL-WEB.md, fetched to std-net/rfc/grpc-PROTOCOL-WEB.md): the
 /// trailer frame and the base64 text variant.
@@ -90,7 +90,7 @@ export let GrpcWeb = module (
         };
 
         /// @brief The message count and trailers.
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             "WebBody(" .. messages.length.to_string() .. " messages, " .. trailers.to_string() .. ")";
     );
 
@@ -171,7 +171,7 @@ export let GrpcWeb = module (
         export let is_complete = func -> bool => pending.byte_length == 0;
 
         /// @brief The pending character count.
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             "TextDecoder(" .. pending.byte_length.to_string() .. " characters pending)";
     );
 

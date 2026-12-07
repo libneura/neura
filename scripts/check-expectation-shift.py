@@ -21,6 +21,11 @@ by them:
 
 Anything else, a changed message, a line added or removed, is reported.
 
+This shows that each expectation is consistent with the source edits, not
+that the edits are right: a wrong rewrite in a test that is rejected is
+quoted back into its expectation and accepted. What the other checks of a
+migration show is in scripts/check-migration-images.py --help.
+
 Each kind of expectation is a class with the file names it covers and its
 check, so that a kind with positions in another form is added as a class
 (`KINDS`). Today: the UI expectations (`.stderr`, rules 1 to 3).
@@ -303,7 +308,7 @@ def shifts_for(expectation: str, sources: list[str], base: str, tip: str | None)
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("base")
     parser.add_argument("tip", nargs="?")
     parser.add_argument("--worktree", action="store_true")

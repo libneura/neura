@@ -1,0 +1,24 @@
+// status: 139
+// stderr: read of an uninitialized global: global [0-9]+ in function 0 block [0-9]+ at early-read-object\.nra:20:19
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let App = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        return program.ExitCode.Ok;
+    };
+);
+
+let Note = class (
+    export let text: string = "note";
+);
+
+console.print_line("start");
+
+// Later's object global is set when its initializer runs, after this one, so
+// the read faults instead of yielding a nil reference.
+let first: Note = Later.note;
+
+let Later = module (
+    export let note: Note = new Note();
+);

@@ -1,7 +1,7 @@
-let builders = import:Std.Core.StringBuilder;
-let.promote _ = import:Std.Core.Error;
-let.promote _ = import:Std.Core.Result;
-let strings = import:Std.Text.Strings;
+import Std.Core.StringBuilder as builders;
+import * from Std.Core.Error;
+import * from Std.Core.Result;
+import Std.Text.Strings as strings;
 
 /// @brief Comma-separated values (RFC 4180; Stdlib.md section 13.1).
 ///
@@ -24,7 +24,7 @@ export let Csv = module (
     export let parse = func(text: string) -> Result<string[list][list]> {
         last records: string[list][list] = new;
         last count = text.byte_length;
-        let record: string[list] = new;
+        let row: string[list] = new;
         let i = 0;
         while (i < count) {
             // i is at the start of a field.
@@ -34,7 +34,7 @@ export let Csv = module (
                 if (end < 0) {
                     return failure(ParseErrorKind.UnexpectedEnd, count, "unterminated quoted field");
                 }
-                record.append(unquote(text, i + 1, end));
+                row.append(unquote(text, i + 1, end));
                 end++;
                 if (end < count && not is_separator(text, end)) {
                     return failure(ParseErrorKind.Syntax, end, "text after closing quote");
@@ -53,11 +53,11 @@ export let Csv = module (
                     }
                     end++;
                 }
-                record.append(text.slice(i, end));
+                row.append(text.slice(i, end));
             }
             // end is at a comma, a line break, or the end of the text.
             if (end == count) {
-                records.append(record);
+                records.append(row);
                 return Result<string[list][list]>.Ok(records);
             }
             last b = text.byte_at(end);
@@ -65,13 +65,13 @@ export let Csv = module (
                 i = end + 1;
                 if (i == count) {
                     // A final comma ends an empty last field.
-                    record.append("");
-                    records.append(record);
+                    row.append("");
+                    records.append(row);
                     return Result<string[list][list]>.Ok(records);
                 }
             } else {
-                records.append(record);
-                record = new;
+                records.append(row);
+                row = new;
                 if (b == 13) {
                     i = end + 2;
                 } else {

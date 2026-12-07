@@ -570,7 +570,13 @@ struct TlsIo {
 
     std::optional<HostCompletion> attempt(TlsStream& stream, bool cancelled) {
         if (cancelled) return fail_io(stream, host_error::cancelled);
-        if (Clock::now() >= deadline) return fail_io(stream, host_error::timed_out);
+        // The deadline bounds waiting. A shutdown whose deadline has passed
+        // still sends its close_notify when the socket takes it at once:
+        // failing it untried would end the stream, and the stream's
+        // destructor sends no close_notify after a failure, so the peer
+        // would see the connection end without one.
+        const bool expired = Clock::now() >= deadline;
+        if (expired && action != TlsAction::ShutdownWrite) return fail_io(stream, host_error::timed_out);
         if (action != TlsAction::Read && stream.write_closed) {
             return action == TlsAction::ShutdownWrite ? HostCompletion::ok() : fail(host_error::connection_reset);
         }
@@ -588,6 +594,7 @@ struct TlsIo {
             return -1;
         });
         if (step.events != 0) {
+            if (expired) return fail_io(stream, host_error::timed_out);
             events = step.events;
             return std::nullopt;
         }
@@ -1284,11 +1291,17 @@ void add_tls_services(const Adder& add, const OverlapAdder& cancellable, Standar
         // Zero selects the 30-second transfer default, never an unlimited wait.
         const auto deadline = std::min(stream->deadline,
                                        deadline_of(timeout == 0 ? default_transfer_timeout : timeout));
-        const auto notified = drive(stream->ssl, stream->descriptor, deadline, error, [&] {
+        const auto shutdown = [&] {
             const auto result = SSL_shutdown(stream->ssl);
             // 0 means our close_notify was sent and the peer's is still outstanding.
             return result == 0 ? 1 : result;
-        });
+        };
+        // One try before the deadline is looked at, as in the overlapped
+        // shutdown: a close_notify the socket takes at once is always sent.
+        const auto first = step_tls(stream->ssl, shutdown);
+        if (first.events == 0) error = first.error;
+        const auto notified = first.events == 0 ? first.result
+                                                : drive(stream->ssl, stream->descriptor, deadline, error, shutdown);
         if (notified <= 0) {
             // A close_notify record may be partly sent; the stream cannot continue.
             stream->terminal_error = error ? error : host_error::connection_reset;

@@ -1,10 +1,10 @@
-let errors = import:Std.Core.Error;
-let hashing = import:Std.Core.Hash;
-let host_error = import:Std.Core.Internal.HostError;
-let.promote _ = import:Std.Core.Result;
-let strings = import:Std.Text.Strings;
-let tcp = import:Std.Net.Socket.TcpSocket;
-let.promote _ = import:Std.Core.Unit;
+import Std.Core.Error as errors;
+import Std.Core.Hash as hashing;
+import Std.Core.Internal.HostError as host_error;
+import * from Std.Core.Result;
+import Std.Text.Strings as strings;
+import Std.Net.Socket.TcpSocket as tcp;
+import * from Std.Core.Unit;
 
 /// @brief eBPF socket interception: programs for the sockops, sk_msg and sk_lookup attach points and the socket
 /// redirect maps they use, for transparent capture and redirection of a host's traffic.
@@ -78,7 +78,7 @@ export let Ebpf = module (
         export let instruction_count = func -> int => instructions.length / InstructionBytes;
 
         /// @brief Equal when the name, attach point, license and bytecode are.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: EbpfProgram) {
                 return false;
             }
@@ -95,7 +95,7 @@ export let Ebpf = module (
         };
 
         /// @brief Combines the name and the bytecode.
-        export let.override hash_code = func -> uint32 {
+        export override let hash_code = func -> uint32 {
             let hash = strings.hash(name);
             for (let b in instructions) {
                 hash = hashing.combine(hash, b as uint32);
@@ -104,7 +104,7 @@ export let Ebpf = module (
         };
 
         /// @brief Text such as "EbpfProgram(redirect, SkMsg, 12 instructions)".
-        export let.override to_string = func -> string => "EbpfProgram(" .. name .. ", " .. attach_point.to_string()
+        export override let to_string = func -> string => "EbpfProgram(" .. name .. ", " .. attach_point.to_string()
             .. ", " .. instruction_count().to_string() .. " instructions)";
     );
 
@@ -129,7 +129,7 @@ export let Ebpf = module (
         };
 
         /// @brief Equal when every field is.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: RedirectMap) {
                 return false;
             }
@@ -138,10 +138,10 @@ export let Ebpf = module (
         };
 
         /// @brief Combines the fields.
-        export let.override hash_code = func -> uint32 => strings.hash(to_string());
+        export override let hash_code = func -> uint32 => strings.hash(to_string());
 
         /// @brief Text such as "RedirectMap(socks, SockHash, key 12 bytes, 1024 entries)".
-        export let.override to_string = func -> string => "RedirectMap(" .. name .. ", " .. kind.to_string() .. ", key "
+        export override let to_string = func -> string => "RedirectMap(" .. name .. ", " .. kind.to_string() .. ", key "
             .. key_size.to_string() .. " bytes, " .. max_entries.to_string() .. " entries)";
     );
 
@@ -160,7 +160,7 @@ export let Ebpf = module (
         };
 
         /// @brief Equal when the handles are.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: LoadedProgram) {
                 return false;
             }
@@ -168,10 +168,10 @@ export let Ebpf = module (
         };
 
         /// @brief The low bits of the handle.
-        export let.override hash_code = func -> uint32 => (handle & 4294967295) as uint32;
+        export override let hash_code = func -> uint32 => (handle & 4294967295) as uint32;
 
         /// @brief Text such as "LoadedProgram(7, SkMsg)".
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             "LoadedProgram(" .. handle.to_string() .. ", " .. attach_point.to_string() .. ")";
     );
 
@@ -190,7 +190,7 @@ export let Ebpf = module (
         };
 
         /// @brief Equal when the handles are.
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: LoadedMap) {
                 return false;
             }
@@ -198,10 +198,10 @@ export let Ebpf = module (
         };
 
         /// @brief The low bits of the handle.
-        export let.override hash_code = func -> uint32 => (handle & 4294967295) as uint32;
+        export override let hash_code = func -> uint32 => (handle & 4294967295) as uint32;
 
         /// @brief Text such as "LoadedMap(8, socks)".
-        export let.override to_string = func -> string => "LoadedMap(" .. handle.to_string() .. ", " .. map.name .. ")";
+        export override let to_string = func -> string => "LoadedMap(" .. handle.to_string() .. ", " .. map.name .. ")";
     );
 
     /// @brief Checks a program: a name of 1 to 15 bytes of letters, digits, `_` and `.`; a non-empty license

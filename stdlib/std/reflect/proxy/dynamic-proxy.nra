@@ -1,5 +1,5 @@
-let intrinsics = import:Std.Reflect.Internal.Intrinsics;
-let model = import:Std.Reflect.Internal.Model;
+import Std.Reflect.Internal.Intrinsics as intrinsics;
+import Std.Reflect.Internal.Model as model;
 
 /// @brief Interface proxies (docs/design/Reflect030.md, Proxies). `create<I>(handler)` returns an object that
 /// implements the interface `I`: each call of one of its methods packs the arguments into Variants and calls

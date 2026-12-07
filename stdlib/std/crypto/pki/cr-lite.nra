@@ -1,11 +1,12 @@
-let.promote _ = import:Std.Core.Error;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Crypto.Pki.Certificate;
-let constant_time = import:Std.Crypto.Core.ConstantTime;
-let der = import:Std.Crypto.Pki.Der;
-let hashing = import:Std.Core.Hash;
-let sha2 = import:Std.Crypto.Hash.Sha2;
-let words = import:Std.Crypto.Internal.Words;
+import * from Std.Core.Error;
+import * from Std.Core.Result;
+import * from Std.Crypto.Pki.Certificate;
+import Std.Crypto.Pki.Certificate as certificates;
+import Std.Crypto.Core.ConstantTime as constant_time;
+import Std.Crypto.Pki.Der as der;
+import Std.Core.Hash as hashing;
+import Std.Crypto.Hash.Sha2 as sha2;
+import Std.Crypto.Internal.Words as words;
 
 /// @brief CRLite revocation checking with Bloom-filter cascades in Mozilla's filter-cascade format (Stdlib.md
 /// section 20.9).
@@ -49,7 +50,7 @@ export let CrLite = module (
         /// @brief Whether the bit count, hash count and bytes match.
         /// @see [Std.Crypto.Pki.CrLite](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Pki-CrLite)
         .[NoDiscard, Since("0.3.0")]
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: BloomLayer) {
                 return false;
             }
@@ -59,10 +60,10 @@ export let CrLite = module (
         /// @brief A hash of the layer dimensions and bytes.
         /// @see [Std.Crypto.Pki.CrLite](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Pki-CrLite)
         .[NoDiscard, Since("0.3.0")]
-        export let.override hash_code = func -> uint32 =>
+        export override let hash_code = func -> uint32 =>
             hashing.combine(hashing.combine(size, hash_count), der.hash_range(bits, 0, bits.length));
 
-        export let.override to_string = func -> string => $"BloomLayer({size} bits, {hash_count} hashes)";
+        export override let to_string = func -> string => $"BloomLayer({size} bits, {hash_count} hashes)";
     );
 
     /// @brief A parsed filter cascade. Compared by its encoding.
@@ -107,7 +108,7 @@ export let CrLite = module (
             return inverted ? not result : result;
         };
 
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is not that: FilterCascade) {
                 return false;
             }
@@ -122,9 +123,9 @@ export let CrLite = module (
             return true;
         };
 
-        export let.override hash_code = func -> uint32 => der.hash_range(encoded, 0, encoded.length);
+        export override let hash_code = func -> uint32 => der.hash_range(encoded, 0, encoded.length);
 
-        export let.override to_string = func -> string => $"FilterCascade({layers.length} layers, {encoded.length} bytes)";
+        export override let to_string = func -> string => $"FilterCascade({layers.length} layers, {encoded.length} bytes)";
     );
 
     /// @brief The index generator of rust-cascade's CascadeIndexGenerator, one per lookup.
@@ -196,7 +197,7 @@ export let CrLite = module (
             return value % range;
         };
 
-        export let.override to_string = func -> string => "IndexState";
+        export override let to_string = func -> string => "IndexState";
     );
 
     /// @brief MurmurHash3 x86 32-bit of the key with the seed.
@@ -314,9 +315,33 @@ export let CrLite = module (
             der.copy_range(bytes, 0, bytes.length)));
     };
 
-    /// @brief The CRLite key: SHA-256 of the issuer's SubjectPublicKeyInfo, then the serial's content bytes.
+    /// @brief The CRLite key: SHA-256 of the issuer's SubjectPublicKeyInfo, then the serial's content bytes, both
+    /// read from the certificates' encodings. An encoding that does not parse is an invalid argument.
     .[NoDiscard, Since("0.3.0")]
-    export let key_of = func(certificate: Certificate, issuer: Certificate) -> uint8[list] {
+    export let key_of = func(certificate: Certificate, issuer: Certificate) -> uint8[list] =>
+        key_from(read(certificate), read(issuer));
+
+    let read = func(given: Certificate) -> Certificate {
+        match (certificates.from_encoding(given)) {
+            Result.Ok(parsed) => {
+                return parsed;
+            },
+            Result.Err(_) => {},
+        }
+        trap_with_message("invalid argument: the certificate's encoding does not parse");
+    };
+
+    let cascade_from = func(given: FilterCascade) -> FilterCascade {
+        match (parse(given.encoded)) {
+            Result.Ok(parsed) => {
+                return parsed;
+            },
+            Result.Err(_) => {},
+        }
+        trap_with_message("invalid argument: the cascade's encoding does not parse");
+    };
+
+    let key_from = func(certificate: Certificate, issuer: Certificate) -> uint8[list] {
         let key = sha2.sha256(issuer.public_key.der_bytes);
         words.append_all(key, certificate.serial);
         return key;
@@ -324,12 +349,17 @@ export let CrLite = module (
 
     /// @brief The decision for the certificate: `NotCovered` unless SHA-256 of its issuer's SubjectPublicKeyInfo
     /// is in `covered_issuers` (empty means the caller vouches that the filter covers the issuer), else `Revoked`
-    /// when the cascade holds its key, else `NotRevoked`. The cascade must hold the revoked certificates.
+    /// when the cascade holds its key, else `NotRevoked`. The cascade must hold the revoked certificates. The
+    /// cascade, the certificate and the issuer are read from their encodings; an encoding that does not parse is an
+    /// invalid argument.
     .[NoDiscard, Since("0.3.0")]
     export let check = func(cascade: FilterCascade, certificate: Certificate, issuer: Certificate,
         covered_issuers: uint8[list][list]) -> Decision {
+        last read_cascade = cascade_from(cascade);
+        last read_certificate = read(certificate);
+        last read_issuer = read(issuer);
         if (covered_issuers.length > 0) {
-            last issuer_hash = sha2.sha256(issuer.public_key.der_bytes);
+            last issuer_hash = sha2.sha256(read_issuer.public_key.der_bytes);
             let covered = false;
             for (let h in covered_issuers) {
                 if (h.length == issuer_hash.length) {
@@ -346,6 +376,6 @@ export let CrLite = module (
             }
             return Decision.NotCovered unless covered;
         }
-        return cascade.has(key_of(certificate, issuer)) ? Decision.Revoked : Decision.NotRevoked;
+        return read_cascade.has(key_from(read_certificate, read_issuer)) ? Decision.Revoked : Decision.NotRevoked;
     };
 );

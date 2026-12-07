@@ -1,6 +1,6 @@
-let.promote _ = import:Std.Core.Optional;
-let mp = import:Std.Crypto.Internal.Mp;
-let words = import:Std.Crypto.Internal.Words;
+import * from Std.Core.Optional;
+import Std.Crypto.Internal.Mp as mp;
+import Std.Crypto.Internal.Words as words;
 
 /// @brief The edwards448 group of RFC 8032, section 5.2: points, the scalar field modulo L, the 57-byte point
 /// and scalar encodings, and equality. Internal: Ed448, and later FROST, build on it.
@@ -25,7 +25,7 @@ export let Edwards448 = module (
             z = pz;
         };
 
-        export let.override to_string = func -> string => "Edwards448.Point";
+        export override let to_string = func -> string => "Edwards448.Point";
     );
 
     /// @brief The group: the field modulo p = 2^448 - 2^224 - 1, the scalars modulo L, and d = -39081. Build one
@@ -100,7 +100,7 @@ export let Edwards448 = module (
         export let subtract = func(p: Point, q: Point) -> Point => add(p, negate(q));
 
         /// @brief Selects `a` when `choice` is 1 and `b` when it is 0.
-        export let select = func(choice: uint32, a: Point, b: Point) -> Point =>
+        export let select_point = func(choice: uint32, a: Point, b: Point) -> Point =>
             new(mp.select(choice, a.x, b.x), mp.select(choice, a.y, b.y), mp.select(choice, a.z, b.z));
 
         /// @brief k P for a scalar of any limb count, with a fixed 4-bit window.
@@ -112,7 +112,7 @@ export let Edwards448 = module (
                 last digit = (k[window / 8] >> ((window % 8) * 4)) & 15;
                 let chosen = identity();
                 for (let i = 0; i < 16; i++) {
-                    chosen = select(mp.eq32(i as uint32, digit), table[i], chosen);
+                    chosen = select_point(mp.eq32(i as uint32, digit), table[i], chosen);
                 }
                 acc = add(acc, chosen);
             }
@@ -228,6 +228,6 @@ export let Edwards448 = module (
         /// @brief The 57 little-endian bytes of a scalar.
         export let scalar_bytes = func(s: uint32[list]) -> uint8[list] => mp.to_bytes_le(s, 57);
 
-        export let.override to_string = func -> string => "Edwards448.Group";
+        export override let to_string = func -> string => "Edwards448.Group";
     );
 );

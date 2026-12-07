@@ -1,0 +1,87 @@
+// A plain TCP write with a timeout in a program with a native binding, so an
+// image without tasks (tcp-started.py runs it in every tier setting, recorded
+// and replayed, and checks that its trace is not a task image's). It calls
+// abs through Std.DynamicForeign, then writes 8 MiB with a 200 ms write
+// timeout to a peer that never reads: the write ends TimedOut after the N
+// bytes the socket took (printed; the test checks its range and that a
+// replay prints the same N), a second write fails at once with the same
+// error, a read still returns what the peer sent, and close works.
+import Std.Io.Console as console;
+import Std.DynamicForeign.FunctionDescriptor as descriptors;
+import Std.Time.Duration as duration;
+import Std.Core.Error as errors;
+import Std.Encoding.Hex as hex;
+import Std.Core.Int32 as int32;
+import Std.DynamicForeign.MemoryLayout as layouts;
+import Std.DynamicForeign.Linker as linkers;
+import Std.Core.Optional as optional;
+import Std.Program as program;
+import Std.Core.Result as result;
+import Std.Text.Strings as strings;
+import Std.Net.TcpListener as tcp_listener;
+import Std.Net.TcpStream as tcp_stream;
+import Std.DynamicForeign.ForeignValue as values;
+import * from Std.Core.Unit;
+
+const Size = 8388608;
+
+// The outcome's error kind and message, or "Ok".
+let text_of = func(outcome: result.Result<Unit>) -> string => match (outcome) {
+    result.Result.Ok(_) => "Ok",
+    result.Result.Err(failure) => errors.message(failure),
+};
+
+// The N of "stream write timed out after N bytes", or -1 when the outcome is not a timeout.
+let timed_out_after = func(outcome: result.Result<Unit>) -> int {
+    match (outcome) {
+        result.Result.Err(errors.Error.Io { kind, message, path: _ }) => {
+            last start = strings.index_of(message, "timed out after ");
+            last end = strings.index_of(message, " bytes");
+            if (kind == errors.IoErrorKind.TimedOut && start >= 0 && end > start + 16) {
+                match (int32.parse(strings.slice(message, start + 16, end))) {
+                    result.Result.Ok(count) => {
+                        return count;
+                    },
+                    _ => {},
+                }
+            }
+        },
+        _ => {},
+    }
+    return 0 - 1;
+};
+
+export let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        last linker = linkers.native_linker();
+        last int_layout = optional.expect<layouts.MemoryLayout>(linker.canonical_layout("int"), "int");
+        last abs = linker.downcall_handle(linker.default_lookup().find_or_trap("abs"),
+            descriptors.of(int_layout, int_layout));
+        console.print_line("native abs(-12): " .. values.describe(abs.invoke(-12)));
+        let listener = result.expect<tcp_listener.TcpListener>(tcp_listener.bind("127.0.0.1", 0), "bind");
+        let client = result.expect<tcp_stream.TcpStream>(tcp_stream.connect("127.0.0.1", listener.local_port,
+            duration.of_seconds(5)), "connect");
+        let silent = result.expect<tcp_stream.TcpStream>(listener.accept(), "accept");
+        result.expect<Unit>(silent.write(strings.to_bytes("hello")), "the peer's write");
+        client.set_write_timeout(duration.of_millis(200));
+        console.print_line("write timeout: " .. client.write_timeout().to_millis().to_string() .. " ms");
+        // As hex text doubled until it is long enough, which keeps the work in the built-in concatenation and hex
+        // kernels.
+        let text = "78";
+        while (text.byte_length < 2 * Size) {
+            text = text .. text;
+        }
+        last data = result.expect<uint8[list]>(hex.decode(text), "data");
+        last outcome = client.write(data);
+        last count = timed_out_after(outcome);
+        console.print_line(count >= 0 ? "write: TimedOut after " .. count.to_string() .. " bytes of " .. Size.to_string()
+            : "write: " .. text_of(outcome));
+        last second = client.write(strings.to_bytes("more"));
+        console.print_line("second write: the same error: " .. (text_of(second) == text_of(outcome)).to_string());
+        console.print_line("read: " .. strings.from_bytes_lossy(result.expect<uint8[list]>(client.read(64), "read")));
+        console.print_line("close: " .. text_of(client.close()));
+        let _ = silent.close();
+        let _ = listener.close();
+        return program.ExitCode.Ok;
+    };
+);

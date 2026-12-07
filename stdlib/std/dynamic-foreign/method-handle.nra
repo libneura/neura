@@ -1,14 +1,14 @@
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Variadic;
-let.promote _ = import:Std.DynamicForeign.Arena;
-let.promote _ = import:Std.DynamicForeign.ForeignValue;
-let.promote _ = import:Std.DynamicForeign.FunctionDescriptor;
-let.promote _ = import:Std.DynamicForeign.MemoryLayout;
-let.promote _ = import:Std.DynamicForeign.MemorySegment;
-let.promote _ = import:Std.DynamicForeign.ValueLayout;
-let codec = import:Std.DynamicForeign.Internal.Codec;
-let native = import:Std.DynamicForeign.Internal.Native;
-let scopes = import:Std.DynamicForeign.Internal.Scope;
+import * from Std.Core.Optional;
+import * from Std.Core.Variadic;
+import * from Std.DynamicForeign.Arena;
+import * from Std.DynamicForeign.ForeignValue;
+import * from Std.DynamicForeign.FunctionDescriptor;
+import * from Std.DynamicForeign.MemoryLayout;
+import * from Std.DynamicForeign.MemorySegment;
+import * from Std.DynamicForeign.ValueLayout;
+import Std.DynamicForeign.Internal.Codec as codec;
+import Std.DynamicForeign.Internal.Native as native;
+import Std.DynamicForeign.Internal.Scope as scopes;
 
 /// @brief A callable native function (ForeignInterop.md), the counterpart of the MethodHandle that Java's
 /// Linker.downcallHandle returns.
@@ -163,7 +163,7 @@ export let MethodHandle = module (
         };
 
         /// @brief Names the handle with its signature and target.
-        export let.override to_string = func -> string =>
+        export override let to_string = func -> string =>
             "MethodHandle(" .. signature.to_string() .. " at " .. target.to_string() .. ")";
     );
 

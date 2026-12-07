@@ -1,12 +1,12 @@
-let calls = import:Std.Net.Rpc.Call;
-let deadlines = import:Std.Net.Rpc.Deadline;
-let durations = import:Std.Time.Duration;
-let framing = import:Std.Net.Rpc.Framing;
-let metadata = import:Std.Net.Rpc.Metadata;
-let proto = import:Std.Net.Rpc.ProtoWire;
-let reflection = import:Std.Net.Rpc.Reflection;
-let statuses = import:Std.Net.Rpc.Status;
-let test = import:Std.Test;
+import Std.Net.Rpc.Call as calls;
+import Std.Net.Rpc.Deadline as deadlines;
+import Std.Time.Duration as durations;
+import Std.Net.Rpc.Framing as framing;
+import Std.Net.Rpc.Metadata as metadata;
+import Std.Net.Rpc.ProtoWire as proto;
+import Std.Net.Rpc.Reflection as reflection;
+import Std.Net.Rpc.Status as statuses;
+import Std.Test as test;
 
 // Part 4 of the 0.3.0 stdlib pass: to_string, equals and hash_code of the Std.Net.Rpc value classes agree.
 let ToStringHashTests = module (

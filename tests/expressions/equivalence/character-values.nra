@@ -3,8 +3,8 @@
 // default type, contextual integer typing (`1 + 'A'` takes the type of its
 // left operand, as two decimal literals do), ranges with character bounds,
 // overloads and inferred type arguments.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let identity = func<T>(value: T) -> T => value;
 
@@ -20,7 +20,7 @@ let join = func(values: byte[], separator: byte = ' ') -> string {
 };
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let escapes: byte[] = ['A', '\n', '\'', '\\', '\"', '"', '\0', '\x41', '\xFF', '\xff', ' ', '~', '\r', '\t'];
         console.print_line(join(escapes));
 

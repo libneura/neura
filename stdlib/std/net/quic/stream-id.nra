@@ -1,5 +1,5 @@
-let errors = import:Std.Core.Error;
-let.promote _ = import:Std.Core.Result;
+import Std.Core.Error as errors;
+import * from Std.Core.Result;
 
 /// @brief QUIC stream identifiers (RFC 9000 section 2.1) and their allocation.
 ///
@@ -149,7 +149,7 @@ export let StreamId = module (
             bidirectional ? bidirectional_opened : unidirectional_opened;
 
         /// @brief Text such as "StreamIdAllocator(client, 3/100 bidirectional, 0/3 unidirectional)".
-        export let.override to_string = func -> string => "StreamIdAllocator(" .. (client ? "client" : "server") .. ", "
+        export override let to_string = func -> string => "StreamIdAllocator(" .. (client ? "client" : "server") .. ", "
             .. bidirectional_opened.to_string() .. "/" .. bidirectional_limit.to_string() .. " bidirectional, "
             .. unidirectional_opened.to_string() .. "/" .. unidirectional_limit.to_string() .. " unidirectional)";
     );
@@ -211,7 +211,7 @@ export let StreamId = module (
         };
 
         /// @brief Text such as "PeerStreams(2 bidirectional, 0 unidirectional)".
-        export let.override to_string = func -> string => "PeerStreams(" .. bidirectional_count.to_string()
+        export override let to_string = func -> string => "PeerStreams(" .. bidirectional_count.to_string()
             .. " bidirectional, " .. unidirectional_count.to_string() .. " unidirectional)";
     );
 

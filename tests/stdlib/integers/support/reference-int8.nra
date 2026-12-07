@@ -2,9 +2,9 @@
 // the neura.integer kernels, kept unchanged (but for the module's name and the members that did not
 // change) as the oracle of kernel-oracle.nra. It lives with the tests, not in the standard library: only
 // library source may import an Internal module, and code here never reaches a user's image.
-let integer_text = import:ReferenceIntegerText;
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
+import ReferenceIntegerText as integer_text;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
 
 /// @brief The replaced members of Std.Core.Int8.
 export let ReferenceInt8 = module (

@@ -1,10 +1,10 @@
-let deflate = import:Std.Encoding.Internal.Deflate;
-let.promote _ = import:Std.Core.Error;
-let fs = import:Std.Fs.Fs;
-let int32 = import:Std.Core.Int32;
-let path = import:Std.Fs.Path;
-let.promote _ = import:Std.Core.Result;
-let strings = import:Std.Text.Strings;
+import Std.Encoding.Internal.Deflate as deflate;
+import * from Std.Core.Error;
+import Std.Fs.Fs as fs;
+import Std.Core.Int32 as int32;
+import Std.Fs.Path as path;
+import * from Std.Core.Result;
+import Std.Text.Strings as strings;
 
 /// @brief Test-only bridge to the internal module Std.Encoding.Internal.Deflate. tests/backend/deflate.cmake
 /// installs it as Std.TestSupport.DeflateHarness in a scratch copy of the standard library, so a test program

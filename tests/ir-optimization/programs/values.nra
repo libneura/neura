@@ -2,8 +2,8 @@
 // dead stores in a program that prints what it computes. The argument count
 // varies the inputs. tests/ir-optimization/cli.cmake builds it with and
 // without optimization and compares the runs.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let Values = module:program.Entry (
     let calls: int32 = 0;
@@ -64,7 +64,7 @@ let Values = module:program.Entry (
         return add(10);
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let count: int32 = args.length as int32;
         console.print_line("propagate " + propagate(count + 2).to_string());
         console.print_line("reuse " + reuse(count + 3, count + 5).to_string());

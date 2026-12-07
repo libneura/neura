@@ -1,7 +1,7 @@
 error[E0215]: a class hook clause takes no tags
  --> $DIR/tagged.nra:3:5
   |
-3 |     #Deprecated
+3 |     .Deprecated
   |     ^^^^^^^^^^^ tags before a class hook clause
   |
   = note: a tag of the class is written before 'let'

@@ -1,4 +1,4 @@
-let.promote _ = import:Std.Collections.Queue;
+import * from Std.Collections.Queue;
 
 /// @brief Access at both ends. `enqueue` is add_last and `dequeue` is remove_first.
 /// @see [Std.Collections.Deque](https://github.com/Kayyo321/neura/wiki/Stdlib-Collections-Deque)

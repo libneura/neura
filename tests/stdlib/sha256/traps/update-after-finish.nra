@@ -1,11 +1,11 @@
 // status: 134
 // stderr: explicit program failure \(trap reason 3\): invalid state: digest finished
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let sha256s = import:Std.Digest.Sha256;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Digest.Sha256 as sha256s;
 
 export let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let digest = sha256s.create();
         digest.update(new([97, 98, 99]));
         let hash = digest.finish();

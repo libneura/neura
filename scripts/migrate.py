@@ -273,6 +273,27 @@ CATEGORIES = {
         # The word 'new' before 'with', and the blanks after it.
         spelling=r"\bnew[ \t]*(?=(?://[^\n]*)?\s*\bwith\s*\()|[ \t]+new(?=\s*\n\s*with\s*\()",
     ),
+    # The retired square brackets of a tuple type, a destructuring and a
+    # tuple pattern (E0276) become parentheses: `[A, B]` is `(A, B)` and
+    # `[A]` is `(A,)`. Its own tests keep them.
+    "tuples": Category(
+        codes=("E0276",),
+        skip=HISTORY + ("tests/ui/*/retired-tuple*", "docs/diagnostics/E0276.md", "docs/lang/Neura0.3.1.md"),
+        prose=r"`[^`\n]*(?:\b(?:let|const) \[|\[[A-Za-z_][\w.<>]*(?:\[\])?, [A-Za-z_][^`\n]*\])[^`\n]*`",
+        # The brackets, which the fix replaces; a literal is edited only
+        # where it is Neura with no other diagnostic, so indexing and the
+        # brackets of other languages are never reached.
+        spelling=r"[\[\]]",
+    ),
+    # The retired tuple literal in square brackets (E0288), a literal that
+    # lowering makes a tuple, becomes `(a, b)`, or `(a,)` for one element: a
+    # typed fix. Its own tests keep it.
+    "tuple-literals": Category(
+        codes=("E0288",),
+        skip=HISTORY + ("tests/ui/*/retired-tuple*", "docs/diagnostics/E0288.md", "docs/lang/Neura0.3.1.md"),
+        prose=r"`[^`\n]*(?:return|=)\s*\[[^`\n]*,[^`\n]*\][^`\n]*`",
+        spelling=r"[\[\]]",
+    ),
     # The retired character literal 'A' (E0290) becomes the byte literal
     # b'A', or b'A' as T where lowering types it as another integer type T: a
     # typed fix. Its own tests keep it: the lexer's rejection tests of the

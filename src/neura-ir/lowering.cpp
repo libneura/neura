@@ -465,6 +465,7 @@ private:
     IrNode read_reference(IrNode handle);
     bool can_bind_reference(const IrNode& place, const IrType& type) const;
     IrNode bind_reference(IrNode place, const IrType& type);
+    IrNode bind_written_reference(const Expr& source, IrNode place, const IrType& type);
     IrType callable_type(std::vector<IrType> signature, const Span& span);
     std::string closure_owner_name(SymbolId owner) const;
     SymbolId closure_layout(const Span& span, const Context& context);
@@ -1793,6 +1794,44 @@ IrNode Lowering::bind_reference(IrNode place, const IrType& type) {
     result.symbol = place.symbol;
     result.operands.push_back(std::move(place));
     return result;
+}
+
+// The '&' before an argument, an initializer or a returned value (E0293): a
+// note in the sink each time lowering reaches the expression and each time
+// it binds it as a reference, so a path that lowering abandons drops it.
+void note_reference_mark(const Expr& source, bool bound) {
+    auto* sink = DiagnosticSink::current();
+    if (!sink || !source.reference_mark) return;
+    auto typing = Diagnostic(*source.reference_mark, bound ? "the '&' is bound" : "the '&' is reached")
+                      .with_code("E0293");
+    typing.arg("bound", bound ? "yes" : "no");
+    typing.arg("place", std::to_string(source.span.offset));
+    typing.edit().severity = Severity::Note;
+    sink->report(std::move(typing));
+}
+
+// A '&' before what is not a place (E0293), which has no fix.
+Diagnostic reference_mark_not_place(const Expr& source) {
+    return Diagnostic(source.span, "'&' stands before something that is not a place").with_code("E0293")
+        .label("a reference reaches a variable or a field");
+}
+
+// `place`, lowered from `source`, bound as a reference of type `type`: an
+// argument, a '&T' initializer or a returned value. A '&' before what is
+// not a place is E0293.
+IrNode Lowering::bind_written_reference(const Expr& source, IrNode place, const IrType& type) {
+    if (!source.reference_mark) return bind_reference(std::move(place), type);
+    note_reference_mark(source, true);
+    // A reference already: a variable or a field holds it, while a call
+    // returns one that no place holds.
+    if (place.type == type && place.op != IrOp::Load && place.op != IrOp::Field)
+        throw reference_mark_not_place(source);
+    try {
+        return bind_reference(std::move(place), type);
+    } catch (const Diagnostic& error) {
+        if (error.code() != "E0428") throw;
+        throw reference_mark_not_place(source).note(error.what());
+    }
 }
 
 bool Lowering::assignable(const IrType& actual, const IrType& expected) const {
@@ -3711,7 +3750,8 @@ SymbolId Lowering::select_overload(SymbolId group, const Expr& expr, std::size_t
                     is_primitive_reference(argument.operands.front().type);
                 if (is_primitive_reference(expected)) {
                     if (!can_bind_reference(argument, expected)) break;
-                    rank = read_alias ? Rank::Exact : Rank::ReferenceBinding;
+                    // '&' selects a '&T' overload (DESIGN-surface 10).
+                    rank = read_alias || input.reference_mark ? Rank::Exact : Rank::ReferenceBinding;
                 } else if (argument.type == expected) {
                     rank = read_alias ? Rank::Assignable : Rank::Exact;
                 } else if (assignable(argument.type, expected)) {
@@ -3773,6 +3813,9 @@ SymbolId Lowering::select_overload(SymbolId group, const Expr& expr, std::size_t
                 rank = expected.kind == TypeKind::Any ? Rank::Packed
                      : defaults[i] == expected ? Rank::Exact : Rank::Contextual;
             }
+            // A by-value parameter takes an argument written with '&' only
+            // where no overload binds it (E0293).
+            if (input.reference_mark && !is_primitive_reference(expected)) rank = Rank::Packed;
             match.ranks.push_back(rank);
             match.types.push_back(std::move(expected));
             match.casts.push_back(conversion);
@@ -3814,7 +3857,7 @@ SymbolId Lowering::select_overload(SymbolId group, const Expr& expr, std::size_t
         // checked against its parameter's type yet (E0466, E0605).
         reject_erasure(argument.type, selected->types[i], input.span);
         if (is_primitive_reference(selected->types[i]))
-            argument = bind_reference(std::move(argument), selected->types[i]);
+            argument = bind_written_reference(input, std::move(argument), selected->types[i]);
         else if (selected->casts[i] != no_symbol)
             argument = cast_call(selected->casts[i], std::move(argument), selected->types[i], input.span);
         else if (selected->types[i].kind == TypeKind::Any)
@@ -4503,6 +4546,7 @@ IrNode Lowering::expression(const Expr& expr, Context& context, const IrType* ex
                             ValueUse use) {
     const Nest nest(*this, expr.span);
     if (lowering_probe) lowering_probe(expr);
+    note_reference_mark(expr, false);
     if (expr.kind == ExprKind::Binary && expr.text == "!==") {
         // docs/design/Expressions030.md, Value inequality: `a !== b` is
         // `!(a === b)`, lowered as that form so it builds the same image.
@@ -4811,9 +4855,21 @@ IrNode Lowering::value(const Expr& expr, Context& context, const IrType* expecte
         expr.kind != ExprKind::Match)
         return pack_expression(expr, context, call_argument);
     if (expr.kind == ExprKind::New && origin) new_origin_.emplace(&expr, *origin);
+    if (expr.reference_mark && expected && is_primitive_reference(*expected)) {
+        // A '&T' expected of a computed value reaches its operands, which
+        // are not what the '&' marks (E0293).
+        try {
+            auto result = expression(expr, context, expected, call_argument, use);
+            return bind_written_reference(expr, std::move(result), *expected);
+        } catch (const Diagnostic& error) {
+            if (error.code() != "E0428") throw;
+            note_reference_mark(expr, true);
+            throw reference_mark_not_place(expr).note(error.what());
+        }
+    }
     auto result = expression(expr, context, expected, call_argument, use);
     if (expected && is_primitive_reference(*expected))
-        return bind_reference(std::move(result), *expected);
+        return bind_written_reference(expr, std::move(result), *expected);
     if (result.op == IrOp::Reference && result.symbol != no_symbol &&
         symbol(result.symbol).kind == SymbolKind::Variant) {
         const auto& variant = symbol(result.symbol);
@@ -7503,6 +7559,42 @@ std::vector<Diagnostic> retired_character_literals(const std::vector<ParsedFile>
     return result;
 }
 
+// Every '&' that lowering reached at or after `mark` and never bound as a
+// reference (E0293), once per position. Its fix removes the '&' and the
+// spaces after it.
+std::vector<Diagnostic> unbound_reference_marks(DiagnosticSink* sink, std::size_t mark) {
+    struct Typings {
+        Span span;
+        bool bound{};
+        std::size_t place{};
+    };
+    std::map<std::pair<std::string, std::size_t>, Typings> found;
+    if (sink)
+        for (const auto& note : sink->take_notes(mark, "E0293")) {
+            auto& typings = found[{note.span.file, note.span.offset}];
+            typings.span = note.span;
+            if (const auto* bound = note.argument("bound"); bound && *bound == "yes") typings.bound = true;
+            if (const auto* place = note.argument("place")) typings.place = std::stoul(*place);
+        }
+    std::vector<Diagnostic> result;
+    for (const auto& [position, typings] : found) {
+        if (typings.bound) continue;
+        const auto& span = typings.span;
+        auto error = Diagnostic(span, "'&' marks a value that is not bound as a reference").with_code("E0293")
+                         .label("not bound as a reference here")
+                         .note("'&' is written where a '&T' parameter, a '&T' binding or field, or a function that "
+                               "returns '&T' takes the place");
+        const auto length = typings.place > span.offset ? typings.place - span.offset : span.length;
+        const auto between = source_text(Span{span.file, span.line, span.column, span.offset, length});
+        const auto removed = source_span(span.file, span.offset,
+                                         between && between->find_first_not_of("& \t") == std::string::npos
+                                             ? length : span.length);
+        if (removed) error.suggest("remove the '&'", {{*removed, ""}}, Applicability::MachineApplicable);
+        result.push_back(std::move(error));
+    }
+    return result;
+}
+
 // Every literal in square brackets that lowering made a tuple at or after
 // `mark` (E0288), once per source position. Its fix writes parentheses (a
 // ',' before ')' for one element) where every typing of the position made
@@ -7650,6 +7742,8 @@ IrProgram lower(const std::vector<ParsedFile>& files, LinkedImports linked, std:
         characters_taken = true;
         auto retired = retired_character_literals(files, sink, mark);
         auto tuples = retired_bracket_tuples(sink, mark);
+        auto marks = unbound_reference_marks(sink, mark);
+        tuples.insert(tuples.end(), std::make_move_iterator(marks.begin()), std::make_move_iterator(marks.end()));
         auto chains = retired_comparison_chains(files, sink, mark);
         tuples.insert(tuples.end(), std::make_move_iterator(chains.begin()), std::make_move_iterator(chains.end()));
         retired.insert(retired.end(), std::make_move_iterator(tuples.begin()), std::make_move_iterator(tuples.end()));

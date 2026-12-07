@@ -910,7 +910,7 @@ private:
         Statement statement{};
         statement.kind = result.type->name == "void" && result.type->collections.empty()
             ? Statement::Kind::Expression : Statement::Kind::Return;
-        statement.expressions.push_back(expression(1, true, branch_keyword));
+        statement.expressions.push_back(marked_expression(1, true, branch_keyword));
         statement.span = statement.expressions.front().span;
         result.body.push_back(std::move(statement));
         return true;
@@ -2113,7 +2113,7 @@ private:
             } else if (!result.type && !result.last && record_initializer(result)) {
                 // A record (parser_records.inc).
             } else {
-                result.initializer = expression();
+                result.initializer = marked_expression();
                 if (result.initializer->kind == Expr::Kind::HtmlFactory) {
                     auto& alternatives = result.initializer->html_factory->overloads;
                     while (at("or") && contextual_at(1, "html")) {
@@ -3683,7 +3683,7 @@ private:
             if (at("if") && next_is(1, "(")) {
                 result.expressions.push_back(return_if());
             } else if (!at(";")) {
-                result.expressions.push_back(expression());
+                result.expressions.push_back(marked_expression());
             }
             // docs/design/Expressions030.md, Return forms: `unless` directly
             // after `return` begins `return unless (g) v;` (read above).
@@ -3747,6 +3747,18 @@ private:
         if (at("+") || at("-")) return 9;
         if (at("*") || at("/") || at("%")) return 10;
         return 0;
+    }
+
+    // An argument, an initializer or a returned value, which may begin with
+    // '&': it marks the place bound as a reference (E0286, E0293). A '&'
+    // anywhere else is E0285.
+    Expr marked_expression(int minimum_precedence = 1, bool range_step = true, std::string_view branch_keyword = {}) {
+        std::optional<Span> mark;
+        if (at("&")) mark = advance().span;
+        auto result = expression(minimum_precedence, range_step, branch_keyword);
+        result.reference_mark = mark;
+        result.reference_position = true;
+        return result;
     }
 
     Expr expression(int minimum_precedence = 1, bool range_step = true, std::string_view branch_keyword = {}) {
@@ -4172,7 +4184,7 @@ private:
                 }
                 names.push_back(std::move(name));
                 spans.push_back(span);
-                result.push_back(expression());
+                result.push_back(marked_expression());
             } while (match(","));
         }
         expect(")");
@@ -4597,6 +4609,11 @@ private:
         }
         if (token.kind == TokenKind::String && token.parts) return interpolated_string();
         if (token.kind == TokenKind::String) return token_expression(Expr::Kind::String);
+        if (token.text == "&")
+            throw Diagnostic(token.span, "a '&' stands only before an argument, an initializer or a returned value")
+                .with_code("E0285").label("'&' is not an operator here")
+                .help("write '&' at the start of the argument, as in 'increment(&count)', or of a '&T' "
+                      "initializer or returned value");
         throw Diagnostic(token.span, "expected an expression").with_code("E0204")
             .label(token.kind == TokenKind::End ? std::string("expected an expression before the end of the file")
                                                 : "expected an expression, found '" + token.text + "'");

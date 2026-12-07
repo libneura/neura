@@ -145,6 +145,12 @@ struct Expr {
     // Whether its comparisons written out stay within the syntax's nesting
     // limit (E0809); a longer chain has no fix.
     bool chain_fits{true};
+    // The '&' written before an argument, an initializer or a returned
+    // value, which marks the place bound as a reference (E0286, E0293).
+    std::optional<Span> reference_mark{};
+    // Whether the expression stands where '&' may be written: an argument,
+    // an initializer, a returned value or an arrow body.
+    bool reference_position{};
     std::shared_ptr<Declaration> lambda{};
     std::vector<std::string> field_names{};
     // The span of each name in `field_names`, for a NamedVariant

@@ -105,11 +105,13 @@ Errors about declarations, scopes, and name resolution.
 | [E0282](E0282.md) | retired 'using' binding without 'const' |
 | [E0283](E0283.md) | retired 'new with' |
 | [E0284](E0284.md) | reserved word used as a name |
+| [E0285](E0285.md) | '&' outside an argument, an initializer or a returned value |
 | [E0288](E0288.md) | retired tuple literal in square brackets |
 | [E0289](E0289.md) | block arm of an if expression |
 | [E0290](E0290.md) | retired character literal |
 | [E0291](E0291.md) | retired 'is not' |
 | [E0292](E0292.md) | retired comparison chain |
+| [E0293](E0293.md) | '&' not bound as a reference |
 | [E0294](E0294.md) | retired modifier tag |
 | [E0301](E0301.md) | duplicate local binding |
 | [E0302](E0302.md) | duplicate declaration |

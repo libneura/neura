@@ -1,0 +1,26 @@
+// '&' before an argument, a '&T' initializer or field and a value returned
+// from a '&T' function, in a template hole and with a comment before the
+// argument, checks without a diagnostic.
+import Std.Ui as ui;
+let total: int = 3;
+let shown = func(value: &int) -> string => value.to_string();
+let kept = func -> &int => &total;
+let again = func -> &int {
+    return &total;
+};
+let Holder = class (
+    let backing: int = 5;
+    export let alias: &int = &backing;
+);
+let run = func {
+    let count = 1;
+    let alias: &int = &count;
+    let text = $"{shown(&count)} {shown(&alias)}";
+    let commented = shown( // a comment
+        &count);
+};
+let view = html(count: int) {
+    <p>{shown(&count)}</p>
+    <p>{shown( // a comment
+        &count)}</p>
+};

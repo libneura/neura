@@ -288,6 +288,8 @@ private:
             const auto end = value.open ? value.open->offset : value.span.offset + value.span.length;
             if (end > start) angle_span({{}, 1, 1, start, end - start});
         }
+        // The '&' that marks a place bound as a reference: `increment(&count)`.
+        if (value.reference_mark) hints_.prefix.insert(value.reference_mark->offset);
         // The operator of a unary expression, whose span may begin at a
         // '(' around it, as in `(-scale) as int`. `not` is a word and keeps
         // the space after it, and the negation a `return ... unless` implies

@@ -1,0 +1,54 @@
+// '&' marks the place bound as a reference (DESIGN-surface 10): an argument,
+// a '&T' initializer or field, and a value returned from a '&T' function, in
+// a 'return' or an arrow body. A reference already held is marked too, and
+// in an overload group '&' selects the '&T' overload while a plain argument
+// selects the by-value one. Each line prints what the reference reached.
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let total: int = 10;
+const global_alias: &int = &total;
+
+let increment = func(value: &int) {
+    ++value;
+};
+
+let choose = func(value: int) -> string => "value"
+    or func(value: &int) -> string => "reference";
+
+let Holder = class (
+    let backing: int = 5;
+    export let alias: &int = &backing;
+    export let read = func -> &int => &backing;
+    export let again = func -> &int {
+        return &backing;
+    };
+
+    export let value = func -> int => backing;
+);
+
+let App = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        increment(&total);
+        global_alias += 1;
+        console.print_line("global: " + total.to_string());
+        let count = 1;
+        increment(&count);
+        let alias: &int = &count;
+        increment(&alias);
+        increment( // a comment
+            &count);
+        increment(value: &count);
+        console.print_line("local: " + count.to_string());
+        console.print_line("chosen: " + choose(count) + " " + choose(&count));
+        let holder = new Holder();
+        increment(&holder.alias);
+        let read: &int = holder.read();
+        read += 1;
+        let kept: &int = holder.again();
+        kept += 1;
+        console.print_line("field: " + holder.value().to_string());
+        console.print_line($"hole: {choose(&count)}");
+        return program.ExitCode.Ok;
+    };
+);

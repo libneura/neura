@@ -1243,7 +1243,7 @@ let Lib = module (
 let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         let plain = Lib.text<int32>(3);
-        let pair = Lib.text<(int32, string)>([1, "a"]);
+        let pair = Lib.text<(int32, string)>((1, "a"));
         return program.ExitCode.Ok;
     };
 );

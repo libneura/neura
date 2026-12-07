@@ -99,7 +99,7 @@ let SortingTests = module (
         let items: (int, int)[list] = new;
         let i = 0;
         while (i < 1000) {
-            items.append([random.below(10), i]);
+            items.append((random.below(10), i));
             i = i + 1;
         }
         sorting.sort<(int, int)>(items, by_key);

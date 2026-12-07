@@ -41,7 +41,7 @@ let write_all = func(connection: accepted.AcceptedConnection, ready: channels.Se
         result.Result.Ok(_) => "written",
         result.Result.Err(failure) => describe(failure),
     };
-    return result.Result<(streams.TlsStream, string)>.Ok([stream, outcome]);
+    return result.Result<(streams.TlsStream, string)>.Ok((stream, outcome));
 };
 
 // Runs write_all in a task of a scope that cancels it 1.5 seconds after the

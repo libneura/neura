@@ -16,5 +16,5 @@ console.print_line("start");
 let first: (int32, string) = Later.pair;
 
 let Later = module (
-    export let pair: (int32, string) = [2 * 3, "six"];
+    export let pair: (int32, string) = (2 * 3, "six");
 );

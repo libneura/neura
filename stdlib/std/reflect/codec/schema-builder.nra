@@ -17,7 +17,7 @@ export let SchemaBuilder = module (
         last definitions: (string, JsonValue)[list] = new;
         last root = schema_of(type, definitions);
         last members: (string, JsonValue)[list] = new;
-        members.append(["$schema", JsonValue.Text("https://json-schema.org/draft/2020-12/schema")]);
+        members.append(("$schema", JsonValue.Text("https://json-schema.org/draft/2020-12/schema")));
         match (root) {
             JsonValue.Object(items) => {
                 for (let item in items) {
@@ -27,7 +27,7 @@ export let SchemaBuilder = module (
             _ => {},
         }
         if (definitions.length > 0) {
-            members.append(["$defs", JsonValue.Object(definitions)]);
+            members.append(("$defs", JsonValue.Object(definitions)));
         }
         return JsonValue.Object(members);
     };
@@ -211,13 +211,13 @@ export let SchemaBuilder = module (
 
     let simple = func(name: string) -> JsonValue {
         last members: (string, JsonValue)[list] = new;
-        members.append(["type", JsonValue.Text(name)]);
+        members.append(("type", JsonValue.Text(name)));
         return JsonValue.Object(members);
     };
 
     let reference = func(name: string) -> JsonValue {
         last members: (string, JsonValue)[list] = new;
-        members.append(["$ref", JsonValue.Text("#/$defs/" .. name)]);
+        members.append(("$ref", JsonValue.Text("#/$defs/" .. name)));
         return JsonValue.Object(members);
     };
 
@@ -255,8 +255,8 @@ export let SchemaBuilder = module (
         }
         if (type.kind == kinds.TypeKind.List || type.kind == kinds.TypeKind.Array) {
             last members: (string, JsonValue)[list] = new;
-            members.append(["type", JsonValue.Text("array")]);
-            members.append(["items", schema_at(type.elements[0], definitions)]);
+            members.append(("type", JsonValue.Text("array")));
+            members.append(("items", schema_at(type.elements[0], definitions)));
             return JsonValue.Object(members);
         }
         if (type.kind == kinds.TypeKind.Tuple) {
@@ -265,10 +265,10 @@ export let SchemaBuilder = module (
                 items.append(schema_at(element, definitions));
             }
             last members: (string, JsonValue)[list] = new;
-            members.append(["type", JsonValue.Text("array")]);
-            members.append(["prefixItems", JsonValue.Array(items)]);
-            members.append(["minItems", json.number_of_int64(type.elements.length as int64)]);
-            members.append(["maxItems", json.number_of_int64(type.elements.length as int64)]);
+            members.append(("type", JsonValue.Text("array")));
+            members.append(("prefixItems", JsonValue.Array(items)));
+            members.append(("minItems", json.number_of_int64(type.elements.length as int64)));
+            members.append(("maxItems", json.number_of_int64(type.elements.length as int64)));
             return JsonValue.Object(members);
         }
         if (type.kind == kinds.TypeKind.Enum && type.generic_origin == "Optional") {
@@ -276,18 +276,18 @@ export let SchemaBuilder = module (
             choices.append(simple("null"));
             choices.append(schema_at(type.variants[1].payloads[0].type_ordinal, definitions));
             last members: (string, JsonValue)[list] = new;
-            members.append(["anyOf", JsonValue.Array(choices)]);
+            members.append(("anyOf", JsonValue.Array(choices)));
             return JsonValue.Object(members);
         }
         if (type.kind == kinds.TypeKind.Enum || type.kind == kinds.TypeKind.Class || type.kind == kinds.TypeKind.Record) {
             last name = attributes.type_serial_name(type);
             if (!defined(definitions, name)) {
                 // The name is reserved first, so that a type that reaches itself refers to its own definition.
-                definitions.append([name, JsonValue.Null]);
+                definitions.append((name, JsonValue.Null));
                 last body = if (type.kind == kinds.TypeKind.Enum) enum_schema(type, definitions) else object_schema(type, definitions);
                 for (let i in 0 .. definitions.length) {
                     if (definitions[i][0] == name) {
-                        definitions[i] = [name, body];
+                        definitions[i] = (name, body);
                     }
                 }
             }
@@ -306,20 +306,20 @@ export let SchemaBuilder = module (
             last wire = attributes.serial_name(field);
             if (field.type_ordinal < 0) {
                 // An any field takes any JSON value.
-                properties.append([wire, JsonValue.Object(new)]);
+                properties.append((wire, JsonValue.Object(new)));
                 required.append(JsonValue.Text(wire));
                 continue;
             }
             last field_type = model.descriptor_of(field.type_ordinal);
-            properties.append([wire, if (attributes.sensitive(field)) simple("string") else schema_of(field_type, definitions)]);
+            properties.append((wire, if (attributes.sensitive(field)) simple("string") else schema_of(field_type, definitions)));
             if (field_type.generic_origin != "Optional") {
                 required.append(JsonValue.Text(wire));
             }
         }
         last members: (string, JsonValue)[list] = new;
-        members.append(["type", JsonValue.Text("object")]);
-        members.append(["properties", JsonValue.Object(properties)]);
-        members.append(["required", JsonValue.Array(required)]);
+        members.append(("type", JsonValue.Text("object")));
+        members.append(("properties", JsonValue.Object(properties)));
+        members.append(("required", JsonValue.Array(required)));
         return JsonValue.Object(members);
     };
 
@@ -328,8 +328,8 @@ export let SchemaBuilder = module (
         for (let variant in type.variants) {
             last properties: (string, JsonValue)[list] = new;
             last constant: (string, JsonValue)[list] = new;
-            constant.append(["const", JsonValue.Text(attributes.variant_serial_name(variant))]);
-            properties.append(["variant", JsonValue.Object(constant)]);
+            constant.append(("const", JsonValue.Text(attributes.variant_serial_name(variant))));
+            properties.append(("variant", JsonValue.Object(constant)));
             last required: JsonValue[list] = new;
             required.append(JsonValue.Text("variant"));
             if (variant.payloads.length > 0) {
@@ -338,19 +338,19 @@ export let SchemaBuilder = module (
                     items.append(schema_at(payload.type_ordinal, definitions));
                 }
                 last payload_schema: (string, JsonValue)[list] = new;
-                payload_schema.append(["type", JsonValue.Text("array")]);
-                payload_schema.append(["prefixItems", JsonValue.Array(items)]);
-                properties.append(["payload", JsonValue.Object(payload_schema)]);
+                payload_schema.append(("type", JsonValue.Text("array")));
+                payload_schema.append(("prefixItems", JsonValue.Array(items)));
+                properties.append(("payload", JsonValue.Object(payload_schema)));
                 required.append(JsonValue.Text("payload"));
             }
             last choice: (string, JsonValue)[list] = new;
-            choice.append(["type", JsonValue.Text("object")]);
-            choice.append(["properties", JsonValue.Object(properties)]);
-            choice.append(["required", JsonValue.Array(required)]);
+            choice.append(("type", JsonValue.Text("object")));
+            choice.append(("properties", JsonValue.Object(properties)));
+            choice.append(("required", JsonValue.Array(required)));
             choices.append(JsonValue.Object(choice));
         }
         last members: (string, JsonValue)[list] = new;
-        members.append(["oneOf", JsonValue.Array(choices)]);
+        members.append(("oneOf", JsonValue.Array(choices)));
         return JsonValue.Object(members);
     };
 );

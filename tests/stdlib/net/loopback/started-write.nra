@@ -177,7 +177,7 @@ let shortest = func(listener: tcp_listener.TcpListener) -> (tcp_stream.TcpStream
         duration.of_seconds(5)), "connect");
     last peer = result.expect<tcp_stream.TcpStream>(listener.accept(), "accept");
     client.set_write_timeout(duration.of_nanos(1));
-    return [client, peer];
+    return (client, peer);
 };
 
 // The first part of each form with a 1 ns write timeout.

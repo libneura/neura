@@ -346,13 +346,13 @@ let GrpcStreamTests = module (
     export let test_server_deadline = func() -> void {
         with_server(func(channel: grpc.GrpcChannel, client: h2.H2Client) {
             last fields: (string, string)[list] = new;
-            fields.append([":method", "POST"]);
-            fields.append([":scheme", "http"]);
-            fields.append([":path", "/test.v1.Stream/Patient"]);
-            fields.append([":authority", client.authority]);
-            fields.append(["grpc-timeout", "100m"]);
-            fields.append(["content-type", "application/grpc+proto"]);
-            fields.append(["te", "trailers"]);
+            fields.append((":method", "POST"));
+            fields.append((":scheme", "http"));
+            fields.append((":path", "/test.v1.Stream/Patient"));
+            fields.append((":authority", client.authority));
+            fields.append(("grpc-timeout", "100m"));
+            fields.append(("content-type", "application/grpc+proto"));
+            fields.append(("te", "trailers"));
             last stream = test.assert_ok<h2.H2Stream>(client.open_streaming(fields, false));
             let status = "";
             while (true) {
@@ -410,13 +410,13 @@ let GrpcStreamTests = module (
     export let test_server_whole_call_deadline = func() -> void {
         with_server(func(channel: grpc.GrpcChannel, client: h2.H2Client) {
             last fields: (string, string)[list] = new;
-            fields.append([":method", "POST"]);
-            fields.append([":scheme", "http"]);
-            fields.append([":path", "/test.v1.Stream/Drip"]);
-            fields.append([":authority", client.authority]);
-            fields.append(["grpc-timeout", "1000m"]);
-            fields.append(["content-type", "application/grpc+proto"]);
-            fields.append(["te", "trailers"]);
+            fields.append((":method", "POST"));
+            fields.append((":scheme", "http"));
+            fields.append((":path", "/test.v1.Stream/Drip"));
+            fields.append((":authority", client.authority));
+            fields.append(("grpc-timeout", "1000m"));
+            fields.append(("content-type", "application/grpc+proto"));
+            fields.append(("te", "trailers"));
             last start = now_millis();
             last stream = test.assert_ok<h2.H2Stream>(client.open_streaming(fields, true));
             let status = "";
@@ -457,13 +457,13 @@ let GrpcStreamTests = module (
     export let test_request_encoding_per_message = func() -> void {
         with_server(func(channel: grpc.GrpcChannel, client: h2.H2Client) {
             last fields: (string, string)[list] = new;
-            fields.append([":method", "POST"]);
-            fields.append([":scheme", "http"]);
-            fields.append([":path", "/test.v1.Stream/Sum"]);
-            fields.append([":authority", client.authority]);
-            fields.append(["content-type", "application/grpc"]);
-            fields.append(["grpc-encoding", "gzip"]);
-            fields.append(["te", "trailers"]);
+            fields.append((":method", "POST"));
+            fields.append((":scheme", "http"));
+            fields.append((":path", "/test.v1.Stream/Sum"));
+            fields.append((":authority", client.authority));
+            fields.append(("content-type", "application/grpc"));
+            fields.append(("grpc-encoding", "gzip"));
+            fields.append(("te", "trailers"));
             last stream = test.assert_ok<h2.H2Stream>(client.open_streaming(fields, false));
             test.assert_ok<unit.Unit>(stream.send(test.assert_ok<uint8[list]>(framing.encode_with(framing.Compression.Gzip,
                 filled(1000, 65))), false));
@@ -601,14 +601,14 @@ let GrpcStreamTests = module (
             last queued: h2.H2Stream[list] = new;
             for (let i = 0; i < 3; i++) {
                 last fields: (string, string)[list] = new;
-                fields.append([":method", "POST"]);
-                fields.append([":scheme", "http"]);
-                fields.append([":path", "/test.v1.Stream/Sum"]);
-                fields.append([":authority", client.authority]);
-                fields.append(["content-type", "application/grpc"]);
-                fields.append(["te", "trailers"]);
+                fields.append((":method", "POST"));
+                fields.append((":scheme", "http"));
+                fields.append((":path", "/test.v1.Stream/Sum"));
+                fields.append((":authority", client.authority));
+                fields.append(("content-type", "application/grpc"));
+                fields.append(("te", "trailers"));
                 if (linger && i == 2) {
-                    fields.append(["x-linger", "1"]);
+                    fields.append(("x-linger", "1"));
                 }
                 last stream = test.assert_ok<h2.H2Stream>(client.open_streaming(fields, false));
                 // A send past the window waits for WINDOW_UPDATE: bounded, so a server that grants none ends it.
@@ -721,13 +721,13 @@ let GrpcStreamTests = module (
             test.assert(test.assert_ok<statuses.RpcStatus>(call.finish()).is_ok());
             // The largest value the header can hold, 99,999,999 hours, past the int64 range.
             last fields: (string, string)[list] = new;
-            fields.append([":method", "POST"]);
-            fields.append([":scheme", "http"]);
-            fields.append([":path", "/test.v1.Stream/Sum"]);
-            fields.append([":authority", client.authority]);
-            fields.append(["grpc-timeout", "99999999H"]);
-            fields.append(["content-type", "application/grpc"]);
-            fields.append(["te", "trailers"]);
+            fields.append((":method", "POST"));
+            fields.append((":scheme", "http"));
+            fields.append((":path", "/test.v1.Stream/Sum"));
+            fields.append((":authority", client.authority));
+            fields.append(("grpc-timeout", "99999999H"));
+            fields.append(("content-type", "application/grpc"));
+            fields.append(("te", "trailers"));
             last stream = test.assert_ok<h2.H2Stream>(client.open_streaming(fields, false));
             test.assert_ok<unit.Unit>(stream.send(framing.encode_message(filled(5, 1), false), true));
             let status = "";
@@ -765,8 +765,8 @@ let GrpcStreamTests = module (
         if (target == "/raw/Late") {
             // One message, then CANCEL after 700 ms: after the client's 500 ms deadline.
             last fields: (string, string)[list] = new;
-            fields.append([":status", "200"]);
-            fields.append(["content-type", "application/grpc"]);
+            fields.append((":status", "200"));
+            fields.append(("content-type", "application/grpc"));
             stream.send_headers(fields, false)?;
             stream.send(framing.encode_message(strings.to_bytes("tick"), false), false)?;
             pause(700);
@@ -774,15 +774,15 @@ let GrpcStreamTests = module (
             return result.Result<unit.Unit>.Ok(unit.Unit.Value);
         }
         last head: (string, string)[list] = new;
-        head.append([":status", "200"]);
-        head.append(["content-type", "application/grpc"]);
-        head.append(["grpc-encoding", "gzip"]);
+        head.append((":status", "200"));
+        head.append(("content-type", "application/grpc"));
+        head.append(("grpc-encoding", "gzip"));
         stream.send_headers(head, false)?;
         stream.send((framing.encode_with(framing.Compression.Gzip, strings.to_bytes(strings.repeat("zip", 300))))?,
             false)?;
         stream.send(framing.encode_message(strings.to_bytes("plain"), false), false)?;
         last trailers: (string, string)[list] = new;
-        trailers.append(["grpc-status", "0"]);
+        trailers.append(("grpc-status", "0"));
         return stream.send_trailers(trailers);
     };
 

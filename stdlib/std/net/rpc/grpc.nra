@@ -256,7 +256,7 @@ export let Grpc = module (
             return unless (!headers_sent) true;
             headers_sent = true;
             last fields = response_fields();
-            fields.append(["grpc-accept-encoding", calls.AcceptEncoding]);
+            fields.append(("grpc-accept-encoding", calls.AcceptEncoding));
             for (let pair in headers.entries()) {
                 fields.append(pair);
             }
@@ -274,8 +274,8 @@ export let Grpc = module (
         /// @brief `:status 200` and the content type.
         let response_fields = func -> (string, string)[list] {
             last fields: (string, string)[list] = new;
-            fields.append([":status", "200"]);
-            fields.append(["content-type", calls.GrpcContentType .. "+" .. subtype]);
+            fields.append((":status", "200"));
+            fields.append(("content-type", calls.GrpcContentType .. "+" .. subtype));
             return fields;
         };
     );
@@ -421,7 +421,7 @@ export let Grpc = module (
             last content_type = optional.value_or<string>(head.header("content-type"), "");
             if (!calls.is_grpc_content_type(content_type)) {
                 last refused: (string, string)[list] = new;
-                refused.append([":status", "415"]);
+                refused.append((":status", "415"));
                 let _ = stream.send_headers(refused, true);
                 return Result<Unit>.Ok(Unit.Value);
             }
@@ -504,8 +504,8 @@ export let Grpc = module (
         /// @brief Answers a call Trailers-Only before reading it.
         let answer_early = func(stream: h2.H2ServerStream, subtype: string, status: statuses.RpcStatus) {
             last fields: (string, string)[list] = new;
-            fields.append([":status", "200"]);
-            fields.append(["content-type", calls.GrpcContentType .. "+" .. subtype]);
+            fields.append((":status", "200"));
+            fields.append(("content-type", calls.GrpcContentType .. "+" .. subtype));
             for (let pair in statuses.to_trailers(status).entries()) {
                 fields.append(pair);
             }
@@ -1059,7 +1059,7 @@ export let Grpc = module (
                 if (name == ":status") {
                     http_status = digits(value);
                 } else {
-                    response_headers.append([name, value]);
+                    response_headers.append((name, value));
                 }
             }
             last head = new calls.WireResponse(http_status, response_headers, new, new);
@@ -1357,7 +1357,7 @@ export let Grpc = module (
                             if (name == ":status") {
                                 status = digits(value);
                             } else {
-                                response_headers.append([name, value]);
+                                response_headers.append((name, value));
                             }
                         }
                     },
@@ -1482,7 +1482,7 @@ export let Grpc = module (
     let web_response = func(response: calls.RpcResponse, prefix: string, subtype: string, text: bool)
         -> calls.WireResponse {
         last headers: (string, string)[list] = new;
-        headers.append(["content-type", prefix .. "+" .. subtype]);
+        headers.append(("content-type", prefix .. "+" .. subtype));
         for (let pair in response.headers.entries()) {
             headers.append(pair);
         }

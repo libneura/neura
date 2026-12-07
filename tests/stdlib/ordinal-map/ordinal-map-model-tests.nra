@@ -37,7 +37,7 @@ let OrdinalMapModelTests = module (
             let key = 0;
             while (key < Limit) {
                 if (present[key]) {
-                    result.append([key, values[key]]);
+                    result.append((key, values[key]));
                 }
                 key = key + 1;
             }
@@ -222,7 +222,7 @@ let OrdinalMapModelTests = module (
             } else {
                 let seen: (int, int)[list] = new;
                 actual.for_each(func(k: int, v: int) -> void {
-                    seen.append([k, v]);
+                    seen.append((k, v));
                 });
                 test.assert(seen.equals(model.entries()));
             }

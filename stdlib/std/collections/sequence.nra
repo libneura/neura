@@ -207,7 +207,7 @@ export let Sequence = module (
             last position = cell.of<int>(0);
             return new Sequence<(int, T)>(has_next, new func(request: Pull) -> (int, T) {
                 last value = pull(Pull.Next);
-                last item: (int, T) = [position.value, value];
+                last item: (int, T) = (position.value, value);
                 position.value = position.value + 1;
                 return item;
             }, Pull.Next);
@@ -225,7 +225,7 @@ export let Sequence = module (
                 return more(Pull.Next) && other_more(Pull.Next);
             }, new func(request: Pull) -> (T, U) {
                 last first = pull(Pull.Next);
-                last item: (T, U) = [first, other_pull(Pull.Next)];
+                last item: (T, U) = (first, other_pull(Pull.Next));
                 return item;
             }, Pull.Next);
         };
@@ -405,7 +405,7 @@ export let Sequence = module (
                     failed.append(value);
                 }
             }
-            last result: (array_list.ArrayList<T>, array_list.ArrayList<T>) = [array_list.wrap<T>(passed), array_list.wrap<T>(failed)];
+            last result: (array_list.ArrayList<T>, array_list.ArrayList<T>) = (array_list.wrap<T>(passed), array_list.wrap<T>(failed));
             return result;
         };
 

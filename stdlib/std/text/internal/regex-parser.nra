@@ -148,10 +148,10 @@ export let RegexParser = module (
             last start = position;
             let (first, first_size) = parse_concat();
             if (failed) {
-                return [Node.Empty, 0];
+                return (Node.Empty, 0);
             }
             if (at_end() || peek() != 124) {
-                return [first, first_size];
+                return (first, first_size);
             }
             last branches: Node[list] = new([first]);
             let total = first_size;
@@ -159,16 +159,16 @@ export let RegexParser = module (
                 position += 1;
                 let (branch, branch_size) = parse_concat();
                 if (failed) {
-                    return [Node.Empty, 0];
+                    return (Node.Empty, 0);
                 }
                 branches.append(branch);
                 total = total + branch_size + 2;
                 check_size(total, start);
                 if (failed) {
-                    return [Node.Empty, 0];
+                    return (Node.Empty, 0);
                 }
             }
-            return [Node.Alternate(branches), total];
+            return (Node.Alternate(branches), total);
         };
 
         /// @brief Parses successive atoms and quantifiers up to an alternative, closing group, or end.
@@ -183,23 +183,23 @@ export let RegexParser = module (
                 last item_start = position;
                 let (atom, atom_size) = parse_atom();
                 if (failed) {
-                    return [Node.Empty, 0];
+                    return (Node.Empty, 0);
                 }
                 let (item, item_size) = parse_quantifiers(atom, atom_size, item_start);
                 if (failed) {
-                    return [Node.Empty, 0];
+                    return (Node.Empty, 0);
                 }
                 items.append(item);
                 total += item_size;
                 check_size(total, item_start);
                 if (failed) {
-                    return [Node.Empty, 0];
+                    return (Node.Empty, 0);
                 }
             }
             if (items.length == 0) {
-                return [Node.Empty, 0];
+                return (Node.Empty, 0);
             }
-            return if (items.length == 1) [items[0], total] else [Node.Concat(items), total];
+            return if (items.length == 1) (items[0], total) else (Node.Concat(items), total);
         };
 
         /// @brief Parses one literal, group, class, wildcard, anchor, or escape.
@@ -214,35 +214,35 @@ export let RegexParser = module (
             }
             if (b == 46) {
                 position += 1;
-                return [Node.Any, 1];
+                return (Node.Any, 1);
             }
             if (b == 94) {
                 position += 1;
                 last_was_assertion = true;
-                return [Node.Assert(Anchor.StartText), 1];
+                return (Node.Assert(Anchor.StartText), 1);
             }
             if (b == 36) {
                 position += 1;
                 last_was_assertion = true;
-                return [Node.Assert(Anchor.EndText), 1];
+                return (Node.Assert(Anchor.EndText), 1);
             }
             if (b == 92) {
                 return parse_escape();
             }
             if (b == 42 || b == 43 || b == 63 || b == 123) {
                 fail_syntax(position, "nothing to repeat");
-                return [Node.Empty, 0];
+                return (Node.Empty, 0);
             }
             last value = strings.scalar_at(pattern, position);
             position = position + scalar_values.utf8_length(value);
-            return [Node.Literal(value), 1];
+            return (Node.Literal(value), 1);
         };
 
         /// @brief A quantifier after an atom, with its lazy form. A second quantifier, a possessive +, or a
         /// quantified assertion fails.
         let parse_quantifiers = func(atom: Node, atom_size: int, atom_start: int) -> (Node, int) {
             if (at_end()) {
-                return [atom, atom_size];
+                return (atom, atom_size);
             }
             last quantifier_start = position;
             last b = peek();
@@ -259,16 +259,16 @@ export let RegexParser = module (
             } else if (b == 123) {
                 let (low, high) = parse_counts();
                 if (failed) {
-                    return [Node.Empty, 0];
+                    return (Node.Empty, 0);
                 }
                 min = low;
                 max = high;
             } else {
-                return [atom, atom_size];
+                return (atom, atom_size);
             }
             if (last_was_assertion) {
                 fail_syntax(quantifier_start, "nothing to repeat");
-                return [Node.Empty, 0];
+                return (Node.Empty, 0);
             }
             let greedy = true;
             if (!at_end() && peek() == 63) {
@@ -279,19 +279,19 @@ export let RegexParser = module (
                 last next = peek();
                 if (next == 43) {
                     fail_syntax(position, "possessive quantifiers are not supported");
-                    return [Node.Empty, 0];
+                    return (Node.Empty, 0);
                 }
                 if (next == 42 || next == 63 || next == 123) {
                     fail_syntax(position, "repeated quantifier");
-                    return [Node.Empty, 0];
+                    return (Node.Empty, 0);
                 }
             }
             last total = repeat_size(atom_size, min, max, nullable(atom));
             check_size(total, quantifier_start);
             if (failed) {
-                return [Node.Empty, 0];
+                return (Node.Empty, 0);
             }
-            return [Node.Repeat { item: new NodeLink(atom), min: min, max: max, greedy: greedy }, total];
+            return (Node.Repeat { item: new NodeLink(atom), min: min, max: max, greedy: greedy }, total);
         };
 
         /// @brief {n}, {n,}, or {n,m} at the current position.
@@ -299,7 +299,7 @@ export let RegexParser = module (
             last open = position++;
             last low = parse_count();
             if (failed) {
-                return [0, 0];
+                return (0, 0);
             }
             if (low < 0) {
                 if (at_end()) {
@@ -307,7 +307,7 @@ export let RegexParser = module (
                 } else {
                     fail_syntax(open, "invalid repetition");
                 }
-                return [0, 0];
+                return (0, 0);
             }
             let high = low;
             if (!at_end() && peek() == 44) {
@@ -316,7 +316,7 @@ export let RegexParser = module (
                 if (!at_end() && peek() != 125) {
                     high = parse_count();
                     if (failed) {
-                        return [0, 0];
+                        return (0, 0);
                     }
                     if (high < 0) {
                         if (at_end()) {
@@ -324,24 +324,24 @@ export let RegexParser = module (
                         } else {
                             fail_syntax(open, "invalid repetition");
                         }
-                        return [0, 0];
+                        return (0, 0);
                     }
                 }
             }
             if (at_end()) {
                 fail_end("unterminated repetition");
-                return [0, 0];
+                return (0, 0);
             }
             if (peek() != 125) {
                 fail_syntax(open, "invalid repetition");
-                return [0, 0];
+                return (0, 0);
             }
             position += 1;
             if (high >= 0 && low > high) {
                 fail_syntax(open, "repetition minimum exceeds maximum");
-                return [0, 0];
+                return (0, 0);
             }
-            return [low, high];
+            return (low, high);
         };
 
         /// @brief Decimal digits, or -1 when there are none. A value above the repetition limit fails at its
@@ -372,7 +372,7 @@ export let RegexParser = module (
             depth += 1;
             if (depth > MaxNesting) {
                 fail(error.ParseErrorKind.OutOfRange, open, "group nesting exceeds 250");
-                return [Node.Empty, 0];
+                return (Node.Empty, 0);
             }
             let capturing = true;
             let name = "";
@@ -380,7 +380,7 @@ export let RegexParser = module (
                 position += 1;
                 if (at_end()) {
                     fail_end("missing )");
-                    return [Node.Empty, 0];
+                    return (Node.Empty, 0);
                 }
                 last kind = peek();
                 if (kind == 58) {
@@ -391,31 +391,31 @@ export let RegexParser = module (
                     if (kind == 80) {
                         if (at_end()) {
                             fail_end("missing group name");
-                            return [Node.Empty, 0];
+                            return (Node.Empty, 0);
                         }
                         if (peek() == 61) {
                             fail_syntax(open, "backreferences are not supported");
-                            return [Node.Empty, 0];
+                            return (Node.Empty, 0);
                         }
                         if (peek() != 60) {
                             fail_syntax(open, "unsupported group syntax");
-                            return [Node.Empty, 0];
+                            return (Node.Empty, 0);
                         }
                         position += 1;
                     } else if (!at_end() && (peek() == 61 || peek() == 33)) {
                         fail_syntax(open, "lookbehind is not supported");
-                        return [Node.Empty, 0];
+                        return (Node.Empty, 0);
                     }
                     name = parse_group_name();
                     if (failed) {
-                        return [Node.Empty, 0];
+                        return (Node.Empty, 0);
                     }
                 } else if (kind == 61 || kind == 33) {
                     fail_syntax(open, "lookahead is not supported");
-                    return [Node.Empty, 0];
+                    return (Node.Empty, 0);
                 } else {
                     fail_syntax(open, "unsupported group syntax");
-                    return [Node.Empty, 0];
+                    return (Node.Empty, 0);
                 }
             }
             let index = 0;
@@ -425,19 +425,19 @@ export let RegexParser = module (
             }
             let (inner, inner_size) = parse_alternation();
             if (failed) {
-                return [Node.Empty, 0];
+                return (Node.Empty, 0);
             }
             if (at_end()) {
                 fail_end("missing )");
-                return [Node.Empty, 0];
+                return (Node.Empty, 0);
             }
             position += 1;
             depth -= 1;
             last_was_assertion = false;
-            return unless (capturing) [inner, inner_size];
+            return unless (capturing) (inner, inner_size);
             last total = inner_size + 2;
             check_size(total, open);
-            return [Node.Group { item: new NodeLink(inner), index: index }, total];
+            return (Node.Group { item: new NodeLink(inner), index: index }, total);
         };
 
         /// @brief An identifier ended by >, unique among the pattern's group names.
@@ -485,7 +485,7 @@ export let RegexParser = module (
             loop {
                 if (at_end()) {
                     fail_end("unterminated character class");
-                    return [Node.Empty, 0];
+                    return (Node.Empty, 0);
                 }
                 if (peek() == 93 && !first) {
                     position += 1;
@@ -495,21 +495,21 @@ export let RegexParser = module (
                 last item_start = position;
                 last low = parse_class_atom(ranges);
                 if (failed) {
-                    return [Node.Empty, 0];
+                    return (Node.Empty, 0);
                 }
                 if (position + 1 < length && peek() == 45 && pattern.byte_at(position + 1) != 93) {
                     if (low < 0) {
                         fail_syntax(item_start, "invalid class range");
-                        return [Node.Empty, 0];
+                        return (Node.Empty, 0);
                     }
                     position += 1;
                     last high = parse_class_atom(ranges);
                     if (failed) {
-                        return [Node.Empty, 0];
+                        return (Node.Empty, 0);
                     }
                     if (high < low) {
                         fail_syntax(item_start, "invalid class range");
-                        return [Node.Empty, 0];
+                        return (Node.Empty, 0);
                     }
                     ranges.append(low as uint32);
                     ranges.append(high as uint32);
@@ -518,7 +518,7 @@ export let RegexParser = module (
                     ranges.append(low as uint32);
                 }
             }
-            return [Node.Class { ranges: ranges, negated: negated }, 1];
+            return (Node.Class { ranges: ranges, negated: negated }, 1);
         };
 
         /// @brief One class member: a scalar value, returned, or a shorthand class, whose ranges are appended
@@ -557,27 +557,27 @@ export let RegexParser = module (
             position += 1;
             if (at_end()) {
                 fail_end("incomplete escape");
-                return [Node.Empty, 0];
+                return (Node.Empty, 0);
             }
             last b = peek();
             if (b == 98 || b == 66) {
                 position += 1;
                 last_was_assertion = true;
                 if (b == 98) {
-                    return [Node.Assert(Anchor.WordBoundary), 1];
+                    return (Node.Assert(Anchor.WordBoundary), 1);
                 }
-                return [Node.Assert(Anchor.NotWordBoundary), 1];
+                return (Node.Assert(Anchor.NotWordBoundary), 1);
             }
             if (b == 100 || b == 119 || b == 115) {
                 position += 1;
-                return [Node.Class { ranges: shorthand_ranges(b), negated: false }, 1];
+                return (Node.Class { ranges: shorthand_ranges(b), negated: false }, 1);
             }
             if (b == 68 || b == 87 || b == 83) {
                 position += 1;
-                return [Node.Class { ranges: shorthand_ranges(b + 32), negated: true }, 1];
+                return (Node.Class { ranges: shorthand_ranges(b + 32), negated: true }, 1);
             }
             last value = parse_escaped_scalar(escape_start);
-            return if (failed) [Node.Empty, 0] else [Node.Literal(value as uint32), 1];
+            return if (failed) (Node.Empty, 0) else (Node.Literal(value as uint32), 1);
         };
 
         /// @brief The scalar an escape denotes; the position is after the backslash.

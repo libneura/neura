@@ -134,7 +134,7 @@ export let RawSocket = module (
     /// @brief A datagram from the host's [bytes, address, port].
     let datagram_of = func(received: (uint8[list], string, int)) -> Result<Datagram<ips.IpAddr>> {
         let (data, text, port) = received;
-        last sender = ip_of([text, port])?;
+        last sender = ip_of((text, port))?;
         return Result<Datagram<ips.IpAddr>>.Ok(new Datagram<ips.IpAddr>(data, Optional<ips.IpAddr>.Some(sender)));
     };
 );

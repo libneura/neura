@@ -52,7 +52,7 @@ let connected = func(listener: tcp_listener.TcpListener) -> (tcp_stream.TcpStrea
         duration.of_seconds(5)), "connect");
     last peer = result.expect<tcp_stream.TcpStream>(listener.accept(), "accept");
     client.set_write_timeout(duration.of_nanos(1));
-    return [client, peer];
+    return (client, peer);
 };
 
 export let Main = module:program.Entry (

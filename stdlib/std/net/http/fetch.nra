@@ -141,7 +141,7 @@ export let Fetch = module (
         .Pure
         export let with_header = func(name: string, value: string) -> Request {
             last more = copy_pairs(pairs);
-            more.append([name, value]);
+            more.append((name, value));
             return new(method, url, more, body, timeout, credentials);
         };
 
@@ -154,7 +154,7 @@ export let Fetch = module (
         .Pure
         export let with_text = func(content_type: string, text: string) -> Request {
             last more = copy_pairs(pairs);
-            more.append(["Content-Type", content_type]);
+            more.append(("Content-Type", content_type));
             return new(method, url, more, strings.to_bytes(text), timeout, credentials);
         };
 
@@ -286,7 +286,7 @@ export let Fetch = module (
     let pair_up = func(flat: string[list]) -> (string, string)[list] {
         last pairs: (string, string)[list] = new;
         for (let i: int = 0; i + 1 < flat.length; i += 2) {
-            pairs.append([flat[i], flat[i + 1]]);
+            pairs.append((flat[i], flat[i + 1]));
         }
         return pairs;
     };

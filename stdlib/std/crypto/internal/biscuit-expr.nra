@@ -526,7 +526,7 @@ export let BiscuitExpr = module (
                     last external_key = if (key.kind == Kind.Integer)
                         externals.ExternalMapKey.Integer(int64s.parse(key.text)?)
                         else externals.ExternalMapKey.Text(key.text);
-                    out.append([external_key, to_external(term.items[i], depth + 1, nodes)?]);
+                    out.append((external_key, to_external(term.items[i], depth + 1, nodes)?));
                 }
                 return Result<externals.ExternalValue>.Ok(externals.ExternalValue.Map(out));
             },
@@ -672,7 +672,7 @@ export let BiscuitExpr = module (
         for (let i = 0; i < left.items.length; i++) {
             step()?;
             last item = if (left.kind == Kind.Map) new Term(Kind.Array, new([left.keys[i], left.items[i]]), new) else left.items[i];
-            bindings.append([closure.parameter, item]);
+            bindings.append((closure.parameter, item));
             last result = evaluate(closure.body, bindings, step, registry);
             bindings.remove_at(bindings.length - 1);
             if ((as_bool(result?)?) != unanimous) {

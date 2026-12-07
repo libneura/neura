@@ -11,7 +11,7 @@ let AppTests = module (
     /// @brief A request with the given target and one header field.
     let request_of = func(target: string) -> app.Request {
         last headers: (string, string)[list] = new;
-        headers.append(["content-type", "text/plain"]);
+        headers.append(("content-type", "text/plain"));
         return new app.Request("POST", target, headers, strings.to_bytes("héllo"), "127.0.0.1", "https", "r-1");
     };
 
@@ -77,7 +77,7 @@ let AppTests = module (
 
     export let test_streamed_response_keeps_its_producer = func() -> void {
         last fields: (string, string)[list] = new;
-        fields.append(["Content-Type", "text/event-stream"]);
+        fields.append(("Content-Type", "text/event-stream"));
         last streamed = app.stream(200, fields, new func(writer: app.BodyWriter) -> Result<Unit> =>
             writer.write_text("data: one\n\n"));
         test.assert(streamed.is_streamed());

@@ -12,7 +12,7 @@ let evaluate = func(expression: Expression) -> int => match (expression) {
 
 let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
-        let sum = Expression.Sum([Expression.Number(1), Expression.Sum([Expression.Number(2), Expression.Number(3)])]);
+        let sum = Expression.Sum((Expression.Number(1), Expression.Sum((Expression.Number(2), Expression.Number(3)))));
         console.print_line(evaluate(sum).to_string());
         return program.ExitCode.Ok;
     };

@@ -63,12 +63,12 @@ let User = class (
 export let Main = module : program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         let node = new Node(1, new Node(2, nil));
-        let user = new User(7, "Ada", 1.5, [3, true], node);
-        let same = new User(7, "Ada", 1.5, [3, true], new Node(1, new Node(2, nil)));
+        let user = new User(7, "Ada", 1.5, (3, true), node);
+        let same = new User(7, "Ada", 1.5, (3, true), new Node(1, new Node(2, nil)));
         console.print_line(user.to_string());
         console.print_line(user.hash_code().to_string());
         console.print_line((user === same).to_string() + " " + (user == same).to_string());
-        console.print_line(new User(7, "Ada", 1.5, [3, true], nil).to_string());
+        console.print_line(new User(7, "Ada", 1.5, (3, true), nil).to_string());
         return program.ExitCode.Ok;
     };
 );

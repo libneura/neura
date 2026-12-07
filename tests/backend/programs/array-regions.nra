@@ -27,7 +27,7 @@ let maybe_grid = func(present: bool) -> Outcome {
 
 let pair_of_arrays = func() -> (int[], int[]) {
     last row = [3, 4];
-    return [row, row];
+    return (row, row);
 };
 
 let Main = module:program.Entry (

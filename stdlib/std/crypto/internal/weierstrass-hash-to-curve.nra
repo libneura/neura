@@ -77,6 +77,6 @@ export let WeierstrassHashToCurve = module (
         last y1 = field.mul(field.pow(uv3, exponent), uv);
         last y2 = field.mul(y1, root_negative_z);
         last is_square = mp.equal(field.mul(field.sqr(y1), denominator), numerator);
-        return [is_square, mp.select(is_square, y1, y2)];
+        return (is_square, mp.select(is_square, y1, y2));
     };
 );

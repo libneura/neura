@@ -183,7 +183,7 @@ export let Hpack = module (
             if (position < 1 || position > entries()) {
                 trap_with_message("invalid argument: position");
             }
-            return [names[names.length - position], values[names.length - position]];
+            return (names[names.length - position], values[names.length - position]);
         };
 
         /// @brief The fields of one complete header block, in order. `list_limit` bounds the decoded list as
@@ -333,7 +333,7 @@ export let Hpack = module (
                     insert(name, value, name_octets, value_octets, name_good, value_good);
                 }
                 if (!over && !invalid) {
-                    fields.append([name, value]);
+                    fields.append((name, value));
                 }
             }
             if (over) {

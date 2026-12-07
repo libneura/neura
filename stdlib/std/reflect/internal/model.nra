@@ -312,8 +312,8 @@ export let Model = module (
                     for (let j in 2 .. parts.length) {
                         last argument = parts[j];
                         last equal = index_of_byte(argument, 61);
-                        values.append([unescape(argument.slice(0, equal)),
-                            unescape(argument.slice(equal + 1, argument.byte_length))]);
+                        values.append((unescape(argument.slice(0, equal)),
+                            unescape(argument.slice(equal + 1, argument.byte_length))));
                     }
                     tags.append(new Attribute(unescape(parts[1]), values));
                 } else if (tag == "G") {

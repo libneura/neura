@@ -33,7 +33,7 @@ export let Jwt = module (
             last name = claim[0];
             if (name == "exp" || name == "nbf" || name == "iat") {
                 last seconds = numeric_date(name, claim[1])?;
-                dates.append([name, seconds]);
+                dates.append((name, seconds));
             }
         }
         if (dates.length > 0) {

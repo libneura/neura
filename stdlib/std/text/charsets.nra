@@ -160,19 +160,19 @@ export let Charsets = module (
     let read_scalar = func(bytes: uint8[list], offset: int, charset: Charset, width: int, little_endian: bool)
         -> (uint32, int) {
         if (bytes.length - offset < width) {
-            return [InvalidScalar, bytes.length - offset];
+            return (InvalidScalar, bytes.length - offset);
         }
         last unit = read_unit(bytes, offset, width, little_endian);
         if (width == 2 && unit >= 55296 && unit <= 56319 && bytes.length - offset >= 4) {
             last low = read_unit(bytes, offset + 2, 2, little_endian);
             if (low >= 56320 && low <= 57343) {
-                return [65536 + ((unit - 55296) << 10) + (low - 56320), 4];
+                return (65536 + ((unit - 55296) << 10) + (low - 56320), 4);
             }
         }
         if (!scalars.is_valid(unit) || (charset == Charset.Ascii && unit > 127)) {
-            return [InvalidScalar, width];
+            return (InvalidScalar, width);
         }
-        return [unit, width];
+        return (unit, width);
     };
 
     /// @brief Assembles a code unit from bytes in the selected byte order.

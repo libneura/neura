@@ -79,7 +79,7 @@ export let RsaBlinding = module (
         let _ = mp.sub_into(difference, a, b);
         mp.assign_if(odd, a, difference);
         shift_down(a, 0);
-        return [odd, swap];
+        return (odd, swap);
     };
 
     let shift_down = func(number: uint32[list], top: uint32) {

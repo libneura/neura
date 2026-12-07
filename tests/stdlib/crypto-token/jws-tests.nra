@@ -14,7 +14,7 @@ let JwsTests = module (
         last rows = vectors.examples;
         for (let i = 0; i < rows.length; i += 5) {
             if (rows[i] == source) {
-                return [rows[i + 1], rows[i + 2], rows[i + 3], rows[i + 4]];
+                return (rows[i + 1], rows[i + 2], rows[i + 3], rows[i + 4]);
             }
         }
         test.fail("missing JWS vector " + source);

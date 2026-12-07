@@ -65,7 +65,7 @@ export let GrpcWeb = module (
                     return Result<metadata.Metadata>.Err(errors.Error.Parse { kind: errors.ParseErrorKind.Syntax,
                         offset: at, message: "malformed trailer line" });
                 }
-                pairs.append([line.slice(0, colon), strings.trim(line.slice(colon + 1, line.byte_length))]);
+                pairs.append((line.slice(0, colon), strings.trim(line.slice(colon + 1, line.byte_length))));
             }
             at += line.byte_length + 2;
         }

@@ -120,10 +120,10 @@ export let CopiedLocals = module:program.Entry (
         let tupled: (func() -> int)[list] = new;
         let index = 0;
         while (index < 2) {
-            let pair: (int, int) = [index, index + 10];
+            let pair: (int, int) = (index, index + 10);
             let snapshot = pair;
             index = index + 1;
-            pair = [index * 100, index * 100];
+            pair = (index * 100, index * 100);
             tupled.append(new func() -> int => snapshot[0] + snapshot[1]);
         }
         print_all("tuple", tupled);

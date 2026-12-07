@@ -28,9 +28,9 @@ let collatz = func(start: int) -> int {
 };
 
 let describe = func(shape: Shape) -> (string, int) => match (shape) {
-    Shape.Dot => ["dot", 0],
-    Shape.Circle(radius) => ["circle", scale * radius * radius],
-    Shape.Box { width, height } => ["box", width * height],
+    Shape.Dot => ("dot", 0),
+    Shape.Circle(radius) => ("circle", scale * radius * radius),
+    Shape.Box { width, height } => ("box", width * height),
 };
 
 let grow = func(shape: Shape) -> Shape => match (shape) {

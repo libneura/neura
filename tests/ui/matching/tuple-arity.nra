@@ -3,7 +3,7 @@ import * from Std.Core.Optional;
 let Shape = enum (Dot, Line(int), Box { size: (int, int), label: Optional<string> });
 let Tree = enum (Leaf(int), Node(Tree, Tree));
 let Light = enum (Red, Yellow, Green);
-let pair = func(a: Light, b: Light) -> int => match ([a, b]) {
+let pair = func(a: Light, b: Light) -> int => match ((a, b)) {
     (Light.Red, _, _) => 1,
     _ => 3,
 };

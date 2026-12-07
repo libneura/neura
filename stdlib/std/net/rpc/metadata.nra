@@ -193,7 +193,7 @@ export let Metadata = module (
         export let entries = func -> (string, string)[list] {
             last out: (string, string)[list] = new;
             for (let i = 0; i < names.length; i++) {
-                out.append([names[i], values[i]]);
+                out.append((names[i], values[i]));
             }
             return out;
         };

@@ -222,7 +222,7 @@ export let App = module (
             for (let field in headers) {
                 fields.append(field);
             }
-            fields.append([name, value]);
+            fields.append((name, value));
             last copy = new Response(status, fields, body);
             return if (streamed) copy.with_stream(producer) else copy;
         };
@@ -352,7 +352,7 @@ export let App = module (
     /// @brief A response with the given content type and text body.
     let typed = func(status: int, content_type: string, content: string) -> Response {
         last fields: (string, string)[list] = new;
-        fields.append(["Content-Type", content_type]);
+        fields.append(("Content-Type", content_type));
         return new Response(status, fields, strings.to_bytes(content));
     };
 
@@ -555,7 +555,7 @@ export let App = module (
     let pairs_of = func(flat: string[list]) -> (string, string)[list] {
         last pairs: (string, string)[list] = new;
         for (let i = 0; i + 1 < flat.length; i += 2) {
-            pairs.append([flat[i], flat[i + 1]]);
+            pairs.append((flat[i], flat[i + 1]));
         }
         return pairs;
     };

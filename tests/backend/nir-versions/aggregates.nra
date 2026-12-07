@@ -4,8 +4,8 @@ export let Aggregates = module (
 
     export let area = func(shape: Shape) -> (int32, bool) {
         return match (shape) {
-            Shape.Point => [0, false],
-            Shape.Circle(radius) => [3 * radius * radius, true],
+            Shape.Point => (0, false),
+            Shape.Circle(radius) => (3 * radius * radius, true),
         };
     };
 );

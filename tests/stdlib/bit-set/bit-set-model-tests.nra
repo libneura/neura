@@ -55,7 +55,7 @@ let BitSetModelTests = module (
             result.add(value);
             i = i + 1;
         }
-        return [result, model];
+        return (result, model);
     };
 
     let run = func(seed: uint64, operations: int) -> void {

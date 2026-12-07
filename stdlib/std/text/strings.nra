@@ -81,7 +81,7 @@ export let Strings = module (
         let i = 0;
         while (i < length) {
             last lead = s.byte_at(i);
-            values.append([i, decode(s, i)]);
+            values.append((i, decode(s, i)));
             i = i + sequence_length(lead);
         }
         return values;

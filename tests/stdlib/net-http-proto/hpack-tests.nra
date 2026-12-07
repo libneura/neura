@@ -71,7 +71,7 @@ let HpackTests = module (
         test.assert_equal_string("COMPRESSION_ERROR", code(test.assert_err<(string, string)[list]>(
             h2.hpack_decode_fields(bytes([190])))));
         last invalid: (string, string)[list] = new;
-        invalid.append(["Upper", "value"]);
+        invalid.append(("Upper", "value"));
         test.assert_equal_string("PROTOCOL_ERROR", code(test.assert_err<uint8[list]>(h2.hpack_encode_fields(invalid))));
     };
 
@@ -85,7 +85,7 @@ let HpackTests = module (
         test.assert_equal_string("hpack.limit", code(test.assert_err<(string, string)[list]>(
             h2.hpack_decode_fields(strings.to_bytes(strings.repeat("x", 65537))))));
         last fields: (string, string)[list] = new;
-        fields.append(["x", strings.repeat("v", 65536)]);
+        fields.append(("x", strings.repeat("v", 65536)));
         test.assert_equal_string("hpack.limit", code(test.assert_err<uint8[list]>(h2.hpack_encode_fields(fields))));
     };
 );

@@ -98,12 +98,12 @@ arguments, and collection element types.
 <!-- example: check -->
 ```neura
 let measure = func() -> (int, float) {
-    return [42, 0.5];
+    return (42, 0.5);
 };
 
 let (count, weight) = measure();
-const (label, _) = ["answer", count];
-let pair: (string, float) = [label, weight];
+const (label, _) = ("answer", count);
+let pair: (string, float) = (label, weight);
 let description = pair[0];
 ```
 
@@ -753,7 +753,7 @@ let leftmost = func(tree: Tree) -> int => match (tree) {
     Tree.Node(left, _) => leftmost(left),
 };
 
-let pair = func(a: Light, b: Light) -> int => match ([a, b]) {
+let pair = func(a: Light, b: Light) -> int => match ((a, b)) {
     (Light.Red, _) => 1,
     (_, Light.Red) => 2,
     _ => 3,

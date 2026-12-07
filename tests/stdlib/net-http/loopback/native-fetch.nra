@@ -128,15 +128,15 @@ let NativeFetch = module:program.Entry (
         }
         last fields: (string, string)[list] = new;
         if (strings.starts_with(mode, "header:")) {
-            fields.append([strings.slice_from(mode, 7), "test"]);
+            fields.append((strings.slice_from(mode, 7), "test"));
         }
         if (mode == "redirect-headers") {
-            fields.append(["Accept", "text/plain"]);
-            fields.append(["Accept-Language", "en"]);
-            fields.append(["Authorization", "Bearer loopback-test"]);
-            fields.append(["Cookie", "test=1"]);
-            fields.append(["X-Api-Key", "loopback-test"]);
-            fields.append(["Content-Type", "application/octet-stream"]);
+            fields.append(("Accept", "text/plain"));
+            fields.append(("Accept-Language", "en"));
+            fields.append(("Authorization", "Bearer loopback-test"));
+            fields.append(("Cookie", "test=1"));
+            fields.append(("X-Api-Key", "loopback-test"));
+            fields.append(("Content-Type", "application/octet-stream"));
         }
         if (api == "fetch") {
             let request = fetch.request(method, url).with_timeout(limit).with_body(body);

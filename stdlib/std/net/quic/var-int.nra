@@ -84,7 +84,7 @@ export let VarInt = module (
             value = (value << 8) + (bytes[offset + i] as uint64);
             i++;
         }
-        return Result<(uint64, int)>.Ok([value, length]);
+        return Result<(uint64, int)>.Ok((value, length));
     };
 
     /// @brief Traps unless `value` is at most `MaxValue`.

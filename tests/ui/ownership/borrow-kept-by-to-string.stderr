@@ -3,7 +3,7 @@ error[E0462]: 'point' is lent to this with_read callback and cannot be retained 
    |
 18 |     return owner.with_read<string>(func(point: Point) -> string {
    |            ----- this owner lends its target to the callback until it returns
-19 |         let pair: (Point, int) = [point, 1];
+19 |         let pair: (Point, int) = (point, 1);
 20 |         return pair.to_string();
    |                ^^^^^^^^^^^^^^^^
    |

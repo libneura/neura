@@ -136,7 +136,7 @@ let Main = module:program.Entry (
         console.print_line(chain.to_string());
 
         // Through a tuple.
-        let expression = Expression.Sum([Expression.Number(2), Expression.Product([Expression.Number(3), Expression.Number(4)])]);
+        let expression = Expression.Sum((Expression.Number(2), Expression.Product((Expression.Number(3), Expression.Number(4)))));
         console.print_line("evaluate " + evaluate(expression).to_string());
         console.print_line(expression.to_string());
 

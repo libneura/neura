@@ -165,7 +165,7 @@ let H2ReviewTests = module (
                 word = ((data[base] as int) << 24) | ((data[base + 1] as int) << 16) | ((data[base + 2] as int) << 8)
                     | (data[base + 3] as int);
             }
-            out.append([data[at + 3] as int, data[at + 4] as int, stream, length, word]);
+            out.append((data[at + 3] as int, data[at + 4] as int, stream, length, word));
             at += 9 + length;
         }
         return out;
@@ -219,10 +219,10 @@ let H2ReviewTests = module (
 
     let request_fields = func(method: string) -> (string, string)[list] {
         last list: (string, string)[list] = new;
-        list.append([":method", method]);
-        list.append([":scheme", "https"]);
-        list.append([":authority", "example.org"]);
-        list.append([":path", "/"]);
+        list.append((":method", method));
+        list.append((":scheme", "https"));
+        list.append((":authority", "example.org"));
+        list.append((":path", "/"));
         return list;
     };
 

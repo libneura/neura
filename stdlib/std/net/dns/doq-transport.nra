@@ -129,35 +129,35 @@ export let DoqTransport = module (
                     stream = opened;
                 },
                 quic.StreamOutcome.Error(code) => {
-                    return [on_connection(code, "opening a stream"), NoError];
+                    return (on_connection(code, "opening a stream"), NoError);
                 },
             }
             match (quic.stream_write(connection, stream, payload, true, QueryNanos)) {
                 quic.WriteOutcome.Ok(written) => {
                     let (count, ending, code, acknowledged) = written;
                     if (ending != 0) {
-                        return [ended(ending, code), NoError];
+                        return (ended(ending, code), NoError);
                     }
                     // A count the query cannot have is the host's error, never trusted.
                     if (count < 0 || count > payload.length) {
-                        return [failure_of(errors.IoErrorKind.Other, "the query write reported " .. count.to_string()
-                            .. " of " .. payload.length.to_string() .. " bytes sent"), NoError];
+                        return (failure_of(errors.IoErrorKind.Other, "the query write reported " .. count.to_string()
+                            .. " of " .. payload.length.to_string() .. " bytes sent"), NoError);
                     }
                     // A write ends short only when its limit or a cancel stopped it.
                     if (count != payload.length) {
-                        return [failure(12, "sent " .. count.to_string() .. " of " .. payload.length.to_string()
-                            .. " query bytes within 0.5 s"), NoError];
+                        return (failure(12, "sent " .. count.to_string() .. " of " .. payload.length.to_string()
+                            .. " query bytes within 0.5 s"), NoError);
                     }
                 },
                 quic.WriteOutcome.Error(code) => {
-                    return [on_connection(code, if (code == 12) "the query was not sent within 0.5 s" else "sending the query"),
-                        NoError];
+                    return (on_connection(code, if (code == 12) "the query was not sent within 0.5 s" else "sending the query"),
+                        NoError);
                 },
             }
             return match (quic.stream_fill(connection, stream, ReplyLimit, ReplyNanos, true)) {
                 quic.ReadOutcome.Ok(read) => judge(read),
-                quic.ReadOutcome.Error(code) => [on_connection(code, if (code == 12) "no reply within 5 s"
-                    else "reading the reply"), NoError],
+                quic.ReadOutcome.Error(code) => (on_connection(code, if (code == 12) "no reply within 5 s"
+                    else "reading the reply"), NoError),
             };
         };
 
@@ -169,40 +169,40 @@ export let DoqTransport = module (
             if (bytes.length >= 2) {
                 last length = (bytes[0] as int) * 256 + (bytes[1] as int);
                 if (length < messages.HeaderLength) {
-                    return [failure(4, "the reply is shorter than a DNS header"), ProtocolError];
+                    return (failure(4, "the reply is shorter than a DNS header"), ProtocolError);
                 }
                 if (bytes.length >= 2 + length) {
                     if (bytes[2] != 0 as uint8 || bytes[3] != 0 as uint8) {
-                        return [failure(4, "the reply's DNS ID is not 0"), ProtocolError];
+                        return (failure(4, "the reply's DNS ID is not 0"), ProtocolError);
                     }
                     if ((bytes[4] as int) < 128) {
-                        return [failure(4, "the reply is not a response"), ProtocolError];
+                        return (failure(4, "the reply is not a response"), ProtocolError);
                     }
                     if (bytes.length > 2 + length) {
-                        return [failure(4, "bytes follow the reply"), ProtocolError];
+                        return (failure(4, "bytes follow the reply"), ProtocolError);
                     }
                     if (ending == 4) {
                         let message: uint8[list] = new;
                         for (let index = 2; index < bytes.length; index = index + 1) {
                             message.append(bytes[index]);
                         }
-                        return [Result<uint8[list]>.Ok(message), NoError];
+                        return (Result<uint8[list]>.Ok(message), NoError);
                     }
                 }
             }
             if (ending == 4) {
-                return [failure(6, "the stream ended inside the reply"), ProtocolError];
+                return (failure(6, "the stream ended inside the reply"), ProtocolError);
             }
             if (ending == 5) {
                 // An error code outside uint32 is no host error, and never trusted.
                 if (code < 0 || code > 4294967295) {
-                    return [failure_of(errors.IoErrorKind.Other, "reading the reply: the host answered error code "
-                        .. code.to_string()), NoError];
+                    return (failure_of(errors.IoErrorKind.Other, "reading the reply: the host answered error code "
+                        .. code.to_string()), NoError);
                 }
-                return [failure(code as uint32, if (code == 12) "no complete reply within 5 s" else "reading the reply"),
-                    NoError];
+                return (failure(code as uint32, if (code == 12) "no complete reply within 5 s" else "reading the reply"),
+                    NoError);
             }
-            return [ended(ending, code), NoError];
+            return (ended(ending, code), NoError);
         };
 
         /// @brief A failure with the kind `code` stands for, except that a stream the provider cannot open (code

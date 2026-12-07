@@ -556,7 +556,7 @@ export let FloatText = module (
                 exact = false;
             }
         }
-        return [value, exact];
+        return (value, exact);
     };
 
     /// @brief Shifts right by `count` bits, rounding half to even.

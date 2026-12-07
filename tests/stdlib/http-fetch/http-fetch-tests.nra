@@ -41,9 +41,9 @@ let FetchTests = module (
 
     export let test_response_members = func() -> void {
         let pairs: (string, string)[list] = new;
-        pairs.append(["content-type", "text/plain"]);
-        pairs.append(["x-count", "2"]);
-        pairs.append(["X-Count", "3"]);
+        pairs.append(("content-type", "text/plain"));
+        pairs.append(("x-count", "2"));
+        pairs.append(("X-Count", "3"));
         let response = new http.Response(404, pairs, strings.to_bytes("missing"));
         test.assert(!response.ok());
         test.assert_equal_string("missing", test.assert_ok<string>(response.text()));

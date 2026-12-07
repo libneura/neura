@@ -852,7 +852,7 @@ export let Desktop = module (
         export let dispatch = func(call: Call) -> (uint32, uint8[list]) {
             last index = find(call.operation);
             if (index < 0) {
-                return [13 as uint32, strings.to_bytes("unsupported: operation " .. call.operation)];
+                return (13 as uint32, strings.to_bytes("unsupported: operation " .. call.operation));
             }
             return outcome(routes[index].handler(call));
         };
@@ -1443,8 +1443,8 @@ export let Desktop = module (
     /// message.
     let outcome = func(result: Result<uint8[list]>) -> (uint32, uint8[list]) {
         return match (result) {
-            Result.Ok(reply) => [0 as uint32, reply],
-            Result.Err(problem) => [100 as uint32, strings.to_bytes(errors.message(problem))],
+            Result.Ok(reply) => (0 as uint32, reply),
+            Result.Err(problem) => (100 as uint32, strings.to_bytes(errors.message(problem))),
         };
     };
 

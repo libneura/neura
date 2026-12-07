@@ -13,7 +13,7 @@ let Account = class (
     export let deposit = func(amount: int) {
         last before = balance;
         balance = balance + amount;
-        changed.emit([before, balance]);
+        changed.emit((before, balance));
     };
 );
 

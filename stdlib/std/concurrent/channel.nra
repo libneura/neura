@@ -139,7 +139,7 @@ export let Channel = module (
         }
         last state: State = new(Seal.Token);
         raw_open<T>(state, capacity as int64);
-        return [new Sender<T>(Seal.Token, state), new Receiver<T>(Seal.Token, state), new Closer<T>(Seal.Token, state)];
+        return (new Sender<T>(Seal.Token, state), new Receiver<T>(Seal.Token, state), new Closer<T>(Seal.Token, state));
     };
 
     let raw_open = func<T>(state: State, capacity: int64) scheduler("channel.open");

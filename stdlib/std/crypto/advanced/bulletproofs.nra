@@ -311,7 +311,7 @@ export let Bulletproofs = module (
         words.append_all(proof, encoded_tx_blind);
         words.append_all(proof, encoded_e_blind);
         let _ = prove_inner_product(gens, transcript, left_constant, right_constant, group.scalar_invert(y), w, proof)?;
-        return Result<(uint8[list][list], uint8[list])>.Ok([encoded_values, proof]);
+        return Result<(uint8[list][list], uint8[list])>.Ok((encoded_values, proof));
     };
 
     let word_bytes = func(value: uint64) -> uint8[list] {
@@ -483,7 +483,7 @@ export let Bulletproofs = module (
     export let prove_with = func(transcript: merlin.Transcript, bits: int, value: uint64,
         blinding: uint8[list], random: uint8[list]) -> Result<(uint8[list], uint8[list])> {
         last result = prove_aggregate_with(transcript, bits, new([value]), new([blinding]), random)?;
-        return Result<(uint8[list], uint8[list])>.Ok([result[0][0], result[1]]);
+        return Result<(uint8[list], uint8[list])>.Ok((result[0][0], result[1]));
     };
 
     /// @brief Proves one value using fresh operating system randomness for the proof.
@@ -492,7 +492,7 @@ export let Bulletproofs = module (
     export let prove = func(transcript: merlin.Transcript, bits: int, value: uint64, blinding: uint8[list])
         -> Result<(uint8[list], uint8[list])> {
         last result = prove_aggregate(transcript, bits, new([value]), new([blinding]))?;
-        return Result<(uint8[list], uint8[list])>.Ok([result[0][0], result[1]]);
+        return Result<(uint8[list], uint8[list])>.Ok((result[0][0], result[1]));
     };
 
     /// @brief Verifies one Dalek range proof deterministically by checking both group equations.

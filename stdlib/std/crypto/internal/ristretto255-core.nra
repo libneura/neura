@@ -74,7 +74,7 @@ export let Ristretto255Core = module (
             last flipped = mp.equal(check, neg_u);
             last imaginary = mp.equal(check, field.mul(neg_u, sqrt_m1));
             last corrected = mp.select(flipped | imaginary, field.mul(sqrt_m1, root), root);
-            return [direct | flipped, absolute(corrected)];
+            return (direct | flipped, absolute(corrected));
         };
 
         /// @brief Decodes only canonical public encodings.

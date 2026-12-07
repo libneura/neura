@@ -928,7 +928,7 @@ export let Jwe = module (
         if (iv.length != 12 || tag.length != 16) {
             return jose.fail<(uint8[list], uint8[list])>(InvalidJwe, "incorrect JWE AES-GCM wrapping IV or tag length");
         }
-        return Result<(uint8[list], uint8[list])>.Ok([iv, tag]);
+        return Result<(uint8[list], uint8[list])>.Ok((iv, tag));
     };
 
     let check_gcm_material = func(enc: ContentEncryption, cek, content_iv, wrapping_iv: uint8[list]) {
@@ -946,7 +946,7 @@ export let Jwe = module (
         }
         defer words.wipe(kek);
         last sealed_bytes = new aes_gcm.AesGcm(kek).seal(wrapping_iv, cek, new);
-        return [words.slice(sealed_bytes, 0, cek.length), words.slice(sealed_bytes, cek.length, sealed_bytes.length)];
+        return (words.slice(sealed_bytes, 0, cek.length), words.slice(sealed_bytes, cek.length, sealed_bytes.length));
     };
 
     let seal_gcm = func(key: GcmWrappingKey, plaintext, cek, content_iv, wrapping_iv: uint8[list]) -> Result<string> {
@@ -1025,7 +1025,7 @@ export let Jwe = module (
         if (salt.length < 8) {
             return jose.fail<(uint8[list], int)>(InvalidJwe, "JWE PBES2 salt input must be at least 8 bytes");
         }
-        return Result<(uint8[list], int)>.Ok([salt, iterations]);
+        return Result<(uint8[list], int)>.Ok((salt, iterations));
     };
 
     let derive_pbes2 = func(key: Pbes2Key, salt_input: uint8[list], iterations: int) -> uint8[list] {

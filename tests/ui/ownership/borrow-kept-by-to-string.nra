@@ -16,7 +16,7 @@ let Point = class (
 
 let run = func(owner: UniquePointer<Point>) -> string {
     return owner.with_read<string>(func(point: Point) -> string {
-        let pair: (Point, int) = [point, 1];
+        let pair: (Point, int) = (point, 1);
         return pair.to_string();
     });
 };

@@ -81,7 +81,7 @@ let Closures = module:program.Entry (
         assert_equal(105, nested(2)(3));
         assert_equal(12, func(x: int) -> int { return x * 2; }(6));
         let (callback, argument) = func(offset: int) -> (func(int) -> int, int) {
-            return [make_adder(offset), 3];
+            return (make_adder(offset), 3);
         }(9);
         assert_equal(12, callback(argument));
         console.print_line("closures passed");

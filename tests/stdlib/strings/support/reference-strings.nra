@@ -83,7 +83,7 @@ export let ReferenceStrings = module (
         let i = 0;
         while (i < length) {
             let lead = s.byte_at(i);
-            values.append([i, decode(s, i)]);
+            values.append((i, decode(s, i)));
             i = i + sequence_length(lead);
         }
         return values;

@@ -589,7 +589,7 @@ export let H2 = module (
     export let hpack_encode = func(fields: header_map.Headers) -> Result<uint8[list]> {
         last pairs: (string, string)[list] = new;
         for (let i in 0 .. fields.size()) {
-            pairs.append([strings.to_ascii_lower(fields.name_at(i)), fields.value_at(i)]);
+            pairs.append((strings.to_ascii_lower(fields.name_at(i)), fields.value_at(i)));
         }
         return hpack_encode_fields(pairs);
     };
@@ -643,7 +643,7 @@ export let H2 = module (
                 }
                 last pairs: (string, string)[list] = new;
                 for (let i = 0; i < fields.length; i += 2) {
-                    pairs.append([fields[i], fields[i + 1]]);
+                    pairs.append((fields[i], fields[i + 1]));
                 }
                 return Result<(string, string)[list]>.Ok(pairs);
             },
@@ -1148,13 +1148,13 @@ export let H2 = module (
             -> Result<messages.HttpResponse<uint8[list]>> {
             last fields: (string, string)[list] = new;
             last host = request.headers.get("host");
-            fields.append([":method", request.method_name()]);
-            fields.append([":scheme", scheme]);
-            fields.append([":authority", match (host) {
+            fields.append((":method", request.method_name()));
+            fields.append((":scheme", scheme));
+            fields.append((":authority", match (host) {
                 Optional.Some(named) => named,
                 Optional.None => authority,
-            }]);
-            fields.append([":path", request.target]);
+            }));
+            fields.append((":path", request.target));
             append_regular(fields, request.headers);
             last stream = open_stream(fields, request.body.length == 0, max_body)?;
             match (read_response(stream, request.body)) {
@@ -1809,7 +1809,7 @@ export let H2 = module (
     let answer = func(connection: session.Session, stream: session.Stream,
         response: messages.HttpResponse<uint8[list]>) -> Result<Unit> {
         last fields: (string, string)[list] = new;
-        fields.append([":status", response.status.to_string()]);
+        fields.append((":status", response.status.to_string()));
         append_regular(fields, response.headers);
         last trailer_fields: (string, string)[list] = new;
         append_regular(trailer_fields, response.trailers);
@@ -2195,7 +2195,7 @@ export let H2 = module (
             Optional.Some(asked) => {
                 if (asked is guard: WaitGuard) {
                     last previous: (Optional<duration.Duration>, Optional<duration.Duration>) =
-                        [guard.stream_wait, guard.stream_deadline];
+                        (guard.stream_wait, guard.stream_deadline);
                     if (optional.is_some<duration.Duration>(wait)) {
                         guard.stream_wait = wait;
                     }
@@ -2208,7 +2208,7 @@ export let H2 = module (
             Optional.None => {},
         }
         last none: (Optional<duration.Duration>, Optional<duration.Duration>) =
-            [Optional<duration.Duration>.None, Optional<duration.Duration>.None];
+            (Optional<duration.Duration>.None, Optional<duration.Duration>.None);
         return none;
     };
 
@@ -2245,7 +2245,7 @@ export let H2 = module (
                 || name == "transfer-encoding" || name == "upgrade" || (name == "te" && value != "trailers")) {
                 continue;
             }
-            fields.append([name, value]);
+            fields.append((name, value));
         }
     };
 

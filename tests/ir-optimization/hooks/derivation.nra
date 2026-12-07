@@ -121,7 +121,7 @@ let Rows = module (
     };
 
     export let tuple = func(s: Session) -> (Session, int32) {
-        return [s, 1];
+        return (s, 1);
     };
 
     export let equality = func(a: Session, b: Session) -> bool {

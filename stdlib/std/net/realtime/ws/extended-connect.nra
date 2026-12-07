@@ -200,7 +200,7 @@ export let ExtendedConnect = module (
         }
         last fields: (string, string)[list] = new;
         for (let header in request_headers(client.scheme == "https", client.authority, path, protocols, "", "")) {
-            fields.append([header.name, header.value]);
+            fields.append((header.name, header.value));
         }
         last stream = client.open_stream(fields, false, 2147483647)?;
         match (stream.next()) {

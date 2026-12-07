@@ -167,7 +167,7 @@ export let TreeMap = module (
             last result: (K, V)[list] = new;
             let node = leftmost(root);
             while (node != nil) {
-                last item: (K, V) = [node.key, node.value];
+                last item: (K, V) = (node.key, node.value);
                 result.append(item);
                 node = successor(node);
             }
@@ -321,7 +321,7 @@ export let TreeMap = module (
                 trap_with_message("no such element");
             }
             last node = leftmost_present<K, V>(start);
-            last item: (K, V) = [node.key, node.value];
+            last item: (K, V) = (node.key, node.value);
             return item;
         };
 
@@ -332,7 +332,7 @@ export let TreeMap = module (
                 trap_with_message("no such element");
             }
             last node = rightmost_present(start);
-            last item: (K, V) = [node.key, node.value];
+            last item: (K, V) = (node.key, node.value);
             return item;
         };
 
@@ -344,7 +344,7 @@ export let TreeMap = module (
                 trap_with_message("no such element");
             }
             last node = leftmost_present<K, V>(start);
-            last item: (K, V) = [node.key, node.value];
+            last item: (K, V) = (node.key, node.value);
             unlink(node);
             return item;
         };
@@ -357,7 +357,7 @@ export let TreeMap = module (
                 trap_with_message("no such element");
             }
             last node = rightmost_present(start);
-            last item: (K, V) = [node.key, node.value];
+            last item: (K, V) = (node.key, node.value);
             unlink(node);
             return item;
         };
@@ -368,7 +368,7 @@ export let TreeMap = module (
             last result: (K, V)[list] = new;
             let node = ceiling_node(from, true);
             while (node != nil && compare(to, node.key) == ordering.Ordering.Greater) {
-                last item: (K, V) = [node.key, node.value];
+                last item: (K, V) = (node.key, node.value);
                 result.append(item);
                 node = successor(node);
             }
@@ -391,7 +391,7 @@ export let TreeMap = module (
             last result: (K, V)[list] = new;
             let node = rightmost(root);
             while (node != nil) {
-                last item: (K, V) = [node.key, node.value];
+                last item: (K, V) = (node.key, node.value);
                 result.append(item);
                 node = predecessor(node);
             }
@@ -765,7 +765,7 @@ export let TreeMap = module (
             if (node == nil) {
                 return optional.Optional<(K, V)>.None;
             }
-            last item: (K, V) = [node.key, node.value];
+            last item: (K, V) = (node.key, node.value);
             return optional.Optional<(K, V)>.Some(item);
         };
 
@@ -846,7 +846,7 @@ export let TreeMap = module (
             }
             last node = upcoming;
             upcoming = successor_node<K, V>(node);
-            last item: (K, V) = [node.key, node.value];
+            last item: (K, V) = (node.key, node.value);
             return item;
         };
 

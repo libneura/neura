@@ -392,7 +392,7 @@ let App = module:program.Entry (
         let policy: any = typed;
         let empty: any = nil;
         let object: any = new Session();
-        let materials: (uint32, uint64, string, class) = [Group.tag, Group.bits, Group.text, Group.reference];
+        let materials: (uint32, uint64, string, class) = (Group.tag, Group.bits, Group.text, Group.reference);
         let box: Box = new;
         box.item = object;
         global = "line\n\"quoted\"é";
@@ -866,7 +866,7 @@ let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         let tree = Tree.Node(Tree.Leaf(1), Tree.Node(Tree.Leaf(2), Tree.Leaf(3)));
         let flat = Flat.Pair(2, 3);
-        let pair: (int, string) = [4, "x"];
+        let pair: (int, string) = (4, "x");
         let items = [tree, tree];
         console.print_line(tree.to_string() + " " + (tree === tree).to_string() + " " + (tree.hash_code() == tree.hash_code()).to_string());
         console.print_line(show(flat) + " " + (flat === flat).to_string());

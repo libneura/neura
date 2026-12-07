@@ -312,7 +312,7 @@ export let DcapCollateral = module (
         if (seen != 524286 || !constant_time.ct_eq(cpu_svn, svns)) {
             return failure<(uint8[list], int)>("incomplete or inconsistent Intel PCK TCB");
         }
-        return Result<(uint8[list], int)>.Ok([svns, pce_svn]);
+        return Result<(uint8[list], int)>.Ok((svns, pce_svn));
     };
 
     let check_platform_configuration = func(value: der.Element) -> Result<Unit> {

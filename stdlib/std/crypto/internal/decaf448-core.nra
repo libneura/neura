@@ -46,7 +46,7 @@ export let Decaf448Core = module (
         let sqrt_ratio = func(u, v: uint32[list]) -> (uint32, uint32[list]) {
             last root = field.mul(u, field.pow(field.mul(u, v), exponent));
             last check = field.mul(v, field.sqr(root));
-            return [mp.equal(check, u), absolute(root)];
+            return (mp.equal(check, u), absolute(root));
         };
 
         export let identity = func -> edwards.Point => ed.identity();

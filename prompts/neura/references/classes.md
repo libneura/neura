@@ -156,7 +156,7 @@ let Point = class (
 let (width, height) = 640, 480;                          // one value per name
 const (origin, corner): (Point, Point) = new, new;        // each value gets its element type
 let (name, scale): (string, float64) = "zoom", 2.0;
-let (a, b) = [1, 2];                                      // one value: the tuple itself
+let (a, b) = (1, 2);                                      // one value: the tuple itself
 ```
 
 - Two or more values: one per name (`E0436` otherwise), evaluated left to right before any name is bound. An annotation must be a tuple type (`E0437`).

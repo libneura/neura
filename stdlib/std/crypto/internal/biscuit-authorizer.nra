@@ -486,19 +486,19 @@ export let BiscuitAuthorizer = module (
         let infix_operator = func -> (int, int, int) {
             skip_space();
             last operators: (string, int, int)[] = [
-                ["||", 24, 1], ["&&", 23, 2],
-                ["===", 4, 3], ["!==", 20, 3], ["==", 21, 3], ["!=", 22, 3],
-                ["<=", 2, 3], [">=", 3, 3], ["<", 0, 3], [">", 1, 3],
-                ["^", 19, 4], ["|", 18, 5], ["&", 17, 6],
-                ["+", 9, 7], ["-", 10, 7], ["*", 11, 8], ["/", 12, 8]
+                ("||", 24, 1), ("&&", 23, 2),
+                ("===", 4, 3), ("!==", 20, 3), ("==", 21, 3), ("!=", 22, 3),
+                ("<=", 2, 3), (">=", 3, 3), ("<", 0, 3), (">", 1, 3),
+                ("^", 19, 4), ("|", 18, 5), ("&", 17, 6),
+                ("+", 9, 7), ("-", 10, 7), ("*", 11, 8), ("/", 12, 8)
             ];
             for (let item in operators) {
                 let (token, code, power) = item;
                 if (looking_at(token)) {
-                    return [code, power, token.byte_length];
+                    return (code, power, token.byte_length);
                 }
             }
-            return [-1, 0, 0];
+            return (-1, 0, 0);
         };
 
         let method_code = func(method: string) -> int {

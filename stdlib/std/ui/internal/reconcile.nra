@@ -61,51 +61,51 @@ export let Reconcile = module (
                 OpKind.Handler => "handler",
                 OpKind.Property => "property",
             };
-            fields.append(["op", json.JsonValue.Text(op_name)]);
-            fields.append(["id", integer(id as uint64)]);
+            fields.append(("op", json.JsonValue.Text(op_name)));
+            fields.append(("id", integer(id as uint64)));
             match (kind) {
                 OpKind.Element => {
-                    fields.append(["parent", integer(parent as uint64)]);
-                    fields.append(["before", anchor(before)]);
-                    fields.append(["name", json.JsonValue.Text(name)]);
-                    fields.append(["svg", json.JsonValue.Boolean(svg)]);
+                    fields.append(("parent", integer(parent as uint64)));
+                    fields.append(("before", anchor(before)));
+                    fields.append(("name", json.JsonValue.Text(name)));
+                    fields.append(("svg", json.JsonValue.Boolean(svg)));
                 },
                 OpKind.Text => {
-                    fields.append(["parent", integer(parent as uint64)]);
-                    fields.append(["before", anchor(before)]);
-                    fields.append(["value", json.JsonValue.Text(value)]);
+                    fields.append(("parent", integer(parent as uint64)));
+                    fields.append(("before", anchor(before)));
+                    fields.append(("value", json.JsonValue.Text(value)));
                 },
                 OpKind.Move => {
-                    fields.append(["parent", integer(parent as uint64)]);
-                    fields.append(["before", anchor(before)]);
+                    fields.append(("parent", integer(parent as uint64)));
+                    fields.append(("before", anchor(before)));
                 },
                 OpKind.SetText => {
-                    fields.append(["value", json.JsonValue.Text(value)]);
+                    fields.append(("value", json.JsonValue.Text(value)));
                 },
                 OpKind.Attribute => {
-                    fields.append(["name", json.JsonValue.Text(name)]);
-                    fields.append(["value", if (present) json.JsonValue.Text(value) else json.JsonValue.Null]);
+                    fields.append(("name", json.JsonValue.Text(name)));
+                    fields.append(("value", if (present) json.JsonValue.Text(value) else json.JsonValue.Null));
                 },
                 OpKind.Variable => {
-                    fields.append(["name", json.JsonValue.Text(name)]);
+                    fields.append(("name", json.JsonValue.Text(name)));
                     if (present) {
                         last parts: (string, json.JsonValue)[list] = new();
-                        parts.append(["number", json.number_of_float64(number)]);
-                        parts.append(["unit", json.JsonValue.Text(unit)]);
-                        fields.append(["value", json.JsonValue.Object(parts)]);
+                        parts.append(("number", json.number_of_float64(number)));
+                        parts.append(("unit", json.JsonValue.Text(unit)));
+                        fields.append(("value", json.JsonValue.Object(parts)));
                     } else {
-                        fields.append(["value", json.JsonValue.Null]);
+                        fields.append(("value", json.JsonValue.Null));
                     }
                 },
                 OpKind.Handler => {
-                    fields.append(["event", json.JsonValue.Text(name)]);
-                    fields.append(["handler", if (present) integer(handler) else json.JsonValue.Null]);
-                    fields.append(["preventDefault", json.JsonValue.Boolean(prevent_default)]);
-                    fields.append(["stopPropagation", json.JsonValue.Boolean(stop_propagation)]);
+                    fields.append(("event", json.JsonValue.Text(name)));
+                    fields.append(("handler", if (present) integer(handler) else json.JsonValue.Null));
+                    fields.append(("preventDefault", json.JsonValue.Boolean(prevent_default)));
+                    fields.append(("stopPropagation", json.JsonValue.Boolean(stop_propagation)));
                 },
                 OpKind.Property => {
-                    fields.append(["name", json.JsonValue.Text(name)]);
-                    fields.append(["value", if (boolean) json.JsonValue.Boolean(flag) else json.JsonValue.Text(value)]);
+                    fields.append(("name", json.JsonValue.Text(name)));
+                    fields.append(("value", if (boolean) json.JsonValue.Boolean(flag) else json.JsonValue.Text(value)));
                 },
                 OpKind.Remove => {},
             }
@@ -245,10 +245,10 @@ export let Reconcile = module (
                 last fields = members_of(attribute);
                 last slot = member(fields, "slot");
                 if (optional.is_some<json.JsonValue>(slot)) {
-                    result.attributes.append(["", "", number_of(optional.expect<json.JsonValue>(slot, "slot"))]);
+                    result.attributes.append(("", "", number_of(optional.expect<json.JsonValue>(slot, "slot"))));
                 } else {
-                    result.attributes.append([text_of(required(fields, "name")), text_of(required(fields, "value")),
-                        -1]);
+                    result.attributes.append((text_of(required(fields, "name")), text_of(required(fields, "value")),
+                        -1));
                 }
             }
             for (let child in items_of(required(members, "children"))) {
@@ -691,7 +691,7 @@ export let Reconcile = module (
                     count(state);
                     for (let attribute in node.attributes) {
                         if (attribute[2] < 0) {
-                            element.attributes.append([attribute[0], attribute[1]]);
+                            element.attributes.append((attribute[0], attribute[1]));
                         } else {
                             bind(fragment.slots[attribute[2] as int], attribute[2] as uint32,
                                 values[attribute[2] as int], element, state);
@@ -715,24 +715,24 @@ export let Reconcile = module (
                 if (value is storage.Payload<string>) {
                     last text = (value as storage.Payload<string>).value;
                     value_bytes(state, text, index);
-                    element.attributes.append([slot.name, text]);
+                    element.attributes.append((slot.name, text));
                 } else if (value is storage.Payload<Optional<string>>) {
                     last chosen = (value as storage.Payload<Optional<string>>).value;
                     if (optional.is_some<string>(chosen)) {
                         last text = optional.expect<string>(chosen, "attribute");
                         value_bytes(state, text, index);
-                        element.attributes.append([slot.name, text]);
+                        element.attributes.append((slot.name, text));
                     }
                 } else if (value is storage.Payload<ui.Url>) {
                     last text = (value as storage.Payload<ui.Url>).value.text;
                     value_bytes(state, text, index);
-                    element.attributes.append([slot.name, text]);
+                    element.attributes.append((slot.name, text));
                 } else {
                     trap_with_message("invalid UI attribute value");
                 }
             } else if (slot.kind == "flag") {
                 if ((value as storage.Payload<bool>).value) {
-                    element.attributes.append([slot.name, ""]);
+                    element.attributes.append((slot.name, ""));
                 }
             } else if (slot.kind == "property") {
                 if (value is storage.Payload<bool>) {
@@ -743,7 +743,7 @@ export let Reconcile = module (
                     element.properties.append(new Property(slot.name, false, false, text));
                 }
             } else if (slot.kind == "custom-property") {
-                element.variables.append([slot.name, (value as storage.Payload<ui.CssValue>).value]);
+                element.variables.append((slot.name, (value as storage.Payload<ui.CssValue>).value));
             } else if (slot.kind == "handler") {
                 last listener = new Listener(slot.name, slot.prevent_default, slot.stop_propagation, value);
                 listener.component = state.component;

@@ -51,8 +51,8 @@ let Classes = module:program.Entry (
         items.append(nil);
         test.assert(items.version == version + 1);
 
-        let pair: (int, bool) = [23, true];
-        let another: (int, bool) = [23, true];
+        let pair: (int, bool) = (23, true);
+        let another: (int, bool) = (23, true);
         test.assert(pair.equals(another) && pair.hash_code() == 2905);
         test.assert(pair.to_string() == "[23, true]");
         let names: string[list] = new(["a", "b"]);

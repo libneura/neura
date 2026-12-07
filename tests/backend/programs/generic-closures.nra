@@ -58,7 +58,7 @@ let GenericClosures = module:program.Entry (
         };
         export let bind = func<U>(suffix: U) -> func(T) -> (T, U) {
             return new func(value: T) -> (T, U) {
-                return [transform(value), suffix];
+                return (transform(value), suffix);
             };
         };
     );

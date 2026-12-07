@@ -115,7 +115,7 @@ let SequenceTests = module (
     export let test_sorted_reversed_distinct = func() -> void {
         test.assert_equal_string("[1, 2, 3, 5]", list(new([3, 5, 1, 2])).sorted(int32.compare).to_list().to_string());
         // Stable: equal keys keep their order.
-        let pairs = sequence.from_list<(int, string)>(new([[2, "a"], [1, "b"], [2, "c"], [1, "d"]])).sorted(
+        let pairs = sequence.from_list<(int, string)>(new([(2, "a"), (1, "b"), (2, "c"), (1, "d")])).sorted(
             func(x: (int, string), y: (int, string)) -> ordering.Ordering {
                 return int32.compare(x[0], y[0]);
             }).to_list();
@@ -213,7 +213,7 @@ let SequenceTests = module (
         let by_first = func(x: (int, string), y: (int, string)) -> ordering.Ordering {
             return int32.compare(x[0], y[0]);
         };
-        let items: (int, string)[list] = new([[2, "a"], [1, "b"], [2, "c"], [1, "d"]]);
+        let items: (int, string)[list] = new([(2, "a"), (1, "b"), (2, "c"), (1, "d")]);
         let low = test.assert_some<(int, string)>(sequence.from_list<(int, string)>(items).min(by_first));
         let high = test.assert_some<(int, string)>(sequence.from_list<(int, string)>(items).max(by_first));
         test.assert_equal_string("[1, b]", low.to_string());

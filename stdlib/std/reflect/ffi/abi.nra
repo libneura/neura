@@ -231,7 +231,7 @@ export let Abi = module (
             last size = member_size(member, on);
             last align = member_align(member, on);
             offset = round_up(offset, align);
-            offsets.append([member.name, offset]);
+            offsets.append((member.name, offset));
             offset = offset + size;
             alignment = if (align > alignment) align else alignment;
         }
@@ -301,7 +301,7 @@ export let Abi = module (
             last start = base + described.offsets[i][1];
             for (let k in 0 .. member.count) {
                 if (member.nested == nil) {
-                    into.append([member.scalar, start + k * size_of(member.scalar, on)]);
+                    into.append((member.scalar, start + k * size_of(member.scalar, on)));
                 } else {
                     flatten(member.nested, on, start + k * layout(member.nested, on).size, into);
                 }

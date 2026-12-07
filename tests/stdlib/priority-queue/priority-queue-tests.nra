@@ -33,7 +33,7 @@ let PriorityQueueTests = module (
         let items: (int, int)[list] = new;
         let i = 0;
         while (i < 24) {
-            items.append([(i * 7) % 4, i]);
+            items.append(((i * 7) % 4, i));
             i = i + 1;
         }
         return items;
@@ -93,7 +93,7 @@ let PriorityQueueTests = module (
         test.assert_equal_string("[0, 4, 8, 16, 20]", ids(first));
         i = 24;
         while (i < 29) {
-            items.enqueue([i % 3, i]);
+            items.enqueue((i % 3, i));
             i = i + 1;
         }
         items.validate();

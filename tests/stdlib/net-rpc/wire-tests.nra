@@ -281,9 +281,9 @@ let WireTests = module (
         test.assert_err<unit.Unit>(m.add_binary("nobin", new));
         // Padded and unpadded, and comma-joined values.
         last received: (string, string)[list] = new;
-        received.append(["Trace-Bin", "AAH+/w==,AAH+/w"]);
-        received.append([":path", "/x/y"]);
-        received.append(["bad", "line\nbreak"]);
+        received.append(("Trace-Bin", "AAH+/w==,AAH+/w"));
+        received.append((":path", "/x/y"));
+        received.append(("bad", "line\nbreak"));
         last parsed = meta.from_entries(received);
         test.assert_equal<int>(1, parsed.size());
         last parts = test.assert_ok<uint8[list][list]>(parsed.get_binary("trace-bin"));

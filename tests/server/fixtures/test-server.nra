@@ -103,8 +103,8 @@ let TestServer = module:program.Entry (
         if (request.path == "/echo" && request.method == "POST") {
             last kind = optional.value_or<string>(request.header("content-type"), "application/octet-stream");
             last fields: (string, string)[list] = new;
-            fields.append(["Content-Type", kind]);
-            fields.append(["X-Body-Length", request.body.length.to_string()]);
+            fields.append(("Content-Type", kind));
+            fields.append(("X-Body-Length", request.body.length.to_string()));
             return Result<app.Response>.Ok(new app.Response(201, fields, request.body));
         }
         if (request.path == "/config") {
@@ -153,7 +153,7 @@ let TestServer = module:program.Entry (
             // query: chunk count; each chunk is 1,000 bytes; one pause of 300 ms after the first.
             last count = results.value_or<int32>(int32.parse(request.query), 0);
             last fields: (string, string)[list] = new;
-            fields.append(["Content-Type", "application/octet-stream"]);
+            fields.append(("Content-Type", "application/octet-stream"));
             return Result<app.Response>.Ok(app.stream(200, fields, new func(writer: app.BodyWriter) -> Result<Unit> {
                 last chunk: uint8[list] = new;
                 for (let i = 0; i < 1000; i++) {

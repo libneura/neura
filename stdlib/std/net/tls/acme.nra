@@ -290,8 +290,8 @@ export let Acme = module (
         export let register_account = func(contacts: string[list], terms_agreed: bool) -> Result<string> {
             ready()?;
             last payload = json.write(json.JsonValue.Object(new([
-                ["contact", json.JsonValue.Array(json_texts(contacts))],
-                ["termsOfServiceAgreed", json.JsonValue.Boolean(terms_agreed)]
+                ("contact", json.JsonValue.Array(json_texts(contacts))),
+                ("termsOfServiceAgreed", json.JsonValue.Boolean(terms_agreed))
             ])));
             last response = post(register_url, payload, true)?;
             last location = location_of(response)?;
@@ -312,11 +312,11 @@ export let Acme = module (
                     return fail<string>("acme.order", "a DNS identifier must not be empty");
                 }
                 identifiers.append(json.JsonValue.Object(new([
-                    ["type", json.JsonValue.Text("dns")], ["value", json.JsonValue.Text(domain)]
+                    ("type", json.JsonValue.Text("dns")), ("value", json.JsonValue.Text(domain))
                 ])));
             }
             ready()?;
-            last payload = json.write(json.JsonValue.Object(new([["identifiers", json.JsonValue.Array(identifiers)]])));
+            last payload = json.write(json.JsonValue.Object(new([("identifiers", json.JsonValue.Array(identifiers))])));
             last location = location_of(post(order_url, payload, false)?)?;
             return checked_url(directory_url, location);
         };
@@ -344,7 +344,7 @@ export let Acme = module (
             }
             last order = jose.parse_object(fetch_resource(order_url)?, "acme.order")?;
             last target = jose.required_text(order, "finalize", "acme.order")?;
-            last payload = json.write(json.JsonValue.Object(new([["csr", json.JsonValue.Text(jose.encode(csr_der))]])));
+            last payload = json.write(json.JsonValue.Object(new([("csr", json.JsonValue.Text(jose.encode(csr_der)))])));
             return response_text(post(target, payload, false)?);
         };
 
@@ -417,13 +417,13 @@ export let Acme = module (
             }
             for (let attempt in 0 .. 2) {
                 last protected_fields: (string, json.JsonValue)[list] = new([
-                    ["alg", json.JsonValue.Text(signer.algorithm)], ["nonce", json.JsonValue.Text(take_nonce()?)],
-                    ["url", json.JsonValue.Text(url)]
+                    ("alg", json.JsonValue.Text(signer.algorithm)), ("nonce", json.JsonValue.Text(take_nonce()?)),
+                    ("url", json.JsonValue.Text(url))
                 ]);
                 if (use_jwk) {
-                    protected_fields.append(["jwk", json.JsonValue.Object(account_key)]);
+                    protected_fields.append(("jwk", json.JsonValue.Object(account_key)));
                 } else {
-                    protected_fields.append(["kid", json.JsonValue.Text(account_url)]);
+                    protected_fields.append(("kid", json.JsonValue.Text(account_url)));
                 }
                 last encoded_header = jose.encode(strings.to_bytes(json.write(json.JsonValue.Object(protected_fields))));
                 last encoded_body = jose.encode(strings.to_bytes(payload));
@@ -432,8 +432,8 @@ export let Acme = module (
                     return fail<http.Response>("acme.signature", "the account signer returned an empty signature");
                 }
                 last envelope = json.write(json.JsonValue.Object(new([
-                    ["protected", json.JsonValue.Text(encoded_header)], ["payload", json.JsonValue.Text(encoded_body)],
-                    ["signature", json.JsonValue.Text(jose.encode(signature))]
+                    ("protected", json.JsonValue.Text(encoded_header)), ("payload", json.JsonValue.Text(encoded_body)),
+                    ("signature", json.JsonValue.Text(jose.encode(signature)))
                 ])));
                 last request = new http.ClientRequest("POST", url);
                 request.headers.add("Content-Type", "application/jose+json");
@@ -491,13 +491,13 @@ export let Acme = module (
     let public_fields = func(signer: AccountSigner, thumbprint: string) -> Result<(string, json.JsonValue)[list]> {
         last fields = jose.parse_object(signer.public_jwk, "acme.key")?;
         last kind = jose.required_text(fields, "kty", "acme.key")?;
-        let result_fields: (string, json.JsonValue)[list] = new([["kty", json.JsonValue.Text(kind)]]);
+        let result_fields: (string, json.JsonValue)[list] = new([("kty", json.JsonValue.Text(kind))]);
         let actual = "";
         if (kind == "RSA" && (signer.algorithm == "RS256" || signer.algorithm == "RS384" || signer.algorithm == "RS512")) {
             last n = key_part(fields, "n")?;
             last e = key_part(fields, "e")?;
-            result_fields.append(["n", json.JsonValue.Text(n)]);
-            result_fields.append(["e", json.JsonValue.Text(e)]);
+            result_fields.append(("n", json.JsonValue.Text(n)));
+            result_fields.append(("e", json.JsonValue.Text(e)));
             actual = rsa_thumbprint(n, e);
         } else if (kind == "EC") {
             last curve = jose.required_text(fields, "crv", "acme.key")?;
@@ -507,9 +507,9 @@ export let Acme = module (
             }
             last x = key_part(fields, "x")?;
             last y = key_part(fields, "y")?;
-            result_fields.append(["crv", json.JsonValue.Text(curve)]);
-            result_fields.append(["x", json.JsonValue.Text(x)]);
-            result_fields.append(["y", json.JsonValue.Text(y)]);
+            result_fields.append(("crv", json.JsonValue.Text(curve)));
+            result_fields.append(("x", json.JsonValue.Text(x)));
+            result_fields.append(("y", json.JsonValue.Text(y)));
             actual = ec_thumbprint(curve, x, y);
         } else {
             return fail<(string, json.JsonValue)[list]>("acme.key", "an RSA or EC account signing key is required");

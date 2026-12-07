@@ -194,7 +194,7 @@ let Utf8Tests = module (
         let text = "Aé€🙂";
         let expected: uint32[list] = new([65, 233, 8364, 128578]);
         test.assert_equal<uint32[list]>(expected, strings.scalars(text));
-        let offsets: (int, uint32)[list] = new([[0, 65], [1, 233], [3, 8364], [6, 128578]]);
+        let offsets: (int, uint32)[list] = new([(0, 65), (1, 233), (3, 8364), (6, 128578)]);
         test.assert_equal<(int, uint32)[list]>(offsets, strings.scalar_offsets(text));
         let none: uint32[list] = new;
         test.assert_equal<uint32[list]>(none, strings.scalars(""));

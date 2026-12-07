@@ -72,6 +72,6 @@ export let DatagramFrame = module (
             data.append(bytes[i]);
             i++;
         }
-        return Result<(uint8[list], int)>.Ok([data, end]);
+        return Result<(uint8[list], int)>.Ok((data, end));
     };
 );

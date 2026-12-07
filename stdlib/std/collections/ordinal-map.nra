@@ -202,7 +202,7 @@ export let OrdinalMap = module (
             while (key < limit) {
                 last slot = position[key];
                 if (slot >= 0) {
-                    result.append([key, dense_values[slot]]);
+                    result.append((key, dense_values[slot]));
                 }
                 key += 1;
             }
@@ -424,7 +424,7 @@ export let OrdinalMap = module (
             if (key >= position.length) {
                 trap_with_message("no such element");
             }
-            last entry: (int, V) = [key, dense_values[position[key]]];
+            last entry: (int, V) = (key, dense_values[position[key]]);
             key += 1;
             skip_absent();
             return entry;

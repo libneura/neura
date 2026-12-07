@@ -396,12 +396,12 @@ let (ok, decoded) = string.from_utf8([104 as uint8, 105 as uint8]);
 <!-- example: check -->
 ```neura
 let measure = func -> (int, float64) {
-    return [42, 0.5];
+    return (42, 0.5);
 };
 
 let (count, weight) = measure();
-const (label, _) = ["answer", count];   // `_` skips an element
-let pair: (string, float64) = [label, weight];
+const (label, _) = ("answer", count);   // `_` skips an element
+let pair: (string, float64) = (label, weight);
 let description = pair[0];              // index with an integer literal
 let (width, height) = 640, 480;         // one value per name
 let (name, scale): (string, float64) = "zoom", 2.0;   // each value gets its element type

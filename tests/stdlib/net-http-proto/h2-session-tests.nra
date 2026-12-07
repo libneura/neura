@@ -140,10 +140,10 @@ let H2SessionTests = module (
         last outcome = with_server(func(client: h2.H2Client) -> void {
             last fields = func(path: string) -> (string, string)[list] {
                 last list: (string, string)[list] = new;
-                list.append([":method", "GET"]);
-                list.append([":scheme", "http"]);
-                list.append([":authority", client.authority]);
-                list.append([":path", path]);
+                list.append((":method", "GET"));
+                list.append((":scheme", "http"));
+                list.append((":authority", client.authority));
+                list.append((":path", path));
                 return list;
             };
             last first = test.assert_ok<h2.H2Stream>(client.open_stream(fields("/hello"), true, 1024));
@@ -328,7 +328,7 @@ let H2SessionTests = module (
             client_outcome = client.join();
         }
         let _ = listener.close();
-        return [client_outcome, server_outcome];
+        return (client_outcome, server_outcome);
     };
 
     export let test_connect_http2_closes_its_connection = func() -> void {

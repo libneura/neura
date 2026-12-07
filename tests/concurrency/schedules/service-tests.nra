@@ -66,7 +66,7 @@ let ServiceTests = module (
                 },
             }
         }
-        return [sum, count];
+        return (sum, count);
     };
 
     export let test_a_slow_dependency_is_timed_out = func() -> void {

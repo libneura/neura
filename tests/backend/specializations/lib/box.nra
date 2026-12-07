@@ -11,7 +11,7 @@ export let Box = module (
 
         export let get = func(index: int) -> T => storage[index];
 
-        export let paired = func<U>(other: U) -> (T, U) => [storage[0], other];
+        export let paired = func<U>(other: U) -> (T, U) => (storage[0], other);
     );
 
     export let copy_of_list = func<T>(source: T[list]) -> Holder<T> => new Holder<T>(source);

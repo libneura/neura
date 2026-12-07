@@ -28,9 +28,9 @@ let App = module:program.Entry (
         console.print_line(Shape.Empty.hash_code().to_string());
         if (named === pair || !(named === Shape.Named { x: 3, y: 4 })) { return program.ExitCode.Failure; }
         let node = new Node(7);
-        let entry = new Envelope([3, "s"], Optional<Node>.Some(node), Mark.B);
+        let entry = new Envelope((3, "s"), Optional<Node>.Some(node), Mark.B);
         console.print_line(entry.to_string());
-        if (!(entry === new Envelope([3, "s"], Optional<Node>.Some(new Node(7)), Mark.B))) {
+        if (!(entry === new Envelope((3, "s"), Optional<Node>.Some(new Node(7)), Mark.B))) {
             return program.ExitCode.Failure;
         }
         let missing = Optional<Node>.None;

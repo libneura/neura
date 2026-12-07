@@ -308,7 +308,7 @@ export let Spiffe = module (
                                     last translated: (string, json.JsonValue)[list] = new;
                                     for (let field in fields) {
                                         // Convert the SPIFFE usage after selection for the RFC 7517 verifier.
-                                        translated.append(if (field[0] == "use") ["use", json.JsonValue.Text("sig")] else field);
+                                        translated.append(if (field[0] == "use") ("use", json.JsonValue.Text("sig")) else field);
                                     }
                                     matching.append(json.write(json.JsonValue.Object(translated)));
                                 },

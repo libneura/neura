@@ -75,7 +75,7 @@ let serve = func(name: string, connection: accepted.AcceptedConnection, out: cha
 let client = func(id: int, port: int, line: string, out: channels.Sender<(int, string)>) {
     match (streams.connect("127.0.0.1", port, durations.of_seconds(5))) {
         result.Result.Err(failure) => {
-            out.send([id, "connect failed: " + describe(failure)]);
+            out.send((id, "connect failed: " + describe(failure)));
         },
         result.Result.Ok(stream) => {
             let _ = stream.write(bytes_of(line));
@@ -94,7 +94,7 @@ let client = func(id: int, port: int, line: string, out: channels.Sender<(int, s
                     },
                 }
             }
-            out.send([id, if (reply.length == 0) "closed by the server" else "heard " + text_of(reply)]);
+            out.send((id, if (reply.length == 0) "closed by the server" else "heard " + text_of(reply)));
             let _ = stream.close();
         },
     }

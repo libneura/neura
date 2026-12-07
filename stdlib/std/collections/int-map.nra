@@ -159,7 +159,7 @@ export let IntMap = module (
             let entry = 0;
             while (entry < length) {
                 if (live[entry]) {
-                    last item: (int, V) = [stored_keys[entry], stored_values[entry]];
+                    last item: (int, V) = (stored_keys[entry], stored_values[entry]);
                     result.append(item);
                 }
                 entry += 1;
@@ -502,7 +502,7 @@ export let IntMap = module (
             if (!has_next()) {
                 trap_with_message("no such element");
             }
-            last item: (int, V) = [source_keys[position], source_values[position]];
+            last item: (int, V) = (source_keys[position], source_values[position]);
             position += 1;
             return item;
         };

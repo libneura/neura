@@ -343,7 +343,7 @@ An `if` condition may open with one `let` declaration and a `;` before the condi
 <!-- example: check -->
 ```neura
 let lookup = func(key: int32) -> (bool, int32) {
-    return [key > 0, key * 2];
+    return (key > 0, key * 2);
 };
 
 let describe = func(key: int32) -> int32 {

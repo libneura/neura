@@ -390,10 +390,10 @@ export let Regex = module (
             if (index > names.length) {
                 trap_with_message("invalid argument: no such group");
             }
-            segments.append([text_of(literal), index]);
+            segments.append((text_of(literal), index));
             literal = new;
         }
-        segments.append([text_of(literal), -1]);
+        segments.append((text_of(literal), -1));
         return segments;
     };
 

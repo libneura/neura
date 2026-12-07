@@ -83,7 +83,7 @@ export let AppHandler = module (
         for (let i = 0; i < response.headers.size(); i++) {
             last name = response.headers.name_at(i);
             if (!is_host_owned(name)) {
-                fields.append([name, response.headers.value_at(i)]);
+                fields.append((name, response.headers.value_at(i)));
             }
         }
         return Result<app.Response>.Ok(new app.Response(response.status, fields, sink.bytes()));

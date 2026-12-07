@@ -8,7 +8,7 @@ import Std.Test as test;
 
 export let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
-        test.assert_not_equal<(int, bool)>([1, true], [1, true]);
+        test.assert_not_equal<(int, bool)>((1, true), (1, true));
 
         return program.ExitCode.Ok;
     };

@@ -7,7 +7,7 @@ import Std.Reflect.Core.TypeInfo as reflect;
 
 export let Main = module : program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
-        let info = reflect.from_parts([2, "int32", "int32"]);
+        let info = reflect.from_parts((2, "int32", "int32"));
         console.print_line(info.name);
         return program.ExitCode.Ok;
     };

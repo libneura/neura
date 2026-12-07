@@ -163,28 +163,28 @@ export let ReferenceMathTrig = module (
         let hx = words.high(x);
         let ix = hx & 2147483647; // 0x7fffffff
         if (ix <= 1072243195) { // 0x3fe921fb |x| ~<= pi/4, no need for reduction
-            return [0, x, 0.0];
+            return (0, x, 0.0);
         }
         if (ix < 1073928572) { // 0x4002d97c |x| < 3pi/4, special case with n=+-1
             if (hx > 0) {
                 let z = x - pio2_1;
                 if (ix != 1073291771) { // 0x3ff921fb 33+53 bit pi is good enough
                     let y0 = z - pio2_1t;
-                    return [1, y0, (z - y0) - pio2_1t];
+                    return (1, y0, (z - y0) - pio2_1t);
                 }
                 // near pi/2, use 33+33+53 bit pi
                 z -= pio2_2;
                 let y0 = z - pio2_2t;
-                return [1, y0, (z - y0) - pio2_2t];
+                return (1, y0, (z - y0) - pio2_2t);
             }
             let z = x + pio2_1;
             if (ix != 1073291771) { // 0x3ff921fb
                 let y0 = z + pio2_1t;
-                return [-1, y0, (z - y0) + pio2_1t];
+                return (-1, y0, (z - y0) + pio2_1t);
             }
             z += pio2_2;
             let y0 = z + pio2_2t;
-            return [-1, y0, (z - y0) + pio2_2t];
+            return (-1, y0, (z - y0) + pio2_2t);
         }
         if (ix <= 1094263291) { // 0x413921fb |x| ~<= 2^19*(pi/2), medium size
             let t = words.abs(x);
@@ -217,14 +217,14 @@ export let ReferenceMathTrig = module (
             }
             let y1 = (r - y0) - w;
             if (hx < 0) {
-                return [-n, -y0, -y1];
+                return (-n, -y0, -y1);
             }
-            return [n, y0, y1];
+            return (n, y0, y1);
         }
         // all other (large) arguments
         if (ix >= 2146435072) { // 0x7ff00000 x is inf or NaN
             let nan = x - x;
-            return [0, nan, nan];
+            return (0, nan, nan);
         }
         // set z = scalbn(|x|,ilogb(x)-23)
         let e0 = (ix >> 20) - 1046; // e0 = ilogb(z)-23;
@@ -242,9 +242,9 @@ export let ReferenceMathTrig = module (
         }
         let (n, y0, y1) = rem_pio2_kernel(tx, e0, nx);
         if (hx < 0) {
-            return [-n, -y0, -y1];
+            return (-n, -y0, -y1);
         }
-        return [n, y0, y1];
+        return (n, y0, y1);
     };
 
     /// @brief npio2_hw[i]: the high word of (i + 1)*pi/2.
@@ -475,6 +475,6 @@ export let ReferenceMathTrig = module (
         if (ih != 0) {
             y1 = -fw;
         }
-        return [n & 7, y0, y1];
+        return (n & 7, y0, y1);
     };
 );

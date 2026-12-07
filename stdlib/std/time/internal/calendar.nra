@@ -95,7 +95,7 @@ export let Calendar = module (
         if (month <= 2) {
             year++;
         }
-        return [year, month, day];
+        return (year, month, day);
     };
 
     /// @brief Decimal digits of a non-negative value, left-padded with zeros.
@@ -286,7 +286,7 @@ export let Calendar = module (
             if (count == 0) {
                 unexpected("digit");
             }
-            return [value, count];
+            return (value, count);
         };
 
         /// @brief After a point: one through nine digits, scaled to nanoseconds.
@@ -372,7 +372,7 @@ export let Calendar = module (
         if (scan.ok() && (day < 1 || day > month_length(year, month))) {
             scan.out_of_range(start, "day out of range");
         }
-        return [year, month, day];
+        return (year, month, day);
     };
 
     /// @brief HH:MM:SS with an optional fraction of one through nine digits, as nanoseconds of the day.

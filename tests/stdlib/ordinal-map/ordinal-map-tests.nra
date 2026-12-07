@@ -114,7 +114,7 @@ let OrdinalMapTests = module (
         items.set(5, 50);
         let seen: (int, int)[list] = new;
         items.for_each(func(key: int, value: int) -> void {
-            seen.append([key, value]);
+            seen.append((key, value));
         });
         test.assert_equal_string("[[1, 7], [4, 40], [5, 50]]", seen.to_string());
         test.assert_equal_int32(2, items.remove_if(func(key: int, value: int) -> bool {

@@ -32,7 +32,7 @@ let forms = func(ready: bool, shape: Shape, sequence: int[]) {
     let both = [v is int64, v is Shape];
     let array: any[] = [v, w];
     let list = new any[list]([1, "a", nil]);
-    let tuple: (any, int) = [1, 2];
+    let tuple: (any, int) = (1, 2);
     let maybe = Optional<any>.Some(v);
     let count = log_all(7 as int64, "seven", 7.0, nil);
     let pick: any = if (ready) 1 else "x";
@@ -41,6 +41,6 @@ let forms = func(ready: bool, shape: Shape, sequence: int[]) {
     let same = identity(7);
     let explicit = identity<any>(7);
     let sixteen: (any, any, any, any, any, any, any, any, any, any, any, any, any, any, any, any) =
-        [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16];
+        (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16);
     let any = 1;
 };

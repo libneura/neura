@@ -510,9 +510,9 @@ export let Json = module (
                     }
                 }
                 if (existing >= 0) {
-                    members[existing] = [names[existing], member_value];
+                    members[existing] = (names[existing], member_value);
                 } else {
-                    members.append([name, member_value]);
+                    members.append((name, member_value));
                     names.append(name);
                 }
                 if (p == count) {
@@ -1333,7 +1333,7 @@ export let Json = module (
                 if (p < 0) {
                     return p;
                 }
-                members.append([name, value]);
+                members.append((name, value));
                 p = skip_whitespace(text, count, p);
                 if (p == count) {
                     return -1;

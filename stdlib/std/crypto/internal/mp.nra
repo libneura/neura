@@ -314,7 +314,7 @@ export let Mp = module (
             quotient[i] = (current / d) as uint32;
             rest = current % d;
         }
-        return [quotient, rest as uint32];
+        return (quotient, rest as uint32);
     };
 
     /// @brief [a / m, a mod m] by restoring binary division over every bit of `a`: the quotient has a's length
@@ -338,7 +338,7 @@ export let Mp = module (
             assign_if(keep, rest, trial);
             quotient[index / 32] = quotient[index / 32] | (keep << (index % 32));
         }
-        return [quotient, resize_low(rest, n)];
+        return (quotient, resize_low(rest, n));
     };
 
     /// @brief The low `n` limbs.

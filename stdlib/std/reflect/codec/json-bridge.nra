@@ -119,13 +119,13 @@ export let JsonBridge = module (
                 return if (chosen.name == "Some") encode_value(value.element(0), open) else JsonValue.Null;
             }
             last members: (string, JsonValue)[list] = new;
-            members.append(["variant", JsonValue.Text(attributes.variant_serial_name(chosen))]);
+            members.append(("variant", JsonValue.Text(attributes.variant_serial_name(chosen))));
             if (chosen.payloads.length > 0) {
                 last payload: JsonValue[list] = new;
                 for (let i in 0 .. chosen.payloads.length) {
                     payload.append(encode_value(value.element(i), open));
                 }
-                members.append(["payload", JsonValue.Array(payload)]);
+                members.append(("payload", JsonValue.Array(payload)));
             }
             return JsonValue.Object(members);
         }
@@ -143,9 +143,9 @@ export let JsonBridge = module (
                 }
                 last wire = attributes.serial_name(field);
                 if (attributes.sensitive(field)) {
-                    members.append([wire, JsonValue.Text(Redacted)]);
+                    members.append((wire, JsonValue.Text(Redacted)));
                 } else {
-                    members.append([wire, encode_value(value.field(field.index), open)]);
+                    members.append((wire, encode_value(value.field(field.index), open)));
                 }
             }
             open.remove_at(open.length - 1);

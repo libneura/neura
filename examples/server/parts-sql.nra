@@ -64,13 +64,13 @@ let PartsSql = module:program.Entry (
         /// @brief The part as a JSON object.
         export let to_json = func -> json.JsonValue {
             last members: (string, json.JsonValue)[list] = new;
-            members.append(["id", json.number_of_int64(id)]);
-            members.append(["code", json.JsonValue.Text(code)]);
-            members.append(["quantity", json.number_of_int64(quantity)]);
-            members.append(["note", match (note) {
+            members.append(("id", json.number_of_int64(id)));
+            members.append(("code", json.JsonValue.Text(code)));
+            members.append(("quantity", json.number_of_int64(quantity)));
+            members.append(("note", match (note) {
                 Optional.Some(text) => json.JsonValue.Text(text),
                 Optional.None => json.JsonValue.Null,
-            }]);
+            }));
             return json.JsonValue.Object(members);
         };
 
@@ -292,8 +292,8 @@ let PartsSql = module:program.Entry (
             Optional.None => Optional<int64>.None,
         };
         return match (quantity) {
-            Optional.Some(count) => Optional<(string, int64, Optional<string>)>.Some([optional.value_or<string>(code, ""),
-                count, note]),
+            Optional.Some(count) => Optional<(string, int64, Optional<string>)>.Some((optional.value_or<string>(code, ""),
+                count, note)),
             Optional.None => Optional<(string, int64, Optional<string>)>.None,
         };
     };

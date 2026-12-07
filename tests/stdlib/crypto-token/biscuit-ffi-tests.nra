@@ -33,7 +33,7 @@ let BiscuitFfiTests = module (
                 return Result<biscuit.ExternalValue>.Ok(receiver);
             },
             Optional.Some(other) => {
-                match ([receiver, other]) {
+                match ((receiver, other)) {
                     (biscuit.ExternalValue.Text(left), biscuit.ExternalValue.Text(right)) => {
                         return Result<biscuit.ExternalValue>.Ok(
                             biscuit.ExternalValue.Text(if (left == right) "equal strings" else "different strings"));

@@ -96,7 +96,7 @@ export let BigInteger = module (
         export let divide_and_remainder = func(other: BigInteger) -> (BigInteger, BigInteger) {
             let _ = signum / other.signum;
             let (quotient, rest) = divide_magnitudes(magnitude, other.magnitude);
-            return [new BigInteger(signum * other.signum, quotient), new BigInteger(signum, rest)];
+            return (new BigInteger(signum * other.signum, quotient), new BigInteger(signum, rest));
         };
 
         /// @brief Returns the quotient truncated toward zero. A zero divisor traps.
@@ -680,7 +680,7 @@ export let BigInteger = module (
         last bit_shift = n % 32;
         last shifted: uint32[list] = new;
         if (limb_shift >= a.length) {
-            return [shifted, a.length > 0];
+            return (shifted, a.length > 0);
         }
         let lost = false;
         for (let i = 0; i < limb_shift; i++) {
@@ -692,7 +692,7 @@ export let BigInteger = module (
             for (let i = limb_shift; i < a.length; i++) {
                 shifted.append(a[i]);
             }
-            return [shifted, lost];
+            return (shifted, lost);
         }
         last low_mask = ((1 as uint32) << bit_shift) - 1;
         if ((a[limb_shift] & low_mask) != 0) {
@@ -705,7 +705,7 @@ export let BigInteger = module (
             }
             shifted.append(limb);
         }
-        return [trim(shifted), lost];
+        return (trim(shifted), lost);
     };
 
     /// @brief Short division by one nonzero limb: [quotient, remainder].
@@ -718,7 +718,7 @@ export let BigInteger = module (
             quotient[i] = (current / d) as uint32;
             rest = current % d;
         }
-        return [trim(quotient), rest as uint32];
+        return (trim(quotient), rest as uint32);
     };
 
     /// @brief limbs = limbs / divisor in place on a list built here, dropping zero limbs at the top; returns
@@ -745,15 +745,15 @@ export let BigInteger = module (
         }
         last c = compare_magnitudes(a, b);
         if (c < 0) {
-            return [empty, a];
+            return (empty, a);
         }
         if (c == 0) {
             last unit: uint32[list] = new([1]);
-            return [unit, empty];
+            return (unit, empty);
         }
         if (b.length == 1) {
             let (quotient, rest) = divide_by_limb(a, b[0]);
-            return [quotient, limbs_of(rest as uint64)];
+            return (quotient, limbs_of(rest as uint64));
         }
         return knuth_divide(a, b);
     };
@@ -824,7 +824,7 @@ export let BigInteger = module (
         }
         // D8: the remainder is u[0 .. n-1] shifted back.
         let (rest, lost) = shift_right_magnitude(slice_limbs(u, 0, n), s);
-        return [trim(quotient), rest];
+        return (trim(quotient), rest);
     };
 
     /// @brief The text of sign * magnitude in a radix from 2 through 36: repeated division by the largest power
@@ -865,6 +865,6 @@ export let BigInteger = module (
             power *= r;
             digits++;
         }
-        return [digits, power as uint32];
+        return (digits, power as uint32);
     };
 );

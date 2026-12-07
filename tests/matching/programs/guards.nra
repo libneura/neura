@@ -35,7 +35,7 @@ let leftmost = func(tree: Tree) -> int {
     };
 };
 
-let pair = func(a: Light, b: Light) -> int => match ([a, b]) {
+let pair = func(a: Light, b: Light) -> int => match ((a, b)) {
     (Light.Red, _) => 1,
     (_, Light.Red) => 2,
     _ => 3,
@@ -46,8 +46,8 @@ export let Main = module : program.Entry (
         console.println("{}", area(Shape.Dot));
         console.println("{}", area(Shape.Line(-4)));
         console.println("{}", area(Shape.Line(7)));
-        console.println("{}", area(Shape.Box { size: [3, 4], label: Optional<string>.Some("box") }));
-        console.println("{}", area(Shape.Box { size: [3, 4], label: Optional<string>.None }));
+        console.println("{}", area(Shape.Box { size: (3, 4), label: Optional<string>.Some("box") }));
+        console.println("{}", area(Shape.Box { size: (3, 4), label: Optional<string>.None }));
         console.println("{}", leftmost(Tree.Node(Branch.Node(new Link(Tree.Leaf(5)), new Link(Tree.Leaf(6))), new Link(Tree.Leaf(7)))));
         console.println("{} {} {}", pair(Light.Red, Light.Green), pair(Light.Green, Light.Red), pair(Light.Green, Light.Yellow));
         // Guards run in order after their pattern; a false guard's effect stays.

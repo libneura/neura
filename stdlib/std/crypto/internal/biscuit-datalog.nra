@@ -200,7 +200,7 @@ export let BiscuitDatalog = module (
                         }
                     },
                     Optional.None => {
-                        bindings.append([term.text, actual]);
+                        bindings.append((term.text, actual));
                     },
                 }
             } else if (!term.equals(actual)) {

@@ -31,7 +31,7 @@ let Box = class<T> (
 
 let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
-        let user = new User(7, "Ada", 2.5, true, [1 as int32, 9 as int32], new Address("Paris", 75001), Optional<string>.Some("ace"));
+        let user = new User(7, "Ada", 2.5, true, (1 as int32, 9 as int32), new Address("Paris", 75001), Optional<string>.Some("ace"));
         let text = bridge.encode(variants.of(user));
         console.print_line(text);
         let back: User = bridge.decode_as<User>(text);
@@ -50,7 +50,7 @@ let App = module:program.Entry (
         let shape = Shape.Circle { radius: 1.5 };
         let sv = variants.of(shape);
         console.print_line(sv.descriptor().name + " v=" + sv.variant_index().to_string() + " n=" + sv.length().to_string() + " p0=" + sv.element(0).to_string());
-        let pair: (int32, string) = [1, "x"];
+        let pair: (int32, string) = (1, "x");
         let pv = variants.of(pair);
         console.print_line(pv.descriptor().name + " " + pv.element(1).to_string());
         let box = new Box<int32>(5);

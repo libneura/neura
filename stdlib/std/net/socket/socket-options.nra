@@ -248,14 +248,14 @@ export let SocketOptions = module (
                 if (values[4] < 1) {
                     return invalid("fast_open needs a queue length of at least 1");
                 }
-                pairs.append([4, values[4]]);
+                pairs.append((4, values[4]));
             }
             if (present[5]) {
                 last nanos = values[5];
                 if (nanos < 0 || nanos % 1000000 != 0 || nanos / 1000000 > MaxUserTimeoutMillis) {
                     return invalid("user_timeout must be whole milliseconds from 0 through 2147483647");
                 }
-                pairs.append([5, nanos / 1000000]);
+                pairs.append((5, nanos / 1000000));
             }
             add(pairs, 6);
             last keep_alive_on = present[6] && values[6] == 1;
@@ -266,7 +266,7 @@ export let SocketOptions = module (
                     if (nanos % 1000000000 != 0 || nanos < 1000000000 || nanos / 1000000000 > MaxKeepSeconds) {
                         return invalid(name_of(number) .. " must be whole seconds from 1 through 32767");
                     }
-                    pairs.append([number, nanos / 1000000000]);
+                    pairs.append((number, nanos / 1000000000));
                 }
             }
             if (present[9]) {
@@ -274,14 +274,14 @@ export let SocketOptions = module (
                 if (values[9] < 1 || values[9] > MaxKeepCount) {
                     return invalid("keep_alive_count must be from 1 through 127");
                 }
-                pairs.append([9, values[9]]);
+                pairs.append((9, values[9]));
             }
             for (let number in [10, 11]) {
                 if (present[number]) {
                     if (values[number] < 1) {
                         return invalid(name_of(number) .. " must be at least 1 byte");
                     }
-                    pairs.append([number, values[number]]);
+                    pairs.append((number, values[number]));
                 }
             }
             add(pairs, 12);
@@ -301,7 +301,7 @@ export let SocketOptions = module (
         /// @brief Appends a set value that needs no conversion.
         let add = func(pairs: (int, int64)[list], number: int) {
             if (present[number]) {
-                pairs.append([number, values[number]]);
+                pairs.append((number, values[number]));
             }
         };
     );

@@ -308,6 +308,6 @@ export let Paseto = module (
         if (parts.length == 4) {
             footer = jose.decode(parts[3], "crypto.token", "invalid PASETO footer encoding")?;
         }
-        return Result<(uint8[list], uint8[list])>.Ok([body, footer]);
+        return Result<(uint8[list], uint8[list])>.Ok((body, footer));
     };
 );

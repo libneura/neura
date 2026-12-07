@@ -5,7 +5,7 @@ import Std.Program as program;
 
 export let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
-        let entries: (string, int)[list] = new([["a", 1], ["b", 2]]);
+        let entries: (string, int)[list] = new([("a", 1), ("b", 2)]);
         let map = immutable_map.of<string, int>(entries);
         map.require("c");
         return program.ExitCode.Ok;

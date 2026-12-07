@@ -7226,9 +7226,12 @@ IrProgram lower(const std::vector<ParsedFile>& files) {
 
 // Every retired character literal of `files` (E0290), with the fix that the
 // typings lowering noted at or after `mark` give it: one text per literal.
-// A literal that lowering did not reach (a generic body that is never
-// instantiated, code after an error that stopped lowering), or that it
-// typed in ways that give different texts, has no fix.
+// A literal that lowering did not type has no fix: code after an error that
+// stopped lowering, and a tag argument or a version literal, which lowering
+// does not type. (A generic body is lowered once whether or not anything
+// instantiates it, so its literals are typed.)
+// Typings that give one literal different texts leave it without a fix; no
+// construct is known to do that, so that path is defensive and untested.
 std::vector<Diagnostic> retired_character_literals(const std::vector<ParsedFile>& files, DiagnosticSink* sink,
                                                    std::size_t mark) {
     std::map<std::pair<std::string, std::size_t>, std::set<std::string>> typed;

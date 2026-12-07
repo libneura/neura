@@ -34,7 +34,8 @@ import time
 import zipfile
 
 from run_app_test import build_child
-from run_shell_test import ELECTRON_X11, PIPED_TEXT, WINDOWS, isolated_environment, stop_children, use_subreaper
+from run_shell_test import (ELECTRON_X11, PIPED_TEXT, WINDOWS, isolated_environment, remove_scratch, stop_children,
+                            use_subreaper)
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
@@ -407,8 +408,11 @@ def main():
         return 0
     if not args.zip_structure and (args.electron is None or args.neura is None):
         parser.error("an Electron executable and --neura are required to test the package launch")
-    with tempfile.TemporaryDirectory(prefix="Neura package 資-") as scratch:
-        scratch = Path(scratch)
+    # The packaged application's executable has been found still open on Windows just after its job ended, so the
+    # directory is removed as the shell test removes its own: a refusal is retried, and one that lasts fails.
+    temporary = tempfile.TemporaryDirectory(prefix="Neura package 資-")
+    try:
+        scratch = Path(temporary.name)
         if args.zip_structure:
             child = scratch / "app-child.exe"
             child.write_bytes(b"stand-in native child")
@@ -458,6 +462,8 @@ def main():
         check_refusals(engine, directory, scratch, icon, "tar.gz")
         check_test_hooks(engine, directory, scratch, icon, "tar.gz")
         return failed
+    finally:
+        remove_scratch(temporary)
 
 
 if __name__ == "__main__":

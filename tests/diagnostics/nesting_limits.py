@@ -430,6 +430,35 @@ def check_retired_chain(neura, directory, problems):
     path.unlink()
 
 
+def check_chain_fix_boundary(neura, directory, problems):
+    """Near the syntax limit, a comparison chain (E0292) that 'check --fix' writes out checks clean afterwards: bare,
+    with its subject kept in a 'const', and under '!'. A chain past the margin keeps E0292 without a fix."""
+    shapes = {
+        "bare": lambda values: f"let f = func(x: int) -> bool => x == {values};\n",
+        "kept": lambda values: ("let next = func() -> int => 3;\n"
+                                f"let f = func() -> bool {{\n    return next() == {values};\n}};\n"),
+        "negated": lambda values: f"let f = func(x: int) -> bool => !(x == {values});\n",
+    }
+    for label, shape in shapes.items():
+        fixed = 0
+        for count in range(4076, 4096):
+            path = directory / f"chain-fix-{label}.nra"
+            path.write_text(shape(" or ".join(str(value) for value in range(count))))
+            status, stdout, stderr, _ = run([neura, "check", "--fix", "--color=never", path.name], directory)
+            written = b"applied 0 edits" not in stdout + stderr
+            status, _, stderr, _ = run([neura, "check", "--color=never", path.name], directory)
+            codes = sorted(set(re.findall(r"error\[(E\d{4})\]", stderr.decode("utf-8", "replace"))))
+            if written and status != 0:
+                problems.append(f"chain fix {label} at {count} values: the fixed text reports {codes}")
+            if not written and codes != ["E0292"]:
+                problems.append(f"chain fix {label} at {count} values: declined, expected E0292 alone, got {codes}")
+            fixed += written
+            path.unlink()
+        print(f"chain fix {label}: {fixed} of 20 sizes from 4076 written out")
+        if fixed == 0:
+            problems.append(f"chain fix {label}: no size from 4076 was written out")
+
+
 def check_rejected(neura, directory, name, source, code, tools, problems, label):
     path = directory / f"{name}.nra"
     path.write_text(source)
@@ -515,6 +544,7 @@ def main():
             check_rejected(neura, directory, name, generate(far), code, tools, problems, f"{name} at {far}")
         if not only or "comparison-chain" in only:
             check_retired_chain(neura, directory, problems)
+            check_chain_fix_boundary(neura, directory, problems)
         if not only or "nir" in only:
             check_nir_boundary(neura, directory, problems)
         if tools and (not only or "images" in only):

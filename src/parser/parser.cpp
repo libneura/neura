@@ -3890,7 +3890,11 @@ private:
             throw retired_comparison_chain(span_from(start), nullptr, "it joins its values with both 'and' and 'or'");
         }
         result.span = span_from(start);
-        result.chain_fits = height + result.chain_connectors.size() <= limits::syntax_nesting;
+        // The fix may add parentheses or a block for the kept subject, a few
+        // levels more than the connectors; the margin keeps its text under
+        // the limit (E0809).
+        constexpr std::size_t fix_margin = 8;
+        result.chain_fits = height + result.chain_connectors.size() + fix_margin <= limits::syntax_nesting;
         // Its fix, the comparisons joined by '||' or '&&', needs no
         // parentheses between these tokens (E0292).
         const auto joined = result.chain_conjunction ? "&&" : "||";

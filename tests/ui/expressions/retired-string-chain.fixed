@@ -1,0 +1,23 @@
+// E0287: a string chain joined with '..' is retired, and the fix writes '+':
+// a chain of names and literals, an operand written with '??' (put in
+// parentheses), a grouped chain inside a chain, a chain in a call argument
+// with a comment before an operand, in an interpolated hole and in a
+// template hole. The statement 'place ..= text;' becomes 'place += text;',
+// with a chain on its right joined after the old value. A range keeps '..'.
+import * from Std.Core.Optional;
+let pick = func(name: Optional<string>) -> string => "<" + (name ?? "anonymous") + ">";
+let wrap = func(a: string, b: string, c: string) -> string => "[" + (a + b) + c;
+let shout = func(text: string) -> string => text;
+let call = func(a: string) -> string => shout(a + // a comment
+    "!");
+let banner = func(name: string) -> string {
+    let line = "Hello";
+    line += ", " + name;
+    line += "!";
+    return line;
+};
+let holed = func(a: string) -> string => $"<{a + "x"}>";
+let count = func(n: int) -> int => (0 .. n).length;
+let view = html(name: string) {
+    <p>{name + "!"}</p>
+};

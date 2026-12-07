@@ -142,8 +142,9 @@ struct Expr {
     bool chain_bare{};
     // The chain's own tokens, which a group around it does not widen.
     Span chain_span{};
-    // Whether its comparisons written out stay within the syntax's nesting
-    // limit (E0809); a longer chain has no fix.
+    // Whether its comparisons written out, or a string chain's operands
+    // joined with '+', stay within the syntax's nesting limit (E0809); a
+    // longer chain has no fix (E0292, E0287).
     bool chain_fits{true};
     // The '&' written before an argument, an initializer or a returned
     // value, which marks the place bound as a reference (E0286, E0293).

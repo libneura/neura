@@ -10,4 +10,15 @@ help: convert it to text
 5 |     result ..= (5).to_string();
   |                + +++++++++++++
 
-For more information about this error, try `neura explain E1100`.
+error[E0287]: the statement 'place ..= text;' is retired; append with '+='
+ --> $DIR/concatenation-integer-right.nra:5:12
+  |
+5 |     result ..= 5;
+  |            ^^^ '..=' appends text here
+  |
+  = note: '..' and '..=' make ranges only; '+' joins strings and '+=' appends to one
+  = note: no fix: the appended value is not a string (E1100), which '+=' does not append either
+  = help: write 'place += text;'
+
+Some errors have detailed explanations: E0287, E1100.
+For more information about an error, try `neura explain E0287`.

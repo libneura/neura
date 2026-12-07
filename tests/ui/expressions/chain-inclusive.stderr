@@ -7,4 +7,15 @@ error[E0263]: '..=' does not join text in an expression
   = note: in an expression, '..=' makes an inclusive integer range; a chain joins text with '..'
   = help: to append to a string, write the statement 'place ..= text;', or join with 'a .. b'
 
-For more information about this error, try `neura explain E0263`.
+error[E0287]: a string chain is retired; join strings with '+'
+ --> $DIR/chain-inclusive.nra:3:46
+  |
+3 | let inclusive = func(a: string) -> string => a ..= "b";
+  |                                              ^^^^^^^^^ these strings are joined with '..'
+  |
+  = note: '..' and '..=' make ranges only; '+' joins strings and '+=' appends to one
+  = note: no fix: it is not a chain of '..' alone
+  = help: write 'a + b'
+
+Some errors have detailed explanations: E0263, E0287.
+For more information about an error, try `neura explain E0263`.

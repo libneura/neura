@@ -515,6 +515,10 @@ private:
     IrNode tuple(const Expr& expr, Context& context, const IrType* expected);
     IrNode range(const Expr& expr, Context& context, const IrType* expected, const Statement* each = nullptr);
     IrNode string_chain(const Expr& expr, Context& context, IrNode first);
+    void note_string_chain(const Expr& chain, const Span& at, const std::optional<Span>& assignment,
+                           std::string declined = {}) const;
+    std::vector<IrNode> text_operands(const Expr& chain, const Span& at, const std::optional<Span>& assignment,
+                                      std::size_t first, Context& context);
     void chain_operators(const Expr& chain);
     IrNode text_operand(const Expr& syntax, Context& context);
     Diagnostic not_text(const Expr& syntax, const IrType& type) const;
@@ -4441,6 +4445,10 @@ IrNode Lowering::range(const Expr& expr, Context& context, const IrType* expecte
 // docs/design/Expressions030.md, String chains. `first` is the lowered
 // first operand, a string.
 IrNode Lowering::string_chain(const Expr& expr, Context& context, IrNode first) {
+    // A chain whose shape is not '..' alone is noted before its error, and
+    // declines its fix.
+    if (expr.braced || expr.step_colon || std::ranges::any_of(expr.range_inclusive, [](bool b) { return b; }))
+        note_string_chain(expr, expr.span, std::nullopt);
     if (expr.braced)
         throw Diagnostic(expr.span, "braces group a range, not a string chain").with_code("E0263")
             .label("the first operand is a string")
@@ -4450,10 +4458,68 @@ IrNode Lowering::string_chain(const Expr& expr, Context& context, IrNode first) 
         throw Diagnostic(*expr.step_colon, "a string chain takes no step").with_code("E0263")
             .label("a step is written here")
             .note("a step belongs to an integer range; this chain joins text");
-    std::vector<IrNode> operands;
-    operands.push_back(std::move(first));
-    for (std::size_t i = 1; i < expr.operands.size(); ++i) operands.push_back(text_operand(expr.operands[i], context));
+    auto operands = text_operands(expr, expr.span, std::nullopt, 1, context);
+    operands.insert(operands.begin(), std::move(first));
     return concatenate_text(std::move(operands), expr.span);
+}
+
+// The string operands of `chain` from `first` on, lowered, and then the
+// chain's note (E0287): an operand that is not a string (E1100) declines
+// its fix, since '+' would not join it either.
+std::vector<IrNode> Lowering::text_operands(const Expr& chain, const Span& at, const std::optional<Span>& assignment,
+                                            std::size_t first, Context& context) {
+    std::vector<IrNode> operands;
+    try {
+        for (std::size_t i = first; i < chain.operands.size(); ++i)
+            operands.push_back(text_operand(chain.operands[i], context));
+    } catch (const Diagnostic& error) {
+        if (error.code() == "E1100")
+            note_string_chain(chain, at, assignment, "an operand is not a string (E1100), which '+' does not join either");
+        throw;
+    }
+    note_string_chain(chain, at, assignment);
+    return operands;
+}
+
+// A string chain (E0287), or the statement `place ..= text;` whose operator
+// is `assignment`, noted at `at` with its fix: '+' for each '..', '+=' for
+// the statement's '..=', and parentheses around a '??' operand, which binds
+// more loosely than '+'. A note in the sink, so a path that lowering
+// abandons drops it; lower() reports each position once.
+void Lowering::note_string_chain(const Expr& chain, const Span& at, const std::optional<Span>& assignment,
+                                 std::string declined) const {
+    auto* sink = DiagnosticSink::current();
+    if (!sink) return;
+    auto typing = Diagnostic(at, "the string chain is joined with '+'").with_code("E0287");
+    typing.arg("statement", assignment ? "yes" : "no");
+    // A statement's right side in parentheses is a chain of its own, which
+    // string_chain notes.
+    const bool joined = chain.kind == ExprKind::Range && (!assignment || (!chain.grouped && !chain.braced));
+    std::vector<std::tuple<std::size_t, std::size_t, std::string>> edits;
+    if (assignment) edits.emplace_back(assignment->offset, assignment->length, "+=");
+    if (joined) {
+        if (!declined.empty()) {
+        } else if (chain.braced || chain.step_colon ||
+                   std::ranges::any_of(chain.range_inclusive, [](bool b) { return b; })) {
+            declined = "it is not a chain of '..' alone";
+        } else if (!chain.chain_fits) {
+            declined = "written with '+', it would nest deeper than the syntax allows (E0809); give parts of it names "
+                       "with 'let' first";
+        }
+        for (const auto& at_operator : chain.range_operators) edits.emplace_back(at_operator.offset, at_operator.length, "+");
+        for (const auto& operand : chain.operands) {
+            if (operand.kind != ExprKind::Coalesce || operand.grouped) continue;
+            edits.emplace_back(operand.span.offset, 0, "(");
+            edits.emplace_back(operand.span.offset + operand.span.length, 0, ")");
+        }
+    } else if (!assignment && declined.empty()) {
+        declined = "it is not a chain of '..' alone";
+    }
+    if (chain.braced) declined = "braces group a range, not a string chain";
+    if (!declined.empty()) typing.arg("declined", declined);
+    else typing.arg("fix", encode_chain_edits(edits));
+    typing.edit().severity = Severity::Note;
+    sink->report(std::move(typing));
 }
 
 // `..=` never joins text in an expression.
@@ -4557,10 +4623,21 @@ IrNode Lowering::concatenation_assignment(const Statement& stmt, Context& contex
     operands.push_back(read_place(destination, context));
     const auto& right = stmt.expressions[1];
     if (right.kind == ExprKind::Range && !right.grouped && !right.braced) {
+        if (std::ranges::any_of(right.range_inclusive, [](bool b) { return b; }))
+            note_string_chain(right, stmt.keyword, stmt.keyword);
         chain_operators(right);
-        for (const auto& operand : right.operands) operands.push_back(text_operand(operand, context));
+        for (auto& operand : text_operands(right, stmt.keyword, stmt.keyword, 0, context))
+            operands.push_back(std::move(operand));
     } else {
-        operands.push_back(text_operand(right, context));
+        try {
+            operands.push_back(text_operand(right, context));
+        } catch (const Diagnostic& error) {
+            if (error.code() == "E1100")
+                note_string_chain(right, stmt.keyword, stmt.keyword,
+                                  "the appended value is not a string (E1100), which '+=' does not append either");
+            throw;
+        }
+        note_string_chain(right, stmt.keyword, stmt.keyword);
     }
     auto text = concatenate_text(std::move(operands), stmt.span);
     result.body.push_back(store_place(std::move(destination), std::move(text), stmt.span));
@@ -7640,6 +7717,66 @@ std::vector<Diagnostic> unbound_reference_marks(DiagnosticSink* sink, std::size_
     return result;
 }
 
+// Every string chain and `..=` statement that lowering joined at or after
+// `mark` (E0287), once per position, with its fix where every typing of the
+// position gave the same one and none declined it.
+std::vector<Diagnostic> retired_string_chains(DiagnosticSink* sink, std::size_t mark) {
+    struct Typings {
+        Span span;
+        bool statement{};
+        std::set<std::string> fixes;
+        std::string declined;
+    };
+    // A chain in parentheses that begins another chain starts where it does:
+    // the length tells them apart.
+    std::map<std::tuple<std::string, std::size_t, std::size_t>, Typings> found;
+    if (sink)
+        for (const auto& note : sink->take_notes(mark, "E0287")) {
+            auto& typings = found[{note.span.file, note.span.offset, note.span.length}];
+            typings.span = note.span;
+            if (const auto* statement = note.argument("statement")) typings.statement = *statement == "yes";
+            if (const auto* fix = note.argument("fix")) typings.fixes.insert(*fix);
+            if (const auto* reason = note.argument("declined")) typings.declined = *reason;
+        }
+    std::vector<Diagnostic> result;
+    for (const auto& [position, typings] : found) {
+        auto error = typings.statement
+            ? Diagnostic(typings.span, "the statement 'place ..= text;' is retired; append with '+='")
+                  .with_code("E0287").label("'..=' appends text here")
+            : Diagnostic(typings.span, "a string chain is retired; join strings with '+'")
+                  .with_code("E0287").label("these strings are joined with '..'");
+        error.note("'..' and '..=' make ranges only; '+' joins strings and '+=' appends to one");
+        std::string reason = typings.declined;
+        if (reason.empty() && typings.fixes.size() != 1)
+            reason = "lowering reads this chain more than once, in ways that give different fixes";
+        std::vector<DiagnosticEdit> edits;
+        if (reason.empty()) {
+            const auto& encoded = *typings.fixes.begin();
+            for (std::size_t at = 0; at < encoded.size();) {
+                const auto end = encoded.find('\x1e', at);
+                const auto edit = encoded.substr(at, end - at);
+                at = end + 1;
+                const auto first = edit.find(',');
+                const auto second = edit.find(',', first + 1);
+                const auto span = source_span(typings.span.file, std::stoul(edit.substr(0, first)),
+                                              std::stoul(edit.substr(first + 1, second - first - 1)));
+                if (!span) {
+                    reason = "the chain's file is not known here";
+                    break;
+                }
+                edits.push_back({*span, edit.substr(second + 1)});
+            }
+        }
+        if (reason.empty())
+            error.suggest(typings.statement ? "append with '+='" : "join with '+'", std::move(edits),
+                          Applicability::MachineApplicable);
+        else
+            error.note("no fix: " + reason).help(typings.statement ? "write 'place += text;'" : "write 'a + b'");
+        result.push_back(std::move(error));
+    }
+    return result;
+}
+
 // Every literal in square brackets that lowering made a tuple at or after
 // `mark` (E0288), once per source position. Its fix writes parentheses (a
 // ',' before ')' for one element) where every typing of the position made
@@ -7789,6 +7926,8 @@ IrProgram lower(const std::vector<ParsedFile>& files, LinkedImports linked, std:
         auto tuples = retired_bracket_tuples(sink, mark);
         auto marks = unbound_reference_marks(sink, mark);
         auto missing = missing_reference_marks(sink, mark);
+        auto strings = retired_string_chains(sink, mark);
+        missing.insert(missing.end(), std::make_move_iterator(strings.begin()), std::make_move_iterator(strings.end()));
         marks.insert(marks.end(), std::make_move_iterator(missing.begin()), std::make_move_iterator(missing.end()));
         tuples.insert(tuples.end(), std::make_move_iterator(marks.begin()), std::make_move_iterator(marks.end()));
         auto chains = retired_comparison_chains(files, sink, mark);

@@ -107,6 +107,7 @@ Errors about declarations, scopes, and name resolution.
 | [E0284](E0284.md) | reserved word used as a name |
 | [E0285](E0285.md) | '&' outside an argument, an initializer or a returned value |
 | [E0286](E0286.md) | place bound as a reference without '&' |
+| [E0287](E0287.md) | retired string chain or '..=' statement |
 | [E0288](E0288.md) | retired tuple literal in square brackets |
 | [E0289](E0289.md) | block arm of an if expression |
 | [E0290](E0290.md) | retired character literal |

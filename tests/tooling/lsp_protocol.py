@@ -1336,6 +1336,36 @@ class LanguageServerTests(unittest.TestCase):
         self.assertEqual(fix(6, 15), [({'line': 6, 'character': 14}, '&')])
         self.assertEqual(fix(7, 21), [({'line': 7, 'character': 21}, '')])
 
+    def test_retired_string_chain_is_published_with_its_fix(self):
+        # A string chain is E0287, one diagnostic for the whole chain, whose
+        # quick fix writes '+' for each '..'; the statement 'place ..= text;'
+        # is E0287 too, and its fix writes '+='.
+        path = self.root / 'joins.nra'
+        source = ("let greet = func(name: string) -> string {\n"
+                  "    let line = \"Hello, \" .. name .. \".\";\n"
+                  "    line ..= \"!\";\n"
+                  "    return line;\n"
+                  "};\n")
+        self.client.open(path, source)
+        self.client.request('textDocument/documentSymbol', params(path))
+        diagnostics = [n['params']['diagnostics'] for n in self.client.notifications
+                       if n.get('method') == 'textDocument/publishDiagnostics'
+                       and n['params']['uri'] == path.as_uri()][-1]
+        self.assertEqual([(d['code'], d['range']['start']) for d in diagnostics],
+                         [('E0287', {'line': 1, 'character': 15}), ('E0287', {'line': 2, 'character': 9})])
+
+        def fix(line, character):
+            position = {'line': line, 'character': character}
+            actions = self.client.request('textDocument/codeAction', {
+                **params(path), 'range': {'start': position, 'end': position},
+                'context': {'diagnostics': diagnostics}})
+            return [(edit['range']['start'], edit['newText'])
+                    for action in actions if action['kind'] == 'quickfix' and 'edit' in action
+                    for change in action['edit']['documentChanges'] for edit in change['edits']]
+
+        self.assertEqual(fix(1, 16), [({'line': 1, 'character': 25}, '+'), ({'line': 1, 'character': 33}, '+')])
+        self.assertEqual(fix(2, 9), [({'line': 2, 'character': 9}, '+=')])
+
 
     def test_tuples_in_parentheses_in_the_editor(self):
         # docs/lang/Types.md, Tuples: a destructured name has its definition,

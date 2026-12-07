@@ -10,4 +10,15 @@ help: convert it to text
 3 | let turn = func() -> string => "turn " .. (3).to_string();
   |                                           + +++++++++++++
 
-For more information about this error, try `neura explain E1100`.
+error[E0287]: a string chain is retired; join strings with '+'
+ --> $DIR/chain-integer-right.nra:3:32
+  |
+3 | let turn = func() -> string => "turn " .. 3;
+  |                                ^^^^^^^^^^^^ these strings are joined with '..'
+  |
+  = note: '..' and '..=' make ranges only; '+' joins strings and '+=' appends to one
+  = note: no fix: an operand is not a string (E1100), which '+' does not join either
+  = help: write 'a + b'
+
+Some errors have detailed explanations: E0287, E1100.
+For more information about an error, try `neura explain E0287`.

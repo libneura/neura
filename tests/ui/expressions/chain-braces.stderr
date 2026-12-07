@@ -6,4 +6,15 @@ error[E0263]: braces group a range, not a string chain
   |
   = help: write the chain without braces, or parenthesize it: '(a .. b)'
 
-For more information about this error, try `neura explain E0263`.
+error[E0287]: a string chain is retired; join strings with '+'
+ --> $DIR/chain-braces.nra:3:54
+  |
+3 | let braced = func(a: string, b: string) -> string => {a .. b};
+  |                                                      ^^^^^^^^ these strings are joined with '..'
+  |
+  = note: '..' and '..=' make ranges only; '+' joins strings and '+=' appends to one
+  = note: no fix: braces group a range, not a string chain
+  = help: write 'a + b'
+
+Some errors have detailed explanations: E0263, E0287.
+For more information about an error, try `neura explain E0263`.

@@ -3341,6 +3341,7 @@ private:
         Expr right = std::move(top.operands[1]);
         if (top.operands.size() > 2) {
             auto chain = make_expression(Expr::Kind::Range, right.span);
+            chain.chain_fits = top.chain_fits;
             chain.range_operators.assign(top.range_operators.begin() + 1, top.range_operators.end());
             chain.range_inclusive.assign(top.range_inclusive.begin() + 1, top.range_inclusive.end());
             const auto& last = top.operands.back().span;
@@ -3810,6 +3811,10 @@ private:
                 range.operands.push_back(range_bound(branch_keyword));
             }
             range.span = span_from(start);
+            // Written with '+', a string chain nests one level for each
+            // operator, and parentheses around a '??' operand one more; past
+            // the limit its fix is declined (E0287, E0809).
+            range.chain_fits = nesting::height() + range.range_operators.size() + 8 <= limits::syntax_nesting;
             left = std::move(range);
         }
         if (minimum_precedence == 1 && at("?")) {

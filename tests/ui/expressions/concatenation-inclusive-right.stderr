@@ -7,4 +7,15 @@ error[E0263]: '..=' does not join text in an expression
   = note: in an expression, '..=' makes an inclusive integer range; a chain joins text with '..'
   = help: to append to a string, write the statement 'place ..= text;', or join with 'a .. b'
 
-For more information about this error, try `neura explain E0263`.
+error[E0287]: the statement 'place ..= text;' is retired; append with '+='
+ --> $DIR/concatenation-inclusive-right.nra:5:12
+  |
+5 |     result ..= "a" ..= "b";
+  |            ^^^ '..=' appends text here
+  |
+  = note: '..' and '..=' make ranges only; '+' joins strings and '+=' appends to one
+  = note: no fix: it is not a chain of '..' alone
+  = help: write 'place += text;'
+
+Some errors have detailed explanations: E0263, E0287.
+For more information about an error, try `neura explain E0263`.

@@ -1,0 +1,24 @@
+error[E1100]: a string chain joins only strings, but this operand is int32
+ --> $DIR/retired-string-chain-unfixed-append.nra:5:14
+  |
+5 |     text ..= 4;
+  |              ^ this is int32
+  |
+  = note: '..' converts nothing to text; call 'to_string()' to join a value
+help: convert it to text
+  |
+5 |     text ..= (4).to_string();
+  |              + +++++++++++++
+
+error[E0287]: the statement 'place ..= text;' is retired; append with '+='
+ --> $DIR/retired-string-chain-unfixed-append.nra:5:10
+  |
+5 |     text ..= 4;
+  |          ^^^ '..=' appends text here
+  |
+  = note: '..' and '..=' make ranges only; '+' joins strings and '+=' appends to one
+  = note: no fix: the appended value is not a string (E1100), which '+=' does not append either
+  = help: write 'place += text;'
+
+Some errors have detailed explanations: E0287, E1100.
+For more information about an error, try `neura explain E0287`.

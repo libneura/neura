@@ -1,0 +1,4 @@
+// E0287 without a fix: an operand that is not a string is E1100, which '+'
+// does not join either, so the chain is reported with the written-out form
+// as help.
+let turn = func() -> string => "turn " .. 3;

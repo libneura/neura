@@ -69,6 +69,10 @@ namespace {
 // lowering only; nothing in the optimizer, the converter, the JIT or the
 // runtime reads it.
 void (*lowering_probe)(const Expr& expr) = nullptr;
+// Whether lowering reached its end, where it throws the retired forms and
+// the denied warnings that it reported on the way, rather than stopping at
+// an error: a '&' is reported as bound by value (E0293) only then.
+thread_local bool lowering_reached_end = false;
 
 // Retired forms in source order: lowering visits some bodies late (generic
 // instances), so the order it reported them in is not the reader's.
@@ -361,6 +365,9 @@ private:
         bool native_boundary = false;
     };
     std::optional<ExpectedOrigin> expected_origin_;
+    // The marked expression whose lowering expression() is inside, so that
+    // its '&' is noted as reached only once it has lowered (E0293).
+    const Expr* lowering_mark_{};
     // The result type's origin for the arms of a returned conditional,
     // which conditional() passes on to each arm.
     std::optional<ExpectedOrigin> returned_origin_;
@@ -1802,8 +1809,8 @@ IrNode Lowering::bind_reference(IrNode place, const IrType& type) {
 }
 
 // The '&' before an argument, an initializer or a returned value (E0293): a
-// note in the sink each time lowering reaches the expression and each time
-// it binds it as a reference, so a path that lowering abandons drops it.
+// note in the sink each time the expression lowers and each time lowering
+// binds it as a reference, so a path that lowering abandons drops it.
 void note_reference_mark(const Expr& source, bool bound) {
     auto* sink = DiagnosticSink::current();
     if (!sink || !source.reference_mark) return;
@@ -4650,9 +4657,21 @@ IrNode Lowering::concatenation_assignment(const Statement& stmt, Context& contex
 
 IrNode Lowering::expression(const Expr& expr, Context& context, const IrType* expected, bool call_argument,
                             ValueUse use) {
+    if (expr.reference_mark && lowering_mark_ != &expr) {
+        // A '&' counts as reached only when what it marks has lowered: one
+        // whose own expression fails has no note, so the error stands alone.
+        const auto outer = std::exchange(lowering_mark_, &expr);
+        const struct Restore {
+            const Expr*& slot;
+            const Expr* value;
+            ~Restore() { slot = value; }
+        } restore{lowering_mark_, outer};
+        auto result = expression(expr, context, expected, call_argument, use);
+        note_reference_mark(expr, false);
+        return result;
+    }
     const Nest nest(*this, expr.span);
     if (lowering_probe) lowering_probe(expr);
-    note_reference_mark(expr, false);
     if (expr.kind == ExprKind::Binary && expr.text == "!==") {
         // docs/design/Expressions030.md, Value inequality: `a !== b` is
         // `!(a === b)`, lowered as that form so it builds the same image.
@@ -7013,6 +7032,7 @@ IrProgram Lowering::run(const std::vector<ParsedFile>& files, LinkedImports link
     // Warnings that #Deny made errors, and the retired forms reported on the
     // way (report_retired_form), end lowering here: a program with either is
     // never returned.
+    lowering_reached_end = true;
     if (auto* sink = DiagnosticSink::current()) {
         sink->deduplicate(warning_mark);
         auto errors = sink->take_errors(warning_mark);
@@ -7685,10 +7705,13 @@ std::vector<Diagnostic> missing_reference_marks(DiagnosticSink* sink, std::size_
     return result;
 }
 
-// Every '&' that lowering reached at or after `mark` and never bound as a
-// reference (E0293), once per position. Its fix removes the '&' and the
-// spaces after it.
-std::vector<Diagnostic> unbound_reference_marks(DiagnosticSink* sink, std::size_t mark) {
+// Every '&' whose expression lowered at or after `mark` and that lowering
+// never bound as a reference (E0293), once per position. Its fix removes
+// the '&' and the spaces after it. That is evidence that the value was
+// bound by value only when lowering reached its end: an error that stops
+// it may abandon the call, the overload choice or the statement that would
+// have bound the value as a reference, so then none is reported.
+std::vector<Diagnostic> unbound_reference_marks(DiagnosticSink* sink, std::size_t mark, bool complete) {
     struct Typings {
         Span span;
         bool bound{};
@@ -7703,6 +7726,7 @@ std::vector<Diagnostic> unbound_reference_marks(DiagnosticSink* sink, std::size_
             if (const auto* place = note.argument("place")) typings.place = std::stoul(*place);
         }
     std::vector<Diagnostic> result;
+    if (!complete) return result;
     for (const auto& [position, typings] : found) {
         if (typings.bound) continue;
         const auto& span = typings.span;
@@ -7827,8 +7851,10 @@ std::vector<Diagnostic> retired_bracket_tuples(DiagnosticSink* sink, std::size_t
 // typings lowering noted at or after `mark` give it: one text per chain. A
 // chain that lowering did not reach, that it typed in ways that give
 // different texts, or whose fix it declined, has none. A temporary is named
-// `chain_subject`, with a number after it where a name visible there or an
-// earlier temporary of the same block has that name.
+// `chain_subject`, with a number after it where a name visible there, any
+// identifier of its file, or an earlier temporary of the same function has
+// that name: a later binding would otherwise collide (E0301), and a nested
+// block's temporary would shadow an outer one.
 std::vector<Diagnostic> retired_comparison_chains(const std::vector<ParsedFile>& files, DiagnosticSink* sink,
                                                   std::size_t mark) {
     struct Typings {
@@ -7950,7 +7976,7 @@ IrProgram lower(const std::vector<ParsedFile>& files, LinkedImports linked, std:
         characters_taken = true;
         auto retired = retired_character_literals(files, sink, mark);
         auto tuples = retired_bracket_tuples(sink, mark);
-        auto marks = unbound_reference_marks(sink, mark);
+        auto marks = unbound_reference_marks(sink, mark, lowering_reached_end);
         auto missing = missing_reference_marks(sink, mark);
         auto strings = retired_string_chains(sink, mark);
         missing.insert(missing.end(), std::make_move_iterator(strings.begin()), std::make_move_iterator(strings.end()));
@@ -7977,6 +8003,7 @@ IrProgram lower(const std::vector<ParsedFile>& files, LinkedImports linked, std:
     };
     try {
         auto program = Lowering{}.run(files, std::move(linked), proof_fuel);
+        lowering_reached_end = true;
         // A program with a retired character literal or bracket tuple literal
         // is never returned.
         if (auto retired = characters(); !retired.empty()) {

@@ -7242,8 +7242,11 @@ std::vector<Diagnostic> retired_character_literals(const std::vector<ParsedFile>
             if (const auto* reason = note.argument("declined")) declined[{note.span.file, note.span.offset}] = *reason;
         }
     std::vector<Diagnostic> result;
+    // A template file that two files read is in the literals of both.
+    std::set<std::pair<std::string, std::size_t>> seen;
     for (const auto& file : files) {
         for (const auto& site : file.character_literals) {
+            if (!seen.emplace(site.file, site.offset).second) continue;
             const auto text = source_text(site).value_or("'?'");
             const auto found = typed.find({site.file, site.offset});
             if (const auto reason = declined.find({site.file, site.offset}); reason != declined.end()) {

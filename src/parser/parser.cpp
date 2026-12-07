@@ -11,6 +11,7 @@
 #include <charconv>
 #include <functional>
 #include <map>
+#include <set>
 #include <cstddef>
 #include <string_view>
 #include <utility>
@@ -4690,11 +4691,17 @@ void note_character_literals(const std::vector<Token>& tokens) {
 }
 
 void attach_character_literals(Diagnostic& error, const std::vector<ParsedFile>& files) {
-    for (const auto& file : files) attach_character_literals(error, file.character_literals);
+    std::vector<Span> sites;
+    for (const auto& file : files)
+        sites.insert(sites.end(), file.character_literals.begin(), file.character_literals.end());
+    attach_character_literals(error, sites);
 }
 
 void attach_character_literals(Diagnostic& error, const std::vector<Span>& sites) {
+    // A template file that two files read is in the literals of both.
+    std::set<std::pair<std::string, std::size_t>> seen;
     for (const auto& site : sites) {
+        if (!seen.emplace(site.file, site.offset).second) continue;
         const auto text = source_text(site);
         error.also(untyped_character_literal(site, text.value_or("'?'")));
     }

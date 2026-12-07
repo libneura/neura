@@ -926,8 +926,10 @@ std::vector<ParsedFile> read_sources_impl(const std::vector<fs::path>& files, co
             loading.clear();
         }
     } catch (Diagnostic& error) {
-        attach_character_literals(error, parsed);
-        attach_character_literals(error, loading);
+        std::vector<Span> sites = std::move(loading);
+        for (const auto& file : parsed)
+            sites.insert(sites.end(), file.character_literals.begin(), file.character_literals.end());
+        attach_character_literals(error, sites);
         throw;
     }
     std::map<std::string_view, const ParsedFile*, std::less<>> by_path;

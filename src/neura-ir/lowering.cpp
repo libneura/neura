@@ -43,6 +43,7 @@
 #include <algorithm>
 #include <array>
 #include <charconv>
+#include <cctype>
 #include <cmath>
 #include <functional>
 #include <cstdint>
@@ -4194,7 +4195,10 @@ void Lowering::note_chain_fix(const Expr& expr, const IrNode& subject, const std
             if (name.starts_with("chain_subject")) taken += name + " ";
     auto encoded = encode_chain_edits(parenthesized(std::move(edits)));
     if (!taken.empty()) encoded = "taken:" + taken + "\x1d" + encoded;
-    report(encoded, "temporary", {}, current->block);
+    // Temporaries are numbered across the whole function, the body of the
+    // outermost statement being lowered, so none relies on shadowing one of
+    // an enclosing block.
+    report(encoded, "temporary", {}, chain_statements_.front().block);
 }
 
 IrNode Lowering::comparison_chain(const Expr& expr, Context& context) {
@@ -7849,9 +7853,30 @@ std::vector<Diagnostic> retired_comparison_chains(const std::vector<ParsedFile>&
     for (const auto& [position, typings] : found)
         if (typings.declined.empty() && typings.fixes.size() == 1 && !typings.block.empty())
             temporaries.emplace_back(position, &typings);
+    // The identifiers of each file that begin with `chain_subject`.
+    std::map<std::string, std::set<std::string>> written;
+    const auto words = [&](const std::string& file) -> const std::set<std::string>& {
+        const auto [entry, added] = written.try_emplace(file);
+        if (!added) return entry->second;
+        const auto source = SourceMap::global().find(file);
+        if (!source) return entry->second;
+        const auto& text = source->text();
+        const auto identifier = [](char c) {
+            return std::isalnum(static_cast<unsigned char>(c)) || c == '_';
+        };
+        for (auto at = text.find("chain_subject"); at != std::string::npos; at = text.find("chain_subject", at + 1)) {
+            if (at > 0 && identifier(text[at - 1])) continue;
+            auto end = at;
+            while (end < text.size() && identifier(text[end])) ++end;
+            entry->second.insert(text.substr(at, end - at));
+        }
+        return entry->second;
+    };
     for (const auto& [position, typings] : temporaries) {
         auto fix = *typings->fixes.begin();
         std::set<std::string> taken = used[typings->block];
+        const auto& in_file = words(position.first);
+        taken.insert(in_file.begin(), in_file.end());
         if (fix.starts_with("taken:")) {
             const auto end = fix.find('\x1d');
             std::string word;
@@ -7917,6 +7942,7 @@ std::vector<Diagnostic> retired_comparison_chains(const std::vector<ParsedFile>&
 IrProgram lower(const std::vector<ParsedFile>& files, LinkedImports linked, std::size_t proof_fuel) {
     auto* sink = DiagnosticSink::current();
     const auto mark = sink ? sink->size() : 0;
+    lowering_reached_end = false;
     // The retired character literals are gathered once, at the end of
     // lowering or at the error that stops it.
     bool characters_taken = false;

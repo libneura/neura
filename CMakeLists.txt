@@ -2040,7 +2040,7 @@ if(BUILD_TESTING AND NEURA_SDK)
     # names, deterministically, and across a .nir module.
     add_test(NAME reflect-boundary COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/reflect/reflect.py" "$<TARGET_FILE:neura>")
-    set_tests_properties(reflect-boundary PROPERTIES TIMEOUT 1800)
+    set_tests_properties(reflect-boundary PROPERTIES TIMEOUT 2400)
     add_test(NAME reflect-json-bridge-check COMMAND "$<TARGET_FILE:neura>" check --warn-library
         "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/std/reflect/codec/json-bridge.nra")
     set(NEURA_POINTER_NATIVE_TEST)

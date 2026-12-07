@@ -332,7 +332,7 @@ export let Uri = module (
                 input = "";
             } else {
                 last next = find_first(input, 1, input.byte_length, "/");
-                output ..= input.slice(0, next);
+                output += input.slice(0, next);
                 input = input.slice(next, input.byte_length);
             }
         }
@@ -397,7 +397,7 @@ export let Uri = module (
         /// non-ASCII bytes are kept, and build converts a host with non-ASCII with Idna.to_ascii.
         export let set_host = func(name: string) {
             if (strings.contains(name, ":") && !strings.starts_with(name, "[")) {
-                host_text = optional.Optional<string>.Some("[" .. strings.replace(name, "%", "%25") .. "]");
+                host_text = optional.Optional<string>.Some("[" + strings.replace(name, "%", "%25") + "]");
             } else if (has_non_ascii(name)) {
                 host_text = optional.Optional<string>.Some(encode_ireg_name(name));
             } else {
@@ -437,7 +437,7 @@ export let Uri = module (
 
         /// @brief Appends `/` and the segment encoded with the PathSegment set (so `/` in it is encoded).
         export let add_path_segment = func(segment: string) {
-            path_text ..= "/" .. percent.encode(segment, percent.EncodeSet.PathSegment);
+            path_text += "/" + percent.encode(segment, percent.EncodeSet.PathSegment);
         };
 
         /// @brief Sets the query from decoded text, encoding it with the Query set.
@@ -458,10 +458,10 @@ export let Uri = module (
         /// @brief Appends `key=value` to the query (with `&` when it is not empty), both encoded with the
         /// QueryComponent set.
         export let add_query_parameter = func(key: string, value: string) {
-            last pair = percent.encode(key, percent.EncodeSet.QueryComponent) .. "="
-                .. percent.encode(value, percent.EncodeSet.QueryComponent);
+            last pair = percent.encode(key, percent.EncodeSet.QueryComponent) + "="
+                + percent.encode(value, percent.EncodeSet.QueryComponent);
             last current = optional.value_or<string>(query_text, "");
-            query_text = optional.Optional<string>.Some(if (current.byte_length == 0) pair else current .. "&" .. pair);
+            query_text = optional.Optional<string>.Some(if (current.byte_length == 0) pair else current + "&" + pair);
         };
 
         /// @brief Removes the query.
@@ -536,7 +536,7 @@ export let Uri = module (
                 || !optional.equals<int>(uri.port, port_value) || uri.path != path_text
                 || !same(uri.query, query_text) || !same(uri.fragment, fragment_text)) {
                 return failed(ParseErrorKind.Syntax, 0,
-                    "the components do not read back unchanged from \"" .. text .. "\"");
+                    "the components do not read back unchanged from \"" + text + "\"");
             }
             return Result<Uri>.Ok(uri);
         };
@@ -576,7 +576,7 @@ export let Uri = module (
         if (bad >= 0) {
             return Result<int>.Err(Error.Parse {
                 kind: ParseErrorKind.InvalidCharacter, offset: start + bad,
-                message: "character not allowed in the " .. name
+                message: "character not allowed in the " + name
             });
         }
         return Result<int>.Ok(0);
@@ -758,15 +758,15 @@ export let Uri = module (
         let text = "";
         match (userinfo) {
             optional.Optional.Some(u) => {
-                text ..= u .. "@";
+                text += u + "@";
             },
             optional.Optional.None => {
             },
         }
-        text ..= optional.value_or<string>(host, "");
+        text += optional.value_or<string>(host, "");
         match (port) {
             optional.Optional.Some(p) => {
-                text ..= ":" .. p.to_string();
+                text += ":" + p.to_string();
             },
             optional.Optional.None => {
             },
@@ -781,25 +781,25 @@ export let Uri = module (
         let text = "";
         match (scheme) {
             optional.Optional.Some(s) => {
-                text ..= s .. ":";
+                text += s + ":";
             },
             optional.Optional.None => {
             },
         }
         if (optional.is_some<string>(host)) {
-            text ..= "//" .. authority_text(userinfo, host, port);
+            text += "//" + authority_text(userinfo, host, port);
         }
-        text ..= path;
+        text += path;
         match (query) {
             optional.Optional.Some(q) => {
-                text ..= "?" .. q;
+                text += "?" + q;
             },
             optional.Optional.None => {
             },
         }
         match (fragment) {
             optional.Optional.Some(f) => {
-                text ..= "#" .. f;
+                text += "#" + f;
             },
             optional.Optional.None => {
             },
@@ -816,15 +816,15 @@ export let Uri = module (
     /// @brief Merges a relative-path reference with the base path (section 5.2.3).
     let merge = func(base: Uri, reference_path: string) -> string {
         if (base.has_authority() && base.path.byte_length == 0) {
-            return "/" .. reference_path;
+            return "/" + reference_path;
         }
         last at = strings.last_index_of(base.path, "/");
-        return if (at < 0) reference_path else base.path.slice(0, at + 1) .. reference_path;
+        return if (at < 0) reference_path else base.path.slice(0, at + 1) + reference_path;
     };
 
     /// @brief Keeps a path without authority from starting with `//`.
     let guard_path = func(host: optional.Optional<string>, path: string) -> string {
-        return if (optional.is_none<string>(host) && strings.starts_with(path, "//")) "/." .. path
+        return if (optional.is_none<string>(host) && strings.starts_with(path, "//")) "/." + path
             else path;
     };
 
@@ -904,7 +904,7 @@ export let Uri = module (
             last zone = strings.index_of(h, "%25");
             if (zone >= 0) {
                 last address = strings.to_ascii_lower(h.slice(0, zone));
-                return Result<string>.Ok(address .. percent.normalize(h.slice(zone, h.byte_length)));
+                return Result<string>.Ok(address + percent.normalize(h.slice(zone, h.byte_length)));
             }
             return Result<string>.Ok(strings.to_ascii_lower(h));
         }
@@ -941,11 +941,11 @@ export let Uri = module (
         for (let i = 0; i < length; i++) {
             last b = name.byte_at(i);
             if (b < 128 && !percent.is_allowed(b, percent.EncodeSet.RegName)) {
-                text ..= name.slice(start, i) .. percent.encode(name.slice(i, i + 1), percent.EncodeSet.RegName);
+                text += name.slice(start, i) + percent.encode(name.slice(i, i + 1), percent.EncodeSet.RegName);
                 start = i + 1;
             }
         }
-        return text .. name.slice(start, length);
+        return text + name.slice(start, length);
     };
 
     /// @brief Syntax-based and (http, https) scheme-based normalization.

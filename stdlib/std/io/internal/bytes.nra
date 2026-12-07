@@ -64,7 +64,7 @@ export let Bytes = module (
     /// @brief The error of an operation on a closed resource (Stdlib.md 5.5).
     .Pure
     export let closed = func(what: string, path: string) -> error.Error =>
-        io(error.IoErrorKind.Closed, what .. " is closed", path);
+        io(error.IoErrorKind.Closed, what + " is closed", path);
 
     /// @brief The error for bytes that are not valid UTF-8.
     .Pure

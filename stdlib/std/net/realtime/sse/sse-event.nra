@@ -56,14 +56,14 @@ export let SseEvent = module (
 
         /// @brief `SseEvent(type, id "...", data "...")`, with the reconnection time when set.
         export override let to_string = func -> string {
-            let text = "SseEvent(" .. event_type .. ", id \"" .. id .. "\", data \"" .. data .. "\"";
+            let text = "SseEvent(" + event_type + ", id \"" + id + "\", data \"" + data + "\"";
             match (retry) {
                 Optional.Some(millis) => {
-                    text ..= ", retry " .. millis.to_string();
+                    text += ", retry " + millis.to_string();
                 },
                 Optional.None => {},
             }
-            return text .. ")";
+            return text + ")";
         };
     );
 

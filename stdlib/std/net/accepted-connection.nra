@@ -113,6 +113,6 @@ export let AcceptedConnection = module (
 
         /// @brief "AcceptedConnection(Tcp, ID)" or "AcceptedConnection(Tls, ID)".
         export override let to_string = func -> string =>
-            "AcceptedConnection(" .. kind.to_string() .. ", " .. id.to_string() .. ")";
+            "AcceptedConnection(" + kind.to_string() + ", " + id.to_string() + ")";
     );
 );

@@ -117,15 +117,15 @@ export let Duration = module (
             last nanos = rest % 1000000000;
             let text = "PT";
             if (hours > 0) {
-                text ..= hours.to_string() .. "H";
+                text += hours.to_string() + "H";
             }
             if (minutes > 0) {
-                text ..= minutes.to_string() .. "M";
+                text += minutes.to_string() + "M";
             }
             if (seconds > 0 || nanos > 0) {
-                text ..= seconds.to_string() .. trimmed_fraction(nanos) .. "S";
+                text += seconds.to_string() + trimmed_fraction(nanos) + "S";
             }
-            return if (total < 0) "-" .. text else text;
+            return if (total < 0) "-" + text else text;
         };
     );
 
@@ -256,7 +256,7 @@ export let Duration = module (
         };
 
         /// @brief Names the accumulator and its magnitude.
-        export override let to_string = func -> string => "Accumulator(" .. magnitude.to_string() .. ")";
+        export override let to_string = func -> string => "Accumulator(" + magnitude.to_string() + ")";
     );
 
     /// @brief Returns the valid time-unit suffixes at the current parser stage.
@@ -288,6 +288,6 @@ export let Duration = module (
         while (digits.byte_at(end - 1) == 48) {
             end--;
         }
-        return "." .. digits.slice(0, end);
+        return "." + digits.slice(0, end);
     };
 );

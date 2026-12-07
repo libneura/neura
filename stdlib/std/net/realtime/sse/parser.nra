@@ -85,8 +85,8 @@ export let Parser = module (
 
         /// @brief `EventStreamParser(max line N bytes, max event M bytes)`; the buffered text is not shown.
         export override let to_string = func -> string =>
-            "EventStreamParser(max line " .. max_line_bytes.to_string() .. " bytes, max event "
-            .. max_event_bytes.to_string() .. " bytes)";
+            "EventStreamParser(max line " + max_line_bytes.to_string() + " bytes, max event "
+            + max_event_bytes.to_string() + " bytes)";
 
         /// @brief Parses the chunk and returns the events it completes, in order, or a `sse.limit` error.
         .NoDiscard
@@ -163,7 +163,7 @@ export let Parser = module (
             }
             if (line.length >= max_line_bytes) {
                 if (failure.byte_length == 0) {
-                    failure = "line longer than " .. max_line_bytes.to_string() .. " bytes";
+                    failure = "line longer than " + max_line_bytes.to_string() + " bytes";
                 }
                 return;
             }
@@ -199,7 +199,7 @@ export let Parser = module (
                 data_size = data_size + value.byte_length + 1;
                 if (data_size > max_event_bytes) {
                     if (failure.byte_length == 0) {
-                        failure = "event data longer than " .. max_event_bytes.to_string() .. " bytes";
+                        failure = "event data longer than " + max_event_bytes.to_string() + " bytes";
                     }
                     return;
                 }

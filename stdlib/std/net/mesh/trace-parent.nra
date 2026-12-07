@@ -82,7 +82,7 @@ export let TraceParent = module (
         /// @brief The version-00 header value, with the flags this version does not define cleared.
         .NoDiscard
         export let to_header = func -> string =>
-            "00-" .. hex(trace_id) .. "-" .. hex(parent_id) .. "-" .. hex_byte(flags & KnownFlags);
+            "00-" + hex(trace_id) + "-" + hex(parent_id) + "-" + hex_byte(flags & KnownFlags);
 
         /// @brief The same trace continued by a new span: the same trace id, `span_id` as the parent id, the
         /// known flags kept (the random-trace-id flag must not change while the trace id is kept). Traps like
@@ -184,7 +184,7 @@ export let TraceParent = module (
     /// @brief A parse error at `offset`.
     let fail = func(offset: int, text: string) -> Result<TraceParent> =>
         Result<TraceParent>.Err(errors.Error.Parse { kind: errors.ParseErrorKind.Syntax, offset: offset,
-            message: "traceparent: " .. text });
+            message: "traceparent: " + text });
 
     /// @brief Whether `b` is a lowercase hex digit.
     let is_hex = func(b: uint8) -> bool => (b >= 48 && b <= 57) || (b >= 97 && b <= 102);
@@ -216,7 +216,7 @@ export let TraceParent = module (
     let hex = func(bytes: uint8[list]) -> string {
         let text = "";
         for (let b in bytes) {
-            text ..= hex_byte(b as int);
+            text += hex_byte(b as int);
         }
         return text;
     };

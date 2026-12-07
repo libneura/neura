@@ -32,28 +32,28 @@ let NativeFetch = module:program.Entry (
     let describe = func(outcome: result.Result<string>) -> string {
         match (outcome) {
             result.Result.Ok(text) => {
-                return "Ok:" .. text;
+                return "Ok:" + text;
             },
             result.Result.Err(problem) => {
                 match (problem) {
                     errors.Error.Io { kind, message: _, path } => {
                         // An origin outside the grant is the error's path.
                         if (kind == errors.IoErrorKind.CapabilityDenied && !strings.contains(path, " ")) {
-                            return "Io:" .. kind.to_string() .. ":" .. path;
+                            return "Io:" + kind.to_string() + ":" + path;
                         }
-                        return "Io:" .. kind.to_string();
+                        return "Io:" + kind.to_string();
                     },
                     errors.Error.Custom(detail) => {
                         if (fetch.failure_of(problem) == fetch.FetchFailure.RedirectDenied) {
-                            return "Custom:" .. detail.code() .. ":" .. detail.message();
+                            return "Custom:" + detail.code() + ":" + detail.message();
                         }
                         if (fetch.failure_of(problem) == fetch.FetchFailure.NotProcessed) {
-                            return "Custom:" .. detail.code() .. ":NotProcessed";
+                            return "Custom:" + detail.code() + ":NotProcessed";
                         }
-                        return "Custom:" .. detail.code();
+                        return "Custom:" + detail.code();
                     },
                     _ => {
-                        return "Unexpected:" .. errors.message(problem);
+                        return "Unexpected:" + errors.message(problem);
                     },
                 }
             },
@@ -65,11 +65,11 @@ let NativeFetch = module:program.Entry (
     let overlap = func(base: string) -> string {
         let reply = "";
         scope {
-            last first = spawn fetch_one(base .. "/first");
-            last second = spawn fetch_one(base .. "/second");
-            reply = first.join() .. "|" .. second.join();
+            last first = spawn fetch_one(base + "/first");
+            last second = spawn fetch_one(base + "/second");
+            reply = first.join() + "|" + second.join();
         }
-        return "Overlap:" .. reply;
+        return "Overlap:" + reply;
     };
 
     // Ends the process while a task's fetch is parked at a stalled peer. The
@@ -86,19 +86,19 @@ let NativeFetch = module:program.Entry (
                 },
             }
             program.Process.exit(0);
-            console.print_line("Joined:" .. pending.join());
+            console.print_line("Joined:" + pending.join());
         }
     };
 
     let cancel_scope = func(base: string) -> string {
         let reply = "";
         scope (pending) {
-            last blocked = spawn fetch_one(base .. "/pending");
+            last blocked = spawn fetch_one(base + "/pending");
             // This response is withheld until the first request is parked at
             // its live peer. A serialized host invocation cannot reach here.
-            last probe = fetch_one(base .. "/probe");
+            last probe = fetch_one(base + "/probe");
             if (probe != "Ok:200:pending") {
-                return "Probe:" .. probe;
+                return "Probe:" + probe;
             }
             pending.cancel();
             // Public join is never cancelled, so it observes the fetch's
@@ -108,7 +108,7 @@ let NativeFetch = module:program.Entry (
         // The peer answers only after the cancelled request's socket closes.
         // Waiting here keeps the process alive, distinguishing cleanup from
         // descriptors merely being closed at process exit.
-        return "Cancel:" .. reply .. "|Cleanup:" .. fetch_one(base .. "/cancelled");
+        return "Cancel:" + reply + "|Cleanup:" + fetch_one(base + "/cancelled");
     };
 
     let send = func(api: string, url: string, mode: string) -> result.Result<string> {
@@ -156,7 +156,7 @@ let NativeFetch = module:program.Entry (
                 return result.Result<string>.Ok(body_summary(response.status, response.body));
             }
             last text = response.text()?;
-            return result.Result<string>.Ok(response.status.to_string() .. ":" .. text);
+            return result.Result<string>.Ok(response.status.to_string() + ":" + text);
         }
         last request = new http.ClientRequest(method, url);
         request.set_deadline(limit);
@@ -175,10 +175,10 @@ let NativeFetch = module:program.Entry (
         if (mode == "body-size") {
             return result.Result<string>.Ok(body_summary(response.status, response.body()));
         }
-        return result.Result<string>.Ok(response.status.to_string() .. ":" .. response.body_text());
+        return result.Result<string>.Ok(response.status.to_string() + ":" + response.body_text());
     };
 
     let body_summary = func(status: int, body: uint8[list]) -> string =>
-        status.to_string() .. ":" .. body.length.to_string() .. ":" .. body[0].to_string() .. ":" ..
+        status.to_string() + ":" + body.length.to_string() + ":" + body[0].to_string() + ":" +
         body[body.length - 1].to_string();
 );

@@ -214,7 +214,7 @@ export let Hpack = module (
                         IntegerRead.Value(size, next) => {
                             if (size > advertised) {
                                 return Result<(string, string)[list]>.Err(malformed("dynamic table size update to "
-                                    .. size.to_string() .. " above the advertised " .. advertised.to_string()));
+                                    + size.to_string() + " above the advertised " + advertised.to_string()));
                             }
                             limit = size;
                             evict(0);
@@ -244,7 +244,7 @@ export let Hpack = module (
                             }
                             if (index > StaticLength + entries()) {
                                 return Result<(string, string)[list]>.Err(
-                                    malformed("index " .. index.to_string() .. " past the tables"));
+                                    malformed("index " + index.to_string() + " past the tables"));
                             }
                             if (index <= StaticLength) {
                                 name = fixed_names[index - 1];
@@ -275,7 +275,7 @@ export let Hpack = module (
                             at = next;
                             if (index > StaticLength + entries()) {
                                 return Result<(string, string)[list]>.Err(
-                                    malformed("name index " .. index.to_string() .. " past the tables"));
+                                    malformed("name index " + index.to_string() + " past the tables"));
                             }
                             if (index == 0) {
                                 match (read_string(block, at, string_limit)) {
@@ -338,7 +338,7 @@ export let Hpack = module (
             }
             if (over) {
                 return Result<(string, string)[list]>.Err(custom(ListLimitCode,
-                    "the header list is larger than " .. list_limit.to_string() .. " octets"));
+                    "the header list is larger than " + list_limit.to_string() + " octets"));
             }
             if (invalid) {
                 return Result<(string, string)[list]>.Err(
@@ -456,8 +456,8 @@ export let Hpack = module (
         };
 
         /// @brief "Hpack.Decoder(ENTRIES entries, USED/LIMIT octets)".
-        export override let to_string = func -> string => "Hpack.Decoder(" .. entries().to_string() .. " entries, "
-            .. used.to_string() .. "/" .. limit.to_string() .. " octets)";
+        export override let to_string = func -> string => "Hpack.Decoder(" + entries().to_string() + " entries, "
+            + used.to_string() + "/" + limit.to_string() + " octets)";
     );
 
     /// @brief An HPACK encoder that never inserts into the peer's table.

@@ -196,12 +196,12 @@ export let MemorySegment = module (
 
         /// @brief Hashes the address and size.
         .Pure
-        export override let hash_code = func -> uint32 => (base.to_string() .. ":" .. length.to_string()).hash_code();
+        export override let hash_code = func -> uint32 => (base.to_string() + ":" + length.to_string()).hash_code();
 
         /// @brief `MemorySegment(address, size)` with the address in hexadecimal.
         .Pure
         export override let to_string = func -> string =>
-            "MemorySegment(0x" .. hex(base) .. ", " .. length.to_string() .. ")";
+            "MemorySegment(0x" + hex(base) + ", " + length.to_string() + ")";
 
         /// @brief Traps unless the scope is open and `size` bytes at `offset` lie inside the segment.
         .Pure

@@ -114,7 +114,7 @@ export let ReplayFilter = module (
 
         /// @brief Text such as "ReplayFilter(4096 bits, 4 hashes)". The seed is not shown.
         export override let to_string = func -> string =>
-            "ReplayFilter(" .. bits.to_string() .. " bits, " .. hashes.to_string() .. " hashes)";
+            "ReplayFilter(" + bits.to_string() + " bits, " + hashes.to_string() + " hashes)";
 
         /// @brief Moves to a new generation when the window has passed.
         let rotate = func -> Result<bool> {

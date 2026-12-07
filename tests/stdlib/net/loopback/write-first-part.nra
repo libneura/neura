@@ -59,21 +59,21 @@ export let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         let listener = result.expect<tcp_listener.TcpListener>(tcp_listener.bind("127.0.0.1", 0), "bind");
         const (small, small_peer) = connected(listener);
-        console.print_line("four bytes with a 1 ns write timeout: " .. text_of(small.write(strings.to_bytes("ping"))));
+        console.print_line("four bytes with a 1 ns write timeout: " + text_of(small.write(strings.to_bytes("ping"))));
         let _ = small.close();
         let _ = small_peer.close();
         // As hex text doubled until it is long enough, which keeps the work in the built-in concatenation and hex
         // kernels.
         let text = "78";
         while (text.byte_length < 2 * Size) {
-            text = text .. text;
+            text = text + text;
         }
         last data = result.expect<uint8[list]>(hex.decode(text), "data");
         const (client, peer) = connected(listener);
         last outcome = client.write(data);
         last count = timed_out_after(outcome);
-        console.print_line(if (count >= 0) "write: TimedOut after " .. count.to_string() .. " bytes of " .. Size.to_string()
-            else "write: " .. text_of(outcome));
+        console.print_line(if (count >= 0) "write: TimedOut after " + count.to_string() + " bytes of " + Size.to_string()
+            else "write: " + text_of(outcome));
         let _ = client.close();
         let _ = peer.close();
         let _ = listener.close();

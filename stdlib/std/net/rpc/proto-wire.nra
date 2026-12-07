@@ -232,7 +232,7 @@ export let ProtoWire = module (
         };
 
         /// @brief The number of bytes written.
-        export override let to_string = func -> string => "ProtoWriter(" .. out.length.to_string() .. " bytes)";
+        export override let to_string = func -> string => "ProtoWriter(" + out.length.to_string() + " bytes)";
 
         /// @brief Appends the low `count` bytes of `value`, least significant first.
         let append_le = func(value: uint64, count: int) {
@@ -270,7 +270,7 @@ export let ProtoWire = module (
 
         /// @brief `field N, wire type W`.
         export override let to_string = func -> string =>
-            "field " .. field.to_string() .. ", wire type " .. wire_type.to_string();
+            "field " + field.to_string() + ", wire type " + wire_type.to_string();
     );
 
     /// @brief Reads the fields of one protobuf message in order.
@@ -317,7 +317,7 @@ export let ProtoWire = module (
             if (kind == StartGroup || kind == EndGroup) {
                 return Result<FieldKey>.Err(parse_error(at, "groups are not supported"));
             }
-            return if (kind > 5) Result<FieldKey>.Err(parse_error(at, "invalid wire type " .. kind.to_string()))
+            return if (kind > 5) Result<FieldKey>.Err(parse_error(at, "invalid wire type " + kind.to_string()))
                 else Result<FieldKey>.Ok(new FieldKey(number as int, kind));
         };
 
@@ -450,14 +450,14 @@ export let ProtoWire = module (
             } else if (wire_type == LengthDelimited) {
                 last ignored = read_length()?;
             } else {
-                return Result<Unit>.Err(parse_error(offset, "cannot skip wire type " .. wire_type.to_string()));
+                return Result<Unit>.Err(parse_error(offset, "cannot skip wire type " + wire_type.to_string()));
             }
             return Result<Unit>.Ok(Unit.Value);
         };
 
         /// @brief The position and the end.
         export override let to_string = func -> string =>
-            "ProtoReader(at " .. offset.to_string() .. " of " .. end.to_string() .. ")";
+            "ProtoReader(at " + offset.to_string() + " of " + end.to_string() + ")";
 
         /// @brief Reads `count` little-endian bytes.
         let read_le = func(count: int) -> Result<uint64> {

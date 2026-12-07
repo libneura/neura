@@ -36,7 +36,7 @@ export let SevSnp = module (
         export let init = func(bytes: uint8[list]) {
             last problem = format_problem(bytes);
             if (problem != "") {
-                trap_with_message("invalid argument: " .. problem);
+                trap_with_message("invalid argument: " + problem);
             }
             encoded = words.copy(bytes);
         };
@@ -145,7 +145,7 @@ export let SevSnp = module (
         (der.parse(extension_data(certificate, oid)?)?).small_integer(255);
 
     let chip_id = func(certificate: certs.Certificate) -> Result<uint8[list]> {
-        last bytes = extension_data(certificate, VcekOid .. "4")?;
+        last bytes = extension_data(certificate, VcekOid + "4")?;
         // AMD's Milan KDS issued both a raw HWID extension and a DER OCTET STRING form.
         if (bytes.length == 64) {
             return Result<uint8[list]>.Ok(bytes);
@@ -160,8 +160,8 @@ export let SevSnp = module (
         && spl_at(report, 6) >= spl_at(minimum, 6) && spl_at(report, 7) >= spl_at(minimum, 7);
 
     let has_vcek_binding = func(certificate: certs.Certificate, report: uint8[list]) -> Result<bool> {
-        last version = integer_extension(certificate, VcekOid .. "1")?;
-        last product = der.parse(extension_data(certificate, VcekOid .. "2")?)?;
+        last version = integer_extension(certificate, VcekOid + "1")?;
+        last product = der.parse(extension_data(certificate, VcekOid + "2")?)?;
         if (version != 0 || !product.is_universal(22)) {
             return Result<bool>.Ok(false);
         }
@@ -171,10 +171,10 @@ export let SevSnp = module (
         }
         last tcb = words.load64_le(report, 384);
         if (!is_zero(report, 386, 390)
-            || (integer_extension(certificate, VcekOid .. "3.1")?) != spl_at(tcb, 0)
-            || (integer_extension(certificate, VcekOid .. "3.2")?) != spl_at(tcb, 1)
-            || (integer_extension(certificate, VcekOid .. "3.3")?) != spl_at(tcb, 6)
-            || (integer_extension(certificate, VcekOid .. "3.8")?) != spl_at(tcb, 7)) {
+            || (integer_extension(certificate, VcekOid + "3.1")?) != spl_at(tcb, 0)
+            || (integer_extension(certificate, VcekOid + "3.2")?) != spl_at(tcb, 1)
+            || (integer_extension(certificate, VcekOid + "3.3")?) != spl_at(tcb, 6)
+            || (integer_extension(certificate, VcekOid + "3.8")?) != spl_at(tcb, 7)) {
             return Result<bool>.Ok(false);
         }
         return Result<bool>.Ok(constant_time.ct_eq(chip_id(certificate)?, words.slice(report, 416, 480)));

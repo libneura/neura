@@ -134,7 +134,7 @@ export let Pem = module (
                     return fail<PemBlock[list]>(starts[index], "invalid character in PEM line");
                 }
                 if (body_line.byte_length >= 9 && body_line.slice(0, 9) == "-----END ") {
-                    if (body_line != ("-----END " .. label .. "-----")) {
+                    if (body_line != ("-----END " + label + "-----")) {
                         return fail<PemBlock[list]>(starts[index], "PEM END label does not match BEGIN");
                     }
                     ended = true;
@@ -192,7 +192,7 @@ export let Pem = module (
             }
         }
         if (count != 1) {
-            return fail<uint8[list]>(0, if (count == 0) ("no PEM block labelled " .. label) else ("more than one PEM block labelled " .. label));
+            return fail<uint8[list]>(0, if (count == 0) ("no PEM block labelled " + label) else ("more than one PEM block labelled " + label));
         }
         return Result<uint8[list]>.Ok(found);
     };
@@ -205,12 +205,12 @@ export let Pem = module (
         }
         last body = base64.encode(der);
         last text = builders.create();
-        text.append_line("-----BEGIN " .. label .. "-----");
+        text.append_line("-----BEGIN " + label + "-----");
         for (let i = 0; i < body.byte_length; i += 64) {
             last stop = if (i + 64 < body.byte_length) i + 64 else body.byte_length;
             text.append_line(body.slice(i, stop));
         }
-        text.append_line("-----END " .. label .. "-----");
+        text.append_line("-----END " + label + "-----");
         return text.to_string();
     };
 

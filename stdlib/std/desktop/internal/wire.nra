@@ -123,7 +123,7 @@ export let Wire = module (
         export let finished = func -> bool => !failed && offset == body.length;
 
         export override let to_string = func -> string =>
-            "Cursor(" .. offset.to_string() .. "/" .. body.length.to_string() .. ")";
+            "Cursor(" + offset.to_string() + "/" + body.length.to_string() + ")";
     );
 
     /// @brief The complete frame of `kind` with `body`.
@@ -158,7 +158,7 @@ export let Wire = module (
         };
 
         export override let to_string = func -> string =>
-            "Frame(" .. (kind as int).to_string() .. ", " .. body.length.to_string() .. " bytes)";
+            "Frame(" + (kind as int).to_string() + ", " + body.length.to_string() + " bytes)";
     );
 
     /// @brief Splits a byte stream into frames. It keeps only the bytes of frames not yet complete.
@@ -219,6 +219,6 @@ export let Wire = module (
         export let partial = func -> bool => buffer.length > start;
 
         export override let to_string = func -> string =>
-            "Reader(" .. (buffer.length - start).to_string() .. " bytes pending)";
+            "Reader(" + (buffer.length - start).to_string() + " bytes pending)";
     );
 );

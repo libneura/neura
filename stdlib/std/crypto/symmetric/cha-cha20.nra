@@ -53,7 +53,7 @@ export let ChaCha20 = module (
             trap_with_message("invalid argument: ChaCha20 key must be 32 bytes");
         }
         if (nonce.length != nonce_length) {
-            trap_with_message("invalid argument: ChaCha20 nonce must be " .. nonce_length.to_string() .. " bytes");
+            trap_with_message("invalid argument: ChaCha20 nonce must be " + nonce_length.to_string() + " bytes");
         }
     };
 );

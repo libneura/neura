@@ -71,7 +71,7 @@ export let QuicStream = module (
             or func(timeout: Duration) -> Result<bool> => finish_within(support.timeout_nanos(timeout));
 
         /// @brief Text such as "QuicStream(4, 127.0.0.1:4433)".
-        export override let to_string = func -> string => "QuicStream(" .. id.to_string() .. ", " .. label .. ")";
+        export override let to_string = func -> string => "QuicStream(" + id.to_string() + ", " + label + ")";
 
         let read_within = func(maximum: int, nanos: int64) -> Result<Optional<uint8[list]>> {
             if (maximum < 1) {
@@ -113,8 +113,8 @@ export let QuicStream = module (
             // An answer longer than the read allowed is an error, never trusted.
             if (data.length > maximum) {
                 return Result<Optional<uint8[list]>>.Err(errors.Error.Io { kind: errors.IoErrorKind.Other,
-                    message: "QUIC stream read answered " .. data.length.to_string() .. " bytes for at most "
-                    .. maximum.to_string(), path: label });
+                    message: "QUIC stream read answered " + data.length.to_string() + " bytes for at most "
+                    + maximum.to_string(), path: label });
             }
             if (ending != 0) {
                 return Result<Optional<uint8[list]>>.Err(ended(ending, code));
@@ -129,17 +129,17 @@ export let QuicStream = module (
                 return Result<Unit>.Err(ended(ending, code));
             }
             return if (count == expected) bytes.ok()
-                else Result<Unit>.Err(bytes.no_progress("QUIC stream write stopped after " .. count.to_string()
-                    .. " of " .. expected.to_string() .. " bytes", label));
+                else Result<Unit>.Err(bytes.no_progress("QUIC stream write stopped after " + count.to_string()
+                    + " of " + expected.to_string() + " bytes", label));
         };
 
         let ended = func(ending: int, code: int64) -> errors.Error {
             if (ending == 1) {
-                return errors.custom("quic.stream_reset", "the peer reset stream " .. id.to_string()
-                    .. " with application error " .. code.to_string());
+                return errors.custom("quic.stream_reset", "the peer reset stream " + id.to_string()
+                    + " with application error " + code.to_string());
             }
             return errors.custom("quic.connection_closed", (if (ending == 2) "the peer closed the connection with "
-                .. "application error " else "the connection closed with transport error ") .. code.to_string());
+                + "application error " else "the connection closed with transport error ") + code.to_string());
         };
 
         /// @brief The provider's connection ID, for `Std.Net.Quic.QuicPending`.

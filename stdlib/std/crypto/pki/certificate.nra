@@ -197,7 +197,7 @@ export let Certificate = module (
         export override let hash_code = func -> uint32 => der.hash_range(der_bytes, 0, der_bytes.length);
 
         /// @brief "Certificate(<subject>, serial <hex>)".
-        export override let to_string = func -> string => "Certificate(" .. subject.to_string() .. ", serial " .. serial_hex() .. ")";
+        export override let to_string = func -> string => "Certificate(" + subject.to_string() + ", serial " + serial_hex() + ")";
     );
 
     let must = func<T>(value: Optional<T>) -> T {
@@ -349,7 +349,7 @@ export let Certificate = module (
                     last ext = extensions.parse_extension(item)?;
                     for (let seen in p.extensions) {
                         if (seen.oid.equals(ext.oid)) {
-                            return fail<Unit>(item.offset, "extension " .. ext.oid.dotted .. " appears twice");
+                            return fail<Unit>(item.offset, "extension " + ext.oid.dotted + " appears twice");
                         }
                     }
                     p.extensions.append(ext);
@@ -372,7 +372,7 @@ export let Certificate = module (
                 return Result<Unit>.Ok(u);
             },
             Result.Err(e) => {
-                return fail<Unit>(at, "malformed " .. oids.name_of(ext.oid.dotted) .. " extension");
+                return fail<Unit>(at, "malformed " + oids.name_of(ext.oid.dotted) + " extension");
             },
         }
         return Result<Unit>.Ok(Unit.Value);

@@ -154,7 +154,7 @@ export let Ledbat = module (
 
         /// @brief Text such as "Ledbat(window 2400, in flight 0)".
         export override let to_string = func -> string =>
-            "Ledbat(window " .. cwnd.to_string() .. ", in flight " .. in_flight.to_string() .. ")";
+            "Ledbat(window " + cwnd.to_string() + ", in flight " + in_flight.to_string() + ")";
 
         /// @brief update_base_delay of section 2.4.2.
         let update_base_delay = func(delay: int64, now_nanos: int64) {

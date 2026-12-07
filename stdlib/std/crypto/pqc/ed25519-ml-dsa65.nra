@@ -225,7 +225,7 @@ export let Ed25519MlDsa65 = module (
                     return bytes;
                 },
                 Result.Err(e) => {
-                    trap_with_message("unavailable: composite signing needs entropy: " .. e.to_string());
+                    trap_with_message("unavailable: composite signing needs entropy: " + e.to_string());
                 },
             }
             trap_with_message("unreachable: composite signing outcome");

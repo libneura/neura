@@ -235,7 +235,7 @@ export let HashSet = module (
             printing = true;
             last text = to_list().to_string();
             printing = false;
-            return "{" .. text.slice(1, text.byte_length - 1) .. "}";
+            return "{" + text.slice(1, text.byte_length - 1) + "}";
         };
 
         /// @brief Creates an empty set with the same hash and equality functions.
@@ -390,7 +390,7 @@ export let HashSet = module (
         };
 
         /// @brief Names the iterator and its position.
-        export override let to_string = func -> string => "HashSetIterator(position " .. position.to_string() .. ")";
+        export override let to_string = func -> string => "HashSetIterator(position " + position.to_string() + ")";
     );
 
     /// @brief Creates an empty set using `equals` and `hash_code` for its elements.

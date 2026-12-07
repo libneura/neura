@@ -119,7 +119,7 @@ let EqualityHashTests = module (
         agree(clicks[0], clicks[1]);
         agree(clicks[2], clicks[3]);
         test.assert(!clicks[0].equals(clicks[2]));
-        test.assert_equal_string("ClickEvent(button=0, x=1.5, y=2.5, modifiers=" .. ctrl.to_string() .. ", detail=1)",
+        test.assert_equal_string("ClickEvent(button=0, x=1.5, y=2.5, modifiers=" + ctrl.to_string() + ", detail=1)",
             clicks[2].to_string());
         test.assert_equal_int64(3, moves.length as int64);
         agree(moves[0], moves[1]);
@@ -160,7 +160,7 @@ let EqualityHashTests = module (
             seen.append(event.to_string());
         }, "on", true, true);
         session.host.focus_in(5, session.top, new func(event: ui.FocusEvent) {
-            seen.append("focus " .. event.to_string());
+            seen.append("focus " + event.to_string());
         });
         session.host.toggle(6, session.top, new func(event: ui.ToggleEvent) {
             seen.append(event.to_string());
@@ -178,15 +178,15 @@ let EqualityHashTests = module (
         test.assert_equal_int64(9, seen.length as int64);
         last none = "Modifiers(alt=false, ctrl=false, meta=false, shift=false)";
         last held = "Modifiers(alt=false, ctrl=false, meta=false, shift=true)";
-        test.assert_equal_string("PointerEvent(x=3.0, y=4.0, button=2, kind=Pen, modifiers=" .. held .. ")", seen[0]);
-        test.assert_equal_string("PointerEvent(x=5.0, y=6.0, button=1, kind=Touch, modifiers=" .. none .. ")", seen[1]);
-        test.assert_equal_string("PointerEvent(x=7.0, y=8.0, button=255, kind=Other, modifiers=" .. none .. ")",
+        test.assert_equal_string("PointerEvent(x=3.0, y=4.0, button=2, kind=Pen, modifiers=" + held + ")", seen[0]);
+        test.assert_equal_string("PointerEvent(x=5.0, y=6.0, button=1, kind=Touch, modifiers=" + none + ")", seen[1]);
+        test.assert_equal_string("PointerEvent(x=7.0, y=8.0, button=255, kind=Other, modifiers=" + none + ")",
             seen[2]);
         test.assert_equal_string("InputEvent(value=on, checked=true, composing=true)", seen[3]);
         test.assert_equal_string("focus FocusEvent", seen[4]);
         test.assert_equal_string("ToggleEvent(open=true)", seen[5]);
         test.assert_equal_string("CloseEvent(return_value=confirm)", seen[6]);
-        test.assert_equal_string("ClickEvent(button=2, x=9.0, y=10.0, modifiers=" .. held .. ", detail=2)", seen[7]);
+        test.assert_equal_string("ClickEvent(button=2, x=9.0, y=10.0, modifiers=" + held + ", detail=2)", seen[7]);
         test.assert_equal_string("ChangeEvent(value=b, checked=true)", seen[8]);
     };
 );

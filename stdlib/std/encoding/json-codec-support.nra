@@ -28,16 +28,16 @@ export let JsonCodecSupport = module (
         return json.parse_ordered_members(text);
     };
 
-    let wrong_kind = func<T>(path: string, expected: string) -> Result<T> => Result<T>.Err(error.custom("json.codec.type", path .. ": expected " .. expected));
+    let wrong_kind = func<T>(path: string, expected: string) -> Result<T> => Result<T>.Err(error.custom("json.codec.type", path + ": expected " + expected));
 
-    let outside_range = func<T>(path: string, type_name: string) -> Result<T> => Result<T>.Err(error.custom("json.codec.range", path .. ": expected a number representable as " .. type_name));
+    let outside_range = func<T>(path: string, type_name: string) -> Result<T> => Result<T>.Err(error.custom("json.codec.range", path + ": expected a number representable as " + type_name));
 
-    let not_finite = func<T>(path: string) -> Result<T> => Result<T>.Err(error.custom("json.codec.not_finite", path .. ": expected a finite number"));
+    let not_finite = func<T>(path: string) -> Result<T> => Result<T>.Err(error.custom("json.codec.not_finite", path + ": expected a finite number"));
 
     let number_text = func(value: json.JsonValue, path: string) -> Result<string> {
         match (value) {
             json.JsonValue.Number(text) => {
-                return unless (json.is_number_text(text)) Result<string>.Err(error.custom("json.codec.range", path .. ": invalid JSON number text"));
+                return unless (json.is_number_text(text)) Result<string>.Err(error.custom("json.codec.range", path + ": invalid JSON number text"));
                 return Result<string>.Ok(text);
             },
             _ => {

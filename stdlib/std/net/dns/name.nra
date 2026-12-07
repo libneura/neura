@@ -165,7 +165,7 @@ export let Name = module (
             }
             let text = "";
             for (let part in parts) {
-                text ..= escape_label(part) .. ".";
+                text += escape_label(part) + ".";
             }
             return text;
         };

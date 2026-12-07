@@ -68,7 +68,7 @@ export let MethodHandle = module (
             last layouts = fixed.argument_layouts();
             last named = layouts.length;
             if (args.length < named) {
-                trap_with_message("invalid argument: expected at least " .. named.to_string() .. " arguments");
+                trap_with_message("invalid argument: expected at least " + named.to_string() + " arguments");
             }
             last promoted: Argument[list] = new;
             for (let i = 0; i < args.length; i++) {
@@ -111,7 +111,7 @@ export let MethodHandle = module (
         let invoke_arguments = func(allocator: Arena, args: Argument[list]) -> ForeignValue {
             last layouts = signature.argument_layouts();
             if (args.length != layouts.length) {
-                trap_with_message("invalid argument: expected " .. layouts.length.to_string() .. " arguments, got " ..
+                trap_with_message("invalid argument: expected " + layouts.length.to_string() + " arguments, got " +
                     args.length.to_string());
             }
             let temporary: Arena = nil;
@@ -148,7 +148,7 @@ export let MethodHandle = module (
             target.scope().check_alive();
             last layouts = signature.argument_layouts();
             if (values.length != layouts.length) {
-                trap_with_message("invalid argument: expected " .. layouts.length.to_string() .. " arguments, got " ..
+                trap_with_message("invalid argument: expected " + layouts.length.to_string() + " arguments, got " +
                     values.length.to_string());
             }
             last bytes: uint8[list] = new;
@@ -164,7 +164,7 @@ export let MethodHandle = module (
 
         /// @brief Names the handle with its signature and target.
         export override let to_string = func -> string =>
-            "MethodHandle(" .. signature.to_string() .. " at " .. target.to_string() .. ")";
+            "MethodHandle(" + signature.to_string() + " at " + target.to_string() + ")";
     );
 
     /// @brief The arguments of an array as a list.

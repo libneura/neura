@@ -64,7 +64,7 @@ export let Walk = module (
                         if (!field.exported || !field.dynamic) {
                             continue;
                         }
-                        if (visit(path .. "." .. field.name, value.field(field.index), visitor, open) == WalkControl.Stop) {
+                        if (visit(path + "." + field.name, value.field(field.index), visitor, open) == WalkControl.Stop) {
                             return WalkControl.Stop;
                         }
                     }
@@ -72,7 +72,7 @@ export let Walk = module (
                 } else if (type.kind == kinds.TypeKind.List || type.kind == kinds.TypeKind.Tuple ||
                     type.kind == kinds.TypeKind.Enum) {
                     for (let i in 0 .. value.length()) {
-                        last at = path .. "[" .. i.to_string() .. "]";
+                        last at = path + "[" + i.to_string() + "]";
                         if (visit(at, value.element(i), visitor, open) == WalkControl.Stop) {
                             return WalkControl.Stop;
                         }

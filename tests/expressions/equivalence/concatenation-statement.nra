@@ -39,30 +39,30 @@ let label = func(value: Label) -> Label {
 export let Main = module : program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         let text = "a";
-        text ..= "b";
-        text ..= "c" .. "d" .. text;
+        text += "b";
+        text += "c" + "d" + text;
         let tail = "!";
-        text ..= (tail .. tail);
-        text ..= "";
+        text += (tail + tail);
+        text += "";
         console.print_line(text);
 
         let items = ["x", "y", "z"];
-        items[next()] ..= "1" .. "2";
-        console.print_line(items[0] .. items[1] .. items[2] .. " " .. calls.to_string());
+        items[next()] += "1" + "2";
+        console.print_line(items[0] + items[1] + items[2] + " " + calls.to_string());
 
         let box = new Label();
         box.text = "t";
-        label(box).text ..= "u" .. "v";
-        label(box).plain ..= "q";
-        console.print_line(box.text .. " " .. box.plain);
+        label(box).text += "u" + "v";
+        label(box).plain += "q";
+        console.print_line(box.text + " " + box.plain);
 
         let line = "";
-        for (let i = 0; i < 3; line ..= "#") {
+        for (let i = 0; i < 3; line += "#") {
             i = i + 1;
         }
         console.print_line(line);
 
-        box.text ..= fail(items);
+        box.text += fail(items);
         console.print_line("not reached");
         return program.ExitCode.Ok;
     };

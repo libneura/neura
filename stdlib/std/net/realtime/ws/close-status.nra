@@ -85,7 +85,7 @@ export let CloseStatus = module (
 
         /// @brief `code reason`, or the code alone.
         export override let to_string = func -> string =>
-            if (reason.byte_length == 0) code.to_string() else code.to_string() .. " " .. reason;
+            if (reason.byte_length == 0) code.to_string() else code.to_string() + " " + reason;
     );
 
     /// @brief The error detail of a WebSocket failure: the status the connection closes with and a message.
@@ -122,7 +122,7 @@ export let CloseStatus = module (
             hashing.combine(hashing.combine(17, hashing.of_int64(status as int64)), strings.hash(text));
 
         /// @brief `ws.protocol status: message`.
-        export override let to_string = func -> string => ErrorCode .. " " .. status.to_string() .. ": " .. text;
+        export override let to_string = func -> string => ErrorCode + " " + status.to_string() + ": " + text;
     );
 
     /// @brief A Custom error holding a `ProtocolFailure`.
@@ -143,8 +143,8 @@ export let CloseStatus = module (
     .NoDiscard
     export let encode_body = func(code: int, reason: string) -> Result<uint8[list]> {
         if (!is_valid_on_wire(code)) {
-            return Result<uint8[list]>.Err(failure(ProtocolError, "close status " .. code.to_string()
-                .. " may not be sent"));
+            return Result<uint8[list]>.Err(failure(ProtocolError, "close status " + code.to_string()
+                + " may not be sent"));
         }
         if (reason.byte_length > MaxReasonBytes) {
             return Result<uint8[list]>.Err(failure(ProtocolError, "close reason longer than 123 bytes"));
@@ -170,7 +170,7 @@ export let CloseStatus = module (
             return Result<CloseReason>.Err(failure(ProtocolError, "close body of one byte"));
         }
         last code = (body[0] as int) * 256 + (body[1] as int);
-        return unless (is_valid_on_wire(code)) Result<CloseReason>.Err(failure(ProtocolError, "invalid close status " .. code.to_string()));
+        return unless (is_valid_on_wire(code)) Result<CloseReason>.Err(failure(ProtocolError, "invalid close status " + code.to_string()));
         last reason_bytes: uint8[list] = new;
         for (let i = 2; i < body.length; i++) {
             reason_bytes.append(body[i]);

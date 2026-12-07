@@ -66,8 +66,8 @@ export let Name = module (
         /// @brief `<type>=<value>` in RFC 4514 form.
         export override let to_string = func -> string {
             last label = short_name(type.dotted);
-            return unless (is_text) label .. "=#" .. hex.encode(value_der);
-            return label .. "=" .. escape(text);
+            return unless (is_text) label + "=#" + hex.encode(value_der);
+            return label + "=" + escape(text);
         };
     );
 
@@ -347,9 +347,9 @@ export let Name = module (
                 return value.dotted;
             },
             Result.Err(e) => {
-                trap_with_message("invalid argument: unknown attribute type " .. short);
+                trap_with_message("invalid argument: unknown attribute type " + short);
             },
         }
-        trap_with_message("invalid argument: unknown attribute type " .. short);
+        trap_with_message("invalid argument: unknown attribute type " + short);
     };
 );

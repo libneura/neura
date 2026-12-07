@@ -58,7 +58,7 @@ export let DnsCache = module (
         };
 
         /// @brief Text such as "Entry(expires 300000000000)".
-        export override let to_string = func -> string => "Entry(expires " .. expires_at.to_string() .. ")";
+        export override let to_string = func -> string => "Entry(expires " + expires_at.to_string() + ")";
     );
 
     /// @brief The cache.
@@ -200,7 +200,7 @@ export let DnsCache = module (
 
         /// @brief Text such as "DnsCache(3 of 1024 entries)".
         export override let to_string = func -> string =>
-            "DnsCache(" .. entries.size().to_string() .. " of " .. capacity.to_string() .. " entries)";
+            "DnsCache(" + entries.size().to_string() + " of " + capacity.to_string() + " entries)";
 
         /// @brief The monotonic time in nanoseconds, or -1 when the clock fails.
         let now_nanos = func -> int64 => match (clock.monotonic()) {
@@ -325,9 +325,9 @@ export let DnsCache = module (
 
     /// @brief The key of an answer or no-data entry.
     let answer_key = func(question: messages.Question) -> string =>
-        question.name.key() .. " " .. question.qtype.to_string() .. " " .. question.qclass.to_string();
+        question.name.key() + " " + question.qtype.to_string() + " " + question.qclass.to_string();
 
     /// @brief The key of a name-error entry.
     let name_error_key = func(question: messages.Question) -> string =>
-        question.name.key() .. " NXDOMAIN " .. question.qclass.to_string();
+        question.name.key() + " NXDOMAIN " + question.qclass.to_string();
 );

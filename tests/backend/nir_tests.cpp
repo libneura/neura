@@ -4415,7 +4415,7 @@ export let Lib = module (
         export let word: uint64 = 1;
         export let bytes: uint8[list] = new;
 
-        export let peek = func -> string => "box " .. word.to_string();
+        export let peek = func -> string => "box " + word.to_string();
     );
 
     export let write_url = func(url: ui.Url, box: Box) {
@@ -4925,7 +4925,7 @@ NEURA_TEST(nir, a_program_uses_no_member_tagged_internal) {
 export let Lib = module (
     export let describe = func(view: ui.View) -> string {
         let shown: string = "plain ";
-        return shown .. view.to_string();
+        return shown + view.to_string();
     };
 
     export let current = func(top: ui.Component) -> bool => top.current_view() == nil;
@@ -5995,7 +5995,7 @@ export let Main = module : program.Entry (
 
     export override let main = func(args: string[]) -> program.ExitCode {
         let prefix = "n=";
-        console.print_line(apply(func(x: int32) -> string { return prefix .. x.to_string(); }, 4));
+        console.print_line(apply(func(x: int32) -> string { return prefix + x.to_string(); }, 4));
         last g = new G<int32>(5);
         console.print_line(g.value.to_string());
         return program.ExitCode.Ok;

@@ -85,7 +85,7 @@ export let Heartbeat = module (
 
         /// @brief The interval, timeout and state.
         export override let to_string = func -> string =>
-            "Heartbeat(every " .. interval.to_string() .. ", timeout " .. timeout.to_string() .. ", "
-            .. (if (dead) "dead" else (if (waiting) "awaiting pong" else "idle")) .. ")";
+            "Heartbeat(every " + interval.to_string() + ", timeout " + timeout.to_string() + ", "
+            + (if (dead) "dead" else (if (waiting) "awaiting pong" else "idle")) + ")";
     );
 );

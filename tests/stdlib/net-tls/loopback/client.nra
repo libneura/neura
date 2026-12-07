@@ -51,10 +51,10 @@ export let Main = module:program.Entry (
     };
 
     let request = func(address: string, ca: string, timeout: duration.Duration) -> result.Result<string> {
-        last req = new http.ClientRequest("GET", "https://" .. address .. "/directory?name=test");
+        last req = new http.ClientRequest("GET", "https://" + address + "/directory?name=test");
         req.set_deadline(timeout);
         last response = new acme.HttpsTransport(ca).fetch(req)?;
-        return result.Result<string>.Ok(response.status.to_string() .. ":" .. response.body_text());
+        return result.Result<string>.Ok(response.status.to_string() + ":" + response.body_text());
     };
 
     let serve = func(certificate: string, key: string, client_ca: string) -> result.Result<string> {

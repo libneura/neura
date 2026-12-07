@@ -138,7 +138,7 @@ export let Ipv6Addr = module (
         export override let to_string = func -> string {
             let text = "";
             if (is_ipv4_mapped()) {
-                text = "::ffff:" .. (new v4.Ipv4Addr((low & 4294967295) as uint32)).to_string();
+                text = "::ffff:" + (new v4.Ipv4Addr((low & 4294967295) as uint32)).to_string();
             } else {
                 // The longest run of zero groups of length 2 or more; the first one wins a tie.
                 let best_start = -1;
@@ -160,19 +160,19 @@ export let Ipv6Addr = module (
                 let i = 0;
                 while (i < 8) {
                     if (i == best_start) {
-                        text ..= "::";
+                        text += "::";
                         i += best_length;
                     } else {
                         if (i > 0 && i != best_start + best_length) {
-                            text ..= ":";
+                            text += ":";
                         }
-                        text ..= hex_group(group(i));
+                        text += hex_group(group(i));
                         i++;
                     }
                 }
             }
             if (zone.byte_length > 0) {
-                text ..= "%" .. zone;
+                text += "%" + zone;
             }
             return text;
         };
@@ -368,7 +368,7 @@ export let Ipv6Addr = module (
         let text = "";
         let rest = value;
         while (rest > 0) {
-            text = HexDigits.slice(rest % 16, rest % 16 + 1) .. text;
+            text = HexDigits.slice(rest % 16, rest % 16 + 1) + text;
             rest = rest / 16;
         }
         return text;
@@ -405,7 +405,7 @@ export let Ipv6Addr = module (
     /// @brief Moves an embedded IPv4 parse error to its offset in the whole text.
     let shifted = func(r: Result<v4.Ipv4Addr>, start: int) -> Result<Ipv6Addr> => match (r) {
         Result.Err(Error.Parse { kind, offset, message }) =>
-            failed(kind, start + offset, "in the IPv4 part: " .. message),
+            failed(kind, start + offset, "in the IPv4 part: " + message),
         Result.Err(e) => Result<Ipv6Addr>.Err(e),
         Result.Ok(_) => failed(ParseErrorKind.Syntax, start, "unreachable"),
     };

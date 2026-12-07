@@ -59,11 +59,11 @@ export let Timeout = module (
             last unit = unit_nanos(unit_char.byte_at(0));
             last count = if (total % unit == 0) total / unit else total / unit + 1;
             if (count <= (MaxValue as uint64)) {
-                return count.to_string() .. unit_char;
+                return count.to_string() + unit_char;
             }
         }
         // Unreachable: the int64 range is under 2562048 hours.
-        return MaxValue.to_string() .. "H";
+        return MaxValue.to_string() + "H";
     };
 
     /// @brief The nanoseconds of a unit byte, or 0 for an unknown unit.

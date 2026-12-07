@@ -24,7 +24,7 @@ let Expressions = module (
     export let describe = func(value: Shape) -> string {
         return unless (present(value)) "nothing";
         if (value is Circle) {
-            return "circle of radius " .. (value as Circle).radius.to_string();
+            return "circle of radius " + (value as Circle).radius.to_string();
         }
         return if (value.sides > 4) "polygon"
         else typeof(value).name;
@@ -36,7 +36,7 @@ let Expressions = module (
     /// @brief Appends an exclamation mark with one allocation.
     export let shout = func(text: string) -> string {
         let result = text;
-        result ..= "!";
+        result += "!";
         return result;
     };
 
@@ -64,5 +64,5 @@ let Expressions = module (
     export let differ = func(left: reflect.TypeInfo, right: reflect.TypeInfo) -> bool => left !== right;
 
     /// @brief A greeting with a code point escape.
-    export let wave = func(name: string) -> string => "Hello, " .. name .. " \u{1F44B}";
+    export let wave = func(name: string) -> string => "Hello, " + name + " \u{1F44B}";
 );

@@ -64,7 +64,7 @@ export let Session = module (
         export override let hash_code = func -> uint32 => hashing.combine(strings.hash(name), strings.hash(value));
 
         /// @brief `name: value`.
-        export override let to_string = func -> string => name .. ": " .. value;
+        export override let to_string = func -> string => name + ": " + value;
     );
 
     /// @brief What a server learned from a valid session request.
@@ -98,7 +98,7 @@ export let Session = module (
 
         /// @brief The authority, path and origin.
         export override let to_string = func -> string =>
-            "SessionRequest(" .. authority .. path .. (if (origin.byte_length > 0) ", origin " .. origin else "") .. ")";
+            "SessionRequest(" + authority + path + (if (origin.byte_length > 0) ", origin " + origin else "") + ")";
     );
 
     /// @brief The request fields that open a session (draft section 3.2). An empty origin is left out.
@@ -126,7 +126,7 @@ export let Session = module (
         }
         last protocol = value_of(fields, ":protocol");
         if (protocol != ProtocolToken) {
-            return fail<SessionRequest>("unsupported :protocol \"" .. protocol .. "\"");
+            return fail<SessionRequest>("unsupported :protocol \"" + protocol + "\"");
         }
         if (value_of(fields, ":scheme") != "https") {
             return fail<SessionRequest>("the :scheme must be https");
@@ -218,7 +218,7 @@ export let Session = module (
                     Result.Ok(session) => {
                         if (session != session_id) {
                             return Result<int64>.Err(errors.custom("webtransport.stream",
-                                "the stream belongs to session " .. session.to_string()));
+                                "the stream belongs to session " + session.to_string()));
                         }
                         return Result<int64>.Ok(stream);
                     },
@@ -264,7 +264,7 @@ export let Session = module (
 
         /// @brief The session ID and role.
         export override let to_string = func -> string =>
-            "WebTransportSession(" .. session_id.to_string() .. ", " .. (if (is_client) "client" else "server") .. ")";
+            "WebTransportSession(" + session_id.to_string() + ", " + (if (is_client) "client" else "server") + ")";
     );
 
     /// @brief Opens a QUIC connection to `authority`, waits for the server's settings to allow WebTransport, and

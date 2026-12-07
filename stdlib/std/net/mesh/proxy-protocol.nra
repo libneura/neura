@@ -123,7 +123,7 @@ export let ProxyProtocol = module (
 
         /// @brief Text such as "Tlv(1, 2 bytes)": the type in decimal and the value length.
         export override let to_string = func -> string =>
-            "Tlv(" .. type_code.to_string() .. ", " .. value.length.to_string() .. " bytes)";
+            "Tlv(" + type_code.to_string() + ", " + value.length.to_string() + " bytes)";
     );
 
     /// @brief The decoded value of a `PP2_TYPE_SSL` TLV (section 2.2.6).
@@ -218,8 +218,8 @@ export let ProxyProtocol = module (
             hashing.combine(hashing.combine(client as uint32, verify), hash_tlvs(subs));
 
         /// @brief Text such as "SslInfo(client 7, verify 0, 5 sub-TLVs)".
-        export override let to_string = func -> string => "SslInfo(client " .. client.to_string() .. ", verify "
-            .. verify.to_string() .. ", " .. subs.length.to_string() .. " sub-TLVs)";
+        export override let to_string = func -> string => "SslInfo(client " + client.to_string() + ", verify "
+            + verify.to_string() + ", " + subs.length.to_string() + " sub-TLVs)";
     );
 
     /// @brief A PROXY protocol header, parsed or to be sent.
@@ -339,9 +339,9 @@ export let ProxyProtocol = module (
         };
 
         /// @brief Text such as "ProxyHeader(v2 PROXY STREAM 192.168.0.1:56324 -> 192.168.0.11:443, 0 TLVs)".
-        export override let to_string = func -> string => "ProxyHeader(v" .. version.to_string() .. " "
-            .. (if (command == Command.Local) "LOCAL" else "PROXY") .. " " .. transport_name(transport) .. " "
-            .. addresses_text(addresses) .. ", " .. tlvs.length.to_string() .. " TLVs)";
+        export override let to_string = func -> string => "ProxyHeader(v" + version.to_string() + " "
+            + (if (command == Command.Local) "LOCAL" else "PROXY") + " " + transport_name(transport) + " "
+            + addresses_text(addresses) + ", " + tlvs.length.to_string() + " TLVs)";
 
         /// @brief The first TLV of type `code` as UTF-8 text.
         let text_tlv = func(code: int) -> Optional<string> => match (tlv(code)) {
@@ -578,7 +578,7 @@ export let ProxyProtocol = module (
 
         /// @brief Text such as "ProxyDecoder(12 bytes buffered)".
         export override let to_string = func -> string =>
-            "ProxyDecoder(" .. buffer.length.to_string() .. " bytes buffered)";
+            "ProxyDecoder(" + buffer.length.to_string() + " bytes buffered)";
     );
 
     /// @brief A decoded header and its length in bytes.
@@ -690,7 +690,7 @@ export let ProxyProtocol = module (
         }
         last protocol = parts[1];
         if (protocol != "TCP4" && protocol != "TCP6") {
-            return v1_failure(6, "unknown protocol " .. protocol);
+            return v1_failure(6, "unknown protocol " + protocol);
         }
         last offset_source = 6 + protocol.byte_length + 1;
         last offset_destination = offset_source + parts[2].byte_length + 1;
@@ -698,8 +698,8 @@ export let ProxyProtocol = module (
         last offset_dport = offset_sport + parts[4].byte_length + 1;
         last source_ip = parse_ip(protocol, parts[2]);
         last destination_ip = parse_ip(protocol, parts[3]);
-        return unless (has_ip(source_ip)) v1_failure(offset_source, "bad " .. protocol .. " source address");
-        return unless (has_ip(destination_ip)) v1_failure(offset_destination, "bad " .. protocol .. " destination address");
+        return unless (has_ip(source_ip)) v1_failure(offset_source, "bad " + protocol + " source address");
+        return unless (has_ip(destination_ip)) v1_failure(offset_destination, "bad " + protocol + " destination address");
         last source_port = parse_port(parts[4]);
         if (source_port < 0) {
             return v1_failure(offset_sport, "bad source port");
@@ -724,15 +724,15 @@ export let ProxyProtocol = module (
         last ver_cmd = bytes[start + 12] as int;
         last code = ver_cmd % 16;
         if (code > 1) {
-            return v2_failure(12, "unassigned command " .. code.to_string());
+            return v2_failure(12, "unassigned command " + code.to_string());
         }
         last fam = (bytes[start + 13] as int) / 16;
         last proto = (bytes[start + 13] as int) % 16;
         if (fam > 3) {
-            return v2_failure(13, "unknown address family " .. fam.to_string());
+            return v2_failure(13, "unknown address family " + fam.to_string());
         }
         if (proto > 2) {
-            return v2_failure(13, "unknown transport protocol " .. proto.to_string());
+            return v2_failure(13, "unknown transport protocol " + proto.to_string());
         }
         last length = get_u16(bytes, start + 14);
         last total = V2FixedLength + length;
@@ -741,8 +741,8 @@ export let ProxyProtocol = module (
         }
         last block = if (fam == 1) 12 else (if (fam == 2) 36 else (if (fam == 3) 216 else 0));
         if (length < block) {
-            return v2_failure(14, "address length " .. length.to_string() .. " is shorter than the family's "
-                .. block.to_string() .. " bytes");
+            return v2_failure(14, "address length " + length.to_string() + " is shorter than the family's "
+                + block.to_string() + " bytes");
         }
         last command = if (code == 0) Command.Local else Command.Proxy;
         let transport = if (proto == 1) Transport.Stream else (if (proto == 2) Transport.Dgram else Transport.Unspec);
@@ -904,8 +904,8 @@ export let ProxyProtocol = module (
             return Result<string>.Err(custom("mesh.proxy_unencodable", "source and destination families differ"));
         }
         last name = if (ips.octets(source.ip).length == 4) "TCP4" else "TCP6";
-        return Result<string>.Ok("PROXY " .. name .. " " .. a .. " " .. b .. " " .. source.port.to_string() .. " "
-            .. destination.port.to_string() .. "\r\n");
+        return Result<string>.Ok("PROXY " + name + " " + a + " " + b + " " + source.port.to_string() + " "
+            + destination.port.to_string() + "\r\n");
     };
 
     /// @brief RFC 5952 text from the groups alone: lowercase, the longest run of two or more zero groups (the
@@ -934,14 +934,14 @@ export let ProxyProtocol = module (
         let k = 0;
         while (k < 8) {
             if (k == best_start) {
-                text ..= "::";
+                text += "::";
                 k += best_length;
                 continue;
             }
             if (text != "" && !strings.ends_with(text, ":")) {
-                text ..= ":";
+                text += ":";
             }
-            text ..= hex_group(groups[k] as int);
+            text += hex_group(groups[k] as int);
             k++;
         }
         return text;
@@ -956,7 +956,7 @@ export let ProxyProtocol = module (
         let text = "";
         let v = value;
         while (v > 0) {
-            text = digits.slice(v % 16, v % 16 + 1) .. text;
+            text = digits.slice(v % 16, v % 16 + 1) + text;
             v = v / 16;
         }
         return text;
@@ -1021,11 +1021,11 @@ export let ProxyProtocol = module (
 
     /// @brief A version 1 syntax failure at `offset`.
     let v1_failure = func(offset: int, message: string) -> Result<Optional<Decoded>> =>
-        Result<Optional<Decoded>>.Err(parse_failure(ParseErrorKind.Syntax, offset, "PROXY v1: " .. message));
+        Result<Optional<Decoded>>.Err(parse_failure(ParseErrorKind.Syntax, offset, "PROXY v1: " + message));
 
     /// @brief A version 2 syntax failure at `offset`.
     let v2_failure = func(offset: int, message: string) -> Result<Optional<Decoded>> =>
-        Result<Optional<Decoded>>.Err(parse_failure(ParseErrorKind.Syntax, offset, "PROXY v2: " .. message));
+        Result<Optional<Decoded>>.Err(parse_failure(ParseErrorKind.Syntax, offset, "PROXY v2: " + message));
 
     /// @brief A parse error.
     let parse_failure = func(kind: ParseErrorKind, offset: int, message: string) -> Error =>
@@ -1048,8 +1048,8 @@ export let ProxyProtocol = module (
     /// @brief Text for a pair of addresses.
     let addresses_text = func(a: Addresses) -> string => match (a) {
         Addresses.Unspecified => "unspecified",
-        Addresses.Inet { source, destination } => source.to_string() .. " -> " .. destination.to_string(),
-        Addresses.Unix { source, destination } => unix_text(source) .. " -> " .. unix_text(destination),
+        Addresses.Inet { source, destination } => source.to_string() + " -> " + destination.to_string(),
+        Addresses.Unix { source, destination } => unix_text(source) + " -> " + unix_text(destination),
     };
 
     /// @brief A Unix address or "unnamed".

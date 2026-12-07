@@ -36,8 +36,8 @@ export let Main = module:program.Entry (
         let connection = result.expect<connections.QuicConnection>(connections.connect(socket_addr.of_v4(
             ipv4.localhost(), 4433), settings, optional.Optional<tickets.SessionTicket>.None, new), "connect");
         let stream = result.expect<streams.QuicStream>(connection.open(true), "open");
-        console.print_line("plain read: " .. text_of(stream.read(4)));
-        console.print_line("started read: " .. text_of(quic_pending.start_read(stream, 4).wait()));
+        console.print_line("plain read: " + text_of(stream.read(4)));
+        console.print_line("started read: " + text_of(quic_pending.start_read(stream, 4).wait()));
         let _ = connection.close();
         return program.ExitCode.Ok;
     };

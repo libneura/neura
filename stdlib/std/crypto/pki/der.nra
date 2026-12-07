@@ -423,10 +423,10 @@ export let Der = module (
 
         let expect_tag = func(number: int, name: string) -> Result<Unit> {
             if (tag_class != Universal || tag_number != number) {
-                return fail<Unit>(offset, "expected " .. name);
+                return fail<Unit>(offset, "expected " + name);
             }
             if (constructed) {
-                return fail<Unit>(offset, name .. " must be primitive");
+                return fail<Unit>(offset, name + " must be primitive");
             }
             return Result<Unit>.Ok(Unit.Value);
         };
@@ -524,9 +524,9 @@ export let Der = module (
         export let next_universal = func(number: int, name: string) -> Result<Element> {
             if (!peek_is(Universal, number)) {
                 if (position >= limit) {
-                    return truncated<Element>(position, "missing " .. name);
+                    return truncated<Element>(position, "missing " + name);
                 }
-                return fail<Element>(position, "expected " .. name);
+                return fail<Element>(position, "expected " + name);
             }
             return next();
         };

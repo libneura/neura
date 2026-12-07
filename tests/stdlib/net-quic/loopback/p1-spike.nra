@@ -43,22 +43,22 @@ let text_of = func(data: uint8[list]) -> string {
 let read_text = func(stream: streams.QuicStream) -> string => match (stream.read(64)) {
     result.Result.Ok(optional.Optional.Some(data)) => text_of(data),
     result.Result.Ok(optional.Optional.None) => "<fin>",
-    result.Result.Err(failure) => "<" .. describe(failure) .. ">",
+    result.Result.Err(failure) => "<" + describe(failure) + ">",
 };
 
 let read_detail = func(stream: streams.QuicStream) -> string => match (stream.read(64)) {
     result.Result.Ok(_) => "<data>",
-    result.Result.Err(failure) => describe(failure) .. ": " .. errors.message(failure),
+    result.Result.Err(failure) => describe(failure) + ": " + errors.message(failure),
 };
 
 let send_text = func(stream: streams.QuicStream, text: string) -> string => match (stream.write(strings.to_bytes(text))) {
     result.Result.Ok(_) => "sent",
-    result.Result.Err(failure) => "<" .. describe(failure) .. ">",
+    result.Result.Err(failure) => "<" + describe(failure) + ">",
 };
 
 let opened = func(connection: connections.QuicConnection) -> string => match (connection.open(true)) {
     result.Result.Ok(_) => "ok",
-    result.Result.Err(failure) => "<" .. describe(failure) .. ">",
+    result.Result.Err(failure) => "<" + describe(failure) + ">",
 };
 
 let quic_config = func(settings: tls.TlsConfig) -> config.QuicConfig {
@@ -68,7 +68,7 @@ let quic_config = func(settings: tls.TlsConfig) -> config.QuicConfig {
             return built;
         },
         result.Result.Err(failure) => {
-            trap_with_message("QUIC configuration: " .. errors.message(failure));
+            trap_with_message("QUIC configuration: " + errors.message(failure));
         },
     }
 };
@@ -89,14 +89,14 @@ let tls_settings = func(server: bool, certificate: string, key: string) -> tls.T
             return built;
         },
         result.Result.Err(failure) => {
-            trap_with_message("TLS configuration: " .. errors.message(failure));
+            trap_with_message("TLS configuration: " + errors.message(failure));
         },
     }
 };
 
 // Waits on one stream and reports what arrived.
 let reader = func(name: string, stream: streams.QuicStream, out: channels.Sender<string>) {
-    out.send(name .. " read " .. read_text(stream));
+    out.send(name + " read " + read_text(stream));
 };
 
 // As reader, after telling `started` that its read is about to be issued. A
@@ -105,7 +105,7 @@ let reader = func(name: string, stream: streams.QuicStream, out: channels.Sender
 let announced_reader = func(name: string, stream: streams.QuicStream, started: channels.Sender<int>,
     out: channels.Sender<string>) {
     started.send(1);
-    out.send(name .. " read " .. read_text(stream));
+    out.send(name + " read " + read_text(stream));
 };
 
 let client = func(port: int, certificate: string, go: channels.Receiver<int>, done: channels.Receiver<int>,
@@ -114,7 +114,7 @@ let client = func(port: int, certificate: string, go: channels.Receiver<int>, do
     let settings = quic_config(tls_settings(false, certificate, ""));
     match (connections.connect(target, settings, optional.Optional<tickets.SessionTicket>.None, new)) {
         result.Result.Err(failure) => {
-            notes.send("client connect failed: " .. errors.message(failure));
+            notes.send("client connect failed: " + errors.message(failure));
         },
         result.Result.Ok(connection) => {
             let a = connection.open(true);
@@ -123,41 +123,41 @@ let client = func(port: int, certificate: string, go: channels.Receiver<int>, do
                 result.Result.Ok(first) => {
                     match (b) {
                         result.Result.Ok(second) => {
-                            notes.send("client a1 " .. send_text(first, "a1") .. ", b1 " .. send_text(second, "b1"));
+                            notes.send("client a1 " + send_text(first, "a1") + ", b1 " + send_text(second, "b1"));
                             let _ = go.receive();
-                            notes.send("client a2 " .. send_text(first, "a2") .. ", b2 " .. send_text(second, "b2"));
+                            notes.send("client a2 " + send_text(first, "a2") + ", b2 " + send_text(second, "b2"));
                             match (connection.open(true)) {
                                 result.Result.Ok(third) => {
-                                    notes.send("client c1 " .. send_text(third, "c1"));
+                                    notes.send("client c1 " + send_text(third, "c1"));
                                     let _ = go.receive();
-                                    notes.send("client c2 " .. send_text(third, "c2"));
+                                    notes.send("client c2 " + send_text(third, "c2"));
                                 },
                                 result.Result.Err(failure) => {
-                                    notes.send("client open c failed: " .. describe(failure));
+                                    notes.send("client open c failed: " + describe(failure));
                                 },
                             }
                             let _ = done.receive();
                             let _ = connection.close_with(7, "spike done");
                             closed.send(1);
-                            notes.send("closed stream after close: " .. send_text(first, "late"));
+                            notes.send("closed stream after close: " + send_text(first, "late"));
                             match (connections.connect(target, settings, optional.Optional<tickets.SessionTicket>.None, new)) {
                                 result.Result.Ok(again) => {
-                                    notes.send("stale handle after reuse: " .. send_text(first, "stale")
-                                        .. "; new connection open: " .. opened(again));
+                                    notes.send("stale handle after reuse: " + send_text(first, "stale")
+                                        + "; new connection open: " + opened(again));
                                     let _ = again.close();
                                 },
                                 result.Result.Err(failure) => {
-                                    notes.send("second connect failed: " .. errors.message(failure));
+                                    notes.send("second connect failed: " + errors.message(failure));
                                 },
                             }
                         },
                         result.Result.Err(failure) => {
-                            notes.send("client open b failed: " .. describe(failure));
+                            notes.send("client open b failed: " + describe(failure));
                         },
                     }
                 },
                 result.Result.Err(failure) => {
-                    notes.send("client open a failed: " .. describe(failure));
+                    notes.send("client open a failed: " + describe(failure));
                 },
             }
         },
@@ -193,15 +193,15 @@ let serve = func(endpoint: endpoints.QuicEndpoint, go: channels.Sender<int>, don
     closed: channels.Receiver<int>, lines: channels.Sender<string>) {
     match (endpoint.accept()) {
         result.Result.Err(failure) => {
-            lines.send("server accept failed: " .. errors.message(failure));
+            lines.send("server accept failed: " + errors.message(failure));
         },
         result.Result.Ok(connection) => {
             match (connection.accept()) {
                 result.Result.Ok(first) => {
-                    lines.send("server stream " .. first.id.to_string() .. " read " .. read_text(first));
+                    lines.send("server stream " + first.id.to_string() + " read " + read_text(first));
                     match (connection.accept()) {
                         result.Result.Ok(second) => {
-                            lines.send("server stream " .. second.id.to_string() .. " read " .. read_text(second));
+                            lines.send("server stream " + second.id.to_string() + " read " + read_text(second));
                             let third_text = "";
                             // The readers report on channels of their own, which the coordinator
                             // prints in a fixed order: when each completion arrives depends on
@@ -216,21 +216,21 @@ let serve = func(endpoint: endpoints.QuicEndpoint, go: channels.Sender<int>, don
                                 go.send(1);
                                 match (connection.accept()) {
                                     result.Result.Ok(third) => {
-                                        third_text = "coordinator accepted stream " .. third.id.to_string()
-                                            .. " and read " .. read_text(third);
+                                        third_text = "coordinator accepted stream " + third.id.to_string()
+                                            + " and read " + read_text(third);
                                         lines.send(third_text);
                                         // Check 2: one pending read per stream; a write meanwhile is fine.
                                         let started = channels.open<int>(1);
                                         scope {
                                             spawn announced_reader("reader C", third, started[0], c_result[0]);
                                             let _ = started[1].receive();
-                                            lines.send("second read while one is pending: " .. read_text(third));
-                                            lines.send("write while a read is pending: " .. send_text(third, "w"));
+                                            lines.send("second read while one is pending: " + read_text(third));
+                                            lines.send("write while a read is pending: " + send_text(third, "w"));
                                             go.send(2);
                                         }
                                     },
                                     result.Result.Err(failure) => {
-                                        lines.send("server accept c failed: " .. describe(failure));
+                                        lines.send("server accept c failed: " + describe(failure));
                                     },
                                 }
                             }
@@ -240,15 +240,15 @@ let serve = func(endpoint: endpoints.QuicEndpoint, go: channels.Sender<int>, don
                             done.send(1);
                             // The peer's application close code reaches the reader (check 5 of A1-0).
                             let _ = closed.receive();
-                            lines.send("read after the peer closed: " .. read_detail(second));
+                            lines.send("read after the peer closed: " + read_detail(second));
                         },
                         result.Result.Err(failure) => {
-                            lines.send("server accept b failed: " .. describe(failure));
+                            lines.send("server accept b failed: " + describe(failure));
                         },
                     }
                 },
                 result.Result.Err(failure) => {
-                    lines.send("server accept a failed: " .. describe(failure));
+                    lines.send("server accept a failed: " + describe(failure));
                 },
             }
         },
@@ -267,7 +267,7 @@ export let Main = module:program.Entry (
         let any = new socket_addr.SocketAddr(ip.IpAddr.V4(ipv4.localhost()), 0);
         match (endpoints.bind(any, server_config)) {
             result.Result.Err(failure) => {
-                console.print_line("bind failed: " .. errors.message(failure));
+                console.print_line("bind failed: " + errors.message(failure));
                 return program.ExitCode.Failure;
             },
             result.Result.Ok(endpoint) => {

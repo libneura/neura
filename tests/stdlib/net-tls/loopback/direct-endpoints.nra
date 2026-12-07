@@ -67,7 +67,7 @@ export let DirectEndpoints = module:program.Entry (
         if (server) {
             let chain_pem = "";
             for (let der in chain) {
-                chain_pem ..= pem.encode("CERTIFICATE", der);
+                chain_pem += pem.encode("CERTIFICATE", der);
             }
             last bundle = fs.read_text(path.of(ca_path))?;
             last identity = spiffe.verify_x509_svid(chain_pem, bundle, "example.test")?;

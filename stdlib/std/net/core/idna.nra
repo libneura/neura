@@ -77,25 +77,25 @@ export let Idna = module (
         for (let i = 0; i < labels.length; i++) {
             last label = labels[i];
             if (i > 0) {
-                text ..= ".";
+                text += ".";
             }
             last lowered = strings.to_ascii_lower(label.text);
             if (strings.starts_with(lowered, "xn--")) {
                 last decoded = punycode.decode_text(lowered.slice(4, lowered.byte_length));
                 match (decoded) {
                     Result.Ok(value) => {
-                        text ..= value;
+                        text += value;
                     },
                     Result.Err(e) => {
                         return failed(ParseErrorKind.Syntax, label.offset, "invalid punycode in xn-- label");
                     },
                 }
             } else {
-                text ..= lowered;
+                text += lowered;
             }
         }
         if (ends_with_root(domain)) {
-            text ..= ".";
+            text += ".";
         }
         return Result<string>.Ok(text);
     };
@@ -190,9 +190,9 @@ export let Idna = module (
         let bidi_domain = false;
         for (let i = 0; i < labels.length; i++) {
             if (i > 0) {
-                text ..= ".";
+                text += ".";
             }
-            text ..= label_to_ascii(labels[i], std3)?;
+            text += label_to_ascii(labels[i], std3)?;
             for (let s in unicode_scalars(labels[i])) {
                 last kind = mapping.bidi_class(s);
                 if (kind == BidiR || kind == BidiAL || kind == BidiAN) {
@@ -210,7 +210,7 @@ export let Idna = module (
             return failed(ParseErrorKind.OutOfRange, 0, "domain name longer than 253 bytes");
         }
         if (ends_with_root(domain)) {
-            text ..= ".";
+            text += ".";
         }
         return Result<string>.Ok(text);
     };
@@ -239,7 +239,7 @@ export let Idna = module (
             } else {
                 match (punycode.encode(scalars)) {
                     Result.Ok(value) => {
-                        result = "xn--" .. value;
+                        result = "xn--" + value;
                     },
                     Result.Err(e) => {
                         return failed(ParseErrorKind.OutOfRange, label.offset, "label too long to encode");
@@ -305,14 +305,14 @@ export let Idna = module (
             }
             // Criterion 6: valid or deviation. ASCII controls are refused even without the STD3 rules.
             if (!mapping.is_valid(s) || s < 32 || s == 127) {
-                return invalid(offset, "U+" .. hex4(s) .. " needs UTS 46 mapping or is disallowed");
+                return invalid(offset, "U+" + hex4(s) + " needs UTS 46 mapping or is disallowed");
             }
             if (std3 && s < 128 && !is_ldh(s)) {
                 return invalid(offset, "STD3 rules allow only letters, digits, and '-'");
             }
             // Criterion 7: CheckJoiners (RFC 5892 appendices A.1 and A.2).
             if ((s == ZeroWidthNonJoiner || s == ZeroWidthJoiner) && !joiner_allowed(scalars, i)) {
-                return invalid(offset, "U+" .. hex4(s) .. " is not allowed in this context");
+                return invalid(offset, "U+" + hex4(s) + " is not allowed in this context");
             }
         }
         return Result<int>.Ok(0);
@@ -368,7 +368,7 @@ export let Idna = module (
                 (kind == BidiR || kind == BidiAL || kind == BidiAN || kind == BidiEN || kind == BidiES || kind == BidiCS || kind == BidiET || kind == BidiON || kind == BidiBN || kind == BidiNSM)
                 else (kind == BidiL || kind == BidiEN || kind == BidiES || kind == BidiCS || kind == BidiET || kind == BidiON || kind == BidiBN || kind == BidiNSM);
             if (!allowed) {
-                return invalid(offset, "U+" .. hex4(scalars[i]) .. " has a bidirectional class this label cannot hold");
+                return invalid(offset, "U+" + hex4(scalars[i]) + " has a bidirectional class this label cannot hold");
             }
             has_en = has_en || kind == BidiEN;
             has_an = has_an || kind == BidiAN;
@@ -444,11 +444,11 @@ export let Idna = module (
         let value = s;
         while (value > 0) {
             last d = (value % 16) as int;
-            text = digits.slice(d, d + 1) .. text;
+            text = digits.slice(d, d + 1) + text;
             value = value / 16;
         }
         while (text.byte_length < 4) {
-            text = "0" .. text;
+            text = "0" + text;
         }
         return text;
     };

@@ -234,7 +234,7 @@ let H2ReviewTests = module (
                 Result.Ok(event) => {
                     match (event) {
                         h2.StreamEvent.Data(piece) => {
-                            body ..= strings.from_bytes_lossy(piece);
+                            body += strings.from_bytes_lossy(piece);
                         },
                         h2.StreamEvent.End => {
                             return body;
@@ -243,7 +243,7 @@ let H2ReviewTests = module (
                     }
                 },
                 Result.Err(problem) => {
-                    return "error " .. code_name(problem);
+                    return "error " + code_name(problem);
                 },
             }
         }
@@ -453,7 +453,7 @@ let H2ReviewTests = module (
             },
         }
         return match (test.assert_ok<h2.StreamEvent>(stream.next())) {
-            h2.StreamEvent.Data(piece) => if (piece.length == 16384) "" else "data of " .. piece.length.to_string(),
+            h2.StreamEvent.Data(piece) => if (piece.length == 16384) "" else "data of " + piece.length.to_string(),
             _ => "no data",
         };
     };

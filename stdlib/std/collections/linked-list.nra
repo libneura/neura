@@ -30,7 +30,7 @@ export let LinkedList = module (
         };
 
         /// @brief Names the node and its value.
-        export override let to_string = func -> string => "Node(" .. value.to_string() .. ")";
+        export override let to_string = func -> string => "Node(" + value.to_string() + ")";
     );
 
     /// @brief A doubly linked list that also supports queue and deque operations.
@@ -631,7 +631,7 @@ export let LinkedList = module (
 
         /// @brief Names the iterator and whether elements remain.
         export override let to_string = func -> string =>
-            "LinkedListIterator(" .. (if (current == nil) "exhausted" else "pending") .. ")";
+            "LinkedListIterator(" + (if (current == nil) "exhausted" else "pending") + ")";
     );
 
     /// @brief Creates an empty linked list.

@@ -57,7 +57,7 @@ export let XWing = module (
             crypto_policy.require(Algorithm.XWing);
             match (hybrid.validate_public_key(bytes, true)) {
                 Result.Err(e) => {
-                    trap_with_message("invalid argument: " .. e.to_string());
+                    trap_with_message("invalid argument: " + e.to_string());
                 },
                 Result.Ok(_) => {},
             }
@@ -231,7 +231,7 @@ export let XWing = module (
                     return value;
                 },
                 Result.Err(e) => {
-                    trap_with_message("unavailable: X-Wing encapsulation needs entropy: " .. e.to_string());
+                    trap_with_message("unavailable: X-Wing encapsulation needs entropy: " + e.to_string());
                 },
             }
         };

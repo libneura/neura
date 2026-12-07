@@ -104,7 +104,7 @@ export let Calendar = module (
         let text = value.to_string();
         let count = text.byte_length;
         while (count < width) {
-            text = "0" .. text;
+            text = "0" + text;
             count++;
         }
         return text;
@@ -114,15 +114,15 @@ export let Calendar = module (
     .Pure
     export let year_text = func(year: int64) -> string {
         if (year < 0) {
-            return "-" .. padded(-year, 4);
+            return "-" + padded(-year, 4);
         }
-        return if (year > 9999) "+" .. year.to_string() else padded(year, 4);
+        return if (year > 9999) "+" + year.to_string() else padded(year, 4);
     };
 
     /// @brief Formats a Gregorian date with a signed extended year when required.
     .Pure
     export let date_text = func(year: int64, month: int, day: int) -> string {
-        return year_text(year) .. "-" .. padded(month as int64, 2) .. "-" .. padded(day as int64, 2);
+        return year_text(year) + "-" + padded(month as int64, 2) + "-" + padded(day as int64, 2);
     };
 
     /// @brief Empty for zero; otherwise a point and the shortest of 3, 6, or 9 digits that is exact.
@@ -132,12 +132,12 @@ export let Calendar = module (
             return "";
         }
         if (nanos % 1000000 == 0) {
-            return "." .. padded((nanos / 1000000) as int64, 3);
+            return "." + padded((nanos / 1000000) as int64, 3);
         }
         if (nanos % 1000 == 0) {
-            return "." .. padded((nanos / 1000) as int64, 6);
+            return "." + padded((nanos / 1000) as int64, 6);
         }
-        return "." .. padded(nanos as int64, 9);
+        return "." + padded(nanos as int64, 9);
     };
 
     /// @brief HH:MM:SS and the fraction of fraction_text.
@@ -146,8 +146,8 @@ export let Calendar = module (
         last whole = floor_div(nano_of_day, NanosPerSecond);
         last nanos = (nano_of_day - whole * NanosPerSecond) as int;
         last seconds = whole as int;
-        return padded((seconds / 3600) as int64, 2) .. ":" .. padded((seconds / 60 % 60) as int64, 2) .. ":" ..
-            padded((seconds % 60) as int64, 2) .. fraction_text(nanos);
+        return padded((seconds / 3600) as int64, 2) + ":" + padded((seconds / 60 % 60) as int64, 2) + ":" +
+            padded((seconds % 60) as int64, 2) + fraction_text(nanos);
     };
 
     /// @brief Z for zero; otherwise a sign and HH:MM. Offsets are whole minutes.
@@ -162,7 +162,7 @@ export let Calendar = module (
             sign = "-";
             magnitude = -magnitude;
         }
-        return sign .. padded(magnitude / 3600, 2) .. ":" .. padded(magnitude / 60 % 60, 2);
+        return sign + padded(magnitude / 3600, 2) + ":" + padded(magnitude / 60 % 60, 2);
     };
 
     /// @brief A cursor over text for the ISO parsers.
@@ -230,9 +230,9 @@ export let Calendar = module (
         /// InvalidCharacter at the cursor.
         export let unexpected = func(expected: string) {
             if (cursor >= source.byte_length) {
-                fail(error.ParseErrorKind.UnexpectedEnd, source.byte_length, "unexpected end of input, expected " .. expected);
+                fail(error.ParseErrorKind.UnexpectedEnd, source.byte_length, "unexpected end of input, expected " + expected);
             } else {
-                fail(error.ParseErrorKind.InvalidCharacter, cursor, "expected " .. expected);
+                fail(error.ParseErrorKind.InvalidCharacter, cursor, "expected " + expected);
             }
         };
 
@@ -323,7 +323,7 @@ export let Calendar = module (
         };
 
         /// @brief Names the scanner and its cursor.
-        export override let to_string = func -> string => "Scanner(at " .. cursor.to_string() .. ")";
+        export override let to_string = func -> string => "Scanner(at " + cursor.to_string() + ")";
     );
 
     /// @brief A year: exactly four digits, or a sign and at least four digits; -999999 through 999999.
@@ -356,7 +356,7 @@ export let Calendar = module (
         last start = scan.position();
         last value = scan.fixed_digits(2);
         if (scan.ok() && (value < low || value > high)) {
-            scan.out_of_range(start, name .. " out of range");
+            scan.out_of_range(start, name + " out of range");
         }
         return value as int;
     };

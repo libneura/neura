@@ -57,29 +57,29 @@ export let Main = module:program.Entry (
         last int_layout = optional.expect<layouts.MemoryLayout>(linker.canonical_layout("int"), "int");
         last abs = linker.downcall_handle(linker.default_lookup().find_or_trap("abs"),
             descriptors.of(int_layout, int_layout));
-        console.print_line("native abs(-12): " .. values.describe(abs.invoke(-12)));
+        console.print_line("native abs(-12): " + values.describe(abs.invoke(-12)));
         let listener = result.expect<tcp_listener.TcpListener>(tcp_listener.bind("127.0.0.1", 0), "bind");
         let client = result.expect<tcp_stream.TcpStream>(tcp_stream.connect("127.0.0.1", listener.local_port,
             duration.of_seconds(5)), "connect");
         let silent = result.expect<tcp_stream.TcpStream>(listener.accept(), "accept");
         result.expect<Unit>(silent.write(strings.to_bytes("hello")), "the peer's write");
         client.set_write_timeout(duration.of_millis(200));
-        console.print_line("write timeout: " .. client.write_timeout().to_millis().to_string() .. " ms");
+        console.print_line("write timeout: " + client.write_timeout().to_millis().to_string() + " ms");
         // As hex text doubled until it is long enough, which keeps the work in the built-in concatenation and hex
         // kernels.
         let text = "78";
         while (text.byte_length < 2 * Size) {
-            text = text .. text;
+            text = text + text;
         }
         last data = result.expect<uint8[list]>(hex.decode(text), "data");
         last outcome = client.write(data);
         last count = timed_out_after(outcome);
-        console.print_line(if (count >= 0) "write: TimedOut after " .. count.to_string() .. " bytes of " .. Size.to_string()
-            else "write: " .. text_of(outcome));
+        console.print_line(if (count >= 0) "write: TimedOut after " + count.to_string() + " bytes of " + Size.to_string()
+            else "write: " + text_of(outcome));
         last second = client.write(strings.to_bytes("more"));
-        console.print_line("second write: the same error: " .. (text_of(second) == text_of(outcome)).to_string());
-        console.print_line("read: " .. strings.from_bytes_lossy(result.expect<uint8[list]>(client.read(64), "read")));
-        console.print_line("close: " .. text_of(client.close()));
+        console.print_line("second write: the same error: " + (text_of(second) == text_of(outcome)).to_string());
+        console.print_line("read: " + strings.from_bytes_lossy(result.expect<uint8[list]>(client.read(64), "read")));
+        console.print_line("close: " + text_of(client.close()));
         let _ = silent.close();
         let _ = listener.close();
         return program.ExitCode.Ok;

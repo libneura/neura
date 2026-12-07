@@ -72,17 +72,17 @@ export let Logger = module (
 
         /// @brief Formats and sends one already-enabled record to the sink.
         let emit = func(level: LogLevel, message: string) {
-            let line = level_name(level) .. " " .. logger_name .. ": " .. message;
+            let line = level_name(level) + " " + logger_name + ": " + message;
             last clock = source;
             if (clock != nil) {
-                line = timestamp(clock) .. " " .. line;
+                line = timestamp(clock) + " " + line;
             }
             last write = sink;
             write(line);
         };
 
         /// @brief Names the logger.
-        export override let to_string = func -> string => "Logger(" .. logger_name .. ")";
+        export override let to_string = func -> string => "Logger(" + logger_name + ")";
     );
 
     /// @brief A logger without timestamps.

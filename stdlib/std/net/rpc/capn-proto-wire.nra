@@ -79,7 +79,7 @@ export let CapnProtoWire = module (
         };
 
         /// @brief `CapnpBuilder(N words)`.
-        export override let to_string = func -> string => "CapnpBuilder(" .. (data.length / 8).to_string() .. " words)";
+        export override let to_string = func -> string => "CapnpBuilder(" + (data.length / 8).to_string() + " words)";
 
     );
 
@@ -312,8 +312,8 @@ export let CapnProtoWire = module (
         };
 
         /// @brief `CapnpStructBuilder(W data words, P pointers)`.
-        export override let to_string = func -> string => "CapnpStructBuilder(" .. data_words.to_string()
-            .. " data words, " .. pointer_count.to_string() .. " pointers)";
+        export override let to_string = func -> string => "CapnpStructBuilder(" + data_words.to_string()
+            + " data words, " + pointer_count.to_string() + " pointers)";
 
         /// @brief The word of pointer `index`.
         let pointer = func(index: int) -> int {
@@ -375,7 +375,7 @@ export let CapnProtoWire = module (
         };
 
         /// @brief `CapnpListBuilder(N structs)`.
-        export override let to_string = func -> string => "CapnpListBuilder(" .. length.to_string() .. " structs)";
+        export override let to_string = func -> string => "CapnpListBuilder(" + length.to_string() + " structs)";
     );
 
     /// @brief The root struct of a framed message, with the default traversal limit.
@@ -449,7 +449,7 @@ export let CapnProtoWire = module (
         export let byte_of = func(segment: int, word: int) -> int => starts[segment] + word * 8;
 
         /// @brief `CapnpMessage(N segments)`.
-        export override let to_string = func -> string => "CapnpMessage(" .. sizes.length.to_string() .. " segments)";
+        export override let to_string = func -> string => "CapnpMessage(" + sizes.length.to_string() + " segments)";
 
         /// @brief The segment, first word and tag of what the pointer at `word` points at, after far pointers; an
         /// empty list for a null pointer.
@@ -640,8 +640,8 @@ export let CapnProtoWire = module (
         };
 
         /// @brief `CapnpStruct(B data bytes, P pointers)`.
-        export override let to_string = func -> string => "CapnpStruct(" .. data_bytes.to_string() .. " data bytes, "
-            .. pointer_count.to_string() .. " pointers)";
+        export override let to_string = func -> string => "CapnpStruct(" + data_bytes.to_string() + " data bytes, "
+            + pointer_count.to_string() + " pointers)";
 
         /// @brief The bits of a scalar of `width` bytes at `offset` in its units, XORed with the default.
         let scalar = func(offset: int, width: int, default_bits: uint64) -> uint64 {
@@ -796,7 +796,7 @@ export let CapnProtoWire = module (
         };
 
         /// @brief `CapnpList(N elements)`.
-        export override let to_string = func -> string => "CapnpList(" .. length.to_string() .. " elements)";
+        export override let to_string = func -> string => "CapnpList(" + length.to_string() + " elements)";
 
         /// @brief The element must exist and the list must have element size `code`; an index outside the list
         /// traps with "invalid argument: index".
@@ -805,7 +805,7 @@ export let CapnProtoWire = module (
                 trap_with_message("invalid argument: index");
             }
             return if (element_code != code) Result<int>.Err(failure(message.byte_of(segment, start),
-                "list elements of size code " .. element_code.to_string() .. ", not " .. code.to_string()))
+                "list elements of size code " + element_code.to_string() + ", not " + code.to_string()))
                 else Result<int>.Ok(0);
         };
 

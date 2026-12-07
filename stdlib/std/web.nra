@@ -83,7 +83,7 @@ export let Web = module (
 
         /// @brief `Reader(` the position and the length `)`.
         export override let to_string = func -> string =>
-            "Reader(" .. at.to_string() .. " of " .. bytes.length.to_string() .. ")";
+            "Reader(" + at.to_string() + " of " + bytes.length.to_string() + ")";
     );
 
     /// @brief What the browser host keeps for one root.
@@ -103,7 +103,7 @@ export let Web = module (
 
         /// @brief `Mounted(` the selector and the browser's handle `)`.
         export override let to_string = func -> string =>
-            "Mounted(" .. selector .. ", " .. provider.to_string() .. (if (open) ")" else ", closed)");
+            "Mounted(" + selector + ", " + provider.to_string() + (if (open) ")" else ", closed)");
     );
 
     // The most event records one wait takes from the browser; below the root's queue limit, so the root never
@@ -111,7 +111,7 @@ export let Web = module (
     let BatchLimit: int = 64;
 
     let host_error = func(service: string, code: uint32) -> Error {
-        let reason = "host error " .. code.to_string();
+        let reason = "host error " + code.to_string();
         if (code == 1) {
             reason = "no element matches the selector";
         } else if (code == 3) {
@@ -125,7 +125,7 @@ export let Web = module (
         } else if (code == 100) {
             reason = "the browser failed, or U-9 roots are open";
         }
-        return error.custom("ui.web", service .. ": " .. reason .. " (" .. code.to_string() .. ")");
+        return error.custom("ui.web", service + ": " + reason + " (" + code.to_string() + ")");
     };
 
     // The browser's next events for a root, as a function a race can spawn.
@@ -152,8 +152,8 @@ export let Web = module (
 
         /// @brief `RaceResult(` what the race saw `)`.
         export override let to_string = func -> string =>
-            "RaceResult(" .. (if (posted) "posted" else "") .. (if (completed) " completed " .. ticket.to_string() else "")
-            .. (if (failed) " failed" else "") .. ")";
+            "RaceResult(" + (if (posted) "posted" else "") + (if (completed) " completed " + ticket.to_string() else "")
+            + (if (failed) " failed" else "") + ")";
     );
 
     /// @brief The `ui.Host` of a browser page. Each instance serves the roots it opened; `mount` makes one per root.
@@ -192,7 +192,7 @@ export let Web = module (
         /// @brief The `href` of a link to `path` in the page's routing mode (`neura.history.link`): `#/parts/7`
         /// with hash routing, `/parts/7` below the bundle's base with history routing; the hash form when the page
         /// keeps no history.
-        export let link = func(path: string) -> string => path_of(host.link_path(path), "#" .. path);
+        export let link = func(path: string) -> string => path_of(host.link_path(path), "#" + path);
 
         /// @brief Moves the keyboard focus to the element of the root whose `id` is `element_id`
         /// (`neura.ui.focus`); false when the root is closed or holds no such element.
@@ -227,7 +227,7 @@ export let Web = module (
                     return result.Result<uint64>.Ok(roots.length as uint64);
                 },
                 host.HandleOutcome.Error(code) => {
-                    return result.Result<uint64>.Err(host_error("open " .. target, code));
+                    return result.Result<uint64>.Err(host_error("open " + target, code));
                 },
             }
         };
@@ -250,7 +250,7 @@ export let Web = module (
                     host.HandleOutcome.Ok(_) => {},
                     host.HandleOutcome.Error(code) => {
                         last refusal = new ui.Diagnostic(ui.DiagnosticKind.LimitExceeded,
-                            "U-1 to U-3: the browser refused a template (error " .. code.to_string() .. ")", 0, -1, "");
+                            "U-1 to U-3: the browser refused a template (error " + code.to_string() + ")", 0, -1, "");
                         return result.Result<ui.RenderOutcome>.Ok(ui.RenderOutcome.Invalid(refusal));
                     },
                 }
@@ -525,7 +525,7 @@ export let Web = module (
                 } else if (kind == 16) {
                     root.post_overflow(reader.u32());
                 } else {
-                    trap_with_message("invalid UI event batch: unknown event kind " .. kind.to_string());
+                    trap_with_message("invalid UI event batch: unknown event kind " + kind.to_string());
                 }
             }
             if (!reader.done()) {
@@ -535,7 +535,7 @@ export let Web = module (
         };
 
         /// @brief `WebHost(` the number of roots opened `)`.
-        export override let to_string = func -> string => "WebHost(" .. roots.length.to_string() .. " roots)";
+        export override let to_string = func -> string => "WebHost(" + roots.length.to_string() + " roots)";
     );
 
     /// @brief Mounts `component` on the first element that `selector` matches and commits its first render.

@@ -104,14 +104,14 @@ export let Wire = module (
                 if (!http_headers.is_token(m)) {
                     trap_with_message("invalid argument: known_methods");
                 }
-                known ..= m .. " ";
+                known += m + " ";
             }
             methods = known;
         };
 
         /// @brief Whether `method` (exact case) is one the server implements.
         export let knows_method = func(method: string) -> bool =>
-            http_headers.is_token(method) && strings.contains(" " .. methods, " " .. method .. " ");
+            http_headers.is_token(method) && strings.contains(" " + methods, " " + method + " ");
 
         /// @brief Equal when every limit and the known methods (in order) are equal.
         export override let equals = func(other: class) -> bool {
@@ -140,10 +140,10 @@ export let Wire = module (
             last known = strings.trim(methods);
             // Concatenation, not `$"…"`: interpolation goes through Console.vformat, whose object arm makes the
             // task-safety check of this #ThreadSafe class reach every `to_string` in the program (E0608).
-            return "Limits{head=" .. max_head_bytes.to_string() .. ", fields=" .. max_header_fields.to_string()
-                .. ", body=" .. max_body_bytes.to_string() .. ", chunk_line=" .. max_chunk_line_bytes.to_string()
-                .. ", trailer=" .. max_trailer_bytes.to_string() .. ", bare_lf=" .. allow_bare_lf.to_string()
-                .. ", methods=" .. known .. "}";
+            return "Limits{head=" + max_head_bytes.to_string() + ", fields=" + max_header_fields.to_string()
+                + ", body=" + max_body_bytes.to_string() + ", chunk_line=" + max_chunk_line_bytes.to_string()
+                + ", trailer=" + max_trailer_bytes.to_string() + ", bare_lf=" + allow_bare_lf.to_string()
+                + ", methods=" + known + "}";
         };
     );
 
@@ -201,7 +201,7 @@ export let Wire = module (
 
         /// @brief The request-line and the header map.
         export override let to_string = func -> string =>
-            "RequestHead{" .. method .. " " .. target .. " " .. version .. ", " .. headers.to_string() .. "}";
+            "RequestHead{" + method + " " + target + " " + version + ", " + headers.to_string() + "}";
     );
 
     /// @brief A response's status-line and header fields (RFC 9112 section 4).
@@ -259,7 +259,7 @@ export let Wire = module (
 
         /// @brief The status-line and the header map.
         export override let to_string = func -> string =>
-            "ResponseHead{" .. version .. " " .. status.to_string() .. " " .. reason .. ", " .. headers.to_string() .. "}";
+            "ResponseHead{" + version + " " + status.to_string() + " " + reason + ", " + headers.to_string() + "}";
     );
 
     /// @brief Collects bytes until a complete head is buffered, enforcing the head limit as they arrive.
@@ -378,7 +378,7 @@ export let Wire = module (
     /// @brief The error a server answers with `status`: a custom error whose code is "http.status.NNN".
     .[NoDiscard, Pure, ThreadSafe]
     export let rejection = func(status: int, message: string) -> errors.Error =>
-        errors.custom("http.status." .. status.to_string(), message);
+        errors.custom("http.status." + status.to_string(), message);
 
     /// @brief The status of an error made by `rejection`, or 0 for any other error.
     .[Pure, ThreadSafe]
@@ -423,9 +423,9 @@ export let Wire = module (
             return fail<RequestHead>(400, "malformed HTTP-version");
         }
         if (major != 1) {
-            return fail<RequestHead>(505, "HTTP version " .. version .. " is not supported");
+            return fail<RequestHead>(505, "HTTP version " + version + " is not supported");
         }
-        return unless (limits.knows_method(method)) fail<RequestHead>(501, "method " .. method .. " is not implemented");
+        return unless (limits.knows_method(method)) fail<RequestHead>(501, "method " + method + " is not implemented");
         last fields = fields_from_lines(lines, start + 1, lines.length - 1, limits, false)?;
         last hosts = fields.get_all("Host");
         if (hosts.length > 1) {
@@ -487,7 +487,7 @@ export let Wire = module (
             return fail<ResponseHead>(400, "malformed HTTP-version");
         }
         if (major != 1) {
-            return fail<ResponseHead>(505, "HTTP version " .. version .. " is not supported");
+            return fail<ResponseHead>(505, "HTTP version " + version + " is not supported");
         }
         if (line.byte_length < space + 4 || (line.byte_length > space + 4 && line.byte_at(space + 4) != 32)) {
             return fail<ResponseHead>(400, "malformed status-code");
@@ -648,7 +648,7 @@ export let Wire = module (
     /// @brief Traps unless `value` is positive.
     let check_positive = func(value: int64, name: string) {
         if (value <= 0) {
-            trap_with_message("invalid argument: " .. name);
+            trap_with_message("invalid argument: " + name);
         }
     };
 
@@ -751,7 +751,7 @@ export let Wire = module (
                 last more = http_headers.trim_value(line);
                 return unless (http_headers.is_valid_value(more)) fail<http_headers.Headers>(400, "invalid field value");
                 last at = values.length - 1;
-                values[at] = if (values[at].byte_length == 0) more else values[at] .. " " .. more;
+                values[at] = if (values[at].byte_length == 0) more else values[at] + " " + more;
                 continue;
             }
             last colon = index_of_byte(line, 58, 0);
@@ -768,7 +768,7 @@ export let Wire = module (
             last name = line.slice(0, name_end);
             return unless (http_headers.is_token(name)) fail<http_headers.Headers>(400, "field name is not a token");
             last value = http_headers.trim_value(line.slice(colon + 1, line.byte_length));
-            return unless (http_headers.is_valid_value(value)) fail<http_headers.Headers>(400, "invalid value of field " .. name);
+            return unless (http_headers.is_valid_value(value)) fail<http_headers.Headers>(400, "invalid value of field " + name);
             if (names.length >= limits.max_header_fields) {
                 return fail<http_headers.Headers>(431, $"more than {limits.max_header_fields} header fields");
             }
@@ -797,7 +797,7 @@ export let Wire = module (
                 }
                 chunked_count++;
             } else if (request) {
-                return fail<bool>(501, "transfer coding " .. name .. " is not implemented");
+                return fail<bool>(501, "transfer coding " + name + " is not implemented");
             }
         }
         return if (chunked_count > 1) fail<bool>(400, "chunked applied more than once")

@@ -53,7 +53,7 @@ export let Main = module:program.Entry (
                 },
             }
         }
-        console.print_line("read " .. got .. " after " .. notes.to_string() .. " notice");
+        console.print_line("read " + got + " after " + notes.to_string() + " notice");
         let _ = client.close();
         let _ = server.close();
         let _ = listener.close();

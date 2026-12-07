@@ -352,6 +352,6 @@ export let Weierstrass = module (
             return Optional<uint32[list]>.Some(s);
         };
 
-        export override let to_string = func -> string => "Weierstrass.Curve(" .. id.to_string() .. ")";
+        export override let to_string = func -> string => "Weierstrass.Curve(" + id.to_string() + ")";
     );
 );

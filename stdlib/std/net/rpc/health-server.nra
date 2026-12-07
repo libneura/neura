@@ -165,7 +165,7 @@ export let HealthServer = module (
             last found = table.with<int>(new func(state: Table) -> int => state.check(service));
             if (found < 0) {
                 return Result<health.ServingStatus>.Err(statuses.error(statuses.Code.NotFound,
-                    "unknown service '" .. service .. "'"));
+                    "unknown service '" + service + "'"));
             }
             return Result<health.ServingStatus>.Ok(health.of_number(found as int64));
         };
@@ -181,7 +181,7 @@ export let HealthServer = module (
 
         /// @brief The number of registered names.
         export override let to_string = func -> string => "HealthRegistry("
-            .. table.with<int>(new func(state: Table) -> int => state.size()).to_string() .. " services)";
+            + table.with<int>(new func(state: Table) -> int => state.size()).to_string() + " services)";
     );
 
     /// @brief Installs `Check` over `registry` on `server`, and `Watch`, which answers UNIMPLEMENTED with

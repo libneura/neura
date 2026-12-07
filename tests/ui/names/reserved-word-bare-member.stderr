@@ -63,28 +63,28 @@ help: reach it through 'Box'
    |                                                  ++++
 
 error[E0284]: 'defer' is a reserved word
-  --> $DIR/reserved-word-bare-member.nra:40:64
+  --> $DIR/reserved-word-bare-member.nra:40:63
    |
-40 |     export let both = func(first: string) -> string => first ..defer;
-   |                                                                ^^^^^ a member with this name is reached only through a receiver
+40 |     export let both = func(first: string) -> string => first +defer;
+   |                                                               ^^^^^ a member with this name is reached only through a receiver
    |
    = help: give the member a name that is not a reserved word
 help: reach it through 'Names'
    |
-40 |     export let both = func(first: string) -> string => first ..Names.defer;
-   |                                                                ++++++
+40 |     export let both = func(first: string) -> string => first +Names.defer;
+   |                                                               ++++++
 
 error[E0284]: 'defer' is a reserved word
-  --> $DIR/reserved-word-bare-member.nra:41:67
+  --> $DIR/reserved-word-bare-member.nra:41:66
    |
-41 |     export let spaced = func(first: string) -> string => first .. defer;
-   |                                                                   ^^^^^ a member with this name is reached only through a receiver
+41 |     export let spaced = func(first: string) -> string => first + defer;
+   |                                                                  ^^^^^ a member with this name is reached only through a receiver
    |
    = help: give the member a name that is not a reserved word
 help: reach it through 'Names'
    |
-41 |     export let spaced = func(first: string) -> string => first .. Names.defer;
-   |                                                                   ++++++
+41 |     export let spaced = func(first: string) -> string => first + Names.defer;
+   |                                                                  ++++++
 
 error[E0284]: 'spawn' is a reserved word
   --> $DIR/reserved-word-bare-member.nra:44:28

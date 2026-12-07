@@ -39,9 +39,9 @@ export let Date = module (
         last date = local_date.of_epoch_day(epoch_day);
         last weekday = weekday_of(epoch_day);
         return Result<string>.Ok(
-            name_of(DayNames, weekday) .. ", " .. two_digits(date.day) .. " " .. name_of(MonthNames, date.month - 1)
-            .. " " .. four_digits(date.year) .. " " .. two_digits(second_of_day / 3600) .. ":"
-            .. two_digits(second_of_day / 60 % 60) .. ":" .. two_digits(second_of_day % 60) .. " GMT");
+            name_of(DayNames, weekday) + ", " + two_digits(date.day) + " " + name_of(MonthNames, date.month - 1)
+            + " " + four_digits(date.year) + " " + two_digits(second_of_day / 3600) + ":"
+            + two_digits(second_of_day / 60 % 60) + ":" + two_digits(second_of_day % 60) + " GMT");
     };
 
     /// @brief Parses an HTTP-date in any of the three formats, matching names exactly. `reference` (normally
@@ -103,7 +103,7 @@ export let Date = module (
             return "Thursday";
         }
         return if (index == 5) "Saturday"
-            else short .. "day";
+            else short + "day";
     };
 
     /// @brief A cursor over the bytes of a date text that records the first failure.
@@ -152,11 +152,11 @@ export let Date = module (
                 return;
             }
             if (pos >= text.byte_length) {
-                fail(ParseErrorKind.UnexpectedEnd, pos, "expected " .. what);
+                fail(ParseErrorKind.UnexpectedEnd, pos, "expected " + what);
                 return;
             }
             if (text.byte_at(pos) != b) {
-                fail(ParseErrorKind.InvalidCharacter, pos, "expected " .. what);
+                fail(ParseErrorKind.InvalidCharacter, pos, "expected " + what);
                 return;
             }
             pos++;
@@ -197,7 +197,7 @@ export let Date = module (
                     return i;
                 }
             }
-            fail(ParseErrorKind.InvalidCharacter, pos, "expected " .. what);
+            fail(ParseErrorKind.InvalidCharacter, pos, "expected " + what);
             return -1;
         };
 
@@ -207,7 +207,7 @@ export let Date = module (
                 return;
             }
             if (!matches_at(literal)) {
-                fail(ParseErrorKind.InvalidCharacter, pos, "expected " .. literal);
+                fail(ParseErrorKind.InvalidCharacter, pos, "expected " + literal);
                 return;
             }
             pos += literal.byte_length;
@@ -410,13 +410,13 @@ export let Date = module (
     };
 
     /// @brief `value` (0 through 99) as two digits.
-    let two_digits = func(value: int) -> string => if (value < 10) "0" .. value.to_string() else value.to_string();
+    let two_digits = func(value: int) -> string => if (value < 10) "0" + value.to_string() else value.to_string();
 
     /// @brief `value` (0 through 9999) as four digits.
     let four_digits = func(value: int) -> string {
         let text = value.to_string();
         while (text.byte_length < 4) {
-            text = "0" .. text;
+            text = "0" + text;
         }
         return text;
     };

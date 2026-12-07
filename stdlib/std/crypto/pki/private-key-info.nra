@@ -200,7 +200,7 @@ export let PrivateKeyInfo = module (
         if (prf == oids.HmacWithSha224) {
             return Result<uint8[list]>.Ok(pbkdf2.derive<sha2.Sha224>(password, salt, iterations, length));
         }
-        return unsupported<uint8[list]>("PBKDF2 PRF " .. prf .. " is not supported (HMAC-SHA-1 is not offered)");
+        return unsupported<uint8[list]>("PBKDF2 PRF " + prf + " is not supported (HMAC-SHA-1 is not offered)");
     };
 
     /// @brief Parses a OneAsymmetricKey. A v1 key with a public key, or a version other than 0 or 1, fails.
@@ -327,7 +327,7 @@ export let PrivateKeyInfo = module (
                 return unsupported<EncryptedPrivateKeyInfo>("AES-GCM needs a 12-byte nonce and a 16-byte tag");
             }
         } else {
-            return unsupported<EncryptedPrivateKeyInfo>("encryption scheme " .. cipher .. " is not supported");
+            return unsupported<EncryptedPrivateKeyInfo>("encryption scheme " + cipher + " is not supported");
         }
         return Result<EncryptedPrivateKeyInfo>.Ok(new EncryptedPrivateKeyInfo(top.encoded(), salt, iterations, key_length,
             prf, enc.oid, iv, tag_length, data));

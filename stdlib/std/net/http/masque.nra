@@ -106,10 +106,10 @@ export let Masque = module (
             last values = pseudo_values();
             last lines: string[list] = new;
             for (let i = 0; i < names.length; i++) {
-                lines.append(names[i] .. " = " .. values[i]);
+                lines.append(names[i] + " = " + values[i]);
             }
             for (let i = 0; i < fields.size(); i++) {
-                lines.append(fields.name_at(i) .. " = " .. fields.value_at(i));
+                lines.append(fields.name_at(i) + " = " + fields.value_at(i));
             }
             return strings.join(lines, "; ");
         };
@@ -145,7 +145,7 @@ export let Masque = module (
             Result<Unit>.Err(unavailable("MASQUE tunnel close is unavailable"));
 
         /// @brief The protocol and path.
-        export override let to_string = func -> string => "Tunnel{" .. request.protocol .. " " .. request.path .. "}";
+        export override let to_string = func -> string => "Tunnel{" + request.protocol + " " + request.path + "}";
     );
 
     /// @brief The default CONNECT-UDP path for a target (RFC 9298 section 2), for example
@@ -157,7 +157,7 @@ export let Masque = module (
             return Result<string>.Err(failure(ParseErrorKind.OutOfRange, 0, "target_port outside 1 through 65535"));
         }
         return Result<string>.Ok(
-            "/.well-known/masque/udp/" .. expand(target_host) .. "/" .. target_port.to_string() .. "/");
+            "/.well-known/masque/udp/" + expand(target_host) + "/" + target_port.to_string() + "/");
     };
 
     /// @brief The default CONNECT-IP path (RFC 9484 section 3), for example `/.well-known/masque/ip/*/*/`.
@@ -166,7 +166,7 @@ export let Masque = module (
     export let ip_path = func(target: string, ipproto: string) -> Result<string> {
         return unless (is_valid_ip_target(target)) Result<string>.Err(failure(ParseErrorKind.InvalidCharacter, 0, "invalid target"));
         return unless (is_valid_ipproto(ipproto)) Result<string>.Err(failure(ParseErrorKind.OutOfRange, 0, "ipproto is not * or 0 through 255"));
-        return Result<string>.Ok("/.well-known/masque/ip/" .. expand(target) .. "/" .. expand(ipproto) .. "/");
+        return Result<string>.Ok("/.well-known/masque/ip/" + expand(target) + "/" + expand(ipproto) + "/");
     };
 
     /// @brief The extended CONNECT request for UDP proxying to `target_host`:`target_port` through the proxy at
@@ -202,14 +202,14 @@ export let Masque = module (
                 last low = (b % 16) as int;
                 if (start < i) {
                     // Bytes start..i-1 are unreserved ASCII, so both ends are character boundaries.
-                    text ..= value.slice(start, i);
+                    text += value.slice(start, i);
                 }
-                text ..= "%" .. digits.slice(high, high + 1) .. digits.slice(low, low + 1);
+                text += "%" + digits.slice(high, high + 1) + digits.slice(low, low + 1);
                 start = i + 1;
             }
         }
         if (start < value.byte_length) {
-            text ..= value.slice(start, value.byte_length);
+            text += value.slice(start, value.byte_length);
         }
         return text;
     };

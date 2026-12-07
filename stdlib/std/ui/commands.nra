@@ -26,7 +26,7 @@ export let Commands = module (
         export let init = func(generation: uint64, state: CommandState<O>) => set;
 
         /// @brief `Finished(generation N)`.
-        export override let to_string = func -> string => "Finished(generation " .. generation.to_string() .. ")";
+        export override let to_string = func -> string => "Finished(generation " + generation.to_string() + ")";
     );
 
     // The task of one command run: it runs `work` in a scope of its own, so that stopping the run
@@ -195,7 +195,7 @@ export let Commands = module (
 
         /// @brief `Command(generation N, M in flight)`.
         export override let to_string = func -> string =>
-            "Command(generation " .. generation_count.to_string() .. ", " .. in_flight.length.to_string() .. " in flight)";
+            "Command(generation " + generation_count.to_string() + ", " + in_flight.length.to_string() + " in flight)";
     );
 
     /// @brief Runs `root`'s turns, as `root.run()` does, inside a scope that owns every command task

@@ -87,7 +87,7 @@ export let Http = module (
         export let close = func -> Result<Unit> => Result<Unit>.Ok(Unit.Value);
 
         /// @brief The text "MemoryBody(N bytes)".
-        export override let to_string = func -> string => "MemoryBody(" .. data.length.to_string() .. " bytes)";
+        export override let to_string = func -> string => "MemoryBody(" + data.length.to_string() + " bytes)";
     );
 
     /// @brief The body of the request the server host assigned to this worker. Outside a server worker, reads
@@ -168,7 +168,7 @@ export let Http = module (
         };
 
         /// @brief The text "BodyReader(N bytes read)".
-        export override let to_string = func -> string => "BodyReader(" .. total.to_string() .. " bytes read)";
+        export override let to_string = func -> string => "BodyReader(" + total.to_string() + " bytes read)";
     );
 
     /// @brief Where a response body goes: memory, or the server host.
@@ -215,7 +215,7 @@ export let Http = module (
         export let is_closed = func -> bool => closed;
 
         /// @brief The text "MemorySink(N bytes)".
-        export override let to_string = func -> string => "MemorySink(" .. collected.length.to_string() .. " bytes)";
+        export override let to_string = func -> string => "MemorySink(" + collected.length.to_string() + " bytes)";
     );
 
     /// @brief The response body of the current host request, after its response head has been sent. Writes and
@@ -313,7 +313,7 @@ export let Http = module (
         };
 
         /// @brief The text "Principal(scheme:subject)".
-        export override let to_string = func -> string => "Principal(" .. scheme .. ":" .. subject .. ")";
+        export override let to_string = func -> string => "Principal(" + scheme + ":" + subject + ")";
     );
 
     /// @brief An ordered list of names and values: the path parameters of a matched route, or query pairs.
@@ -365,7 +365,7 @@ export let Http = module (
                     return Result<string>.Ok(values[i]);
                 }
             }
-            return Result<string>.Err(io_error(errors.IoErrorKind.InvalidInput, "missing parameter " .. name));
+            return Result<string>.Err(io_error(errors.IoErrorKind.InvalidInput, "missing parameter " + name));
         };
 
         /// @brief The number of pairs.
@@ -407,9 +407,9 @@ export let Http = module (
         export override let to_string = func -> string {
             last parts: string[list] = new;
             for (let i = 0; i < names.length; i++) {
-                parts.append(names[i] .. "=" .. values[i]);
+                parts.append(names[i] + "=" + values[i]);
             }
-            return "Params{" .. strings.join(parts, ", ") .. "}";
+            return "Params{" + strings.join(parts, ", ") + "}";
         };
     );
 
@@ -577,7 +577,7 @@ export let Http = module (
         };
 
         /// @brief The text "Request(METHOD target)".
-        export override let to_string = func -> string => "Request(" .. method .. " " .. target .. ")";
+        export override let to_string = func -> string => "Request(" + method + " " + target + ")";
     );
 
     // ---------------------------------------------------------------- responses
@@ -658,8 +658,8 @@ export let Http = module (
 
         /// @brief The text "Response(STATUS, N bytes)" or "Response(STATUS, streamed)".
         export override let to_string = func -> string {
-            return if (streamed) "Response(" .. status.to_string() .. ", streamed)"
-                else "Response(" .. status.to_string() .. ", " .. content.length.to_string() .. " bytes)";
+            return if (streamed) "Response(" + status.to_string() + ", streamed)"
+                else "Response(" + status.to_string() + ", " + content.length.to_string() + " bytes)";
         };
     );
 
@@ -883,7 +883,7 @@ export let Http = module (
         };
 
         /// @brief The text "FixedService(STATUS)".
-        export override let to_string = func -> string => "FixedService(" .. status.to_string() .. ")";
+        export override let to_string = func -> string => "FixedService(" + status.to_string() + ")";
     );
 
     /// @brief A middleware as a `Std.Net.Filter.SimpleFilter<Request, Response>`.
@@ -931,8 +931,8 @@ export let Http = module (
                     Result.Ok(response) => response.status.to_string(),
                     Result.Err(_) => "error",
                 };
-                logger.info(request.request_id .. " " .. request.method .. " " .. request.path .. " " .. outcome_text .. " "
-                    .. millis.to_string() .. "ms");
+                logger.info(request.request_id + " " + request.method + " " + request.path + " " + outcome_text + " "
+                    + millis.to_string() + "ms");
                 return outcome;
             };
 
@@ -975,7 +975,7 @@ export let Http = module (
         export let middleware_count = func -> int => layers.length;
 
         /// @brief The text "Route(METHOD host/pattern)".
-        export override let to_string = func -> string => "Route(" .. method .. " " .. host .. pattern .. ")";
+        export override let to_string = func -> string => "Route(" + method + " " + host + pattern + ")";
     );
 
     /// @brief A group of routes for `Router.mount`, such as a generated contract adapter's.
@@ -1041,7 +1041,7 @@ export let Http = module (
         export let route_at = func(index: int) -> Route => entries[index];
 
         /// @brief The text "Routes(host, N routes)".
-        export override let to_string = func -> string => "Routes(" .. host .. ", " .. entries.length.to_string() .. " routes)";
+        export override let to_string = func -> string => "Routes(" + host + ", " + entries.length.to_string() + " routes)";
     );
 
     /// @brief A registered route with its group's middleware and parsed pattern.
@@ -1062,7 +1062,7 @@ export let Http = module (
         };
 
         /// @brief The text "Entry".
-        export override let to_string = func -> string => "Entry(" .. route.to_string() .. ")";
+        export override let to_string = func -> string => "Entry(" + route.to_string() + ")";
     );
 
     /// @brief The routes of one host pattern.
@@ -1079,7 +1079,7 @@ export let Http = module (
         };
 
         /// @brief The text "HostTree(host)".
-        export override let to_string = func -> string => "HostTree(" .. host .. ")";
+        export override let to_string = func -> string => "HostTree(" + host + ")";
     );
 
     /// @brief The application's routes and middleware; dispatches one request to one response (Backend030,
@@ -1257,14 +1257,14 @@ export let Http = module (
         /// sink.
         export let report_failure = func(request_id: string, problem: errors.Error) {
             last sink = error_sink;
-            sink("request " .. request_id .. " failed: " .. errors.message(problem));
+            sink("request " + request_id + " failed: " + errors.message(problem));
         };
 
         /// @brief `dispatch` as a service call: always Ok.
         export let call = func(request: Request) -> Result<Response> => Result<Response>.Ok(dispatch(request));
 
         /// @brief The text "Router(N routes)".
-        export override let to_string = func -> string => "Router(" .. size().to_string() .. " routes)";
+        export override let to_string = func -> string => "Router(" + size().to_string() + " routes)";
 
         /// @brief The handler of `entry` wrapped in its group's and its own middleware.
         let route_service = func(entry: Entry, values: string[list]) -> services.Service<Request, Response> {
@@ -1284,28 +1284,28 @@ export let Http = module (
 
         /// @brief Validates and stores a route, recording any problem.
         let register = func(route: Route, group_layers: Layer[list]) {
-            last label = route.method .. " " .. route.host .. route.pattern;
+            last label = route.method + " " + route.host + route.pattern;
             if (!header_maps.is_token(route.method)) {
-                problems.append(label .. ": invalid method");
+                problems.append(label + ": invalid method");
                 return;
             }
             if (!is_valid_host_pattern(route.host)) {
-                problems.append(label .. ": invalid host pattern");
+                problems.append(label + ": invalid host pattern");
                 return;
             }
             last shape: string[list] = new;
             last names: string[list] = new;
             last problem = parse_pattern(route.pattern, shape, names);
             if (problem.byte_length > 0) {
-                problems.append(label .. ": " .. problem);
+                problems.append(label + ": " + problem);
                 return;
             }
             last host_tree = tree_for(route.host);
             last index = entries.length;
             last existing = tree.insert(host_tree.root, shape, route.method, index);
             if (existing >= 0) {
-                problems.append(label .. ": duplicate of " .. entries[existing].route.method .. " " .. entries[existing].route.host
-                    .. entries[existing].route.pattern);
+                problems.append(label + ": duplicate of " + entries[existing].route.method + " " + entries[existing].route.host
+                    + entries[existing].route.pattern);
                 return;
             }
             entries.append(new Entry(route, group_layers, names));
@@ -1452,7 +1452,7 @@ export let Http = module (
         }
         return match (request.header("Origin")) {
             Optional.Some(origin) => match (request.header("Host")) {
-                Optional.Some(host) => same_origin_text(origin, request.scheme .. "://" .. host),
+                Optional.Some(host) => same_origin_text(origin, request.scheme + "://" + host),
                 Optional.None => false,
             },
             Optional.None => false,
@@ -1595,7 +1595,7 @@ export let Http = module (
         };
 
         /// @brief The text "CorsPolicy(origins)".
-        export override let to_string = func -> string => "CorsPolicy(" .. strings.join(origins, ", ") .. ")";
+        export override let to_string = func -> string => "CorsPolicy(" + strings.join(origins, ", ") + ")";
     );
 
     /// @brief A middleware applying `policy` (Fetch standard CORS protocol). A request without `Origin` passes
@@ -1701,7 +1701,7 @@ export let Http = module (
         };
 
         /// @brief The text "ClientRequest(METHOD url)".
-        export override let to_string = func -> string => "ClientRequest(" .. method .. " " .. url .. ")";
+        export override let to_string = func -> string => "ClientRequest(" + method + " " + url + ")";
     );
 
     /// @brief What carries a client request: the host's `neura.http.fetch`, or a test double.
@@ -1959,13 +1959,13 @@ export let Http = module (
             }
             if (segment.byte_at(0) == 123) {
                 if (segment.byte_at(segment.byte_length - 1) != 125 || segment.byte_length < 3) {
-                    return "invalid parameter segment " .. segment;
+                    return "invalid parameter segment " + segment;
                 }
                 last name = segment.slice(1, segment.byte_length - 1);
-                return unless (is_identifier(name)) "invalid parameter name " .. name;
+                return unless (is_identifier(name)) "invalid parameter name " + name;
                 for (let other in names) {
                     if (other == name) {
-                        return "repeated parameter " .. name;
+                        return "repeated parameter " + name;
                     }
                 }
                 names.append(name);
@@ -1974,7 +1974,7 @@ export let Http = module (
                 for (let i = 0; i < segment.byte_length; i++) {
                     last b = segment.byte_at(i);
                     if (b == 123 || b == 125 || b == 63 || b == 35 || b <= 32 || b == 127) {
-                        return "invalid literal segment " .. segment;
+                        return "invalid literal segment " + segment;
                     }
                 }
                 shape.append(segment);
@@ -2133,7 +2133,7 @@ export let Http = module (
 
     /// @brief The error for a body over `limit` bytes.
     let too_large = func(limit: int64) -> errors.Error =>
-        errors.custom("http.body_too_large", "request body exceeds " .. limit.to_string() .. " bytes");
+        errors.custom("http.body_too_large", "request body exceeds " + limit.to_string() + " bytes");
 
     /// @brief Traps unless `method` is a token.
     let check_method = func(method: string) {

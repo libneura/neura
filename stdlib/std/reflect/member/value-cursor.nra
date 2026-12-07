@@ -32,7 +32,7 @@ export let ValueCursor = module (
         /// @brief A cursor one step deeper.
         export let child = func(index: int) -> ValueCursor => new ValueCursor(root, extended(path, index));
 
-        export override let to_string = func -> string => "cursor " .. path_text(path) .. " at " .. descriptor().name;
+        export override let to_string = func -> string => "cursor " + path_text(path) + " at " + descriptor().name;
         export override let equals = func(other: class) -> bool {
             if (other is that: ValueCursor) {
                 return root.equals(that.root) && path_text(path) == path_text(that.path);
@@ -70,7 +70,7 @@ export let ValueCursor = module (
             owner.set_field(path[path.length - 1], replacement);
         };
 
-        export override let to_string = func -> string => "mutable cursor " .. path_text(path);
+        export override let to_string = func -> string => "mutable cursor " + path_text(path);
         export override let equals = func(other: class) -> bool {
             if (other is that: ValueCursorMut) {
                 return root.equals(that.root) && path_text(path) == path_text(that.path);
@@ -103,7 +103,7 @@ export let ValueCursor = module (
     let path_text = func(steps: int[list]) -> string {
         let text = "$";
         for (let step in steps) {
-            text ..= "/" .. step.to_string();
+            text += "/" + step.to_string();
         }
         return text;
     };

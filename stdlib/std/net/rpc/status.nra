@@ -232,7 +232,7 @@ export let Status = module (
 
         /// @brief `NAME: message`.
         export override let to_string = func -> string =>
-            if (message.byte_length == 0) name(code) else name(code) .. ": " .. message;
+            if (message.byte_length == 0) name(code) else name(code) + ": " + message;
     );
 
     /// @brief A status without details.
@@ -275,7 +275,7 @@ export let Status = module (
         match (code_text) {
             Optional.None => {
                 return of(from_http(http_status), if (message.byte_length > 0) message
-                    else "missing grpc-status (HTTP status " .. http_status.to_string() .. ")");
+                    else "missing grpc-status (HTTP status " + http_status.to_string() + ")");
             },
             Optional.Some(text) => {
                 last code = parse_code(text);
@@ -336,7 +336,7 @@ export let Status = module (
         export override let hash_code = func -> uint32 => status.hash_code();
 
         /// @brief `grpc.status NAME: message`.
-        export override let to_string = func -> string => ErrorCode .. " " .. status.to_string();
+        export override let to_string = func -> string => ErrorCode + " " + status.to_string();
     );
 
     /// @brief A Custom error carrying `status`.

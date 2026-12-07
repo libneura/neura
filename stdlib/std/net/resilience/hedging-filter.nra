@@ -124,7 +124,7 @@ export let HedgingFilter = module (
 
         /// @brief Text such as "HedgingFilter(p95, 3 hedges)".
         export override let to_string = func -> string =>
-            "HedgingFilter(p" .. percentile.to_string() .. ", " .. hedged.to_string() .. " hedges)";
+            "HedgingFilter(p" + percentile.to_string() + ", " + hedged.to_string() + " hedges)";
 
         /// @brief The primary and, after `delay`, the backup as tasks; the first Ok wins.
         let race = func(request: Req, primary: func(Req) -> Result<Resp>, backup: func(Req) -> Result<Resp>,

@@ -93,7 +93,7 @@ export let Ecdsa = module (
             last g = group(key_curve);
             match (g.decode(sec1)) {
                 Optional.None => {
-                    trap_with_message("invalid argument: not a " .. name(key_curve) .. " public key");
+                    trap_with_message("invalid argument: not a " + name(key_curve) + " public key");
                 },
                 Optional.Some(point) => {
                     curve = key_curve;
@@ -127,7 +127,7 @@ export let Ecdsa = module (
             return h;
         };
 
-        export override let to_string = func -> string => "EcPublicKey(" .. name(curve) .. ")";
+        export override let to_string = func -> string => "EcPublicKey(" + name(curve) + ")";
     );
 
     /// @brief An elliptic-curve private key: the scalar d (1 <= d < n) as big-endian bytes of the curve's
@@ -144,13 +144,13 @@ export let Ecdsa = module (
         export let init = func(key_curve: Curve, bytes: uint8[list]) {
             crypto_policy.require(algorithm_of(key_curve));
             if (bytes.length != scalar_length(key_curve)) {
-                trap_with_message("invalid argument: " .. name(key_curve) .. " private key must be "
-                    .. scalar_length(key_curve).to_string() .. " bytes");
+                trap_with_message("invalid argument: " + name(key_curve) + " private key must be "
+                    + scalar_length(key_curve).to_string() + " bytes");
             }
             last g = group(key_curve);
             match (g.scalar_in_range(bytes)) {
                 Optional.None => {
-                    trap_with_message("invalid argument: " .. name(key_curve) .. " private key is not from 1 to n - 1");
+                    trap_with_message("invalid argument: " + name(key_curve) + " private key is not from 1 to n - 1");
                 },
                 Optional.Some(d) => {
                     curve = key_curve;
@@ -295,7 +295,7 @@ export let Ecdsa = module (
             return parts.length == 2 && verify_core(g, key, digest, parts[0], parts[1], require_low_s);
         };
 
-        export override let to_string = func -> string => "EcdsaVerifier(" .. name(key.curve) .. ")";
+        export override let to_string = func -> string => "EcdsaVerifier(" + name(key.curve) + ")";
     );
 
     /// @brief bits2int of RFC 6979, section 2.3.2: the leftmost qlen bits of the bytes as an integer of the
@@ -549,7 +549,7 @@ export let Ecdsa = module (
     export let parse_public_key = func(curve: Curve, sec1: uint8[list]) -> Result<EcPublicKey> {
         crypto_policy.require(algorithm_of(curve));
         if (optional_is_none(group(curve).decode(sec1))) {
-            return Result<EcPublicKey>.Err(error.custom("crypto.invalid_key", "not a " .. name(curve) .. " public key"));
+            return Result<EcPublicKey>.Err(error.custom("crypto.invalid_key", "not a " + name(curve) + " public key"));
         }
         return Result<EcPublicKey>.Ok(new EcPublicKey(curve, sec1));
     };
@@ -560,7 +560,7 @@ export let Ecdsa = module (
     export let parse_private_key = func(curve: Curve, bytes: uint8[list]) -> Result<EcPrivateKey> {
         crypto_policy.require(algorithm_of(curve));
         if (bytes.length != scalar_length(curve) || optional_is_none(group(curve).scalar_in_range(bytes))) {
-            return Result<EcPrivateKey>.Err(error.custom("crypto.invalid_key", "not a " .. name(curve) .. " private key"));
+            return Result<EcPrivateKey>.Err(error.custom("crypto.invalid_key", "not a " + name(curve) + " private key"));
         }
         return Result<EcPrivateKey>.Ok(new EcPrivateKey(curve, bytes));
     };

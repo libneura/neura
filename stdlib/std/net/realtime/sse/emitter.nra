@@ -40,14 +40,14 @@ export let Emitter = module (
         }
         let text = "";
         if (event_type.byte_length > 0 && event_type != sse_event.DefaultType) {
-            text = "event: " .. event_type .. "\n";
+            text = "event: " + event_type + "\n";
         }
         match (id) {
             Optional.Some(value) => {
                 if (has_line_break(value) || has_nul(value)) {
                     return fail("the event id contains a line break or U+0000");
                 }
-                text = if (value.byte_length == 0) text .. "id\n" else text .. "id: " .. value .. "\n";
+                text = if (value.byte_length == 0) text + "id\n" else text + "id: " + value + "\n";
             },
             Optional.None => {},
         }
@@ -56,14 +56,14 @@ export let Emitter = module (
                 if (millis < 0) {
                     return fail("the reconnection time is negative");
                 }
-                text ..= "retry: " .. millis.to_string() .. "\n";
+                text += "retry: " + millis.to_string() + "\n";
             },
             Optional.None => {},
         }
         for (let piece in split_lines(data)) {
-            text ..= "data: " .. piece .. "\n";
+            text += "data: " + piece + "\n";
         }
-        return Result<string>.Ok(text .. "\n");
+        return Result<string>.Ok(text + "\n");
     };
 
     /// @brief Comment lines, ignored by the parser: each line of the text after `: `.
@@ -71,7 +71,7 @@ export let Emitter = module (
     export let comment = func(text: string) -> string {
         let out = "";
         for (let piece in split_lines(text)) {
-            out ..= ": " .. piece .. "\n";
+            out += ": " + piece + "\n";
         }
         return out;
     };
@@ -85,7 +85,7 @@ export let Emitter = module (
     .NoDiscard
     export let retry_only = func(millis: int64) -> Result<string> {
         return if (millis < 0) fail("the reconnection time is negative")
-            else Result<string>.Ok("retry: " .. millis.to_string() .. "\n\n");
+            else Result<string>.Ok("retry: " + millis.to_string() + "\n\n");
     };
 
     /// @brief Writes events to a byte sink, such as the write method of a stream or a response body.

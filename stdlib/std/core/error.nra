@@ -30,7 +30,7 @@ export let Error = module (
         export let message = func() -> string;
 
         /// @brief Formats the detail as its code and message.
-        export override let to_string = func -> string => code() .. ": " .. message();
+        export override let to_string = func -> string => code() + ": " + message();
     );
 
     /// @brief Stores a custom error's code and message as strings.
@@ -72,7 +72,7 @@ export let Error = module (
 
         /// @brief Returns the formatted custom error detail.
         .Pure
-        export override let to_string = func -> string => code_text .. ": " .. message_text;
+        export override let to_string = func -> string => code_text + ": " + message_text;
     );
 
     /// @brief The link from a Context error to the error that caused it. An enum value is stored inline, so
@@ -88,7 +88,7 @@ export let Error = module (
         };
 
         /// @brief Names the link and shows its cause's message.
-        export override let to_string = func -> string => "ErrorLink(" .. message(cause) .. ")";
+        export override let to_string = func -> string => "ErrorLink(" + message(cause) + ")";
     );
 
     /// @brief The link from a PortableError context to its cause. It is #Immutable, like PortableError, so
@@ -105,7 +105,7 @@ export let Error = module (
 
         /// @brief Names the link and shows its cause's message.
         export override let to_string = func -> string =>
-            "PortableErrorLink(" .. message(from_portable(cause)) .. ")";
+            "PortableErrorLink(" + message(from_portable(cause)) + ")";
     );
 
     /// @brief Represents an expected failure and its category-specific context. A Context error reaches its
@@ -178,18 +178,18 @@ export let Error = module (
     /// @brief Formats an error with its category and context.
     export let message = func(e: Error) -> string => match (e) {
         Error.Io { kind, message: text, path } => io_text(kind, text, path),
-        Error.Parse { kind: _, offset, message: text } => "parse error at " .. offset.to_string() .. ": " .. text,
-        Error.Encoding { offset, message: text } => "invalid encoding at " .. offset.to_string() .. ": " .. text,
+        Error.Parse { kind: _, offset, message: text } => "parse error at " + offset.to_string() + ": " + text,
+        Error.Encoding { offset, message: text } => "invalid encoding at " + offset.to_string() + ": " + text,
         Error.Custom(detail) => detail.message(),
-        Error.Context { message: text, cause } => text .. ": " .. message(cause.cause),
+        Error.Context { message: text, cause } => text + ": " + message(cause.cause),
     };
 
     /// @brief Formats an I/O failure with its kind and optional path.
     let io_text = func(kind: IoErrorKind, text: string, path: string) -> string {
         if (path == "") {
-            return io_kind_name(kind) .. ": " .. text;
+            return io_kind_name(kind) + ": " + text;
         }
-        return io_kind_name(kind) .. ": " .. text .. " (" .. path .. ")";
+        return io_kind_name(kind) + ": " + text + " (" + path + ")";
     };
 
     /// @brief Follows Context causes to the end.

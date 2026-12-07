@@ -202,19 +202,19 @@ let held: pending.Pending<int>[list] = new;
 
 export let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
-        console.print_line("held " .. held.length.to_string());
+        console.print_line("held " + held.length.to_string());
         for (let i: int = 0; i < registry.count(); i++) {
             last d = registry.at(i);
             if (d.identity.contains("Seal")) {
-                console.print_line("seal type: " .. d.identity);
+                console.print_line("seal type: " + d.identity);
             }
             if (d.identity.contains("@std/std/concurrent/pending.nra")) {
-                console.print_line("pending: " .. d.identity .. " constructors " .. d.constructors.length.to_string());
+                console.print_line("pending: " + d.identity + " constructors " + d.constructors.length.to_string());
             }
             for (let c in d.constructors) {
                 for (let p in c.parameters) {
                     if (p.name == "seal") {
-                        console.print_line(d.qualified_name .. " " .. c.to_string());
+                        console.print_line(d.qualified_name + " " + c.to_string());
                     }
                 }
             }

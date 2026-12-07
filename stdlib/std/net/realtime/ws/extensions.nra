@@ -43,7 +43,7 @@ export let Extensions = module (
 
         /// @brief `name` or `name=value`.
         export override let to_string = func -> string => match (value) {
-            Optional.Some(text) => name .. "=" .. text,
+            Optional.Some(text) => name + "=" + text,
             Optional.None => name,
         };
     );
@@ -101,7 +101,7 @@ export let Extensions = module (
         export override let to_string = func -> string {
             let text = name;
             for (let param in params) {
-                text ..= "; " .. param.to_string();
+                text += "; " + param.to_string();
             }
             return text;
         };
@@ -169,7 +169,7 @@ export let Extensions = module (
                             }
                             // A quoted value must be a token, so any other byte (including UTF-8) fails here.
                             return unless (is_token_byte(value.byte_at(j))) syntax("a quoted parameter value must be a token", j);
-                            text ..= value.slice(j, j + 1);
+                            text += value.slice(j, j + 1);
                             j++;
                         }
                         if (j >= length) {
@@ -203,7 +203,7 @@ export let Extensions = module (
     export let format = func(list: Extension[list]) -> string {
         let text = "";
         for (let i = 0; i < list.length; i++) {
-            text = if (i == 0) list[i].to_string() else text .. ", " .. list[i].to_string();
+            text = if (i == 0) list[i].to_string() else text + ", " + list[i].to_string();
         }
         return text;
     };

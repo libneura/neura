@@ -34,7 +34,7 @@ export let OnlineCipher = module (
             trap_with_message("invalid argument: STREAM needs an AEAD with a nonce of at least 12 bytes");
         }
         if (prefix.length != nonce_length - 5) {
-            trap_with_message("invalid argument: STREAM nonce prefix must be " .. (nonce_length - 5).to_string() .. " bytes");
+            trap_with_message("invalid argument: STREAM nonce prefix must be " + (nonce_length - 5).to_string() + " bytes");
         }
     };
 

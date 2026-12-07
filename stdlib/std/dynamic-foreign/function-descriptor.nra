@@ -66,7 +66,7 @@ export let FunctionDescriptor = module (
             for (let layout in arguments) {
                 text = text + layout.to_string();
             }
-            return text .. ")" .. match (result) {
+            return text + ")" + match (result) {
                 Optional.Some(layout) => layout.to_string(),
                 Optional.None => "v",
             };

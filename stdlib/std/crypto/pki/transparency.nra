@@ -77,8 +77,8 @@ export let Transparency = module (
 
         export override let hash_code = func -> uint32 => der.hash_range(encoded, 0, encoded.length);
 
-        export override let to_string = func -> string => "SignedCertificateTimestamp(log " .. hex_prefix(log_id) .. ", "
-            .. timestamp.to_string() .. ")";
+        export override let to_string = func -> string => "SignedCertificateTimestamp(log " + hex_prefix(log_id) + ", "
+            + timestamp.to_string() + ")";
     );
 
     /// @brief A signed tree head (the get-sth response of RFC 6962, section 4.3).
@@ -447,7 +447,7 @@ export let Transparency = module (
                     json.JsonValue.Number(digits) => {
                         last n = int64s.parse(digits)?;
                         if (n < 0) {
-                            return fail<int64>(0, name .. " must not be negative");
+                            return fail<int64>(0, name + " must not be negative");
                         }
                         return Result<int64>.Ok(n);
                     },
@@ -456,7 +456,7 @@ export let Transparency = module (
             },
             Optional.None => {},
         }
-        return fail<int64>(0, "STH needs the number " .. name);
+        return fail<int64>(0, "STH needs the number " + name);
     };
 
     let base64_member = func(members: (string, json.JsonValue)[list], name: string) -> Result<uint8[list]> {
@@ -471,6 +471,6 @@ export let Transparency = module (
             },
             Optional.None => {},
         }
-        return fail<uint8[list]>(0, "STH needs the Base64 text " .. name);
+        return fail<uint8[list]>(0, "STH needs the Base64 text " + name);
     };
 );

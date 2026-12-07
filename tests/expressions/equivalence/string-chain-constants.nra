@@ -6,11 +6,11 @@ import Std.Program as program;
 
 let greeting = "Hello";
 let name = "Ada";
-let banner = greeting .. ", " .. name .. "!";
+let banner = greeting + ", " + name + "!";
 let plus = greeting + ", " + name;
 
 let Holder = class (
-    export static let label = banner .. " [" .. name .. "]";
+    export static let label = banner + " [" + name + "]";
 );
 
 export let Main = module : program.Entry (

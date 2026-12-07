@@ -30,7 +30,7 @@ export let Ui = module (
         .Internal
         export let init = func(descriptor: string, fragment: uint32, last_slot: storage.Slot = nil) => set;
 
-        export override let to_string = func -> string => "View(fragment " .. fragment.to_string() .. ")";
+        export override let to_string = func -> string => "View(fragment " + fragment.to_string() + ")";
     );
 
     /// @brief A URL checked for use in a template attribute.
@@ -58,8 +58,8 @@ export let Ui = module (
 
         /// @brief Formats the component values.
         export override let to_string = func -> string =>
-            "Url(text=" ..
-            text ..
+            "Url(text=" +
+            text +
             ")";
     );
 
@@ -92,10 +92,10 @@ export let Ui = module (
 
         /// @brief Formats the component values.
         export override let to_string = func -> string =>
-            "CssValue(value=" ..
-            value.to_string() ..
-            ", unit=" ..
-            unit ..
+            "CssValue(value=" +
+            value.to_string() +
+            ", unit=" +
+            unit +
             ")";
     );
 
@@ -112,9 +112,9 @@ export let Ui = module (
         export let init = func(digest: string) => set;
 
         /// @brief The bundle path of the file, `styles/<digest>.css`.
-        export let path = func -> string => "styles/" .. digest .. ".css";
+        export let path = func -> string => "styles/" + digest + ".css";
 
-        export override let to_string = func -> string => "Stylesheet(" .. digest .. ")";
+        export override let to_string = func -> string => "Stylesheet(" + digest + ")";
 
         export override let equals = func(other: class) -> bool {
             if (other !is that: Stylesheet) {
@@ -139,9 +139,9 @@ export let Ui = module (
         export let init = func(digest: string) => set;
 
         /// @brief The bundle path of the file, `styles/<digest>.css`.
-        export let path = func -> string => "styles/" .. digest .. ".css";
+        export let path = func -> string => "styles/" + digest + ".css";
 
-        export override let to_string = func -> string => "StyleModule(" .. digest .. ")";
+        export override let to_string = func -> string => "StyleModule(" + digest + ")";
 
         export override let equals = func(other: class) -> bool {
             if (other !is that: StyleModule) {
@@ -295,14 +295,14 @@ export let Ui = module (
 
         /// @brief Formats the component values.
         export override let to_string = func -> string =>
-            "Modifiers(alt=" ..
-            alt.to_string() ..
-            ", ctrl=" ..
-            ctrl.to_string() ..
-            ", meta=" ..
-            meta.to_string() ..
-            ", shift=" ..
-            shift.to_string() ..
+            "Modifiers(alt=" +
+            alt.to_string() +
+            ", ctrl=" +
+            ctrl.to_string() +
+            ", meta=" +
+            meta.to_string() +
+            ", shift=" +
+            shift.to_string() +
             ")";
     );
 
@@ -341,16 +341,16 @@ export let Ui = module (
 
         /// @brief Formats the component values.
         export override let to_string = func -> string =>
-            "ClickEvent(button=" ..
-            button.to_string() ..
-            ", x=" ..
-            x.to_string() ..
-            ", y=" ..
-            y.to_string() ..
-            ", modifiers=" ..
-            modifiers.to_string() ..
-            ", detail=" ..
-            detail.to_string() ..
+            "ClickEvent(button=" +
+            button.to_string() +
+            ", x=" +
+            x.to_string() +
+            ", y=" +
+            y.to_string() +
+            ", modifiers=" +
+            modifiers.to_string() +
+            ", detail=" +
+            detail.to_string() +
             ")";
     );
 
@@ -383,12 +383,12 @@ export let Ui = module (
 
         /// @brief Formats the component values.
         export override let to_string = func -> string =>
-            "InputEvent(value=" ..
-            value ..
-            ", checked=" ..
-            checked.to_string() ..
-            ", composing=" ..
-            composing.to_string() ..
+            "InputEvent(value=" +
+            value +
+            ", checked=" +
+            checked.to_string() +
+            ", composing=" +
+            composing.to_string() +
             ")";
     );
 
@@ -418,10 +418,10 @@ export let Ui = module (
 
         /// @brief Formats the component values.
         export override let to_string = func -> string =>
-            "ChangeEvent(value=" ..
-            value ..
-            ", checked=" ..
-            checked.to_string() ..
+            "ChangeEvent(value=" +
+            value +
+            ", checked=" +
+            checked.to_string() +
             ")";
     );
 
@@ -448,8 +448,8 @@ export let Ui = module (
 
         /// @brief Formats the component values.
         export override let to_string = func -> string =>
-            "SubmitEvent(submitter=" ..
-            submitter ..
+            "SubmitEvent(submitter=" +
+            submitter +
             ")";
     );
 
@@ -486,14 +486,14 @@ export let Ui = module (
 
         /// @brief Formats the component values.
         export override let to_string = func -> string =>
-            "KeyEvent(key=" ..
-            key ..
-            ", code=" ..
-            code ..
-            ", modifiers=" ..
-            modifiers.to_string() ..
-            ", repeat=" ..
-            repeat.to_string() ..
+            "KeyEvent(key=" +
+            key +
+            ", code=" +
+            code +
+            ", modifiers=" +
+            modifiers.to_string() +
+            ", repeat=" +
+            repeat.to_string() +
             ")";
     );
 
@@ -544,16 +544,16 @@ export let Ui = module (
 
         /// @brief Formats the component values.
         export override let to_string = func -> string =>
-            "PointerEvent(x=" ..
-            x.to_string() ..
-            ", y=" ..
-            y.to_string() ..
-            ", button=" ..
-            button.to_string() ..
-            ", kind=" ..
-            kind.to_string() ..
-            ", modifiers=" ..
-            modifiers.to_string() ..
+            "PointerEvent(x=" +
+            x.to_string() +
+            ", y=" +
+            y.to_string() +
+            ", button=" +
+            button.to_string() +
+            ", kind=" +
+            kind.to_string() +
+            ", modifiers=" +
+            modifiers.to_string() +
             ")";
     );
 
@@ -583,10 +583,10 @@ export let Ui = module (
 
         /// @brief Formats the component values.
         export override let to_string = func -> string =>
-            "ScrollEvent(top=" ..
-            top.to_string() ..
-            ", left=" ..
-            left.to_string() ..
+            "ScrollEvent(top=" +
+            top.to_string() +
+            ", left=" +
+            left.to_string() +
             ")";
     );
 
@@ -613,8 +613,8 @@ export let Ui = module (
 
         /// @brief Formats the component values.
         export override let to_string = func -> string =>
-            "ToggleEvent(open=" ..
-            open.to_string() ..
+            "ToggleEvent(open=" +
+            open.to_string() +
             ")";
     );
 
@@ -641,8 +641,8 @@ export let Ui = module (
 
         /// @brief Formats the component values.
         export override let to_string = func -> string =>
-            "CloseEvent(return_value=" ..
-            return_value ..
+            "CloseEvent(return_value=" +
+            return_value +
             ")";
     );
 
@@ -679,7 +679,7 @@ export let Ui = module (
         export let init = func(handle: Subscription, listener: func(T) -> void) => set;
 
         /// @brief `Subscriber(` and its subscription `)`.
-        export override let to_string = func -> string => "Subscriber(" .. handle.to_string() .. ")";
+        export override let to_string = func -> string => "Subscriber(" + handle.to_string() + ")";
     );
 
     /// @brief One value of a deeply immutable type, observed by subscribers in one task.
@@ -785,7 +785,7 @@ export let Ui = module (
         };
 
         /// @brief `State(` and the value's text `)`.
-        export override let to_string = func -> string => "State(" .. value.to_string() .. ")";
+        export override let to_string = func -> string => "State(" + value.to_string() + ")";
     );
 
     /// @brief A state holding `initial` whose updates notify only when `same(old, new)` is false. `same` is retained.
@@ -901,9 +901,9 @@ export let Ui = module (
         /// @brief `Component(generation N, mounted)` or `Component(generation N)`.
         export override let to_string = func -> string {
             if (owner != nil) {
-                return "Component(generation " .. generation_count.to_string() .. ", mounted)";
+                return "Component(generation " + generation_count.to_string() + ", mounted)";
             }
-            return "Component(generation " .. generation_count.to_string() .. ")";
+            return "Component(generation " + generation_count.to_string() + ")";
         };
     );
 
@@ -938,7 +938,7 @@ export let Ui = module (
         export let init = func(component: Component, view: View) => set;
 
         /// @brief `Rendered(` the component `)`.
-        export override let to_string = func -> string => "Rendered(" .. component.to_string() .. ")";
+        export override let to_string = func -> string => "Rendered(" + component.to_string() + ")";
     );
 
     /// @brief The renders of one turn, parents before children, sent to the host as one request. A host that
@@ -955,7 +955,7 @@ export let Ui = module (
 
         /// @brief `Commit(` the sequence number and the number of renders `)`.
         export override let to_string = func -> string =>
-            "Commit(" .. sequence.to_string() .. ", " .. rendered.length.to_string() .. " renders)";
+            "Commit(" + sequence.to_string() + ", " + rendered.length.to_string() + " renders)";
     );
 
     /// @brief The services a root needs from the document or window that shows it. The web, desktop
@@ -990,8 +990,8 @@ export let Ui = module (
 
         /// @brief Every count, by name.
         export override let to_string = func -> string =>
-            "nodes " .. nodes.to_string() .. ", listeners " .. listeners.to_string() .. ", templates "
-            .. templates.to_string() .. ", queued " .. queued.to_string();
+            "nodes " + nodes.to_string() + ", listeners " + listeners.to_string() + ", templates "
+            + templates.to_string() + ", queued " + queued.to_string();
 
         /// @brief Other stats with equal counts.
         export override let equals = func(other: class) -> bool {
@@ -1023,9 +1023,9 @@ export let Ui = module (
         /// @brief `QueuedEvent(` the listener, or the overflow count `)`.
         export override let to_string = func -> string {
             if (overflow > 0) {
-                return "QueuedEvent(overflow " .. overflow.to_string() .. ")";
+                return "QueuedEvent(overflow " + overflow.to_string() + ")";
             }
-            return "QueuedEvent(listener " .. listener.to_string() .. ")";
+            return "QueuedEvent(listener " + listener.to_string() + ")";
         };
     );
 
@@ -1041,7 +1041,7 @@ export let Ui = module (
         export let init = func(ticket: uint64) => set;
 
         /// @brief `Launch(` the ticket `)`.
-        export override let to_string = func -> string => "Launch(" .. ticket.to_string() .. ")";
+        export override let to_string = func -> string => "Launch(" + ticket.to_string() + ")";
     );
 
     /// One command run registered with a root.
@@ -1067,7 +1067,7 @@ export let Ui = module (
         };
 
         /// @brief `Ticket(` the id `)`.
-        export override let to_string = func -> string => "Ticket(" .. id.to_string() .. ")";
+        export override let to_string = func -> string => "Ticket(" + id.to_string() + ")";
     );
 
     /// What one turn's renders changed in the component tree, so that a refused commit can undo it.
@@ -1112,8 +1112,8 @@ export let Ui = module (
 
         /// @brief `Journal(` the numbers of renders, mounts and unmounts `)`.
         export override let to_string = func -> string =>
-            "Journal(" .. nodes.length.to_string() .. " renders, " .. attached.length.to_string() .. " mounted, "
-            .. removed.length.to_string() .. " unmounted)";
+            "Journal(" + nodes.length.to_string() + " renders, " + attached.length.to_string() + " mounted, "
+            + removed.length.to_string() + " unmounted)";
     );
 
     /// @brief Counts that show what a root holds and has done.
@@ -1134,9 +1134,9 @@ export let Ui = module (
 
         /// @brief Every count, by name.
         export override let to_string = func -> string =>
-            "components " .. components.to_string() .. ", subscriptions " .. subscriptions.to_string() .. ", queued "
-            .. queued.to_string() .. ", turns " .. turns.to_string() .. ", renders " .. renders.to_string() .. ", commits "
-            .. commits.to_string() .. ", dropped " .. dropped.to_string() .. ", discarded " .. discarded.to_string();
+            "components " + components.to_string() + ", subscriptions " + subscriptions.to_string() + ", queued "
+            + queued.to_string() + ", turns " + turns.to_string() + ", renders " + renders.to_string() + ", commits "
+            + commits.to_string() + ", dropped " + dropped.to_string() + ", discarded " + discarded.to_string();
 
         /// @brief Other stats with equal counts.
         export override let equals = func(other: class) -> bool {
@@ -1197,7 +1197,7 @@ export let Ui = module (
             instance.handle = handle;
             instance.top = top;
             failure_handler = new func(failure: RenderFailure) {
-                console.print_line("neura.ui: render failure: " .. describe_failure(failure));
+                console.print_line("neura.ui: render failure: " + describe_failure(failure));
             };
             overflow_handler = new func(event: RootEvent) {};
         };
@@ -1757,14 +1757,14 @@ export let Ui = module (
 
         /// @brief `Root(handle N)` with its state.
         export override let to_string = func -> string {
-            let text = "Root(handle " .. handle.to_string();
+            let text = "Root(handle " + handle.to_string();
             if (closed) {
-                text ..= ", closed";
+                text += ", closed";
             }
             if (faulted) {
-                text ..= ", faulted";
+                text += ", faulted";
             }
-            return text .. ")";
+            return text + ")";
         };
     );
 
@@ -1796,8 +1796,8 @@ export let Ui = module (
     };
 
     let describe_failure = func(failure: RenderFailure) -> string => match (failure) {
-        RenderFailure.Invalid(diagnostic) => "invalid commit: " .. diagnostic.to_string(),
-        RenderFailure.Fault(problem) => "host fault: " .. error.message(problem),
+        RenderFailure.Invalid(diagnostic) => "invalid commit: " + diagnostic.to_string(),
+        RenderFailure.Fault(problem) => "host fault: " + error.message(problem),
     };
 
     // Commands and the optional host services (docs/apps/Components.md#commands).

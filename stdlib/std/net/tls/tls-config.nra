@@ -129,21 +129,21 @@ export let TlsConfig = module (
         /// @brief Text such as "TlsConfig(Client, Tls12..Tls13, alpn h2,http/1.1, sni example.com)". File
         /// paths are named; their contents are never read here.
         export override let to_string = func -> string {
-            let text = "TlsConfig(" .. role.to_string() .. ", " .. min_version.to_string() .. ".."
-                .. max_version.to_string();
+            let text = "TlsConfig(" + role.to_string() + ", " + min_version.to_string() + ".."
+                + max_version.to_string();
             if (protocols.length > 0) {
-                text ..= ", alpn " .. strings.join(protocols, ",");
+                text += ", alpn " + strings.join(protocols, ",");
             }
             if (server_name.byte_length > 0) {
-                text ..= ", sni " .. server_name;
+                text += ", sni " + server_name;
             }
             if (is_mutual()) {
-                text ..= ", mutual";
+                text += ", mutual";
             }
             if (kernel_offload) {
-                text ..= ", kTLS";
+                text += ", kTLS";
             }
-            return text .. ")";
+            return text + ")";
         };
     );
 
@@ -300,7 +300,7 @@ export let TlsConfig = module (
             Result.Err(_) => {},
         }
         for (let label in strings.split(name, ".")) {
-            return unless (is_label(label)) problem("the server name is not a DNS host name: " .. name);
+            return unless (is_label(label)) problem("the server name is not a DNS host name: " + name);
         }
         return Result<Unit>.Ok(Unit.Value);
     };

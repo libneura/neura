@@ -24,7 +24,7 @@ export let Utf8Writer = module (
         /// @brief Writes the text and one LF.
         .NoDiscard
         export let write_line = func(text: string) -> Result<Unit> =>
-            sink(bytes.of_string(text .. "\n"));
+            sink(bytes.of_string(text + "\n"));
 
         /// @brief Names the writer.
         export override let to_string = func -> string => "Utf8Writer";

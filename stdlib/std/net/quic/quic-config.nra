@@ -85,11 +85,11 @@ export let QuicConfig = module (
             last protocols = tls_config.alpn();
             let alpn = "";
             for (let name in protocols) {
-                alpn ..= (if (alpn.byte_length > 0) "," else "") .. name;
+                alpn += (if (alpn.byte_length > 0) "," else "") + name;
             }
-            return "QuicConfig(" .. congestion.to_string() .. ", alpn " .. alpn .. ", "
-                .. max_bidirectional_streams.to_string() .. "/" .. max_unidirectional_streams.to_string() .. " streams, "
-                .. "datagrams " .. max_datagram_frame_size.to_string() .. ")";
+            return "QuicConfig(" + congestion.to_string() + ", alpn " + alpn + ", "
+                + max_bidirectional_streams.to_string() + "/" + max_unidirectional_streams.to_string() + " streams, "
+                + "datagrams " + max_datagram_frame_size.to_string() + ")";
         };
     );
 

@@ -192,7 +192,7 @@ export let Huffman = module (
                         }
                         if (out.length >= limit) {
                             return Result<uint8[list]>.Err(custom(LimitCode,
-                                "a Huffman string decodes to more than " .. limit.to_string() .. " octets"));
+                                "a Huffman string decodes to more than " + limit.to_string() + " octets"));
                         }
                         out.append(symbol as uint8);
                         code = 0;

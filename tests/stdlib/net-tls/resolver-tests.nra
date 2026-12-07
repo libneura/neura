@@ -132,7 +132,7 @@ let ResolverTests = module (
 
     let reserve_watch_path = func -> path.Path {
         for (let attempt in 0 .. 1024) {
-            last candidate = path.of("resolver-watch-fixture-" .. attempt.to_string() .. ".pem");
+            last candidate = path.of("resolver-watch-fixture-" + attempt.to_string() + ".pem");
             match (files.open(candidate, files.OpenMode.CreateNew)) {
                 result.Result.Ok(file) => {
                     test.assert_ok<unit.Unit>(file.close());

@@ -53,19 +53,19 @@ export let Acme = module (
     /// base64url(SHA-256 of `{"e":..,"kty":"RSA","n":..}`).
     .NoDiscard
     export let rsa_thumbprint = func(modulus: string, exponent: string) -> string =>
-        digest_text("{\"e\":\"" .. exponent .. "\",\"kty\":\"RSA\",\"n\":\"" .. modulus .. "\"}");
+        digest_text("{\"e\":\"" + exponent + "\",\"kty\":\"RSA\",\"n\":\"" + modulus + "\"}");
 
     /// @brief The RFC 7638 thumbprint of an EC public key given as `crv` and the base64url `x` and `y` members:
     /// base64url(SHA-256 of `{"crv":..,"kty":"EC","x":..,"y":..}`).
     .NoDiscard
     export let ec_thumbprint = func(curve: string, x: string, y: string) -> string =>
-        digest_text("{\"crv\":\"" .. curve .. "\",\"kty\":\"EC\",\"x\":\"" .. x .. "\",\"y\":\"" .. y .. "\"}");
+        digest_text("{\"crv\":\"" + curve + "\",\"kty\":\"EC\",\"x\":\"" + x + "\",\"y\":\"" + y + "\"}");
 
     /// @brief The key authorization `token.thumbprint` (RFC 8555 section 8.1).
     .NoDiscard
     export let key_authorization = func(token: string, thumbprint: string) -> Result<string> {
         check_token(token)?;
-        return Result<string>.Ok(token .. "." .. thumbprint);
+        return Result<string>.Ok(token + "." + thumbprint);
     };
 
     /// @brief The HTTP-01 resource path `/.well-known/acme-challenge/<token>` (RFC 8555 section 8.3); the
@@ -73,12 +73,12 @@ export let Acme = module (
     .NoDiscard
     export let http01_path = func(token: string) -> Result<string> {
         check_token(token)?;
-        return Result<string>.Ok("/.well-known/acme-challenge/" .. token);
+        return Result<string>.Ok("/.well-known/acme-challenge/" + token);
     };
 
     /// @brief The DNS-01 record name `_acme-challenge.<domain>` (RFC 8555 section 8.4). A trailing dot is kept.
     .Pure
-    export let dns01_record_name = func(domain: string) -> string => "_acme-challenge." .. domain;
+    export let dns01_record_name = func(domain: string) -> string => "_acme-challenge." + domain;
 
     /// @brief The DNS-01 TXT value: base64url(SHA-256(key authorization)) (RFC 8555 section 8.4).
     .NoDiscard
@@ -153,7 +153,7 @@ export let Acme = module (
         let target = if (parsed.path == "") "/" else parsed.path;
         match (parsed.query) {
             Optional.Some(query) => {
-                target ..= "?" .. query;
+                target += "?" + query;
             },
             Optional.None => {},
         }
@@ -364,7 +364,7 @@ export let Acme = module (
         };
 
         /// @brief Text such as "AcmeClient(https://ca.example/directory)".
-        export override let to_string = func -> string => "AcmeClient(" .. directory_url .. ")";
+        export override let to_string = func -> string => "AcmeClient(" + directory_url + ")";
 
         let ready = func -> Result<bool> {
             if (signer == nil) {
@@ -427,7 +427,7 @@ export let Acme = module (
                 }
                 last encoded_header = jose.encode(strings.to_bytes(json.write(json.JsonValue.Object(protected_fields))));
                 last encoded_body = jose.encode(strings.to_bytes(payload));
-                last signature = (signer.sign)(strings.to_bytes(encoded_header .. "." .. encoded_body))?;
+                last signature = (signer.sign)(strings.to_bytes(encoded_header + "." + encoded_body))?;
                 if (signature.length == 0) {
                     return fail<http.Response>("acme.signature", "the account signer returned an empty signature");
                 }
@@ -523,7 +523,7 @@ export let Acme = module (
     let key_part = func(fields: (string, json.JsonValue)[list], name: string) -> Result<string> {
         last value = jose.required_text(fields, name, "acme.key")?;
         if (value.byte_length == 0) {
-            return fail<string>("acme.key", "empty public key parameter " .. name);
+            return fail<string>("acme.key", "empty public key parameter " + name);
         }
         jose.decode(value, "acme.key", "public key parameters must be base64url")?;
         return Result<string>.Ok(value);
@@ -558,7 +558,7 @@ export let Acme = module (
 
     let checked_response = func(response: http.Response) -> Result<http.Response> {
         if (response.status < 200 || response.status >= 300 || response.is_streamed() || response.body().length > 1048576) {
-            return fail<http.Response>("acme.response", "unexpected ACME response (HTTP " .. response.status.to_string() .. ")");
+            return fail<http.Response>("acme.response", "unexpected ACME response (HTTP " + response.status.to_string() + ")");
         }
         return Result<http.Response>.Ok(response);
     };

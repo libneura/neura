@@ -52,7 +52,7 @@ export let Deadline = module (
         export override let hash_code = func -> uint32 => at.hash_code();
 
         /// @brief `Deadline(at ...)`.
-        export override let to_string = func -> string => "Deadline(at " .. at.to_string() .. ")";
+        export override let to_string = func -> string => "Deadline(at " + at.to_string() + ")";
     );
 
     /// @brief The deadline `budget` after now on `clock`.
@@ -102,12 +102,12 @@ export let Deadline = module (
             last result = next.call(request.with_timeout(optional.Optional<Duration>.Some(budget)));
             if (deadline.is_expired(clock)?) {
                 return Result<calls.RpcResponse>.Err(statuses.error(statuses.Code.DeadlineExceeded,
-                    "deadline exceeded during the call (budget " .. timeouts.format(budget) .. ")"));
+                    "deadline exceeded during the call (budget " + timeouts.format(budget) + ")"));
             }
             return result;
         };
 
         /// @brief The deadline.
-        export override let to_string = func -> string => "DeadlineFilter(" .. deadline.to_string() .. ")";
+        export override let to_string = func -> string => "DeadlineFilter(" + deadline.to_string() + ")";
     );
 );

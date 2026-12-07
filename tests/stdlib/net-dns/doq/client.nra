@@ -22,12 +22,12 @@ export let Main = module:program.Entry (
         let name = result.expect<names.DnsName>(names.parse("www.example.com"), "name");
         match (transport.exchange(messages.query(4660, name, messages.TypeA))) {
             result.Result.Ok(reply) => {
-                console.print_line("reply id " .. reply.header.id.to_string() .. ", response "
-                    .. reply.header.is_response.to_string() .. ", questions " .. reply.questions.length.to_string()
-                    .. ", answers " .. reply.answers.length.to_string() .. ", rcode " .. reply.rcode().to_string());
+                console.print_line("reply id " + reply.header.id.to_string() + ", response "
+                    + reply.header.is_response.to_string() + ", questions " + reply.questions.length.to_string()
+                    + ", answers " + reply.answers.length.to_string() + ", rcode " + reply.rcode().to_string());
             },
             result.Result.Err(failure) => {
-                console.print_line("error " .. errors.message(failure));
+                console.print_line("error " + errors.message(failure));
             },
         }
         return program.ExitCode.Ok;

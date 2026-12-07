@@ -55,8 +55,8 @@ export let Fs = module (
         /// @brief Formats the metadata as Kind(size, modified), with nil for an absent timestamp.
         .Pure
         export override let to_string = func -> string =>
-            kind.to_string() .. "(" .. size.to_string() .. ", " ..
-            (if (modified == nil) "nil" else modified.to_string()) .. ")";
+            kind.to_string() + "(" + size.to_string() + ", " +
+            (if (modified == nil) "nil" else modified.to_string()) + ")";
     );
 
     /// @brief Carries the provider's entry kind, byte size and timestamp fields, or an error code.

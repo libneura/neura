@@ -152,9 +152,9 @@ export let H2Session = module (
         };
 
         /// @brief The fields by name.
-        export override let to_string = func -> string => "H2Session.Limits{list=" .. header_list_limit.to_string()
-            .. ", streams=" .. max_streams.to_string() .. ", window=" .. stream_window.to_string() .. ", body="
-            .. max_body.to_string() .. ", buffer=" .. connection_buffer.to_string() .. "}";
+        export override let to_string = func -> string => "H2Session.Limits{list=" + header_list_limit.to_string()
+            + ", streams=" + max_streams.to_string() + ", window=" + stream_window.to_string() + ", body="
+            + max_body.to_string() + ", buffer=" + connection_buffer.to_string() + "}";
     );
 
     /// @brief One received frame.
@@ -178,8 +178,8 @@ export let H2Session = module (
         };
 
         /// @brief "Frame(TYPE, FLAGS, STREAM, LENGTH)".
-        export override let to_string = func -> string => "Frame(" .. kind.to_string() .. ", " .. flags.to_string()
-            .. ", " .. stream.to_string() .. ", " .. payload.length.to_string() .. ")";
+        export override let to_string = func -> string => "Frame(" + kind.to_string() + ", " + flags.to_string()
+            + ", " + stream.to_string() + ", " + payload.length.to_string() + ")";
     );
 
     /// @brief Stream states (section 5.1) as far as a session tracks them.
@@ -249,7 +249,7 @@ export let H2Session = module (
         };
 
         /// @brief "Stream(ID, STATE)".
-        export override let to_string = func -> string => "Stream(" .. id.to_string() .. ", " .. state.to_string() .. ")";
+        export override let to_string = func -> string => "Stream(" + id.to_string() + ", " + state.to_string() + ")";
     );
 
     /// @brief Asked before each read of a session's transport: it sets how long the read may wait, or fails it with a
@@ -473,7 +473,7 @@ export let H2Session = module (
             }
             if (size > peer_list_limit) {
                 return Result<Unit>.Err(custom("http.header_list_size", "the header list is larger than the peer's limit of "
-                    .. peer_list_limit.to_string() .. " octets"));
+                    + peer_list_limit.to_string() + " octets"));
             }
             last encoded = encoder.encode(fields);
             last out: uint8[list] = new;
@@ -746,8 +746,8 @@ export let H2Session = module (
         };
 
         /// @brief "H2Session(client|server, N streams)".
-        export override let to_string = func -> string => "H2Session(" .. (if (server) "server" else "client") .. ", "
-            .. streams.length.to_string() .. " streams)";
+        export override let to_string = func -> string => "H2Session(" + (if (server) "server" else "client") + ", "
+            + streams.length.to_string() + " streams)";
 
         /// @brief Reads more bytes into the input; false at the end of the peer's data.
         let fill = func -> Result<bool> {
@@ -805,7 +805,7 @@ export let H2Session = module (
                 | (input[input_at + 2] as int);
             if (length > MaxFrameSize) {
                 return Result<Optional<Frame>>.Err(fail_connection(FrameSizeError,
-                    "a frame of " .. length.to_string() .. " octets is larger than 16,384"));
+                    "a frame of " + length.to_string() + " octets is larger than 16,384"));
             }
             while (input.length - input_at < 9 + length) {
                 if (!fill()?) {
@@ -994,12 +994,12 @@ export let H2Session = module (
                     }
                     if (!stream.incremental && stream.received > (stream.max_body as int64)) {
                         stream.failure = Optional<Error>.Some(custom(BodyLimitCode,
-                            "the body is larger than " .. stream.max_body.to_string() .. " octets"));
+                            "the body is larger than " + stream.max_body.to_string() + " octets"));
                         reset(stream, Cancel);
                         return bytes.ok();
                     }
                     if (buffered + (body.length as int64) > (limits.connection_buffer as int64)) {
-                        last reason = "the connection buffers " .. limits.connection_buffer.to_string() .. " octets at most";
+                        last reason = "the connection buffers " + limits.connection_buffer.to_string() + " octets at most";
                         if (server && !stream.incremental) {
                             // Before its handler ran, so never processed: the client may retry (section 8.7).
                             return stream_error(frame.stream, RefusedStream, reason);
@@ -1111,7 +1111,7 @@ export let H2Session = module (
             match (find(id)) {
                 Optional.Some(stream) => {
                     if (problem != "") {
-                        return stream_error(id, ProtocolError, "header block: " .. problem);
+                        return stream_error(id, ProtocolError, "header block: " + problem);
                     }
                     if (block_self_dependent) {
                         return stream_error(id, ProtocolError, "a stream that depends on itself");
@@ -1388,7 +1388,7 @@ export let H2Session = module (
                     stream.reset_code = code;
                     if (!stream.complete()) {
                         stream.failure = Optional<Error>.Some(custom(if (code == RefusedStream) NotProcessedCode else ResetCode,
-                            "the peer reset the stream with " .. error_name(code)));
+                            "the peer reset the stream with " + error_name(code)));
                     }
                     stream.state = StreamState.Closed;
                 },
@@ -1537,7 +1537,7 @@ export let H2Session = module (
                     }
                     status = true;
                 } else {
-                    return "an unknown or repeated pseudo-header " .. name;
+                    return "an unknown or repeated pseudo-header " + name;
                 }
                 continue;
             }
@@ -1553,7 +1553,7 @@ export let H2Session = module (
             }
             if (name == "connection" || name == "keep-alive" || name == "proxy-connection" || name == "transfer-encoding"
                 || name == "upgrade") {
-                return "a connection-specific field " .. name;
+                return "a connection-specific field " + name;
             }
             if (name == "te" && value != "trailers") {
                 return "te other than trailers";

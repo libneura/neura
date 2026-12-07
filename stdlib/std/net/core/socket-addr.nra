@@ -55,8 +55,8 @@ export let SocketAddr = module (
         /// @brief `a.b.c.d:port` or `[ipv6]:port`.
         .Pure
         export override let to_string = func -> string => match (ip) {
-            ips.IpAddr.V4(a) => a.to_string() .. ":" .. port.to_string(),
-            ips.IpAddr.V6(a) => "[" .. a.to_string() .. "]:" .. port.to_string(),
+            ips.IpAddr.V4(a) => a.to_string() + ":" + port.to_string(),
+            ips.IpAddr.V6(a) => "[" + a.to_string() + "]:" + port.to_string(),
         };
     );
 

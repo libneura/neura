@@ -113,7 +113,7 @@ let SocketHostExtensions = module (
     };
 
     let write_loopback = func(port: int) {
-        last target = test.assert_ok<socket_addr.SocketAddr>(socket_addr.parse("127.0.0.1:" .. port.to_string()));
+        last target = test.assert_ok<socket_addr.SocketAddr>(socket_addr.parse("127.0.0.1:" + port.to_string()));
         last client = test.assert_ok<tcp.TcpSocket>(tcp.connect(target, duration.of_seconds(2)));
         test.assert_ok<unit.Unit>(client.write(new([31])));
         test.assert_ok<unit.Unit>(client.close());

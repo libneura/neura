@@ -31,7 +31,7 @@ export let Formatting = module (
 
         /// @brief Names the specification with its width and precision.
         export override let to_string = func -> string =>
-            "Spec(width " .. width.to_string() .. ", precision " .. precision.to_string() .. ")";
+            "Spec(width " + width.to_string() + ", precision " + precision.to_string() + ")";
     );
 
     /// @brief Parses a UTF-8 pattern and tracks argument indexing and the first error.
@@ -432,7 +432,7 @@ export let Formatting = module (
 
         /// @brief Names the cursor and its position in the pattern.
         export override let to_string = func -> string =>
-            "Cursor(" .. position.to_string() .. "/" .. pattern.byte_length.to_string() .. ")";
+            "Cursor(" + position.to_string() + "/" + pattern.byte_length.to_string() + ")";
     );
 
     /// @brief Formats a prebuilt argument array and reports pattern failures with byte offsets.
@@ -501,7 +501,7 @@ export let Formatting = module (
             } else if (b == 13) {
                 escape = "\\r";
             } else if (b < 32 || b == 127) {
-                escape = "\\u{" .. unsigned.to_string_radix(b as uint64, 16) .. "}";
+                escape = "\\u{" + unsigned.to_string_radix(b as uint64, 16) + "}";
             }
             if (escape != "") {
                 output.append(text.slice(start, end));
@@ -592,7 +592,7 @@ export let Formatting = module (
         }
         last point = if (alternate || digits != "") "." else "";
         last sign = if (exponent >= 0) "+" else "";
-        return leading.to_string() .. point .. digits .. "p" .. sign .. exponent.to_string();
+        return leading.to_string() + point + digits + "p" + sign + exponent.to_string();
     };
 
     /// @brief Pick fixed or scientific form using the rounded exponent. Rearranging the already-rounded
@@ -624,9 +624,9 @@ export let Formatting = module (
         last point = exponent + 1;
         let fixed = "";
         if (point <= 0) {
-            fixed = "0." .. strings.repeat("0", -point) .. significant;
+            fixed = "0." + strings.repeat("0", -point) + significant;
         } else if (point < digits) {
-            fixed = significant.slice(0, point) .. "." .. significant.slice(point, digits);
+            fixed = significant.slice(0, point) + "." + significant.slice(point, digits);
         } else {
             fixed = significant;
         }
@@ -671,7 +671,7 @@ export let Formatting = module (
     let finish_float = func(body: string, alternate: bool) -> string {
         last marker = strings.index_of(body, "e");
         if (marker < 0) {
-            return if (alternate && !strings.contains(body, ".")) body .. "." else body;
+            return if (alternate && !strings.contains(body, ".")) body + "." else body;
         }
         let mantissa = body.slice(0, marker);
         if (alternate && !strings.contains(mantissa, ".")) {
@@ -685,8 +685,8 @@ export let Formatting = module (
         }
         let digits = exponent.to_string();
         if (exponent < 10) {
-            digits = "0" .. digits;
+            digits = "0" + digits;
         }
-        return mantissa .. "e" .. sign .. digits;
+        return mantissa + "e" + sign + digits;
     };
 );

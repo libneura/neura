@@ -56,7 +56,7 @@ export let Call = module (
             hashing.combine(strings.hash(service), strings.hash(method));
 
         /// @brief The `:path` value `/service/method`.
-        export override let to_string = func -> string => "/" .. service .. "/" .. method;
+        export override let to_string = func -> string => "/" + service + "/" + method;
     );
 
     /// @brief Parses a `:path` of the form `/service/method`; anything else is a Parse error.
@@ -98,12 +98,12 @@ export let Call = module (
             new RpcRequest(path, metadata, messages, budget);
 
         /// @brief The path, message count and timeout.
-        export override let to_string = func -> string => "RpcRequest(" .. path.to_string() .. ", "
-            .. messages.length.to_string() .. " messages, timeout " .. match (timeout) {
+        export override let to_string = func -> string => "RpcRequest(" + path.to_string() + ", "
+            + messages.length.to_string() + " messages, timeout " + match (timeout) {
             Optional.Some(span) => timeouts.format(span),
             Optional.None => "none",
         }
-        .. ")";
+        + ")";
     );
 
     /// @brief A unary request with one message.
@@ -138,7 +138,7 @@ export let Call = module (
 
         /// @brief The status and message count.
         export override let to_string = func -> string =>
-            "RpcResponse(" .. status.to_string() .. ", " .. messages.length.to_string() .. " messages)";
+            "RpcResponse(" + status.to_string() + ", " + messages.length.to_string() + " messages)";
     );
 
     /// @brief An OK response with one message and no metadata.
@@ -173,8 +173,8 @@ export let Call = module (
         export let header = func(name: string) -> Optional<string> => find(headers, name);
 
         /// @brief The header count and body size.
-        export override let to_string = func -> string => "WireRequest(" .. headers.length.to_string() .. " headers, "
-            .. body.length.to_string() .. " bytes)";
+        export override let to_string = func -> string => "WireRequest(" + headers.length.to_string() + " headers, "
+            + body.length.to_string() + " bytes)";
     );
 
     /// @brief An HTTP response as gRPC receives it: status, header pairs, whole body, trailer pairs.
@@ -203,9 +203,9 @@ export let Call = module (
         export let header = func(name: string) -> Optional<string> => find(headers, name);
 
         /// @brief The status, header count, body size and trailer count.
-        export override let to_string = func -> string => "WireResponse(" .. http_status.to_string() .. ", "
-            .. headers.length.to_string() .. " headers, " .. body.length.to_string() .. " bytes, "
-            .. trailers.length.to_string() .. " trailers)";
+        export override let to_string = func -> string => "WireResponse(" + http_status.to_string() + ", "
+            + headers.length.to_string() + " headers, " + body.length.to_string() + " bytes, "
+            + trailers.length.to_string() + " trailers)";
     );
 
     /// @brief Whether a content type is gRPC: `application/grpc` alone or followed by `+` or `;`.
@@ -213,7 +213,7 @@ export let Call = module (
     export let is_grpc_content_type = func(content_type: string) -> bool {
         last lower = strings.to_ascii_lower(content_type);
         return if (lower == GrpcContentType) true
-            else strings.starts_with(lower, GrpcContentType .. "+") || strings.starts_with(lower, GrpcContentType .. ";");
+            else strings.starts_with(lower, GrpcContentType + "+") || strings.starts_with(lower, GrpcContentType + ";");
     };
 
     /// @brief The encodings this library decompresses, as `grpc-accept-encoding` lists them.
@@ -244,7 +244,7 @@ export let Call = module (
             Optional.None => {
             },
         }
-        headers.append(("content-type", GrpcContentType .. "+" .. subtype));
+        headers.append(("content-type", GrpcContentType + "+" + subtype));
         headers.append(("te", "trailers"));
         append_encoding_headers(headers, compression);
         for (let pair in request.metadata.entries()) {
@@ -300,7 +300,7 @@ export let Call = module (
         last parsed_path = parse_path(path_text);
         if (is_err<MethodPath>(parsed_path)) {
             return Result<RpcRequest>.Err(statuses.error(statuses.Code.Unimplemented, "malformed method path '"
-                .. path_text .. "'"));
+                + path_text + "'"));
         }
         last path = parsed_path?;
         let budget: Optional<Duration> = Optional<Duration>.None;
@@ -325,7 +325,7 @@ export let Call = module (
             },
             Optional.None => {
                 return Result<RpcRequest>.Err(statuses.error(statuses.Code.Unimplemented, "grpc-encoding "
-                    .. optional.value_or<string>(wire.header("grpc-encoding"), "") .. " is not supported"));
+                    + optional.value_or<string>(wire.header("grpc-encoding"), "") + " is not supported"));
             },
         }
         last frames = framing.decode_all(wire.body, max_message_size, false)?;
@@ -350,7 +350,7 @@ export let Call = module (
     let encode_response_with = func(response: RpcResponse, subtype: string, compression: framing.Compression)
         -> WireResponse {
         last headers: (string, string)[list] = new;
-        headers.append(("content-type", GrpcContentType .. "+" .. subtype));
+        headers.append(("content-type", GrpcContentType + "+" + subtype));
         last status_pairs = statuses.to_trailers(response.status).entries();
         if (response.messages.length == 0 && !response.status.is_ok()) {
             for (let pair in status_pairs) {
@@ -386,8 +386,8 @@ export let Call = module (
     export let decode_response = func(wire: WireResponse, max_message_size: int) -> Result<RpcResponse> {
         last content_type = optional.value_or<string>(wire.header("content-type"), "");
         if (wire.http_status != 200 || !is_grpc_content_type(content_type)) {
-            last mapped = statuses.of(statuses.from_http(wire.http_status), "HTTP status " .. wire.http_status.to_string()
-                .. (if (is_grpc_content_type(content_type)) "" else ", content type '" .. content_type .. "'"));
+            last mapped = statuses.of(statuses.from_http(wire.http_status), "HTTP status " + wire.http_status.to_string()
+                + (if (is_grpc_content_type(content_type)) "" else ", content type '" + content_type + "'"));
             return Result<RpcResponse>.Ok(status_response(mapped));
         }
         last trailers_only = wire.trailers.length == 0 && optional.is_some<string>(wire.header(statuses.StatusHeader));
@@ -411,7 +411,7 @@ export let Call = module (
                 },
                 Optional.None => {
                     return Result<RpcResponse>.Err(statuses.error(statuses.Code.Internal, "grpc-encoding "
-                        .. optional.value_or<string>(wire.header("grpc-encoding"), "") .. " is not supported"));
+                        + optional.value_or<string>(wire.header("grpc-encoding"), "") + " is not supported"));
                 },
             }
             for (let frame in framing.decode_all(wire.body, max_message_size, false)?) {

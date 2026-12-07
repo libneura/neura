@@ -147,7 +147,7 @@ export let Console = module (
     /// @brief Writes raw text and one LF to stderr, returning any write error.
     .NoDiscard
     export let try_error_line = func(s: string) -> result.Result<Unit> =>
-        write_all(2, bytes.of_string(s .. "\n"));
+        write_all(2, bytes.of_string(s + "\n"));
 
     /// @brief The next line of input without its LF or a CR before it; None at the end of input.
     ///
@@ -267,7 +267,7 @@ export let Console = module (
             result.Result.Err(problem) => {
                 match (problem) {
                     errors.Error.Parse { kind: _, offset: _, message: _ } => {
-                        failure.trap("invalid format: " .. errors.message(problem));
+                        failure.trap("invalid format: " + errors.message(problem));
                     },
                     _ => {
                         failure.trap("console write failed");

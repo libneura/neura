@@ -19,7 +19,7 @@ let MerlinTests = module (
                 continue;
             }
             if (!current) {
-                trap_with_message("expected a transcript before " .. operation);
+                trap_with_message("expected a transcript before " + operation);
             }
             if (operation == "append") {
                 current.append_message(label, decode(rows[i + 3]));

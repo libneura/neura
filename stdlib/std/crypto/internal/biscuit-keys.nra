@@ -78,7 +78,7 @@ export let BiscuitKeys = module (
             return ec_key.to_sec1(true);
         };
 
-        export let signer_id = func -> string => name(algorithm) .. "/" .. hex.encode(to_bytes());
+        export let signer_id = func -> string => name(algorithm) + "/" + hex.encode(to_bytes());
 
         export let verify = func(message: uint8[list], signature: uint8[list]) -> bool {
             if (!allowed(algorithm)) {
@@ -98,7 +98,7 @@ export let BiscuitKeys = module (
         };
 
         export override let hash_code = func -> uint32 => signer_id().hash_code();
-        export override let to_string = func -> string => "Biscuit PublicKey(" .. name(algorithm) .. ")";
+        export override let to_string = func -> string => "Biscuit PublicKey(" + name(algorithm) + ")";
     );
 
     export let PrivateKey = class (

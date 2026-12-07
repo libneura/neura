@@ -75,7 +75,7 @@ export let JsonBridge = module (
                 return value.get<T>();
             },
             Result.Err(problem) => {
-                trap_with_message("reflection: " .. problem.to_string());
+                trap_with_message("reflection: " + problem.to_string());
             },
         }
         return model.construct(0, 0, new).get<T>();
@@ -151,7 +151,7 @@ export let JsonBridge = module (
             open.remove_at(open.length - 1);
             return JsonValue.Object(members);
         }
-        trap_with_message("reflection: a " .. type.name .. " cannot be written as JSON");
+        trap_with_message("reflection: a " + type.name + " cannot be written as JSON");
         return JsonValue.Null;
     };
 
@@ -164,14 +164,14 @@ export let JsonBridge = module (
         type.generic_origin == "Optional" && type.variants.length == 2 && type.variants[0].name == "None";
 
     let failure = func(code: string, path: string, text: string) -> Result<model.Variant> =>
-        Result<model.Variant>.Err(errors.custom(code, path .. ": " .. text));
+        Result<model.Variant>.Err(errors.custom(code, path + ": " + text));
 
     let decode_value = func(value: JsonValue, path: string, type: model.TypeDescriptor = nil) -> Result<model.Variant> {
         if (type == nil) {
             return failure("reflect.json.type", path, "a value of type any cannot be decoded");
         }
         if (attributes.type_sensitive(type)) {
-            return failure("reflect.json.missing", path, "a .Sensitive " .. type.name .. " is not written as JSON");
+            return failure("reflect.json.missing", path, "a .Sensitive " + type.name + " is not written as JSON");
         }
         if (type.ordinal == 0) {
             return Result<model.Variant>.Ok(model.wrap(nil as class));
@@ -198,21 +198,21 @@ export let JsonBridge = module (
         return match (value) {
             JsonValue.Boolean(flag) => if (type.kind == kinds.TypeKind.Bool)
                 Result<model.Variant>.Ok(model.variant_of(flag))
-                else failure("reflect.json.type", path, "expected " .. type.name),
+                else failure("reflect.json.type", path, "expected " + type.name),
             JsonValue.Number(text) => decode_number(text, type, path),
             JsonValue.Text(text) => if (type.kind == kinds.TypeKind.String)
                 Result<model.Variant>.Ok(model.variant_of(text))
-                else failure("reflect.json.type", path, "expected " .. type.name),
+                else failure("reflect.json.type", path, "expected " + type.name),
             JsonValue.Array(items) => decode_array(items, type, path),
             JsonValue.Object(members) => if (type.kind == kinds.TypeKind.Enum)
                 decode_enum(members, type, path)
                 else decode_object(members, type, path),
-            JsonValue.Null => failure("reflect.json.type", path, "null is not a " .. type.name),
+            JsonValue.Null => failure("reflect.json.type", path, "null is not a " + type.name),
         };
     };
 
     let decode_number = func(text: string, type: model.TypeDescriptor, path: string) -> Result<model.Variant> {
-        last bad = failure("reflect.json.range", path, text .. " is not a " .. type.name);
+        last bad = failure("reflect.json.range", path, text + " is not a " + type.name);
         if (type.name == "int8") {
             return match (int8s.parse(text)) {
                 Result.Ok(v) => Result<model.Variant>.Ok(model.variant_of(v)),
@@ -283,14 +283,14 @@ export let JsonBridge = module (
             Result.Ok(v) => Result<model.Variant>.Ok(model.variant_of(v)),
             Result.Err(_) => bad,
         }
-        else failure("reflect.json.type", path, "a number is not a " .. type.name);
+        else failure("reflect.json.type", path, "a number is not a " + type.name);
     };
 
     let decode_all = func(items: JsonValue[list], types: int[list], path: string) -> Result<model.Variant[list]> {
         last values: model.Variant[list] = new;
         for (let i in 0 .. items.length) {
             last element_type = if (types.length == 1) types[0] else types[i];
-            match (decode_value(items[i], path .. "[" .. i.to_string() .. "]", declared(element_type))) {
+            match (decode_value(items[i], path + "[" + i.to_string() + "]", declared(element_type))) {
                 Result.Ok(item) => {
                     values.append(item);
                 },
@@ -304,10 +304,10 @@ export let JsonBridge = module (
 
     let decode_array = func(items: JsonValue[list], type: model.TypeDescriptor, path: string) -> Result<model.Variant> {
         if (type.kind != kinds.TypeKind.List && type.kind != kinds.TypeKind.Tuple) {
-            return failure("reflect.json.type", path, "an array is not a " .. type.name);
+            return failure("reflect.json.type", path, "an array is not a " + type.name);
         }
         if (type.kind == kinds.TypeKind.Tuple && items.length != type.elements.length) {
-            return failure("reflect.json.range", path, "expected " .. type.elements.length.to_string() .. " elements");
+            return failure("reflect.json.range", path, "expected " + type.elements.length.to_string() + " elements");
         }
         return match (decode_all(items, type.elements, path)) {
             Result.Ok(values) => Result<model.Variant>.Ok(model.construct(type.ordinal, 0, values)),
@@ -325,18 +325,18 @@ export let JsonBridge = module (
             }
         }
         if (chosen == nil) {
-            return failure("reflect.json.variant", path, "no variant named '" .. name .. "' in " .. type.name);
+            return failure("reflect.json.variant", path, "no variant named '" + name + "' in " + type.name);
         }
         last payload = items_of(json.member(members, "payload"));
         if (payload.length != chosen.payloads.length) {
-            return failure("reflect.json.variant", path, "variant " .. name .. " takes " ..
-                chosen.payloads.length.to_string() .. " payloads");
+            return failure("reflect.json.variant", path, "variant " + name + " takes " +
+                chosen.payloads.length.to_string() + " payloads");
         }
         last types: int[list] = new;
         for (let item in chosen.payloads) {
             types.append(item.type_ordinal);
         }
-        return match (decode_all(payload, types, path .. ".payload")) {
+        return match (decode_all(payload, types, path + ".payload")) {
             Result.Ok(values) => Result<model.Variant>.Ok(model.construct(type.ordinal, chosen.index, values)),
             Result.Err(problem) => Result<model.Variant>.Err(problem),
         };
@@ -386,7 +386,7 @@ export let JsonBridge = module (
     let decode_object = func(members: (string, JsonValue)[list], type: model.TypeDescriptor, path: string)
         -> Result<model.Variant> {
         if (type.kind != kinds.TypeKind.Class && type.kind != kinds.TypeKind.Record) {
-            return failure("reflect.json.type", path, "an object is not a " .. type.name);
+            return failure("reflect.json.type", path, "an object is not a " + type.name);
         }
         // A constructor whose parameters all name fields builds the value in one call.
         for (let constructor in type.constructors) {
@@ -397,14 +397,14 @@ export let JsonBridge = module (
             for (let parameter in constructor.parameters) {
                 last field = type.field(parameter.name);
                 if (!field) {
-                    trap_with_message("reflection: no field named '" .. parameter.name .. "' for a constructor of " ..
+                    trap_with_message("reflection: no field named '" + parameter.name + "' for a constructor of " +
                         type.name);
                 }
-                last at = path .. "." .. attributes.serial_name(field);
+                last at = path + "." + attributes.serial_name(field);
                 if (!readable(field)) {
                     // Encoding left the value out or wrote a placeholder, so nothing can rebuild it.
-                    return failure("reflect.json.missing", at, "a .Sensitive, .Skip, unexported or any field is not " ..
-                        "written as JSON, so " .. type.name .. " cannot be rebuilt by its constructor");
+                    return failure("reflect.json.missing", at, "a .Sensitive, .Skip, unexported or any field is not " +
+                        "written as JSON, so " + type.name + " cannot be rebuilt by its constructor");
                 }
                 match (wire_member(members, field)) {
                     Optional.Some(item) => {
@@ -437,7 +437,7 @@ export let JsonBridge = module (
                 if (!field.writable() || !readable(field)) {
                     continue;
                 }
-                last at = path .. "." .. attributes.serial_name(field);
+                last at = path + "." + attributes.serial_name(field);
                 match (wire_member(members, field)) {
                     Optional.Some(item) => {
                         match (decode_value(item, at, declared(field.type_ordinal))) {
@@ -454,7 +454,7 @@ export let JsonBridge = module (
             }
             return Result<model.Variant>.Ok(made);
         }
-        return failure("reflect.json.type", path, type.name .. " has no constructor that decoding can call");
+        return failure("reflect.json.type", path, type.name + " has no constructor that decoding can call");
     };
 
     let names_fields = func(parameters: model.ParamInfo[list], type: model.TypeDescriptor) -> bool {

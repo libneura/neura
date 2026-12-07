@@ -166,10 +166,10 @@ export let Query = module (
             let text = "";
             for (let i = 0; i < entries.length; i++) {
                 if (i > 0) {
-                    text ..= "&";
+                    text += "&";
                 }
                 last pair = entries[i];
-                text ..= encode_pair(this_key: pair.key, this_value: pair.value, mode: mode);
+                text += encode_pair(this_key: pair.key, this_value: pair.value, mode: mode);
             }
             return text;
         };
@@ -276,21 +276,21 @@ export let Query = module (
 
         /// @brief The node as `name{values}[children]`, for diagnostics.
         export override let to_string = func -> string {
-            let text = name .. "{";
+            let text = name + "{";
             for (let i = 0; i < values.length; i++) {
                 if (i > 0) {
-                    text ..= ",";
+                    text += ",";
                 }
-                text ..= values[i];
+                text += values[i];
             }
-            text ..= "}[";
+            text += "}[";
             for (let i = 0; i < children.length; i++) {
                 if (i > 0) {
-                    text ..= " ";
+                    text += " ";
                 }
-                text ..= children[i].to_string();
+                text += children[i].to_string();
             }
-            return text .. "]";
+            return text + "]";
         };
     );
 
@@ -390,7 +390,7 @@ export let Query = module (
         last set = if (mode == QueryMode.Form) percent.EncodeSet.Form else percent.EncodeSet.QueryComponent;
         last key_text = percent.encode(this_key, set);
         return match (this_value) {
-            optional.Optional.Some(v) => key_text .. "=" .. percent.encode(v, set),
+            optional.Optional.Some(v) => key_text + "=" + percent.encode(v, set),
             optional.Optional.None => key_text,
         };
     };

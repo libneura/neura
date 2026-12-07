@@ -184,7 +184,7 @@ export let TcpSocket = module (
                     host.LongOutcome.Error(code) => {
                         close_file(file);
                         return Result<int64>.Err(host_error.io(code,
-                            "send file failed after " .. total.to_string() .. " bytes", label));
+                            "send file failed after " + total.to_string() + " bytes", label));
                     },
                 }
             }
@@ -224,14 +224,14 @@ export let TcpSocket = module (
                     host.TransferOutcome.Ok(sent) => {
                         if (sent[0] <= 0 || sent[0] > part.length) {
                             return Result<Unit>.Err(bytes.no_progress(
-                                "zero-copy send failed after " .. written.to_string() .. " bytes", label));
+                                "zero-copy send failed after " + written.to_string() + " bytes", label));
                         }
                         written = written + sent[0];
                         deadline = sent[1];
                     },
                     host.TransferOutcome.Error(code) => {
                         return Result<Unit>.Err(host_error.io(code,
-                            "zero-copy send failed after " .. written.to_string() .. " bytes", label));
+                            "zero-copy send failed after " + written.to_string() + " bytes", label));
                     },
                 }
             }
@@ -247,8 +247,8 @@ export let TcpSocket = module (
         /// @brief Text such as "TcpSocket(to 127.0.0.1:8080)", naming the peer, dialed or accepted, or
         /// "TcpSocket(accepted on 127.0.0.1:9000)" for an accepted socket whose peer the host did not report.
         export override let to_string = func -> string => match (peer) {
-            Optional.Some(address) => "TcpSocket(to " .. address.to_string() .. ")",
-            Optional.None => "TcpSocket(accepted on " .. label .. ")",
+            Optional.Some(address) => "TcpSocket(to " + address.to_string() + ")",
+            Optional.None => "TcpSocket(accepted on " + label + ")",
         };
     );
 

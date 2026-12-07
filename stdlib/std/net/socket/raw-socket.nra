@@ -100,7 +100,7 @@ export let RawSocket = module (
 
         /// @brief Text such as "RawSocket(Ipv4, protocol 1)".
         export override let to_string = func -> string =>
-            "RawSocket(" .. family.to_string() .. ", protocol " .. protocol.to_string() .. ")";
+            "RawSocket(" + family.to_string() + ", protocol " + protocol.to_string() + ")";
     );
 
     /// @brief A raw socket for `family` (Ipv4 or Ipv6; Unix traps with "invalid argument: address family") and
@@ -117,7 +117,7 @@ export let RawSocket = module (
         return match (host.raw_open(code, protocol)) {
             host.IdOutcome.Ok(id) => Result<RawSocket>.Ok(new RawSocket(id, family, protocol)),
             host.IdOutcome.Error(failure) => Result<RawSocket>.Err(
-                host_error.io(failure, "raw socket failed", "protocol " .. protocol.to_string())),
+                host_error.io(failure, "raw socket failed", "protocol " + protocol.to_string())),
         };
     };
 
@@ -127,7 +127,7 @@ export let RawSocket = module (
         return match (ips.parse(text)) {
             Result.Ok(ip) => Result<ips.IpAddr>.Ok(ip),
             Result.Err(_) => Result<ips.IpAddr>.Err(bytes.io(errors.IoErrorKind.InvalidData,
-                "the host reported an address that is not numeric: " .. text, text)),
+                "the host reported an address that is not numeric: " + text, text)),
         };
     };
 

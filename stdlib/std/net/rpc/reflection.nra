@@ -72,8 +72,8 @@ export let Reflection = module (
             (if (client_streaming) 2 else 0) + (if (server_streaming) 1 else 0));
 
         /// @brief `name(input) returns (output)` with `stream` markers, as in a `.proto` file.
-        export override let to_string = func -> string => name .. "(" .. (if (client_streaming) "stream " else "")
-            .. input_type .. ") returns (" .. (if (server_streaming) "stream " else "") .. output_type .. ")";
+        export override let to_string = func -> string => name + "(" + (if (client_streaming) "stream " else "")
+            + input_type + ") returns (" + (if (server_streaming) "stream " else "") + output_type + ")";
     );
 
     /// @brief Registered services and their methods.
@@ -148,7 +148,7 @@ export let Reflection = module (
 
         /// @brief The number of services.
         export override let to_string = func -> string =>
-            "ReflectionRegistry(" .. services.length.to_string() .. " services)";
+            "ReflectionRegistry(" + services.length.to_string() + " services)";
     );
 
     /// @brief The `ServerReflectionResponse` answering a `list_services` request: field 6 holding a

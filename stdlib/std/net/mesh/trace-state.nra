@@ -75,8 +75,8 @@ export let TraceState = module (
         /// the list would exceed 32. Fails with a Parse error when the key or value is invalid.
         .NoDiscard
         export let put = func(key: string, value: string) -> Result<TraceState> {
-            return unless (is_valid_key(key)) fail(0, "invalid key '" .. key .. "'");
-            return unless (is_valid_value(value)) fail(0, "invalid value for key '" .. key .. "'");
+            return unless (is_valid_key(key)) fail(0, "invalid key '" + key + "'");
+            return unless (is_valid_value(value)) fail(0, "invalid value for key '" + key + "'");
             last new_keys: string[list] = new;
             last new_values: string[list] = new;
             new_keys.append(key);
@@ -134,7 +134,7 @@ export let TraceState = module (
         export let to_header = func -> string {
             let text = "";
             for (let i = 0; i < keys.length; i++) {
-                text ..= (if (i > 0) "," else "") .. keys[i] .. "=" .. values[i];
+                text += (if (i > 0) "," else "") + keys[i] + "=" + values[i];
             }
             return text;
         };
@@ -187,11 +187,11 @@ export let TraceState = module (
                 }
                 last key = member.slice(0, eq);
                 last value = member.slice(eq + 1, member.byte_length);
-                return unless (is_valid_key(key)) fail(start, "invalid key '" .. key .. "'");
-                return unless (is_valid_value(value)) fail(start, "invalid value for key '" .. key .. "'");
+                return unless (is_valid_key(key)) fail(start, "invalid key '" + key + "'");
+                return unless (is_valid_value(value)) fail(start, "invalid value for key '" + key + "'");
                 for (let k in keys) {
                     if (k == key) {
-                        return fail(start, "key '" .. key .. "' appears twice");
+                        return fail(start, "key '" + key + "' appears twice");
                     }
                 }
                 if (keys.length == MaxMembers) {
@@ -262,5 +262,5 @@ export let TraceState = module (
     /// @brief A parse error at `offset`.
     let fail = func(offset: int, text: string) -> Result<TraceState> =>
         Result<TraceState>.Err(errors.Error.Parse { kind: errors.ParseErrorKind.Syntax, offset: offset,
-            message: "tracestate: " .. text });
+            message: "tracestate: " + text });
 );

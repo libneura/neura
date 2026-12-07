@@ -103,12 +103,12 @@ export let GcraLimiter = module (
                 }
             }
             return Result<limiters.RateDecision>.Err(errors.custom(ContentionCode,
-                "rate store compare-and-set lost " .. attempts.to_string() .. " times"));
+                "rate store compare-and-set lost " + attempts.to_string() + " times"));
         };
 
         /// @brief Text such as "GcraLimiter(interval PT0.1S, burst 3)".
         export override let to_string = func -> string =>
-            "GcraLimiter(interval " .. durations.of_nanos(interval).to_string() .. ", burst " .. burst.to_string() .. ")";
+            "GcraLimiter(interval " + durations.of_nanos(interval).to_string() + ", burst " + burst.to_string() + ")";
     );
 
     /// @brief A limiter of `rate` per `period` with bursts of `burst`, keeping its state in a new in-memory store.

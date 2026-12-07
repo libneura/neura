@@ -742,8 +742,8 @@ A statement that is exactly `place ..= text;` appends text to a `string` place (
 ```neura
 let banner = func(name: string) -> string {
     let line = "Hello";
-    line ..= ", " .. name;
-    line ..= "!";
+    line += ", " + name;
+    line += "!";
     return line;
 };
 ```
@@ -797,12 +797,12 @@ import Std.Io.Console as console;
 import Std.Program as program;
 
 let greet = func(name: string, count: int) -> string =>
-    "Hello, " .. name .. "! You have " .. count.to_string() .. " messages.";
+    "Hello, " + name + "! You have " + count.to_string() + " messages.";
 
 export let Main = module : program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line(greet("Ada", 3));
-        console.print_line(("[" .. "x") .. "]");
+        console.print_line(("[" + "x") + "]");
         return program.ExitCode.Ok;
     };
 );

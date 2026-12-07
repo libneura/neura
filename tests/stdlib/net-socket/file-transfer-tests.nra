@@ -22,7 +22,7 @@ let FileTransfer = module (
 
     // A small send buffer makes the transfer park on writability many times.
     let send_ranges = func(port: int) {
-        last target = test.assert_ok<socket_addr.SocketAddr>(socket_addr.parse("127.0.0.1:" .. port.to_string()));
+        last target = test.assert_ok<socket_addr.SocketAddr>(socket_addr.parse("127.0.0.1:" + port.to_string()));
         last builder = options.builder();
         builder.set_send_buffer(4096);
         last settings = test.assert_ok<options.SocketOptions>(builder.build(options.SocketKind.TcpStream));

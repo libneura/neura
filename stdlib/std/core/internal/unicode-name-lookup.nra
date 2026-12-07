@@ -24,7 +24,7 @@ export let UnicodeNameLookup = module (
         if (special >= 0) {
             last java = digit(names.SpecialKinds, (special << 1) + 1);
             if (java > 0) {
-                return entry(names.JavaBlocks, names.JavaBlockOffsets, java - 1) .. " " .. hex(point, 1);
+                return entry(names.JavaBlocks, names.JavaBlockOffsets, java - 1) + " " + hex(point, 1);
             }
             return special_name(point, special);
         }
@@ -284,7 +284,7 @@ export let UnicodeNameLookup = module (
                 rest -= 28;
                 vowel += 1;
             }
-            return "HANGUL SYLLABLE " .. jamo(lead) .. jamo(19 + vowel) .. jamo(40 + rest);
+            return "HANGUL SYLLABLE " + jamo(lead) + jamo(19 + vowel) + jamo(40 + rest);
         }
         return entry(names.Prefixes, names.PrefixOffsets, prefix - 2) + hex(point, 4);
     };

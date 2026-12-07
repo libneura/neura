@@ -14,7 +14,7 @@ import * from Std.Core.Unit;
 /// @brief Text parser for the bounded Biscuit Datalog authorizer. Internal.
 export let BiscuitAuthorizer = module (
     let invalid = func<T>(offset: int, message: string) -> Result<T> =>
-        datalog.fail<T>("biscuit.authorizer", "Datalog byte " .. offset.to_string() .. ": " .. message);
+        datalog.fail<T>("biscuit.authorizer", "Datalog byte " + offset.to_string() + ": " + message);
 
     let space = func(byte: uint8) -> bool => byte == 9 || byte == 10 || byte == 13 || byte == 32;
     let alpha = func(byte: uint8) -> bool => (byte >= 65 && byte <= 90) || (byte >= 97 && byte <= 122);
@@ -97,14 +97,14 @@ export let BiscuitAuthorizer = module (
 
         export let expect = func(text: string) -> Result<Unit> {
             if (!accept(text)) {
-                return invalid<Unit>(offset, "expected " .. text);
+                return invalid<Unit>(offset, "expected " + text);
             }
             return Result<Unit>.Ok(Unit.Value);
         };
 
         export let expect_keyword = func(text: string) -> Result<Unit> {
             if (!keyword(text)) {
-                return invalid<Unit>(offset, "expected keyword " .. text);
+                return invalid<Unit>(offset, "expected keyword " + text);
             }
             return Result<Unit>.Ok(Unit.Value);
         };
@@ -235,7 +235,7 @@ export let BiscuitAuthorizer = module (
             }
             last adjustment = date_offset()?;
             // Wire dates keep whole Unix seconds. Parse the wall clock before subtracting its UTC offset.
-            match (instant.parse(wall_clock .. "Z")) {
+            match (instant.parse(wall_clock + "Z")) {
                 Result.Ok(value) => {
                     last seconds = value.epoch_seconds - adjustment;
                     if (seconds >= 0) {
@@ -586,7 +586,7 @@ export let BiscuitAuthorizer = module (
 
                 last code = method_code(method);
                 if (code < 0) {
-                    return invalid<expr.Operation[list]>(offset, "unsupported Datalog method " .. method);
+                    return invalid<expr.Operation[list]>(offset, "unsupported Datalog method " + method);
                 }
                 if (code == 25 || code == 26) {
                     expect("$")?;

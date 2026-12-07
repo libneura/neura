@@ -53,7 +53,7 @@ export let Main = module:program.Entry (
             },
             _ => {},
         }
-        trap_with_message("missing list " .. index.to_string());
+        trap_with_message("missing list " + index.to_string());
         return list_of(s, index);
     };
 
@@ -64,7 +64,7 @@ export let Main = module:program.Entry (
             },
             _ => {},
         }
-        trap_with_message("missing struct " .. index.to_string());
+        trap_with_message("missing struct " + index.to_string());
         return struct_of(s, index);
     };
 
@@ -74,7 +74,7 @@ export let Main = module:program.Entry (
                 return value;
             },
             result.Result.Err(problem) => {
-                trap_with_message("read failed: " .. problem.to_string());
+                trap_with_message("read failed: " + problem.to_string());
             },
         }
         return ok_of<T>(outcome);
@@ -82,73 +82,73 @@ export let Main = module:program.Entry (
 
     // The values of pretty.txt.
     let check_root = func(name: string, root: capnp.CapnpStruct) {
-        expect(root.bool_at(0, false), name .. ": boolField");
-        expect(root.int8_at(1, 0) == -123, name .. ": int8Field");
-        expect(root.int16_at(1, 0) == -12345, name .. ": int16Field");
-        expect(root.int32_at(1, 0) == -12345678, name .. ": int32Field");
-        expect(root.int64_at(1, 0) == -123456789012345, name .. ": int64Field");
-        expect(root.uint8_at(16, 0) == 234, name .. ": uInt8Field");
-        expect(root.uint16_at(9, 0) == 45678, name .. ": uInt16Field");
-        expect(root.uint32_at(5, 0) == 3456789012, name .. ": uInt32Field");
-        expect(root.uint64_at(3, 0) == 12345678901234567890, name .. ": uInt64Field");
-        expect(root.float32_at(8, 0.0) == 1234.5, name .. ": float32Field");
-        expect(root.float64_at(5, 0.0) == -1.23e47, name .. ": float64Field");
-        expect(text_of(root, 0) == "foo", name .. ": textField");
-        expect(data_text(root, 1) == "bar", name .. ": dataField");
-        expect(root.uint16_at(18, 0) == 5, name .. ": enumField corge");
+        expect(root.bool_at(0, false), name + ": boolField");
+        expect(root.int8_at(1, 0) == -123, name + ": int8Field");
+        expect(root.int16_at(1, 0) == -12345, name + ": int16Field");
+        expect(root.int32_at(1, 0) == -12345678, name + ": int32Field");
+        expect(root.int64_at(1, 0) == -123456789012345, name + ": int64Field");
+        expect(root.uint8_at(16, 0) == 234, name + ": uInt8Field");
+        expect(root.uint16_at(9, 0) == 45678, name + ": uInt16Field");
+        expect(root.uint32_at(5, 0) == 3456789012, name + ": uInt32Field");
+        expect(root.uint64_at(3, 0) == 12345678901234567890, name + ": uInt64Field");
+        expect(root.float32_at(8, 0.0) == 1234.5, name + ": float32Field");
+        expect(root.float64_at(5, 0.0) == -1.23e47, name + ": float64Field");
+        expect(text_of(root, 0) == "foo", name + ": textField");
+        expect(data_text(root, 1) == "bar", name + ": dataField");
+        expect(root.uint16_at(18, 0) == 5, name + ": enumField corge");
         last sub = struct_of(root, 2);
         expect(sub.bool_at(0, false) && sub.int8_at(1, 0) == -12 && sub.int16_at(1, 0) == 3456
-            && sub.int32_at(1, 0) == -78901234 && sub.int64_at(1, 0) == 56789012345678, name .. ": structField signed");
+            && sub.int32_at(1, 0) == -78901234 && sub.int64_at(1, 0) == 56789012345678, name + ": structField signed");
         expect(sub.uint8_at(16, 0) == 90 && sub.uint16_at(9, 0) == 1234 && sub.uint32_at(5, 0) == 56789012
-            && sub.uint64_at(3, 0) == 345678901234567890, name .. ": structField unsigned");
-        expect(sub.float32_at(8, 0.0) == -1.25e-10 && sub.float64_at(5, 0.0) == 345.0, name .. ": structField floats");
-        expect(text_of(sub, 0) == "baz" && data_text(sub, 1) == "qux", name .. ": structField blobs");
-        expect(text_of(struct_of(sub, 2), 0) == "nested", name .. ": nested");
-        expect(text_of(struct_of(struct_of(sub, 2), 2), 0) == "really nested", name .. ": really nested");
-        expect(sub.uint16_at(18, 0) == 2, name .. ": structField enum baz");
-        expect(list_of(sub, 3).length == 3 && list_of(sub, 3).element_code == 0, name .. ": voidList");
+            && sub.uint64_at(3, 0) == 345678901234567890, name + ": structField unsigned");
+        expect(sub.float32_at(8, 0.0) == -1.25e-10 && sub.float64_at(5, 0.0) == 345.0, name + ": structField floats");
+        expect(text_of(sub, 0) == "baz" && data_text(sub, 1) == "qux", name + ": structField blobs");
+        expect(text_of(struct_of(sub, 2), 0) == "nested", name + ": nested");
+        expect(text_of(struct_of(struct_of(sub, 2), 2), 0) == "really nested", name + ": really nested");
+        expect(sub.uint16_at(18, 0) == 2, name + ": structField enum baz");
+        expect(list_of(sub, 3).length == 3 && list_of(sub, 3).element_code == 0, name + ": voidList");
         last bools = list_of(sub, 4);
         expect(bools.length == 5 && !ok_of<bool>(bools.bool_at(0)) && ok_of<bool>(bools.bool_at(1))
-            && ok_of<bool>(bools.bool_at(4)), name .. ": boolList");
+            && ok_of<bool>(bools.bool_at(4)), name + ": boolList");
         last int8s = list_of(sub, 5);
-        expect(ok_of<int8>(int8s.int8_at(1)) == -34 && ok_of<int8>(int8s.int8_at(2)) == -128, name .. ": int8List");
-        expect(ok_of<int16>(list_of(sub, 6).int16_at(2)) == -32768, name .. ": int16List");
-        expect(ok_of<int32>(list_of(sub, 7).int32_at(1)) == -90123456, name .. ": int32List");
-        expect(ok_of<int64>(list_of(sub, 8).int64_at(2)) == -9223372036854775807 - 1, name .. ": int64List");
-        expect(ok_of<uint8>(list_of(sub, 9).uint8_at(3)) == 255, name .. ": uInt8List");
-        expect(ok_of<uint16>(list_of(sub, 10).uint16_at(3)) == 65535, name .. ": uInt16List");
-        expect(ok_of<uint32>(list_of(sub, 11).uint32_at(3)) == 4294967295, name .. ": uInt32List");
-        expect(ok_of<uint64>(list_of(sub, 12).uint64_at(3)) == 18446744073709551615, name .. ": uInt64List");
-        expect(ok_of<float32>(list_of(sub, 13).float32_at(2)) == 1e37, name .. ": float32List");
-        expect(ok_of<float64>(list_of(sub, 14).float64_at(4)) == 1e-306, name .. ": float64List");
+        expect(ok_of<int8>(int8s.int8_at(1)) == -34 && ok_of<int8>(int8s.int8_at(2)) == -128, name + ": int8List");
+        expect(ok_of<int16>(list_of(sub, 6).int16_at(2)) == -32768, name + ": int16List");
+        expect(ok_of<int32>(list_of(sub, 7).int32_at(1)) == -90123456, name + ": int32List");
+        expect(ok_of<int64>(list_of(sub, 8).int64_at(2)) == -9223372036854775807 - 1, name + ": int64List");
+        expect(ok_of<uint8>(list_of(sub, 9).uint8_at(3)) == 255, name + ": uInt8List");
+        expect(ok_of<uint16>(list_of(sub, 10).uint16_at(3)) == 65535, name + ": uInt16List");
+        expect(ok_of<uint32>(list_of(sub, 11).uint32_at(3)) == 4294967295, name + ": uInt32List");
+        expect(ok_of<uint64>(list_of(sub, 12).uint64_at(3)) == 18446744073709551615, name + ": uInt64List");
+        expect(ok_of<float32>(list_of(sub, 13).float32_at(2)) == 1e37, name + ": float32List");
+        expect(ok_of<float64>(list_of(sub, 14).float64_at(4)) == 1e-306, name + ": float64List");
         last texts = list_of(sub, 15);
         expect(texts.length == 3 && optional.value_or<string>(ok_of<optional.Optional<string>>(texts.text_at(2)), "")
-            == "grault", name .. ": textList");
+            == "grault", name + ": textList");
         last blobs = list_of(sub, 16);
         expect(string.from_utf8(optional.value_or<uint8[list]>(ok_of<optional.Optional<uint8[list]>>(blobs.data_at(1)),
-            bytes_of("")))[1] == "waldo", name .. ": dataList");
+            bytes_of("")))[1] == "waldo", name + ": dataList");
         last structs = list_of(sub, 17);
         expect(structs.length == 3 && text_of(ok_of<capnp.CapnpStruct>(structs.struct_at(2)), 0) == "x structlist 3",
-            name .. ": structList");
+            name + ": structList");
         last enums = list_of(sub, 18);
-        expect(ok_of<uint16>(enums.uint16_at(0)) == 3 && ok_of<uint16>(enums.uint16_at(2)) == 6, name .. ": enumList");
-        expect(list_of(root, 3).length == 6, name .. ": root voidList");
-        expect(ok_of<bool>(list_of(root, 4).bool_at(3)), name .. ": root boolList");
-        expect(ok_of<int64>(list_of(root, 8).int64_at(1)) == -1111111111111111111, name .. ": root int64List");
-        expect(ok_of<uint64>(list_of(root, 12).uint64_at(0)) == 11111111111111111111, name .. ": root uInt64List");
+        expect(ok_of<uint16>(enums.uint16_at(0)) == 3 && ok_of<uint16>(enums.uint16_at(2)) == 6, name + ": enumList");
+        expect(list_of(root, 3).length == 6, name + ": root voidList");
+        expect(ok_of<bool>(list_of(root, 4).bool_at(3)), name + ": root boolList");
+        expect(ok_of<int64>(list_of(root, 8).int64_at(1)) == -1111111111111111111, name + ": root int64List");
+        expect(ok_of<uint64>(list_of(root, 12).uint64_at(0)) == 11111111111111111111, name + ": root uInt64List");
         last root_floats = list_of(root, 13);
         expect(ok_of<float32>(root_floats.float32_at(0)) == 5555.5
             && ok_of<float32>(root_floats.float32_at(1)).to_bits() == 2139095040
             && ok_of<float32>(root_floats.float32_at(3)) != ok_of<float32>(root_floats.float32_at(3)),
-            name .. ": root float32List");
-        expect(ok_of<float64>(list_of(root, 14).float64_at(0)) == 7777.75, name .. ": root float64List");
+            name + ": root float32List");
+        expect(ok_of<float64>(list_of(root, 14).float64_at(0)) == 7777.75, name + ": root float64List");
         expect(optional.value_or<string>(ok_of<optional.Optional<string>>(list_of(root, 15).text_at(1)), "") == "xyzzy",
-            name .. ": root textList");
+            name + ": root textList");
         expect(text_of(ok_of<capnp.CapnpStruct>(list_of(root, 17).struct_at(0)), 0) == "structlist 1",
-            name .. ": root structList");
-        expect(ok_of<uint16>(list_of(root, 18).uint16_at(1)) == 7, name .. ": root enumList garply");
+            name + ": root structList");
+        expect(ok_of<uint16>(list_of(root, 18).uint16_at(1)) == 7, name + ": root enumList garply");
         // A field this schema does not have, past the data section, reads as its default.
-        expect(root.uint64_at(40, 77) == 77 && text_of(root, 25) == "<none>", name .. ": fields past the struct");
+        expect(root.uint64_at(40, 77) == 77 && text_of(root, 25) == "<none>", name + ": fields past the struct");
     };
 
     // The message, built in the order of the reference's genericInitTestMessage.
@@ -257,11 +257,11 @@ export let Main = module:program.Entry (
             }
         }
         expect(built.length == flat.length && first_difference < 0, "built: differs from flat at byte "
-            .. first_difference.to_string() .. " (" .. built.length.to_string() .. " against " .. flat.length.to_string()
-            .. " bytes)");
+            + first_difference.to_string() + " (" + built.length.to_string() + " against " + flat.length.to_string()
+            + " bytes)");
         check_root("built", ok_of<capnp.CapnpStruct>(capnp.read(framed)));
         for (let f in failures) {
-            console.print_line("FAIL " .. f);
+            console.print_line("FAIL " + f);
         }
         if (failures.length > 0) {
             return program.ExitCode.Failure;

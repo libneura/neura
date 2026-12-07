@@ -236,13 +236,13 @@ export let DerWriter = module (
         if (year < 1950 || year > 2049) {
             trap_with_message("invalid argument: UTCTime year out of range");
         }
-        return tlv(0, false, 23, utf8.encode(text.slice(2, text.byte_length) .. "Z"));
+        return tlv(0, false, 23, utf8.encode(text.slice(2, text.byte_length) + "Z"));
     };
 
     /// @brief GeneralizedTime `YYYYMMDDHHMMSSZ` for an instant in years 0 to 9999.
     .[NoDiscard, Since("0.3.0")]
     export let generalized_time = func(at: instant.Instant) -> uint8[list] =>
-        tlv(0, false, 24, utf8.encode(time_digits(at) .. "Z"));
+        tlv(0, false, 24, utf8.encode(time_digits(at) + "Z"));
 
     /// @brief The RFC 5280 choice: UTCTime through 2049, GeneralizedTime from 2050.
     .[NoDiscard, Since("0.3.0")]
@@ -272,13 +272,13 @@ export let DerWriter = module (
         if (civil[0] < 0 || civil[0] > 9999) {
             trap_with_message("invalid argument: year out of range for DER time");
         }
-        return pad(civil[0], 4) .. pad(civil[1], 2) .. pad(civil[2], 2) .. pad(rest / 3600, 2)
-            .. pad(rest % 3600 / 60, 2) .. pad(rest % 60, 2);
+        return pad(civil[0], 4) + pad(civil[1], 2) + pad(civil[2], 2) + pad(rest / 3600, 2)
+            + pad(rest % 3600 / 60, 2) + pad(rest % 60, 2);
     };
 
     let pad = func(value: int64, width: int) -> string {
         last text = value.to_string();
         return unless (text.byte_length < width) text;
-        return strings.repeat("0", width - text.byte_length) .. text;
+        return strings.repeat("0", width - text.byte_length) + text;
     };
 );

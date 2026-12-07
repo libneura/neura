@@ -30,7 +30,7 @@ export let Codec = module (
 
     /// @brief The gRPC content type of a codec: `application/grpc+<subtype>`.
     .NoDiscard
-    export let content_type = func<T>(codec: RpcCodec<T>) -> string => "application/grpc+" .. codec.subtype();
+    export let content_type = func<T>(codec: RpcCodec<T>) -> string => "application/grpc+" + codec.subtype();
 
     /// @brief Bytes as they are; subtype `proto` by default, since raw gRPC payloads are usually protobuf.
     .Final
@@ -53,7 +53,7 @@ export let Codec = module (
         export let subtype = func -> string => name;
 
         /// @brief `RawCodec(subtype)`.
-        export override let to_string = func -> string => "RawCodec(" .. name .. ")";
+        export override let to_string = func -> string => "RawCodec(" + name + ")";
     );
 
     /// @brief JSON values as UTF-8 JSON text (RFC 8259), subtype `json`.
@@ -179,7 +179,7 @@ export let Codec = module (
         export let subtype = func -> string => "flatbuffers";
 
         /// @brief `FlatBuffersCodec(table)`.
-        export override let to_string = func -> string => "FlatBuffersCodec(" .. table .. ")";
+        export override let to_string = func -> string => "FlatBuffersCodec(" + table + ")";
     );
 
     /// @brief A type mapped to a Cap'n Proto message through a builder function and a reader function, subtype
@@ -217,6 +217,6 @@ export let Codec = module (
         export let subtype = func -> string => "capnp";
 
         /// @brief `CapnProtoCodec(struct)`.
-        export override let to_string = func -> string => "CapnProtoCodec(" .. struct_name .. ")";
+        export override let to_string = func -> string => "CapnProtoCodec(" + struct_name + ")";
     );
 );

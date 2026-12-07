@@ -142,7 +142,7 @@ export let Dcap = module (
         /// @brief The platform name.
         /// @see [Std.Crypto.Enclave.Dcap](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-Dcap)
         .Since("0.3.0")
-        export override let to_string = func -> string => "Dcap.Quote(" .. platform.to_string() .. ")";
+        export override let to_string = func -> string => "Dcap.Quote(" + platform.to_string() + ")";
     );
 
     let Evidence = class (

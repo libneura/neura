@@ -798,6 +798,6 @@ export let SlhDsaCore = module (
             return ht_verify(fors_pk, sig, n + k * (a + 1) * n, pk_seed, indices[0], indices[1] as int, pk_root);
         };
 
-        export override let to_string = func -> string => "SlhDsaCore.Engine(n = " .. n.to_string() .. ")";
+        export override let to_string = func -> string => "SlhDsaCore.Engine(n = " + n.to_string() + ")";
     );
 );

@@ -39,7 +39,7 @@ export let AtomicInt64 = module (
         };
 
         /// @brief Shows the current value.
-        export override let to_string = func -> string => "AtomicInt64(" .. load().to_string() .. ")";
+        export override let to_string = func -> string => "AtomicInt64(" + load().to_string() + ")";
     );
 
     /// @brief An atomic holding the initial value.

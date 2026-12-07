@@ -49,6 +49,6 @@ export let KtlsRefusal = module:program.Entry (
         stream.write(strings.to_bytes("ping"))?;
         last pong = strings.from_bytes(stream.read(4)?)?;
         stream.shutdown(stream_socket.Shutdown.Write)?;
-        return result.Result<string>.Ok("Unsupported " .. pong);
+        return result.Result<string>.Ok("Unsupported " + pong);
     };
 );

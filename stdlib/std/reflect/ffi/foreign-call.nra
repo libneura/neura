@@ -43,11 +43,11 @@ export let ForeignCall = module (
         export let frame = func -> CallFrame => new CallFrame(instance);
 
         export override let to_string = func -> string {
-            let text = (if (returns_void) "void" else result.to_string()) .. " " .. name .. "(";
+            let text = (if (returns_void) "void" else result.to_string()) + " " + name + "(";
             for (let i in 0 .. parameters.length) {
-                text ..= (if (i == 0) "" else ", ") .. parameters[i].to_string();
+                text += (if (i == 0) "" else ", ") + parameters[i].to_string();
             }
-            return text .. ")";
+            return text + ")";
         };
     );
 
@@ -74,8 +74,8 @@ export let ForeignCall = module (
         /// argument count or type traps before the call.
         export let invoke = func -> model.Variant {
             if (arguments.length != symbol.parameters.length) {
-                trap_with_message("invalid argument: " .. symbol.name .. " takes " ..
-                    symbol.parameters.length.to_string() .. " argument(s)");
+                trap_with_message("invalid argument: " + symbol.name + " takes " +
+                    symbol.parameters.length.to_string() + " argument(s)");
             }
             last values: foreign_values.ForeignValue[list] = new;
             for (let i in 0 .. arguments.length) {
@@ -87,7 +87,7 @@ export let ForeignCall = module (
             else from_foreign(symbol.result, symbol.target, returned);
         };
 
-        export override let to_string = func -> string => "frame for " .. symbol.to_string();
+        export override let to_string = func -> string => "frame for " + symbol.to_string();
     );
 
     /// @brief The native function `name` in the default lookup of the running program (the C library and the

@@ -153,10 +153,10 @@ export let FloatText = module (
         let text = scaled.to_decimal();
         if (digits > 0) {
             while (text.byte_length <= digits) {
-                text = "0" .. text;
+                text = "0" + text;
             }
             last split = text.byte_length - digits;
-            text = text.slice(0, split) .. "." .. text.slice(split, text.byte_length);
+            text = text.slice(0, split) + "." + text.slice(split, text.byte_length);
         }
         return sign_text(bits, f, w) + text;
     };
@@ -173,7 +173,7 @@ export let FloatText = module (
         last significand = significand_of(bits, f, w);
         last sign = sign_text(bits, f, w);
         if (significand == 0) {
-            return sign .. with_point("0" .. zeros(digits)) .. "e0";
+            return sign + with_point("0" + zeros(digits)) + "e0";
         }
         last exponent = exponent_of(bits, f, w);
         last length = wide.of(significand).bit_length();
@@ -205,7 +205,7 @@ export let FloatText = module (
                 floor_value = lower.copy();
                 k++;
             }
-            return sign .. with_point(floor_value.to_decimal()) .. "e" .. k.to_string();
+            return sign + with_point(floor_value.to_decimal()) + "e" + k.to_string();
         }
     };
 
@@ -504,7 +504,7 @@ export let FloatText = module (
         if ((bits & exponent) != exponent) {
             return "";
         }
-        return if ((bits & fraction_mask(f)) != 0) "NaN" else sign_text(bits, f, w) .. "Infinity";
+        return if ((bits & fraction_mask(f)) != 0) "NaN" else sign_text(bits, f, w) + "Infinity";
     };
 
     /// @brief Returns a minus sign when the bit pattern has its sign bit set.
@@ -573,7 +573,7 @@ export let FloatText = module (
         if (digits.byte_length == 1) {
             return digits;
         }
-        return digits.slice(0, 1) .. "." .. digits.slice(1, digits.byte_length);
+        return digits.slice(0, 1) + "." + digits.slice(1, digits.byte_length);
     };
 
     /// @brief Builds the requested count of decimal zero digits.

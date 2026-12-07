@@ -798,8 +798,8 @@ let note = func(text: string, label: string) -> string {
 export let Main = module : program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         let block = "0123456789012345678901234567890123456789012345678901234567890123";
-        let result = note(block, "first") .. note(block, "second") .. note(block, "third") .. block .. block .. block
-            .. block .. block .. block .. block .. block .. block .. block .. block .. block .. block;
+        let result = note(block, "first") + note(block, "second") + note(block, "third") + block + block + block
+            + block + block + block + block + block + block + block + block + block + block;
         console.print_line("stored");
         return program.ExitCode.Ok;
     };

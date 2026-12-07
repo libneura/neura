@@ -75,7 +75,7 @@ let ToStringHashTests = module (
         last a = new multipart.Part(fields("X", "1"), new([1, 2]));
         agree(a, new multipart.Part(fields("x", "1"), new([1, 2])));
         differ(a, new multipart.Part(fields("X", "1"), new([1, 3])));
-        test.assert_equal_string("Part{" .. fields("X", "1").to_string() .. ", 2 bytes}", a.to_string());
+        test.assert_equal_string("Part{" + fields("X", "1").to_string() + ", 2 bytes}", a.to_string());
     };
 
     export let test_wire = func {
@@ -83,12 +83,12 @@ let ToStringHashTests = module (
         last r = new wire.RequestHead("GET", "/", "HTTP/1.1", fields("Host", "example.com"));
         agree(r, new wire.RequestHead("GET", "/", "HTTP/1.1", fields("host", "example.com")));
         differ(r, new wire.RequestHead("POST", "/", "HTTP/1.1", fields("Host", "example.com")));
-        test.assert_equal_string("RequestHead{GET / HTTP/1.1, " .. fields("Host", "example.com").to_string() .. "}",
+        test.assert_equal_string("RequestHead{GET / HTTP/1.1, " + fields("Host", "example.com").to_string() + "}",
             r.to_string());
         last s = new wire.ResponseHead("HTTP/1.1", 200, "OK", fields("Server", "x"));
         agree(s, new wire.ResponseHead("HTTP/1.1", 200, "OK", fields("Server", "x")));
         differ(s, new wire.ResponseHead("HTTP/1.1", 404, "Not Found", fields("Server", "x")));
-        test.assert_equal_string("ResponseHead{HTTP/1.1 200 OK, " .. fields("Server", "x").to_string() .. "}",
+        test.assert_equal_string("ResponseHead{HTTP/1.1 200 OK, " + fields("Server", "x").to_string() + "}",
             s.to_string());
     };
 );

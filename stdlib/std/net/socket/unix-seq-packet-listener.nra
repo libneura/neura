@@ -63,7 +63,7 @@ export let UnixSeqPacketListener = module (
         };
 
         /// @brief Text such as "UnixSeqPacketListener(@bus)".
-        export override let to_string = func -> string => "UnixSeqPacketListener(" .. bound.to_string() .. ")";
+        export override let to_string = func -> string => "UnixSeqPacketListener(" + bound.to_string() + ")";
 
         /// @brief The socket of an accepted connection, with the peer's bound address when it has one.
         let accepted_socket = func(accepted: (int64, string, int)) -> UnixSeqPacketSocket {

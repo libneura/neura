@@ -37,9 +37,9 @@ export let Oprf = module (
     let fail = func<T>(reason: string) -> Result<T> => Result<T>.Err(error.custom("crypto.oprf", reason));
 
     let context = func(group: groups.Group, purpose: string, mode: Mode) -> uint8[list] {
-        let out = words.utf8(purpose .. "OPRFV1-");
+        let out = words.utf8(purpose + "OPRFV1-");
         out.append((mode as int) as uint8);
-        words.append_all(out, words.utf8("-" .. group.name()));
+        words.append_all(out, words.utf8("-" + group.name()));
         return out;
     };
 

@@ -116,7 +116,7 @@ let StateTests = module (
     // that asks for it, naming both reasons and no release.
     export let test_bbr3_is_a_typed_unsupported = func {
         last expected = "BBRv3 is not available: the pinned QUIC stack exposes no congestion-control hook, and "
-            .. "BBRv3 is still an IETF draft";
+            + "BBRv3 is still an IETF draft";
         for (let failure in [test.assert_err<controllers.CongestionController>(bbr.bbr3(1200)),
             test.assert_err<config.QuicConfig>(config.create(tls_client(tls.TlsVersion.Tls13, new(["h3"])), 1, 1, 0,
                 duration.of_seconds(0), 1200, config.CongestionAlgorithm.Bbr3, false))]) {
@@ -126,7 +126,7 @@ let StateTests = module (
                     test.assert_equal_string(expected, message);
                 },
                 _ => {
-                    test.fail("not an Io error: " .. error.message(failure));
+                    test.fail("not an Io error: " + error.message(failure));
                 },
             }
         }

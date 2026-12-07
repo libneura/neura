@@ -110,7 +110,7 @@ export let H3 = module (
                 next.hash_code());
 
         /// @brief "value@next".
-        export override let to_string = func -> string => value.to_string() .. "@" .. next.to_string();
+        export override let to_string = func -> string => value.to_string() + "@" + next.to_string();
     );
 
     /// @brief A frame header: the type and the payload length, and the offset of the payload.
@@ -143,8 +143,8 @@ export let H3 = module (
 
         /// @brief The fields by name.
         export override let to_string = func -> string =>
-            "FrameHeader{type=" .. frame_type.to_string() .. ", length=" .. length.to_string() .. ", payload_offset="
-            .. payload_offset.to_string() .. "}";
+            "FrameHeader{type=" + frame_type.to_string() + ", length=" + length.to_string() + ", payload_offset="
+            + payload_offset.to_string() + "}";
     );
 
     /// @brief The identifiers and values of a SETTINGS frame, in order.
@@ -191,11 +191,11 @@ export let H3 = module (
             let text = "Settings{";
             for (let i = 0; i < ids.length; i++) {
                 if (i > 0) {
-                    text ..= ", ";
+                    text += ", ";
                 }
-                text ..= ids[i].to_string() .. "=" .. values[i].to_string();
+                text += ids[i].to_string() + "=" + values[i].to_string();
             }
-            return text .. "}";
+            return text + "}";
         };
     );
 
@@ -337,7 +337,7 @@ export let H3 = module (
             Result<Unit>.Err(unavailable("HTTP/3 connection close is unavailable"));
 
         /// @brief The authority.
-        export override let to_string = func -> string => "H3Connection{" .. authority .. "}";
+        export override let to_string = func -> string => "H3Connection{" + authority + "}";
     );
 
     /// @brief Returns `Io(Unsupported)` because HTTP/3 connection establishment, control streams and QPACK

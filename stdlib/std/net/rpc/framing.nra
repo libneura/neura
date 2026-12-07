@@ -82,9 +82,9 @@ export let Framing = module (
             Result.Ok(bytes) => Result<uint8[list]>.Ok(bytes),
             Result.Err(problem) => Result<uint8[list]>.Err(if (is_output_limit(problem))
                 status.error(status.Code.ResourceExhausted, "decompressed message exceeds the limit of "
-                    .. max_size.to_string())
-                else status.error(status.Code.Internal, "invalid " .. compression_name(compression) .. " message: "
-                    .. problem.to_string())),
+                    + max_size.to_string())
+                else status.error(status.Code.Internal, "invalid " + compression_name(compression) + " message: "
+                    + problem.to_string())),
         };
     };
 
@@ -140,7 +140,7 @@ export let Framing = module (
 
         /// @brief The flags and size.
         export override let to_string = func -> string =>
-            "Frame(flags " .. flags.to_string() .. ", " .. payload.length.to_string() .. " bytes)";
+            "Frame(flags " + flags.to_string() + ", " + payload.length.to_string() + " bytes)";
     );
 
     /// @brief Appends a length-prefixed frame with `flags` to `out`. A payload of 2^32 bytes or more traps with
@@ -240,14 +240,14 @@ export let Framing = module (
             }
             last flags = buffer[offset] as int;
             last valid = flags == 0 || flags == 1 || (web && (flags == 128 || flags == 129));
-            return unless (valid) fail(status.Code.Internal, "invalid message flags " .. flags.to_string());
+            return unless (valid) fail(status.Code.Internal, "invalid message flags " + flags.to_string());
             let length: uint64 = 0;
             for (let i = 1; i < PrefixSize; i++) {
                 length = (length << 8) | (buffer[offset + i] as uint64);
             }
             if (length > (max_size as uint64)) {
-                return fail(status.Code.ResourceExhausted, "message of " .. length.to_string()
-                    .. " bytes exceeds the limit of " .. max_size.to_string());
+                return fail(status.Code.ResourceExhausted, "message of " + length.to_string()
+                    + " bytes exceeds the limit of " + max_size.to_string());
             }
             last size = length as int;
             last start = offset + PrefixSize;
@@ -275,7 +275,7 @@ export let Framing = module (
 
         /// @brief The buffered byte count.
         export override let to_string = func -> string =>
-            "MessageDecoder(" .. buffered().to_string() .. " bytes buffered)";
+            "MessageDecoder(" + buffered().to_string() + " bytes buffered)";
 
         /// @brief Drops the consumed prefix once it is at least half the buffer.
         let compact = func {
@@ -383,8 +383,8 @@ export let Framing = module (
                 done = b < 128;
             }
             if (length > (max_size as uint64)) {
-                return fail(status.Code.ResourceExhausted, "message of " .. length.to_string()
-                    .. " bytes exceeds the limit of " .. max_size.to_string());
+                return fail(status.Code.ResourceExhausted, "message of " + length.to_string()
+                    + " bytes exceeds the limit of " + max_size.to_string());
             }
             last size = length as int;
             last start = offset + i;
@@ -409,7 +409,7 @@ export let Framing = module (
 
         /// @brief The buffered byte count.
         export override let to_string = func -> string =>
-            "DelimitedDecoder(" .. (buffer.length - offset).to_string() .. " bytes buffered)";
+            "DelimitedDecoder(" + (buffer.length - offset).to_string() + " bytes buffered)";
 
         /// @brief Marks the decoder failed.
         let fail = func(code: status.Code, message: string) -> Result<Optional<uint8[list]>> {

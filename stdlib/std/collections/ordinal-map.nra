@@ -367,15 +367,15 @@ export let OrdinalMap = module (
                 last slot = position[key];
                 if (slot >= 0) {
                     if (!first) {
-                        text ..= ", ";
+                        text += ", ";
                     }
-                    text ..= key.to_string() .. ": " .. dense_values[slot].to_string();
+                    text += key.to_string() + ": " + dense_values[slot].to_string();
                     first = false;
                 }
                 key += 1;
             }
             printing = false;
-            return text .. "}";
+            return text + "}";
         };
     );
 
@@ -431,7 +431,7 @@ export let OrdinalMap = module (
         };
 
         /// @brief Names the iterator and the next key it examines.
-        export override let to_string = func -> string => "OrdinalMapIterator(key " .. key.to_string() .. ")";
+        export override let to_string = func -> string => "OrdinalMapIterator(key " + key.to_string() + ")";
     );
 
     /// @brief An empty map for the keys 0 through `size` - 1. Traps with "invalid

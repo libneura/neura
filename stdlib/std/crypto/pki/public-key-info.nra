@@ -177,7 +177,7 @@ export let PublicKeyInfo = module (
 
         /// @brief "SubjectPublicKeyInfo(<algorithm>[ <parameter set>], <n> key bytes)".
         export override let to_string = func -> string {
-            last set = if (parameter_set.byte_length > 0) (" " .. parameter_set) else "";
+            last set = if (parameter_set.byte_length > 0) (" " + parameter_set) else "";
             return $"SubjectPublicKeyInfo({oids.name_of(algorithm.oid.dotted)}{set}, {key.length} key bytes)";
         };
     );
@@ -269,7 +269,7 @@ export let PublicKeyInfo = module (
                 set = "secp256k1";
                 field = 32;
             } else {
-                return fail<SubjectPublicKeyInfo>(at, "unsupported named curve " .. curve);
+                return fail<SubjectPublicKeyInfo>(at, "unsupported named curve " + curve);
             }
             if (!((key.length == 2 * field + 1 && key[0] == 4) || (key.length == field + 1 && (key[0] == 2 || key[0] == 3)))) {
                 return fail<SubjectPublicKeyInfo>(key_element.offset, "EC point has the wrong encoding or size");
@@ -317,10 +317,10 @@ export let PublicKeyInfo = module (
             }
             if (size >= 0) {
                 if (id.has_parameters()) {
-                    return fail<SubjectPublicKeyInfo>(at, oids.name_of(dotted) .. " parameters must be absent");
+                    return fail<SubjectPublicKeyInfo>(at, oids.name_of(dotted) + " parameters must be absent");
                 }
                 if (key.length != size) {
-                    return fail<SubjectPublicKeyInfo>(key_element.offset, oids.name_of(dotted) .. " key has the wrong size");
+                    return fail<SubjectPublicKeyInfo>(key_element.offset, oids.name_of(dotted) + " key has the wrong size");
                 }
             }
         }

@@ -96,11 +96,11 @@ export let HostCalls = module (
     .Pure
     export let error_of = func(code: uint32, message: string, path: string) -> errors.Error {
         if (code == 1) {
-            return errors.Error.Io { kind: errors.IoErrorKind.Closed, message: message .. ": handle is closed",
+            return errors.Error.Io { kind: errors.IoErrorKind.Closed, message: message + ": handle is closed",
                 path: path };
         }
         if (code == 17) {
-            return errors.custom("quic.busy", message .. ": another operation in this direction is pending");
+            return errors.custom("quic.busy", message + ": another operation in this direction is pending");
         }
         return host_error.io(code, message, path);
     };

@@ -49,7 +49,7 @@ let text_of = func(data: uint8[list]) -> string {
 let read_text = func(stream: streams.QuicStream) -> string => match (stream.read(64)) {
     result.Result.Ok(optional.Optional.Some(data)) => text_of(data),
     result.Result.Ok(optional.Optional.None) => "<fin>",
-    result.Result.Err(failure) => "<" .. describe(failure) .. ">",
+    result.Result.Err(failure) => "<" + describe(failure) + ">",
 };
 
 let quic_config = func(settings: tls.TlsConfig) -> config.QuicConfig {
@@ -59,7 +59,7 @@ let quic_config = func(settings: tls.TlsConfig) -> config.QuicConfig {
             return built;
         },
         result.Result.Err(failure) => {
-            trap_with_message("QUIC configuration: " .. errors.message(failure));
+            trap_with_message("QUIC configuration: " + errors.message(failure));
         },
     }
 };
@@ -85,7 +85,7 @@ let tls_settings = func(server: bool, certificate: string, key: string, server_n
             return built;
         },
         result.Result.Err(failure) => {
-            trap_with_message("TLS configuration: " .. errors.message(failure));
+            trap_with_message("TLS configuration: " + errors.message(failure));
         },
     }
 };
@@ -103,17 +103,17 @@ let serve = func(endpoint: endpoints.QuicEndpoint, rounds: int, lines: channels.
                     result.Result.Ok(stream) => {
                         last got = read_text(stream);
                         let _ = stream.write(strings.to_bytes("ok"));
-                        lines.send("server " .. round.to_string() .. ": read " .. got .. ", resumed "
-                            .. connection.resumed().to_string() .. ", peer "
-                            .. connection.peer_address().host_text());
+                        lines.send("server " + round.to_string() + ": read " + got + ", resumed "
+                            + connection.resumed().to_string() + ", peer "
+                            + connection.peer_address().host_text());
                     },
                     result.Result.Err(failure) => {
-                        lines.send("server stream failed: " .. errors.message(failure));
+                        lines.send("server stream failed: " + errors.message(failure));
                     },
                 }
             },
             result.Result.Err(failure) => {
-                lines.send("server accept failed: " .. errors.message(failure));
+                lines.send("server accept failed: " + errors.message(failure));
                 return;
             },
         }
@@ -134,12 +134,12 @@ let exchange = func(connection: connections.QuicConnection) -> string {
                     return read_text(stream);
                 },
                 result.Result.Err(failure) => {
-                    return "<" .. describe(failure) .. ">";
+                    return "<" + describe(failure) + ">";
                 },
             }
         },
         result.Result.Err(failure) => {
-            return "<" .. describe(failure) .. ">";
+            return "<" + describe(failure) + ">";
         },
     }
 };
@@ -149,9 +149,9 @@ let report = func(label: string, opened: result.Result<connections.QuicConnectio
     match (opened) {
         result.Result.Ok(connection) => {
             last peer = connection.peer_address();
-            console.print_line(label .. ": resumed " .. connection.resumed().to_string() .. ", peer "
-                .. peer.host_text() .. ", port matches " .. (peer.port == port).to_string());
-            console.print_line(label .. ": exchange " .. exchange(connection));
+            console.print_line(label + ": resumed " + connection.resumed().to_string() + ", peer "
+                + peer.host_text() + ", port matches " + (peer.port == port).to_string());
+            console.print_line(label + ": exchange " + exchange(connection));
             match (lines.receive()) {
                 channels.Received.Value(line) => {
                     console.print_line(line);
@@ -163,7 +163,7 @@ let report = func(label: string, opened: result.Result<connections.QuicConnectio
             return optional.Optional<connections.QuicConnection>.Some(connection);
         },
         result.Result.Err(failure) => {
-            console.print_line(label .. ": connect failed: " .. errors.message(failure));
+            console.print_line(label + ": connect failed: " + errors.message(failure));
             return optional.Optional<connections.QuicConnection>.None;
         },
     }
@@ -179,7 +179,7 @@ let ticket_of = func(connection: connections.QuicConnection) -> optional.Optiona
             },
             result.Result.Ok(optional.Optional.None) => {},
             result.Result.Err(failure) => {
-                console.print_line("session ticket failed: " .. errors.message(failure));
+                console.print_line("session ticket failed: " + errors.message(failure));
                 return optional.Optional<tickets.SessionTicket>.None;
             },
         }
@@ -233,9 +233,9 @@ export let Main = module:program.Entry (
             }
             match (ticket) {
                 optional.Optional.Some(held) => {
-                    console.print_line("ticket: server " .. held.server_name .. ", alpn " .. held.alpn
-                        .. ", lifetime positive " .. (held.lifetime_seconds > 0).to_string() .. ", 0-RTT "
-                        .. held.early_data.to_string() .. ", " .. held.to_string());
+                    console.print_line("ticket: server " + held.server_name + ", alpn " + held.alpn
+                        + ", lifetime positive " + (held.lifetime_seconds > 0).to_string() + ", 0-RTT "
+                        + held.early_data.to_string() + ", " + held.to_string());
                 },
                 optional.Optional.None => {
                     console.print_line("ticket: none");
@@ -247,14 +247,14 @@ export let Main = module:program.Entry (
             last by_name = connections.connect("localhost", port, unnamed, ticket, new);
             last elapsed = monotonic_nanos() - before;
             close(report("client 2", by_name, port, from_server));
-            console.print_line("client 2: within one handshake timeout " .. (elapsed < 4000000000).to_string());
+            console.print_line("client 2: within one handshake timeout " + (elapsed < 4000000000).to_string());
             last other = quic_config(tls_settings(false, certificate, "", "other.test", 5));
             match (connections.connect(target, other, ticket, new)) {
                 result.Result.Ok(_) => {
                     console.print_line("ticket for another name: connected");
                 },
                 result.Result.Err(failure) => {
-                    console.print_line("ticket for another name: " .. describe(failure));
+                    console.print_line("ticket for another name: " + describe(failure));
                 },
             }
             last garbage = result.expect<tickets.SessionTicket>(tickets.create(strings.to_bytes("not a session"),
@@ -264,7 +264,7 @@ export let Main = module:program.Entry (
                     console.print_line("ticket that is not a session: connected");
                 },
                 result.Result.Err(failure) => {
-                    console.print_line("ticket that is not a session: " .. describe(failure));
+                    console.print_line("ticket that is not a session: " + describe(failure));
                 },
             }
         }

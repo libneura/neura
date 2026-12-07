@@ -238,7 +238,7 @@ export let TreeSet = module (
             printing = true;
             last text = map.keys().to_string();
             printing = false;
-            return "{" .. text.slice(1, text.byte_length - 1) .. "}";
+            return "{" + text.slice(1, text.byte_length - 1) + "}";
         };
 
         /// @brief Copies elements whose membership in `other` matches `present`, ordered by this set's comparator.

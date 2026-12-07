@@ -60,7 +60,7 @@ export let EventLoop = module (
             hashing.combine(hashing.combine(system.hash_code(), major as uint32), minor as uint32);
 
         /// @brief Text such as "linux 6.1".
-        export override let to_string = func -> string => system .. " " .. major.to_string() .. "." .. minor.to_string();
+        export override let to_string = func -> string => system + " " + major.to_string() + "." + minor.to_string();
     );
 
     /// @brief The default preference: `IoUring`, `Epoll`, `Kqueue`, `Poll`.

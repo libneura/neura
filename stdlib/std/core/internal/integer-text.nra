@@ -64,7 +64,7 @@ export let IntegerText = module (
             padding += pad;
         }
         if (pad == "0" && text.byte_at(0) == 45) {
-            return "-" .. padding .. text.slice(1, text.byte_length);
+            return "-" + padding + text.slice(1, text.byte_length);
         }
         return padding + text;
     };
@@ -101,7 +101,7 @@ export let IntegerText = module (
     /// @brief Creates an out-of-range parse error for the given numeric type.
     .Pure
     export let out_of_range = func(type_name: string) -> Error =>
-        parse_error(ParseErrorKind.OutOfRange, 0, "value out of range for " .. type_name);
+        parse_error(ParseErrorKind.OutOfRange, 0, "value out of range for " + type_name);
 
     /// @brief Creates a parse error at the supplied byte offset.
     let parse_error = func(kind: ParseErrorKind, offset: int, message: string) -> Error =>

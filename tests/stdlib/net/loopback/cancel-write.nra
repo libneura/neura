@@ -25,7 +25,7 @@ let data = func -> uint8[list] {
     }
     let text = hex.encode(period);
     while (text.byte_length < 2 * Size) {
-        text = text .. text;
+        text = text + text;
     }
     return result.expect<uint8[list]>(hex.decode(text.slice(0, 2 * Size)), "data");
 };
@@ -76,7 +76,7 @@ export let Main = module:program.Entry (
                     },
                     _ => {},
                 }
-                console.print_line("cancelled write: " .. kind .. ", " .. (if (errors.message(failure).contains(
+                console.print_line("cancelled write: " + kind + ", " + (if (errors.message(failure).contains(
                     "cancelled after")) "reports the bytes sent" else errors.message(failure)));
             },
         }
@@ -90,11 +90,11 @@ export let Main = module:program.Entry (
                     console.print_line("full write: Ok");
                 },
                 result.Result.Err(failure) => {
-                    console.print_line("full write: " .. errors.message(failure));
+                    console.print_line("full write: " + errors.message(failure));
                 },
             }
             let _ = sender.close();
-            console.print_line("peer received " .. reader.join().to_string() .. " of " .. Size.to_string() .. " bytes");
+            console.print_line("peer received " + reader.join().to_string() + " of " + Size.to_string() + " bytes");
         }
         let _ = listener.close();
         return program.ExitCode.Ok;

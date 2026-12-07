@@ -3,12 +3,12 @@
 let Holder = class ( export let text: string = ""; );
 let append = func(holder: Holder, items: string[], tail: string) -> string {
     let result = "";
-    result ..= tail;
-    result ..= tail .. "!" .. tail;
-    result ..= (tail .. tail);
-    holder.text ..= result;
-    items[0] ..= holder.text;
-    for (let i = 0; i < 2; result ..= "#") {
+    result += tail;
+    result += tail + "!" + tail;
+    result += (tail + tail);
+    holder.text += result;
+    items[0] += holder.text;
+    for (let i = 0; i < 2; result += "#") {
         i = i + 1;
     }
     let r = 0 ..= 5;

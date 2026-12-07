@@ -128,17 +128,17 @@ export let SocketOptions = module (
 
         /// @brief Text such as "SocketOptions(TcpStream: no_delay=1, keep_alive=1)".
         export override let to_string = func -> string {
-            let text = "SocketOptions(" .. kind.to_string() .. ":";
+            let text = "SocketOptions(" + kind.to_string() + ":";
             let first = true;
             for (let pair in pairs) {
                 let (number, value) = pair;
-                text ..= (if (first) " " else ", ") .. name_of(number) .. "=" .. value.to_string();
+                text += (if (first) " " else ", ") + name_of(number) + "=" + value.to_string();
                 first = false;
             }
             if (multipath) {
-                text ..= (if (first) " " else ", ") .. "multipath";
+                text += (if (first) " " else ", ") + "multipath";
             }
-            return text .. ")";
+            return text + ")";
         };
     );
 
@@ -236,7 +236,7 @@ export let SocketOptions = module (
             let option = 1;
             while (option <= MultipathSlot) {
                 if (present[option] && !applies(option, kind)) {
-                    return invalid(name_of(option) .. " does not apply to a " .. kind.to_string() .. " socket");
+                    return invalid(name_of(option) + " does not apply to a " + kind.to_string() + " socket");
                 }
                 option++;
             }
@@ -261,10 +261,10 @@ export let SocketOptions = module (
             last keep_alive_on = present[6] && values[6] == 1;
             for (let number in [7, 8]) {
                 if (present[number]) {
-                    return unless (keep_alive_on) invalid(name_of(number) .. " needs keep_alive enabled");
+                    return unless (keep_alive_on) invalid(name_of(number) + " needs keep_alive enabled");
                     last nanos = values[number];
                     if (nanos % 1000000000 != 0 || nanos < 1000000000 || nanos / 1000000000 > MaxKeepSeconds) {
-                        return invalid(name_of(number) .. " must be whole seconds from 1 through 32767");
+                        return invalid(name_of(number) + " must be whole seconds from 1 through 32767");
                     }
                     pairs.append((number, nanos / 1000000000));
                 }
@@ -279,7 +279,7 @@ export let SocketOptions = module (
             for (let number in [10, 11]) {
                 if (present[number]) {
                     if (values[number] < 1) {
-                        return invalid(name_of(number) .. " must be at least 1 byte");
+                        return invalid(name_of(number) + " must be at least 1 byte");
                     }
                     pairs.append((number, values[number]));
                 }

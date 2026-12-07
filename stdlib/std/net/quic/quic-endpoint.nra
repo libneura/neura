@@ -67,7 +67,7 @@ export let QuicEndpoint = module (
         };
 
         /// @brief Text such as "QuicEndpoint(0.0.0.0:443)".
-        export override let to_string = func -> string => "QuicEndpoint(" .. bound.to_string() .. ")";
+        export override let to_string = func -> string => "QuicEndpoint(" + bound.to_string() + ")";
 
         let accept_nanos = func(nanos: int64) -> Result<QuicConnection> {
             return match (host.accept(id, nanos)) {

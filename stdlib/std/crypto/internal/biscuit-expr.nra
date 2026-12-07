@@ -350,7 +350,7 @@ export let BiscuitExpr = module (
             if (left.byte_length + right.byte_length > MaxTextBytes) {
                 return fail<Term>("biscuit.limit", "Biscuit concatenation exceeds the byte limit");
             }
-            return Result<Term>.Ok(new Term(Kind.Text, left .. right));
+            return Result<Term>.Ok(new Term(Kind.Text, left + right));
         }
         return invalid<Term>("invalid Biscuit text operation");
     };

@@ -79,7 +79,7 @@ export let TcpListener = module (
 
         /// @brief `TcpListener(port N, open)` or `TcpListener(port N, closed)`.
         export override let to_string = func -> string =>
-            "TcpListener(port " .. local_port.to_string() .. (if (open_now) ", open)" else ", closed)");
+            "TcpListener(port " + local_port.to_string() + (if (open_now) ", open)" else ", closed)");
 
         /// @brief Waits for the next connection. Fails with Cancelled when the task's scope is cancelled first.
         .NoDiscard

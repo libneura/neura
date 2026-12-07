@@ -85,7 +85,7 @@ export let HostsFile = module (
 
         /// @brief The line form, such as "127.0.0.1 localhost loopback".
         export override let to_string = func -> string =>
-            ips.to_string(address) .. " " .. strings.join(names, " ");
+            ips.to_string(address) + " " + strings.join(names, " ");
     );
 
     /// @brief A skipped line: its 1-based number, its text, and why it was skipped.
@@ -118,7 +118,7 @@ export let HostsFile = module (
             hashing.combine(hashing.combine(line as uint32, strings.hash(text)), strings.hash(reason));
 
         /// @brief Text such as "line 3: invalid address".
-        export override let to_string = func -> string => "line " .. line.to_string() .. ": " .. reason;
+        export override let to_string = func -> string => "line " + line.to_string() + ": " + reason;
     );
 
     /// @brief A parsed host table: its entries in file order and the lines it skipped.
@@ -225,7 +225,7 @@ export let HostsFile = module (
 
         /// @brief Text such as "HostsFile(3 entries, 1 problems)".
         export override let to_string = func -> string =>
-            "HostsFile(" .. table.length.to_string() .. " entries, " .. skipped.length.to_string() .. " problems)";
+            "HostsFile(" + table.length.to_string() + " entries, " + skipped.length.to_string() + " problems)";
     );
 
     /// @brief A table with no entries.
@@ -247,7 +247,7 @@ export let HostsFile = module (
             last parsed = ips.parse(fields[0]);
             match (parsed) {
                 Result.Err(_) => {
-                    rejected.append(new HostsProblem(i + 1, raw, "invalid address " .. fields[0]));
+                    rejected.append(new HostsProblem(i + 1, raw, "invalid address " + fields[0]));
                 },
                 Result.Ok(ip) => {
                     if (fields.length < 2) {
@@ -258,7 +258,7 @@ export let HostsFile = module (
                         for (let k = 1; k < fields.length && why == ""; k++) {
                             last problem = name_problem(fields[k]);
                             if (problem != "") {
-                                why = "invalid host name " .. fields[k] .. ": " .. problem;
+                                why = "invalid host name " + fields[k] + ": " + problem;
                             } else {
                                 names.append(drop_trailing_dot(fields[k]));
                             }

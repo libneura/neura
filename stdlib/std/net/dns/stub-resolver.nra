@@ -70,7 +70,7 @@ export let StubResolver = module (
         };
 
         /// @brief Text such as "Upstream(MemoryTransport(a, 2 records))".
-        export override let to_string = func -> string => "Upstream(" .. primary.to_string() .. ")";
+        export override let to_string = func -> string => "Upstream(" + primary.to_string() + ")";
     );
 
     /// @brief Where an answer came from.
@@ -131,8 +131,8 @@ export let StubResolver = module (
         };
 
         /// @brief Text such as "Answer(www.example.com. IN A, 2 records, Network)".
-        export override let to_string = func -> string => "Answer(" .. question.to_string() .. ", "
-            .. records.length.to_string() .. " records, rcode " .. rcode.to_string() .. ", " .. source.to_string() .. ")";
+        export override let to_string = func -> string => "Answer(" + question.to_string() + ", "
+            + records.length.to_string() + " records, rcode " + rcode.to_string() + ", " + source.to_string() + ")";
     );
 
     /// @brief A split-horizon route: a suffix and its servers.
@@ -150,7 +150,7 @@ export let StubResolver = module (
         };
 
         /// @brief Text such as "Route(corp.example.)".
-        export override let to_string = func -> string => "Route(" .. suffix.to_string() .. ")";
+        export override let to_string = func -> string => "Route(" + suffix.to_string() + ")";
     );
 
     /// @brief The resolver.
@@ -340,8 +340,8 @@ export let StubResolver = module (
         };
 
         /// @brief Text such as "StubResolver(2 servers, 1 routes)".
-        export override let to_string = func -> string => "StubResolver(" .. servers.length.to_string() .. " servers, "
-            .. routes.length.to_string() .. " routes)";
+        export override let to_string = func -> string => "StubResolver(" + servers.length.to_string() + " servers, "
+            + routes.length.to_string() + " routes)";
 
         /// @brief The hosts-table answer to an A or AAAA question.
         let from_hosts = func(question: messages.Question) -> Optional<Answer> {
@@ -397,7 +397,7 @@ export let StubResolver = module (
                                     links++;
                                     if (links > MaxCnameChain || contains_name(seen, target)) {
                                         return Result<Answer>.Err(errors.custom("dns.cname_chain",
-                                            "CNAME loop or chain longer than " .. MaxCnameChain.to_string()));
+                                            "CNAME loop or chain longer than " + MaxCnameChain.to_string()));
                                     }
                                     collected.append(resource_record);
                                     seen.append(target);
@@ -454,7 +454,7 @@ export let StubResolver = module (
                                 return Result<messages.Message>.Ok(response);
                             }
                             last_error = errors.custom("dns.server_failure", "server answered RCODE "
-                                .. code.to_string());
+                                + code.to_string());
                         },
                         Result.Err(problem) => {
                             last_error = problem;

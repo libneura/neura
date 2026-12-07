@@ -58,7 +58,7 @@ export let X25519MlKem768 = module (
             crypto_policy.require(Algorithm.X25519MlKem768);
             match (hybrid.validate_public_key(bytes, false)) {
                 Result.Err(e) => {
-                    trap_with_message("invalid argument: " .. e.to_string());
+                    trap_with_message("invalid argument: " + e.to_string());
                 },
                 Result.Ok(_) => {},
             }
@@ -232,7 +232,7 @@ export let X25519MlKem768 = module (
                     return value;
                 },
                 Result.Err(e) => {
-                    trap_with_message("unavailable: X25519MLKEM768 encapsulation needs entropy: " .. e.to_string());
+                    trap_with_message("unavailable: X25519MLKEM768 encapsulation needs entropy: " + e.to_string());
                 },
             }
         };

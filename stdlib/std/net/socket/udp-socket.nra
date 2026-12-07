@@ -124,7 +124,7 @@ export let UdpSocket = module (
         };
 
         /// @brief Text such as "UdpSocket(127.0.0.1:5353)".
-        export override let to_string = func -> string => "UdpSocket(" .. bound.to_string() .. ")";
+        export override let to_string = func -> string => "UdpSocket(" + bound.to_string() + ")";
     );
 
     /// @brief Binds a UDP socket to `address` (port 0 asks for a free port) with no options.

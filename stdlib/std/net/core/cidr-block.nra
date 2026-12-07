@@ -33,7 +33,7 @@ export let CidrBlock = module (
         export let init = func(address: ips.IpAddr, prefix: int) {
             last problem = check(address, prefix);
             if (problem != "") {
-                trap_with_message("CidrBlock: " .. problem);
+                trap_with_message("CidrBlock: " + problem);
             }
             network = address;
             prefix_length = prefix;
@@ -73,7 +73,7 @@ export let CidrBlock = module (
         /// @brief `network/prefix`, for example `10.0.0.0/8` or `2001:db8::/32`.
         .Pure
         export override let to_string = func -> string =>
-            ips.to_string(network) .. "/" .. prefix_length.to_string();
+            ips.to_string(network) + "/" + prefix_length.to_string();
     );
 
     /// @brief The block of `ip` with the host bits cleared and any zone dropped; traps when the prefix is out

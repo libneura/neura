@@ -17,5 +17,5 @@ export let Bbr = module (
     export let bbr3 = func(max_datagram_size: int64) -> Result<CongestionController> =>
         Result<CongestionController>.Err(errors.Error.Io { kind: errors.IoErrorKind.Unsupported,
             message: "BBRv3 is not available: the pinned QUIC stack exposes no congestion-control hook, and BBRv3 "
-            .. "is still an IETF draft", path: "" });
+            + "is still an IETF draft", path: "" });
 );

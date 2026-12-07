@@ -23,9 +23,9 @@ let ask = func(port: int, server_name: string, ca_file: string, ready: channels.
     let name = result.expect<names.DnsName>(names.parse("www.example.com"), "name");
     ready.send("asking");
     return match (transport.exchange(messages.query(4660, name, messages.TypeA))) {
-        result.Result.Ok(reply) => "reply id " .. reply.header.id.to_string() .. ", response "
-            .. reply.header.is_response.to_string(),
-        result.Result.Err(failure) => "error " .. errors.message(failure),
+        result.Result.Ok(reply) => "reply id " + reply.header.id.to_string() + ", response "
+            + reply.header.is_response.to_string(),
+        result.Result.Err(failure) => "error " + errors.message(failure),
     };
 };
 
@@ -37,7 +37,7 @@ export let Main = module:program.Entry (
             last asker = spawn ask(port, args[1], args[2], ready);
             match (started.receive()) {
                 channels.Received.Value(text) => {
-                    console.print_line("main runs while the asker is " .. text);
+                    console.print_line("main runs while the asker is " + text);
                 },
                 _ => {},
             }
@@ -48,7 +48,7 @@ export let Main = module:program.Entry (
                 group.cancel();
                 console.print_line("main cancelled the scope");
             }
-            console.print_line("asker: " .. asker.join());
+            console.print_line("asker: " + asker.join());
         }
         return program.ExitCode.Ok;
     };

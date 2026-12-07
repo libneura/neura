@@ -140,7 +140,7 @@ let grow = func(count: int) -> string {
     let text = "";
     let i = 0;
     while (i < count) {
-        text ..= "0123456789";
+        text += "0123456789";
         i += 1;
     }
     return text;
@@ -156,7 +156,7 @@ import Std.Program as program;
 let join = func(a: string, b: string) -> string => a + (b + a);
 """ + MAIN.replace('BODY', """        console.print_line(if (join(LEFT, RIGHT) == "") "empty" else "joined");""")
 
-IR = """let joined = func(a: string, b: string, c: string) -> string => (a + b) + ("x" + "y") + (c .. "z");
+IR = """let joined = func(a: string, b: string, c: string) -> string => (a + b) + ("x" + "y") + (c + "z");
 let literal = func() -> string => "x" + "y";
 """
 
@@ -168,7 +168,7 @@ let suffix = "s";
 let Names = class (
     export static const prefix: string = "a";
     export static const plus: string = prefix + "x" + "y";
-    export static const chain: string = prefix .. "x" .. "z";
+    export static const chain: string = prefix + "x" + "z";
     export static let dynamic: string = prefix + suffix;
 );
 """ + MAIN.replace('BODY', """        console.print_line(Names.plus);

@@ -46,11 +46,11 @@ export let Main = module:program.Entry (
         for (let label in labels) {
             match (transport.exchange(messages.query(4660, name, messages.TypeA))) {
                 result.Result.Ok(reply) => {
-                    console.print_line(label .. ": reply id " .. reply.header.id.to_string() .. ", response "
-                        .. reply.header.is_response.to_string());
+                    console.print_line(label + ": reply id " + reply.header.id.to_string() + ", response "
+                        + reply.header.is_response.to_string());
                 },
                 result.Result.Err(failure) => {
-                    console.print_line(label .. ": " .. errors.message(failure));
+                    console.print_line(label + ": " + errors.message(failure));
                 },
             }
         }

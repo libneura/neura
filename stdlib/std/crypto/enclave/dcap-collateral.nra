@@ -66,7 +66,7 @@ export let DcapCollateral = module (
                 return Result<Unit>.Ok(Unit.Value);
             }
         }
-        return Result<Unit>.Err(error.custom("crypto.dcap_tcb_status", "DCAP status refused by policy: " .. status));
+        return Result<Unit>.Err(error.custom("crypto.dcap_tcb_status", "DCAP status refused by policy: " + status));
     };
 
     /// @brief A signed Intel collateral body and its directly Intel-rooted signing certificate.
@@ -189,13 +189,13 @@ export let DcapCollateral = module (
     let field = func(members: (string, json.JsonValue)[list], name: string) -> Result<json.JsonValue> =>
         match (json.member(members, name)) {
             Optional.Some(value) => Result<json.JsonValue>.Ok(value),
-            Optional.None => failure<json.JsonValue>("missing Intel collateral field " .. name),
+            Optional.None => failure<json.JsonValue>("missing Intel collateral field " + name),
         };
 
     let text = func(members: (string, json.JsonValue)[list], name: string) -> Result<string> =>
         match (field(members, name)?) {
             json.JsonValue.Text(value) => Result<string>.Ok(value),
-            _ => failure<string>("invalid Intel collateral text field " .. name),
+            _ => failure<string>("invalid Intel collateral text field " + name),
         };
 
     let integer = func(members: (string, json.JsonValue)[list], name: string, maximum: int64) -> Result<int> {
@@ -210,13 +210,13 @@ export let DcapCollateral = module (
             },
             _ => {},
         }
-        return failure<int>("invalid Intel collateral integer field " .. name);
+        return failure<int>("invalid Intel collateral integer field " + name);
     };
 
     let hex_value = func(members: (string, json.JsonValue)[list], name: string, size: int) -> Result<uint8[list]> {
         last value = text(members, name)?;
         if (value.byte_length != 2 * size) {
-            return failure<uint8[list]>("invalid Intel collateral hex field width " .. name);
+            return failure<uint8[list]>("invalid Intel collateral hex field width " + name);
         }
         return hex.decode(value);
     };
@@ -228,7 +228,7 @@ export let DcapCollateral = module (
                 return Result<json.JsonValue[list]>.Ok(values);
             },
             _ => {
-                return failure<json.JsonValue[list]>("invalid Intel collateral array field " .. name);
+                return failure<json.JsonValue[list]>("invalid Intel collateral array field " + name);
             },
         }
     };
@@ -236,7 +236,7 @@ export let DcapCollateral = module (
     let date = func(members: (string, json.JsonValue)[list], name: string) -> Result<instant.Instant> {
         last value = text(members, name)?;
         if (value.byte_length != 20 || value.byte_at(19) != 90) {
-            return failure<instant.Instant>("invalid Intel collateral timestamp " .. name);
+            return failure<instant.Instant>("invalid Intel collateral timestamp " + name);
         }
         return instant.parse(value);
     };
@@ -281,7 +281,7 @@ export let DcapCollateral = module (
         let seen: uint32 = 0;
         let pce_svn = -1;
         let cpu_svn: uint8[list] = new;
-        last prefix = IntelSgxExtension .. ".2.";
+        last prefix = IntelSgxExtension + ".2.";
         for (let i = 0; reader.has_more(); i++) {
             if (i >= 18) {
                 return failure<(uint8[list], int)>("too many Intel PCK TCB fields");
@@ -290,7 +290,7 @@ export let DcapCollateral = module (
             last oid = (entry.next_universal(der.TagOid, "PCK TCB OID")?).oid()?;
             let number = 0;
             for (let n in 1 ..= 18) {
-                if (oid.dotted == (prefix .. n.to_string())) {
+                if (oid.dotted == (prefix + n.to_string())) {
                     number = n;
                     break;
                 }
@@ -321,11 +321,11 @@ export let DcapCollateral = module (
         }
         let reader = value.reader();
         let seen: string[list] = new;
-        last prefix = IntelSgxExtension .. ".7.";
+        last prefix = IntelSgxExtension + ".7.";
         while (reader.has_more()) {
             let entry = (reader.next_universal(der.TagSequence, "PCK platform configuration")?).reader();
             last field = (entry.next_universal(der.TagOid, "PCK platform configuration OID")?).oid()?;
-            if (field.dotted != (prefix .. "1") && field.dotted != (prefix .. "2") && field.dotted != (prefix .. "3")) {
+            if (field.dotted != (prefix + "1") && field.dotted != (prefix + "2") && field.dotted != (prefix + "3")) {
                 return failure<Unit>("unknown Intel scalable PCK platform configuration");
             }
             for (let name in seen) {
@@ -373,24 +373,24 @@ export let DcapCollateral = module (
             seen.append(oid.dotted);
             last value = entry.next()?;
             entry.finish()?;
-            if (oid.dotted == (IntelSgxExtension .. ".1") && scalable) {
+            if (oid.dotted == (IntelSgxExtension + ".1") && scalable) {
                 platform_provisioning_id = (value.octet_string()?).length == 16;
-            } else if (oid.dotted == (IntelSgxExtension .. ".2")) {
+            } else if (oid.dotted == (IntelSgxExtension + ".2")) {
                 last parts = read_tcb(value)?;
                 svns = parts[0];
                 pce_svn = parts[1];
-            } else if (oid.dotted == (IntelSgxExtension .. ".3")) {
+            } else if (oid.dotted == (IntelSgxExtension + ".3")) {
                 pce_id = value.octet_string()?;
-            } else if (oid.dotted == (IntelSgxExtension .. ".4")) {
+            } else if (oid.dotted == (IntelSgxExtension + ".4")) {
                 fmspc = value.octet_string()?;
-            } else if (oid.dotted == (IntelSgxExtension .. ".5")) {
+            } else if (oid.dotted == (IntelSgxExtension + ".5")) {
                 if (!value.is_universal(der.TagEnumerated)) {
                     return failure<PckTcb>("invalid Intel PCK platform type");
                 }
                 platform_type = (value.small_integer(1)?) as int;
-            } else if (oid.dotted == (IntelSgxExtension .. ".6") && scalable) {
+            } else if (oid.dotted == (IntelSgxExtension + ".6") && scalable) {
                 platform_instance = (value.octet_string()?).length == 16;
-            } else if (oid.dotted == (IntelSgxExtension .. ".7") && scalable) {
+            } else if (oid.dotted == (IntelSgxExtension + ".7") && scalable) {
                 check_platform_configuration(value)?;
                 platform_configuration = true;
             } else if (scalable) {
@@ -560,7 +560,7 @@ export let DcapCollateral = module (
             return Result<(string, json.JsonValue)[list]>.Ok(base);
         }
         let selected: (string, json.JsonValue)[list] = new;
-        last wanted = "TDX_" .. strings.to_ascii_upper(hex.encode(new([version])));
+        last wanted = "TDX_" + strings.to_ascii_upper(hex.encode(new([version])));
         for (let item in array(fields, "tdxModuleIdentities", 64)?) {
             last identity = object(item)?;
             if (strings.to_ascii_upper(text(identity, "id")?) == wanted) {

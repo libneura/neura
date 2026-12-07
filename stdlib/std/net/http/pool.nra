@@ -61,10 +61,10 @@ export let Pool = module (
             if (colon == authority.byte_length - 1) {
                 authority = authority.slice(0, colon);
             } else {
-                return scheme .. "://" .. authority;
+                return scheme + "://" + authority;
             }
         }
-        return scheme .. "://" .. authority .. (if (scheme == "http") ":80" else ":443");
+        return scheme + "://" + authority + (if (scheme == "http") ":80" else ":443");
     };
 
     /// @brief Per-origin limits on exchanges in flight.
@@ -149,7 +149,7 @@ export let Pool = module (
         };
 
         /// @brief The text "HostLimits(default N)".
-        export override let to_string = func -> string => "HostLimits(default " .. default_limit.to_string() .. ")";
+        export override let to_string = func -> string => "HostLimits(default " + default_limit.to_string() + ")";
 
         /// @brief The position of `key` among the active origins, or -1.
         let active_index = func(key: string) -> int {
@@ -253,7 +253,7 @@ export let Pool = module (
         };
 
         /// @brief The text "RetryPolicy(N attempts)".
-        export override let to_string = func -> string => "RetryPolicy(" .. max_attempts.to_string() .. " attempts)";
+        export override let to_string = func -> string => "RetryPolicy(" + max_attempts.to_string() + " attempts)";
     );
 
     /// @brief The wait a `Retry-After` field asks for: delay-seconds, or an HTTP-date minus the clock's now (zero
@@ -334,7 +334,7 @@ export let Pool = module (
             }
             if (!limits.try_acquire(request.url)) {
                 return Result<http.Response>.Err(errors.custom("http.pool.busy",
-                    "too many requests in flight to " .. origin_key(request.url)));
+                    "too many requests in flight to " + origin_key(request.url)));
             }
             let attempt = 0;
             let outcome: Result<http.Response> = Result<http.Response>.Err(errors.custom("http.pool.none", "no attempt"));

@@ -63,6 +63,6 @@ export let BitString = module (
         };
 
         /// @brief "BitString(<bits> bits)".
-        export override let to_string = func -> string => "BitString(" .. bit_length().to_string() .. " bits)";
+        export override let to_string = func -> string => "BitString(" + bit_length().to_string() + " bits)";
     );
 );

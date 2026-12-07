@@ -198,7 +198,7 @@ export let Random = module (
     let seeded_from = func(bytes: uint8[list]) -> Result<Random> {
         if (bytes.length != 8) {
             last wrong = Error.Io {
-                kind: IoErrorKind.InvalidData, message: "entropy source returned " .. bytes.length.to_string() .. " bytes",
+                kind: IoErrorKind.InvalidData, message: "entropy source returned " + bytes.length.to_string() + " bytes",
                 path: ""
             };
             return Result<Random>.Err(wrong);

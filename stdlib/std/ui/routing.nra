@@ -26,7 +26,7 @@ export let Routing = module (
         export let get = func(name: string) -> string {
             last at = names.index_of(name);
             if (at < 0) {
-                trap_with_message("the route has no parameter '" .. name .. "'");
+                trap_with_message("the route has no parameter '" + name + "'");
             }
             return values.get(at);
         };
@@ -42,11 +42,11 @@ export let Routing = module (
             let text = "{";
             for (let i = 0; i < names.length(); i++) {
                 if (i > 0) {
-                    text ..= ", ";
+                    text += ", ";
                 }
-                text ..= names.get(i) .. "=" .. values.get(i);
+                text += names.get(i) + "=" + values.get(i);
             }
-            return text .. "}";
+            return text + "}";
         };
 
         /// @brief Other parameters with equal names and values in the same order.
@@ -78,7 +78,7 @@ export let Routing = module (
 
         /// @brief The path, with `?` and the query when there is one.
         export override let to_string = func -> string {
-            return if (query == "") path else path .. "?" .. query;
+            return if (query == "") path else path + "?" + query;
         };
 
         /// @brief Another location with the same path, query and route.
@@ -103,7 +103,7 @@ export let Routing = module (
         export let init = func(pattern: string, segments: string[list], make: func(Params) -> ui.Component) => set;
 
         /// @brief `Route(` the pattern `)`.
-        export override let to_string = func -> string => "Route(" .. pattern .. ")";
+        export override let to_string = func -> string => "Route(" + pattern + ")";
     );
 
     let empty_view = html() {
@@ -147,7 +147,7 @@ export let Routing = module (
             last shape = shape_of(segments);
             for (let i = 0; i < routes.length; i++) {
                 if (shape_of(routes[i].segments) == shape) {
-                    trap_with_message("route " .. pattern .. " conflicts with route " .. routes[i].pattern);
+                    trap_with_message("route " + pattern + " conflicts with route " + routes[i].pattern);
                 }
             }
             routes.append(new Route(pattern, segments, make));
@@ -216,7 +216,7 @@ export let Routing = module (
                 return host.link(path);
             }
             early_links = true;
-            return "#" .. path;
+            return "#" + path;
         };
 
         /// @brief A click handler that navigates to `path`; bind it with `on:click.prevent_default`
@@ -277,7 +277,7 @@ export let Routing = module (
 
         .Internal
         export let page_for = func(at: Location) -> ui.Component {
-            last key = at.route .. " " .. at.to_string();
+            last key = at.route + " " + at.to_string();
             if (page_made && key == page_key) {
                 last cached = page;
                 if (!cached) {
@@ -299,7 +299,7 @@ export let Routing = module (
                 next = make(at.path);
             }
             if (!next) {
-                trap_with_message("the router did not create a page component for " .. at.path);
+                trap_with_message("the router did not create a page component for " + at.path);
             }
             page = next;
             page_key = key;
@@ -337,7 +337,7 @@ export let Routing = module (
 
         /// @brief `Router(` the number of routes `, at ` the location `)`.
         export override let to_string = func -> string =>
-            "Router(" .. routes.length.to_string() .. " routes, at " .. location.get().to_string() .. ")";
+            "Router(" + routes.length.to_string() + " routes, at " + location.get().to_string() + ")";
     );
 
     let no_params = func -> Params => new Params(frozen.empty<string>(), frozen.empty<string>());
@@ -362,7 +362,7 @@ export let Routing = module (
 
     let pattern_segments = func(pattern: string) -> string[list] {
         if (pattern.byte_length == 0 || pattern.byte_at(0) != 47) {
-            trap_with_message("invalid route pattern '" .. pattern .. "': a pattern begins with '/'");
+            trap_with_message("invalid route pattern '" + pattern + "': a pattern begins with '/'");
         }
         if (pattern == "/") {
             return new;
@@ -372,17 +372,17 @@ export let Routing = module (
         for (let i = 0; i < pieces.length; i++) {
             last piece = pieces[i];
             if (piece == "") {
-                trap_with_message("invalid route pattern '" .. pattern .. "': a segment is empty");
+                trap_with_message("invalid route pattern '" + pattern + "': a segment is empty");
             }
             if (is_parameter(piece)) {
                 last name = piece.slice(1, piece.byte_length - 1);
                 if (!is_name(name)) {
-                    trap_with_message("invalid route pattern '" .. pattern .. "': '" .. name .. "' is not a parameter name");
+                    trap_with_message("invalid route pattern '" + pattern + "': '" + name + "' is not a parameter name");
                 }
                 for (let j = 0; j < names.length; j++) {
                     if (names[j] == name) {
-                        trap_with_message("invalid route pattern '" .. pattern .. "': the parameter '" .. name
-                            .. "' appears twice");
+                        trap_with_message("invalid route pattern '" + pattern + "': the parameter '" + name
+                            + "' appears twice");
                     }
                 }
                 names.append(name);
@@ -391,8 +391,8 @@ export let Routing = module (
                     last byte = piece.byte_at(k);
                     if (byte <= 32 || byte == 127 || byte == 123 || byte == 125 || byte == 42 || byte == 63
                         || byte == 35 || byte == 37) {
-                        trap_with_message("invalid route pattern '" .. pattern .. "': segment '" .. piece
-                            .. "' has a character a literal segment cannot have");
+                        trap_with_message("invalid route pattern '" + pattern + "': segment '" + piece
+                            + "' has a character a literal segment cannot have");
                     }
                 }
             }
@@ -420,9 +420,9 @@ export let Routing = module (
         let text = "";
         for (let i = 0; i < segments.length; i++) {
             if (is_parameter(segments[i])) {
-                text ..= "/{}";
+                text += "/{}";
             } else {
-                text ..= "/" .. segments[i];
+                text += "/" + segments[i];
             }
         }
         return text;
@@ -506,7 +506,7 @@ export let Routing = module (
 
     let check_path = func(path: string) {
         if (path.byte_length == 0 || path.byte_at(0) != 47) {
-            trap_with_message("invalid route path '" .. path .. "': a path begins with '/'");
+            trap_with_message("invalid route path '" + path + "': a path begins with '/'");
         }
         if (path.byte_length > 8192) {
             trap_with_message("invalid route path: a path is at most 8 KiB");

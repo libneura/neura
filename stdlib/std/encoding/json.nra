@@ -656,7 +656,7 @@ export let Json = module (
         };
 
         /// @brief Names the parser and whether it has failed.
-        export override let to_string = func -> string => "Parser(" .. (if (failed) "failed" else "ok") .. ")";
+        export override let to_string = func -> string => "Parser(" + (if (failed) "failed" else "ok") + ")";
     );
 
     /// @brief The first offset at or after `start` that is not JSON whitespace (space, tab, LF, CR), or
@@ -1113,7 +1113,7 @@ export let Json = module (
             prefix = "-";
         }
         let (_, significand) = string.from_utf8(digits);
-        return prefix .. significand .. "e" .. exponent_sum(exponent, exponent_negative, adjustment);
+        return prefix + significand + "e" + exponent_sum(exponent, exponent_negative, adjustment);
     };
 
     /// @brief The decimal text of (-1 if negative) * digits + adjustment, where `digits` has no leading zeros

@@ -32,7 +32,7 @@ export let Test = module (
 
     /// @brief Formats the expected and actual values for an equality failure.
     let mismatch = func(expected: string, actual: string) =>
-        failure.trap("expected <" .. expected .. ">, got <" .. actual .. ">");
+        failure.trap("expected <" + expected + ">, got <" + actual + ">");
 
     /// @brief Checks exact signed 32-bit equality.
     .[Pure, ThreadSafe]
@@ -105,7 +105,7 @@ export let Test = module (
     /// @brief Fails when the type's equals operation reports equality.
     export let assert_not_equal = func<T>(unexpected: T, actual: T) {
         if (unexpected === actual) {
-            failure.trap("expected a value other than <" .. unexpected.to_string() .. ">");
+            failure.trap("expected a value other than <" + unexpected.to_string() + ">");
         }
     };
 
@@ -135,7 +135,7 @@ export let Test = module (
                 return value;
             },
             Result.Err(e) => {
-                trap_with_message("expected Ok, got Err: " .. error.message(e));
+                trap_with_message("expected Ok, got Err: " + error.message(e));
             },
         }
     };

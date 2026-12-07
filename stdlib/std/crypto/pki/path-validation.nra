@@ -86,7 +86,7 @@ export let PathValidation = module (
             verifier = signature_verifier;
         };
 
-        export override let to_string = func -> string => "ValidationOptions(" .. time.to_string() .. ")";
+        export override let to_string = func -> string => "ValidationOptions(" + time.to_string() + ")";
     );
 
     /// @brief A validated path: the certificates from the leaf to the trust anchor, and the outputs of section
@@ -312,10 +312,10 @@ export let PathValidation = module (
             child.tbs_bytes, child.signature);
         last ok = check == SignatureCheck.Valid;
         if (check == SignatureCheck.Invalid) {
-            search.note(error.custom("pki.signature", "invalid signature on " .. child.subject.to_string()));
+            search.note(error.custom("pki.signature", "invalid signature on " + child.subject.to_string()));
         } else if (check == SignatureCheck.UnsupportedAlgorithm) {
             search.note(error.custom("pki.signature", "unsupported signature algorithm "
-                .. oids.name_of(child.signature_algorithm.oid.dotted) .. " on " .. child.subject.to_string()));
+                + oids.name_of(child.signature_algorithm.oid.dotted) + " on " + child.subject.to_string()));
         }
         search.edge_children.append(child);
         search.edge_issuers.append(issuer);
@@ -369,10 +369,10 @@ export let PathValidation = module (
             last is_leaf = i == n;
             // 6.1.3 (a).
             if (!cert.is_valid_at(options.time)) {
-                return failure<ValidatedPath>("pki.validity", "not valid at the validation time: " .. cert.subject.to_string());
+                return failure<ValidatedPath>("pki.validity", "not valid at the validation time: " + cert.subject.to_string());
             }
             if (!cert.issuer.equals(working_issuer.subject)) {
-                return failure<ValidatedPath>("pki.issuer_name", "issuer does not match: " .. cert.subject.to_string());
+                return failure<ValidatedPath>("pki.issuer_name", "issuer does not match: " + cert.subject.to_string());
             }
             check_key(cert, options)?;
             if (options.strict_profile) {
@@ -394,11 +394,11 @@ export let PathValidation = module (
                 }
                 if (comparisons > (MaxNameComparisons as int64)) {
                     return failure<ValidatedPath>("pki.name_constraints", "too many name-constraint comparisons at "
-                        .. cert.subject.to_string());
+                        + cert.subject.to_string());
                 }
                 for (let layer in layers) {
                     if (!name_constraints.satisfies(names, layer)) {
-                        return failure<ValidatedPath>("pki.name_constraints", "name constraints refuse " .. cert.subject.to_string());
+                        return failure<ValidatedPath>("pki.name_constraints", "name constraints refuse " + cert.subject.to_string());
                     }
                 }
             }
@@ -417,7 +417,7 @@ export let PathValidation = module (
                 return failure<ValidatedPath>("pki.policy", "policy tree too large");
             }
             if (explicit_policy <= 0 && tree.is_null) {
-                return failure<ValidatedPath>("pki.policy", "an explicit policy is required at " .. cert.subject.to_string());
+                return failure<ValidatedPath>("pki.policy", "an explicit policy is required at " + cert.subject.to_string());
             }
             if (is_leaf) {
                 break;
@@ -472,13 +472,13 @@ export let PathValidation = module (
             }
             // 6.1.4 (k).
             if (cert.version != 3 || !cert.is_ca()) {
-                return failure<ValidatedPath>("pki.not_ca", "not a CA certificate: " .. cert.subject.to_string());
+                return failure<ValidatedPath>("pki.not_ca", "not a CA certificate: " + cert.subject.to_string());
             }
             // 6.1.4 (l), (m).
             if (!cert.is_self_issued()) {
                 if (max_path_length <= 0) {
                     return failure<ValidatedPath>("pki.path_length", "path length constraint exceeded at "
-                        .. cert.subject.to_string());
+                        + cert.subject.to_string());
                 }
                 max_path_length--;
             }
@@ -494,7 +494,7 @@ export let PathValidation = module (
             match (cert.key_usage) {
                 Optional.Some(ku) => {
                     if (!ku.has(extensions.KeyCertSign)) {
-                        return failure<ValidatedPath>("pki.key_usage", "keyCertSign not set in " .. cert.subject.to_string());
+                        return failure<ValidatedPath>("pki.key_usage", "keyCertSign not set in " + cert.subject.to_string());
                     }
                 },
                 Optional.None => {},
@@ -538,20 +538,20 @@ export let PathValidation = module (
             match (leaf.extended_key_usage) {
                 Optional.Some(eku) => {
                     if (!eku.has(options.purpose) && !eku.has(oids.AnyExtendedKeyUsage)) {
-                        return failure<ValidatedPath>("pki.extended_key_usage", "the leaf's extKeyUsage excludes " .. options.purpose);
+                        return failure<ValidatedPath>("pki.extended_key_usage", "the leaf's extKeyUsage excludes " + options.purpose);
                     }
                 },
                 Optional.None => {},
             }
         }
         if (options.dns_name.byte_length > 0 && !host_name.dns_in(leaf, options.dns_name)) {
-            return failure<ValidatedPath>("pki.host_name", "the leaf does not match " .. options.dns_name);
+            return failure<ValidatedPath>("pki.host_name", "the leaf does not match " + options.dns_name);
         }
         if (options.ip_address.length > 0 && !host_name.ip_in(leaf, options.ip_address)) {
             return failure<ValidatedPath>("pki.host_name", "the leaf does not match the IP address");
         }
         if (options.email_address.byte_length > 0 && !host_name.email_in(leaf, options.email_address)) {
-            return failure<ValidatedPath>("pki.host_name", "the leaf does not match " .. options.email_address);
+            return failure<ValidatedPath>("pki.host_name", "the leaf does not match " + options.email_address);
         }
         let chain: Certificate[list] = new;
         for (let c in path) {
@@ -590,13 +590,13 @@ export let PathValidation = module (
         last key = cert.public_key;
         if ((key.key_algorithm == KeyAlgorithm.Rsa || key.key_algorithm == KeyAlgorithm.RsaPss)
             && key.key_bits() < options.min_rsa_bits) {
-            return failure<Unit>("pki.weak_key", "RSA key below " .. options.min_rsa_bits.to_string() .. " bits in "
-                .. cert.subject.to_string());
+            return failure<Unit>("pki.weak_key", "RSA key below " + options.min_rsa_bits.to_string() + " bits in "
+                + cert.subject.to_string());
         }
         match (key.policy_algorithm()) {
             Optional.Some(alg) => {
                 if (!crypto_policy.allows(alg)) {
-                    return failure<Unit>("pki.weak_key", "key algorithm denied by the crypto policy in " .. cert.subject.to_string());
+                    return failure<Unit>("pki.weak_key", "key algorithm denied by the crypto policy in " + cert.subject.to_string());
                 }
             },
             Optional.None => {},
@@ -608,8 +608,8 @@ export let PathValidation = module (
     let check_critical = func(cert: Certificate) -> Result<Unit> {
         for (let e in cert.extensions) {
             if (e.critical && !processed(e.oid.dotted)) {
-                return failure<Unit>("pki.unknown_critical_extension", "unknown critical extension " .. e.oid.dotted .. " in "
-                    .. cert.subject.to_string());
+                return failure<Unit>("pki.unknown_critical_extension", "unknown critical extension " + e.oid.dotted + " in "
+                    + cert.subject.to_string());
             }
         }
         return Result<Unit>.Ok(Unit.Value);
@@ -656,7 +656,7 @@ export let PathValidation = module (
     /// @brief The RFC 5280 section 4 rules of `strict_profile`.
     let check_profile = func(cert: Certificate, is_leaf: bool, is_anchor: bool) -> Result<Unit> {
         if (cert.serial.length > 20 || cert.serial[0] >= 128 || (cert.serial.length == 1 && cert.serial[0] == 0)) {
-            return failure<Unit>("pki.profile", "serial number must be positive and at most 20 bytes: " .. cert.subject.to_string());
+            return failure<Unit>("pki.profile", "serial number must be positive and at most 20 bytes: " + cert.subject.to_string());
         }
         if (cert.issuer.is_empty()) {
             return failure<Unit>("pki.profile", "empty issuer name");
@@ -678,15 +678,15 @@ export let PathValidation = module (
         match (cert.extension(oids.AuthorityKeyIdentifier)) {
             Optional.Some(e) => {
                 if (e.critical) {
-                    return failure<Unit>("pki.profile", "authorityKeyIdentifier must not be critical: " .. cert.subject.to_string());
+                    return failure<Unit>("pki.profile", "authorityKeyIdentifier must not be critical: " + cert.subject.to_string());
                 }
                 last aki = must(cert.authority_key_identifier);
-                return unless (aki.has_key_identifier) failure<Unit>("pki.profile", "authorityKeyIdentifier needs keyIdentifier: " .. cert.subject.to_string());
+                return unless (aki.has_key_identifier) failure<Unit>("pki.profile", "authorityKeyIdentifier needs keyIdentifier: " + cert.subject.to_string());
                 if (self_signed && is_anchor) {
                     match (cert.subject_key_identifier) {
                         Optional.Some(ski) => {
                             if (!same(ski, aki.key_identifier)) {
-                                return failure<Unit>("pki.profile", "self-signed certificate's key identifiers differ: " .. cert.subject.to_string());
+                                return failure<Unit>("pki.profile", "self-signed certificate's key identifiers differ: " + cert.subject.to_string());
                             }
                         },
                         Optional.None => {},
@@ -695,47 +695,47 @@ export let PathValidation = module (
             },
             Optional.None => {
                 if (!self_signed && !is_anchor && cert.version == 3) {
-                    return failure<Unit>("pki.profile", "authorityKeyIdentifier missing: " .. cert.subject.to_string());
+                    return failure<Unit>("pki.profile", "authorityKeyIdentifier missing: " + cert.subject.to_string());
                 }
             },
         }
         match (cert.extension(oids.SubjectKeyIdentifier)) {
             Optional.Some(e) => {
                 if (e.critical) {
-                    return failure<Unit>("pki.profile", "subjectKeyIdentifier must not be critical: " .. cert.subject.to_string());
+                    return failure<Unit>("pki.profile", "subjectKeyIdentifier must not be critical: " + cert.subject.to_string());
                 }
             },
             Optional.None => {
                 if (cert.is_ca() && (!is_leaf || is_anchor)) {
-                    return failure<Unit>("pki.profile", "CA certificate without subjectKeyIdentifier: " .. cert.subject.to_string());
+                    return failure<Unit>("pki.profile", "CA certificate without subjectKeyIdentifier: " + cert.subject.to_string());
                 }
             },
         }
         match (cert.extension(oids.BasicConstraints)) {
             Optional.Some(e) => {
                 if (cert.is_ca() && !e.critical) {
-                    return failure<Unit>("pki.profile", "basicConstraints must be critical in a CA certificate: " .. cert.subject.to_string());
+                    return failure<Unit>("pki.profile", "basicConstraints must be critical in a CA certificate: " + cert.subject.to_string());
                 }
             },
             Optional.None => {},
         }
         match (cert.extension(oids.NameConstraints)) {
             Optional.Some(e) => {
-                return unless (e.critical) failure<Unit>("pki.profile", "nameConstraints must be critical: " .. cert.subject.to_string());
-                return unless (cert.is_ca()) failure<Unit>("pki.profile", "nameConstraints in an end-entity certificate: " .. cert.subject.to_string());
+                return unless (e.critical) failure<Unit>("pki.profile", "nameConstraints must be critical: " + cert.subject.to_string());
+                return unless (cert.is_ca()) failure<Unit>("pki.profile", "nameConstraints in an end-entity certificate: " + cert.subject.to_string());
             },
             Optional.None => {},
         }
         match (cert.extension(oids.PolicyConstraints)) {
             Optional.Some(e) => {
-                return unless (e.critical) failure<Unit>("pki.profile", "policyConstraints must be critical: " .. cert.subject.to_string());
+                return unless (e.critical) failure<Unit>("pki.profile", "policyConstraints must be critical: " + cert.subject.to_string());
             },
             Optional.None => {},
         }
         match (cert.extension(oids.AuthorityInfoAccess)) {
             Optional.Some(e) => {
                 if (e.critical) {
-                    return failure<Unit>("pki.profile", "authorityInfoAccess must not be critical: " .. cert.subject.to_string());
+                    return failure<Unit>("pki.profile", "authorityInfoAccess must not be critical: " + cert.subject.to_string());
                 }
             },
             Optional.None => {},
@@ -743,12 +743,12 @@ export let PathValidation = module (
         match (cert.key_usage) {
             Optional.Some(ku) => {
                 if (ku.has(extensions.KeyCertSign) && !cert.is_ca()) {
-                    return failure<Unit>("pki.profile", "keyCertSign without cA: " .. cert.subject.to_string());
+                    return failure<Unit>("pki.profile", "keyCertSign without cA: " + cert.subject.to_string());
                 }
                 if (signature_only(cert.public_key.key_algorithm) && (ku.has(extensions.KeyEncipherment)
                     || ku.has(extensions.DataEncipherment) || ku.has(extensions.KeyAgreement)
                     || ku.has(extensions.EncipherOnly) || ku.has(extensions.DecipherOnly))) {
-                    return failure<Unit>("pki.profile", "encipherment or agreement usage on a signature-only key: " .. cert.subject.to_string());
+                    return failure<Unit>("pki.profile", "encipherment or agreement usage on a signature-only key: " + cert.subject.to_string());
                 }
             },
             Optional.None => {},

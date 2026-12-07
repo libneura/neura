@@ -182,8 +182,8 @@ export let Grpc = module (
         };
 
         /// @brief The method and the counts.
-        export override let to_string = func -> string => "ServerStream(" .. request.path.to_string() .. ", "
-            .. (sent.length + sent_count).to_string() .. " sent)";
+        export override let to_string = func -> string => "ServerStream(" + request.path.to_string() + ", "
+            + (sent.length + sent_count).to_string() + " sent)";
 
         /// @brief The next message from the wire.
         let receive_live = func(stream: h2.H2ServerStream) -> optional.Optional<uint8[list]> {
@@ -248,7 +248,7 @@ export let Grpc = module (
             // The client reset the call, closed the connection, or the connection failed: nobody is left to answer.
             client_gone = true;
             failure = optional.Optional<statuses.RpcStatus>.Some(statuses.of(statuses.Code.Cancelled,
-                "the client is gone: " .. errors.message(problem)));
+                "the client is gone: " + errors.message(problem)));
         };
 
         /// @brief Sends the response header fields once; false when that failed.
@@ -275,7 +275,7 @@ export let Grpc = module (
         let response_fields = func -> (string, string)[list] {
             last fields: (string, string)[list] = new;
             fields.append((":status", "200"));
-            fields.append(("content-type", calls.GrpcContentType .. "+" .. subtype));
+            fields.append(("content-type", calls.GrpcContentType + "+" + subtype));
             return fields;
         };
     );
@@ -412,7 +412,7 @@ export let Grpc = module (
             -> Result<Unit> => h2.serve_streams(transport, new bound(serve_stream), settings);
 
         /// @brief The number of methods.
-        export override let to_string = func -> string => "GrpcServer(" .. paths.length.to_string() .. " methods)";
+        export override let to_string = func -> string => "GrpcServer(" + paths.length.to_string() + " methods)";
 
         /// @brief Serves one call of `serve_connection`.
         let serve_stream = func(stream: h2.H2ServerStream) -> Result<Unit> {
@@ -446,7 +446,7 @@ export let Grpc = module (
                 }
             }
             if (index < 0) {
-                answer_early(stream, subtype, statuses.of(statuses.Code.Unimplemented, "unknown method " .. key));
+                answer_early(stream, subtype, statuses.of(statuses.Code.Unimplemented, "unknown method " + key));
                 return Result<Unit>.Ok(Unit.Value);
             }
             match (call.timeout) {
@@ -505,7 +505,7 @@ export let Grpc = module (
         let answer_early = func(stream: h2.H2ServerStream, subtype: string, status: statuses.RpcStatus) {
             last fields: (string, string)[list] = new;
             fields.append((":status", "200"));
-            fields.append(("content-type", calls.GrpcContentType .. "+" .. subtype));
+            fields.append(("content-type", calls.GrpcContentType + "+" + subtype));
             for (let pair in statuses.to_trailers(status).entries()) {
                 fields.append(pair);
             }
@@ -532,7 +532,7 @@ export let Grpc = module (
                     return run(i, request);
                 }
             }
-            return calls.status_response(statuses.of(statuses.Code.Unimplemented, "unknown method " .. key));
+            return calls.status_response(statuses.of(statuses.Code.Unimplemented, "unknown method " + key));
         };
 
         /// @brief Runs handler `index`.
@@ -541,7 +541,7 @@ export let Grpc = module (
                 optional.Optional.Some(service) => {
                     if (request.messages.length != 1) {
                         return calls.status_response(statuses.of(statuses.Code.Unimplemented,
-                            "unary method received " .. request.messages.length.to_string() .. " messages"));
+                            "unary method received " + request.messages.length.to_string() + " messages"));
                     }
                     return match (service.call(request)) {
                         Result.Ok(response) => response,
@@ -684,7 +684,7 @@ export let Grpc = module (
             last response = ok_response(call(calls.unary_request(path, message, call_metadata, budget))?)?;
             if (response.messages.length != 1) {
                 return Result<uint8[list]>.Err(statuses.error(statuses.Code.Unimplemented,
-                    "unary method answered " .. response.messages.length.to_string() .. " messages"));
+                    "unary method answered " + response.messages.length.to_string() + " messages"));
             }
             return Result<uint8[list]>.Ok(response.messages[0]);
         };
@@ -704,7 +704,7 @@ export let Grpc = module (
             new ClientStream(new bound(call), path, call_metadata);
 
         /// @brief The authority and subtype.
-        export override let to_string = func -> string => "GrpcChannel(" .. authority .. ", " .. subtype .. ")";
+        export override let to_string = func -> string => "GrpcChannel(" + authority + ", " + subtype + ")";
     );
 
     /// @brief The client's side of a streaming call over a whole-body exchange: `send` queues requests,
@@ -773,8 +773,8 @@ export let Grpc = module (
         };
 
         /// @brief The method and queued count.
-        export override let to_string = func -> string => "ClientStream(" .. path.to_string() .. ", "
-            .. outgoing.length.to_string() .. " queued)";
+        export override let to_string = func -> string => "ClientStream(" + path.to_string() + ", "
+            + outgoing.length.to_string() + " queued)";
     );
 
     /// @brief The client's side of a call of any kind (`GrpcChannel.open_call`): `send` and `close_send` for the
@@ -985,8 +985,8 @@ export let Grpc = module (
         export let trailers = func -> meta.Metadata => trailer_metadata;
 
         /// @brief The method and whether the call ended.
-        export override let to_string = func -> string => "ClientCall(" .. path.to_string() .. ", "
-            .. (if (optional.is_some<statuses.RpcStatus>(outcome)) "ended" else "open") .. ")";
+        export override let to_string = func -> string => "ClientCall(" + path.to_string() + ", "
+            + (if (optional.is_some<statuses.RpcStatus>(outcome)) "ended" else "open") + ")";
 
         /// @brief The next message of a live call.
         let receive_live = func(stream: h2.H2Stream) -> Result<optional.Optional<uint8[list]>> {
@@ -1072,8 +1072,8 @@ export let Grpc = module (
                     },
                     optional.Optional.None => {
                         outcome = optional.Optional<statuses.RpcStatus>.Some(statuses.of(statuses.Code.Internal,
-                            "grpc-encoding " .. optional.value_or<string>(head.header("grpc-encoding"), "")
-                            .. " is not supported"));
+                            "grpc-encoding " + optional.value_or<string>(head.header("grpc-encoding"), "")
+                            + " is not supported"));
                     },
                 }
             }
@@ -1143,8 +1143,8 @@ export let Grpc = module (
         started: optional.Optional<Duration>) -> statuses.RpcStatus {
         if (is_wait(problem, errors.IoErrorKind.TimedOut) && optional.is_some<Duration>(timeout)) {
             return statuses.of(statuses.Code.DeadlineExceeded, "deadline exceeded: "
-                .. timeouts.format(optional.expect<Duration>(timeout, "the timeout")) .. " passed in a wait ("
-                .. wait_message(problem) .. ")");
+                + timeouts.format(optional.expect<Duration>(timeout, "the timeout")) + " passed in a wait ("
+                + wait_message(problem) + ")");
         }
         if (is_wait(problem, errors.IoErrorKind.Cancelled)) {
             return if (deadline_passed(timeout, started))
@@ -1239,7 +1239,7 @@ export let Grpc = module (
         export override let hash_code = func -> uint32 => strings.hash(text);
 
         /// @brief `http.h2_reset CODE: message`.
-        export override let to_string = func -> string => engine_code .. " " .. error_code.to_string() .. ": " .. text;
+        export override let to_string = func -> string => engine_code + " " + error_code.to_string() + ": " + text;
     );
 
     /// @brief `problem` with the RST_STREAM error code of `stream`, when the peer reset it.
@@ -1263,7 +1263,7 @@ export let Grpc = module (
         return match (response_codec.decode(bytes)) {
             Result.Ok(value) => Result<Resp>.Ok(value),
             Result.Err(e) => Result<Resp>.Err(statuses.error(statuses.Code.Internal, "error parsing response: "
-                .. errors.message(e))),
+                + errors.message(e))),
         };
     };
 
@@ -1378,7 +1378,7 @@ export let Grpc = module (
         };
 
         /// @brief "H2Transport(CLIENT)".
-        export override let to_string = func -> string => "H2Transport(" .. client.to_string() .. ")";
+        export override let to_string = func -> string => "H2Transport(" + client.to_string() + ")";
     );
 
     /// @brief A channel over `client`, for the content subtype `subtype` (such as "proto").
@@ -1470,7 +1470,7 @@ export let Grpc = module (
     /// @brief The subtype after `prefix+` in a content type, `proto` when absent.
     let subtype_of = func(content_type: string, prefix: string) -> string {
         last lower = strings.to_ascii_lower(content_type);
-        if (strings.starts_with(lower, prefix .. "+")) {
+        if (strings.starts_with(lower, prefix + "+")) {
             last rest = lower.slice(prefix.byte_length + 1, lower.byte_length);
             last semi = strings.index_of(rest, ";");
             return if (semi < 0) rest else rest.slice(0, semi);
@@ -1482,7 +1482,7 @@ export let Grpc = module (
     let web_response = func(response: calls.RpcResponse, prefix: string, subtype: string, text: bool)
         -> calls.WireResponse {
         last headers: (string, string)[list] = new;
-        headers.append(("content-type", prefix .. "+" .. subtype));
+        headers.append(("content-type", prefix + "+" + subtype));
         for (let pair in response.headers.entries()) {
             headers.append(pair);
         }

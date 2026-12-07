@@ -266,7 +266,7 @@ export let Jwk = module (
         /// @see [Std.Crypto.Token.Jwk](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Jwk)
         .Since("0.3.0")
         export override let to_string = func -> string =>
-            "RsaKey(" .. jose_algorithm() .. ", " .. public_key.bits().to_string() .. " bits)";
+            "RsaKey(" + jose_algorithm() + ", " + public_key.bits().to_string() + " bits)";
     );
 
     /// @brief An EC verification key bound to the JWS algorithm of its curve.
@@ -309,7 +309,7 @@ export let Jwk = module (
         /// @brief Displays the JOSE algorithm name.
         /// @see [Std.Crypto.Token.Jwk](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Jwk)
         .Since("0.3.0")
-        export override let to_string = func -> string => "EcKey(" .. jose_algorithm() .. ")";
+        export override let to_string = func -> string => "EcKey(" + jose_algorithm() + ")";
     );
 
     /// @brief An Ed25519 verification key for EdDSA in JWS (RFC 8037).
@@ -341,7 +341,7 @@ export let Jwk = module (
         /// @see [Std.Crypto.Token.Jwk](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Jwk)
         .[NoDiscard, Since("0.3.0")]
         export let thumbprint = func -> uint8[list] {
-            last canonical = "{\"crv\":\"Ed25519\",\"kty\":\"OKP\",\"x\":" .. jose.quote(jose.encode(public_key.to_bytes())) .. "}";
+            last canonical = "{\"crv\":\"Ed25519\",\"kty\":\"OKP\",\"x\":" + jose.quote(jose.encode(public_key.to_bytes())) + "}";
             return sha2.sha256(words.utf8(canonical));
         };
 

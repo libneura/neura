@@ -49,7 +49,7 @@ export let Baggage = module (
         /// @brief The encoded form, `key` or `key=value`.
         .NoDiscard
         export let to_header = func -> string => match (value) {
-            Optional.Some(text) => key .. "=" .. encode(text),
+            Optional.Some(text) => key + "=" + encode(text),
             Optional.None => key,
         };
 
@@ -103,9 +103,9 @@ export let Baggage = module (
         /// @brief The encoded member, `key=value;prop;prop=value`, without spaces.
         .NoDiscard
         export let to_header = func -> string {
-            let text = key .. "=" .. encode(value);
+            let text = key + "=" + encode(value);
             for (let p in props) {
-                text ..= ";" .. p.to_header();
+                text += ";" + p.to_header();
             }
             return text;
         };
@@ -208,7 +208,7 @@ export let Baggage = module (
                 if (count == MaxMembers || text.byte_length + added > MaxBytes) {
                     break;
                 }
-                text ..= (if (count > 0) "," else "") .. member;
+                text += (if (count > 0) "," else "") + member;
                 count++;
             }
             return text;
@@ -238,7 +238,7 @@ export let Baggage = module (
         };
 
         /// @brief Text such as "Baggage(3 members)".
-        export override let to_string = func -> string => "Baggage(" .. members.length.to_string() .. " members)";
+        export override let to_string = func -> string => "Baggage(" + members.length.to_string() + " members)";
     );
 
     /// @brief A baggage with no members.
@@ -267,14 +267,14 @@ export let Baggage = module (
                     return fail(start, "a list-member has no '='");
                 }
                 last key = trim_ows(first.slice(0, eq));
-                return unless (headers.is_token(key)) fail(start, "the key '" .. key .. "' is not a token");
+                return unless (headers.is_token(key)) fail(start, "the key '" + key + "' is not a token");
                 let value = "";
                 match (decode(trim_ows(first.slice(eq + 1, first.byte_length)))) {
                     Optional.Some(text) => {
                         value = text;
                     },
                     Optional.None => {
-                        return fail(start, "the value of '" .. key .. "' is not baggage-octets or percent-encoding");
+                        return fail(start, "the value of '" + key + "' is not baggage-octets or percent-encoding");
                     },
                 }
                 last props: Property[list] = new;
@@ -282,7 +282,7 @@ export let Baggage = module (
                     last prop = parts[i];
                     last peq = strings.index_of(prop, "=");
                     last pkey = trim_ows(if (peq < 0) prop else prop.slice(0, peq));
-                    return unless (headers.is_token(pkey)) fail(start, "a property key of '" .. key .. "' is not a token");
+                    return unless (headers.is_token(pkey)) fail(start, "a property key of '" + key + "' is not a token");
                     if (peq < 0) {
                         props.append(new Property(pkey, Optional<string>.None));
                     } else {
@@ -292,7 +292,7 @@ export let Baggage = module (
                                 props.append(new Property(pkey, pvalue));
                             },
                             Optional.None => {
-                                return fail(start, "a property value of '" .. key .. "' is invalid");
+                                return fail(start, "a property value of '" + key + "' is invalid");
                             },
                         }
                     }
@@ -358,5 +358,5 @@ export let Baggage = module (
     /// @brief A parse error at `offset`.
     let fail = func(offset: int, text: string) -> Result<Baggage> =>
         Result<Baggage>.Err(errors.Error.Parse { kind: errors.ParseErrorKind.Syntax, offset: offset,
-            message: "baggage: " .. text });
+            message: "baggage: " + text });
 );

@@ -81,7 +81,7 @@ export let JweJson = module (
         match (json.member(members, name)) {
             Optional.None => Result<(string, json.JsonValue)[list]>.Ok(new),
             Optional.Some(json.JsonValue.Object(object)) => Result<(string, json.JsonValue)[list]>.Ok(object),
-            _ => jose.fail<(string, json.JsonValue)[list]>(InvalidJwe, "JWE " .. name .. " must be a JSON object"),
+            _ => jose.fail<(string, json.JsonValue)[list]>(InvalidJwe, "JWE " + name + " must be a JSON object"),
         };
 
     let protected_members = func(encoded: string) -> Result<(string, json.JsonValue)[list]> {
@@ -211,7 +211,7 @@ export let JweJson = module (
             Optional.Some(encoded) => {
                 last external_aad = jose.decode(encoded, InvalidJwe, "invalid external JWE AAD")?;
                 return Result<Envelope>.Ok(new Envelope(recipient.members, recipient.encrypted_key, iv, ciphertext, tag,
-                    words.utf8(protected_segment .. "." .. encoded), external_aad));
+                    words.utf8(protected_segment + "." + encoded), external_aad));
             },
         }
     };

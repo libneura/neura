@@ -267,7 +267,7 @@ export let HashCore = module (
         };
 
         /// @brief Names the table and its entry count.
-        export override let to_string = func -> string => "HashCore(" .. count.to_string() .. " entries)";
+        export override let to_string = func -> string => "HashCore(" + count.to_string() + " entries)";
     );
 
     /// @brief The table size for `capacity` entries: the smallest power of two at

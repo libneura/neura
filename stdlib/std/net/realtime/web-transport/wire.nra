@@ -176,7 +176,7 @@ export let Wire = module (
         .NoDiscard
         export let read_bytes = func(count: int) -> Result<uint8[list]> {
             if (count < 0 || bytes.length - offset < count) {
-                return truncated<uint8[list]>("expected " .. count.to_string() .. " bytes", offset);
+                return truncated<uint8[list]>("expected " + count.to_string() + " bytes", offset);
             }
             last out: uint8[list] = new;
             for (let i = 0; i < count; i++) {
@@ -199,7 +199,7 @@ export let Wire = module (
 
         /// @brief The offset and length.
         export override let to_string = func -> string =>
-            "WireReader(" .. offset.to_string() .. " of " .. bytes.length.to_string() .. ")";
+            "WireReader(" + offset.to_string() + " of " + bytes.length.to_string() + ")";
     );
 
     /// @brief The header of a unidirectional WebTransport stream for the session: 0x54 and the session ID. An
@@ -229,7 +229,7 @@ export let Wire = module (
         last start = reader.offset;
         last kind = reader.read_varint()?;
         if (kind != (if (bidirectional) BidiSignal else UniStreamType)) {
-            return syntax<int64>("not a WebTransport stream: type " .. kind.to_string(), start);
+            return syntax<int64>("not a WebTransport stream: type " + kind.to_string(), start);
         }
         last at = reader.offset;
         last session = reader.read_varint()?;
@@ -264,7 +264,7 @@ export let Wire = module (
 
         /// @brief The session and payload length.
         export override let to_string = func -> string =>
-            "Datagram(session " .. session.to_string() .. ", " .. payload.length.to_string() .. " bytes)";
+            "Datagram(session " + session.to_string() + ", " + payload.length.to_string() + " bytes)";
     );
 
     /// @brief Reads an HTTP/3 datagram. A quarter stream ID above 2^60 - 1 fails (RFC 9297 section 2.1).
@@ -302,7 +302,7 @@ export let Wire = module (
         export override let hash_code = func -> uint32 => hashing.combine(code, strings.hash(message));
 
         /// @brief `code: message`.
-        export override let to_string = func -> string => code.to_string() .. ": " .. message;
+        export override let to_string = func -> string => code.to_string() + ": " + message;
     );
 
     /// @brief The WT_CLOSE_SESSION capsule (type 0x2843, length, code, message). A message over 1024 bytes
@@ -331,11 +331,11 @@ export let Wire = module (
         last reader = new WireReader(bytes);
         last kind = reader.read_varint()?;
         if (kind != CloseSessionCapsule) {
-            return syntax<SessionClose>("not a WT_CLOSE_SESSION capsule: type " .. kind.to_string(), 0);
+            return syntax<SessionClose>("not a WT_CLOSE_SESSION capsule: type " + kind.to_string(), 0);
         }
         last length = reader.read_varint()?;
         if (length < 4 || length > ((4 + MaxCloseMessageBytes) as uint64)) {
-            return syntax<SessionClose>("WT_CLOSE_SESSION length " .. length.to_string() .. " out of range", 0);
+            return syntax<SessionClose>("WT_CLOSE_SESSION length " + length.to_string() + " out of range", 0);
         }
         last code = reader.read_uint32()?;
         last text = reader.read_bytes((length as int) - 4)?;

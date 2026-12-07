@@ -55,11 +55,11 @@ export let Urn = module (
         /// URN-equivalence compares (RFC 8141 section 3.1). Percent-encoded bytes are not decoded.
         .Pure
         export let equivalence_key = func -> string =>
-            "urn:" .. strings.to_ascii_lower(nid) .. ":" .. uppercase_triplets(nss);
+            "urn:" + strings.to_ascii_lower(nid) + ":" + uppercase_triplets(nss);
 
         /// @brief The assigned name `urn:<NID>:<NSS>` as written, without the optional components.
         .Pure
-        export let assigned_name = func -> string => scheme .. ":" .. nid .. ":" .. nss;
+        export let assigned_name = func -> string => scheme + ":" + nid + ":" + nss;
 
         /// @brief The NSS with percent-encoding decoded. Errors as in PercentEncoding.decode.
         .NoDiscard
@@ -192,20 +192,20 @@ export let Urn = module (
     let check_component = func(component: string, start: int, set: percent.EncodeSet, name: string) -> Result<int> {
         if (component.byte_length == 0) {
             return Result<int>.Err(Error.Parse {
-                kind: ParseErrorKind.Syntax, offset: start, message: "empty " .. name
+                kind: ParseErrorKind.Syntax, offset: start, message: "empty " + name
             });
         }
         last first = component.byte_at(0);
         if (first == 47 || first == 63) {
             return Result<int>.Err(Error.Parse {
-                kind: ParseErrorKind.Syntax, offset: start, message: name .. " starts with '/' or '?'"
+                kind: ParseErrorKind.Syntax, offset: start, message: name + " starts with '/' or '?'"
             });
         }
         last bad = percent.first_invalid(component, set);
         if (bad >= 0) {
             return Result<int>.Err(Error.Parse {
                 kind: ParseErrorKind.InvalidCharacter, offset: start + bad,
-                message: "character not allowed in the " .. name
+                message: "character not allowed in the " + name
             });
         }
         return Result<int>.Ok(0);
@@ -219,14 +219,14 @@ export let Urn = module (
         let i = 0;
         while (i < length) {
             if (percent.is_triplet(text, i)) {
-                result ..= text.slice(copied, i) .. strings.to_ascii_upper(text.slice(i, i + 3));
+                result += text.slice(copied, i) + strings.to_ascii_upper(text.slice(i, i + 3));
                 i += 3;
                 copied = i;
             } else {
                 i++;
             }
         }
-        return result .. text.slice(copied, length);
+        return result + text.slice(copied, length);
     };
 
     /// @brief A parse failure.

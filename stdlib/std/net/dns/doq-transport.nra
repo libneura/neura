@@ -95,7 +95,7 @@ export let DoqTransport = module (
         };
 
         /// @brief Text such as "DoqTransport(192.0.2.53:853)".
-        export override let to_string = func -> string => "DoqTransport(" .. server.to_string() .. ")";
+        export override let to_string = func -> string => "DoqTransport(" + server.to_string() + ")";
 
         /// @brief Connects, exchanges `payload` on one stream, and closes the connection whatever the outcome.
         let quic_exchange = func(payload: uint8[list]) -> Result<uint8[list]> {
@@ -107,7 +107,7 @@ export let DoqTransport = module (
                     id = connection;
                     if (protocol != Alpn) {
                         let _ = quic.close(id, 0, "", 1);
-                        return failure(11, "the server selected ALPN \"" .. protocol .. "\"");
+                        return failure(11, "the server selected ALPN \"" + protocol + "\"");
                     }
                 },
                 quic.ConnectionOutcome.Error(code) => {
@@ -140,13 +140,13 @@ export let DoqTransport = module (
                     }
                     // A count the query cannot have is the host's error, never trusted.
                     if (count < 0 || count > payload.length) {
-                        return (failure_of(errors.IoErrorKind.Other, "the query write reported " .. count.to_string()
-                            .. " of " .. payload.length.to_string() .. " bytes sent"), NoError);
+                        return (failure_of(errors.IoErrorKind.Other, "the query write reported " + count.to_string()
+                            + " of " + payload.length.to_string() + " bytes sent"), NoError);
                     }
                     // A write ends short only when its limit or a cancel stopped it.
                     if (count != payload.length) {
-                        return (failure(12, "sent " .. count.to_string() .. " of " .. payload.length.to_string()
-                            .. " query bytes within 0.5 s"), NoError);
+                        return (failure(12, "sent " + count.to_string() + " of " + payload.length.to_string()
+                            + " query bytes within 0.5 s"), NoError);
                     }
                 },
                 quic.WriteOutcome.Error(code) => {
@@ -197,7 +197,7 @@ export let DoqTransport = module (
                 // An error code outside uint32 is no host error, and never trusted.
                 if (code < 0 || code > 4294967295) {
                     return (failure_of(errors.IoErrorKind.Other, "reading the reply: the host answered error code "
-                        .. code.to_string()), NoError);
+                        + code.to_string()), NoError);
                 }
                 return (failure(code as uint32, if (code == 12) "no complete reply within 5 s" else "reading the reply"),
                     NoError);
@@ -209,31 +209,31 @@ export let DoqTransport = module (
         /// 17, at the server's stream limit) is `ConnectionReset`.
         let failure = func(code: uint32, step: string) -> Result<uint8[list]> {
             last kind = if (code == 17) 11 else code;
-            return Result<uint8[list]>.Err(host_error.io(kind, "DoQ exchange failed: " .. step, server.to_string()));
+            return Result<uint8[list]>.Err(host_error.io(kind, "DoQ exchange failed: " + step, server.to_string()));
         };
 
         /// @brief The failure of a call on the open connection: code 1 is a connection the provider no longer
         /// holds, `Closed`, as `Std.Net.Quic` reports it.
         let on_connection = func(code: uint32, step: string) -> Result<uint8[list]> =>
-            if (code == 1) failure_of(errors.IoErrorKind.Closed, step .. ": the connection is closed") else failure(code, step);
+            if (code == 1) failure_of(errors.IoErrorKind.Closed, step + ": the connection is closed") else failure(code, step);
 
         /// @brief A failure of `kind`, which no host code stands for here.
         let failure_of = func(kind: errors.IoErrorKind, step: string) -> Result<uint8[list]> =>
-            Result<uint8[list]>.Err(errors.Error.Io { kind: kind, message: "DoQ exchange failed: " .. step,
+            Result<uint8[list]>.Err(errors.Error.Io { kind: kind, message: "DoQ exchange failed: " + step,
                 path: server.to_string() });
 
         /// @brief The server ended the stream (1) or the connection (2, 3) with `code`: `ConnectionReset`.
         let ended = func(ending: int, code: int64) -> Result<uint8[list]> {
             if (ending == 1) {
-                return failure(11, "the server reset the stream with application error " .. code.to_string());
+                return failure(11, "the server reset the stream with application error " + code.to_string());
             }
             if (ending == 2) {
-                return failure(11, "the server closed the connection with application error " .. code.to_string());
+                return failure(11, "the server closed the connection with application error " + code.to_string());
             }
             if (ending == 3) {
-                return failure(11, "the connection closed with transport error " .. code.to_string());
+                return failure(11, "the connection closed with transport error " + code.to_string());
             }
-            return failure(11, "the stream ended with " .. ending.to_string());
+            return failure(11, "the stream ended with " + ending.to_string());
         };
     );
 

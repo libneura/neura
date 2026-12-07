@@ -128,16 +128,16 @@ export let Sql = module (
 
         /// @brief "sql." and the kind in lower case with underscores, such as sql.constraint_violation.
         .Pure
-        export override let code = func -> string => "sql." .. kind_code(kind);
+        export override let code = func -> string => "sql." + kind_code(kind);
 
         /// @brief The kind, the action and the detail, such as
         /// "ConstraintViolation: execute: UNIQUE constraint failed: parts.code".
         .Pure
         export override let message = func -> string {
             if (detail == "") {
-                return kind.to_string() .. ": " .. action;
+                return kind.to_string() + ": " + action;
             }
-            return kind.to_string() .. ": " .. action .. ": " .. detail;
+            return kind.to_string() + ": " + action + ": " + detail;
         };
 
         /// @brief Equal when kind, action and detail are.
@@ -251,7 +251,7 @@ export let Sql = module (
 
     /// @brief The error of an operation on a closed connection, transaction or cursor.
     let closed = func(what: string, action: string) -> errors.Error =>
-        failure(ErrorKind.InvalidInput, action, "the " .. what .. " is closed");
+        failure(ErrorKind.InvalidInput, action, "the " + what + " is closed");
 
     /// @brief Ok of Unit.
     let done = func -> Result<Unit> => Result<Unit>.Ok(Unit.Value);
@@ -388,8 +388,8 @@ export let Sql = module (
             ValueKind.Bool => if (integer == 1) "true" else "false",
             ValueKind.Int => integer.to_string(),
             ValueKind.Float => real.to_string(),
-            ValueKind.Text => "'" .. doubled_quotes(characters) .. "'",
-            ValueKind.Bytes => "X'" .. hexadecimal(octets) .. "'",
+            ValueKind.Text => "'" + doubled_quotes(characters) + "'",
+            ValueKind.Bytes => "X'" + hexadecimal(octets) + "'",
         };
     );
 
@@ -423,7 +423,7 @@ export let Sql = module (
         let start = 0;
         for (let i in 0 .. text.byte_length) {
             if (text.byte_at(i) == 39) {
-                out ..= text.slice(start, i + 1) .. "'";
+                out += text.slice(start, i + 1) + "'";
                 start = i + 1;
             }
         }
@@ -450,7 +450,7 @@ export let Sql = module (
         variadic.Argument.Signed(number) => Result<Value>.Ok(int_value(number)),
         variadic.Argument.Unsigned(number) => if (number > 9223372036854775807)
             Result<Value>.Err(failure(ErrorKind.InvalidInput, "parameter",
-                "$" .. position.to_string() .. " is above the int64 range"))
+                "$" + position.to_string() + " is above the int64 range"))
             else Result<Value>.Ok(int_value(number as int64)),
         variadic.Argument.Floating16(number) => Result<Value>.Ok(float_value(number as float64)),
         variadic.Argument.BFloating16(number) => Result<Value>.Ok(float_value(number as float64)),
@@ -460,7 +460,7 @@ export let Sql = module (
         variadic.Argument.Object(item) => if (item is Value)
             Result<Value>.Ok(item as Value)
             else Result<Value>.Err(failure(ErrorKind.InvalidInput, "parameter",
-                "$" .. position.to_string() .. " is an object that is not an sql.Value")),
+                "$" + position.to_string() + " is an object that is not an sql.Value")),
     };
 
     /// @brief The values of variadic arguments.
@@ -531,7 +531,7 @@ export let Sql = module (
         };
 
         /// @brief A fixed description.
-        export override let to_string = func -> string => "Wire(" .. kinds.length.to_string() .. " values)";
+        export override let to_string = func -> string => "Wire(" + kinds.length.to_string() + " values)";
     );
 
     /// @brief The values the host sent, in order.
@@ -652,7 +652,7 @@ export let Sql = module (
         for (let i in 0 .. text.byte_length) {
             last b = text.byte_at(i);
             if (b >= 65 && b <= 90) {
-                out ..= text.slice(start, i) .. "abcdefghijklmnopqrstuvwxyz".slice((b - 65) as int, (b - 64) as int);
+                out += text.slice(start, i) + "abcdefghijklmnopqrstuvwxyz".slice((b - 65) as int, (b - 64) as int);
                 start = i + 1;
             }
         }
@@ -692,7 +692,7 @@ export let Sql = module (
         export let value = func(name: string) -> Result<Value> {
             last index = header.index_of(name);
             if (index < 0) {
-                return Result<Value>.Err(failure(ErrorKind.NotFound, "row", "no column named " .. name));
+                return Result<Value>.Err(failure(ErrorKind.NotFound, "row", "no column named " + name));
             }
             return Result<Value>.Ok(cells[index]);
         };
@@ -727,7 +727,7 @@ export let Sql = module (
                     Optional.None => Result<Optional<int32>>.Ok(Optional<int32>.None),
                     Optional.Some(number) => if (number < -2147483648 || number > 2147483647)
                         Result<Optional<int32>>.Err(failure(ErrorKind.InvalidInput, "row",
-                            "column " .. name .. " holds " .. number.to_string() .. ", outside the int32 range"))
+                            "column " + name + " holds " + number.to_string() + ", outside the int32 range"))
                         else Result<Optional<int32>>.Ok(Optional<int32>.Some(number as int32)),
                 },
             };
@@ -841,9 +841,9 @@ export let Sql = module (
         export override let to_string = func -> string {
             let out = "Row(";
             for (let i in 0 .. cells.length) {
-                out ..= (if (i == 0) "" else ", ") .. header.names[i] .. "=" .. cells[i].to_string();
+                out += (if (i == 0) "" else ", ") + header.names[i] + "=" + cells[i].to_string();
             }
-            return out .. ")";
+            return out + ")";
         };
     );
 
@@ -852,14 +852,14 @@ export let Sql = module (
         Result.Err(problem) => Result<T>.Err(problem),
         Result.Ok(found) => match (found) {
             Optional.Some(item) => Result<T>.Ok(item),
-            Optional.None => Result<T>.Err(failure(ErrorKind.InvalidInput, "row", "column " .. name .. " is NULL")),
+            Optional.None => Result<T>.Err(failure(ErrorKind.InvalidInput, "row", "column " + name + " is NULL")),
         },
     };
 
     /// @brief The error of a value that does not convert to `wanted`.
     let mismatch = func(name: string, cell: Value, wanted: string) -> errors.Error =>
         failure(ErrorKind.InvalidInput, "row",
-            "column " .. name .. " holds a " .. cell.kind.to_string() .. " value, not " .. wanted);
+            "column " + name + " holds a " + cell.kind.to_string() + " value, not " + wanted);
 
     // ---------------------------------------------------------------------------------------------------
     // Statements, shared by connections and transactions
@@ -988,7 +988,7 @@ export let Sql = module (
 
         /// @brief The pool's name, such as "Pool(main)"; the host keeps its URL and password.
         .Pure
-        export override let to_string = func -> string => "Pool(" .. name .. ")";
+        export override let to_string = func -> string => "Pool(" + name + ")";
 
         /// @brief Equal names.
         .Pure
@@ -1009,7 +1009,7 @@ export let Sql = module (
     export let pool = func(name: string) -> Result<Pool> {
         return match (host_pool(name)) {
             DoneOutcome.Ok => Result<Pool>.Ok(new Pool(name)),
-            DoneOutcome.Error(code) => Result<Pool>.Err(host_failure(code, "pool " .. name)),
+            DoneOutcome.Error(code) => Result<Pool>.Err(host_failure(code, "pool " + name)),
         };
     };
 
@@ -1149,7 +1149,7 @@ export let Sql = module (
         /// @brief The pool and state, such as "Connection(main, open)"; never the URL or a password.
         .Pure
         export override let to_string = func -> string =>
-            "Connection(" .. pool_name .. (if (open_now) ", open)" else ", closed)");
+            "Connection(" + pool_name + (if (open_now) ", open)" else ", closed)");
     );
 
     /// @brief A transaction. It ends by `commit` or by `close`: `close` without a commit rolls back; after a
@@ -1275,7 +1275,7 @@ export let Sql = module (
         /// @brief The pool and state, such as "Transaction(main, active)".
         .Pure
         export override let to_string = func -> string =>
-            "Transaction(" .. pool_name .. (if (active) ", active)" else ", ended)");
+            "Transaction(" + pool_name + (if (active) ", active)" else ", ended)");
     );
 
     /// @brief Runs `body` in a transaction of its own connection: commits when it returns Ok, rolls back when
@@ -1376,6 +1376,6 @@ export let Sql = module (
         /// @brief The columns and state, such as "Cursor(id, name; open)".
         .Pure
         export override let to_string = func -> string =>
-            "Cursor(" .. columns.to_string() .. (if (open_now) "; open)" else "; closed)");
+            "Cursor(" + columns.to_string() + (if (open_now) "; open)" else "; closed)");
     );
 );

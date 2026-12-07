@@ -61,7 +61,7 @@ export let AlgorithmIdentifier = module (
         export override let hash_code = func -> uint32 => der.hash_range(der_bytes, 0, der_bytes.length);
 
         /// @brief "AlgorithmIdentifier(<name>)".
-        export override let to_string = func -> string => "AlgorithmIdentifier(" .. oids.name_of(oid.dotted) .. ")";
+        export override let to_string = func -> string => "AlgorithmIdentifier(" + oids.name_of(oid.dotted) + ")";
     );
 
     /// @brief RSASSA-PSS-params (RFC 4055, section 3.1), with the defaults filled in.

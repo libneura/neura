@@ -67,21 +67,21 @@ export let GeneralName = module (
         export override let to_string = func -> string {
             match (kind) {
                 GeneralNameKind.DnsName => {
-                    return "DNS:" .. text;
+                    return "DNS:" + text;
                 },
                 GeneralNameKind.Rfc822Name => {
-                    return "email:" .. text;
+                    return "email:" + text;
                 },
                 GeneralNameKind.Uri => {
-                    return "URI:" .. text;
+                    return "URI:" + text;
                 },
                 GeneralNameKind.IpAddress => {
-                    return "IP:" .. ip_text(bytes);
+                    return "IP:" + ip_text(bytes);
                 },
                 GeneralNameKind.DirectoryName => {
                     match (directory) {
                         Optional.Some(n) => {
-                            return "DirName:" .. n.to_string();
+                            return "DirName:" + n.to_string();
                         },
                         Optional.None => {
                             return "DirName:";
@@ -89,13 +89,13 @@ export let GeneralName = module (
                     }
                 },
                 GeneralNameKind.RegisteredId => {
-                    return "RID:" .. oid_text(oid);
+                    return "RID:" + oid_text(oid);
                 },
                 GeneralNameKind.OtherName => {
-                    return "othername:" .. oid_text(oid);
+                    return "othername:" + oid_text(oid);
                 },
                 _ => {
-                    return "other:" .. hex.encode(bytes);
+                    return "other:" + hex.encode(bytes);
                 },
             }
             return "";
@@ -122,7 +122,7 @@ export let GeneralName = module (
         }
         if (bytes.length == 8 || bytes.length == 32) {
             last half = bytes.length / 2;
-            return address_text(bytes, 0, half) .. "/" .. address_text(bytes, half, half);
+            return address_text(bytes, 0, half) + "/" + address_text(bytes, half, half);
         }
         return hex.encode(bytes);
     };

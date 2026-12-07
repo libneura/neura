@@ -26,7 +26,7 @@ export let Entropy = module (
                 if (bytes.length != count) {
                     return Result<uint8[list]>.Err(Error.Io {
                         kind: IoErrorKind.InvalidData,
-                        message: "entropy source returned " .. bytes.length.to_string() .. " bytes", path: ""
+                        message: "entropy source returned " + bytes.length.to_string() + " bytes", path: ""
                     });
                 }
                 return Result<uint8[list]>.Ok(bytes);
@@ -110,7 +110,7 @@ export let Entropy = module (
                 return value;
             },
             GenerationOutcome.Error(code) => {
-                trap_with_message("process generation failed, host code " .. code.to_string());
+                trap_with_message("process generation failed, host code " + code.to_string());
             },
         }
         trap_with_message("process generation failed");

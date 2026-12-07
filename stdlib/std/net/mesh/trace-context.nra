@@ -74,11 +74,11 @@ export let TraceContext = module (
         export override let hash_code = func -> uint32 => to_string().hash_code() ^ baggage.hash_code();
 
         /// @brief Text such as "TraceContext(00-...-01, rojo=1, Baggage(2 members))".
-        export override let to_string = func -> string => "TraceContext(" .. match (parent) {
+        export override let to_string = func -> string => "TraceContext(" + match (parent) {
             Optional.Some(p) => p.to_header(),
             Optional.None => "no parent",
         }
-        .. ", " .. state.to_header() .. ", " .. baggage.to_string() .. ")";
+        + ", " + state.to_header() + ", " + baggage.to_string() + ")";
     );
 
     /// @brief An empty context: no parent, state or baggage.

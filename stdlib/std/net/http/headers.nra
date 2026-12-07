@@ -193,9 +193,9 @@ export let Headers = module (
         export override let to_string = func -> string {
             last parts: string[list] = new;
             for (let i = 0; i < names.length; i++) {
-                parts.append(names[i] .. ": " .. values[i]);
+                parts.append(names[i] + ": " + values[i]);
             }
-            return "Headers{" .. strings.join(parts, "; ") .. "}";
+            return "Headers{" + strings.join(parts, "; ") + "}";
         };
 
         /// @brief The position of the first field with lowercase name `key`, or -1.

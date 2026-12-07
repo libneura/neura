@@ -231,7 +231,7 @@ export let FrostGroup = module (
             order.from_mont(order.inv(order.to_mont(s)));
 
         export let domain_hash = func(label: string, bytes: uint8[list]) -> uint8[list] {
-            last input = words.concat(words.utf8(context .. label), bytes);
+            last input = words.concat(words.utf8(context + label), bytes);
             last digest = hash(input);
             words.wipe(input);
             return digest;
@@ -240,7 +240,7 @@ export let FrostGroup = module (
         export let hash_scalar = func(label: string, bytes: uint8[list]) -> uint32[list] {
             let digest: uint8[list] = new;
             if (big_endian) {
-                digest = xmd.expand<sha2.Sha256>(bytes, words.utf8(context .. label), 48);
+                digest = xmd.expand<sha2.Sha256>(bytes, words.utf8(context + label), 48);
             } else if (label == "chal" && suite == Suite.Ed25519Sha512) {
                 digest = hash(bytes);
             } else if (label == "chal" && suite == Suite.Ed448Shake256) {
@@ -267,6 +267,6 @@ export let FrostGroup = module (
             return sha2.sha512(bytes);
         };
 
-        export override let to_string = func -> string => "FrostGroup.Group(" .. suite.to_string() .. ")";
+        export override let to_string = func -> string => "FrostGroup.Group(" + suite.to_string() + ")";
     );
 );

@@ -200,7 +200,7 @@ export let DtlsPeer = module:program.Entry (
 
     // Larger than the short ACK and KeyUpdate records. The relay uses this
     // length after READY to select application records without decrypting them.
-    let wire_text = func(text: string) -> string => strings.pad_end(text, 256, " ") .. "\n";
+    let wire_text = func(text: string) -> string => strings.pad_end(text, 256, " ") + "\n";
 
     let exchange = func(stream: transport.Transport<uint8[list], uint8[list]>, server: bool, scenario: string)
         -> result.Result<string> {

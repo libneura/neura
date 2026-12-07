@@ -64,7 +64,7 @@ export let Deflate = module (
 
     /// @brief The error of output beyond the limit.
     let over_limit = func(limit: int) -> Error =>
-        custom(OutputLimitCode, "decompressed data exceeds the limit of " .. limit.to_string() .. " bytes");
+        custom(OutputLimitCode, "decompressed data exceeds the limit of " + limit.to_string() + " bytes");
 
     /// @brief A new list of `count` copies of `value`.
     let filled = func(count: int, value: int) -> int[list] {
@@ -581,7 +581,7 @@ export let Deflate = module (
         };
 
         /// @brief Names the decoder.
-        export override let to_string = func -> string => "Deflate.Inflater(" .. window_bits.to_string() .. ")";
+        export override let to_string = func -> string => "Deflate.Inflater(" + window_bits.to_string() + ")";
     );
 
     /// @brief A DEFLATE encoder. With a window of `window_bits` bits it uses no distance beyond 2^window_bits.
@@ -942,7 +942,7 @@ export let Deflate = module (
         };
 
         /// @brief Names the encoder.
-        export override let to_string = func -> string => "Deflate.Deflater(" .. window_bits.to_string() .. ")";
+        export override let to_string = func -> string => "Deflate.Deflater(" + window_bits.to_string() + ")";
     );
 
     /// @brief The canonical codes of the lengths (RFC 1951 section 3.2.2), each bit-reversed for writing least

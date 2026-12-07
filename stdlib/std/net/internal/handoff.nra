@@ -47,7 +47,7 @@ export let Handoff = module (
     export let pack = func(names: string[list]) -> string {
         let out = "";
         for (let name in names) {
-            out ..= name.byte_length.to_string() .. ":" .. name;
+            out += name.byte_length.to_string() + ":" + name;
         }
         return out;
     };
@@ -76,8 +76,8 @@ export let Handoff = module (
         match (pending(kind, listener)) {
             host.CountOutcome.Ok(count) => if (count < limit)
                 bytes.ok()
-                else Result<Unit>.Err(custom(LimitCode, "the listener has " .. count.to_string()
-                    .. " accepted connections that no task has adopted, its limit")),
+                else Result<Unit>.Err(custom(LimitCode, "the listener has " + count.to_string()
+                    + " accepted connections that no task has adopted, its limit")),
             host.CountOutcome.Error(code) => Result<Unit>.Err(host_error.io(code, "accept failed", label)),
         };
 );

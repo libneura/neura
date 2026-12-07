@@ -451,7 +451,7 @@ export let Jwe = module (
         /// @brief The key management and content encryption names.
         /// @see [Std.Crypto.Token.Jwe](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Jwe)
         .Since("0.3.0")
-        export override let to_string = func -> string => "Jwe.RsaWrappingKey(" .. content_name(encryption) .. ")";
+        export override let to_string = func -> string => "Jwe.RsaWrappingKey(" + content_name(encryption) + ")";
     );
 
     /// @brief An RSA private key bound to RSA-OAEP-256 and one content encryption algorithm.
@@ -615,7 +615,7 @@ export let Jwe = module (
         /// @see [Std.Crypto.Token.Jwe](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Jwe)
         .Since("0.3.0")
         export override let to_string = func -> string =>
-            "Jwe.EcdhEncryptionKey(" .. ecdh_name(algorithm) .. ", " .. content_name(encryption) .. ")";
+            "Jwe.EcdhEncryptionKey(" + ecdh_name(algorithm) + ", " + content_name(encryption) + ")";
     );
 
     /// @brief An ECDH-ES recipient private key with a bound key-management and content algorithm.
@@ -820,7 +820,7 @@ export let Jwe = module (
     };
 
     let header = func(alg: string, enc: ContentEncryption) -> string =>
-        "{\"alg\":" .. jose.quote(alg) .. ",\"enc\":" .. jose.quote(content_name(enc)) .. "}";
+        "{\"alg\":" + jose.quote(alg) + ",\"enc\":" + jose.quote(content_name(enc)) + "}";
 
     let encode = func(protected: uint8[list], enc: ContentEncryption, cek: uint8[list], encrypted_key: uint8[list],
         iv: uint8[list], plaintext: uint8[list]) -> string {
@@ -833,8 +833,8 @@ export let Jwe = module (
             words.wipe(content);
         }
         last split = sealed_bytes.length - tag_length(enc);
-        return header_part .. "." .. jose.encode(encrypted_key) .. "." .. jose.encode(iv) .. "."
-            .. jose.encode(words.slice(sealed_bytes, 0, split)) .. "." .. jose.encode(words.slice(sealed_bytes, split, sealed_bytes.length));
+        return header_part + "." + jose.encode(encrypted_key) + "." + jose.encode(iv) + "."
+            + jose.encode(words.slice(sealed_bytes, 0, split)) + "." + jose.encode(words.slice(sealed_bytes, split, sealed_bytes.length));
     };
 
     let OpenFields = class (
@@ -952,9 +952,9 @@ export let Jwe = module (
     let seal_gcm = func(key: GcmWrappingKey, plaintext, cek, content_iv, wrapping_iv: uint8[list]) -> Result<string> {
         check_gcm_material(key.encryption, cek, content_iv, wrapping_iv);
         let (encrypted_key, tag) = wrap_gcm(key, cek, wrapping_iv);
-        last protected = words.utf8("{\"alg\":" .. jose.quote(gcm_wrap_name(key.algorithm))
-            .. ",\"enc\":" .. jose.quote(content_name(key.encryption)) .. ",\"iv\":" .. jose.quote(jose.encode(wrapping_iv))
-            .. ",\"tag\":" .. jose.quote(jose.encode(tag)) .. "}");
+        last protected = words.utf8("{\"alg\":" + jose.quote(gcm_wrap_name(key.algorithm))
+            + ",\"enc\":" + jose.quote(content_name(key.encryption)) + ",\"iv\":" + jose.quote(jose.encode(wrapping_iv))
+            + ",\"tag\":" + jose.quote(jose.encode(tag)) + "}");
         return Result<string>.Ok(encode(protected, key.encryption, cek, encrypted_key, content_iv, plaintext));
     };
 
@@ -1068,9 +1068,9 @@ export let Jwe = module (
 
     let seal_pbes2 = func(key: Pbes2Key, plaintext, cek, iv, salt: uint8[list], iterations: int)
         -> Result<string> {
-        last protected = "{\"alg\":" .. jose.quote(pbes2_name(key.algorithm))
-            .. ",\"enc\":" .. jose.quote(content_name(key.encryption)) .. ",\"p2s\":" .. jose.quote(jose.encode(salt))
-            .. ",\"p2c\":" .. iterations.to_string() .. "}";
+        last protected = "{\"alg\":" + jose.quote(pbes2_name(key.algorithm))
+            + ",\"enc\":" + jose.quote(content_name(key.encryption)) + ",\"p2s\":" + jose.quote(jose.encode(salt))
+            + ",\"p2c\":" + iterations.to_string() + "}";
         return seal_pbes2_protected(key, plaintext, cek, iv, salt, iterations, protected);
     };
 
@@ -1113,7 +1113,7 @@ export let Jwe = module (
         return match (inflated) {
             Result.Ok(bytes) => Result<uint8[list]>.Ok(bytes),
             Result.Err(problem) => jose.fail<uint8[list]>(InvalidJwe, if (is_output_limit(problem))
-                "decompressed JWE plaintext exceeds " .. MaxDecompressedSize.to_string() .. " bytes"
+                "decompressed JWE plaintext exceeds " + MaxDecompressedSize.to_string() + " bytes"
                 else "invalid compressed JWE plaintext"),
         };
     };

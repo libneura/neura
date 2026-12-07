@@ -251,9 +251,9 @@ export let BigDecimal = module (
             }
             last length = digits.byte_length;
             if (length > scale) {
-                return text .. digits.slice(0, length - scale) .. "." .. digits.slice(length - scale, length);
+                return text + digits.slice(0, length - scale) + "." + digits.slice(length - scale, length);
             }
-            return text .. "0." .. zeros_text((scale - length) as int64) .. digits;
+            return text + "0." + zeros_text((scale - length) as int64) + digits;
         };
     );
 
@@ -368,7 +368,7 @@ export let BigDecimal = module (
         }
         let digits = text.slice(integer_start, integer_end) + text.slice(fraction_start, fraction_end);
         if (negative) {
-            digits = "-" .. digits;
+            digits = "-" + digits;
         }
         last unscaled_part = result.expect<BigInteger>(big_integer.parse(digits), "digits");
         return Result<BigDecimal>.Ok(new BigDecimal(unscaled_part, new_scale as int));

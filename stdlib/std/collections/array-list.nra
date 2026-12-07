@@ -406,7 +406,7 @@ export let ArrayList = module (
 
         /// @brief Names the iterator and its position.
         export override let to_string = func -> string =>
-            "ArrayListIterator(position " .. position.to_string() .. ")";
+            "ArrayListIterator(position " + position.to_string() + ")";
     );
 
     /// @brief Creates an empty list with independent backing storage.

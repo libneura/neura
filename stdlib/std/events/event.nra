@@ -31,7 +31,7 @@ export let Event = module (
 
         /// @brief Names the subscription and whether it is attached.
         export override let to_string = func -> string =>
-            "Subscription(" .. (if (attached) "attached" else "detached") .. ")";
+            "Subscription(" + (if (attached) "attached" else "detached") + ")";
     );
 
     /// @brief One handler and its token.
@@ -104,7 +104,7 @@ export let Event = module (
 
         /// @brief Names the event and its registration count.
         export override let to_string = func -> string =>
-            "Event(" .. registrations.length.to_string() .. " registrations)";
+            "Event(" + registrations.length.to_string() + " registrations)";
     );
 
     /// @brief What an owner exports: subscribe only. It cannot emit and gives no access to the Event.

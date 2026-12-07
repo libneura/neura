@@ -85,7 +85,7 @@ export let Spiffe = module (
         export override let hash_code = func -> uint32 => hashing.combine(trust_domain.hash_code(), path.hash_code());
 
         /// @brief The URI text, `spiffe://<trust domain><path>`.
-        export override let to_string = func -> string => "spiffe://" .. trust_domain .. path;
+        export override let to_string = func -> string => "spiffe://" + trust_domain + path;
     );
 
     /// @brief Parses a SPIFFE ID (see the module documentation).
@@ -110,7 +110,7 @@ export let Spiffe = module (
     /// offsets refer to the joined text.
     .NoDiscard
     export let of = func(trust_domain: string, path: string) -> Result<SpiffeId> =>
-        parse("spiffe://" .. trust_domain .. path);
+        parse("spiffe://" + trust_domain + path);
 
     /// @brief Ok when `domain` is a valid trust domain name (section 2.1).
     .NoDiscard
@@ -390,7 +390,7 @@ export let Spiffe = module (
         last public_key = mldsa.parse_public_key(variant, jose.required_bytes(fields, "pub", "spiffe.bundle")?)?;
         last parts = jose.split_dots(token);
         last signature = jose.decode(parts[2], "spiffe.token", "invalid JWS signature encoding")?;
-        if (!new mldsa.MlDsaVerifier(public_key).verify(strings.to_bytes(parts[0] .. "." .. parts[1]), signature)) {
+        if (!new mldsa.MlDsaVerifier(public_key).verify(strings.to_bytes(parts[0] + "." + parts[1]), signature)) {
             return jose.fail<uint8[list]>("jws.signature", "signature verification failed");
         }
         return jose.decode(parts[1], "spiffe.token", "invalid JWS payload encoding");

@@ -103,7 +103,7 @@ export let Fetch = module (
         /// @brief The status and the body's size.
         .Pure
         export override let to_string = func -> string =>
-            "Response(" .. status.to_string() .. ", " .. body.length.to_string() .. " bytes)";
+            "Response(" + status.to_string() + ", " + body.length.to_string() + " bytes)";
     );
 
     /// @brief A request to send: a method, a URL (absolute, or relative to the page in a browser), headers, a
@@ -176,13 +176,13 @@ export let Fetch = module (
                     result.Result<Response>.Ok(new Response(answer[0] as int, pair_up(answer[1]), answer[2]))
                     else result.Result<Response>.Err(host_error.io(14, "the origin is outside the http_client grant",
                         answer[3])),
-                FetchOutcome.Error(code) => result.Result<Response>.Err(error_of(code, method .. " " .. url)),
+                FetchOutcome.Error(code) => result.Result<Response>.Err(error_of(code, method + " " + url)),
             };
         };
 
         /// @brief The method and URL.
         .Pure
-        export override let to_string = func -> string => method .. " " .. url;
+        export override let to_string = func -> string => method + " " + url;
     );
 
     /// @brief A request with no headers or body, the default timeout, and same-origin credentials.
@@ -243,22 +243,22 @@ export let Fetch = module (
     .Pure
     let error_of = func(code: uint32, what: string) -> Error {
         if (code == 16) {
-            return custom("http.TooLarge", what .. ": a body exceeds the host's limit");
+            return custom("http.TooLarge", what + ": a body exceeds the host's limit");
         }
         if (code == 17) {
-            return custom("http.Busy", what .. ": too many fetches are in flight");
+            return custom("http.Busy", what + ": too many fetches are in flight");
         }
         if (code == 18) {
-            return custom("http.OutcomeUnknown", what .. ": no response; the server may have acted");
+            return custom("http.OutcomeUnknown", what + ": no response; the server may have acted");
         }
         if (code == 23) {
-            return custom("http.RedirectDenied", what .. ": a redirect from HTTPS to HTTP was refused");
+            return custom("http.RedirectDenied", what + ": a redirect from HTTPS to HTTP was refused");
         }
         if (code == 24) {
-            return custom("http.RedirectDenied", what .. ": a redirect to another origin would resend the body");
+            return custom("http.RedirectDenied", what + ": a redirect to another origin would resend the body");
         }
         if (code == 25) {
-            return custom("http.NotProcessed", what .. ": the HTTP/2 peer did not process the request");
+            return custom("http.NotProcessed", what + ": the HTTP/2 peer did not process the request");
         }
         return host_error.io(code, "fetch failed", what);
     };

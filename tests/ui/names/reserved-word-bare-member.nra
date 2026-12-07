@@ -37,8 +37,8 @@ let Box = class (
 let Names = module (
     export const defer: string = "z";
     export const spawn: int = 9;
-    export let both = func(first: string) -> string => first ..defer;
-    export let spaced = func(first: string) -> string => first .. defer;
+    export let both = func(first: string) -> string => first +defer;
+    export let spaced = func(first: string) -> string => first + defer;
     export let count = func() -> int {
         let total = 0;
         for (let i in 0 .. spawn) {

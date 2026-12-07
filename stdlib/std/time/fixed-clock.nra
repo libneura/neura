@@ -55,7 +55,7 @@ export let FixedClock = module (
         };
 
         /// @brief Names the clock and its current reading.
-        export override let to_string = func -> string => "FixedClock(" .. current.to_string() .. ")";
+        export override let to_string = func -> string => "FixedClock(" + current.to_string() + ")";
     );
 
     /// @brief Creates a clock starting at the supplied instant.

@@ -73,7 +73,7 @@ export let Oid = module (
                     text.append(first_arcs(digits));
                     first = false;
                 } else {
-                    text.append("." .. decimal_text(digits));
+                    text.append("." + decimal_text(digits));
                 }
                 digits = new;
                 group_start = true;
@@ -148,10 +148,10 @@ export let Oid = module (
                 return value;
             },
             Result.Err(e) => {
-                trap_with_message("invalid argument: OID " .. text);
+                trap_with_message("invalid argument: OID " + text);
             },
         }
-        trap_with_message("invalid argument: OID " .. text);
+        trap_with_message("invalid argument: OID " + text);
     };
 
     // Decimal numbers as little-endian lists of digits 0..9, so that arcs of any size are exact.
@@ -198,10 +198,10 @@ export let Oid = module (
     let first_arcs = func(digits: int[list]) -> string {
         last v = small_value(digits);
         if (v < 40) {
-            return "0." .. v.to_string();
+            return "0." + v.to_string();
         }
         if (v < 80) {
-            return "1." .. (v - 40).to_string();
+            return "1." + (v - 40).to_string();
         }
         // 2.(v - 80): subtract 80 in decimal.
         let rest: int[list] = new;
@@ -221,7 +221,7 @@ export let Oid = module (
         while (rest.length > 0 && rest[rest.length - 1] == 0) {
             rest.remove_at(rest.length - 1);
         }
-        return "2." .. decimal_text(rest);
+        return "2." + decimal_text(rest);
     };
 
     let decimal_of = func(text: string) -> int[list] {

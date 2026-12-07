@@ -198,7 +198,7 @@ export let Frozen = module (
         };
 
         /// @brief Names the traversal and its position.
-        export override let to_string = func -> string => "FrozenListIterator(" .. position.to_string() .. ")";
+        export override let to_string = func -> string => "FrozenListIterator(" + position.to_string() + ")";
     );
 
     /// @brief Copies the elements of `source` into a new FrozenList.

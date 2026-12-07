@@ -86,8 +86,8 @@ export let Multipart = module (
         /// Console.vformat, whose object arm makes the task-safety check of this #ThreadSafe class reach every
         /// `to_string` in the program (E0608 once the reflect model is linked).
         export override let to_string = func -> string =>
-            "MultipartLimits{parts=" .. max_parts.to_string() .. ", header_bytes=" .. max_header_bytes.to_string()
-            .. ", header_fields=" .. max_header_fields.to_string() .. "}";
+            "MultipartLimits{parts=" + max_parts.to_string() + ", header_bytes=" + max_header_bytes.to_string()
+            + ", header_fields=" + max_header_fields.to_string() + "}";
     );
 
     /// @brief One complete part: its header fields and body bytes.
@@ -163,7 +163,7 @@ export let Multipart = module (
 
         /// @brief The header map and the body length.
         export override let to_string = func -> string =>
-            "Part{" .. headers.to_string() .. ", " .. body.length.to_string() .. " bytes}";
+            "Part{" + headers.to_string() + ", " + body.length.to_string() + " bytes}";
     );
 
     /// @brief A streaming parser of one multipart body.
@@ -291,7 +291,7 @@ export let Multipart = module (
                         },
                         Result.Err(e) => {
                             last status = wire.rejection_status(e);
-                            return fail(if (status == 431) 413 else 400, "part header: " .. errors.message(e));
+                            return fail(if (status == 431) 413 else 400, "part header: " + errors.message(e));
                         },
                     }
                     pos = end;
@@ -584,7 +584,7 @@ export let Multipart = module (
                         if (j + 1 >= length || value.byte_at(j + 1) >= 128) {
                             return false;
                         }
-                        text ..= value.slice(segment, j) .. value.slice(j + 1, j + 2);
+                        text += value.slice(segment, j) + value.slice(j + 1, j + 2);
                         j += 2;
                         segment = j;
                         continue;
@@ -593,7 +593,7 @@ export let Multipart = module (
                 }
                 return unless (closed) false;
                 names.append(name);
-                values.append(text .. value.slice(segment, j));
+                values.append(text + value.slice(segment, j));
                 k = j + 1;
             } else {
                 last value_start = k;

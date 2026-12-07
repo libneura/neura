@@ -26,14 +26,14 @@ export let Forms = module (
 
         /// @brief `FieldState(` the draft, and `touched` and the message when they apply `)`.
         export override let to_string = func -> string {
-            let text = "FieldState(\"" .. draft .. "\"";
+            let text = "FieldState(\"" + draft + "\"";
             if (touched) {
-                text ..= ", touched";
+                text += ", touched";
             }
             if (!valid) {
-                text ..= ", " .. message;
+                text += ", " + message;
             }
-            return text .. ")";
+            return text + ")";
         };
 
         /// @brief Another state with equal fields.
@@ -156,7 +156,7 @@ export let Forms = module (
         };
 
         /// @brief `Field(` the id and the state `)`.
-        export override let to_string = func -> string => "Field(" .. id .. ", " .. state.get().to_string() .. ")";
+        export override let to_string = func -> string => "Field(" + id + ", " + state.get().to_string() + ")";
     );
 
     /// @brief What a form has done: the submits attempted, those that were valid, and the `id` of the
@@ -172,8 +172,8 @@ export let Forms = module (
 
         /// @brief `FormState(` the counts and the first invalid field `)`.
         export override let to_string = func -> string =>
-            "FormState(" .. attempts.to_string() .. " attempts, " .. submitted.to_string() .. " submitted, invalid '"
-            .. first_invalid .. "')";
+            "FormState(" + attempts.to_string() + " attempts, " + submitted.to_string() + " submitted, invalid '"
+            + first_invalid + "')";
 
         /// @brief Another state with equal fields.
         export override let equals = func(other: class) -> bool {
@@ -255,7 +255,7 @@ export let Forms = module (
 
         /// @brief `Form(` the number of fields and the state `)`.
         export override let to_string = func -> string =>
-            "Form(" .. fields.length.to_string() .. " fields, " .. state.get().to_string() .. ")";
+            "Form(" + fields.length.to_string() + " fields, " + state.get().to_string() + ")";
     );
 
     /// @brief A parser that accepts any text as it is.
@@ -339,7 +339,7 @@ export let Forms = module (
             last letter = (byte >= 65 && byte <= 90) || (byte >= 97 && byte <= 122);
             last other = (byte >= 48 && byte <= 57) || byte == 45 || byte == 95;
             if (!letter && !(other && i > 0)) {
-                trap_with_message("invalid field id '" .. id .. "': use letters, digits, '-' and '_', starting with a letter");
+                trap_with_message("invalid field id '" + id + "': use letters, digits, '-' and '_', starting with a letter");
             }
         }
     };

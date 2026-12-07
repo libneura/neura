@@ -55,7 +55,7 @@ export let Jws = module (
         }
         check_header(parts[0], key.jose_algorithm())?;
         last signature = jose.decode(parts[2], InvalidFormat, "the signature must be base64url")?;
-        if (!key.verify_signature(words.utf8(parts[0] .. "." .. parts[1]), signature)) {
+        if (!key.verify_signature(words.utf8(parts[0] + "." + parts[1]), signature)) {
             return jose.fail<uint8[list]>("jws.signature", "signature verification failed");
         }
         return jose.decode(parts[1], InvalidFormat, "the payload must be base64url");
@@ -110,7 +110,7 @@ export let Jws = module (
             return jose.fail<Unit>(InvalidHeader, "the protected algorithm does not match the verification key");
         }
         last tag = jose.decode(signature.signature, InvalidFormat, "the signature must be base64url")?;
-        last input = words.concat(words.utf8(signature.protected_segment .. "."), signed_payload);
+        last input = words.concat(words.utf8(signature.protected_segment + "."), signed_payload);
         if (!key.verify_signature(input, tag)) {
             return jose.fail<Unit>("jws.signature", "signature verification failed");
         }
@@ -278,23 +278,23 @@ export let Jws = module (
     export let sign_ed25519 = func(payload: uint8[list], key: ed25519.Ed25519PrivateKey) -> string {
         last signer = new ed25519.Ed25519Signer(key);
         last header = jose.encode(words.utf8("{\"alg\":\"EdDSA\"}"));
-        last input = header .. "." .. jose.encode(payload);
-        return input .. "." .. jose.encode(signer.sign(words.utf8(input)));
+        last input = header + "." + jose.encode(payload);
+        return input + "." + jose.encode(signer.sign(words.utf8(input)));
     };
 
     // Preserve the caller's exact protected JSON bytes. Validate all protected headers before signing.
     let signing_input = func(payload: uint8[list], expected: string, protected: string) -> Result<string> {
         let header = protected;
         if (header == "") {
-            header = "{\"alg\":" .. jose.quote(expected) .. "}";
+            header = "{\"alg\":" + jose.quote(expected) + "}";
         } else {
             last members = jose.parse_object(header, InvalidHeader)?;
             require_algorithm(members, expected)?;
         }
-        return Result<string>.Ok(jose.encode(words.utf8(header)) .. "." .. jose.encode(payload));
+        return Result<string>.Ok(jose.encode(words.utf8(header)) + "." + jose.encode(payload));
     };
 
-    let compact = func(input: string, signature: uint8[list]) -> string => input .. "." .. jose.encode(signature);
+    let compact = func(input: string, signature: uint8[list]) -> string => input + "." + jose.encode(signature);
 
     /// @brief Signs a compact JWS using the HMAC algorithm selected by the signing key.
     /// An empty protected argument selects the default algorithm header. Other protected JSON is validated and used byte for byte.

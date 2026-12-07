@@ -127,7 +127,7 @@ export let Reconcile = module (
         export let children: TNode[list] = new();
 
         /// @brief Names the template node.
-        export override let to_string = func -> string => "TNode(" .. name .. ")";
+        export override let to_string = func -> string => "TNode(" + name + ")";
     );
 
     .NotThreadSafe
@@ -139,7 +139,7 @@ export let Reconcile = module (
         export let list: bool = false;
 
         /// @brief Names the template slot.
-        export override let to_string = func -> string => "TSlot(" .. kind .. " " .. name .. ")";
+        export override let to_string = func -> string => "TSlot(" + kind + " " + name + ")";
     );
 
     .NotThreadSafe
@@ -148,7 +148,7 @@ export let Reconcile = module (
         export let slots: TSlot[list] = new();
 
         /// @brief Names the fragment and its node count.
-        export override let to_string = func -> string => "TFragment(" .. nodes.length.to_string() .. " nodes)";
+        export override let to_string = func -> string => "TFragment(" + nodes.length.to_string() + " nodes)";
     );
 
     .NotThreadSafe
@@ -159,11 +159,11 @@ export let Reconcile = module (
         export let init = func(id: int) => set;
 
         /// @brief Names the template and its identifier.
-        export override let to_string = func -> string => "Template(" .. id.to_string() .. ")";
+        export override let to_string = func -> string => "Template(" + id.to_string() + ")";
     );
 
     let malformed = func(what: string) {
-        trap_with_message("invalid UI descriptor: expected " .. what);
+        trap_with_message("invalid UI descriptor: expected " + what);
     };
 
     let text_of = func(value: json.JsonValue) -> string {
@@ -225,7 +225,7 @@ export let Reconcile = module (
         json.member(members, name);
 
     let required = func(members: (string, json.JsonValue)[list], name: string) -> json.JsonValue =>
-        optional.expect<json.JsonValue>(json.member(members, name), "invalid UI descriptor: missing " .. name);
+        optional.expect<json.JsonValue>(json.member(members, name), "invalid UI descriptor: missing " + name);
 
     let parse_node = func(value: json.JsonValue) -> TNode {
         last members = members_of(value);
@@ -326,7 +326,7 @@ export let Reconcile = module (
             => set;
 
         /// @brief Names the listener and its event.
-        export override let to_string = func -> string => "Listener(" .. event .. ")";
+        export override let to_string = func -> string => "Listener(" + event + ")";
     );
 
     .NotThreadSafe
@@ -339,7 +339,7 @@ export let Reconcile = module (
         export let init = func(name: string, boolean: bool, flag: bool, text: string) => set;
 
         /// @brief Names the property.
-        export override let to_string = func -> string => "Property(" .. name .. ")";
+        export override let to_string = func -> string => "Property(" + name + ")";
     );
 
     // One host node of an expanded view.
@@ -371,7 +371,7 @@ export let Reconcile = module (
         export let init = func(element: bool, name: string, svg: bool, origin: string, key: string) => set;
 
         /// @brief Names the node.
-        export override let to_string = func -> string => "VNode(" .. name .. ")";
+        export override let to_string = func -> string => "VNode(" + name + ")";
     );
 
     // A component's part of the mounted tree: its top-level nodes, under the key path they were expanded at, the
@@ -401,7 +401,7 @@ export let Reconcile = module (
         };
 
         /// @brief Names the memo and its key.
-        export override let to_string = func -> string => "Memo(" .. key .. ")";
+        export override let to_string = func -> string => "Memo(" + key + ")";
     );
 
     /// @brief The result of `prepare`: a refusal, or the operations of a valid commit.
@@ -423,9 +423,9 @@ export let Reconcile = module (
 
         export override let to_string = func -> string {
             if (let problem = diagnostic; problem) {
-                return "Plan(invalid: " .. problem.message .. ")";
+                return "Plan(invalid: " + problem.message + ")";
             }
-            return "Plan(" .. operations.length.to_string() .. " operations)";
+            return "Plan(" + operations.length.to_string() + " operations)";
         };
     );
 
@@ -437,7 +437,7 @@ export let Reconcile = module (
         export let init = func(diagnostic: ui.Diagnostic) => set;
 
         /// @brief Names the refusal with its diagnostic message.
-        export override let to_string = func -> string => "Refusal(" .. diagnostic.message .. ")";
+        export override let to_string = func -> string => "Refusal(" + diagnostic.message + ")";
     );
 
     let MaxItems: int = 10000;
@@ -468,7 +468,7 @@ export let Reconcile = module (
         export let claimed_pass: uint64 = 0;
 
         /// @brief Names the expansion and its node count.
-        export override let to_string = func -> string => "Expansion(" .. nodes.to_string() .. " nodes)";
+        export override let to_string = func -> string => "Expansion(" + nodes.to_string() + " nodes)";
     );
 
     // The descriptor of the view that `ui.slot` makes: one payload, the embedded component.
@@ -513,7 +513,7 @@ export let Reconcile = module (
         let mounted_pass: uint64 = 0;
 
         export override let to_string = func -> string =>
-            "Reconciler(" .. mounted.length.to_string() .. " top-level nodes)";
+            "Reconciler(" + mounted.length.to_string() + " top-level nodes)";
 
         let template = func(descriptor: string) -> Template {
             last found = templates.get(descriptor);
@@ -668,7 +668,7 @@ export let Reconcile = module (
                 values[slot.index as int] = slot;
                 slot = slot.next;
             }
-            last origin = t.id.to_string() .. ":" .. view.fragment.to_string() .. ":";
+            last origin = t.id.to_string() + ":" + view.fragment.to_string() + ":";
             expand_nodes(fragment, values, fragment.nodes, origin, key, pass, state, out);
         };
 
@@ -677,7 +677,7 @@ export let Reconcile = module (
             let i = 0;
             while (i < nodes.length && state.refusal == nil) {
                 last node = nodes[i];
-                last path = key .. "." .. i.to_string();
+                last path = key + "." + i.to_string();
                 last where = origin + i.to_string();
                 if (node.kind == 0) {
                     last text = new VNode(false, "", false, where, path);
@@ -697,7 +697,7 @@ export let Reconcile = module (
                                 values[attribute[2] as int], element, state);
                         }
                     }
-                    expand_nodes(fragment, values, node.children, where .. ".", path, pass, state, element.children);
+                    expand_nodes(fragment, values, node.children, where + ".", path, pass, state, element.children);
                     out.append(element);
                 } else {
                     expand_slot(fragment.slots[node.slot as int], node.slot, values[node.slot as int], where, path,
@@ -764,10 +764,10 @@ export let Reconcile = module (
                 count(state);
                 out.append(text);
             } else if (slot.kind == "child") {
-                expand_view((value as storage.Payload<ui.View>).value, key .. "v", pass, state, out);
+                expand_view((value as storage.Payload<ui.View>).value, key + "v", pass, state, out);
             } else if (!slot.list) {
                 last branch = (value as storage.Payload<ui.View>).value;
-                expand_view(branch, key .. "b" .. branch.fragment.to_string(), pass, state, out);
+                expand_view(branch, key + "b" + branch.fragment.to_string(), pass, state, out);
             } else {
                 last items = (value as storage.Payload<build.Items>).value;
                 last seen = string_maps.create<bool>();
@@ -782,11 +782,11 @@ export let Reconcile = module (
                     }
                     if (seen.contains_key(item.key)) {
                         refuse(state, ui.DiagnosticKind.DuplicateKey,
-                            "two items of one @for have the key '" .. item.key .. "'", index, position, item.key);
+                            "two items of one @for have the key '" + item.key + "'", index, position, item.key);
                         return;
                     }
                     seen.set(item.key, true);
-                    expand_view(item.view, key .. "k" .. item.key.byte_length.to_string() .. ":" .. item.key, pass, state,
+                    expand_view(item.view, key + "k" + item.key.byte_length.to_string() + ":" + item.key, pass, state,
                         out);
                     position += 1;
                 }

@@ -92,9 +92,9 @@ export let WebSocket = module (
 
         /// @brief The three limits, and permessage-deflate when it is on.
         export override let to_string = func -> string =>
-            "WebSocketOptions(frame " .. max_frame_size.to_string() .. ", message " .. max_message_size.to_string()
-            .. ", fragment " .. max_fragment_size.to_string() .. (if (permessage_deflate) ", permessage-deflate" else "")
-            .. ")";
+            "WebSocketOptions(frame " + max_frame_size.to_string() + ", message " + max_message_size.to_string()
+            + ", fragment " + max_fragment_size.to_string() + (if (permessage_deflate) ", permessage-deflate" else "")
+            + ")";
     );
 
     /// @brief 1 MiB frames, 16 MiB messages, 64 KiB fragments, no compression.
@@ -140,7 +140,7 @@ export let WebSocket = module (
         export let close = func -> Result<Unit> => close_fn();
 
         /// @brief The read size.
-        export override let to_string = func -> string => "StreamTransport(chunk " .. chunk.to_string() .. ")";
+        export override let to_string = func -> string => "StreamTransport(chunk " + chunk.to_string() + ")";
     );
 
     /// @brief A byte transport over a TCP stream, reading 16 KiB at a time.
@@ -426,7 +426,7 @@ export let WebSocket = module (
                 Optional.Some(p) => p,
                 Optional.None => "none",
             };
-            return "WebSocket(" .. role.to_string() .. ", " .. state.to_string() .. ", protocol " .. name .. ")";
+            return "WebSocket(" + role.to_string() + ", " + state.to_string() + ", protocol " + name + ")";
         };
 
         /// @brief Answers a ping, notes a pong, or completes the closing handshake.
@@ -663,7 +663,7 @@ export let WebSocket = module (
     let accepted_deflate = func(request: handshake.ClientRequest, answer: string, options: WebSocketOptions)
         -> Result<permessage.DeflateParams> {
         last refused = close_status.failure(close_status.MandatoryExtension,
-            "the server agreed to extensions this connection does not implement: " .. answer);
+            "the server agreed to extensions this connection does not implement: " + answer);
         if (!options.permessage_deflate) {
             return Result<permessage.DeflateParams>.Err(refused);
         }
@@ -693,7 +693,7 @@ export let WebSocket = module (
         while (handshake.head_end(received) < 0) {
             if (received.length > MaxHeadBytes) {
                 return Result<uint8[list]>.Err(errors.custom(handshake.ErrorCode, "the HTTP head exceeds "
-                    .. MaxHeadBytes.to_string() .. " bytes"));
+                    + MaxHeadBytes.to_string() + " bytes"));
             }
             last chunk = bytes.receive()?;
             match (chunk) {

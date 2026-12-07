@@ -94,7 +94,7 @@ export let Ff1 = module (
             }
             if (numerals.length < min_length) {
                 return Result<string>.Err(Error.Encoding {
-                    offset: text.byte_length, message: "text shorter than the FF1 minimum of " .. min_length.to_string()
+                    offset: text.byte_length, message: "text shorter than the FF1 minimum of " + min_length.to_string()
                 });
             }
             let out = "";
@@ -108,7 +108,7 @@ export let Ff1 = module (
         let run = func(numerals: int[list], tweak: uint8[list], forward: bool) -> int[list] {
             last n = numerals.length;
             if (n < min_length) {
-                trap_with_message("invalid argument: FF1 input shorter than " .. min_length.to_string() .. " numerals");
+                trap_with_message("invalid argument: FF1 input shorter than " + min_length.to_string() + " numerals");
             }
             for (let x in numerals) {
                 if (x < 0 || x >= radix) {
@@ -244,7 +244,7 @@ export let Ff1 = module (
         let text = x.to_string_radix(16);
         last hex_width = 2 * s;
         if (text.byte_length < hex_width) {
-            text = strings.repeat("0", hex_width - text.byte_length) .. text;
+            text = strings.repeat("0", hex_width - text.byte_length) + text;
         }
         return match (hex.decode(text)) {
             Result.Ok(bytes) => bytes,

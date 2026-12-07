@@ -104,8 +104,8 @@ export let Ebpf = module (
         };
 
         /// @brief Text such as "EbpfProgram(redirect, SkMsg, 12 instructions)".
-        export override let to_string = func -> string => "EbpfProgram(" .. name .. ", " .. attach_point.to_string()
-            .. ", " .. instruction_count().to_string() .. " instructions)";
+        export override let to_string = func -> string => "EbpfProgram(" + name + ", " + attach_point.to_string()
+            + ", " + instruction_count().to_string() + " instructions)";
     );
 
     /// @brief A socket redirect map description.
@@ -141,8 +141,8 @@ export let Ebpf = module (
         export override let hash_code = func -> uint32 => strings.hash(to_string());
 
         /// @brief Text such as "RedirectMap(socks, SockHash, key 12 bytes, 1024 entries)".
-        export override let to_string = func -> string => "RedirectMap(" .. name .. ", " .. kind.to_string() .. ", key "
-            .. key_size.to_string() .. " bytes, " .. max_entries.to_string() .. " entries)";
+        export override let to_string = func -> string => "RedirectMap(" + name + ", " + kind.to_string() + ", key "
+            + key_size.to_string() + " bytes, " + max_entries.to_string() + " entries)";
     );
 
     /// @brief A program loaded into the kernel, by its host handle.
@@ -172,7 +172,7 @@ export let Ebpf = module (
 
         /// @brief Text such as "LoadedProgram(7, SkMsg)".
         export override let to_string = func -> string =>
-            "LoadedProgram(" .. handle.to_string() .. ", " .. attach_point.to_string() .. ")";
+            "LoadedProgram(" + handle.to_string() + ", " + attach_point.to_string() + ")";
     );
 
     /// @brief A redirect map created in the kernel, by its host handle.
@@ -201,7 +201,7 @@ export let Ebpf = module (
         export override let hash_code = func -> uint32 => (handle & 4294967295) as uint32;
 
         /// @brief Text such as "LoadedMap(8, socks)".
-        export override let to_string = func -> string => "LoadedMap(" .. handle.to_string() .. ", " .. map.name .. ")";
+        export override let to_string = func -> string => "LoadedMap(" + handle.to_string() + ", " + map.name + ")";
     );
 
     /// @brief Checks a program: a name of 1 to 15 bytes of letters, digits, `_` and `.`; a non-empty license
@@ -231,7 +231,7 @@ export let Ebpf = module (
             MapKind.SockMap => map.key_size == 4,
             MapKind.SockHash => map.key_size >= 1 && map.key_size <= 512,
         };
-        return unless (key_ok) invalid("key size " .. map.key_size.to_string() .. " does not suit a " .. map.kind.to_string());
+        return unless (key_ok) invalid("key size " + map.key_size.to_string() + " does not suit a " + map.kind.to_string());
         return Result<Unit>.Ok(Unit.Value);
     };
 
@@ -291,8 +291,8 @@ export let Ebpf = module (
     .NoDiscard
     export let map_update = func(map: LoadedMap, key: uint8[list], socket_handle: int64) -> Result<Unit> {
         if (key.length != map.map.key_size) {
-            return invalid("key is " .. key.length.to_string() .. " bytes; the map's keys are "
-                .. map.map.key_size.to_string());
+            return invalid("key is " + key.length.to_string() + " bytes; the map's keys are "
+                + map.map.key_size.to_string());
         }
         return done(host_map_update(map.handle, key, socket_handle), "ebpf: map update failed", map.map.name);
     };
@@ -338,13 +338,13 @@ export let Ebpf = module (
 
     /// @brief An InvalidInput Io error.
     let invalid = func(text: string) -> Result<Unit> =>
-        Result<Unit>.Err(errors.Error.Io { kind: errors.IoErrorKind.InvalidInput, message: "ebpf: " .. text, path: "" });
+        Result<Unit>.Err(errors.Error.Io { kind: errors.IoErrorKind.InvalidInput, message: "ebpf: " + text, path: "" });
 
     /// @brief Ok when the program attaches at `point`.
     let expect_point = func(program: LoadedProgram, point: AttachPoint) -> Result<Unit> {
         if (program.attach_point != point) {
-            return invalid("a " .. program.attach_point.to_string() .. " program cannot attach as "
-                .. point.to_string());
+            return invalid("a " + program.attach_point.to_string() + " program cannot attach as "
+                + point.to_string());
         }
         return Result<Unit>.Ok(Unit.Value);
     };
@@ -394,7 +394,7 @@ export let Ebpf = module (
         let (status, id, log) = loaded;
         return if (status == 0) Result<LoadedProgram>.Ok(new LoadedProgram(id, program.attach_point))
             else Result<LoadedProgram>.Err(errors.Error.Io { kind: errors.IoErrorKind.InvalidInput,
-                message: "ebpf: the verifier rejected " .. program.name .. ":\n" .. log, path: "" });
+                message: "ebpf: the verifier rejected " + program.name + ":\n" + log, path: "" });
     };
 
     /// @brief A host outcome without a value as a result.

@@ -44,6 +44,6 @@ export let LoadBalancer = module (
         };
 
         /// @brief Text such as "Selection(index 2)".
-        export override let to_string = func -> string => "Selection(index " .. index.to_string() .. ")";
+        export override let to_string = func -> string => "Selection(index " + index.to_string() + ")";
     );
 );

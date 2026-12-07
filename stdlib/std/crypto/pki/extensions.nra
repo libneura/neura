@@ -117,7 +117,7 @@ export let Extensions = module (
                     names += (if (names.byte_length > 0) ", " else "") + labels[i];
                 }
             }
-            return "KeyUsage(" .. names .. ")";
+            return "KeyUsage(" + names + ")";
         };
     );
 
@@ -146,7 +146,7 @@ export let Extensions = module (
             && same((other as ExtendedKeyUsage).der_bytes, der_bytes);
 
         export override let hash_code = func -> uint32 => der.hash_range(der_bytes, 0, der_bytes.length);
-        export override let to_string = func -> string => "ExtendedKeyUsage(" .. oid_list(purposes) .. ")";
+        export override let to_string = func -> string => "ExtendedKeyUsage(" + oid_list(purposes) + ")";
     );
 
     /// @brief A GeneralSubtree of nameConstraints: the base name (minimum 0, maximum absent, as RFC 5280
@@ -163,7 +163,7 @@ export let Extensions = module (
             && (other as GeneralSubtree).base.equals(base);
 
         export override let hash_code = func -> uint32 => base.hash_code();
-        export override let to_string = func -> string => "GeneralSubtree(" .. base.to_string() .. ")";
+        export override let to_string = func -> string => "GeneralSubtree(" + base.to_string() + ")";
     );
 
     /// @brief nameConstraints: permitted and excluded subtrees. `has_permitted` and `has_excluded` say
@@ -216,7 +216,7 @@ export let Extensions = module (
             && same((other as AuthorityKeyIdentifier).der_bytes, der_bytes);
 
         export override let hash_code = func -> uint32 => der.hash_range(der_bytes, 0, der_bytes.length);
-        export override let to_string = func -> string => "AuthorityKeyIdentifier(" .. hex.encode(key_identifier) .. ")";
+        export override let to_string = func -> string => "AuthorityKeyIdentifier(" + hex.encode(key_identifier) + ")";
     );
 
     /// @brief A policy qualifier: CPS pointer (`text` is the URI), user notice (`text` is the explicit text,
@@ -345,7 +345,7 @@ export let Extensions = module (
         export override let hash_code = func -> uint32 =>
             ((method.hash_code() as uint64 * 31 + location.hash_code() as uint64) & 4294967295) as uint32;
 
-        export override let to_string = func -> string => "AccessDescription(" .. method.dotted .. ", " .. location.to_string() .. ")";
+        export override let to_string = func -> string => "AccessDescription(" + method.dotted + ", " + location.to_string() + ")";
     );
 
     let same = func(a: uint8[list], b: uint8[list]) -> bool {
@@ -374,7 +374,7 @@ export let Extensions = module (
     let sequence_of = func(value: uint8[list], what: string) -> Result<der.Element> {
         last e = der.parse(value)?;
         if (!e.is_universal(der.TagSequence)) {
-            return fail<der.Element>(0, what .. " must be a SEQUENCE");
+            return fail<der.Element>(0, what + " must be a SEQUENCE");
         }
         return Result<der.Element>.Ok(e);
     };

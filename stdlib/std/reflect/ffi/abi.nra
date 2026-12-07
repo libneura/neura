@@ -52,7 +52,7 @@ export let Abi = module (
 
         export override let to_string = func -> string {
             last base = if (nested == nil) scalar.to_string() else nested.to_string();
-            return name .. ": " .. base .. (if (count == 1) "" else "[" .. count.to_string() .. "]");
+            return name + ": " + base + (if (count == 1) "" else "[" + count.to_string() + "]");
         };
 
         /// @brief The same name, scalar or nested layout text, and count.
@@ -99,11 +99,11 @@ export let Abi = module (
         };
 
         export override let to_string = func -> string {
-            let text = "struct " .. name .. " {";
+            let text = "struct " + name + " {";
             for (let i in 0 .. members.length) {
-                text ..= (if (i == 0) " " else "; ") .. members[i].to_string();
+                text += (if (i == 0) " " else "; ") + members[i].to_string();
             }
-            return text .. " }";
+            return text + " }";
         };
     );
 
@@ -129,14 +129,14 @@ export let Abi = module (
                     return entry[1];
                 }
             }
-            trap_with_message("invalid argument: no member named " .. name);
+            trap_with_message("invalid argument: no member named " + name);
             return -1;
         };
 
         export override let to_string = func -> string {
-            let text = "size " .. size.to_string() .. " align " .. alignment.to_string();
+            let text = "size " + size.to_string() + " align " + alignment.to_string();
             for (let entry in offsets) {
-                text ..= " " .. entry[0] .. "@" .. entry[1].to_string();
+                text += " " + entry[0] + "@" + entry[1].to_string();
             }
             return text;
         };

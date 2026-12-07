@@ -33,11 +33,11 @@ let Bare = class : Middle (
 export let Main = module : program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         last plain = new Plain();
-        console.print_line("Plain " .. plain.extra.to_string() .. " " .. plain.to_string());
+        console.print_line("Plain " + plain.extra.to_string() + " " + plain.to_string());
         last top = new Top();
-        console.print_line("Top " .. top.to_string());
+        console.print_line("Top " + top.to_string());
         last bare = new Bare();
-        console.print_line("Bare " .. bare.extra.to_string());
+        console.print_line("Bare " + bare.extra.to_string());
         return program.ExitCode.Ok;
     };
 );

@@ -50,12 +50,12 @@ let utf8_text = func(data: uint8[list]) -> string {
 let text_of = func(outcome: result.Result<optional.Optional<uint8[list]>>) -> string => match (outcome) {
     result.Result.Ok(optional.Optional.Some(data)) => utf8_text(data),
     result.Result.Ok(optional.Optional.None) => "<fin>",
-    result.Result.Err(failure) => "<" .. describe(failure) .. ">",
+    result.Result.Err(failure) => "<" + describe(failure) + ">",
 };
 
 let unit_text = func(outcome: result.Result<Unit>) -> string => match (outcome) {
     result.Result.Ok(_) => "ok",
-    result.Result.Err(failure) => "<" .. describe(failure) .. ">",
+    result.Result.Err(failure) => "<" + describe(failure) + ">",
 };
 
 let quic_config = func(settings: tls.TlsConfig) -> config.QuicConfig => result.expect<config.QuicConfig>(
@@ -110,8 +110,8 @@ let client = func(port: int, certificate: string, written: channels.Sender<int>,
         written.send(i);
     }
     let _ = bulk.finish();
-    notes.send("client wrote " .. Chunks.to_string() .. " chunks of " .. ChunkBytes.to_string()
-        .. " bytes, checksum " .. sum.to_string() .. ", failed writes " .. failures.to_string());
+    notes.send("client wrote " + Chunks.to_string() + " chunks of " + ChunkBytes.to_string()
+        + " bytes, checksum " + sum.to_string() + ", failed writes " + failures.to_string());
     let quiet = result.expect<streams.QuicStream>(connection.open(true), "open");
     let _ = quiet.write(strings.to_bytes("hello"));
     let _ = go.receive();
@@ -141,7 +141,7 @@ let receive_all = func(stream: streams.QuicStream, written: channels.Receiver<in
                         finished = true;
                     },
                     result.Result.Err(failure) => {
-                        return "server read failed: " .. describe(failure);
+                        return "server read failed: " + describe(failure);
                     },
                 }
             },
@@ -150,7 +150,7 @@ let receive_all = func(stream: streams.QuicStream, written: channels.Receiver<in
             },
         }
     }
-    return "server read " .. total.to_string() .. " bytes, checksum " .. sum.to_string();
+    return "server read " + total.to_string() + " bytes, checksum " + sum.to_string();
 };
 
 export let Main = module:program.Entry (
@@ -173,24 +173,24 @@ export let Main = module:program.Entry (
             let bulk = result.expect<streams.QuicStream>(incoming.wait(), "accept stream");
             console.print_line(receive_all(bulk, written[1]));
             let quiet = result.expect<streams.QuicStream>(connection.accept(), "accept stream");
-            console.print_line("first read: " .. text_of(quiet.read(64)));
+            console.print_line("first read: " + text_of(quiet.read(64)));
             last first = quic_pending.start_read(quiet, 64);
-            console.print_line("blocking read while a started one is pending: " .. text_of(quiet.read(64)));
+            console.print_line("blocking read while a started one is pending: " + text_of(quiet.read(64)));
             last second = quic_pending.start_read(quiet, 64);
-            console.print_line("second started read: " .. text_of(second.wait()));
+            console.print_line("second started read: " + text_of(second.wait()));
             go[0].send(1);
-            console.print_line("the pending started read: " .. text_of(first.wait()));
+            console.print_line("the pending started read: " + text_of(first.wait()));
             last cancelled = quic_pending.start_read(quiet, 64);
             cancelled.cancel();
-            console.print_line("a cancelled started read: " .. text_of(cancelled.wait()));
+            console.print_line("a cancelled started read: " + text_of(cancelled.wait()));
             // The provider frees the direction when it settles the cancel,
             // before wait() returns Cancelled: a read right after it is not busy.
             go[0].send(2);
-            console.print_line("a read after the cancelled one was waited: " .. text_of(quiet.read(64)));
+            console.print_line("a read after the cancelled one was waited: " + text_of(quiet.read(64)));
             // A dropped Pending leaves its read pending until the task ends,
             // holding the stream's read direction.
             let _ = quic_pending.start_read(quiet, 64);
-            console.print_line("a read after a dropped started read: " .. text_of(quiet.read(64)));
+            console.print_line("a read after a dropped started read: " + text_of(quiet.read(64)));
             go[0].send(3);
         }
         notes[2].close();

@@ -262,7 +262,7 @@ export let PriorityQueue = module (
 
         /// @brief Names the iterator and its position.
         export override let to_string = func -> string =>
-            "PriorityQueueIterator(position " .. position.to_string() .. ")";
+            "PriorityQueueIterator(position " + position.to_string() + ")";
     );
 
     /// @brief Creates an empty queue using the total order defined by `c`.

@@ -114,8 +114,8 @@ export let UnixStream = module (
 
         /// @brief Text such as "UnixStream(to /run/app.sock)" or "UnixStream(accepted on @bus)".
         export override let to_string = func -> string => match (peer) {
-            Optional.Some(address) => "UnixStream(to " .. address.to_string() .. ")",
-            Optional.None => "UnixStream(accepted on " .. label .. ")",
+            Optional.Some(address) => "UnixStream(to " + address.to_string() + ")",
+            Optional.None => "UnixStream(accepted on " + label + ")",
         };
     );
 

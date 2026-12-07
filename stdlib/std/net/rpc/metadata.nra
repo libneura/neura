@@ -92,11 +92,11 @@ export let Metadata = module (
         .NoDiscard
         export let add = func(name: string, value: string) -> Result<Unit> {
             last lower = strings.to_ascii_lower(name);
-            return unless (is_valid_name(lower)) invalid("invalid metadata name '" .. name .. "'");
+            return unless (is_valid_name(lower)) invalid("invalid metadata name '" + name + "'");
             if (is_binary_name(lower)) {
-                return invalid("metadata name '" .. lower .. "' is binary; use add_binary");
+                return invalid("metadata name '" + lower + "' is binary; use add_binary");
             }
-            return unless (is_valid_ascii_value(value)) invalid("invalid metadata value for '" .. lower .. "'");
+            return unless (is_valid_ascii_value(value)) invalid("invalid metadata value for '" + lower + "'");
             names.append(lower);
             values.append(value);
             return Result<Unit>.Ok(Unit.Value);
@@ -107,7 +107,7 @@ export let Metadata = module (
         export let add_binary = func(name: string, value: uint8[list]) -> Result<Unit> {
             last lower = strings.to_ascii_lower(name);
             if (!is_valid_name(lower) || !is_binary_name(lower)) {
-                return invalid("binary metadata name '" .. name .. "' must be valid and end in -bin");
+                return invalid("binary metadata name '" + name + "' must be valid and end in -bin");
             }
             names.append(lower);
             values.append(base64.encode_unpadded(value));
@@ -238,9 +238,9 @@ export let Metadata = module (
         export override let to_string = func -> string {
             last parts: string[list] = new;
             for (let i = 0; i < names.length; i++) {
-                parts.append(names[i] .. ": " .. values[i]);
+                parts.append(names[i] + ": " + values[i]);
             }
-            return "Metadata{" .. strings.join(parts, ", ") .. "}";
+            return "Metadata{" + strings.join(parts, ", ") + "}";
         };
     );
 

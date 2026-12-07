@@ -71,7 +71,7 @@ export let Desktop = module (
         export let init = func(ids: string[list]) {
             for (let i in 0 .. ids.length) {
                 if (!valid_operation(ids[i])) {
-                    trap_with_message("invalid argument: registry operation " .. ids[i]);
+                    trap_with_message("invalid argument: registry operation " + ids[i]);
                 }
                 if (i > 0 && strings.compare(ids[i - 1], ids[i]) != ordering.Ordering.Less) {
                     trap_with_message("invalid argument: registry operations must be distinct and sorted");
@@ -97,15 +97,15 @@ export let Desktop = module (
                 if (i > 0) {
                     text += ",";
                 }
-                text += "\"" .. operations[i] .. "\"";
+                text += "\"" + operations[i] + "\"";
             }
-            return text .. "],\"schema\":1}";
+            return text + "],\"schema\":1}";
         };
 
         /// @brief The 32-byte SHA-256 of the canonical text.
         export let digest = func -> uint8[list] => sha256.of(strings.to_bytes(json()));
 
-        export override let to_string = func -> string => "Registry(" .. json() .. ")";
+        export override let to_string = func -> string => "Registry(" + json() + ")";
 
         export override let equals = func(other: class) -> bool {
             if (other is Registry) {
@@ -391,7 +391,7 @@ export let Desktop = module (
             match (waiters.send(Waiter.Waiting(id, reply))) {
                 channels.SendOutcome.Sent => {},
                 channels.SendOutcome.Cancelled => {
-                    return Result<uint8[list]>.Err(failure(15, service .. " cancelled"));
+                    return Result<uint8[list]>.Err(failure(15, service + " cancelled"));
                 },
                 channels.SendOutcome.Closed => {
                     return Result<uint8[list]>.Err(failure(EndedCode, "the window host closed the channel"));
@@ -410,9 +410,9 @@ export let Desktop = module (
                         Result<uint8[list]>.Ok(unpack(packed))
                         else Result<uint8[list]>.Err(if (code == EndedCode)
                         failure(code, "the window host closed the channel")
-                        else failure(code, service .. " failed")),
+                        else failure(code, service + " failed")),
                 },
-                channels.Received.Cancelled => Result<uint8[list]>.Err(failure(15, service .. " cancelled")),
+                channels.Received.Cancelled => Result<uint8[list]>.Err(failure(15, service + " cancelled")),
                 channels.Received.Closed => Result<uint8[list]>.Err(failure(EndedCode, "the window host closed the channel")),
             };
         };
@@ -459,7 +459,7 @@ export let Desktop = module (
         /// @brief The services this window uses.
         export let host = func -> Host => services;
 
-        export override let to_string = func -> string => "Window(" .. handle.to_string() .. ")";
+        export override let to_string = func -> string => "Window(" + handle.to_string() + ")";
 
         export override let equals = func(other: class) -> bool {
             if (other is Window) {
@@ -528,7 +528,7 @@ export let Desktop = module (
             return code;
         };
 
-        export override let to_string = func -> string => "FileFilter(" .. label .. ")";
+        export override let to_string = func -> string => "FileFilter(" + label + ")";
     );
 
     /// @brief One entry of an application menu: an item, a separator, or a submenu. Immutable; the `with_`
@@ -605,13 +605,13 @@ export let Desktop = module (
             return code;
         };
 
-        export override let to_string = func -> string => "MenuItem(" .. kind .. ", " .. id .. ", " .. label .. ")";
+        export override let to_string = func -> string => "MenuItem(" + kind + ", " + id + ", " + label + ")";
     );
 
     /// @brief An item whose activation goes to `target`.
     export let action = func(id: string, label: string, target: MenuTarget) -> MenuItem {
         if (!valid_operation(id)) {
-            trap_with_message("invalid argument: menu item id " .. id);
+            trap_with_message("invalid argument: menu item id " + id);
         }
         return new MenuItem("item", id, label, "", "", true, target, new MenuItem[list]());
     };
@@ -620,11 +620,11 @@ export let Desktop = module (
     /// `about`. Traps with "invalid argument: menu role" for any other.
     export let role_item = func(id: string, label: string, role: string) -> MenuItem {
         if (!valid_operation(id)) {
-            trap_with_message("invalid argument: menu item id " .. id);
+            trap_with_message("invalid argument: menu item id " + id);
         }
         if (role != "copy" && role != "paste" && role != "cut" && role != "undo" && role != "redo" &&
             role != "select_all" && role != "quit" && role != "about") {
-            trap_with_message("invalid argument: menu role " .. role);
+            trap_with_message("invalid argument: menu role " + role);
         }
         return new MenuItem("item", id, label, "", role, true, MenuTarget.Native, new MenuItem[list]());
     };
@@ -721,7 +721,7 @@ export let Desktop = module (
             };
         };
 
-        export override let to_string = func -> string => "GrantedFile(" .. name .. ")";
+        export override let to_string = func -> string => "GrantedFile(" + name + ")";
     );
 
     /// @brief One bridge call from a window. It carries nothing of the page: no URL, no script, no path. A call
@@ -776,7 +776,7 @@ export let Desktop = module (
         export let host = func -> Host => services;
 
         export override let to_string = func -> string =>
-            "Call(" .. id.to_string() .. ", " .. operation .. ", Window(" .. window_handle.to_string() .. "))";
+            "Call(" + id.to_string() + ", " + operation + ", Window(" + window_handle.to_string() + "))";
     );
 
     /// @brief One operation of a dispatcher and its implementation.
@@ -793,7 +793,7 @@ export let Desktop = module (
             handler = implementation;
         };
 
-        export override let to_string = func -> string => "Route(" .. operation .. ")";
+        export override let to_string = func -> string => "Route(" + operation + ")";
     );
 
     /// @brief Maps each operation of a registry to its implementation. An operation without one answers the
@@ -817,7 +817,7 @@ export let Desktop = module (
         /// with "invalid argument: dispatcher operation" otherwise.
         export let add = func(operation: string, handler: func(Call) -> Result<uint8[list]>) -> Dispatcher {
             if (!registry.contains(operation) || find(operation) >= 0) {
-                trap_with_message("invalid argument: dispatcher operation " .. operation);
+                trap_with_message("invalid argument: dispatcher operation " + operation);
             }
             routes.append(new Route(operation, handler));
             return instance;
@@ -852,7 +852,7 @@ export let Desktop = module (
         export let dispatch = func(call: Call) -> (uint32, uint8[list]) {
             last index = find(call.operation);
             if (index < 0) {
-                return (13 as uint32, strings.to_bytes("unsupported: operation " .. call.operation));
+                return (13 as uint32, strings.to_bytes("unsupported: operation " + call.operation));
             }
             return outcome(routes[index].handler(call));
         };
@@ -868,7 +868,7 @@ export let Desktop = module (
         };
 
         export override let to_string = func -> string =>
-            "Dispatcher(" .. routes.length.to_string() .. " of " .. registry.operations.length.to_string() .. ")";
+            "Dispatcher(" + routes.length.to_string() + " of " + registry.operations.length.to_string() + ")";
     );
 
     /// @brief A bridge call that `Context.run` started and that has not reported finishing.
@@ -885,7 +885,7 @@ export let Desktop = module (
             cancel = stop;
         };
 
-        export override let to_string = func -> string => "Running(" .. id.to_string() .. ")";
+        export override let to_string = func -> string => "Running(" + id.to_string() + ")";
     );
 
     /// @brief The connection of the native child to its window host, used by the task that runs `start`.
@@ -1051,7 +1051,7 @@ export let Desktop = module (
                                     spawn serve(handler, call, stopped, finished_sender, writer);
                                 },
                                 Optional.None => {
-                                    answer(writer, id, 13, strings.to_bytes("unsupported: operation " .. operation));
+                                    answer(writer, id, 13, strings.to_bytes("unsupported: operation " + operation));
                                 },
                             }
                         },
@@ -1217,7 +1217,7 @@ export let Desktop = module (
         };
 
         export override let to_string = func -> string =>
-            "Context(" .. windows.length.to_string() .. " windows)";
+            "Context(" + windows.length.to_string() + " windows)";
     );
 
     /// @brief Connects to the window host, runs `start`, and ends the process with the application's status:
@@ -1465,9 +1465,9 @@ export let Desktop = module (
     let pack = func(data: uint8[list]) -> string {
         let (valid, text) = string.from_utf8(data);
         if (valid) {
-            return "t" .. text;
+            return "t" + text;
         }
-        return "x" .. hex.encode(data);
+        return "x" + hex.encode(data);
     };
 
     /// @brief The bytes `pack` packed.
@@ -1510,7 +1510,7 @@ export let Desktop = module (
     };
 
     /// @brief The canonical JSON text of a menu: `{"items":[...],"schema":1}` with sorted keys.
-    let menu_json = func(items: MenuItem[list]) -> string => "{\"items\":" .. menu_entries(items) .. ",\"schema\":1}";
+    let menu_json = func(items: MenuItem[list]) -> string => "{\"items\":" + menu_entries(items) + ",\"schema\":1}";
 
     /// @brief The JSON array of menu entries.
     let menu_entries = func(items: MenuItem[list]) -> string {
@@ -1523,18 +1523,18 @@ export let Desktop = module (
             if (item.kind == "separator") {
                 text += "{\"kind\":\"separator\"}";
             } else if (item.kind == "submenu") {
-                text += "{\"items\":" .. menu_entries(item.items) .. ",\"kind\":\"submenu\",\"label\":" .. json_text(item.label) .. "}";
+                text += "{\"items\":" + menu_entries(item.items) + ",\"kind\":\"submenu\",\"label\":" + json_text(item.label) + "}";
             } else {
                 last target = match (item.target) {
                     MenuTarget.Native => "native",
                     MenuTarget.Window => "window",
                 };
-                text += "{\"accelerator\":" .. json_text(item.accelerator) .. ",\"enabled\":" .. item.enabled.to_string() ..
-                    ",\"id\":" .. json_text(item.id) .. ",\"kind\":\"item\",\"label\":" .. json_text(item.label) ..
-                    ",\"role\":" .. json_text(item.role) .. ",\"target\":\"" .. target .. "\"}";
+                text += "{\"accelerator\":" + json_text(item.accelerator) + ",\"enabled\":" + item.enabled.to_string() +
+                    ",\"id\":" + json_text(item.id) + ",\"kind\":\"item\",\"label\":" + json_text(item.label) +
+                    ",\"role\":" + json_text(item.role) + ",\"target\":\"" + target + "\"}";
             }
         }
-        return text .. "]";
+        return text + "]";
     };
 
     /// @brief `value` as a JSON string: quotes, backslashes and control characters escaped.
@@ -1551,12 +1551,12 @@ export let Desktop = module (
                     text += "\\\\";
                 } else {
                     last digits = "0123456789abcdef";
-                    text += "\\u00" .. digits.slice((c / 16) as int, (c / 16) as int + 1) .. digits.slice((c % 16) as int, (c % 16) as int + 1);
+                    text += "\\u00" + digits.slice((c / 16) as int, (c / 16) as int + 1) + digits.slice((c % 16) as int, (c % 16) as int + 1);
                 }
                 start = i + 1;
             }
         }
-        return text .. value.slice(start, value.byte_length) .. "\"";
+        return text + value.slice(start, value.byte_length) + "\"";
     };
 
     /// @brief The error for host code `code`.

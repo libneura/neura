@@ -780,6 +780,6 @@ export let MlDsaCore = module (
             return diff == 0;
         };
 
-        export override let to_string = func -> string => "MlDsaCore.Engine(k = " .. k.to_string() .. ")";
+        export override let to_string = func -> string => "MlDsaCore.Engine(k = " + k.to_string() + ")";
     );
 );

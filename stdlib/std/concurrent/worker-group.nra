@@ -73,7 +73,7 @@ export let WorkerGroup = module (
         };
 
         /// @brief Names the group and its worker count.
-        export override let to_string = func -> string => "WorkerGroup(" .. workers.to_string() .. " workers)";
+        export override let to_string = func -> string => "WorkerGroup(" + workers.to_string() + " workers)";
     );
 
     /// @brief Starts `workers` tasks that take jobs from a queue of `capacity` jobs and run `work` on each; runs

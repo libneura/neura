@@ -58,7 +58,7 @@ export let IntRange = module (
         /// @brief Formats the progression as `start..end:step`.
         .Pure
         export override let to_string = func -> string =>
-            start.to_string() .. ".." .. end.to_string() .. ":" .. step.to_string();
+            start.to_string() + ".." + end.to_string() + ":" + step.to_string();
 
         /// @brief The number of values. Computed in int64; a range with more than Int32.Max values traps
         /// (reason 1) in the conversion to int.
@@ -162,7 +162,7 @@ export let IntRange = module (
         };
 
         /// @brief Names the iterator and its current value.
-        export override let to_string = func -> string => "IntRangeIterator(next " .. current.to_string() .. ")";
+        export override let to_string = func -> string => "IntRangeIterator(next " + current.to_string() + ")";
     );
 
     /// @brief The values from `start` up to, but not including, `end`.

@@ -145,7 +145,7 @@ let SpiffeTests = module (
     export let test_jwt_svid_requires_an_asymmetric_algorithm_and_domain = func {
         last clock = fixed.of(instant.of_epoch_seconds(1735689600, 0));
         last payload = ".eyJzdWIiOiJzcGlmZmU6Ly9leGFtcGxlLnRlc3Qvd29ya2xvYWQiLCJhdWQiOiJ0ZXN0LWF1ZGllbmNlIiwiZXhwIjoxNzQwMDAwMDAwfQ.";
-        last tokens: string[] = ["eyJhbGciOiJub25lIn0" .. payload, "eyJhbGciOiJIUzI1NiJ9" .. payload .. "AA"];
+        last tokens: string[] = ["eyJhbGciOiJub25lIn0" + payload, "eyJhbGciOiJIUzI1NiJ9" + payload + "AA"];
         for (let token in tokens) {
             last rejected = test.assert_err<spiffe.SpiffeId>(spiffe.verify_jwt_svid(token, vectors.Jwks,
                 "test-audience", "example.test", clock));
@@ -178,7 +178,7 @@ let SpiffeTests = module (
         last signature_start = strings.last_index_of(token, ".") + 1;
         // Change only the first base64url digit of the signature.
         last digit = if (token.byte_at(signature_start) == 65) "B" else "A";
-        last tampered = token.slice(0, signature_start) .. digit .. token.slice(signature_start + 1, token.byte_length);
+        last tampered = token.slice(0, signature_start) + digit + token.slice(signature_start + 1, token.byte_length);
         last invalid_signature = test.assert_err<spiffe.SpiffeId>(
             spiffe.verify_jwt_svid(tampered, vectors.Jwks, "test-audience", "example.test", clock));
         test.assert_equal_string("jws.signature", code(invalid_signature));

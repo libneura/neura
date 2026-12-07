@@ -133,7 +133,7 @@ export let Health = module (
         export let report = func(value: ServingStatus) => callback(value);
 
         /// @brief The id and name.
-        export override let to_string = func -> string => "Watcher(" .. id.to_string() .. ", '" .. service .. "')";
+        export override let to_string = func -> string => "Watcher(" + id.to_string() + ", '" + service + "')";
     );
 
     /// @brief Serving statuses by service name, with watchers.
@@ -205,7 +205,7 @@ export let Health = module (
                     return Result<ServingStatus>.Ok(values[i]);
                 }
             }
-            return Result<ServingStatus>.Err(statuses.error(statuses.Code.NotFound, "unknown service '" .. service .. "'"));
+            return Result<ServingStatus>.Err(statuses.error(statuses.Code.NotFound, "unknown service '" + service + "'"));
         };
 
         /// @brief Reports the current status of `service` to `callback` at once (SERVICE_UNKNOWN when not
@@ -240,7 +240,7 @@ export let Health = module (
             grpc.unary_handler(new bound(answer));
 
         /// @brief The number of registered names.
-        export override let to_string = func -> string => "HealthService(" .. names.length.to_string() .. " services)";
+        export override let to_string = func -> string => "HealthService(" + names.length.to_string() + " services)";
 
         /// @brief Answers one encoded request.
         let answer = func(request: uint8[list]) -> Result<uint8[list]> {
@@ -267,7 +267,7 @@ export let Health = module (
     /// @brief Why this module's `Watch` answers UNIMPLEMENTED; the status message a client receives.
     .Since("0.3.1")
     export const WatchUnavailable: string = "Health.Watch is not implemented by this server, since a watch would "
-        .. "hold the connection's other calls while it runs: poll Check";
+        + "hold the connection's other calls while it runs: poll Check";
 
     /// @brief Installs the `Check` method of `health` on `server`, and `Watch`, which answers UNIMPLEMENTED with
     /// `WatchUnavailable` in this release.

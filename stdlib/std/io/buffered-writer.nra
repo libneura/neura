@@ -71,7 +71,7 @@ export let BufferedWriter = module (
 
         /// @brief Names the writer and the bytes it holds.
         export override let to_string = func -> string =>
-            "BufferedWriter(" .. buffer.length.to_string() .. " of " .. capacity.to_string() .. " buffered)";
+            "BufferedWriter(" + buffer.length.to_string() + " of " + capacity.to_string() + " buffered)";
     );
 
     /// @brief A writer collecting up to 8,192 bytes.

@@ -32,13 +32,13 @@ export let Main = module:program.Entry (
             duration.of_seconds(5)), "connect");
         let server = result.expect<tcp_stream.TcpStream>(listener.accept(), "accept");
         last plain = client.write(strings.to_bytes("ping"));
-        console.print_line("plain write: " .. text_of(plain));
+        console.print_line("plain write: " + text_of(plain));
         console.print_line("later write, the same error: "
-            .. (text_of(client.write(strings.to_bytes("more"))) == text_of(plain)).to_string());
+            + (text_of(client.write(strings.to_bytes("more"))) == text_of(plain)).to_string());
         last started = tcp_pending.start_write(server, strings.to_bytes("pong")).wait();
-        console.print_line("started write: " .. text_of(started));
+        console.print_line("started write: " + text_of(started));
         console.print_line("later started write, the same error: "
-            .. (text_of(tcp_pending.start_write(server, strings.to_bytes("more")).wait()) == text_of(started)).to_string());
+            + (text_of(tcp_pending.start_write(server, strings.to_bytes("more")).wait()) == text_of(started)).to_string());
         let _ = client.close();
         let _ = server.close();
         let _ = listener.close();

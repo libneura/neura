@@ -28,7 +28,7 @@ export let Build = module (
         export let init = func(key: string, view: ui.View) => set;
 
         /// @brief Names the item and its key.
-        export override let to_string = func -> string => "Item(" .. key .. ")";
+        export override let to_string = func -> string => "Item(" + key + ")";
     );
 
     .NotThreadSafe

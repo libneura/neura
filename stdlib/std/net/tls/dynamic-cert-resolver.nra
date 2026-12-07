@@ -69,8 +69,8 @@ export let DynamicCertResolver = module (
         export override let hash_code = func -> uint32 => hashing.combine(chain_pem.hash_code(), trust_pem.hash_code());
 
         /// @brief Text such as "CertificateBundle(2 certificates, key redacted, 1 trust anchors)".
-        export override let to_string = func -> string => "CertificateBundle(" .. chain_length().to_string()
-            .. " certificates, key redacted, " .. trust_anchor_count().to_string() .. " trust anchors)";
+        export override let to_string = func -> string => "CertificateBundle(" + chain_length().to_string()
+            + " certificates, key redacted, " + trust_anchor_count().to_string() + " trust anchors)";
     );
 
     /// @brief Rotates a `CertificateBundle` when the injected change detector reports new material.
@@ -143,13 +143,13 @@ export let DynamicCertResolver = module (
             return match (fresh) {
                 Result.Ok(candidate) => swap(candidate),
                 Result.Err(problem) => Result<bool>.Err(errors.context(problem,
-                    "certificate reload failed; generation " .. swaps.to_string() .. " stays in use")),
+                    "certificate reload failed; generation " + swaps.to_string() + " stays in use")),
             };
         };
 
         /// @brief Text such as "DynamicCertResolver(generation 2, CertificateBundle(...))".
         export override let to_string = func -> string =>
-            "DynamicCertResolver(generation " .. swaps.to_string() .. ", " .. active.to_string() .. ")";
+            "DynamicCertResolver(generation " + swaps.to_string() + ", " + active.to_string() + ")";
 
         /// @brief Sets the file paths watched by `poll` and captures their initial metadata.
         .[Internal, Hidden, NoDiscard, Since("0.3.1")]
@@ -215,7 +215,7 @@ export let DynamicCertResolver = module (
             last metadata = fs.metadata(entry)?;
             if (metadata.kind != fs.FileKind.File || metadata.modified == nil) {
                 return Result<fs.FileMetadata[list]>.Err(errors.custom("tls.watch",
-                    "the watched path must be a regular file with a modification time: " .. entry.to_string()));
+                    "the watched path must be a regular file with a modification time: " + entry.to_string()));
             }
             observed.append(metadata);
         }

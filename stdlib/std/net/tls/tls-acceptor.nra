@@ -136,7 +136,7 @@ export let TlsAcceptor = module (
         };
 
         /// @brief Text such as "TlsAcceptor(127.0.0.1:8443)".
-        export override let to_string = func -> string => "TlsAcceptor(" .. bound.to_string() .. ")";
+        export override let to_string = func -> string => "TlsAcceptor(" + bound.to_string() + ")";
     );
 
     /// @brief Listens on `address` (port 0 asks for a free port) for TLS connections with a server

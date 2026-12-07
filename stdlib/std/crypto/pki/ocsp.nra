@@ -106,8 +106,8 @@ export let Ocsp = module (
         export override let hash_code = func -> uint32 => der.hash_range(issuer_key_hash, 0, issuer_key_hash.length)
             ^ der.hash_range(serial, 0, serial.length);
 
-        export override let to_string = func -> string => "CertId(" .. oids.name_of(hash_algorithm.dotted) .. ", serial "
-            .. hex_of(serial) .. ")";
+        export override let to_string = func -> string => "CertId(" + oids.name_of(hash_algorithm.dotted) + ", serial "
+            + hex_of(serial) + ")";
     );
 
     /// @brief One SingleResponse.
@@ -146,7 +146,7 @@ export let Ocsp = module (
 
         export override let to_string = func -> string {
             last word = if (status == CertStatus.Good) "good" else (if (status == CertStatus.Revoked) "revoked" else "unknown");
-            return "SingleResponse(" .. word .. ", " .. this_update.to_string() .. ")";
+            return "SingleResponse(" + word + ", " + this_update.to_string() + ")";
         };
     );
 
@@ -523,7 +523,7 @@ export let Ocsp = module (
                 last inner = (br.next_universal(der.TagOctetString, "response")?).octet_string()?;
                 br.finish()?;
                 if (!type.matches(oids.OcspBasic)) {
-                    return failure<OcspResponse>("ocsp.status", "unsupported OCSP response type " .. type.dotted);
+                    return failure<OcspResponse>("ocsp.status", "unsupported OCSP response type " + type.dotted);
                 }
                 basic = Optional<BasicResponse>.Some(parse_basic(inner)?);
             },

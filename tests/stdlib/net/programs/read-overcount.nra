@@ -15,7 +15,7 @@ import Std.Net.TcpPending as tcp_pending;
 import Std.Net.TcpStream as tcp_stream;
 
 let text_of = func(outcome: result.Result<uint8[list]>) -> string => match (outcome) {
-    result.Result.Ok(bytes) => "Ok, " .. bytes.length.to_string() .. " bytes",
+    result.Result.Ok(bytes) => "Ok, " + bytes.length.to_string() + " bytes",
     result.Result.Err(failure) => errors.message(failure),
 };
 
@@ -26,8 +26,8 @@ export let Main = module:program.Entry (
             duration.of_seconds(5)), "connect");
         let server = result.expect<tcp_stream.TcpStream>(listener.accept(), "accept");
         let _ = server.write(strings.to_bytes("pingpong"));
-        console.print_line("plain read: " .. text_of(client.read(4)));
-        console.print_line("started read: " .. text_of(tcp_pending.start_read(client, 4).wait()));
+        console.print_line("plain read: " + text_of(client.read(4)));
+        console.print_line("started read: " + text_of(tcp_pending.start_read(client, 4).wait()));
         let _ = client.close();
         let _ = server.close();
         let _ = listener.close();

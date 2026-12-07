@@ -141,8 +141,8 @@ export let Main = module:program.Entry (
             console.print_line(failures.to_string() + " of " + rows.to_string() + " rows failed");
             return program.ExitCode.Failure;
         }
-        console.print_line("IdnaTestV2 17.0.0: all " .. rows.to_string() .. " rows pass, " .. kept_root.to_string()
-            .. " of them by keeping a final root label; " .. skipped.to_string() .. " rows with surrogate escapes skipped");
+        console.print_line("IdnaTestV2 17.0.0: all " + rows.to_string() + " rows pass, " + kept_root.to_string()
+            + " of them by keeping a final root label; " + skipped.to_string() + " rows with surrogate escapes skipped");
         return program.ExitCode.Ok;
     };
 );

@@ -194,7 +194,7 @@ export let QuicConnection = module (
 
         /// @brief Text such as "QuicConnection(client, h3, 192.0.2.1:443)".
         export override let to_string = func -> string =>
-            "QuicConnection(" .. (if (client) "client" else "server") .. ", " .. alpn .. ", " .. label .. ")";
+            "QuicConnection(" + (if (client) "client" else "server") + ", " + alpn + ", " + label + ")";
 
         let accept_within = func(nanos: int64) -> Result<QuicStream> {
             return match (host.accept_stream(id, nanos)) {
@@ -368,7 +368,7 @@ export let QuicConnection = module (
             Optional.Some(held) => {
                 if (held.server_name != server_name) {
                     return Result<Unit>.Err(errors.custom("quic.ticket", "the ticket was issued for "
-                        .. held.server_name .. ", not " .. server_name));
+                        + held.server_name + ", not " + server_name));
                 }
             },
             Optional.None => {},
@@ -421,10 +421,10 @@ export let QuicConnection = module (
             return Result<Unit>.Err(limited("0-RTT early data"));
         }
         if (config.congestion != CongestionAlgorithm.NewReno) {
-            return Result<Unit>.Err(limited("congestion controller " .. config.congestion.to_string()));
+            return Result<Unit>.Err(limited("congestion controller " + config.congestion.to_string()));
         }
         if (config.max_bidirectional_streams != StackStreamLimit || config.max_unidirectional_streams != StackStreamLimit) {
-            return Result<Unit>.Err(limited("stream limits other than " .. StackStreamLimit.to_string()));
+            return Result<Unit>.Err(limited("stream limits other than " + StackStreamLimit.to_string()));
         }
         if (config.tls_config.kernel_offload) {
             return Result<Unit>.Err(errors.Error.Io { kind: errors.IoErrorKind.Unsupported,
@@ -436,9 +436,9 @@ export let QuicConnection = module (
     /// @brief A typed `Unsupported` for a feature the pinned QUIC stack lacks.
     let limited = func(feature: string) -> errors.Error =>
         errors.Error.Io { kind: errors.IoErrorKind.Unsupported, message: feature
-            .. " are limited by the pinned QUIC stack (OpenSSL 4.1)", path: "" };
+            + " are limited by the pinned QUIC stack (OpenSSL 4.1)", path: "" };
 
     /// @brief A `quic.stream_state` error.
     let state_error = func(stream: int64, text: string) -> errors.Error =>
-        errors.custom("quic.stream_state", "stream " .. stream.to_string() .. " " .. text);
+        errors.custom("quic.stream_state", "stream " + stream.to_string() + " " + text);
 );

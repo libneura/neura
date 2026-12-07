@@ -210,7 +210,7 @@ export let ImmutableList = module (
 
         /// @brief Names the iterator and its position.
         export override let to_string = func -> string =>
-            "ImmutableListIterator(position " .. position.to_string() .. ")";
+            "ImmutableListIterator(position " + position.to_string() + ")";
     );
 
     /// @brief Copies `items`.

@@ -13,19 +13,19 @@ let ToStringTests = module (
     export let test_listener_and_stream_text = func {
         last listener = test.assert_ok<tcp_listener.TcpListener>(tcp_listener.bind("127.0.0.1", 0));
         last port = listener.local_port;
-        test.assert_equal_string("TcpListener(port " .. port.to_string() .. ", open)", listener.to_string());
+        test.assert_equal_string("TcpListener(port " + port.to_string() + ", open)", listener.to_string());
         last client = test.assert_ok<tcp_stream.TcpStream>(tcp_stream.connect("127.0.0.1", port, duration.of_seconds(5)));
-        test.assert_equal_string("TcpStream(127.0.0.1:" .. port.to_string() .. ", open)", client.to_string());
+        test.assert_equal_string("TcpStream(127.0.0.1:" + port.to_string() + ", open)", client.to_string());
         last server = test.assert_ok<tcp_stream.TcpStream>(listener.accept());
         // An accepted stream names its peer, the client's address and its own port.
         test.assert(strings.starts_with(server.to_string(), "TcpStream(127.0.0.1:"));
-        test.assert(server.to_string() != ("TcpStream(127.0.0.1:" .. port.to_string() .. ", open)"));
+        test.assert(server.to_string() != ("TcpStream(127.0.0.1:" + port.to_string() + ", open)"));
         test.assert(strings.ends_with(server.to_string(), ", open)"));
         test.assert_ok<unit.Unit>(client.close());
-        test.assert_equal_string("TcpStream(127.0.0.1:" .. port.to_string() .. ", closed)", client.to_string());
+        test.assert_equal_string("TcpStream(127.0.0.1:" + port.to_string() + ", closed)", client.to_string());
         test.assert_ok<unit.Unit>(server.close());
         test.assert_ok<unit.Unit>(listener.close());
-        test.assert_equal_string("TcpListener(port " .. port.to_string() .. ", closed)", listener.to_string());
+        test.assert_equal_string("TcpListener(port " + port.to_string() + ", closed)", listener.to_string());
     };
 
     // accept_handle keeps the peer in the connection's label, and the adopted stream names it.
@@ -36,7 +36,7 @@ let ToStringTests = module (
         last connection = test.assert_ok<accepted.AcceptedConnection>(listener.accept_handle());
         test.assert(strings.starts_with(connection.label, "127.0.0.1:"));
         last served = test.assert_ok<tcp_stream.TcpStream>(tcp_stream.adopt(connection));
-        test.assert_equal_string("TcpStream(" .. connection.label .. ", open)", served.to_string());
+        test.assert_equal_string("TcpStream(" + connection.label + ", open)", served.to_string());
         test.assert_ok<unit.Unit>(served.close());
         test.assert_ok<unit.Unit>(client.close());
         test.assert_ok<unit.Unit>(listener.close());

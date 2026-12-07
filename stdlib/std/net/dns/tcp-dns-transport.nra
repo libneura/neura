@@ -56,7 +56,7 @@ export let TcpDnsTransport = module (
         };
 
         /// @brief Text such as "TcpDnsTransport(192.0.2.53:53)".
-        export override let to_string = func -> string => "TcpDnsTransport(" .. server.to_string() .. ")";
+        export override let to_string = func -> string => "TcpDnsTransport(" + server.to_string() + ")";
     );
 
     /// @brief Encodes `query`, writes it framed, and reads and decodes one framed response.
@@ -103,8 +103,8 @@ export let TcpDnsTransport = module (
             last chunk = read(count - out.length)?;
             if (chunk.length == 0) {
                 return Result<uint8[list]>.Err(errors.Error.Io { kind: errors.IoErrorKind.UnexpectedEnd,
-                    message: "dns stream ended after " .. out.length.to_string() .. " of " .. count.to_string()
-                    .. " bytes", path: "" });
+                    message: "dns stream ended after " + out.length.to_string() + " of " + count.to_string()
+                    + " bytes", path: "" });
             }
             for (let b in chunk) {
                 if (out.length < count) {

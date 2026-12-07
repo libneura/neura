@@ -46,7 +46,7 @@ export let RsaCore = module (
         export let apply = func(x: uint32[list]) -> uint32[list] =>
             modulus.from_mont(modulus.pow(modulus.to_mont(x), e));
 
-        export override let to_string = func -> string => "RsaCore.PublicCore(" .. bits.to_string() .. " bits)";
+        export override let to_string = func -> string => "RsaCore.PublicCore(" + bits.to_string() + " bits)";
     );
 
     /// @brief The private numbers: the primes, the CRT exponents and the coefficient.

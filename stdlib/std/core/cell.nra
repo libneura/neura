@@ -15,7 +15,7 @@ export let Cell = module (
         };
 
         /// @brief Names the cell and shows its current value.
-        export override let to_string = func -> string => "Cell(" .. value.to_string() .. ")";
+        export override let to_string = func -> string => "Cell(" + value.to_string() + ")";
     );
 
     /// @brief Creates a new, independent cell containing the value.

@@ -39,7 +39,7 @@ let EqualityHashTests = module (
     export let test_clocks_and_stopwatch_have_names = func() -> void {
         test.assert_equal_string("SystemClock", system_clock.create().to_string());
         last clock = fixed_clock.of(instant.of_epoch_seconds(0, 0));
-        test.assert_equal_string("FixedClock(" .. instant.of_epoch_seconds(0, 0).to_string() .. ")", clock.to_string());
+        test.assert_equal_string("FixedClock(" + instant.of_epoch_seconds(0, 0).to_string() + ")", clock.to_string());
         test.assert_equal_string("Stopwatch(stopped)", stopwatch.create(clock).to_string());
     };
 );

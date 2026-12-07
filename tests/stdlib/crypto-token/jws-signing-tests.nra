@@ -43,17 +43,17 @@ let JwsSigningTests = module (
         last alg = jwk.HmacAlgorithm.Hs256;
         last jwk_json = cases.text(vectors.hmac_cases[2]);
         last prefix = jwk_json.slice(0, jwk_json.byte_length - 1);
-        last sign_only = prefix .. ",\"use\":\"sig\",\"key_ops\":[\"sign\"]}";
-        last verify_only = prefix .. ",\"key_ops\":[\"verify\"]}";
+        last sign_only = prefix + ",\"use\":\"sig\",\"key_ops\":[\"sign\"]}";
+        last verify_only = prefix + ",\"key_ops\":[\"verify\"]}";
         let key = test.assert_ok(jwk.parse_hmac_signing(sign_only, alg));
         defer key.wipe();
         let _ = test.assert_err(jwk.parse_hmac(sign_only, alg));
         let _ = test.assert_err(jwk.parse_hmac_signing(verify_only, alg));
-        let _ = test.assert_err(jwk.parse_hmac_signing(prefix .. ",\"use\":\"sig\",\"key_ops\":[\"sign\",\"encrypt\"]}", alg));
-        last dual = test.assert_ok(jwk.parse_hmac_signing(prefix .. ",\"key_ops\":[\"sign\",\"verify\"]}", alg));
+        let _ = test.assert_err(jwk.parse_hmac_signing(prefix + ",\"use\":\"sig\",\"key_ops\":[\"sign\",\"encrypt\"]}", alg));
+        last dual = test.assert_ok(jwk.parse_hmac_signing(prefix + ",\"key_ops\":[\"sign\",\"verify\"]}", alg));
         dual.wipe();
-        let _ = test.assert_err(jwk.parse_hmac_signing(prefix .. ",\"key_ops\":[\"sign\",\"sign\"]}", alg));
-        let _ = test.assert_err(jwk.parse_hmac_signing(prefix .. ",\"use\":\"enc\"}", alg));
+        let _ = test.assert_err(jwk.parse_hmac_signing(prefix + ",\"key_ops\":[\"sign\",\"sign\"]}", alg));
+        let _ = test.assert_err(jwk.parse_hmac_signing(prefix + ",\"use\":\"enc\"}", alg));
         let _ = test.assert_err(jwk.parse_hmac_signing("{\"kty\":\"oct\",\"k\":\"AA\"}", alg));
         for (let header in ["{\"alg\":\"none\"}", "{\"alg\":\"HS384\"}", "{}", "[]", "{",
             "{\"alg\":\"HS256\",\"alg\":\"HS256\"}", "{\"alg\":\"HS256\",\"crit\":[\"kid\"],\"kid\":\"other\"}",
@@ -83,7 +83,7 @@ let JwsSigningTests = module (
             let _ = test.assert_err(jws.sign_ec(payload, key, "{\"alg\":\"RS256\"}"));
 
             last der = test.assert_ok(ecdsa.raw_to_der(curve, raw));
-            let _ = test.assert_err(jws.verify<jwk.EcKey>(parts[0] .. "." .. parts[1] .. "." .. cases.base64(der), verifier));
+            let _ = test.assert_err(jws.verify<jwk.EcKey>(parts[0] + "." + parts[1] + "." + cases.base64(der), verifier));
         }
     };
 
@@ -113,6 +113,6 @@ let JwsSigningTests = module (
         test.assert_equal_string(row[2], hex.encode(test.assert_ok(jws.verify<jwk.Ed448Key>(encoded, verifier))));
         let _ = test.assert_err(jwk.parse_ed25519(cases.text(row[1])));
         let _ = test.assert_err(jws.sign_ed448(payload, key, "{\"alg\":\"EdDSA\"}"));
-        let _ = test.assert_err(jws.verify<jwk.Ed448Key>("eyJhbGciOiJFZERTQSJ9" .. "." .. parts[1] .. "." .. parts[2], verifier));
+        let _ = test.assert_err(jws.verify<jwk.Ed448Key>("eyJhbGciOiJFZERTQSJ9" + "." + parts[1] + "." + parts[2], verifier));
     };
 );

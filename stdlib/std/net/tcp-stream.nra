@@ -92,7 +92,7 @@ export let TcpStream = module (
         /// @brief `TcpStream(<address>, open)` or `TcpStream(<address>, closed)`; the address is the text the
         /// socket was opened with, empty for an accepted connection.
         export override let to_string = func -> string =>
-            "TcpStream(" .. handle.address .. (if (open_now) ", open)" else ", closed)");
+            "TcpStream(" + handle.address + (if (open_now) ", open)" else ", closed)");
 
         /// @brief Up to `max` bytes; an empty list once the peer has closed its side. Waits at most the read
         /// timeout, then fails with TimedOut. A maximum below 1 traps.
@@ -231,7 +231,7 @@ export let TcpStream = module (
         export let read_answered = func(chunk: uint8[list], max: int) -> Result<uint8[list]> => if (chunk.length <= max)
             Result<uint8[list]>.Ok(chunk)
             else Result<uint8[list]>.Err(errors.Error.Io { kind: errors.IoErrorKind.Other, message: "stream read answered "
-                .. chunk.length.to_string() .. " bytes for at most " .. max.to_string(), path: handle.address });
+                + chunk.length.to_string() + " bytes for at most " + max.to_string(), path: handle.address });
 
         /// @brief The error of a failed read, as `read` returns it; for `Std.Net.TcpPending`.
         .Hidden
@@ -271,15 +271,15 @@ export let TcpStream = module (
 
         /// @brief A write that stopped after `count` bytes because it was cancelled.
         let write_cancelled_after = func(count: int) -> Result<Unit> => Result<Unit>.Err(host_error.io(15,
-            "stream write cancelled after " .. count.to_string() .. " bytes", handle.address));
+            "stream write cancelled after " + count.to_string() + " bytes", handle.address));
 
         /// @brief A write that stopped after `count` bytes because its timeout passed.
         let write_timed_out = func(count: int) -> Result<Unit> => Result<Unit>.Err(host_error.io(12,
-            "stream write timed out after " .. count.to_string() .. " bytes", handle.address));
+            "stream write timed out after " + count.to_string() + " bytes", handle.address));
 
         /// @brief A write that stopped after `count` bytes because a send failed with the host error `code`.
         let write_failed_after = func(count: int, code: uint32) -> Result<Unit> => Result<Unit>.Err(host_error.io(code,
-            "stream write failed after " .. count.to_string() .. " bytes", handle.address));
+            "stream write failed after " + count.to_string() + " bytes", handle.address));
 
         /// @brief A write refused because a started write of this stream has not been waited for.
         let write_unsettled = func -> Result<Unit> => Result<Unit>.Err(errors.Error.Io {
@@ -295,7 +295,7 @@ export let TcpStream = module (
         /// @brief A host write that reported a count it cannot have written: an error, never trusted.
         let write_overcount = func(count: int, given: int) -> Result<Unit> =>
             Result<Unit>.Err(errors.Error.Io { kind: errors.IoErrorKind.Other, message: "stream write reported "
-                .. count.to_string() .. " bytes written of " .. given.to_string(), path: handle.address });
+                + count.to_string() + " bytes written of " + given.to_string(), path: handle.address });
 
         /// @brief The error of a failed write, as `write` returns it. Code 12 here is the connection's own timeout
         /// (the peer stopped acknowledging), not the write timeout, which answers a count and is reported by
@@ -374,7 +374,7 @@ export let TcpStream = module (
             Result.Err(close_problem) => match (outcome) {
                 Result.Ok(_) => Result<T>.Err(close_problem),
                 Result.Err(cause) => Result<T>.Err(
-                    errors.context(cause, "close failed after the body failed: " .. errors.message(close_problem))),
+                    errors.context(cause, "close failed after the body failed: " + errors.message(close_problem))),
             },
         };
     };

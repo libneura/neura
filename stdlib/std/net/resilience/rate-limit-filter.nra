@@ -44,7 +44,7 @@ export let RateLimitFilter = module (
             }
             if (!decision.allowed) {
                 return Result<Resp>.Err(errors.custom(LimitedCode,
-                    "rate limit exceeded; retry after " .. decision.retry_after.to_string()));
+                    "rate limit exceeded; retry after " + decision.retry_after.to_string()));
             }
             return next.call(request);
         };

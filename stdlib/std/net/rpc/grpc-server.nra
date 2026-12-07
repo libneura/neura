@@ -39,7 +39,7 @@ export let GrpcServer = module (
         settings: ServeSettings) -> Result<Unit> {
         match (protocol) {
             grpc.Protocol.Http3 => {
-                return Result<Unit>.Err(unsupported_http3(":" .. port.to_string()));
+                return Result<Unit>.Err(unsupported_http3(":" + port.to_string()));
             },
             grpc.Protocol.Http2 => {},
         }
@@ -79,8 +79,8 @@ export let GrpcServer = module (
         };
 
         /// @brief The fields by name.
-        export override let to_string = func -> string => "ServeSettings{connection=" .. connection.to_string()
-            .. ", max_concurrent=" .. max_concurrent.to_string() .. "}";
+        export override let to_string = func -> string => "ServeSettings{connection=" + connection.to_string()
+            + ", max_concurrent=" + max_concurrent.to_string() + "}";
     );
 
     /// @brief Serves gRPC over h2c on `listener`: accepts `connections` connections (0 for no limit), serves each
@@ -127,7 +127,7 @@ export let GrpcServer = module (
     .[NoDiscard, Since("0.3.1")]
     export let serve_tls = func(port: int, config: tls_config.TlsConfig, make_server: func() -> grpc.GrpcServer)
         -> Result<Unit> {
-        last acceptor = acceptors.bind(socket_addr.parse("0.0.0.0:" .. port.to_string())?, config)?;
+        last acceptor = acceptors.bind(socket_addr.parse("0.0.0.0:" + port.to_string())?, config)?;
         last served = serve_tls_on(acceptor, make_server, new ServeSettings(), 0);
         let _ = acceptor.close();
         return served;
@@ -221,7 +221,7 @@ export let GrpcServer = module (
         };
 
         /// @brief The current pause.
-        export override let to_string = func -> string => "AcceptBackoff(" .. pause.to_string() .. " ms)";
+        export override let to_string = func -> string => "AcceptBackoff(" + pause.to_string() + " ms)";
     );
 
     /// @brief Waits `pause` milliseconds; false when serving ends: a pause of -1, a cancelled wait, or no clock.

@@ -398,12 +398,12 @@ export let BitSet = module (
             let first = true;
             for (let value in to_list()) {
                 if (!first) {
-                    text ..= ", ";
+                    text += ", ";
                 }
                 text = text + value.to_string();
                 first = false;
             }
-            return text .. "}";
+            return text + "}";
         };
     );
 
@@ -453,7 +453,7 @@ export let BitSet = module (
         };
 
         /// @brief Names the iterator and the next value it reports.
-        export override let to_string = func -> string => "BitSetIterator(next " .. upcoming.to_string() .. ")";
+        export override let to_string = func -> string => "BitSetIterator(next " + upcoming.to_string() + ")";
     );
 
     /// @brief Creates an empty set.

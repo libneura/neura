@@ -78,7 +78,7 @@ let send = func(stream: streams.QuicStream, reply: uint8[list], fin: bool) {
     match (stream.write(reply)) {
         result.Result.Ok(_) => {},
         result.Result.Err(failure) => {
-            console.print_line("server write failed: " .. errors.message(failure));
+            console.print_line("server write failed: " + errors.message(failure));
             return;
         },
     }
@@ -86,7 +86,7 @@ let send = func(stream: streams.QuicStream, reply: uint8[list], fin: bool) {
         match (stream.finish()) {
             result.Result.Ok(_) => {},
             result.Result.Err(failure) => {
-                console.print_line("server finish failed: " .. errors.message(failure));
+                console.print_line("server finish failed: " + errors.message(failure));
             },
         }
     }
@@ -127,30 +127,30 @@ export let Main = module:program.Entry (
         let any = new socket_addr.SocketAddr(ip.IpAddr.V4(ipv4.localhost()), 0);
         let endpoint = result.expect<endpoints.QuicEndpoint>(endpoints.bind(any, server_config(args[0], args[1], alpn)),
             "bind");
-        console.print_line("PORT " .. endpoint.address().port.to_string());
+        console.print_line("PORT " + endpoint.address().port.to_string());
         match (endpoint.accept()) {
             result.Result.Ok(connection) => {
                 match (connection.accept()) {
                     result.Result.Ok(stream) => {
                         match (read_query(stream)) {
                             result.Result.Ok(query) => {
-                                console.print_line("server received " .. hex.encode(query));
+                                console.print_line("server received " + hex.encode(query));
                                 answer(mode, connection, stream, query);
                             },
                             result.Result.Err(failure) => {
-                                console.print_line("server read failed: " .. errors.message(failure));
+                                console.print_line("server read failed: " + errors.message(failure));
                             },
                         }
                     },
                     result.Result.Err(failure) => {
-                        console.print_line("server got no stream: " .. errors.message(failure));
+                        console.print_line("server got no stream: " + errors.message(failure));
                     },
                 }
                 // Until the client closes the connection, or eight seconds.
                 let _ = connection.accept(durations.of_seconds(8));
             },
             result.Result.Err(failure) => {
-                console.print_line("server accepted no connection: " .. errors.message(failure));
+                console.print_line("server accepted no connection: " + errors.message(failure));
             },
         }
         let _ = endpoint.close();

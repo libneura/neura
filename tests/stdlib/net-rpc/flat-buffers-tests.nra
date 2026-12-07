@@ -235,22 +235,22 @@ let FlatBuffersTests = module (
         // A table inline size past the end.
         test.assert_err<flat.FlatTable>(flat.root(bytes_of("0800000004007f0004000000")));
         // A table of 4 inline bytes whose field 0 is at offset 8, outside it: an error when read.
-        last outside = test.assert_ok<flat.FlatTable>(flat.root(bytes_of("0c000000060004000800000008000000" .. "00000000")));
+        last outside = test.assert_ok<flat.FlatTable>(flat.root(bytes_of("0c000000060004000800000008000000" + "00000000")));
         test.assert_err<int32>(outside.int32_at(0, 0));
         // A table whose field 0 refers to byte 20: a string length of 2^32 - 1, and a string without its NUL.
         last huge = test.assert_ok<flat.FlatTable>(flat.root(
-            bytes_of("0c000000060008000400000008000000" .. "04000000ffffffff")));
+            bytes_of("0c000000060008000400000008000000" + "04000000ffffffff")));
         test.assert_err<optional.Optional<string>>(huge.string_at(0));
         last unterminated = test.assert_ok<flat.FlatTable>(flat.root(
-            bytes_of("0c000000060008000400000008000000" .. "040000000100000041")));
+            bytes_of("0c000000060008000400000008000000" + "040000000100000041")));
         test.assert_err<optional.Optional<string>>(unterminated.string_at(0));
         // A string that is not UTF-8.
         last invalid = test.assert_ok<flat.FlatTable>(flat.root(
-            bytes_of("0c000000060008000400000008000000" .. "0400000001000000ff000000")));
+            bytes_of("0c000000060008000400000008000000" + "0400000001000000ff000000")));
         test.assert_err<optional.Optional<string>>(invalid.string_at(0));
         // A vector of two 8-byte elements with room for one: its elements are checked when read.
         last wide = test.assert_ok<flat.FlatTable>(flat.root(
-            bytes_of("0c000000060008000400000008000000" .. "0400000002000000" .. "0000000000000000")));
+            bytes_of("0c000000060008000400000008000000" + "0400000002000000" + "0000000000000000")));
         last vector = test.assert_some<flat.FlatVector>(test.assert_ok<optional.Optional<flat.FlatVector>>(wide.vector_at(0)));
         test.assert_err<int64>(vector.int64_at(1));
         test.assert_err<int64>(vector.int64_at(0));

@@ -132,11 +132,11 @@ export let Message = module (
                 last allowance = (max_message_size as int64) + (max_message_size as int64) / 8 + 64;
                 if ((pending.length as int64) + (frame.payload.length as int64) > allowance) {
                     return fail(close_status.MessageTooBig, "message exceeds the limit of "
-                        .. max_message_size.to_string() .. " bytes");
+                        + max_message_size.to_string() + " bytes");
                 }
             } else if (pending.length + frame.payload.length > max_message_size) {
                 return fail(close_status.MessageTooBig, "message exceeds the limit of "
-                    .. max_message_size.to_string() .. " bytes");
+                    + max_message_size.to_string() + " bytes");
             }
             for (let b in frame.payload) {
                 pending.append(b);
@@ -171,7 +171,7 @@ export let Message = module (
 
         /// @brief Whether a message is open and how many bytes it holds.
         export override let to_string = func -> string =>
-            "MessageAssembler(" .. (if (open_code >= 0) "open, " .. pending.length.to_string() .. " bytes" else "idle") .. ")";
+            "MessageAssembler(" + (if (open_code >= 0) "open, " + pending.length.to_string() + " bytes" else "idle") + ")";
 
         /// @brief Drops the open message and returns the failure.
         let fail = func(status: int, message: string) -> Result<Optional<Message>> {

@@ -79,9 +79,9 @@ export let Phc = module (
 
         export override let to_string = func -> string {
             last text = builders.create();
-            text.append("$" .. algorithm);
+            text.append("$" + algorithm);
             if (version >= 0) {
-                text.append("$v=" .. version.to_string());
+                text.append("$v=" + version.to_string());
             }
             if (names.length > 0) {
                 text.append("$");
@@ -89,13 +89,13 @@ export let Phc = module (
                     if (i > 0) {
                         text.append(",");
                     }
-                    text.append(names[i] .. "=" .. values[i]);
+                    text.append(names[i] + "=" + values[i]);
                 }
             }
             if (salt.length > 0) {
-                text.append("$" .. base64.encode_unpadded(salt));
+                text.append("$" + base64.encode_unpadded(salt));
                 if (hash.length > 0) {
-                    text.append("$" .. base64.encode_unpadded(hash));
+                    text.append("$" + base64.encode_unpadded(hash));
                 }
             }
             return text.to_string();

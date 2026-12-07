@@ -16,6 +16,6 @@ export let FileHandle = module (
         };
 
         /// @brief Names the handle with its path.
-        export override let to_string = func -> string => "FileHandle(" .. path .. ")";
+        export override let to_string = func -> string => "FileHandle(" + path + ")";
     );
 );

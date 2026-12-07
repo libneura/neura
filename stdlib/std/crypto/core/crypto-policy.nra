@@ -58,8 +58,8 @@ export let CryptoPolicy = module (
     export let require = func(algorithm: Algorithm) {
         last active = policy();
         if (!allowed_by(active, algorithm)) {
-            trap_with_message("denied: " .. algorithm.to_string() .. " is not allowed under the " .. active.to_string()
-                .. " policy");
+            trap_with_message("denied: " + algorithm.to_string() + " is not allowed under the " + active.to_string()
+                + " policy");
         }
     };
 

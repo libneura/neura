@@ -15,7 +15,7 @@ export let Main = module:program.Entry (
         console.print_line(if (registry.find_name("Certificate.CertificateParts") == nil) "no CertificateParts" else
             "CertificateParts");
         last described = types.of<certificate.Certificate>();
-        console.print_line("parameter: " .. described.constructors[0].parameters[0].type_name());
+        console.print_line("parameter: " + described.constructors[0].parameters[0].type_name());
         last parts: variants.Variant[list] = new([variants.of(0)]);
         last forged = variants.construct(described, 0, parts).get<certificate.Certificate>();
         console.print_line(forged.version.to_string());

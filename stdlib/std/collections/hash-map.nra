@@ -394,7 +394,7 @@ export let HashMap = module (
             let entry = 0;
             while (entry < live.length) {
                 if (live[entry]) {
-                    parts.append(stored_keys[entry].to_string() .. ": " .. stored_values[entry].to_string());
+                    parts.append(stored_keys[entry].to_string() + ": " + stored_values[entry].to_string());
                 }
                 entry += 1;
             }
@@ -514,7 +514,7 @@ export let HashMap = module (
         };
 
         /// @brief Names the iterator and its position.
-        export override let to_string = func -> string => "HashMapIterator(position " .. position.to_string() .. ")";
+        export override let to_string = func -> string => "HashMapIterator(position " + position.to_string() + ")";
     );
 
     /// @brief Creates an empty map using `equals` and `hash_code` for its keys.
@@ -567,6 +567,6 @@ export let HashMap = module (
     /// @brief `[a, b]` text of the parts with braces in place of the brackets.
     let braced = func(parts: string[list]) -> string {
         last text = parts.to_string();
-        return "{" .. text.slice(1, text.byte_length - 1) .. "}";
+        return "{" + text.slice(1, text.byte_length - 1) + "}";
     };
 );

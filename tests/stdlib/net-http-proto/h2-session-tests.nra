@@ -56,11 +56,11 @@ let H2SessionTests = module (
             Result.Ok(stream) => {
                 return match (h2.serve_connection(new h2.TcpTransport(stream), handle, new h2.H2Settings())) {
                     Result.Ok(_) => "served",
-                    Result.Err(problem) => "serve failed: " .. problem.to_string(),
+                    Result.Err(problem) => "serve failed: " + problem.to_string(),
                 };
             },
             Result.Err(problem) => {
-                return "adopt failed: " .. problem.to_string();
+                return "adopt failed: " + problem.to_string();
             },
         }
     };
@@ -84,7 +84,7 @@ let H2SessionTests = module (
                     let _ = opened.close();
                 },
                 Result.Err(problem) => {
-                    test.fail("connect failed: " .. problem.to_string());
+                    test.fail("connect failed: " + problem.to_string());
                 },
             }
             outcome = server_task.join();
@@ -170,7 +170,7 @@ let H2SessionTests = module (
             while (!done) {
                 match (test.assert_ok<h2.StreamEvent>(first.next())) {
                     h2.StreamEvent.Data(piece) => {
-                        body ..= text_of(piece);
+                        body += text_of(piece);
                     },
                     h2.StreamEvent.End => {
                         done = true;
@@ -188,7 +188,7 @@ let H2SessionTests = module (
             // 20,000 octets of fields pass the default 16 KiB limit: the server answers 431 and goes on.
             last big = request(methods.HttpMethod.Get, "/hello", new);
             for (let i = 0; i < 20; i++) {
-                big.headers.add("x-filler-" .. i.to_string(), strings.repeat("v", 1000));
+                big.headers.add("x-filler-" + i.to_string(), strings.repeat("v", 1000));
             }
             last refused = test.assert_ok<messages.HttpResponse<uint8[list]>>(client.exchange(big, 1024));
             test.assert_equal<int>(431, refused.status);
@@ -203,10 +203,10 @@ let H2SessionTests = module (
         last outcome = with_server(func(client: h2.H2Client) -> void {
             last transport = new h2.H2Transport(client, 1024);
             last hello = test.assert_ok<http.Response>(
-                transport.fetch(new http.ClientRequest("GET", "http://" .. client.authority .. "/hello?x=1")));
+                transport.fetch(new http.ClientRequest("GET", "http://" + client.authority + "/hello?x=1")));
             test.assert_equal<int>(200, hello.status);
             test.assert_equal_string("hello", hello.body_text());
-            last posted = new http.ClientRequest("POST", "http://" .. client.authority .. "/echo");
+            last posted = new http.ClientRequest("POST", "http://" + client.authority + "/echo");
             posted.set_body(strings.to_bytes("abc"));
             test.assert_equal_string("abc", test.assert_ok<http.Response>(transport.fetch(posted)).body_text());
             // Another origin is not on this connection.
@@ -300,7 +300,7 @@ let H2SessionTests = module (
 
     // connect_http2 to `port`: "open" (then closed when `close_after`), or the error's code.
     let client_side = func(port: int, close_after: bool) -> string {
-        match (extended.connect_http2(false, "127.0.0.1:" .. port.to_string(), "/chat", new, random.seeded(5),
+        match (extended.connect_http2(false, "127.0.0.1:" + port.to_string(), "/chat", new, random.seeded(5),
             options())) {
             Result.Ok(socket) => {
                 if (close_after) {
@@ -382,11 +382,11 @@ let H2SessionTests = module (
             Result.Ok(stream) => {
                 return match (h2.serve_connection(new h2.TcpTransport(stream), handle, small_windows())) {
                     Result.Ok(_) => "served",
-                    Result.Err(problem) => "serve failed: " .. problem.to_string(),
+                    Result.Err(problem) => "serve failed: " + problem.to_string(),
                 };
             },
             Result.Err(problem) => {
-                return "adopt failed: " .. problem.to_string();
+                return "adopt failed: " + problem.to_string();
             },
         }
     };

@@ -21,7 +21,7 @@ export let Main = module:program.Entry (
         console.print_line(variants.of(d).descriptor().qualified_name);
         last holder = variants.of(new Holder());
         for (let f in holder.descriptor().fields) {
-            console.print_line(f.name .. ": " .. f.type_name() .. " dynamic=" .. f.dynamic.to_string());
+            console.print_line(f.name + ": " + f.type_name() + " dynamic=" + f.dynamic.to_string());
         }
         console.print_line(bridge.encode(holder));
         return program.ExitCode.Ok;

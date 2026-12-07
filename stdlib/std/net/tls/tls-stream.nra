@@ -252,10 +252,10 @@ export let TlsStream = module (
         /// @brief Text such as "TlsStream(to 192.0.2.1:443, alpn h2)".
         export override let to_string = func -> string {
             last side = match (peer) {
-                Optional.Some(address) => "to " .. address.to_string(),
-                Optional.None => "accepted on " .. label,
+                Optional.Some(address) => "to " + address.to_string(),
+                Optional.None => "accepted on " + label,
             };
-            return "TlsStream(" .. side .. (if (alpn.byte_length > 0) ", alpn " .. alpn else "") .. ")";
+            return "TlsStream(" + side + (if (alpn.byte_length > 0) ", alpn " + alpn else "") + ")";
         };
     );
 

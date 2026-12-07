@@ -56,10 +56,10 @@ export let Main = module:program.Entry (
         }
         match (stream.write(data)) {
             result.Result.Ok(_) => {
-                console.print_line("client wrote " .. size.to_string() .. " bytes");
+                console.print_line("client wrote " + size.to_string() + " bytes");
             },
             result.Result.Err(failure) => {
-                console.print_line("client write failed: " .. errors.message(failure));
+                console.print_line("client write failed: " + errors.message(failure));
             },
         }
         let ends = channels.open<int>(0);

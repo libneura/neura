@@ -59,7 +59,7 @@ export let Native = module (
         if (code == 14) {
             trap_with_message("invalid state: native access denied: the native capability is not granted");
         }
-        trap_with_message("invalid state: native " .. operation .. " failed with code " .. code.to_string());
+        trap_with_message("invalid state: native " + operation + " failed with code " + code.to_string());
     };
 
     /// @brief Reads and caches the provider's ABI description.

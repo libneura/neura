@@ -70,7 +70,7 @@ export let Message = module (
 
         /// @brief The text "HttpRequest(METHOD target VERSION)".
         export override let to_string = func -> string =>
-            "HttpRequest(" .. methods.name(method) .. " " .. target .. " " .. version_text(version) .. ")";
+            "HttpRequest(" + methods.name(method) + " " + target + " " + version_text(version) + ")";
     );
 
     /// @brief A response: status, header map and body.
@@ -105,7 +105,7 @@ export let Message = module (
 
         /// @brief The text "HttpResponse(STATUS VERSION)".
         export override let to_string = func -> string =>
-            "HttpResponse(" .. status.to_string() .. " " .. version_text(version) .. ")";
+            "HttpResponse(" + status.to_string() + " " + version_text(version) + ")";
     );
 
     /// @brief Traps unless `code` is a status code.

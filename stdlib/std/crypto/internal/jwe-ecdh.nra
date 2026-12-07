@@ -131,11 +131,11 @@ export let JweEcdh = module (
         last width = ecdsa.scalar_length(ephemeral.curve);
         last x = jose.encode(words.slice(sec1, 1, 1 + width));
         last y = jose.encode(words.slice(sec1, 1 + width, sec1.length));
-        last producer = if (apu.length == 0) "" else (",\"apu\":" .. jose.quote(jose.encode(apu)));
-        last recipient = if (apv.length == 0) "" else (",\"apv\":" .. jose.quote(jose.encode(apv)));
-        return words.utf8("{\"alg\":" .. jose.quote(alg) .. ",\"enc\":" .. jose.quote(enc) .. producer .. recipient
-            .. ",\"epk\":{\"kty\":\"EC\",\"crv\":" .. jose.quote(curve_name(ephemeral.curve))
-            .. ",\"x\":" .. jose.quote(x) .. ",\"y\":" .. jose.quote(y) .. "}}");
+        last producer = if (apu.length == 0) "" else (",\"apu\":" + jose.quote(jose.encode(apu)));
+        last recipient = if (apv.length == 0) "" else (",\"apv\":" + jose.quote(jose.encode(apv)));
+        return words.utf8("{\"alg\":" + jose.quote(alg) + ",\"enc\":" + jose.quote(enc) + producer + recipient
+            + ",\"epk\":{\"kty\":\"EC\",\"crv\":" + jose.quote(curve_name(ephemeral.curve))
+            + ",\"x\":" + jose.quote(x) + ",\"y\":" + jose.quote(y) + "}}");
     };
 
     let append_field = func(out, bytes: uint8[list]) {

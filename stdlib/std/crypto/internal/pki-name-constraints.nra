@@ -109,7 +109,7 @@ export let PkiNameConstraints = module (
         if (!host_name.is_dns_name(bare, false)) {
             return -1;
         }
-        if (name == bare || ends_with(name, "." .. bare)) {
+        if (name == bare || ends_with(name, "." + bare)) {
             return 1;
         }
         // A wildcard name "*.s" stands for every one-label name under s: for exclusion it matches a constraint

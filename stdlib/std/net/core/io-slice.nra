@@ -121,7 +121,7 @@ export let IoSlice = module (
 
         /// @brief `IoSlice(offset N, length M)`; the bytes are not shown.
         export override let to_string = func -> string =>
-            "IoSlice(offset " .. first.to_string() .. ", length " .. count.to_string() .. ")";
+            "IoSlice(offset " + first.to_string() + ", length " + count.to_string() + ")";
     );
 
     /// @brief An ordered list of views to be written as one gather (writev-style) vector.
@@ -172,7 +172,7 @@ export let IoSlice = module (
 
         /// @brief `IoSliceList(N slices, M bytes)`.
         export override let to_string = func -> string =>
-            "IoSliceList(" .. items.length.to_string() .. " slices, " .. total_length_of(items).to_string() .. " bytes)";
+            "IoSliceList(" + items.length.to_string() + " slices, " + total_length_of(items).to_string() + " bytes)";
     );
 
     /// @brief The view of the whole list.
@@ -209,8 +209,8 @@ export let IoSlice = module (
                 last taken = writer(rest)?;
                 if (taken < 1 || taken > rest.length()) {
                     return Result<int>.Err(Error.Io { kind: IoErrorKind.Other,
-                        message: "gather writer took " .. taken.to_string() .. " of " .. rest.length().to_string()
-                        .. " bytes", path: "" });
+                        message: "gather writer took " + taken.to_string() + " of " + rest.length().to_string()
+                        + " bytes", path: "" });
                 }
                 done += taken;
                 total += taken;

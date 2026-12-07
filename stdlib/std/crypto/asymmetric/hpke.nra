@@ -204,7 +204,7 @@ export let Hpke = module (
             crypto_policy.require(Algorithm.Hpke);
             crypto_policy.require(kem_algorithm(key_kem));
             if (!public_key_ok(key_kem, bytes)) {
-                trap_with_message("invalid argument: not a " .. name(key_kem) .. " public key");
+                trap_with_message("invalid argument: not a " + name(key_kem) + " public key");
             }
             kem = key_kem;
             encoded = words.copy(bytes);
@@ -229,7 +229,7 @@ export let Hpke = module (
             return h;
         };
 
-        export override let to_string = func -> string => "HpkePublicKey(" .. name(kem) .. ")";
+        export override let to_string = func -> string => "HpkePublicKey(" + name(kem) + ")";
     );
 
     let public_key_ok = func(kem: Kem, bytes: uint8[list]) -> bool {
@@ -264,7 +264,7 @@ export let Hpke = module (
             crypto_policy.require(kem_algorithm(key_kem));
             last public_bytes = public_of(key_kem, bytes);
             if (public_bytes.length == 0) {
-                trap_with_message("invalid argument: not a " .. name(key_kem) .. " private key");
+                trap_with_message("invalid argument: not a " + name(key_kem) + " private key");
             }
             kem = key_kem;
             material = new(bytes);
@@ -389,7 +389,7 @@ export let Hpke = module (
     .[NoDiscard, Since("0.3.0")]
     export let parse_public_key = func(kem: Kem, bytes: uint8[list]) -> Result<HpkePublicKey> {
         if (!public_key_ok(kem, bytes)) {
-            return invalid<HpkePublicKey>("crypto.invalid_key", "not a " .. name(kem) .. " public key");
+            return invalid<HpkePublicKey>("crypto.invalid_key", "not a " + name(kem) + " public key");
         }
         return Result<HpkePublicKey>.Ok(new HpkePublicKey(kem, bytes));
     };
@@ -399,7 +399,7 @@ export let Hpke = module (
     .[NoDiscard, Since("0.3.0")]
     export let parse_private_key = func(kem: Kem, bytes: uint8[list]) -> Result<HpkePrivateKey> {
         if (public_of(kem, bytes).length == 0) {
-            return invalid<HpkePrivateKey>("crypto.invalid_key", "not a " .. name(kem) .. " private key");
+            return invalid<HpkePrivateKey>("crypto.invalid_key", "not a " + name(kem) + " private key");
         }
         return Result<HpkePrivateKey>.Ok(new HpkePrivateKey(kem, bytes));
     };
@@ -508,7 +508,7 @@ export let Hpke = module (
                     return result;
                 },
                 Result.Err(e) => {
-                    trap_with_message("unavailable: HPKE encapsulation failed: " .. e.to_string());
+                    trap_with_message("unavailable: HPKE encapsulation failed: " + e.to_string());
                 },
             }
         };
@@ -721,7 +721,7 @@ export let Hpke = module (
         };
 
         export override let to_string = func -> string =>
-            "Hpke.SealedMessage(" .. enc.length.to_string() .. " + " .. ciphertext.length.to_string() .. " bytes)";
+            "Hpke.SealedMessage(" + enc.length.to_string() + " + " + ciphertext.length.to_string() + " bytes)";
     );
 
     /// @brief An HPKE ciphersuite (KEM, KDF, AEAD).

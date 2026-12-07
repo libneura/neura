@@ -39,7 +39,7 @@ export let TreeMap = module (
 
         /// @brief Names the node and its association.
         export override let to_string = func -> string =>
-            "Node(" .. key.to_string() .. ": " .. value.to_string() .. ")";
+            "Node(" + key.to_string() + ": " + value.to_string() + ")";
     );
 
     /// @brief A mutable AVL tree map that identifies keys by comparator equality.
@@ -537,12 +537,12 @@ export let TreeMap = module (
             last parts: string[list] = new;
             let node = leftmost(root);
             while (node != nil) {
-                parts.append(node.key.to_string() .. ": " .. node.value.to_string());
+                parts.append(node.key.to_string() + ": " + node.value.to_string());
                 node = successor(node);
             }
             printing = false;
             last text = parts.to_string();
-            return "{" .. text.slice(1, text.byte_length - 1) .. "}";
+            return "{" + text.slice(1, text.byte_length - 1) + "}";
         };
 
         /// @brief Finds the node whose key compares equal to `key`, or returns `nil` when absent.
@@ -852,7 +852,7 @@ export let TreeMap = module (
 
         /// @brief Names the iterator and whether entries remain.
         export override let to_string = func -> string =>
-            "TreeMapIterator(" .. (if (upcoming == nil) "exhausted" else "pending") .. ")";
+            "TreeMapIterator(" + (if (upcoming == nil) "exhausted" else "pending") + ")";
     );
 
     /// @brief A fail-fast traversal over ascending keys without building entry tuples.
@@ -891,7 +891,7 @@ export let TreeMap = module (
 
         /// @brief Names the iterator and whether keys remain.
         export override let to_string = func -> string =>
-            "TreeKeyIterator(" .. (if (upcoming == nil) "exhausted" else "pending") .. ")";
+            "TreeKeyIterator(" + (if (upcoming == nil) "exhausted" else "pending") + ")";
     );
 
     /// @brief An empty map ordered by `comparator`, which must define a total order.

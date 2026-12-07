@@ -81,7 +81,7 @@ export let Main = module:program.Entry (
             last writer = spawn client(endpoint.address().port, args[0]);
             let connection = result.expect<connections.QuicConnection>(endpoint.accept(), "accept");
             let stream = result.expect<streams.QuicStream>(connection.accept(), "accept stream");
-            console.print_line("client acknowledged: " .. writer.join().to_string());
+            console.print_line("client acknowledged: " + writer.join().to_string());
             last reading = quic_pending.start_read(stream, Size);
             // A wait parks the task, and the answer is delivered at that scheduling point.
             let _ = pending.start_sleep(durations.of_millis(20)).wait();
@@ -94,7 +94,7 @@ export let Main = module:program.Entry (
             if (args[2] == "take") {
                 match (reading.wait()) {
                     result.Result.Ok(optional.Optional.Some(data)) => {
-                        console.print_line("took " .. data.length.to_string() .. " bytes");
+                        console.print_line("took " + data.length.to_string() + " bytes");
                     },
                     _ => {
                         console.print_line("took no data");
@@ -103,7 +103,7 @@ export let Main = module:program.Entry (
             } else {
                 console.print_line("left the answer");
             }
-            console.print_line("ballast " .. ballast.length.to_string());
+            console.print_line("ballast " + ballast.length.to_string());
             let _ = connection.close();
         }
         let _ = endpoint.close();

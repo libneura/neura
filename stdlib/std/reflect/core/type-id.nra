@@ -27,14 +27,14 @@ export let TypeId = module (
 
     /// @brief The fingerprint as 32 lowercase hexadecimal digits.
     .Since("0.3.0")
-    export let to_hex = func(id: TypeId) -> string => hex64(id.high) .. hex64(id.low);
+    export let to_hex = func(id: TypeId) -> string => hex64(id.high) + hex64(id.low);
 
     let hex64 = func(value: uint64) -> string {
         const Digits = "0123456789abcdef";
         let text = "";
         for (let step in 0 .. 16) {
             last digit = ((value >> ((60 - step * 4) as uint64)) & 15) as int;
-            text ..= Digits.slice(digit, digit + 1);
+            text += Digits.slice(digit, digit + 1);
         }
         return text;
     };

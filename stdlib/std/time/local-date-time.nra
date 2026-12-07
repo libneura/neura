@@ -74,7 +74,7 @@ export let LocalDateTime = module (
 
         /// @brief The date, T, and the time.
         .Pure
-        export override let to_string = func -> string => date.to_string() .. "T" .. time.to_string();
+        export override let to_string = func -> string => date.to_string() + "T" + time.to_string();
     );
 
     /// @brief Combines a date and time of day without applying an offset.

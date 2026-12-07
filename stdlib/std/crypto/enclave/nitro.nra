@@ -91,7 +91,7 @@ export let Nitro = module (
         /// @brief The PCR index.
         /// @see [Std.Crypto.Enclave.Nitro](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-Nitro)
         .Since("0.3.0")
-        export override let to_string = func -> string => "Nitro.Measurement(" .. index.to_string() .. ")";
+        export override let to_string = func -> string => "Nitro.Measurement(" + index.to_string() + ")";
     );
 
     /// @brief The decoded, signed claims. Use verify to authenticate and check the caller's policy.

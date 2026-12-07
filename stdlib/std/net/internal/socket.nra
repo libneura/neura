@@ -33,7 +33,7 @@ export let Socket = module (
 
         /// @brief `Handle(address)`; the provider identifier is not shown, as it never leaves the library.
         .Pure
-        export override let to_string = func -> string => "Handle(" .. address .. ")";
+        export override let to_string = func -> string => "Handle(" + address + ")";
     );
 
     /// @brief A port outside 0 through 65,535 traps.
@@ -46,7 +46,7 @@ export let Socket = module (
 
     /// @brief Formats the host and decimal port for diagnostic context.
     .Pure
-    export let address_of = func(host: string, port: int) -> string => host .. ":" .. port.to_string();
+    export let address_of = func(host: string, port: int) -> string => host + ":" + port.to_string();
 
     /// @brief The label of an accepted connection from the peer that `neura.net.accept` version 3 reported:
     /// `address:port`, an IPv6 address in brackets, or "" when the host reported no address.
@@ -55,7 +55,7 @@ export let Socket = module (
         return unless (address.byte_length > 0) "";
         for (let i = 0; i < address.byte_length; i++) {
             if (address.byte_at(i) == 58) {
-                return "[" .. address .. "]:" .. port.to_string();
+                return "[" + address + "]:" + port.to_string();
             }
         }
         return address_of(address, port);

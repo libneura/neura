@@ -80,11 +80,11 @@ export let NaptrLookup = module (
 
         /// @brief Combines the fields.
         export override let hash_code = func -> uint32 => hashing.combine(hashing.combine(hashing.combine(
-            replacement.hash_code(), order as uint32), preference as uint32), strings.hash(flags .. services .. regexp));
+            replacement.hash_code(), order as uint32), preference as uint32), strings.hash(flags + services + regexp));
 
         /// @brief Text such as "100 10 \"S\" \"SIP+D2U\" \"\" _sip._udp.example.com.".
-        export override let to_string = func -> string => order.to_string() .. " " .. preference.to_string() .. " \""
-            .. flags .. "\" \"" .. services .. "\" \"" .. regexp .. "\" " .. replacement.to_string();
+        export override let to_string = func -> string => order.to_string() + " " + preference.to_string() + " \""
+            + flags + "\" \"" + services + "\" \"" + regexp + "\" " + replacement.to_string();
     );
 
     /// @brief NAPTR lookups through a resolver.
@@ -114,7 +114,7 @@ export let NaptrLookup = module (
                 last chosen = matching_rules(lookup(current)?, service);
                 let used_regexp = false;
                 let next: Result<NaptrRule> = Result<NaptrRule>.Err(errors.custom("dns.naptr",
-                    "no NAPTR rule offers " .. service .. " at " .. current));
+                    "no NAPTR rule offers " + service + " at " + current));
                 for (let rule in chosen) {
                     if (rule.regexp != "" && rule.replacement.is_root()) {
                         used_regexp = true;
@@ -139,8 +139,8 @@ export let NaptrLookup = module (
                     },
                 }
             }
-            return Result<NaptrRule>.Err(errors.custom("dns.naptr", "more than " .. MaxRewrites.to_string()
-                .. " NAPTR rewrites"));
+            return Result<NaptrRule>.Err(errors.custom("dns.naptr", "more than " + MaxRewrites.to_string()
+                + " NAPTR rewrites"));
         };
 
         /// @brief Text "NaptrLookup".

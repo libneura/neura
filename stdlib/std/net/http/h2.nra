@@ -182,8 +182,8 @@ export let H2 = module (
 
         /// @brief The fields by name.
         export override let to_string = func -> string =>
-            "FrameHeader{length=" .. length.to_string() .. ", type=" .. frame_type.to_string() .. ", flags="
-            .. flags.to_string() .. ", stream=" .. stream_id.to_string() .. "}";
+            "FrameHeader{length=" + length.to_string() + ", type=" + frame_type.to_string() + ", flags="
+            + flags.to_string() + ", stream=" + stream_id.to_string() + "}";
     );
 
     /// @brief The identifiers and values of a SETTINGS frame, in order.
@@ -235,11 +235,11 @@ export let H2 = module (
             let text = "Settings{";
             for (let i = 0; i < ids.length; i++) {
                 if (i > 0) {
-                    text ..= ", ";
+                    text += ", ";
                 }
-                text ..= ids[i].to_string() .. "=" .. values[i].to_string();
+                text += ids[i].to_string() + "=" + values[i].to_string();
             }
-            return text .. "}";
+            return text + "}";
         };
     );
 
@@ -324,7 +324,7 @@ export let H2 = module (
                 | ((payload[at + 4] as int64) << 8) | (payload[at + 5] as int64);
             if ((id == SettingEnablePush || id == SettingEnableConnectProtocol) && value > 1) {
                 return Result<Settings>.Err(
-                    error.custom("PROTOCOL_ERROR", "setting " .. id.to_string() .. " must be 0 or 1"));
+                    error.custom("PROTOCOL_ERROR", "setting " + id.to_string() + " must be 0 or 1"));
             }
             if (id == SettingInitialWindowSize && value > MaxWindowSize) {
                 return Result<Settings>.Err(error.custom("FLOW_CONTROL_ERROR", "initial window size above 2^31-1"));
@@ -430,7 +430,7 @@ export let H2 = module (
         };
 
         /// @brief The authority.
-        export override let to_string = func -> string => "H2Connection{" .. authority .. "}";
+        export override let to_string = func -> string => "H2Connection{" + authority + "}";
     );
 
     let frame_bytes = func(header: FrameHeader, payload: uint8[list]) -> uint8[list] {
@@ -529,7 +529,7 @@ export let H2 = module (
         last payload = encode_settings(settings);
         decode_settings(payload)?;
         validate_frame(new FrameHeader(payload.length, FrameSettings, 0, 0), payload)?;
-        last parsed = uri.parse("https://" .. authority .. "/")?;
+        last parsed = uri.parse("https://" + authority + "/")?;
         if (optional.value_or<string>(parsed.authority(), "") != authority || optional.is_some<string>(parsed.userinfo)
             || parsed.path != "/" || optional.is_some<string>(parsed.query) || optional.is_some<string>(parsed.fragment)) {
             return Result<H2Connection>.Err(error.custom("h2.authority", "expected a host and optional port"));
@@ -789,10 +789,10 @@ export let H2 = module (
             new H2Settings(header_list_limit, max_streams, stream_window, max_body, connection_buffer, preface, idle);
 
         /// @brief The fields by name.
-        export override let to_string = func -> string => "H2Settings{header_list_limit=" .. header_list_limit.to_string()
-            .. ", max_streams=" .. max_streams.to_string() .. ", stream_window=" .. stream_window.to_string()
-            .. ", max_body=" .. max_body.to_string() .. ", connection_buffer=" .. connection_buffer.to_string()
-            .. ", preface_timeout=" .. preface_timeout.to_string() .. ", idle_timeout=" .. idle_timeout.to_string() .. "}";
+        export override let to_string = func -> string => "H2Settings{header_list_limit=" + header_list_limit.to_string()
+            + ", max_streams=" + max_streams.to_string() + ", stream_window=" + stream_window.to_string()
+            + ", max_body=" + max_body.to_string() + ", connection_buffer=" + connection_buffer.to_string()
+            + ", preface_timeout=" + preface_timeout.to_string() + ", idle_timeout=" + idle_timeout.to_string() + "}";
     );
 
     let check_settings = func(list_limit: int, streams: int, window: int, body: int, buffer: int) {
@@ -849,7 +849,7 @@ export let H2 = module (
         export let close = func -> Result<Unit> => stream.close();
 
         /// @brief "TcpTransport(STREAM)".
-        export override let to_string = func -> string => "TcpTransport(" .. stream.to_string() .. ")";
+        export override let to_string = func -> string => "TcpTransport(" + stream.to_string() + ")";
     );
 
     /// @brief What `H2Stream.next` returns: the response's header fields, a piece of its body, its trailers, or its
@@ -983,7 +983,7 @@ export let H2 = module (
         };
 
         /// @brief "H2Stream(ID)".
-        export override let to_string = func -> string => "H2Stream(" .. state.id.to_string() .. ")";
+        export override let to_string = func -> string => "H2Stream(" + state.id.to_string() + ")";
     );
 
     /// @brief A byte `Transport` over one `H2Stream` whose response has started: received DATA, then `None` at the
@@ -1047,7 +1047,7 @@ export let H2 = module (
         };
 
         /// @brief "H2StreamTransport(STREAM)".
-        export override let to_string = func -> string => "H2StreamTransport(" .. stream.to_string() .. ")";
+        export override let to_string = func -> string => "H2StreamTransport(" + stream.to_string() + ")";
     );
 
     /// @brief An HTTP/2 client connection, task-local. Its requests may run one after another, or as several
@@ -1227,7 +1227,7 @@ export let H2 = module (
         };
 
         /// @brief "H2Client(SCHEME://AUTHORITY)".
-        export override let to_string = func -> string => "H2Client(" .. scheme .. "://" .. authority .. ")";
+        export override let to_string = func -> string => "H2Client(" + scheme + "://" + authority + ")";
     );
 
     /// @brief An `Http.Transport` over one `H2Client`, so that `Http.Client` runs over HTTP/2. It sends each
@@ -1254,14 +1254,14 @@ export let H2 = module (
             last scheme = optional.value_or<string>(parsed.scheme, "");
             if (optional.value_or<string>(parsed.authority(), "") != client.authority || scheme != client.scheme) {
                 return Result<http.Response>.Err(error.custom("h2.authority",
-                    request.url .. " is not on this connection (" .. client.scheme .. "://" .. client.authority .. ")"));
+                    request.url + " is not on this connection (" + client.scheme + "://" + client.authority + ")"));
             }
             last method = methods.parse(request.method);
             if (!optional.is_some<methods.HttpMethod>(method)) {
-                return Result<http.Response>.Err(error.custom("h2.method", "invalid method " .. request.method));
+                return Result<http.Response>.Err(error.custom("h2.method", "invalid method " + request.method));
             }
-            last target = (if (parsed.path.byte_length == 0) "/" else parsed.path) .. match (parsed.query) {
-                Optional.Some(text) => "?" .. text,
+            last target = (if (parsed.path.byte_length == 0) "/" else parsed.path) + match (parsed.query) {
+                Optional.Some(text) => "?" + text,
                 Optional.None => "",
             };
             last message = new messages.HttpRequest<uint8[list]>(optional.value_or<methods.HttpMethod>(method,
@@ -1270,7 +1270,7 @@ export let H2 = module (
         };
 
         /// @brief "H2Transport(CLIENT)".
-        export override let to_string = func -> string => "H2Transport(" .. client.to_string() .. ")";
+        export override let to_string = func -> string => "H2Transport(" + client.to_string() + ")";
     );
 
     /// @brief A client connection over `transport`, already connected to `authority` with prior knowledge of
@@ -1291,7 +1291,7 @@ export let H2 = module (
         -> Result<H2Client> {
         last stream = tcp.connect(host, port, timeout)?;
         last authority = if (host.byte_length > 0 && strings.index_of(host, ":") >= 0)
-            "[" .. host .. "]:" .. port.to_string() else host .. ":" .. port.to_string();
+            "[" + host + "]:" + port.to_string() else host + ":" + port.to_string();
         return client_over(new TcpTransport(stream), authority, "http", settings);
     }
     /// @brief As the other form, with `authority` as `host`, `host:port`, or an IPv6 address in brackets with an
@@ -1304,14 +1304,14 @@ export let H2 = module (
             last close = strings.index_of(authority, "]");
             if (close < 0) {
                 return Result<H2Client>.Err(error.custom("h2.authority", "an IPv6 authority without its closing bracket: "
-                    .. authority));
+                    + authority));
             }
             host = authority.slice(1, close);
             last rest = authority.slice(close + 1, authority.byte_length);
             if (rest.byte_length > 0) {
                 if (rest.byte_at(0) != b':') {
                     return Result<H2Client>.Err(error.custom("h2.authority", "text after an IPv6 authority's bracket: "
-                        .. authority));
+                        + authority));
                 }
                 port_text = rest.slice(1, rest.byte_length);
             }
@@ -1329,7 +1329,7 @@ export let H2 = module (
                     port = value;
                 },
                 Optional.None => {
-                    return Result<H2Client>.Err(error.custom("h2.authority", "an invalid port in " .. authority));
+                    return Result<H2Client>.Err(error.custom("h2.authority", "an invalid port in " + authority));
                 },
             }
         }
@@ -1372,7 +1372,7 @@ export let H2 = module (
         if (config.role != tls_config.TlsRole.Client || protocols.length != 1 || protocols[0] != "h2" || budget <= 0) {
             return Result<H2Client>.Err(error.custom("h2.config", "client ALPN h2 and a positive deadline are required"));
         }
-        last parsed = uri.parse("https://" .. authority .. "/")?;
+        last parsed = uri.parse("https://" + authority + "/")?;
         if (optional.value_or<string>(parsed.authority(), "") != authority || optional.is_some<string>(parsed.userinfo)) {
             return Result<H2Client>.Err(error.custom("h2.authority", "expected a host and optional port"));
         }
@@ -1531,7 +1531,7 @@ export let H2 = module (
                         last left = remaining(preface, at);
                         if (left.is_zero() || left.is_negative()) {
                             return Result<Unit>.Err(waited_too_long("the client's preface took longer than "
-                                .. preface.to_string()));
+                                + preface.to_string()));
                         }
                         limit = Optional<duration.Duration>.Some(left);
                     },
@@ -1556,7 +1556,7 @@ export let H2 = module (
                         last left = remaining(idle, at);
                         if (left.is_zero() || left.is_negative()) {
                             return Result<Unit>.Err(waited_too_long("the connection was idle longer than "
-                                .. idle.to_string()));
+                                + idle.to_string()));
                         }
                         limit = Optional<duration.Duration>.Some(left);
                     },
@@ -1971,7 +1971,7 @@ export let H2 = module (
         };
 
         /// @brief "H2ServerStream(ID)".
-        export override let to_string = func -> string => "H2ServerStream(" .. state.id.to_string() .. ")";
+        export override let to_string = func -> string => "H2ServerStream(" + state.id.to_string() + ")";
     );
 
     /// @brief Serves one HTTP/2 connection over `transport` stream by stream, for calls that stream: reads the client's

@@ -234,7 +234,7 @@ export let Chunked = module (
                     fields = parsed;
                 },
                 Result.Err(e) => {
-                    return note(wire.rejection_status(e), "trailer: " .. errors.message(e));
+                    return note(wire.rejection_status(e), "trailer: " + errors.message(e));
                 },
             }
             state = Done;
@@ -267,7 +267,7 @@ export let Chunked = module (
         last out: uint8[list] = new;
         append_text(out, "0\r\n");
         for (let i = 0; i < trailer_fields.size(); i++) {
-            append_text(out, trailer_fields.name_at(i) .. ": " .. trailer_fields.value_at(i) .. "\r\n");
+            append_text(out, trailer_fields.name_at(i) + ": " + trailer_fields.value_at(i) + "\r\n");
         }
         append_text(out, "\r\n");
         return out;
@@ -342,7 +342,7 @@ export let Chunked = module (
         let value = n;
         while (value > 0) {
             last d = (value % 16) as int;
-            text = digits.slice(d, d + 1) .. text;
+            text = digits.slice(d, d + 1) + text;
             value = value / 16;
         }
         return text;

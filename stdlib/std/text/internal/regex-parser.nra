@@ -655,7 +655,7 @@ export let RegexParser = module (
         };
 
         /// @brief Names the parser and its position.
-        export override let to_string = func -> string => "Parser(at " .. position.to_string() .. ")";
+        export override let to_string = func -> string => "Parser(at " + position.to_string() + ")";
     );
 
     /// @brief The ranges of \d, \w, and \s (by their lowercase letter) or of their negations (by the uppercase

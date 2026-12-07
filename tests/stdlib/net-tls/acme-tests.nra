@@ -82,7 +82,7 @@ let AcmeTests = module (
     const Origin: string = "https://127.0.0.1:8443";
     const X: string = "axfR8uEsQkf4vOblY6RA8ncDfYEt6zOg9KE5RdiYwpY";
     const Y: string = "T-NC4v4af5uO5-tKfA-eFivOM1drMV7Oy7ZAaDe_UfU";
-    const AccountJwk: string = "{\"kty\":\"EC\",\"crv\":\"P-256\",\"x\":\"" .. X .. "\",\"y\":\"" .. Y .. "\"}";
+    const AccountJwk: string = "{\"kty\":\"EC\",\"crv\":\"P-256\",\"x\":\"" + X + "\",\"y\":\"" + Y + "\"}";
 
     let signing_key = func -> ecdsa.EcPrivateKey {
         last scalar: uint8[list] = new;
@@ -110,7 +110,7 @@ let AcmeTests = module (
             },
             optional.Optional.None => {},
         }
-        test.fail("expected string field " .. name);
+        test.fail("expected string field " + name);
         return "";
     };
 
@@ -133,7 +133,7 @@ let AcmeTests = module (
     let response = func(status: int, path: string, nonce: string, body: string) -> result.Result<http.Response> {
         last headers = new http.Headers();
         if (path != "") {
-            headers.add("Location", Origin .. path);
+            headers.add("Location", Origin + path);
         }
         if (nonce != "") {
             headers.add("Replay-Nonce", nonce);
@@ -153,12 +153,12 @@ let AcmeTests = module (
                 return result.Result<http.Response>.Err(error.custom("test.timeout", "exchange timed out"));
             }
             if (request.method == "GET") {
-                test.assert_equal_string(Origin .. "/directory", request.url);
-                return response(200, "", "", "{\"newNonce\":\"" .. Origin .. "/nonce\",\"newAccount\":\""
-                    .. Origin .. "/account\",\"newOrder\":\"" .. Origin .. "/order\"}");
+                test.assert_equal_string(Origin + "/directory", request.url);
+                return response(200, "", "", "{\"newNonce\":\"" + Origin + "/nonce\",\"newAccount\":\""
+                    + Origin + "/account\",\"newOrder\":\"" + Origin + "/order\"}");
             }
             if (request.method == "HEAD") {
-                test.assert_equal_string(Origin .. "/nonce", request.url);
+                test.assert_equal_string(Origin + "/nonce", request.url);
                 return response(200, "", nonce, "");
             }
             test.assert_equal_string("POST", request.method);
@@ -171,10 +171,10 @@ let AcmeTests = module (
             test.assert_equal_string("ES256", member(header, "alg"));
             test.assert_equal_string(nonce, member(header, "nonce"));
             last verifier = test.assert_ok<jwk.EcKey>(jwk.parse_ec(AccountJwk, ecdsa.Curve.P256));
-            last signed_body = test.assert_ok<uint8[list]>(jws.verify<jwk.EcKey>(protected .. "." .. payload .. "." .. signature, verifier));
+            last signed_body = test.assert_ok<uint8[list]>(jws.verify<jwk.EcKey>(protected + "." + payload + "." + signature, verifier));
             last body = test.assert_ok<string>(strings.from_bytes(signed_body));
             nonce = base64.encode_url_unpadded(strings.to_bytes(calls.to_string()));
-            if (request.url == (Origin .. "/account")) {
+            if (request.url == (Origin + "/account")) {
                 if (calls == 3) {
                     return response(400, "", nonce, "{\"type\":\"urn:ietf:params:acme:error:badNonce\"}");
                 }
@@ -183,24 +183,24 @@ let AcmeTests = module (
                 test.assert(body.contains("termsOfServiceAgreed"));
                 return response(201, "/account/1", nonce, "{}");
             }
-            test.assert_equal_string(Origin .. "/account/1", member(header, "kid"));
-            if (request.url == (Origin .. "/order")) {
+            test.assert_equal_string(Origin + "/account/1", member(header, "kid"));
+            if (request.url == (Origin + "/order")) {
                 test.assert(body.contains("example.test"));
                 return response(201, "/order/1", nonce, "{}");
             }
-            if (request.url == (Origin .. "/challenge/1")) {
+            if (request.url == (Origin + "/challenge/1")) {
                 test.assert_equal_string("{}", body);
                 return response(200, "", nonce, "{\"status\":\"processing\"}");
             }
-            if (request.url == (Origin .. "/order/1")) {
+            if (request.url == (Origin + "/order/1")) {
                 test.assert_equal_string("", body);
-                return response(200, "", nonce, "{\"finalize\":\"" .. Origin .. "/finalize/1\"}");
+                return response(200, "", nonce, "{\"finalize\":\"" + Origin + "/finalize/1\"}");
             }
-            if (request.url == (Origin .. "/finalize/1")) {
+            if (request.url == (Origin + "/finalize/1")) {
                 test.assert_equal_string(vectors.Csr, member(fields(body), "csr"));
                 return response(200, "", nonce, "{\"status\":\"valid\"}");
             }
-            test.assert_equal_string(Origin .. "/cert/1", request.url);
+            test.assert_equal_string(Origin + "/cert/1", request.url);
             test.assert_equal_string("", body);
             return response(200, "", nonce, if (wrong_chain) "unexpected text" else vectors.Leaf);
         };
@@ -214,16 +214,16 @@ let AcmeTests = module (
     export let test_signed_account_order_challenge_finalize_and_download = func {
         last authority = new TestAuthority();
         last signer = new acme.AccountSigner("ES256", AccountJwk, signing);
-        last client = new acme.AcmeClient(Origin .. "/directory", acme.ec_thumbprint("P-256", X, Y), authority, signer);
-        test.assert_equal_string(Origin .. "/account/1", test.assert_ok<string>(client.register_account(new, true)));
+        last client = new acme.AcmeClient(Origin + "/directory", acme.ec_thumbprint("P-256", X, Y), authority, signer);
+        test.assert_equal_string(Origin + "/account/1", test.assert_ok<string>(client.register_account(new, true)));
         last order = test.assert_ok<string>(client.new_order(new(["example.test"])));
-        test.assert_equal_string(Origin .. "/order/1", order);
-        test.assert_equal_string("{\"status\":\"processing\"}", test.assert_ok<string>(client.respond_to_challenge(Origin .. "/challenge/1")));
+        test.assert_equal_string(Origin + "/order/1", order);
+        test.assert_equal_string("{\"status\":\"processing\"}", test.assert_ok<string>(client.respond_to_challenge(Origin + "/challenge/1")));
         last csr = test.assert_ok<uint8[list]>(base64.decode_url_unpadded(vectors.Csr));
         test.assert_equal_string("{\"status\":\"valid\"}", test.assert_ok<string>(client.finalize(order, csr)));
-        test.assert(test.assert_ok<string>(client.download_certificate(Origin .. "/cert/1")).contains("BEGIN CERTIFICATE"));
+        test.assert(test.assert_ok<string>(client.download_certificate(Origin + "/cert/1")).contains("BEGIN CERTIFICATE"));
         authority.wrong_chain = true;
-        test.assert_equal_string("acme.certificate", failure_code(test.assert_err<string>(client.download_certificate(Origin .. "/cert/1"))));
+        test.assert_equal_string("acme.certificate", failure_code(test.assert_err<string>(client.download_certificate(Origin + "/cert/1"))));
         test.assert_equal_string("acme.order", failure_code(test.assert_err<string>(client.new_order(new))));
         test.assert_equal_string("acme.url", failure_code(test.assert_err<string>(client.respond_to_challenge("http://127.0.0.1/"))));
         test.assert_equal_string("acme.csr", failure_code(test.assert_err<string>(client.finalize(order, new))));

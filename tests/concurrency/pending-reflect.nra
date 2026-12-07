@@ -18,9 +18,9 @@ export let Main = module:program.Entry (
                 seals = seals + 1;
             }
         }
-        console.print_line("seal types in the universe: " .. seals.to_string());
+        console.print_line("seal types in the universe: " + seals.to_string());
         last descriptor = variant.of(real).descriptor();
-        console.print_line("descriptor " .. descriptor.qualified_name);
+        console.print_line("descriptor " + descriptor.qualified_name);
         last parts: variant.Variant[list] = new([variant.of(2u64)]);
         last forged = variant.construct(descriptor, 0, parts);
         console.print_line("constructed a Pending");

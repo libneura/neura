@@ -240,7 +240,7 @@ export let LogAnalytics = module:program.Entry (
         report.append_line($"lines {line_count} bytes {text_bytes} endpoints {endpoints.size()}");
         for (let i = 0; i < TopCount && i < ranked_endpoints.length; i++) {
             last stats = ranked_endpoints[i];
-            report.append_line($"{stats.key:<32}{stats.count:>8}{stats.client_errors:>7}{stats.server_errors:>7}" ..
+            report.append_line($"{stats.key:<32}{stats.count:>8}{stats.client_errors:>7}{stats.server_errors:>7}" +
                 $"{stats.bytes:>12}{scaled(stats.mean()):>10}{scaled(stats.variance()):>14}{stats.latency_max:>6}");
         }
         for (let i = 0; i < TopCount && i < ranked_hosts.length; i++) {

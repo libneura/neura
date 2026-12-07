@@ -34,7 +34,7 @@ export let UnixAddr = module (
         export let init = func(name: string, abstract_namespace: bool) {
             last problem = check(name, abstract_namespace);
             if (problem != "") {
-                trap_with_message("UnixAddr: " .. problem);
+                trap_with_message("UnixAddr: " + problem);
             }
             path = name;
             is_abstract = abstract_namespace;
@@ -59,7 +59,7 @@ export let UnixAddr = module (
 
         /// @brief The path, or `@` followed by the abstract name.
         .Pure
-        export override let to_string = func -> string => if (is_abstract) "@" .. path else path;
+        export override let to_string = func -> string => if (is_abstract) "@" + path else path;
     );
 
     /// @brief The address of a filesystem path; traps when the path is empty, longer than 107 bytes, or

@@ -56,7 +56,7 @@ let serve = func(name: string, connection: accepted.AcceptedConnection, out: cha
                 }
             }
             if (failed == "") {
-                let pong: uint8[list] = new(['p', 'o', 'n', 'g']);
+                let pong: uint8[list] = new([b'p', b'o', b'n', b'g']);
                 let _ = stream.write(pong);
                 // The peer comes from the accept that accept_handle made (neura.net.accept version 3).
                 last peer = match (stream.peer_address()) {

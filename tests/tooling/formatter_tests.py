@@ -403,14 +403,14 @@ let f=func(s:Shape,c:bool)->int{if(s is   c2 :Circle&&c2.radius>0){return c2.rad
     def test_character_literals_keep_their_spelling(self):
         # docs/design/Expressions030.md, Tooling: a character literal is
         # written back as written, and a quote in it hides no comment.
-        source = r"""let q='"';// a comment with " quote
-let t=['\t','\\','\'','\x41','\xff'];let n='a'..'z';let y=t[0]+'B';let s=$"{'}'}";"""
+        source = r"""let q=b'"';// a comment with " quote
+let t=[b'\t',b'\\',b'\'',b'\x41',b'\xff'];let n=b'a'..b'z';let y=t[0]+b'B';let s=$"{b'}'}";"""
         formatted = self.formatted(source)
-        self.assertIn("""let q = '"'; // a comment with " quote""", formatted)
-        self.assertIn(r"""let t = ['\t', '\\', '\'', '\x41', '\xff'];""", formatted)
+        self.assertIn("""let q = b'"'; // a comment with " quote""", formatted)
+        self.assertIn(r"""let t = [b'\t', b'\\', b'\'', b'\x41', b'\xff'];""", formatted)
         self.assertIn("let n = 'a' .. 'z';", formatted)
         self.assertIn("let y = t[0] + 'B';", formatted)
-        self.assertIn("""let s = $"{'}'}";""", formatted)
+        self.assertIn("""let s = $"{b'}'}";""", formatted)
 
     def test_if_initializer_uses_inline_semicolon(self):
         source = 'let run=func{if(let ready=true;ready){return;}else if(let other=false;other){return;}};'

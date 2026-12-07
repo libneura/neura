@@ -39,7 +39,7 @@ let handle = func(request: messages.HttpRequest<uint8[list]>) -> result.Result<m
             result.Result.Err(_) => 0,
         };
         for (let i = 0; i < size; i++) {
-            body.append('x');
+            body.append(b'x');
         }
     }
     fields.add("content-type", "text/plain");

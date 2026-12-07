@@ -848,10 +848,10 @@ let count = func(text: string, wanted: byte) -> int {
 
 export let Main = module : program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
-        let letter = 'A';
-        let code: int32 = '\n';
+        let letter = b'A';
+        let code: int32 = b'\n' as int32;
         console.print_line((letter + 1).to_string() + " " + code.to_string() + " " +
-                           count("banana", 'a').to_string() + " " + ('a' .. 'z').length.to_string());
+                           count("banana", b'a').to_string() + " " + (b'a' .. b'z').length.to_string());
         return program.ExitCode.Ok;
     };
 );
@@ -884,7 +884,7 @@ export let Main = module : program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         let same = "caf\u{E9}" == "café" && "\xC3\xA9" == "\u{e9}" && "\u{1F600}" == "😀";
         console.print_line(same.to_string() + " " + "it\'s".byte_length.to_string() + " " + "a\0b".byte_length.to_string());
-        let latin: byte = '\u{E9}';
+        let latin: byte = b'\xE9';
         console.print_line(latin.to_string());
         return program.ExitCode.Ok;
     };

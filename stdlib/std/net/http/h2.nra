@@ -1300,7 +1300,7 @@ export let H2 = module (
     or func(authority: string, timeout: duration.Duration, settings: H2Settings) -> Result<H2Client> {
         let host = authority;
         let port_text = "";
-        if (authority.byte_length > 0 && authority.byte_at(0) == '[') {
+        if (authority.byte_length > 0 && authority.byte_at(0) == b'[') {
             last close = strings.index_of(authority, "]");
             if (close < 0) {
                 return Result<H2Client>.Err(error.custom("h2.authority", "an IPv6 authority without its closing bracket: "
@@ -1309,7 +1309,7 @@ export let H2 = module (
             host = authority.slice(1, close);
             last rest = authority.slice(close + 1, authority.byte_length);
             if (rest.byte_length > 0) {
-                if (rest.byte_at(0) != ':') {
+                if (rest.byte_at(0) != b':') {
                     return Result<H2Client>.Err(error.custom("h2.authority", "text after an IPv6 authority's bracket: "
                         .. authority));
                 }
@@ -1344,10 +1344,10 @@ export let H2 = module (
         let value = 0;
         for (let i = 0; i < text.byte_length; i++) {
             last b = text.byte_at(i);
-            if (b < '0' || b > '9') {
+            if (b < b'0' || b > b'9') {
                 return Optional<int>.None;
             }
-            value = value * 10 + ((b - '0') as int);
+            value = value * 10 + ((b - b'0') as int);
         }
         return if (value > 65535) Optional<int>.None else Optional<int>.Some(value);
     };
@@ -2254,7 +2254,7 @@ export let H2 = module (
     let fill = func(headers: header_map.Headers, list: [string, string][list], from: int) -> Result<Unit> {
         for (let i = from; i < list.length; i++) {
             let [name, value] = list[i];
-            if (name.byte_length > 0 && name.byte_at(0) == ':') {
+            if (name.byte_length > 0 && name.byte_at(0) == b':') {
                 continue;
             }
             if (!header_map.is_token(name) || !header_map.is_valid_value(value)) {
@@ -2269,7 +2269,7 @@ export let H2 = module (
     let int_of = func(text: string) -> int {
         let value = 0;
         for (let i = 0; i < text.byte_length; i++) {
-            value = value * 10 + ((text.byte_at(i) - '0') as int);
+            value = value * 10 + ((text.byte_at(i) - b'0') as int);
         }
         return value;
     };

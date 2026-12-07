@@ -1195,7 +1195,7 @@ export let H2Session = module (
             }
             last status = fields[0];
             let [_, code] = status;
-            if (code.byte_at(0) == '1') {
+            if (code.byte_at(0) == b'1') {
                 // An informational response (section 8.1): skipped; the final one follows.
                 if (block_end_stream || code == "101") {
                     return stream_error(stream.id, ProtocolError, "an invalid informational response");
@@ -1509,11 +1509,11 @@ export let H2Session = module (
                     return "a field value with NUL, CR or LF";
                 }
             }
-            if (value.byte_length > 0 && (value.byte_at(0) == ' ' || value.byte_at(0) == '\t'
-                || value.byte_at(value.byte_length - 1) == ' ' || value.byte_at(value.byte_length - 1) == '\t')) {
+            if (value.byte_length > 0 && (value.byte_at(0) == b' ' || value.byte_at(0) == b'\t'
+                || value.byte_at(value.byte_length - 1) == b' ' || value.byte_at(value.byte_length - 1) == b'\t')) {
                 return "a field value with leading or trailing whitespace";
             }
-            if (name.byte_at(0) == ':') {
+            if (name.byte_at(0) == b':') {
                 if (regular || trailers) {
                     return "a pseudo-header after a regular field or in trailers";
                 }
@@ -1530,9 +1530,9 @@ export let H2Session = module (
                 } else if (request && name == ":authority" && !authority) {
                     authority = true;
                 } else if (!request && name == ":status" && !status) {
-                    if (value.byte_length != 3 || value.byte_at(0) < '1' || value.byte_at(0) > '5'
-                        || value.byte_at(1) < '0' || value.byte_at(1) > '9' || value.byte_at(2) < '0'
-                        || value.byte_at(2) > '9') {
+                    if (value.byte_length != 3 || value.byte_at(0) < b'1' || value.byte_at(0) > b'5'
+                        || value.byte_at(1) < b'0' || value.byte_at(1) > b'9' || value.byte_at(2) < b'0'
+                        || value.byte_at(2) > b'9') {
                         return "an invalid :status";
                     }
                     status = true;
@@ -1544,7 +1544,7 @@ export let H2Session = module (
             regular = true;
             for (let i = 0; i < name.byte_length; i++) {
                 last b = name.byte_at(i);
-                if (b >= 'A' && b <= 'Z') {
+                if (b >= b'A' && b <= b'Z') {
                     return "an uppercase field name";
                 }
             }
@@ -1578,9 +1578,9 @@ export let H2Session = module (
     let is_token = func(name: string) -> bool {
         for (let i = 0; i < name.byte_length; i++) {
             last b = name.byte_at(i);
-            if (!((b >= '0' && b <= '9') || (b >= 'a' && b <= 'z') || b == '!' || b == '#' || b == '$' || b == '%'
-                || b == '&' || b == '\'' || b == '*' || b == '+' || b == '-' || b == '.' || b == '^' || b == '_'
-                || b == '`' || b == '|' || b == '~')) {
+            if (!((b >= b'0' && b <= b'9') || (b >= b'a' && b <= b'z') || b == b'!' || b == b'#' || b == b'$' || b == b'%'
+                || b == b'&' || b == b'\'' || b == b'*' || b == b'+' || b == b'-' || b == b'.' || b == b'^' || b == b'_'
+                || b == b'`' || b == b'|' || b == b'~')) {
                 return false;
             }
         }
@@ -1607,10 +1607,10 @@ export let H2Session = module (
             let parsed: int64 = 0;
             for (let i = 0; i < value.byte_length; i++) {
                 last b = value.byte_at(i);
-                if (b < '0' || b > '9') {
+                if (b < b'0' || b > b'9') {
                     return -2;
                 }
-                parsed = parsed * 10 + ((b - '0') as int64);
+                parsed = parsed * 10 + ((b - b'0') as int64);
             }
             if (found >= 0 && found != parsed) {
                 return -2;

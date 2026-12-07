@@ -59,8 +59,8 @@ export let Handoff = module (
         let at = 0;
         while (at < text.byte_length) {
             let length = 0;
-            while (text.byte_at(at) != ':') {
-                length = length * 10 + ((text.byte_at(at) - '0') as int);
+            while (text.byte_at(at) != b':') {
+                length = length * 10 + ((text.byte_at(at) - b'0') as int);
                 at++;
             }
             at++;

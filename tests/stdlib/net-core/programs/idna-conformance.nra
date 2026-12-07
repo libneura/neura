@@ -19,14 +19,14 @@ import Std.Text.Strings as strings;
 export let Main = module:program.Entry (
     // The value of a hex digit, or -1.
     let hex_value = func(b: uint8) -> int {
-        if (b >= '0' && b <= '9') {
-            return (b - '0') as int;
+        if (b >= b'0' && b <= b'9') {
+            return (b - b'0') as int;
         }
-        if (b >= 'A' && b <= 'F') {
-            return (b - 'A') as int + 10;
+        if (b >= b'A' && b <= b'F') {
+            return (b - b'A') as int + 10;
         }
-        if (b >= 'a' && b <= 'f') {
-            return (b - 'a') as int + 10;
+        if (b >= b'a' && b <= b'f') {
+            return (b - b'a') as int + 10;
         }
         return -1;
     };

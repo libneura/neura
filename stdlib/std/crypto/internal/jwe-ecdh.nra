@@ -64,14 +64,14 @@ export let JweEcdh = module (
             if (in_string) {
                 if (escaped) {
                     escaped = false;
-                } else if (byte == '\\') {
+                } else if (byte == b'\\') {
                     escaped = true;
-                } else if (byte == '"') {
+                } else if (byte == b'"') {
                     in_string = false;
                 }
-            } else if (byte == '"') {
+            } else if (byte == b'"') {
                 in_string = true;
-            } else if (byte == ':') {
+            } else if (byte == b':') {
                 separators++;
             }
         }

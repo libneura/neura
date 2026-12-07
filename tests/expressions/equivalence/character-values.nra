@@ -11,45 +11,45 @@ let identity = func<T>(value: T) -> T => value;
 let width = func(value: byte) -> string => "byte"
     or func(value: int32) -> string => "int32";
 
-let join = func(values: byte[], separator: byte = ' ') -> string {
+let join = func(values: byte[], separator: byte = b' ') -> string {
     let text = "";
     for (let value: byte in values) {
-        text = text + (if (separator == ' ') " " else ",") + value.to_string();
+        text = text + (if (separator == b' ') " " else ",") + value.to_string();
     }
     return text;
 };
 
 export let Main = module : program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
-        let escapes: byte[] = ['A', '\n', '\'', '\\', '\"', '"', '\0', '\x41', '\xFF', '\xff', ' ', '~', '\r', '\t'];
+        let escapes: byte[] = [b'A', b'\n', b'\'', b'\\', b'\"', b'"', b'\0', b'\x41', b'\xFF', b'\xff', b' ', b'~', b'\r', b'\t'];
         console.print_line(join(escapes));
 
-        let letter = 'A';
+        let letter = b'A';
         let maximum: byte = 255;
         console.print_line((letter == 65).to_string() + " " + (maximum - letter).to_string());
-        let next = 'A' + 1;
+        let next = b'A' + 1;
         let wide: uint8 = 189;
-        let mixed = 1 + 'A';
+        let mixed = 1 + b'A' as int32;
         let promoted: int32 = mixed * 1000;
         console.print_line(next.to_string() + " " + (wide + next).to_string() + " " + promoted.to_string());
 
-        let code: int32 = 'A';
-        let large: int64 = '\xFF';
-        let small: int8 = '\x7F';
+        let code: int32 = b'A' as int32;
+        let large: int64 = b'\xFF' as int64;
+        let small: int8 = b'\x7F' as int8;
         console.print_line((code * 1000).to_string() + " " + (large * 1000000).to_string() + " " +
                            small.to_string());
 
         let input: uint8 = 72;
         let other: int32 = 72;
-        console.print_line((input == 'H').to_string() + " " + (other == 'H').to_string() + " " +
-                           ('H' == input).to_string() + " " + (input != 'h').to_string());
+        console.print_line((input == b'H').to_string() + " " + (other == b'H' as int32).to_string() + " " +
+                           (b'H' == input).to_string() + " " + (input != b'h').to_string());
 
-        let lower = 'a' .. 'z';
-        let digits = '0' .. '9' : 3;
+        let lower = b'a' .. b'z';
+        let digits = b'0' .. b'9' : 3;
         console.print_line(lower.length.to_string() + " " + lower[0].to_string() + " " +
-                           lower[24].to_string() + join(digits, ','));
+                           lower[24].to_string() + join(digits, b','));
 
-        console.print_line(width('A') + " " + width(65) + " " + identity('A').to_string());
+        console.print_line(width(b'A') + " " + width(65) + " " + identity(b'A').to_string());
         return program.ExitCode.Ok;
     };
 );

@@ -123,7 +123,7 @@ let choose = func(ready: bool) -> uint16 {
     let choice = if (ready) 1 else 2u16;
     return choice;
 };
-let unchanged_character: byte = '1';
+let unchanged_character: byte = b'1';
 let range = 1'0 .. 1'2;
 let interpolation = $"{1'024u16}";
 let page = html() {

@@ -84,7 +84,7 @@ let H2ProtocolTests = module (
         last out: [int, int, int, int][list] = new;
         let at = 0;
         // A server's first bytes are frames; a client's start with the preface.
-        if (data.length >= 24 && data[0] == 'P' && data[1] == 'R' && data[2] == 'I') {
+        if (data.length >= 24 && data[0] == b'P' && data[1] == b'R' && data[2] == b'I') {
             at = 24;
         }
         while (at + 9 <= data.length) {
@@ -272,7 +272,7 @@ let H2ProtocolTests = module (
         frame(script, 4, 1, 0, new);
         // Stream 1: an uppercase field name is malformed (section 8.2.1).
         last bad = request_block();
-        last extra: uint8[list] = new([0, 3, 'X', '-', 'A', 1, '1']);
+        last extra: uint8[list] = new([0, 3, b'X', b'-', b'A', 1, b'1']);
         for (let b in extra) {
             bad.append(b);
         }
@@ -301,7 +301,7 @@ let H2ProtocolTests = module (
     export let test_a_field_that_is_not_utf8_resets_its_stream = func() -> void {
         last peer = after_start(func(out: uint8[list]) -> void {
             last block = request_block();
-            last extra: uint8[list] = new([0, 1, 'x', 1, 255]);
+            last extra: uint8[list] = new([0, 1, b'x', 1, 255]);
             for (let b in extra) {
                 block.append(b);
             }
@@ -347,7 +347,7 @@ let H2ProtocolTests = module (
             trailer.append(b);
         }
         trailer.append(1);
-        trailer.append('0');
+        trailer.append(b'0');
         frame(script, 1, 5, 1, trailer);
         last peer = new Scripted(script);
         last client = test.assert_ok<h2.H2Client>(h2.client_over(peer, "example.org", "https", new h2.H2Settings()));
@@ -358,7 +358,7 @@ let H2ProtocolTests = module (
         test.assert_equal_string("hi", strings.from_bytes_lossy(response.body));
         test.assert_equal_string("0", test.assert_some<string>(response.trailers.get("grpc-status")));
         // The client opened with the preface and SETTINGS with ENABLE_PUSH 0.
-        test.assert(peer.sent.length > 24 && peer.sent[0] == 'P');
+        test.assert(peer.sent.length > 24 && peer.sent[0] == b'P');
     };
 
     export let test_client_push_promise_is_an_error = func() -> void {
@@ -398,7 +398,7 @@ let H2ProtocolTests = module (
         last script: uint8[list] = new;
         frame(script, 4, 0, 0, new);
         // :status "2x0" as a literal with the static name.
-        frame(script, 1, 5, 1, new([8, 3, '2', 'x', '0']));
+        frame(script, 1, 5, 1, new([8, 3, b'2', b'x', b'0']));
         last peer = new Scripted(script);
         last client = test.assert_ok<h2.H2Client>(h2.client_over(peer, "example.org", "https", new h2.H2Settings()));
         last request = new messages.HttpRequest<uint8[list]>(methods.HttpMethod.Get, "/", new headers.Headers(), new,

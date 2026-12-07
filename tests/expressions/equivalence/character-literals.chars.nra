@@ -10,7 +10,7 @@ let identity = func<T>(value: T) -> T => value;
 let count = func(text: string, wanted: byte) -> int {
     let found = 0;
     for (let value: byte in text.to_bytes()) {
-        if (value == wanted || value == '\t') {
+        if (value == wanted || value == b'\t') {
             found = found + 1;
         }
     }
@@ -19,16 +19,16 @@ let count = func(text: string, wanted: byte) -> int {
 
 export let Main = module : program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
-        let letter: byte = 'H';
-        let plain = 'A';
-        let code: int32 = '\n';
-        let next = 'A' + 1;
-        let large: int64 = '\xFF';
-        let lower = 'a' .. 'z';
-        let inferred = identity('A');
+        let letter: byte = b'H';
+        let plain = b'A';
+        let code: int32 = b'\n' as int32;
+        let next = b'A' + 1;
+        let large: int64 = b'\xFF' as int64;
+        let lower = b'a' .. b'z';
+        let inferred = identity(b'A');
         console.print_line(letter.to_string() + " " + plain.to_string() + " " + code.to_string() + " " +
                            next.to_string() + " " + large.to_string() + " " + lower.length.to_string() + " " +
-                           inferred.to_string() + " " + count("a\tbanana", 'a').to_string());
+                           inferred.to_string() + " " + count("a\tbanana", b'a').to_string());
         return program.ExitCode.Ok;
     };
 );

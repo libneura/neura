@@ -1448,7 +1448,7 @@ export let Grpc = module (
     let digits = func(text: string) -> int {
         let value = 0;
         for (let i = 0; i < text.byte_length; i++) {
-            value = value * 10 + ((text.byte_at(i) - '0') as int);
+            value = value * 10 + ((text.byte_at(i) - b'0') as int);
         }
         return value;
     };

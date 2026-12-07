@@ -468,10 +468,10 @@ export let Main = module : program.Entry (
         }
         {
             let counted = "";
-            for (let value in 'a' ..= 'e') {
+            for (let value in b'a' ..= b'e') {
                 counted = counted + " " + value.to_string();
             }
-            let range = 'a' ..= 'e';
+            let range = b'a' ..= b'e';
             let built = "";
             for (let value in range) {
                 built = built + " " + value.to_string();

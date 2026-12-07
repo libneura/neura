@@ -44,7 +44,7 @@ let Expressions = module (
     export let digits = func(text: string) -> int32 {
         let count = 0;
         for (let value: byte in text.to_bytes()) {
-            if (!(value < '0' || value > '9')) {
+            if (!(value < b'0' || value > b'9')) {
                 count += 1;
             }
         }

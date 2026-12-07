@@ -152,7 +152,7 @@ let H2ReviewTests = module (
     let frames_of = func(data: uint8[list]) -> [int, int, int, int, int][list] {
         last out: [int, int, int, int, int][list] = new;
         let at = 0;
-        if (data.length >= 24 && data[0] == 'P' && data[1] == 'R' && data[2] == 'I') {
+        if (data.length >= 24 && data[0] == b'P' && data[1] == b'R' && data[2] == b'I') {
             at = 24;
         }
         while (at + 9 <= data.length) {
@@ -262,7 +262,7 @@ let H2ReviewTests = module (
             trailers.append(b);
         }
         trailers.append(1);
-        trailers.append('0');
+        trailers.append(b'0');
         frame(second, 0, 0, 1, strings.to_bytes("late"));
         frame(second, 1, 5, 1, trailers);
         // Stream 3's response uses that entry (index 62) and must decode.
@@ -306,7 +306,7 @@ let H2ReviewTests = module (
         last first: uint8[list] = new;
         frame(first, 4, 0, 0, new);
         // 413, from the static table's name :status (index 8) with value "413".
-        frame(first, 1, 5, 1, new([8, 3, '4', '1', '3']));
+        frame(first, 1, 5, 1, new([8, 3, b'4', b'1', b'3']));
         frame(first, 3, 0, 1, new([0, 0, 0, 0]));
         last peer = new Scripted(one(first), false);
         last client = test.assert_ok<h2.H2Client>(h2.client_over(peer, "example.org", "https", new h2.H2Settings()));
@@ -407,7 +407,7 @@ let H2ReviewTests = module (
         block.append(15);
         block.append(13);
         block.append(1);
-        block.append('3');
+        block.append(b'3');
         frame(script, 1, 4, 1, block);
         frame(script, 0, 1, 1, zeros(4));
         frame(script, 1, 5, 3, request_block());
@@ -509,7 +509,7 @@ let H2ReviewTests = module (
 
     export let test_malformed_requests_reset_their_stream = func() -> void {
         // :method "" then :method GET is a repeated pseudo-header.
-        last twice: uint8[list] = new([3, 0, 130, 134, 132, 1, 1, 'x']);
+        last twice: uint8[list] = new([3, 0, 130, 134, 132, 1, 1, b'x']);
         test.assert_equal<int>(1, code(serve_block(twice, 5).sent, 3, 1));
         // A field value with a leading space.
         last spaced = request_block();
@@ -633,7 +633,7 @@ let H2ReviewTests = module (
         frame(first, 4, 0, 0, new([0, 8, 0, 0, 0, 1]));
         frame(first, 1, 4, 1, new([136]));
         // An unmasked text frame "hi".
-        frame(first, 0, 0, 1, new([129, 2, 'h', 'i']));
+        frame(first, 0, 0, 1, new([129, 2, b'h', b'i']));
         last peer = new Scripted(one(first), false);
         last client = test.assert_ok<h2.H2Client>(h2.client_over(peer, "example.org", "https", new h2.H2Settings()));
         last socket = test.assert_ok<ws.WebSocket>(extended.connect_http2_on(client, "/chat", new, random.seeded(7),
@@ -889,7 +889,7 @@ let H2ReviewTests = module (
             trailer.append(b);
         }
         trailer.append(1);
-        trailer.append('0');
+        trailer.append(b'0');
         for (let i = 0; i < 300; i++) {
             frame(first, 1, 5, 2 * i + 1, trailer);
         }

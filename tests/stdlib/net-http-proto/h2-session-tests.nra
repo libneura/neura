@@ -338,7 +338,7 @@ let H2SessionTests = module (
         test.assert_equal_string("eof", refused_server);
         // A 400 answer: refused by validate_response, and closed.
         last enabled: uint8[list] = new([0, 8, 0, 0, 0, 1]);
-        last bad = frame_bytes(1, 5, 1, new([8, 3, '4', '0', '0']));
+        last bad = frame_bytes(1, 5, 1, new([8, 3, b'4', b'0', b'0']));
         let [rejected, rejected_server] = against(enabled, 1, bad, false);
         test.assert_equal_string("ws.handshake", rejected);
         test.assert_equal_string("eof", rejected_server);
@@ -457,7 +457,7 @@ let H2SessionTests = module (
                 }
                 let _ = stream.write(frame_bytes(1, 4, 1, new([136])));
                 pause_for(600);
-                let _ = stream.write(frame_bytes(0, 0, 1, new([129, 2, 'h', 'i'])));
+                let _ = stream.write(frame_bytes(0, 0, 1, new([129, 2, b'h', b'i'])));
                 while (true) {
                     match (stream.read(16384)) {
                         Result.Ok(chunk) => {

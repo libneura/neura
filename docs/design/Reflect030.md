@@ -19,7 +19,7 @@ let Point = record (x: int32, y: int32);
 
 let show = func(p: Point) -> Point {
     for (let field in types.of_value(p).fields) {
-        console.print_line(field.name .. ": " .. field.type_name());
+        console.print_line(field.name + ": " + field.type_name());
     }
     let text = bridge.encode(variants.of(p));
     return bridge.decode_as<Point>(text);

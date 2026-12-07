@@ -1,9 +1,9 @@
-error[E0285]: a '&' stands only before an argument, an initializer or a returned value
+error[E0285]: a '&' stands only before an argument, an initializer, a returned value or an assigned value
  --> $DIR/reference-mark-misplaced.nra:8:23
   |
 8 |     increment(count + &count);
   |                       ^ '&' is not an operator here
   |
-  = help: write '&' at the start of the argument, as in 'increment(&count)', or of a '&T' initializer or returned value
+  = help: write '&' at the start of the argument, as in 'increment(&count)', or of a '&T' initializer, returned value or assigned value
 
 For more information about this error, try `neura explain E0285`.

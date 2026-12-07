@@ -3717,7 +3717,9 @@ private:
                         .help("test the receiver for nil and assign through '.'");
                 result.kind = Statement::Kind::Assignment;
                 result.assignment_operator = advance().text;
-                result.expressions.push_back(expression());
+                // The right side of '=' may begin with '&': the constructor's
+                // assignment that binds a reference field takes one.
+                result.expressions.push_back(result.assignment_operator == "=" ? marked_expression() : expression());
             }
         }
         return result;
@@ -3750,9 +3752,9 @@ private:
         return 0;
     }
 
-    // An argument, an initializer or a returned value, which may begin with
-    // '&': it marks the place bound as a reference (E0286, E0293). A '&'
-    // anywhere else is E0285.
+    // An argument, an initializer, a returned value or the right side of an
+    // assignment, which may begin with '&': it marks the place bound as a
+    // reference (E0286, E0293). A '&' anywhere else is E0285.
     Expr marked_expression(int minimum_precedence = 1, bool range_step = true, std::string_view branch_keyword = {}) {
         std::optional<Span> mark;
         if (at("&")) mark = advance().span;
@@ -4615,10 +4617,11 @@ private:
         if (token.kind == TokenKind::String && token.parts) return interpolated_string();
         if (token.kind == TokenKind::String) return token_expression(Expr::Kind::String);
         if (token.text == "&")
-            throw Diagnostic(token.span, "a '&' stands only before an argument, an initializer or a returned value")
+            throw Diagnostic(token.span, "a '&' stands only before an argument, an initializer, a returned value or "
+                                         "an assigned value")
                 .with_code("E0285").label("'&' is not an operator here")
                 .help("write '&' at the start of the argument, as in 'increment(&count)', or of a '&T' "
-                      "initializer or returned value");
+                      "initializer, returned value or assigned value");
         throw Diagnostic(token.span, "expected an expression").with_code("E0204")
             .label(token.kind == TokenKind::End ? std::string("expected an expression before the end of the file")
                                                 : "expected an expression, found '" + token.text + "'");

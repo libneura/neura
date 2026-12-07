@@ -1811,12 +1811,13 @@ IrNode Lowering::bind_reference(IrNode place, const IrType& type) {
 // The '&' before an argument, an initializer or a returned value (E0293): a
 // note in the sink each time the expression lowers and each time lowering
 // binds it as a reference, so a path that lowering abandons drops it.
-void note_reference_mark(const Expr& source, bool bound) {
+void note_reference_mark(const Expr& source, bool bound, bool place = true) {
     auto* sink = DiagnosticSink::current();
     if (!sink || !source.reference_mark) return;
     auto typing = Diagnostic(*source.reference_mark, bound ? "the '&' is bound" : "the '&' is reached")
                       .with_code("E0293");
     typing.arg("bound", bound ? "yes" : "no");
+    if (!place) typing.arg("computed", "yes");
     typing.arg("place", std::to_string(source.span.offset));
     typing.edit().severity = Severity::Note;
     sink->report(std::move(typing));
@@ -4667,7 +4668,7 @@ IrNode Lowering::expression(const Expr& expr, Context& context, const IrType* ex
             ~Restore() { slot = value; }
         } restore{lowering_mark_, outer};
         auto result = expression(expr, context, expected, call_argument, use);
-        note_reference_mark(expr, false);
+        note_reference_mark(expr, false, result.op == IrOp::Load || result.op == IrOp::Field);
         return result;
     }
     const Nest nest(*this, expr.span);
@@ -7707,7 +7708,8 @@ std::vector<Diagnostic> missing_reference_marks(DiagnosticSink* sink, std::size_
 
 // Every '&' whose expression lowered at or after `mark` and that lowering
 // never bound as a reference (E0293), once per position. Its fix removes
-// the '&' and the spaces after it. That is evidence that the value was
+// the '&' and the spaces after it; before a computed value it has none.
+// That is evidence that the value was
 // bound by value only when lowering reached its end: an error that stops
 // it may abandon the call, the overload choice or the statement that would
 // have bound the value as a reference, so then none is reported.
@@ -7715,6 +7717,7 @@ std::vector<Diagnostic> unbound_reference_marks(DiagnosticSink* sink, std::size_
     struct Typings {
         Span span;
         bool bound{};
+        bool computed{};
         std::size_t place{};
     };
     std::map<std::pair<std::string, std::size_t>, Typings> found;
@@ -7723,6 +7726,7 @@ std::vector<Diagnostic> unbound_reference_marks(DiagnosticSink* sink, std::size_
             auto& typings = found[{note.span.file, note.span.offset}];
             typings.span = note.span;
             if (const auto* bound = note.argument("bound"); bound && *bound == "yes") typings.bound = true;
+            if (note.argument("computed")) typings.computed = true;
             if (const auto* place = note.argument("place")) typings.place = std::stoul(*place);
         }
     std::vector<Diagnostic> result;
@@ -7739,7 +7743,12 @@ std::vector<Diagnostic> unbound_reference_marks(DiagnosticSink* sink, std::size_
         const auto removed = source_span(span.file, span.offset,
                                          between && between->find_first_not_of("& \t") == std::string::npos
                                              ? length : span.length);
-        if (removed) error.suggest("remove the '&'", {{*removed, ""}}, Applicability::MachineApplicable);
+        // A computed value is no place for a '&' to mark, so the fix is
+        // not to remove it but to see what was meant.
+        if (typings.computed)
+            error.note("a reference reaches a variable or a field, not a computed value");
+        else if (removed)
+            error.suggest("remove the '&'", {{*removed, ""}}, Applicability::MachineApplicable);
         result.push_back(std::move(error));
     }
     return result;

@@ -3136,9 +3136,9 @@ private:
                 open.back().second = true;
             }
         }
-        // Brackets left open at the end of the input have no ',' before
-        // their ')'.
-        for (const auto& [after, comma] : open) comma_in_parentheses_.try_emplace(after, false);
+        // A bracket left open at the end of the input answers with the ','
+        // it has seen, as an unterminated `(a, b` is still a tuple.
+        for (const auto& [after, comma] : open) comma_in_parentheses_.try_emplace(after, comma);
         return comma_in_parentheses_.at(cursor_);
     }
 

@@ -11,7 +11,7 @@ The complete language as of Neura 0.2.0, in the order you need it. The specifica
 - [Control flow and loops](#control-flow-and-loops)
 - [Operators](#operators)
 - [Equality: `==` versus `===`](#equality--versus-)
-- [Comparison chains](#comparison-chains)
+- [Several comparisons with one subject](#several-comparisons-with-one-subject)
 - [Ranges](#ranges)
 - [Collections](#collections)
 - [Strings](#strings)
@@ -305,27 +305,32 @@ let text_equal = "ab" === "ab";
 
 Override `equals(other: class) -> bool`, `hash_code() -> uint32`, and `to_string() -> string` together; `equals` must return false for `nil` and agree with `hash_code`. The standard library's hash maps and sets use these.
 
-## Comparison chains
+## Several comparisons with one subject
 
-One subject compared against several alternatives, evaluated once:
+Write each comparison and join them with `||` or `&&`; read a subject with an effect once into a binding first:
 
 <!-- example: check -->
 ```neura
+let next = func() -> int => 2;
 let classify = func(x: int, y: int) -> string {
-    if (x == 0 || x == 1 || x == 2) {             // x equals any of them
+    if (x == 0 || x == 1 || x == 2) {               // x equals any of them
         return "small";
     }
-    if (x != 3 && x != 4) {                 // x differs from both
+    if (x != 3 && x != 4) {                         // x differs from both
         return "not three or four";
     }
-    if ((x == y + 1 || x == y - 1) && y > 0) {  // alternatives can be arithmetic
+    if ((x == y + 1 || x == y - 1) && y > 0) {      // && binds tighter than ||
         return "neighbor";
+    }
+    const code = next();
+    if (code == 7 || code == 8) {                   // next() is called once
+        return "seven or eight";
     }
     return "other";
 };
 ```
 
-`or` chains stop at the first true comparison; `and` chains at the first false. A chain uses one connector. The chain binds before `&&`/`||`, so the last example is `(x == y + 1 or y - 1) && y > 0`. Parenthesize when in doubt, and never use `and`/`or` as Boolean operators.
+The comparison chain `x == 0 or 1 or 2` is retired (E0292); `neura check --fix` writes it out as above.
 
 ## Ranges
 

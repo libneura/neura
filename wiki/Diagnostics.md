@@ -112,6 +112,7 @@ Errors about declarations, scopes, and name resolution.
 | [E0289](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0289.md) | block arm of an if expression |
 | [E0290](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0290.md) | retired character literal |
 | [E0291](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0291.md) | retired 'is not' |
+| [E0292](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0292.md) | retired comparison chain |
 | [E0294](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0294.md) | retired modifier tag |
 | [E0301](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0301.md) | duplicate local binding |
 | [E0302](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0302.md) | duplicate declaration |

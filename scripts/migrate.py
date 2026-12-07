@@ -273,6 +273,21 @@ CATEGORIES = {
         # The word 'new' before 'with', and the blanks after it.
         spelling=r"\bnew[ \t]*(?=(?://[^\n]*)?\s*\bwith\s*\()|[ \t]+new(?=\s*\n\s*with\s*\()",
     ),
+    # The retired character literal 'A' (E0290) becomes the byte literal
+    # b'A', or b'A' as T where lowering types it as another integer type T: a
+    # typed fix. Its own tests keep it: the lexer's rejection tests of the
+    # literal, whose rewrite as tests of b'...' is by hand, and the tests of
+    # the byte literal that show a name before a character literal.
+    "char-literal": Category(
+        codes=("E0290",),
+        skip=HISTORY + ("tests/ui/expressions/character-*", "tests/ui/lexer/escape-not-scalar*",
+                        "tests/ui/expressions/byte-literal-*", "docs/diagnostics/E0290.md",
+                        "docs/lang/Neura0.3.1.md"),
+        prose=r"`[^`\n]*(?<![\w'])'(?:\\[^`\n]{1,8}|[^'\\`\n])'[^`\n]*`",
+        # The literal from its quote to its closing quote, which the fix
+        # replaces, not a digit separator (1'000) nor a byte literal.
+        spelling=r"(?<![\w'])'(?:\\u\{[0-9A-Fa-f]+\}|\\x[0-9A-Fa-f]{2}|\\[^\n]|[^'\\\n])'",
+    ),
 }
 
 # Strings in tests that may hold Neura source, as (pattern, group, raw).

@@ -1,0 +1,97 @@
+#!/usr/bin/env python3
+"""Checks and fixes take time linear in the number of sites.
+
+Generates each program here, at 16,000 and at 64,000 sites, and checks that
+the larger takes less than eight times as long as the smaller: a pass that is
+linear takes about four times as long, and one that compares each site with
+every other takes about sixteen. Each size runs twice and its faster run
+counts. The programs:
+
+  * calls that bind a place as a reference, written with '&': a valid
+    program, which `neura check` accepts, whatever notes lowering keeps of
+    the marks;
+  * the same calls without '&' (E0286 at each), which `neura check --fix`
+    marks, and the fixed file checks clean;
+  * the statement `t ..= a .. a;` (E0287 at each), which `neura check --fix`
+    writes with '+=' and '+', and the fixed file checks clean.
+
+Usage: fix_scale.py <neura>
+"""
+from __future__ import annotations
+
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+SMALL = 16_000
+LARGE = 64_000
+RATIO = 8.0
+
+
+def calls(n: int, mark: str) -> str:
+    return ("let bump = func(value: &int) {\n    ++value;\n};\nlet run = func {\n    let count = 1;\n" +
+            f"    bump({mark}count);\n" * n + "};\n")
+
+
+def appends(n: int) -> str:
+    return ("let f = func(a: string) -> string {\n    let t = a;\n" + "    t ..= a .. a;\n" * n +
+            "    return t;\n};\n")
+
+
+def timed(arguments: list[str]) -> tuple[int, float]:
+    start = time.monotonic()
+    result = subprocess.run(arguments, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=600)
+    return result.returncode, time.monotonic() - start
+
+
+def measure(neura: str, directory: Path, name: str, source, fix: bool, problems: list[str]) -> float:
+    best = None
+    for attempt in range(2):
+        path = directory / f"{name}-{attempt}.nra"
+        path.write_text(source, encoding="utf-8")
+        status, seconds = timed([neura, "check", "--fix", str(path)] if fix else [neura, "check", str(path)])
+        if status != 0:
+            problems.append(f"{name}: check{' --fix' if fix else ''} exited {status}")
+        if fix:
+            after = subprocess.run([neura, "check", str(path)], capture_output=True, text=True, timeout=600)
+            if after.returncode != 0:
+                problems.append(f"{name}: the fixed file does not check clean: {after.stderr[:400]}")
+        best = seconds if best is None else min(best, seconds)
+    return best
+
+
+def compare(neura: str, directory: Path, name: str, make, fix: bool, problems: list[str]) -> None:
+    small = measure(neura, directory, f"{name}-{SMALL}", make(SMALL), fix, problems)
+    large = measure(neura, directory, f"{name}-{LARGE}", make(LARGE), fix, problems)
+    ratio = large / max(small, 1e-3)
+    print(f"{name}: {SMALL} sites {small:.2f} s, {LARGE} sites {large:.2f} s, ratio {ratio:.1f}")
+    if ratio >= RATIO:
+        problems.append(f"{name}: {LARGE} sites take {ratio:.1f} times as long as {SMALL}, not about four")
+
+
+def main() -> int:
+    if len(sys.argv) != 2:
+        print(__doc__, file=sys.stderr)
+        return 2
+    neura = sys.argv[1]
+    problems: list[str] = []
+    with tempfile.TemporaryDirectory() as scratch:
+        directory = Path(scratch)
+        compare(neura, directory, "marked-calls", lambda n: calls(n, "&"), False, problems)
+        compare(neura, directory, "unmarked-calls-fix", lambda n: calls(n, ""), True, problems)
+        fixed = directory / f"unmarked-calls-fix-{SMALL}-0.nra"
+        if fixed.read_text(encoding="utf-8").count("bump(&count);") != SMALL:
+            problems.append("unmarked-calls-fix: the fix did not mark every call")
+        compare(neura, directory, "append-fix", appends, True, problems)
+        fixed = directory / f"append-fix-{SMALL}-0.nra"
+        if fixed.read_text(encoding="utf-8").count("t += a + a;") != SMALL:
+            problems.append("append-fix: the fix did not rewrite every statement")
+    for problem in problems:
+        print(f"FAIL: {problem}")
+    return 1 if problems else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

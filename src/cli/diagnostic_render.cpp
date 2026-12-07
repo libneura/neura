@@ -665,16 +665,29 @@ std::size_t apply_edits(std::string& text, std::vector<DiagnosticEdit> edits) {
         return a.span.offset == b.span.offset && a.span.length == b.span.length && a.replacement == b.replacement;
     });
     edits.erase(duplicates.begin(), duplicates.end());
-    std::size_t applied = 0;
+    // From the end: an edit that reaches past the start of one applied
+    // after it in the text is skipped. The text is then built once, in
+    // order, so many edits cost the length of the text and not its length
+    // for each edit.
+    std::vector<const DiagnosticEdit*> applied;
     auto limit = text.size();
     for (const auto& edit : edits) {
         const auto start = edit.span.offset;
         if (start > limit || edit.span.length > limit - start) continue;
-        text.replace(start, edit.span.length, edit.replacement);
         limit = start;
-        ++applied;
+        applied.push_back(&edit);
     }
-    return applied;
+    std::string result;
+    std::size_t at = 0;
+    for (auto edit = applied.rbegin(); edit != applied.rend(); ++edit) {
+        result.append(text, at, (*edit)->span.offset - at);
+        result += (*edit)->replacement;
+        at = (*edit)->span.offset + (*edit)->span.length;
+    }
+    if (applied.empty()) return 0;
+    result.append(text, at, std::string::npos);
+    text = std::move(result);
+    return applied.size();
 }
 
 DiagnosticPrinter::DiagnosticPrinter(DiagnosticConfig config, RenderOptions options, const SourceMap& sources)

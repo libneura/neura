@@ -2214,6 +2214,11 @@ if(BUILD_TESTING AND NEURA_SDK)
     add_test(NAME nesting-limits COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/diagnostics/nesting_limits.py" "$<TARGET_FILE:neura>" --tools)
     set_tests_properties(nesting-limits PROPERTIES TIMEOUT 600)
+    # Checks and fixes take time linear in the number of sites: '&' marks,
+    # E0286 and E0287 fixes at 16,000 and 64,000 sites.
+    add_test(NAME diagnostics-fix-scale COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/diagnostics/fix_scale.py" "$<TARGET_FILE:neura>")
+    set_tests_properties(diagnostics-fix-scale PROPERTIES TIMEOUT 900)
     # Whether value members support an enum is decided once per enum. On
     # these 42 enums held by value in layers, following each path took
     # minutes in `neura build`.

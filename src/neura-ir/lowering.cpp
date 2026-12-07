@@ -4512,6 +4512,13 @@ bool Lowering::lowers_to_text(const Expr& syntax, Context& context) {
 // `concat text` (NeuraIR 1.15).
 IrNode Lowering::concatenate_text(std::vector<IrNode> operands, const Span& span) {
     std::vector<IrNode> folded;
+    // A first operand that is a join already holds its folded operands, which
+    // are taken whole: a long `a + b + c ...` adds each operand once.
+    std::size_t first = 0;
+    if (!operands.empty() && operands.front().op == IrOp::ConcatText) {
+        folded = std::move(operands.front().operands);
+        first = 1;
+    }
     const auto append = [&](const auto& self, IrNode operand) -> void {
         if (operand.op == IrOp::ConcatText) {
             for (auto& inner : operand.operands) self(self, std::move(inner));
@@ -4523,7 +4530,7 @@ IrNode Lowering::concatenate_text(std::vector<IrNode> operands, const Span& span
         }
         folded.push_back(std::move(operand));
     };
-    for (auto& operand : operands) append(append, std::move(operand));
+    for (auto index = first; index < operands.size(); ++index) append(append, std::move(operands[index]));
     if (folded.size() == 1) return std::move(folded.front());
     auto result = node(IrOp::ConcatText, span, string_type);
     result.operands = std::move(folded);

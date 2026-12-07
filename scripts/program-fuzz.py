@@ -1223,7 +1223,7 @@ let s${k}_run = func(size: int32, faults: int32) -> int64 {
 
 def section_expressions(p, k):
     """The 0.3.0 expression forms (docs/design/Expressions030.md): string chains and `..=` over runtime text,
-    escapes and a character literal, a stepped inclusive range, `!`, `!is`, a narrowing `if`, `!==`,
+    escapes and a byte literal, a stepped inclusive range, `!`, `!is`, a narrowing `if`, `!==`,
     `typeof`, `return if` and `return unless`; on the fault path, a chain whose middle operand indexes past
     its array, so the operands after it never run."""
     p.feature("expressions", "text")
@@ -1257,7 +1257,7 @@ let s${k}_run = func(size: int32, faults: int32) -> int64 {
         text ..= names[i % 4] .. "-" .. s${k}_grade(i + size);
         check = mix(check, i as int64);
     }
-    let marker: byte = '$letter';
+    let marker: byte = b'$letter';
     let items: S${k}Base[list] = new();
     items.append(new S${k}Base());
     items.append(new S${k}Leaf());

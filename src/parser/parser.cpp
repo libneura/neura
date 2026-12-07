@@ -2941,7 +2941,8 @@ private:
                 result.bindings.push_back(name);
             } else {
                 pattern->kind = PatternSyntax::Kind::Type;
-                if (current().kind != TokenKind::Identifier && !at("[") && !at("&") && !at("func") && !at("class"))
+                if (current().kind != TokenKind::Identifier && !at("(") && !at("[") && !at("&") && !at("func") &&
+                    !at("class"))
                     throw Diagnostic(current().span, "malformed match.is pattern").with_code("E0230")
                         .label("expected a type, 'name: Type', 'nil' or '_'")
                         .help("a 'match.is' arm tests the type of the subject's value");

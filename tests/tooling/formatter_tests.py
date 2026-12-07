@@ -179,6 +179,23 @@ let h=func(x:bool)->bool=>!(x)&&!![x][0];"""
                   "            .to_string()}</p>\n    }\n};\n")
         self.assertEqual(self.formatted(source), source)
 
+    def test_tuples_in_parentheses(self):
+        # docs/lang/Types.md, Tuples: a one-tuple keeps its trailing comma, a
+        # wrapped tuple keeps its layout and its comment, the bracket spelling
+        # is formatted as before, and the result formats to itself.
+        source = ("let one:(int32,)=(1,);\nlet pair:(int32,string)=(1,\"a\");\nlet old:[int32,string]=[1,\"a\"];\n"
+                  "let f=func(p:(int32,string))->(string,int32){\n  let (a,b)=p;\n  const [c,d]=p;\n"
+                  "  return (b,a);\n};\nlet m=func(p:(int32,))->int32=>match(p){(x,)=>x,};\n"
+                  "let w=(\n  1, // first\n  2,\n);\nlet g=(1);\n")
+        expected = ("let one: (int32,) = (1,);\nlet pair: (int32, string) = (1, \"a\");\n"
+                    "let old: [int32, string] = [1, \"a\"];\n"
+                    "let f = func(p: (int32, string)) -> (string, int32) {\n    let (a, b) = p;\n"
+                    "    const [c, d] = p;\n    return (b, a);\n};\n"
+                    "let m = func(p: (int32,)) -> int32 => match (p) {\n    (x,) => x,\n};\n"
+                    "let w = (\n    1, // first\n    2,\n);\nlet g = (1);\n")
+        self.assertEqual(self.formatted(source), expected)
+        self.assertEqual(self.formatted(expected), expected)
+
     def test_returned_if_expression_layout(self):
         # A returned 'if' expression's 'else' that begins a line at the column
         # of its 'return' stays at the statement's indent, also after a '}'

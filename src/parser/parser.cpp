@@ -487,6 +487,32 @@ private:
         return name;
     }
 
+    // `()` at the token `open`: neither a type nor a value (Types.md,
+    // Tuples), with the parser's current token its ')'.
+    Diagnostic empty_parentheses(std::size_t open, std::string_view what) const {
+        auto span = tokens_[open].span;
+        span.length = current().span.offset + current().span.length - span.offset;
+        return Diagnostic(span, std::string("'()' is not ") + std::string(what)).with_code("E0204")
+            .label("a tuple has at least one element")
+            .help("write a one-element tuple with a comma, as in '(x,)'");
+    }
+
+    // After `(`, its first element and the `,` after it (Types.md,
+    // Tuples): the rest of a tuple literal, `(a, b)` or `(a,)`, to its `)`.
+    Expr tuple_expression(std::size_t start, Expr first) {
+        std::vector<Expr> elements;
+        elements.push_back(std::move(first));
+        while (!at(")")) {
+            elements.push_back(expression());
+            if (!match(",")) break;
+        }
+        expect(")");
+        auto result = make_expression(Expr::Kind::Collection, span_from(start));
+        result.operands = std::move(elements);
+        result.parenthesized_tuple = true;
+        return result;
+    }
+
     TypeSyntax type() {
         const nesting::Level level(current().span);
         const auto start = cursor_;
@@ -499,7 +525,20 @@ private:
             } while (match(",") && !at("]"));
             expect("]");
         } else if (match("(")) {
-            result = type();
+            // `(T)` groups a type; `(A, B)` and `(A,)` are tuple types
+            // (Types.md, Tuples).
+            if (at(")")) throw empty_parentheses(start + (reference ? 1 : 0), "a type");
+            auto first = type();
+            if (match(",")) {
+                result.name = "[tuple]";
+                result.arguments.push_back(std::move(first));
+                while (!at(")")) {
+                    result.arguments.push_back(type());
+                    if (!match(",")) break;
+                }
+            } else {
+                result = std::move(first);
+            }
             expect(")");
         } else if (match("func")) {
             result.name = "[function]";
@@ -1250,7 +1289,7 @@ private:
             throw Diagnostic(tags_span, "a startup block takes no tags (no 'export')").with_code("E0217")
                 .label("a startup block takes no tags")
                 .help("remove the tags; a startup block is 'static scope { ... }'");
-        if (!at_declaration() || ((at("let") || at("const")) && next_is(1, "["))) {
+        if (!at_declaration() || ((at("let") || at("const")) && (next_is(1, "[") || next_is(1, "(")))) {
             const bool destructure = at_declaration();
             auto error = Diagnostic(current().kind == TokenKind::End ? after_previous() : current().span,
                                     destructure ? "tags cannot apply to a destructuring declaration"
@@ -2109,23 +2148,40 @@ private:
     // `last [a, b] ...`: `last` declares one name, and an index into a
     // binding named `last` can hold neither a ',' nor a ':' after its ']',
     // so this can only be meant as a destructuring declaration.
+    // `last (a, b) = ...` or `last (a, b): ...`: a call of a binding named
+    // `last` is followed by neither, so this too is meant as one.
     bool at_last_destructuring() const {
-        return at_contextual("last") && next_is(1, "[") && cursor_ + 3 < tokens_.size() &&
+        if (!at_contextual("last")) return false;
+        if (next_is(1, "(")) {
+            std::size_t index = 2;
+            bool comma = false;
+            while (kind_at(index, TokenKind::Identifier)) {
+                ++index;
+                if (!next_is(index, ",")) break;
+                comma = true;
+                ++index;
+            }
+            return comma && next_is(index, ")") && (next_is(index + 1, "=") || next_is(index + 1, ":"));
+        }
+        return next_is(1, "[") && cursor_ + 3 < tokens_.size() &&
                tokens_[cursor_ + 2].kind == TokenKind::Identifier &&
                (next_is(3, ",") || (next_is(3, "]") && next_is(4, ":")));
     }
 
     Diagnostic last_destructuring() const {
         const auto& word = current().span;
+        const auto closing = next_is(1, "(") ? ")" : "]";
         auto close = cursor_ + 1;
-        while (close + 1 < tokens_.size() && !next_is(close - cursor_, "]")) ++close;
+        while (close + 1 < tokens_.size() && !next_is(close - cursor_, closing)) ++close;
         const auto& end = tokens_[close].span;
         Span names = word;
         names.length = end.offset + end.length - word.offset;
         return Diagnostic(word, "a destructuring declaration cannot use 'last'").with_code("E0536")
             .label("'last' declares a single name")
             .label(names, "these names are destructured")
-            .note("'last' is a contextual word: followed by '[' it is a binding named 'last' being indexed")
+            .note(std::string(closing) == ")"
+                      ? "'last' is a contextual word: followed by '(' it is a call of a binding named 'last'"
+                      : "'last' is a contextual word: followed by '[' it is a binding named 'last' being indexed")
             .suggest("declare the names with 'const', which binds each of them once", word, "const",
                      Applicability::MachineApplicable);
     }
@@ -2630,16 +2686,18 @@ private:
             return result;
         }
 
-        if ((at("let") || at("const")) && tokens_[cursor_ + 1].text == "[") {
+        if ((at("let") || at("const")) && (next_is(1, "[") || next_is(1, "("))) {
             result.kind = Statement::Kind::Destructure;
             result.documentation = current().documentation;
             result.constant_bindings = match("const");
             if (!result.constant_bindings) expect("let");
-            expect("[");
+            // `let (a, b) = ...` (Types.md, Tuples), and the retired `let [a, b]`.
+            const auto close = at("(") ? ")" : "]";
+            advance();
             do {
                 result.bindings.push_back(declared_name());
-            } while (match(",") && !at("]"));
-            expect("]");
+            } while (match(",") && !at(close));
+            expect(close);
             destructure_tail(result);
         } else if (at_last_destructuring()) {
             throw last_destructuring();
@@ -2729,9 +2787,9 @@ private:
     }
 
     // After the names of a destructuring declaration (Types.md, Tuples):
-    //   let [a, b] = tuple;
-    //   let [a, b]: [A, B] = tuple;
-    //   let [a, b] = x, y;            let [a, b]: [A, B] = x, y;
+    //   let (a, b) = tuple;
+    //   let (a, b): (A, B) = tuple;
+    //   let (a, b) = x, y;            let (a, b): (A, B) = x, y;
     // A comma after the first initializer makes a list with one
     // initializer per name. Lowering checks the counts.
     void destructure_tail(Statement& result) {
@@ -2744,7 +2802,7 @@ private:
                     .with_code("E0437")
                     .label("expected a tuple type with " + std::to_string(names) + " element" +
                            (names == 1 ? "" : "s"))
-                    .help("write one type per name in brackets, as in 'let [a, b]: [int, string] = ...'");
+                    .help("write one type per name in parentheses, as in 'let (a, b): (int, string) = ...'");
             }
         }
         expect("=");
@@ -2815,7 +2873,25 @@ private:
                                                                                : "expected '(', " + found_text(current()))
                     .help("write the subject in parentheses, as in 'match.is (value) { ... }'");
         }
-        result.expressions.push_back(condition());
+        if (result.match_is) {
+            result.expressions.push_back(condition());
+        } else {
+            // `match (a, b) { ... }`: a comma directly inside the subject's
+            // parentheses makes the subject a tuple (Types.md, Tuples).
+            const auto open = cursor_;
+            expect("(");
+            try {
+                auto subject = expression();
+                if (match(",")) {
+                    subject = tuple_expression(open, std::move(subject));
+                } else {
+                    expect(")");
+                }
+                result.expressions.push_back(std::move(subject));
+            } catch (const Diagnostic&) {
+                misplaced_narrowing({});
+            }
+        }
         expect("{");
         while (!at("}")) {
             result.arms.push_back(result.match_is ? is_arm(produces_value) : match_arm(produces_value));
@@ -2903,6 +2979,7 @@ private:
     PatternSyntax whole_pattern(bool proof = false) {
         if (proof && (at("true") || at("false"))) return proof_boolean_pattern();
         if (at("[")) return tuple_pattern(proof);
+        if (at("(")) return parenthesized_pattern(proof, true);
         if (current().kind == TokenKind::Identifier && current().text == "_") {
             PatternSyntax result{};
             result.span = advance().span;
@@ -2918,6 +2995,7 @@ private:
         const nesting::Level level(current().span);
         if (proof && (at("true") || at("false"))) return proof_boolean_pattern();
         if (at("[")) return tuple_pattern(proof);
+        if (at("(")) return parenthesized_pattern(proof, false);
         if (current().kind != TokenKind::Identifier) unsupported_pattern();
         if (current().text == "_") {
             PatternSyntax result{};
@@ -2994,6 +3072,53 @@ private:
             if (!match(",")) break;
         }
         expect("]");
+        result.span = span_from(start);
+        return result;
+    }
+
+    // After a '(': whether a ',' stands directly inside it, before the ')'
+    // that closes it.
+    bool comma_in_parentheses() const {
+        std::size_t depth = 0;
+        for (auto index = cursor_; index < tokens_.size() && tokens_[index].kind != TokenKind::End; ++index) {
+            const auto& token = tokens_[index];
+            if (token.kind != TokenKind::Symbol) continue;
+            if (token.text == "(" || token.text == "[" || token.text == "{") ++depth;
+            else if (token.text == ")" || token.text == "]" || token.text == "}") {
+                if (depth == 0) return false;
+                --depth;
+            } else if (depth == 0 && token.text == ",") return true;
+        }
+        return false;
+    }
+
+    // `(p)` groups a pattern; `(p, q)` and `(p,)` are tuple patterns
+    // (Types.md, Tuples). A group reads its pattern as it would be read
+    // without the parentheses: a whole pattern in a whole position, where a
+    // single name is a variant, and a sub-pattern elsewhere. A tuple's
+    // elements are sub-patterns.
+    PatternSyntax parenthesized_pattern(bool proof, bool whole) {
+        const auto start = cursor_;
+        expect("(");
+        if (at(")")) throw empty_parentheses(start, "a pattern");
+        if (whole && !comma_in_parentheses()) {
+            auto group = whole_pattern(proof);
+            expect(")");
+            return group;
+        }
+        auto first = sub_pattern(true, proof);
+        if (!match(",")) {
+            expect(")");
+            return first;
+        }
+        PatternSyntax result{};
+        result.kind = PatternSyntax::Kind::Tuple;
+        result.elements.push_back(std::move(first));
+        while (!at(")")) {
+            result.elements.push_back(sub_pattern(true, proof));
+            if (!match(",")) break;
+        }
+        expect(")");
         result.span = span_from(start);
         return result;
     }
@@ -4266,7 +4391,10 @@ private:
         if (match("func")) return lambda_expression(start, branch_keyword);
         if (at("if") && next_is(1, "(")) return if_expression(branch_keyword);
         if (match("(")) {
+            // `(x)` groups; `(x, y)` and `(x,)` are tuples (Types.md, Tuples).
+            if (at(")")) throw empty_parentheses(start, "a value");
             auto result = expression();
+            if (match(",")) return tuple_expression(start, std::move(result));
             expect(")");
             result.span = span_from(start);
             result.grouped = true;

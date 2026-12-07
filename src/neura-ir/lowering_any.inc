@@ -221,10 +221,10 @@ Diagnostic Lowering::any_boundary(const Span& span, const std::string& what) con
         .help("match the value first and pass what it holds");
 }
 
-// A type as a message shows it, with a tuple as `[A, B]`.
+// A type as a message shows it, with a tuple as `(A, B)`, or `(A,)`.
 std::string Lowering::shown(const IrType& type) const {
     if (type.kind != TypeKind::Tuple) return describe(type);
-    std::string text = "[";
+    std::string text = "(";
     for (std::size_t i = 0; i < type.arguments.size(); ++i) text += (i ? ", " : "") + shown(type.arguments[i]);
-    return text + "]";
+    return text + (type.arguments.size() == 1 ? ",)" : ")");
 }

@@ -1,7 +1,7 @@
-error[E0490]: a value of type any is never a [int32, int32]
+error[E0490]: a value of type any is never a (int32, int32)
  --> $DIR/any-pattern-tuple.nra:5:5
   |
 5 |     [int, int] => 1,
-  |     ^^^^^^^^^^ an any never holds a value of type [int32, int32]
+  |     ^^^^^^^^^^ an any never holds a value of type (int32, int32)
 
 For more information about this error, try `neura explain E0490`.

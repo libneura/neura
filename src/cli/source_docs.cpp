@@ -243,9 +243,10 @@ private:
             }
             result += ')';
         } else if (type.name == "[tuple]") {
-            result += '[';
+            // Types.md, Tuples: `(A, B)`, or `(A,)` for one element.
+            result += '(';
             list(type.arguments, type.arguments.size());
-            result += ']';
+            result += type.arguments.size() == 1 ? ",)" : ")";
         } else if (type.name == "[function]") {
             result += "func(";
             list(type.arguments, type.arguments.size() - 1);

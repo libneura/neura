@@ -1,0 +1,6 @@
+// `()` is neither a type nor a value, nor a pattern (E0204).
+let unit = ();
+let take = func(value: ()) { };
+let pick = func(pair: (int32, int32)) -> int32 => match (pair) {
+    () => 0,
+};

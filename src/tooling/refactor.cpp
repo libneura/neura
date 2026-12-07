@@ -52,12 +52,13 @@ std::string type_source(const TypeSyntax& type, const std::map<std::string, std:
     } else if (type.name == "[generator]") {
         result = "Sequence<" + (type.arguments.empty() ? std::string() : type_source(type.arguments.front(), substitutions)) + ">";
     } else if (type.name == "[tuple]") {
-        result = "[";
+        // Types.md, Tuples: `(A, B)`, or `(A,)` for one element.
+        result = "(";
         for (std::size_t i = 0; i < type.arguments.size(); ++i) {
             if (i) result += ", ";
             result += type_source(type.arguments[i], substitutions);
         }
-        result += ']';
+        result += type.arguments.size() == 1 ? ",)" : ")";
     } else if (!type.arguments.empty()) {
         result += '<';
         for (std::size_t i = 0; i < type.arguments.size(); ++i) {
@@ -77,7 +78,7 @@ std::string ir_type_source(const IrType& type) {
     }
     if (type.kind == TypeKind::Callable || type.kind == TypeKind::Tuple) {
         if (type.arguments.empty()) return {};
-        std::string result = type.kind == TypeKind::Callable ? "func(" : "[";
+        std::string result = type.kind == TypeKind::Callable ? "func(" : "(";
         const auto count = type.kind == TypeKind::Callable ? type.arguments.size() - 1 : type.arguments.size();
         for (std::size_t i = 0; i < count; ++i) {
             if (i) result += ", ";
@@ -86,7 +87,7 @@ std::string ir_type_source(const IrType& type) {
             result += name;
         }
         if (type.kind == TypeKind::Callable) result += ") -> " + ir_type_source(type.arguments.back());
-        else result += ']';
+        else result += count == 1 ? ",)" : ")";
         return result;
     }
     std::string result = type.name;

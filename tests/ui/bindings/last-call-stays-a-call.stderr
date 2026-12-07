@@ -1,0 +1,27 @@
+error[E0284]: 'last' is a reserved word
+ --> $DIR/last-call-stays-a-call.nra:6:9
+  |
+6 |         last(1, 2);
+  |         ^^^^ a member with this name is reached only through a receiver
+  |
+  = note: in its class, write 'instance.last'
+  = help: give the member a name that is not a reserved word
+help: reach it through 'instance'
+  |
+6 |         instance.last(1, 2);
+  |         +++++++++
+
+error[E0284]: 'last' is a reserved word
+ --> $DIR/last-call-stays-a-call.nra:7:16
+  |
+7 |         return last(3, 4) == 7;
+  |                ^^^^ a member with this name is reached only through a receiver
+  |
+  = note: in its class, write 'instance.last'
+  = help: give the member a name that is not a reserved word
+help: reach it through 'instance'
+  |
+7 |         return instance.last(3, 4) == 7;
+  |                +++++++++
+
+For more information about this error, try `neura explain E0284`.

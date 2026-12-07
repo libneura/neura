@@ -1273,5 +1273,46 @@ class LanguageServerTests(unittest.TestCase):
         self.assertEqual(fix(1, 19)['newText'], "b'B' as int32")
 
 
+    def test_tuples_in_parentheses_in_the_editor(self):
+        # docs/lang/Types.md, Tuples: a destructured name has its definition,
+        # hover and rename; hover and signature help write tuple types in
+        # parentheses; the tokens are those of the bracket spelling.
+        path = self.root / 'pairs.nra'
+        source = ('let swap = func(pair: (int32, string)) -> (string, int32) {\n'
+                  '    let (count,\n'
+                  '         // the text\n'
+                  '         text) = pair;\n'
+                  '    return (text, count);\n'
+                  '};\n'
+                  'let one: (int32,) = (1,);\n'
+                  'let use = func() -> (string, int32) => swap((1, "a"));\n')
+        self.client.open(path, source)
+        self.client.request('textDocument/documentSymbol', params(path))
+        self.assertFalse(any(n['params']['diagnostics'] for n in self.client.notifications
+                             if n.get('method') == 'textDocument/publishDiagnostics'))
+
+        def hover(line, character):
+            return self.client.request('textDocument/hover', params(path, line, character))['contents']['value']
+
+        self.assertIn('text: string', hover(4, 12))
+        self.assertIn('count: int32', hover(1, 9))
+        self.assertIn('swap(pair: (int32, string)) -> (string, int32)', hover(0, 5))
+        self.assertIn('let one: (int32,)', hover(6, 5))
+        definition = self.client.request('textDocument/definition', params(path, 4, 12))
+        self.assertEqual(definition['range'], {'start': {'line': 3, 'character': 9}, 'end': {'line': 3, 'character': 13}})
+        rename = self.client.request('textDocument/rename', {**params(path, 4, 20), 'newName': 'number'})
+        edits = sorted((e['range']['start']['line'], e['range']['start']['character'], e['newText'])
+                       for change in rename['documentChanges'] for e in change['edits'])
+        self.assertEqual(edits, [(1, 9, 'number'), (4, 18, 'number')])
+        signature = self.client.request('textDocument/signatureHelp', params(path, 7, 46))
+        self.assertEqual(signature['signatures'][0]['label'], 'swap(pair: (int32, string)) -> (string, int32)')
+        tokens = self.client.request('textDocument/semanticTokens/full', params(path))['data']
+        brackets = self.root / 'brackets.nra'
+        self.client.open(brackets, source.replace('(int32, string)', '[int32, string]')
+                         .replace('(string, int32)', '[string, int32]').replace('let (count,', 'let [count,')
+                         .replace('text) = pair', 'text] = pair').replace('(text, count)', '[text, count]')
+                         .replace('((1, "a"))', '([1, "a"])'))
+        self.assertEqual(self.client.request('textDocument/semanticTokens/full', params(brackets))['data'], tokens)
+
 if __name__ == '__main__':
     unittest.main()

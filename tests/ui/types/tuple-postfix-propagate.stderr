@@ -1,0 +1,11 @@
+error[E0497]: '?' outside a function that returns a Result
+ --> $DIR/tuple-postfix-propagate.nra:3:23
+  |
+2 | let f = func() -> int32 {
+  |                   ----- declared here
+3 |     let value = (1, 2)?;
+  |                       ^ the enclosing function returns int32
+  |
+  = help: handle the result with 'match'
+
+For more information about this error, try `neura explain E0497`.

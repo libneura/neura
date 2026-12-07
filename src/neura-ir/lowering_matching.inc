@@ -204,10 +204,11 @@ std::string Lowering::cover_text(const CoverPattern& pattern, const IrType& type
     const auto arguments = constructor_arguments(type, pattern.constructor);
     std::string result;
     if (type.kind == TypeKind::Tuple) {
-        result = "[";
+        // Types.md, Tuples: `(p, q)`, or `(p,)` for one element.
+        result = "(";
         for (std::size_t i = 0; i < arguments.size(); ++i)
             result += (i ? ", " : "") + cover_text(pattern.arguments[i], arguments[i]);
-        return result + "]";
+        return result + (arguments.size() == 1 ? ",)" : ")");
     }
     result = symbol(type.symbol).name + "." + symbol(pattern.constructor).name;
     if (arguments.empty()) return result;

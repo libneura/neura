@@ -104,6 +104,13 @@ std::string type_text(const IrType &type) {
     if (type.kind == TypeKind::Array || type.kind == TypeKind::List)
         return (type.arguments.empty() ? "?" : type_text(type.arguments.front())) +
                (type.kind == TypeKind::Array ? "[]" : "[list]");
+    // A tuple as it is written (Types.md, Tuples): `(A, B)`, or `(A,)`.
+    if (type.kind == TypeKind::Tuple && !type.arguments.empty()) {
+        std::string text = "(";
+        for (std::size_t i = 0; i < type.arguments.size(); ++i)
+            text += (i ? ", " : "") + type_text(type.arguments[i]);
+        return text + (type.arguments.size() == 1 ? ",)" : ")");
+    }
     std::string name = type.name;
     if (name.empty())
         switch (type.kind) {
@@ -141,6 +148,16 @@ std::string type_text(const IrType &type) {
 }
 std::string syntax_type(const TypeSyntax &type) {
     std::string name = type.reference ? "&" : "";
+    if (type.name == "[tuple]") {
+        // A tuple as it is written (Types.md, Tuples): `(A, B)`, or `(A,)`.
+        name += '(';
+        for (std::size_t i = 0; i < type.arguments.size(); ++i)
+            name += (i ? ", " : "") + syntax_type(type.arguments[i]);
+        name += type.arguments.size() == 1 ? ",)" : ")";
+        for (auto kind : type.collections)
+            name += kind == CollectionKind::Array ? "[]" : "[list]";
+        return name;
+    }
     name += type.name;
     if (!type.arguments.empty()) {
         name += '<';
@@ -2501,6 +2518,16 @@ Json AnalysisSession::completion(const EditorDocument &doc, std::size_t offset, 
             case Expr::Kind::Boolean: type.name = "bool"; break;
             case Expr::Kind::Collection: {
                 if (value.operands.empty()) return {};
+                if (value.parenthesized_tuple) {
+                    // `(a, b)` is a tuple (Types.md, Tuples).
+                    type.name = "[tuple]";
+                    for (const auto &item : value.operands) {
+                        auto part = expression_type(item, context, depth + 1);
+                        if (!part) return {};
+                        type.arguments.push_back(std::move(part->syntax));
+                    }
+                    break;
+                }
                 auto element = expression_type(value.operands.front(), context, depth + 1);
                 if (!element) return {};
                 for (const auto &item : value.operands) {

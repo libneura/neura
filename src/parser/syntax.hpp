@@ -196,6 +196,9 @@ struct Expr {
     // operand, and a range written in braces, `{a .. b}`.
     bool grouped{};
     bool braced{};
+    // docs/lang/Types.md, Tuples. A Collection written in parentheses,
+    // `(a, b)` or `(a,)`: always a tuple, whatever the expected type.
+    bool parenthesized_tuple{};
     // A numeric suffix fixes this literal's primitive type.
     std::string_view literal_type{};
 };

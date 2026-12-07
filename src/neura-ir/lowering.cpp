@@ -130,9 +130,16 @@ IrType collection_type(TypeKind kind, const IrType& element) {
     return {kind, {}, no_symbol, {element}};
 }
 
+// A type as a message names it. A tuple is written as in source (Types.md,
+// Tuples): `(A, B)`, or `(A,)` for one element.
 std::string describe(const IrType& type) {
     if (collection(type))
         return describe(type.arguments.front()) + (type.kind == TypeKind::Array ? "[]" : "[list]");
+    if (type.kind == TypeKind::Tuple && !type.arguments.empty()) {
+        std::string text = "(";
+        for (std::size_t i = 0; i < type.arguments.size(); ++i) text += (i ? ", " : "") + describe(type.arguments[i]);
+        return text + (type.arguments.size() == 1 ? ",)" : ")");
+    }
     if (type.arguments.empty()) return type.name;
     std::string name = type.name + "<";
     for (const auto& arg : type.arguments) {
@@ -4461,6 +4468,10 @@ IrNode Lowering::expression_node(const Expr& expr, Context& context, const IrTyp
         return result;
     }
     case ExprKind::Collection: {
+        // A literal in parentheses is always a tuple (Types.md, Tuples); one
+        // in brackets is a tuple only where a tuple is expected.
+        if (expr.parenthesized_tuple)
+            return tuple(expr, context, expected && expected->kind == TypeKind::Tuple ? expected : nullptr);
         if (expected && expected->kind == TypeKind::Tuple) return tuple(expr, context, expected);
         require_new_for_list(expr, expected);
         auto result = node(IrOp::Collection, expr.span);

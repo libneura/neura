@@ -8,7 +8,7 @@ any int64: Integer int64 int64
 any string: String string string
 any object: Class Square Square
 array: Array int32[] int32[]
-tuple: Tuple [int32, string] [int32, string]
+tuple: Tuple (int32, string) (int32, string)
 Box: Class Box<int32> Box<int32>
 Box type: Class Box<string> Box<string>
 interface: Interface Named Named

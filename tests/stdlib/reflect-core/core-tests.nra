@@ -165,7 +165,7 @@ let CoreTests = module (
         test.assert(tree.layout.form == layouts.Form.Enum);
         last pair = types.of<(int32, string)>();
         test.assert(pair.kind == kinds.TypeKind.Tuple);
-        test.assert_equal_string("[int32, string]", pair.name);
+        test.assert_equal_string("(int32, string)", pair.name);
         test.assert_equal_int32(2, pair.elements.length);
         test.assert(pair.layout.form == layouts.Form.Tuple);
         last list = types.of<string[list]>();
@@ -178,6 +178,21 @@ let CoreTests = module (
         test.assert_equal_string("int32", maybe.generic_arguments[0]);
         last function = types.of<func(int32) -> string>();
         test.assert(function.kind == kinds.TypeKind.Function);
+    };
+
+    export let test_tuple_names_and_text = func() -> void {
+        last one = types.of<(int32,)>();
+        test.assert(one.kind == kinds.TypeKind.Tuple);
+        test.assert_equal_string("(int32,)", one.name);
+        test.assert_equal_int32(1, one.elements.length);
+        test.assert_equal_string("((int32,), string)", types.of<((int32,), string)>().name);
+        test.assert_equal_string("(int32,)[]", types.of<(int32,)[]>().name);
+        last value: (int32,) = (7,);
+        test.assert_equal_string("(7,)", value.to_string());
+        test.assert_equal_string("(int32,)", types.of_value(value).name);
+        last pair: (int32, string) = (1, "a");
+        test.assert_equal_string("(1, a)", pair.to_string());
+        test.assert_equal_string("Box<(int32,)>", types.of_value(new Box<(int32,)>((2,))).name);
     };
 
     export let test_generic_instance = func() -> void {

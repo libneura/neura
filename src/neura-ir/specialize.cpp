@@ -118,6 +118,13 @@ std::string display(const IrType& type) {
     if ((type.kind == TypeKind::Array || type.kind == TypeKind::List) && type.arguments.size() == 1) {
         return display(type.arguments.front()) + (type.kind == TypeKind::Array ? "[]" : "[list]");
     }
+    // A tuple as the source spells it, `(A, B)` and `(A,)`: an instance's
+    // name reaches typeof and reflection.
+    if (type.kind == TypeKind::Tuple && !type.arguments.empty()) {
+        std::string text = "(";
+        for (std::size_t i = 0; i < type.arguments.size(); ++i) text += (i ? ", " : "") + display(type.arguments[i]);
+        return text + (type.arguments.size() == 1 ? ",)" : ")");
+    }
     std::string result = type.name;
     if (!type.arguments.empty()) {
         result += "<";

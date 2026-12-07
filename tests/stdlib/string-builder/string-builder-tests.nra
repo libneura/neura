@@ -125,7 +125,7 @@ let StringBuilderTests = module (
         let b = builders.create();
         b.append_value<int>(-12).append_value<string>("|").append_value<(int, bool)>((1, true));
         b.append_value<float32>(0.1).append_value<uint8>(255);
-        test.assert_equal_string("-12|[1, true]0.1255", b.to_string());
+        test.assert_equal_string("-12|(1, true)0.1255", b.to_string());
         b.clear();
         b.append_value<Point>(new Point());
         test.assert_equal_string("Point(3)", b.to_string());

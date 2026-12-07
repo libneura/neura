@@ -1,0 +1,48 @@
+// Tuple text (docs/lang/Types.md, Tuples): to_string, an interpolated hole,
+// typeof's name and qualified name, a generic instance's name and an enum
+// payload spell a tuple as the source does, `(1, a)` and `(7,)` for one
+// element, inside arrays, lists, other tuples and function types. The
+// harness also runs it unoptimized, from .nir and without names.
+import Std.Io.Console as console;
+import Std.Program as program;
+import * from Std.Core.Optional;
+
+let Box = class<T> ( export let item: T; export let init = func(item: T) => set; );
+let Pick = enum ( One((int32,)), Two((int32, string)), None );
+let swap = func(p: (int32, string)) -> (string, int32) {
+    let (a, s) = p;
+    return (s, a);
+};
+let single = func() -> (int32,) => (3,);
+let describe = func<T>(value: T) -> string => typeof(value).name;
+
+export let Main = module : program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let pair: (int32, string) = (1, "a");
+        let one: (int32,) = (7,);
+        console.print_line(pair.to_string() + " " + one.to_string());
+        console.print_line(typeof(pair).name + " " + typeof(pair).qualified_name);
+        console.print_line(typeof(one).name + " " + typeof(one).qualified_name);
+        console.print_line($"{pair} {one} {single()}");
+        console.print_line($"{(1, 2):>10}|{(3,)}");
+        let items: (int32, string)[] = [(1, "b"), (2, "c")];
+        console.print_line(items.to_string() + " " + typeof(items).name);
+        let ones: (int32,)[] = [(4,), (5,)];
+        console.print_line(ones.to_string() + " " + typeof(ones).name);
+        let nested: ((int32, bool), (string,)) = ((1, true), ("x",));
+        console.print_line(nested.to_string() + " " + typeof(nested).name);
+        let list: (int32,)[list] = new;
+        console.print_line(typeof(list).name);
+        let box = new Box<(int32, string)>((1, "a"));
+        let small = new Box<(int32,)>((2,));
+        console.print_line(typeof(box).name + " " + typeof(small).name);
+        let some = Optional<(int32,)>.Some((4,));
+        console.print_line(typeof(some).name + " " + some.to_string());
+        console.print_line(Pick.One((5,)).to_string() + " " + Pick.Two((6, "z")).to_string());
+        let swapper = swap;
+        console.print_line(typeof(swapper).name);
+        console.print_line(describe((1, true)) + " " + describe((9,)));
+        console.print_line(typeof((int32, string)).name + " " + typeof((int32,)).name);
+        return program.ExitCode.Ok;
+    };
+);

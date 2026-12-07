@@ -363,7 +363,7 @@ if (entry is LogEntry) {
 - `==` and `!=` compare references by identity. Two nil references compare equal. Use `is` to test a live reference against a class or interface. A nil reference gives false. A checked reference cast with `as` preserves nil and traps for an incompatible instance.
 - Reading or writing a field, invoking an instance method, or explicitly destroying a nil reference traps. It has no heap allocation and tracing skips it.
 - `class` supplies `equals(other: class = nil) -> bool`, `hash_code() -> uint32`, and `to_string() -> string`. A class can override those signatures. The defaults use identity and a qualified class name with an identity number, such as `Acme.Shapes.Circle#3`. The runtime assigns that number at first use by default hashing or formatting. An equality override inherits the nil default. It must agree with its hash and return false for nil.
-- The built-in value members of scalars, tuples, arrays, and lists use value semantics. Generic and aggregate value operations treat nil as a distinct value with hash zero and text `nil`. A direct method call on a nil class reference follows the receiver trap rule.
+- The built-in value members of scalars, tuples, arrays, and lists use value semantics. Generic and aggregate value operations treat nil as a distinct value with hash zero and text `nil`. A tuple's text is written as the source writes a tuple, `(1, a)`, and `(7,)` for one element; an array's and a list's in brackets, `[1, 2]`. `typeof` and reflection name a tuple type the same way, `(int32, string)` and `(int32,)`. A direct method call on a nil class reference follows the receiver trap rule.
 
 ### Object casts
 

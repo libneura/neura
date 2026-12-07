@@ -4916,6 +4916,7 @@ void FunctionCompiler::compile_value_member(IrOp op) {
     const bool hashing = op == IrOp::ValueHash;
     const bool inline_value = c_.inline_value(type);
     const bool enumeration = type.kind == TypeKind::Enum;
+    const bool tuple = type.kind == TypeKind::Tuple;
     // An inline value arrives as its words, and an equality takes the words
     // of both operands; a collection arrives as one handle.
     const auto input = inline_value ? c_.word_types(type, span) : std::vector<std::uint32_t>{c_.type_of(type, span)};
@@ -4938,7 +4939,9 @@ void FunctionCompiler::compile_value_member(IrOp op) {
     if (!equality && !hashing) {
         const auto list = c_.type_index({nvr::TypeKind::List, 0, byte});
         Values contents;
-        if (!enumeration) contents.push_back(immediate(byte, '['));
+        // A tuple is written as the source spells it, `(1, "a")` and `(7,)`;
+        // an array or a list in brackets.
+        if (!enumeration) contents.push_back(immediate(byte, tuple ? '(' : '['));
         buffer = state(nvr::StateOp::AllocateCollection, list, std::move(contents), list, span);
     }
     const auto append = [&](unsigned char value) {
@@ -5186,7 +5189,8 @@ void FunctionCompiler::compile_value_member(IrOp op) {
     } else if (hashing) {
         return_value(slot_operand(hash));
     } else {
-        if (!enumeration) append(']');
+        if (tuple && type.arguments.size() == 1) append(',');
+        if (!enumeration) append(tuple ? ')' : ']');
         return_value(state(nvr::StateOp::ConstructText, text, {buffer}, text, span));
     }
     finish();

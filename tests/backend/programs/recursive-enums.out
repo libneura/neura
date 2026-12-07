@@ -11,7 +11,7 @@ Cons(1, Cons(2, Nil))
 depth 4
 X(Y(X(Z(7))))
 evaluate 14
-Sum([Number(2), Product([Number(3), Number(4)])])
+Sum((Number(2), Product((Number(3), Number(4)))))
 labels ab
 chain 6
 repeat 5 0 2 3

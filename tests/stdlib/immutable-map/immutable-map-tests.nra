@@ -29,7 +29,7 @@ let ImmutableMapTests = module (
         test.assert_equal_int32(3, map.require("c"));
         test.assert_equal_string("[b, a, c]", map.keys().to_string());
         test.assert_equal_string("[2, 1, 3]", map.values().to_string());
-        test.assert_equal_string("[[b, 2], [a, 1], [c, 3]]", map.entries().to_string());
+        test.assert_equal_string("[(b, 2), (a, 1), (c, 3)]", map.entries().to_string());
         test.assert(map.contains_value(3));
         test.assert(!map.contains_value(4));
         test.assert_equal_string("{b: 2, a: 1, c: 3}", map.to_string());
@@ -39,7 +39,7 @@ let ImmutableMapTests = module (
         });
         test.assert_equal_string("b2a1c3", seen.value);
         let items = map.iterator();
-        test.assert_equal_string("[b, 2]", items.next().to_string());
+        test.assert_equal_string("(b, 2)", items.next().to_string());
         let total = 0;
         for (let entry in map) {
             total = total + entry[1];

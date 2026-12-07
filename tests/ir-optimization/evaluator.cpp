@@ -2032,7 +2032,10 @@ private:
         case TypeKind::Tuple:
         case TypeKind::Array:
         case TypeKind::List: {
-            std::string text = "[";
+            // A tuple as the source spells it: `(1, a)`, and `(7,)` for one
+            // element; an array or a list in brackets.
+            const bool tuple = type.kind == TypeKind::Tuple;
+            std::string text = tuple ? "(" : "[";
             // As in value_equals: to_string can allocate or change the
             // collection, so no reference into the heap is kept across it.
             for (std::size_t i = 0; i < entry(value, node).elements.size(); ++i) {
@@ -2040,7 +2043,8 @@ private:
                 const Value item = entry(value, node).elements[i];
                 text += (i == 0 ? "" : ", ") + value_text(item, element, node);
             }
-            return text + "]";
+            if (!tuple) return text + "]";
+            return text + (type.arguments.size() == 1 ? ",)" : ")");
         }
         case TypeKind::Object:
             if (value.handle == nil_handle) return "nil";

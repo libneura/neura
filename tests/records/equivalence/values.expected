@@ -15,7 +15,7 @@ hash(0.0) != hash(-0.0): true
 hash(P(1, 2)) == 994: true
 Node(value: 1, next: Node(value: 2, next: nil))
 App.User(id: 7, name: Ada, active: true)
-Mixed(pair: [3, three], mode: Slow, node: Node(value: 1, next: Node(value: 2, next: nil)), wide: -9000000000, small: 255, ok: false)
+Mixed(pair: (3, three), mode: Slow, node: Node(value: 1, next: Node(value: 2, next: nil)), wide: -9000000000, small: 255, ok: false)
 3124234426
 mixed === copy: true
 mixed === other mode: false

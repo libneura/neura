@@ -29,7 +29,7 @@ let IntMapTests = module (
         test.assert_equal_string("{3: c, -1: m, 7: g}", map.to_string());
         test.assert_equal_string("[3, -1, 7]", map.keys().to_string());
         test.assert_equal_string("[c, m, g]", map.values().to_string());
-        test.assert_equal_string("[[3, c], [-1, m], [7, g]]", map.entries().to_string());
+        test.assert_equal_string("[(3, c), (-1, m), (7, g)]", map.entries().to_string());
         map.set(3, "C");
         test.assert_equal_string("{3: C, -1: m, 7: g}", map.to_string());
         test.assert(map.delete(3));
@@ -51,9 +51,9 @@ let IntMapTests = module (
     export let test_iteration_and_callbacks = func() -> void {
         let map = sample();
         let items = map.iterator();
-        test.assert_equal_string("[3, c]", items.next().to_string());
-        test.assert_equal_string("[-1, m]", items.next().to_string());
-        test.assert_equal_string("[7, g]", items.next().to_string());
+        test.assert_equal_string("(3, c)", items.next().to_string());
+        test.assert_equal_string("(-1, m)", items.next().to_string());
+        test.assert_equal_string("(7, g)", items.next().to_string());
         test.assert(!items.has_next());
         let seen = cell.of<string>("");
         map.for_each(func(key: int, value: string) -> void {

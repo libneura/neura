@@ -911,7 +911,7 @@ let App = module:program.Entry (
         path = self.source('members.nra', self.VALUE_MEMBERS)
         self.assertEqual(self.stop_lines(path, [16, 17, 18, 19, 20, 22, 24]), [16, 17, 18, 19, 20, 22, 22, 22, 24])
         outputs = ''.join(e['body']['output'] for e in self.client.events if e.get('event') == 'output')
-        self.assertIn('Node(Leaf(1), Node(Leaf(2), Leaf(3))) true true\nPair(2, 3) true\n[4, x] true\n', outputs)
+        self.assertIn('Node(Leaf(1), Node(Leaf(2), Leaf(3))) true true\nPair(2, 3) true\n(4, x) true\n', outputs)
 
     def test_stepping_enters_user_code_and_passes_value_members(self):
         path = self.source('members.nra', self.VALUE_MEMBERS)

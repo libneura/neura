@@ -1,5 +1,5 @@
 // status: 134
-// stderr: explicit program failure \(trap reason 3\): expected a value other than <\[1, true\]>
+// stderr: explicit program failure \(trap reason 3\): expected a value other than <\(1, true\)>
 import Std.Program as program;
 import Std.Core.Error as error;
 import Std.Core.Optional as optional;

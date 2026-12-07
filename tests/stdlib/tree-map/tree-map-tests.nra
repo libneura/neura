@@ -49,7 +49,7 @@ let TreeMapTests = module (
         test.assert_equal_string("{5: f, 10: e, 20: t, 30: h}", map.to_string());
         test.assert_equal_string("[5, 10, 20, 30]", map.keys().to_string());
         test.assert_equal_string("[f, e, t, h]", map.values().to_string());
-        test.assert_equal_string("[[5, f], [10, e], [20, t], [30, h]]", map.entries().to_string());
+        test.assert_equal_string("[(5, f), (10, e), (20, t), (30, h)]", map.entries().to_string());
         test.assert(map.contains_key(10));
         test.assert(!map.contains_key(11));
         test.assert_equal_string("t", map.require(20));
@@ -71,13 +71,13 @@ let TreeMapTests = module (
 
     export let test_sorted_members = func() -> void {
         let map = sample();
-        test.assert_equal_string("[5, f]", map.first().to_string());
-        test.assert_equal_string("[30, h]", map.last().to_string());
-        test.assert_equal_string("[[10, e], [20, t]]", map.range(10, 30).to_string());
-        test.assert_equal_string("[[5, f], [10, e], [20, t], [30, h]]", map.range(-100, 100).to_string());
+        test.assert_equal_string("(5, f)", map.first().to_string());
+        test.assert_equal_string("(30, h)", map.last().to_string());
+        test.assert_equal_string("[(10, e), (20, t)]", map.range(10, 30).to_string());
+        test.assert_equal_string("[(5, f), (10, e), (20, t), (30, h)]", map.range(-100, 100).to_string());
         test.assert_equal_string("[]", map.range(11, 20).to_string());
         test.assert_equal_string("[]", map.range(30, 10).to_string());
-        test.assert_equal_string("[[30, h], [20, t], [10, e], [5, f]]", map.descending().to_string());
+        test.assert_equal_string("[(30, h), (20, t), (10, e), (5, f)]", map.descending().to_string());
         test.assert_equal_string("Some(10)", key_text(map.floor(10)));
         test.assert_equal_string("Some(10)", key_text(map.floor(19)));
         test.assert_equal_string("None", key_text(map.floor(4)));
@@ -88,16 +88,16 @@ let TreeMapTests = module (
         test.assert_equal_string("None", key_text(map.lower(5)));
         test.assert_equal_string("Some(20)", key_text(map.higher(10)));
         test.assert_equal_string("None", key_text(map.higher(30)));
-        test.assert_equal_string("[10, e]", entry_text(map.floor_entry(12)));
-        test.assert_equal_string("[20, t]", entry_text(map.ceiling_entry(12)));
-        test.assert_equal_string("[5, f]", entry_text(map.lower_entry(10)));
-        test.assert_equal_string("[30, h]", entry_text(map.higher_entry(20)));
+        test.assert_equal_string("(10, e)", entry_text(map.floor_entry(12)));
+        test.assert_equal_string("(20, t)", entry_text(map.ceiling_entry(12)));
+        test.assert_equal_string("(5, f)", entry_text(map.lower_entry(10)));
+        test.assert_equal_string("(30, h)", entry_text(map.higher_entry(20)));
         test.assert_equal_string("None", entry_text(map.higher_entry(30)));
         test.assert_equal_string("None", entry_text(map.lower_entry(5)));
         test.assert_equal_string("None", entry_text(map.floor_entry(0)));
         test.assert_equal_string("None", entry_text(map.ceiling_entry(31)));
-        test.assert_equal_string("[5, f]", map.remove_first().to_string());
-        test.assert_equal_string("[30, h]", map.remove_last().to_string());
+        test.assert_equal_string("(5, f)", map.remove_first().to_string());
+        test.assert_equal_string("(30, h)", map.remove_last().to_string());
         test.assert_equal_string("{10: e, 20: t}", map.to_string());
         test.assert_equal_string("[10, 20]", map.key_range(0, 25).to_string());
         test.assert_equal_string("[20, 10]", map.descending_keys().to_string());
@@ -108,7 +108,7 @@ let TreeMapTests = module (
         let map = sample();
         let items = map.iterator();
         test.assert(items.has_next());
-        test.assert_equal_string("[5, f]", items.next().to_string());
+        test.assert_equal_string("(5, f)", items.next().to_string());
         let keys = map.key_iterator();
         test.assert_equal_int32(5, keys.next());
         test.assert_equal_int32(10, keys.next());
@@ -116,7 +116,7 @@ let TreeMapTests = module (
         test.assert_equal_int32(20, keys.next());
         test.assert_equal_int32(30, keys.next());
         test.assert(!keys.has_next());
-        test.assert_equal_string("[10, e]", items.next().to_string());
+        test.assert_equal_string("(10, e)", items.next().to_string());
         let text = cell.of<string>("");
         map.for_each(func(key: int, value: string) -> void {
             text.value = text.value + value;
@@ -246,7 +246,7 @@ let TreeMapTests = module (
 
     export let test_interfaces = func() -> void {
         let sorted: sorted_map.SortedMap<int, string> = sample();
-        test.assert_equal_string("[5, f]", sorted.first().to_string());
+        test.assert_equal_string("(5, f)", sorted.first().to_string());
         test.assert_equal_string("Some(20)", key_text(sorted.higher(10)));
         let mutable: mutable_map.MutableMap<int, string> = sample();
         mutable.set(1, "a");

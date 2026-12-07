@@ -90,11 +90,11 @@ let SequenceTests = module (
 
     export let test_enumerate_zip_chain = func() -> void {
         let numbered = sequence.from_list<string>(new(["a", "b"])).enumerate().to_list();
-        test.assert_equal_string("[[0, a], [1, b]]", numbered.to_string());
+        test.assert_equal_string("[(0, a), (1, b)]", numbered.to_string());
         let pairs = sequence.range(0, 5).zip<string>(sequence.from_list<string>(new(["x", "y"]))).to_list();
-        test.assert_equal_string("[[0, x], [1, y]]", pairs.to_string());
+        test.assert_equal_string("[(0, x), (1, y)]", pairs.to_string());
         let shorter = sequence.range(0, 1).zip<string>(sequence.from_list<string>(new(["x", "y"]))).to_list();
-        test.assert_equal_string("[[0, x]]", shorter.to_string());
+        test.assert_equal_string("[(0, x)]", shorter.to_string());
         test.assert_equal_string("[1, 2, 3]", list(new([1])).chain(list(new([2, 3]))).to_list().to_string());
         test.assert_equal_string("[2]", sequence.empty<int>().chain(list(new([2]))).to_list().to_string());
     };
@@ -119,7 +119,7 @@ let SequenceTests = module (
             func(x: (int, string), y: (int, string)) -> ordering.Ordering {
                 return int32.compare(x[0], y[0]);
             }).to_list();
-        test.assert_equal_string("[[1, b], [1, d], [2, a], [2, c]]", pairs.to_string());
+        test.assert_equal_string("[(1, b), (1, d), (2, a), (2, c)]", pairs.to_string());
         test.assert_equal_string("[3, 2, 1]", list(new([1, 2, 3])).reversed().to_list().to_string());
         test.assert_equal_string("[]", sequence.empty<int>().reversed().to_list().to_string());
         test.assert_equal_string("[]", sequence.empty<int>().sorted(int32.compare).to_list().to_string());
@@ -216,8 +216,8 @@ let SequenceTests = module (
         let items: (int, string)[list] = new([(2, "a"), (1, "b"), (2, "c"), (1, "d")]);
         let low = test.assert_some<(int, string)>(sequence.from_list<(int, string)>(items).min(by_first));
         let high = test.assert_some<(int, string)>(sequence.from_list<(int, string)>(items).max(by_first));
-        test.assert_equal_string("[1, b]", low.to_string());
-        test.assert_equal_string("[2, a]", high.to_string());
+        test.assert_equal_string("(1, b)", low.to_string());
+        test.assert_equal_string("(2, a)", high.to_string());
     };
 
     export let test_collections = func() -> void {

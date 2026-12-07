@@ -141,14 +141,16 @@ private:
                     element.qualified + suffix};
         }
         case TypeKind::Tuple: {
-            Parts parts{Kind::Tuple, "[", "["};
+            // As the source spells it: `(A, B)`, and `(A,)` for one element.
+            Parts parts{Kind::Tuple, "(", "("};
             for (std::size_t i = 0; i < type.arguments.size(); ++i) {
                 const auto element = describe(type.arguments[i]);
                 parts.name += (i ? ", " : "") + element.name;
                 parts.qualified += (i ? ", " : "") + element.qualified;
             }
-            parts.name += "]";
-            parts.qualified += "]";
+            const auto close = type.arguments.size() == 1 ? ",)" : ")";
+            parts.name += close;
+            parts.qualified += close;
             return parts;
         }
         case TypeKind::Callable: {

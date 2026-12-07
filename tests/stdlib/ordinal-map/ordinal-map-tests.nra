@@ -29,7 +29,7 @@ let OrdinalMapTests = module (
         test.assert(!items.delete(0));
         test.assert_equal_string("[3, 4]", items.keys().to_string());
         test.assert_equal_string("[C, d]", items.values().to_string());
-        test.assert_equal_string("[[3, C], [4, d]]", items.entries().to_string());
+        test.assert_equal_string("[(3, C), (4, d)]", items.entries().to_string());
         test.assert(items.contains_value("d"));
         test.assert(!items.contains_value("a"));
         items.clear();
@@ -116,7 +116,7 @@ let OrdinalMapTests = module (
         items.for_each(func(key: int, value: int) -> void {
             seen.append((key, value));
         });
-        test.assert_equal_string("[[1, 7], [4, 40], [5, 50]]", seen.to_string());
+        test.assert_equal_string("[(1, 7), (4, 40), (5, 50)]", seen.to_string());
         test.assert_equal_int32(2, items.remove_if(func(key: int, value: int) -> bool {
             return key > 3;
         }));

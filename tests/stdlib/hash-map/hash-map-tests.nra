@@ -83,7 +83,7 @@ let HashMapTests = module (
         let entries = map.entries();
         test.assert_equal_string("[one, two, three]", keys.to_string());
         test.assert_equal_string("[1, 2, 3]", values.to_string());
-        test.assert_equal_string("[[one, 1], [two, 2], [three, 3]]", entries.to_string());
+        test.assert_equal_string("[(one, 1), (two, 2), (three, 3)]", entries.to_string());
         keys.append("four");
         map.set("five", 5);
         test.assert_equal_int32(4, keys.length);
@@ -97,8 +97,8 @@ let HashMapTests = module (
         let items = map.iterator();
         test.assert(items.has_next());
         test.assert(items.has_next());
-        test.assert_equal_string("[one, 1]", items.next().to_string());
-        test.assert_equal_string("[three, 3]", items.next().to_string());
+        test.assert_equal_string("(one, 1)", items.next().to_string());
+        test.assert_equal_string("(three, 3)", items.next().to_string());
         test.assert(!items.has_next());
         let seen = cell.of<string>("");
         map.for_each(func(key: string, value: int) -> void {
@@ -119,7 +119,7 @@ let HashMapTests = module (
         let items = map.iterator();
         map.set("two", 20);
         items.next();
-        test.assert_equal_string("[two, 20]", items.next().to_string());
+        test.assert_equal_string("(two, 20)", items.next().to_string());
         map.for_each(func(key: string, value: int) -> void {
             map.set(key, value + 1);
         });

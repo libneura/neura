@@ -308,6 +308,18 @@ CATEGORIES = {
         # whose fix declares a temporary is listed for a hand.
         spelling=r"[^;{}\n]*(?:==|!=|<=|>=|<|>)[^;{}\n]*?\b(?:or|and)\b[^;{}\n]*",
     ),
+    # A place bound as a reference without '&' (E0286): an argument for a
+    # '&T' parameter, a '&T' initializer or field, or a value returned from
+    # a '&T' function gets '&' before it: a typed fix. Its own tests keep the
+    # old text. The fix only inserts '&', where no pattern of the text can
+    # tell a reference from a value, so the category has no spelling: it
+    # edits no literal and lists each one that holds a site.
+    "references": Category(
+        codes=("E0286",),
+        skip=HISTORY + ("tests/ui/*/reference-mark-missing*", "docs/diagnostics/E0286.md",
+                        "docs/lang/Neura0.3.1.md"),
+        prose=r"`[^`\n]*:\s*&\w+\s*=\s*[A-Za-z_][^`\n]*`",
+    ),
     # The retired character literal 'A' (E0290) becomes the byte literal
     # b'A', or b'A' as T where lowering types it as another integer type T: a
     # typed fix. Its own tests keep it: the lexer's rejection tests of the

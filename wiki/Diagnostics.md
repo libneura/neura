@@ -108,11 +108,14 @@ Errors about declarations, scopes, and name resolution.
 | [E0282](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0282.md) | retired 'using' binding without 'const' |
 | [E0283](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0283.md) | retired 'new with' |
 | [E0284](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0284.md) | reserved word used as a name |
+| [E0285](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0285.md) | '&' outside an argument, an initializer or a returned value |
+| [E0286](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0286.md) | place bound as a reference without '&' |
 | [E0288](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0288.md) | retired tuple literal in square brackets |
 | [E0289](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0289.md) | block arm of an if expression |
 | [E0290](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0290.md) | retired character literal |
 | [E0291](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0291.md) | retired 'is not' |
 | [E0292](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0292.md) | retired comparison chain |
+| [E0293](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0293.md) | '&' not bound as a reference |
 | [E0294](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0294.md) | retired modifier tag |
 | [E0301](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0301.md) | duplicate local binding |
 | [E0302](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0302.md) | duplicate declaration |

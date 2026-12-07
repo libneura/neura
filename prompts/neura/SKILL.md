@@ -185,7 +185,7 @@ neura explain E0441                    # what an error code means, with a fixed 
 12. Integer overflow, division by zero, and out-of-range `as` conversions **trap** (end the run). Nothing wraps unless you call a wrapping function such as `Int32.wrapping_add`.
 13. Strings are UTF-8. Use `text.byte_length`, not `.length`; `text[0]` is an error, use `text.byte_at(0)` or `text.slice(start, end)`.
 14. Conditions must be `bool`; there is no truthiness. `if` and loop bodies always need braces; `else if` is fine.
-15. `==` on class references compares identity; `a === b` calls `a.equals(b)`.
+15. `==` on class references compares identity; `a === b` calls `a.equals(b)`. Write `&` before a place bound as a primitive reference: `increment(&count)`, `let alias: &int = &count;`, `return &total;` from a `&T` function; without it the place is E0286, and `&` before a value passed by value is E0293.
 16. Write each comparison: `x == 1 || x == 2 || x == 3`. `&&` and `||` are the Boolean operators; the comparison chain `x == 1 or 2 or 3` is retired (E0292).
 17. `a .. b` is a half-open range (`{0 .. 5}` is `[0, 1, 2, 3, 4]`); `a .. b : step` adds a step.
 18. Array and list literals do not allow a trailing comma. An empty literal needs an expected type: `let names: string[] = [];`. A list is constructed with `new`: `new([1, 2])`, `new(0 .. n)`, `new` for an empty one, or `new int[list]([1, 2])`; a bare literal or range where a list is expected is `E0450`, and `neura check --fix` inserts the `new`.

@@ -64,13 +64,13 @@ let increment = func(value: &int) {
 };
 
 let count: int = 10;
-let alias: &int = count;
-increment(alias);
+let alias: &int = &count;
+increment(&alias);
 alias = 20;
 // count is now 20.
 ```
 
-A reference initializer, argument, or return takes a mutable place or an existing reference to the same resolved primitive type. Mutable locals, ordinary parameters, globals, static fields, and instance fields can supply storage. Literals, temporary values, collection elements, constant primitive bindings, and `nil` are invalid in this context. Use an explicit reference type when a declaration must preserve an alias. A `const` reference binding still writes through to its mutable referent because the alias itself is fixed.
+A reference initializer, argument, or return takes a mutable place or an existing reference to the same resolved primitive type, written with `&` before it: `increment(&count)`, `let alias: &int = &count;`, `return &total;` or `=> &total` from a function that returns `&T`. Without `&`, such a place is [E0286](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0286.md), and `neura check --fix` writes it. A reference that a call returns is not a place and is bound without `&`, a receiver is never marked, and a plain argument that a by-value overload takes needs none: in an overload group, `&` selects the `&T` alternative. `&` stands only at the start of an argument, an initializer, a returned value or an arrow body ([E0285](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0285.md)), and a `&` before a value bound any other way, or before something that is not a place, is [E0293](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0293.md). The constructor's first assignment that binds a reference field is not such a position and takes no `&`. Mutable locals, ordinary parameters, globals, static fields, and instance fields can supply storage. Literals, temporary values, collection elements, constant primitive bindings, and `nil` are invalid in this context. Use an explicit reference type when a declaration must preserve an alias. A `const` reference binding still writes through to its mutable referent because the alias itself is fixed.
 
 Local and global reference declarations require initializers. Static reference fields are unavailable. An instance reference field can bind in its declaration or in its constructor. For a field without a declaration initializer, the first assignment in the constructor binds it to storage. Each successful constructor path must establish that binding before returning. Later assignments write through the established reference.
 

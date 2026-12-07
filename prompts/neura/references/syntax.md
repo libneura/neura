@@ -788,7 +788,7 @@ increment(&alias);
 alias = 20;                            // count is now 20
 ```
 
-The argument must be a mutable place (local, parameter, global, field) or another reference of the same type; literals, temporaries, collection elements, and `const` bindings are rejected. Reference declarations need initializers. A function may return `&T` to a local; the storage stays alive.
+Write `&` before the place in an argument, a `&T` initializer and a value returned from a `&T` function (E0286 without it), and before a reference already held; a reference that a call returns takes none. A plain argument that a by-value overload takes needs none, and `&` selects the `&T` overload. The argument must be a mutable place (local, parameter, global, field) or another reference of the same type; literals, temporaries, collection elements, and `const` bindings are rejected. Reference declarations need initializers. A function may return `&T` to a local; the storage stays alive.
 
 ## Primitive companions
 

@@ -294,6 +294,20 @@ CATEGORIES = {
         prose=r"`[^`\n]*(?:return|=)\s*\[[^`\n]*,[^`\n]*\][^`\n]*`",
         spelling=r"[\[\]]",
     ),
+    # The retired comparison chain `x == a or b` (E0292) becomes `x == a ||
+    # x == b`, or reads its subject once into a temporary declared before
+    # the statement: a typed fix. Its own tests keep it.
+    "chains": Category(
+        codes=("E0292",),
+        skip=HISTORY + ("tests/ui/expressions/retired-chain*",
+                        "docs/diagnostics/E0292.md", "docs/diagnostics/E0210.md", "docs/lang/Neura0.3.1.md"),
+        prose=r"`[^`\n]*(?:==|!=|<=|>=|<|>)[^`\n]*\b(?:or|and)\b[^`\n]*`",
+        # A comparison and a connector after it, with what stands around
+        # them up to the end of the statement or line: the fix replaces the
+        # connectors and may add parentheses at the chain's ends; a literal
+        # whose fix declares a temporary is listed for a hand.
+        spelling=r"[^;{}\n]*(?:==|!=|<=|>=|<|>)[^;{}\n]*?\b(?:or|and)\b[^;{}\n]*",
+    ),
     # The retired character literal 'A' (E0290) becomes the byte literal
     # b'A', or b'A' as T where lowering types it as another integer type T: a
     # typed fix. Its own tests keep it: the lexer's rejection tests of the
@@ -340,6 +354,10 @@ class Report:
     literal_edits: list[str] = dataclasses.field(default_factory=list)
     # Literals and lines that hold the retired spelling and are left alone.
     left_alone: list[str] = dataclasses.field(default_factory=list)
+    # Each site of a file in the tree, for --sites: its first-round edits
+    # ("edit", file, offset, length, text) and its sites without a fix
+    # ("nofix", place, reason), files relative to the root.
+    sites: set[tuple] = dataclasses.field(default_factory=set)
     # Examples of another diagnostic that were edited: each must still
     # report exactly its documented code (check-doc-examples.py).
     diagnostic_examples: list[str] = dataclasses.field(default_factory=list)
@@ -366,8 +384,14 @@ class Report:
                 file = str((base / name).resolve()) if base else f"{where}|{name}"
                 offset, length = (int(n) for n in span.split("+"))
                 edits.append((file, int(round_ or 1), offset, length, json.loads(text), code))
+                if base and int(round_ or 1) == 1:
+                    self.sites.add(("edit", tree_path(base / name), offset, length, text))
             elif kind in ("nofix", "conflict"):
                 self.hands.append(f"{where}: {rest}")
+                code, place, reason = (rest.split(" ", 2) + ["", ""])[:3]
+                if base and kind == "nofix":
+                    file, line_, column = place.rsplit(":", 2)
+                    self.sites.add(("nofix", f"{tree_path(base / file)}:{line_}:{column}", f"{code} {reason}"))
             elif kind == "error":
                 self.stopped.append(f"{where}: {rest}")
             elif kind == "refused":
@@ -378,6 +402,12 @@ class Report:
                 continue
             self.places.add(key)
             self.edits[code] = self.edits.get(code, 0) + 1
+
+
+def tree_path(path: Path) -> str:
+    """`path` relative to the root, or as it is when it is outside it."""
+    resolved = path.resolve()
+    return str(resolved.relative_to(ROOT)) if resolved.is_relative_to(ROOT) else str(resolved)
 
 
 def original_offset(edits: list, file: str, round_: int, offset: int) -> int:
@@ -810,6 +840,9 @@ def main() -> int:
     # The tree to rewrite instead of this script's own (used by --verify).
     parser.add_argument("--list-stopped", action="store_true",
                         help="list each check that stopped at an error of another code")
+    parser.add_argument("--sites", type=Path,
+                        help="with --dry-run, write every site of a file in the tree to this file: its first-round "
+                             "edits and its sites without a fix")
     parser.add_argument("--root", type=Path, help=argparse.SUPPRESS)
     options = parser.parse_args()
     if CATEGORIES[options.category].demonstration and not options.dry_run and not options.verify and not options.root:
@@ -829,6 +862,8 @@ def main() -> int:
             shutil.rmtree(scratch, ignore_errors=True)
     if options.hand:
         parser.error("--hand applies only with --verify")
+    if options.sites and not options.dry_run:
+        parser.error("--sites applies only with --dry-run")
     category = CATEGORIES[options.category]
     codes = ",".join(category.codes)
     neura = options.neura.resolve()
@@ -908,6 +943,10 @@ def main() -> int:
         print(f"needs a hand: {line}")
     for line in report.literal_edits:
         print(f"literal edit: {line}")
+    if options.sites:
+        with options.sites.open("w", encoding="utf-8") as stream:
+            for site in sorted(report.sites, key=lambda site: tuple(str(part) for part in site)):
+                stream.write(" ".join(str(part) for part in site) + "\n")
     for line in report.diagnostic_examples:
         print(f"diagnostic example edited: {line}")
     for line in report.left_alone:

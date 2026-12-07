@@ -1,8 +1,8 @@
 error[E0452]: reference to a local captured by a closure (held in a value of type 'S')
   --> $DIR/reference-in-payload-capture.nra:12:12
    |
-11 |     let slot = S.Borrow(local);
-   |     --------------------------- borrow starts here
+11 |     let slot = S.Borrow(&local);
+   |     ---------------------------- borrow starts here
 12 |     return new func() -> int => peek(slot);
    |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    |

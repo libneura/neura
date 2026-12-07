@@ -47,12 +47,12 @@ let Clean = module (
     };
 
     export let forwarded = func(value: &int) {
-        use_borrow(value);
+        use_borrow(&value);
     };
 
     export let reference_use = func() -> int {
         let cell: int = 1;
-        let alias: &int = cell;
+        let alias: &int = &cell;
         alias += 1;
         return cell;
     };

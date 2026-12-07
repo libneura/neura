@@ -9,7 +9,7 @@ let Owner = class (
 let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         let owner: Owner = new;
-        let alias: &int = owner.value;
+        let alias: &int = &owner.value;
         destroy owner;
         alias += 1;
         return program.ExitCode.Ok;

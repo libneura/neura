@@ -6,7 +6,7 @@ let Slot = enum (Empty, Borrow(&int));
 let make = func() -> Slot[list] {
     let local: int = 41;
     let slots: Slot[list] = new;
-    slots.append(Slot.Borrow(local));
+    slots.append(Slot.Borrow(&local));
     return slots;
 };
 

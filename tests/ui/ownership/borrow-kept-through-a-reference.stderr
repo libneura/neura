@@ -1,10 +1,10 @@
 error[E0462]: 'point' is lent to this with_mut callback and cannot be retained by 'keep'
-  --> $DIR/borrow-kept-through-a-reference.nra:19:14
+  --> $DIR/borrow-kept-through-a-reference.nra:19:15
    |
 18 |     owner.with_mut(func(point: Point) {
    |     ----- this owner lends its target to the callback until it returns
-19 |         keep(point.x);
-   |              ^^^^^^^
+19 |         keep(&point.x);
+   |               ^^^^^^^
    |
    = note: the owner holds the only reference to its target; a reference kept after the callback could reach the target while the owner moves it or lends it again
    = help: keep a number, a string or a deeply immutable value read from it instead, or move the owner to keep the target

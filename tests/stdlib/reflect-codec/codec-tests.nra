@@ -265,7 +265,7 @@ let CodecTests = module (
     };
 
     export let test_fields_reflection_cannot_hold_or_decode = func() -> void {
-        last odd = new Odd(shared_count);
+        last odd = new Odd(&shared_count);
         // The any field is written; the primitive reference field is left out everywhere.
         last text = bridge.encode(variants.of(odd));
         test.assert_equal_string("{\"label\":\"o\",\"extra\":2}", text);

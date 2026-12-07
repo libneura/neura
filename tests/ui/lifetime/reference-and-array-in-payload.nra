@@ -4,5 +4,5 @@ let Mixed = enum (Empty, Both(int[], &int));
 
 let make = func() -> Mixed {
     let local: int = 1;
-    return Mixed.Both([1, 2], local);
+    return Mixed.Both([1, 2], &local);
 };

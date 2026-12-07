@@ -10,7 +10,7 @@ let numbers = iterator<T>(make: func() -> T) -> int {
 
 let total: int = 5;
 
-let make_slot = func() -> S => S.Borrow(total);
+let make_slot = func() -> S => S.Borrow(&total);
 
 let count = func() -> int {
     let sum: int = 0;

@@ -3,7 +3,7 @@ let Mixed = enum (Empty, Both(int[], &int));
 
 let size = func() -> int {
     let local: int = 1;
-    let mixed = Mixed.Both([1, 2], local);
+    let mixed = Mixed.Both([1, 2], &local);
     return match (mixed) {
         Mixed.Both(items, value) => items.length + value,
         Mixed.Empty => 0,

@@ -8,6 +8,6 @@ let peek = func(s: S) -> int => match (s) {
 
 let make = func() -> func() -> int {
     let local: int = 41;
-    let slot = S.Borrow(local);
+    let slot = S.Borrow(&local);
     return new func() -> int => peek(slot);
 };

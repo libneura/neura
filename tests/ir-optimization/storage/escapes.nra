@@ -85,12 +85,12 @@ let Escapes = module (
 
     export let returns_reference = func(start: int) -> &int {
         let cell: int = start;
-        return cell;
+        return &cell;
     };
 
     export let captures_reference = func() -> func() -> int {
         let cell: int = 1;
-        let alias: &int = cell;
+        let alias: &int = &cell;
         let read = func -> int {
             return alias;
         };
@@ -99,7 +99,7 @@ let Escapes = module (
 
     export let retained_reference = func() -> int {
         let cell: int = 1;
-        last view: View2 = new(cell);
+        last view: View2 = new(&cell);
         return cell;
     };
 

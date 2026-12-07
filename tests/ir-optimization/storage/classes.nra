@@ -19,7 +19,7 @@ let Classes = module (
     export let sample = func(values: int[], count: int, view: &int, pair: (int[], int)) -> int {
         let total: int = count;
         let cells: int[] = [1];
-        let alias: &int = total;
+        let alias: &int = &total;
         return total;
     };
 );

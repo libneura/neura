@@ -18,12 +18,12 @@ let Main = module:program.Entry (
         let kept: S = S.Empty;
         let slots: S[] = [S.Empty];
         scope {
-            kept = S.Borrow(local);
-            slots[0] = S.Borrow(local);
+            kept = S.Borrow(&local);
+            slots[0] = S.Borrow(&local);
         }
         let global_kept: S = S.Empty;
         for (let i: int = 0; i < 2; i++) {
-            global_kept = S.Borrow(total);
+            global_kept = S.Borrow(&total);
         }
         console.print_line(peek(slots[0]).to_string());
         console.print_line(peek(global_kept).to_string());

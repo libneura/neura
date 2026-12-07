@@ -21,8 +21,8 @@ let PrimitiveReferences = module (
 
     export let example = func(initial: int, amount: int) -> int {
         last count: CountStorage = new(initial);
-        last view: CounterView = new(count.value);
-        add(view.total, amount);
+        last view: CounterView = new(&count.value);
+        add(&view.total, amount);
         return count.value;
     };
 );

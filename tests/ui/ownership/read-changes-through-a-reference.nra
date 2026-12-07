@@ -12,7 +12,7 @@ let bump = func(value: &int64) {
 
 let run = func(owner: UniquePointer<Point>) -> int64 {
     return owner.with_read<int64>(func(point: Point) -> int64 {
-        bump(point.x);
+        bump(&point.x);
         return point.x;
     });
 };

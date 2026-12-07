@@ -11,5 +11,5 @@ let peek = func(s: S) -> int => match (s) {
 let use = func() -> int {
     let local: int = 41;
     let read = peek;
-    return read(S.Borrow(local));
+    return read(S.Borrow(&local));
 };

@@ -25,8 +25,8 @@ let Main = module:program.Entry (
         let set = sets.create<S>();
         let deque = deques.create<S>();
         let chain = linked.create<S>();
-        let kept = cell.of<S>(S.Borrow(total));
-        let maybe = optional.Optional<S>.Some(S.Borrow(total));
+        let kept = cell.of<S>(S.Borrow(&total));
+        let maybe = optional.Optional<S>.Some(S.Borrow(&total));
         console.print_line(optional.value_or<int>(optional.map<S, int>(maybe, peek), 0).to_string());
         console.print_line(peek(kept.value).to_string());
         return program.ExitCode.Ok;

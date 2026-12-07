@@ -1,8 +1,8 @@
 error[E0452]: reference to a local captured by a closure
  --> $DIR/borrow-captured-by-owned-closure.nra:4:12
   |
-3 |     let alias: &int = value;
-  |     ------------------------ borrow starts here
+3 |     let alias: &int = &value;
+  |     ------------------------- borrow starts here
 4 |     return new func -> int => alias;
   |            ^^^^^^^^^^^^^^^^^^^^^^^^
   |

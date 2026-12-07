@@ -16,6 +16,6 @@ let keep = func(value: &int64) {
 
 let run = func(owner: UniquePointer<Point>) {
     owner.with_mut(func(point: Point) {
-        keep(point.x);
+        keep(&point.x);
     });
 };

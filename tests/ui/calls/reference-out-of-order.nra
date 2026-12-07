@@ -5,5 +5,5 @@ let bump = func(target: &int, by: int) {
 };
 let use = func {
     let count = 1;
-    bump(by: 2, target: count);
+    bump(by: 2, target: &count);
 };

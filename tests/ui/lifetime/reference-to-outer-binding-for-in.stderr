@@ -3,8 +3,8 @@ error[E0452]: reference to a local assigned to a binding of an outer block (held
    |
 17 |         for (let x in [40, 41]) {
    |              -------- borrow starts here
-18 |             kept = S.Borrow(x);
-   |             ^^^^^^^^^^^^^^^^^^^
+18 |             kept = S.Borrow(&x);
+   |             ^^^^^^^^^^^^^^^^^^^^
    |
    = help: keep the borrow within the binding's lifetime or use a field of a long-lived owner
 

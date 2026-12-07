@@ -61,8 +61,8 @@ let increment = func(value: &int) {
 };
 
 let count: int = 10;
-let alias: &int = count;
-increment(alias);
+let alias: &int = &count;
+increment(&alias);
 alias = 20;
 // count is now 20.
 ```

@@ -10,7 +10,7 @@ let Holder = class (
 
     export let keep = func() {
         let local: int = 41;
-        instance.slot = Slot.Borrow(local);
+        instance.slot = Slot.Borrow(&local);
     };
 );
 

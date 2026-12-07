@@ -47,7 +47,7 @@ let Shared = module (
         };
 
         export let label = func -> string => value.to_string();
-        export let pin = func -> &int => value;
+        export let pin = func -> &int => &value;
         export let.as int = func -> int => value;
     );
 

@@ -5483,7 +5483,7 @@ export let Lib = module (
 
     export let make = func(n: int) -> M {
         let seed = n;
-        let r = new R(seed);
+        let r = new R(&seed);
         if (n == 9) {
             return new D(n);
         }
@@ -5745,7 +5745,7 @@ import "lib.nir".Lib as lib;
 export let Main = module : program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         let count: int32 = 1;
-        lib.bump(count);
+        lib.bump(&count);
         console.print_line(lib.same(new lib.Box()).to_string() + " " + count.to_string());
         return program.ExitCode.Ok;
     };

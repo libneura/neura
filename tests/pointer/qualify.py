@@ -125,7 +125,7 @@ class PointerTests(unittest.TestCase):
         let storage = cell.of<int64>(7);
         let alias = storage;
         let ptr: Pointer<int64> = new(storage);
-        let borrowed: &int64 = storage.value;
+        let borrowed: &int64 = &storage.value;
         borrowed = 12;
         console.println("{} {}", ptr.read(), storage.value);
         let other = ptr.clone();
@@ -1489,7 +1489,7 @@ let read = func(view: ConstPointer<int>, items: ListPointer<int>) {
 '''
         self.build(program('''
         let storage = cell.of<int>(3);
-        let borrow: &int = storage.value;
+        let borrow: &int = &storage.value;
         borrow = 8;
         let pointer: Pointer<int> = new(storage);
         let readonly = pointer.as_const();

@@ -529,7 +529,7 @@ let s${k}_run = func(size: int32, faults: int32) -> int64 {
         return value + scale;
     };
     let state: int64 = scale;
-    last alias: &int64 = state;
+    last alias: &int64 = &state;
     last increment = func {
         alias += 1;
     };

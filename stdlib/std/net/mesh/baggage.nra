@@ -343,12 +343,13 @@ export let Baggage = module (
 
     /// @brief `text` without leading and trailing spaces and tabs.
     let trim_ows = func(text: string) -> string {
+        let is_ows = func(code: uint8) -> bool => code == 32 || code == 9;
         let start = 0;
         let end = text.byte_length;
-        while (start < end && text.byte_at(start) == 32 or 9) {
+        while (start < end && is_ows(text.byte_at(start))) {
             start++;
         }
-        while (end > start && text.byte_at(end - 1) == 32 or 9) {
+        while (end > start && is_ows(text.byte_at(end - 1))) {
             end--;
         }
         return text.slice(start, end);

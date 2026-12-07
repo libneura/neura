@@ -330,14 +330,22 @@ export let Idna = module (
         while (before >= 0 && mapping.joining_type(scalars[before]) == JoiningT) {
             before--;
         }
-        if (before < 0 || !(mapping.joining_type(scalars[before]) == JoiningL or JoiningD)) {
+        if (before < 0) {
+            return false;
+        }
+        last before_type = mapping.joining_type(scalars[before]);
+        if (before_type != JoiningL && before_type != JoiningD) {
             return false;
         }
         let after = index + 1;
         while (after < scalars.length && mapping.joining_type(scalars[after]) == JoiningT) {
             after++;
         }
-        return after < scalars.length && (mapping.joining_type(scalars[after]) == JoiningR or JoiningD);
+        if (after >= scalars.length) {
+            return false;
+        }
+        last after_type = mapping.joining_type(scalars[after]);
+        return after_type == JoiningR || after_type == JoiningD;
     };
 
     /// @brief RFC 5893 section 2, rules 1 to 6, on one label of a name with a right-to-left label.

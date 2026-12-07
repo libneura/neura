@@ -18,6 +18,7 @@ and must print the library's text.
 Usage: format_corpus.py <neura>
 """
 import concurrent.futures
+import os
 import pathlib
 import re
 import subprocess
@@ -67,8 +68,15 @@ let report = func(index: int, problem: errors.Error) {
 '''
 
 
+# The limit of one command follows NEURA_TEST_TIMEOUT_SCALE, which comes from
+# CMake (docs/ContinuousIntegration.md): under the sanitizers one build runs
+# many times longer.
+TIMEOUT_SCALE = int(os.environ.get('NEURA_TEST_TIMEOUT_SCALE', '1'))
+
+
 def neura(*arguments, cwd):
-    return subprocess.run([str(NEURA), *arguments], capture_output=True, text=True, timeout=300, cwd=cwd,
+    return subprocess.run([str(NEURA), *arguments], capture_output=True, text=True,
+                          timeout=300 * TIMEOUT_SCALE, cwd=cwd,
                           env={'NEURA_GPU': 'off', 'PATH': '/usr/bin:/bin', 'COLUMNS': '200'})
 
 

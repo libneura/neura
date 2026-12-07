@@ -78,8 +78,14 @@ def write(path, text):
         file.write(text)
 
 
+# A wait follows NEURA_TEST_TIMEOUT_SCALE, which comes from CMake
+# (docs/ContinuousIntegration.md): under the sanitizers a build runs many times
+# longer.
+TIMEOUT_SCALE = int(os.environ.get('NEURA_TEST_TIMEOUT_SCALE', '1'))
+
+
 def wait_for(predicate, seconds=30):
-    deadline = time.monotonic() + seconds
+    deadline = time.monotonic() + seconds * TIMEOUT_SCALE
     while time.monotonic() < deadline:
         value = predicate()
         if value:

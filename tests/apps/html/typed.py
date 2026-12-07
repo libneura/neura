@@ -68,8 +68,16 @@ let App = module:program.Entry (
 """
 
 
+# The limit of one command follows NEURA_TEST_TIMEOUT_SCALE, which comes from
+# CMake (docs/ContinuousIntegration.md): under the sanitizers one build runs
+# many times longer.
+TIMEOUT_SCALE = int(os.environ.get('NEURA_TEST_TIMEOUT_SCALE', '1'))
+COMMAND_TIMEOUT = 60 * TIMEOUT_SCALE
+
+
 def neura(root, *arguments, error=None):
-    process = subprocess.run([NEURA, *arguments], cwd=root, env=ENV, capture_output=True, text=True, timeout=60)
+    process = subprocess.run([NEURA, *arguments], cwd=root, env=ENV, capture_output=True, text=True,
+                             timeout=COMMAND_TIMEOUT)
     if error:
         if process.returncode != 1 or error not in process.stderr:
             raise AssertionError(f"{arguments}: expected {error}\n{process.stderr}")
@@ -242,7 +250,7 @@ last urls = [ui.url("./item"), ui.url("HTTPS://example.org/item"), ui.url("http:
         source.write_text(program.format(body=body), encoding="utf-8")
         neura(root, "build", source.name, "-o", "values.nvr")
         run = subprocess.run([NEURA, "run", "values.nvr"], cwd=root, env=ENV, capture_output=True, text=True,
-                             timeout=60)
+                             timeout=COMMAND_TIMEOUT)
         if run.returncode == 0 or error not in run.stderr:
             raise AssertionError(f"expected trap containing {error!r}\n{run.stderr}")
 

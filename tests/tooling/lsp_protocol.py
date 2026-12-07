@@ -1244,6 +1244,34 @@ class LanguageServerTests(unittest.TestCase):
         self.assertEqual(tokens.get((3, 4)), (4, 18))    # b'"'
         self.assertNotIn((0, 9), tokens)
 
+    def test_character_literal_is_published_with_its_byte_literal_fix(self):
+        # A retired character literal is E0290; its quick fix writes the byte
+        # literal that lowering's type gives it: b'A' for a byte, and
+        # b'A' as T for another integer type.
+        path = self.root / 'characters.nra'
+        source = "let letter: byte = 'A';\nlet code: int32 = 'B';\n"
+        self.client.open(path, source)
+        self.client.request('textDocument/documentSymbol', params(path))
+        diagnostics = [n['params']['diagnostics'] for n in self.client.notifications
+                       if n.get('method') == 'textDocument/publishDiagnostics'
+                       and n['params']['uri'] == path.as_uri()][-1]
+        self.assertEqual([(d['code'], d['range']['start']) for d in diagnostics],
+                         [('E0290', {'line': 0, 'character': 19}), ('E0290', {'line': 1, 'character': 18})])
+
+        def fix(line, character):
+            position = {'line': line, 'character': character}
+            actions = self.client.request('textDocument/codeAction', {
+                **params(path), 'range': {'start': position, 'end': position},
+                'context': {'diagnostics': diagnostics}})
+            edits = [edit for action in actions if action['kind'] == 'quickfix' and 'edit' in action
+                     for change in action['edit']['documentChanges'] for edit in change['edits']]
+            self.assertEqual(len(edits), 1, actions)
+            return edits[0]
+
+        self.assertEqual(fix(0, 20), {'range': {'start': {'line': 0, 'character': 19},
+                                                'end': {'line': 0, 'character': 22}}, 'newText': "b'A'"})
+        self.assertEqual(fix(1, 19)['newText'], "b'B' as int32")
+
 
 if __name__ == '__main__':
     unittest.main()

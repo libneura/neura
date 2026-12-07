@@ -1010,6 +1010,18 @@ def migration_images() -> None:
         "-let.promote words = import:App.Words;\n+import App.Words as words;\n+import * from App.Words;\n"
         "@@ -4 +5,2 @@\n-let text = import:Std.Text;\n+import Std.Text as text;\n+import * from App.Words;\n"
         "@@ -9,0 +11 @@\n+import extensions from App.Words;\n"))), "[('tests/a.nra', 2)]")
+    # A typed fix of the char-literal category converts the byte literal; a
+    # conversion that replaced no character literal, a byte literal without
+    # one, and a conversion of a parenthesised difference are not expected.
+    same("migration listings: the lines that convert a byte literal that was a character literal", str(sorted(
+        module.byte_casts(
+            "diff --git a/tests/a.nra b/tests/a.nra\n--- a/tests/a.nra\n+++ b/tests/a.nra\n"
+            "@@ -3,2 +3,2 @@\n-let c: int32 = 'A';\n-let w: int64 = '\\u{E9}';\n"
+            "+let c: int32 = b'A' as int32;\n+let w: int64 = b'\\xE9' as int64;\n"
+            "@@ -7 +7 @@\n-let b = 'B';\n+let b = b'B';\n"
+            "@@ -9 +9 @@\n-let n = (x - '0') as int;\n+let n = (x - b'0') as int;\n"
+            "@@ -12,0 +12 @@\n+let added = b'C' as int32;\n"))),
+        "[('tests/a.nra', 3), ('tests/a.nra', 4)]")
     # Two classes of one shape in one owner are told apart by their place, so
     # a type that names the other one is a difference.
     twins = lambda number: [

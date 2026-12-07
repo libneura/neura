@@ -946,11 +946,11 @@ let a: Locked = new;
 check_rejection(new-in-untyped-list "let items = [new];" "2:14" "E0420")
 
 # Typed multi-binding (Types.md, Tuples).
-check_rejection(multi-binding-value-count "let [a, b] = 1, 2, 3;" "2:14" "E0436.*3 values for 2 names")
-check_rejection(multi-binding-type-count "let [a, b]: [int] = 1, 2;" "2:13" "E0436.*1 type for 2 names")
-check_rejection(multi-binding-annotation "let [a, b]: int[] = 1, 2;" "2:13" "E0437")
-check_rejection(multi-binding-element-type "let [a, b]: [int, string] = 1, 2;" "2:32" "E0403.*expected string, got int32")
-check_rejection(multi-binding-tuple-type "let [a, b]: [int, string] = [1, 2];" "2:33" "E0403.*expected string, got int32")
+check_rejection(multi-binding-value-count "let (a, b) = 1, 2, 3;" "2:14" "E0436.*3 values for 2 names")
+check_rejection(multi-binding-type-count "let (a, b): (int,) = 1, 2;" "2:13" "E0436.*1 type for 2 names")
+check_rejection(multi-binding-annotation "let (a, b): int[] = 1, 2;" "2:13" "E0437")
+check_rejection(multi-binding-element-type "let (a, b): (int, string) = 1, 2;" "2:32" "E0403.*expected string, got int32")
+check_rejection(multi-binding-tuple-type "let (a, b): (int, string) = (1, 2);" "2:33" "E0403.*expected string, got int32")
 check_rejection(multi-binding-names-not-in-scope [=[
 let f = func() -> int {
     let (a, b) = 1, a;
@@ -1008,7 +1008,7 @@ let p: class (
 ) = new;
 let f = func() { p.id = 3; };
 ]=] "8:18" "E0445")
-check_rejection(anonymous-last-destructuring "let f = func() { last [a, b] = 1, 2; };" "2:18" "E0536")
+check_rejection(anonymous-last-destructuring "let f = func() { last (a, b) = 1, 2; };" "2:18" "E0536")
 file(WRITE "${TEST_DIR}/anonymous-behaviour.nra" [=[
 let p: class ( export last id: int = 1; ) = new;
 let limits: class (

@@ -903,7 +903,7 @@ check_rejection(channel_of_function_values_with_a_capturing_closure "${box_class
 # A generic function is checked at each specialization, at the user's own call.
 check_rejection(channel_of_a_generic_argument "${box_class}${channels_import}\
 let relay = func<T>(value: T) {
-    let [sender, receiver, closer] = channels.open<T>(1);
+    let (sender, receiver, closer) = channels.open<T>(1);
     sender.send(value);
 };
 " [=[

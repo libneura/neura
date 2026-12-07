@@ -39,7 +39,7 @@ CASES = {
         'let S = class implements Named (| get: { count++; return instance; }; '
         '| set: { count += 10; return value; }; export let number = func -> int => 5;);',
         'let s: S = new; let v: Named = s; let batch: Named[] = [v]; '
-        'let pair: [Named, int] = [batch[0], 1]; let [copy, n] = pair; '
+        'let pair: (Named, int) = (batch[0], 1); let (copy, n) = pair; '
         'if (copy.number() != 5 || count != 45) { return program.ExitCode.Failure; }', 0, ''),
     'destroyed-owner': (
         'import Std.Core.Failure as failure; let S = class('

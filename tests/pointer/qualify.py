@@ -435,7 +435,7 @@ let use = func(a: UniquePointer<Mutable>, b: SharedPointer<int[]>, c: WeakPointe
             ("unique value", "E0418", "UniquePointer needs a class or interface type", "UniquePointer<string>"),
             ("shared value", "E0418", "SharedPointer needs a managed object type", "SharedPointer<int>"),
             ("weak value", "E0418", "WeakPointer needs a managed object type", "WeakPointer<bool>"),
-            ("soft tuple", "E0418", "SoftPointer needs a managed object type", "SoftPointer<[int, int]>"),
+            ("soft tuple", "E0418", "SoftPointer needs a managed object type", "SoftPointer<(int, int)>"),
             ("atomic interface", "E0418", "AtomicPointer needs an .Immutable class type", "AtomicPointer<Shape>"),
             ("atomic mutable", "E0580", "an AtomicPointer can hold only a deeply immutable value",
              "AtomicPointer<Mutable>"),

@@ -816,7 +816,7 @@ let s${k}_work = func(id: int32, n: int32) -> int64 {
 };
 
 let s${k}_run = func(size: int32, faults: int32) -> int64 {
-    let [out, incoming, closer] = channels.open<int32>($cap);
+    let (out, incoming, closer) = channels.open<int32>($cap);
     let total: int64 = 0;
     scope {
         let producer = spawn s${k}_produce(out, closer, size + $b, $fault);
@@ -920,34 +920,34 @@ def section_tuples(p, k):
     p.feature("tuples", "classes", "lists", "arrays", "closures")
     a, b, c = p.between(2, 7), p.between(3, 9), p.between(5, 40)
     shapes = [
-        ("[int32, [int64, string]]", "[i, [(i as int64) * $a, \"t\" + i.to_string()]]",
+        ("(int32, (int64, string))", "(i, ((i as int64) * $a, \"t\" + i.to_string()))",
          "(t[0] as int64) + t[1][0] + (t[1][1].byte_length as int64)"),
-        ("[bool, int32, string]", "[i % 2 == 0, i * $b, \"u\" + (i % 4).to_string()]",
+        ("(bool, int32, string)", "(i % 2 == 0, i * $b, \"u\" + (i % 4).to_string())",
          "(t[1] as int64) + (t[2].byte_length as int64) + (if (t[0]) 7 else 3)"),
-        ("[uint8, [int16, bool], int64]", "[(i % 200) as uint8, [(i * 3) as int16, i % 3 == 0], (i as int64) * $c]",
+        ("(uint8, (int16, bool), int64)", "((i % 200) as uint8, ((i * 3) as int16, i % 3 == 0), (i as int64) * $c)",
          "(t[0] as int64) + (t[1][0] as int64) + t[2] + (if (t[1][1]) 1 else 0)"),
     ]
     shape, make, read = p.pick(shapes)
-    pair = p.pick(["[int32, int32]", "[int64, bool]", "[string, int32]"])
-    pair_make = {"[int32, int32]": "[i, i * $a]", "[int64, bool]": "[(i as int64) * $b, i % 2 == 0]",
-                 "[string, int32]": "[\"p\" + i.to_string(), i + $a]"}[pair]
-    pair_read = {"[int32, int32]": "(x[0] + x[1]) as int64", "[int64, bool]": "x[0] + (if (x[1]) 5 else 2)",
-                 "[string, int32]": "(x[0].byte_length + x[1]) as int64"}[pair]
-    p.declarations.append(fill("""let s${k}_global: [int32, int64] = [1, 2];
+    pair = p.pick(["(int32, int32)", "(int64, bool)", "(string, int32)"])
+    pair_make = {"(int32, int32)": "(i, i * $a)", "(int64, bool)": "((i as int64) * $b, i % 2 == 0)",
+                 "(string, int32)": "(\"p\" + i.to_string(), i + $a)"}[pair]
+    pair_read = {"(int32, int32)": "(x[0] + x[1]) as int64", "(int64, bool)": "x[0] + (if (x[1]) 5 else 2)",
+                 "(string, int32)": "(x[0].byte_length + x[1]) as int64"}[pair]
+    p.declarations.append(fill("""let s${k}_global: (int32, int64) = (1, 2);
 
 let s${k}_make = func(i: int32) -> $S => $make;
 
 let s${k}_read = func(t: $S, acc: int64) -> int64 => mix(acc, $read);
 
-let s${k}_swap = func(x: [int32, int64]) -> [int64, int32] => [x[1], x[0]];
+let s${k}_swap = func(x: (int32, int64)) -> (int64, int32) => (x[1], x[0]);
 
 let S${k}Holder = class (
     export let cursor: $S;
-    export let marks: [int32, bool] = [0, false];
+    export let marks: (int32, bool) = (0, false);
     export let rows: $S[list] = new;
     export let put = func(next: $S, index: int32) {
         cursor = next;
-        marks = [index, index % 3 == 0];
+        marks = (index, index % 3 == 0);
         rows.append(next);
     };
 );
@@ -977,10 +977,10 @@ let s${k}_run = func(size: int32, faults: int32) -> int64 {
     for (let x in sums) {
         acc = mix(acc, $pr);
     }
-    let captured: [int32, string] = [size, "cap"];
-    let probe = func(x: int32) -> [int32, int32] => [captured[0] + x, x * $a];
+    let captured: (int32, string) = (size, "cap");
+    let probe = func(x: int32) -> (int32, int32) => (captured[0] + x, x * $a);
     let probed = probe(size);
-    s${k}_global = [probed[0], (probed[1] as int64) + s${k}_global[1]];
+    s${k}_global = (probed[0], (probed[1] as int64) + s${k}_global[1]);
     let swapped = s${k}_swap(s${k}_global);
     acc = mix(acc, swapped[0] + (swapped[1] as int64));
     let last_row = holder.rows[holder.rows.length - 1];
@@ -1008,9 +1008,9 @@ def section_enums(p, k):
     p.use("optional")
     a, b, c = p.between(2, 9), p.between(3, 11), p.between(1, 6)
     E = f"S{k}Shape"
-    pair = p.pick([("[int32, string]", "[i, \"p\" + i.to_string()]", "(x[0] + x[1].byte_length) as int64",
+    pair = p.pick([("(int32, string)", "(i, \"p\" + i.to_string())", "(x[0] + x[1].byte_length) as int64",
                     "x[1]"),
-                   ("[int64, bool]", "[(i as int64) * $b, i % 2 == 0]", "x[0] + (if (x[1]) 5 else 2)",
+                   ("(int64, bool)", "((i as int64) * $b, i % 2 == 0)", "x[0] + (if (x[1]) 5 else 2)",
                     "x[1].to_string()")])
     variants = [
         ("Dot", "Dot", f"{E}.Dot", "1", "\"dot\""),
@@ -1057,10 +1057,10 @@ $texts
 
 let S${k}Holder = class (
     export let cursor: $E = $first;
-    export let marks: [int32, $E] = [0, $first];
+    export let marks: (int32, $E) = (0, $first);
     export let rows: $E[list] = new;
     export let put = func(next: $E, index: int32) {
-        marks = [index, cursor];
+        marks = (index, cursor);
         cursor = next;
         rows.append(next);
     };
@@ -1152,7 +1152,7 @@ let s${k}_run = func(size: int32, faults: int32) -> int64 {
         owned.append(value);
         last row: S${k}Item[] = [value, previous];
         previous = s${k}_pass(row[i % 2]);
-        last pair: [S${k}Item, int32] = [previous, i];
+        last pair: (S${k}Item, int32) = (previous, i);
         saved.append(pair[0]);
         saved[i] = if (i % 2 == 0) (nil as S${k}Item) else row[0];
     }

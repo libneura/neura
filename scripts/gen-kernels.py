@@ -453,7 +453,7 @@ def plan_binding(kernel: Kernel) -> Binding:
             problem = "it returns more than one value"
         value = kernel.result
     if outcome:
-        result = "[uint32, int64]" if value is None else f"[uint32, int64, {neura_type(value)}]"
+        result = "(uint32, int64)" if value is None else f"(uint32, int64, {neura_type(value)})"
     else:
         result = "void" if value is None else neura_type(value)
     return Binding(problem, arguments, result)
@@ -649,7 +649,7 @@ Each C parameter has one role:
 
 The function's result is the kernel's value: its scalar C result, or its one result parameter, or `void` when
 it has neither. A kernel with more than one value has no binding. A kernel with an `error_offset` returns the
-**outcome tuple** `[uint32, int64, T]`, or `[uint32, int64]` without a value: the status, 0 for success or the
+**outcome tuple** `(uint32, int64, T)`, or `(uint32, int64)` without a value: the status, 0 for success or the
 `NEURA_ERR_*` code, then the error offset (0 on success), then the value, which is zero or empty after an error.
 The standard library wrapper turns the outcome into a `Result`, with the message of
 `neura_kernel_status_message`. A `NEURA_TRAP_*` status is the program trap (reason 3) with the message of

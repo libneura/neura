@@ -30,7 +30,10 @@ Each kind of expectation is a class with the file names it covers and its
 check, so that a kind with positions in another form is added as a class
 (`KINDS`). Today: the UI expectations (`.stderr`, rules 1 to 3).
 
-Usage: check-expectation-shift.py BASE (TIP | --worktree) [--paths PREFIX...]
+Usage: check-expectation-shift.py BASE (TIP | --worktree) [--paths PREFIX...] [--jobs N]
+
+`--jobs N` checks the expectations in N processes; each expectation's verdict
+depends only on it and the sources, so the report is the same as with one.
 
 `--worktree` compares BASE with the files in the working tree, before they
 are committed, as scripts/migrate.py does.
@@ -42,6 +45,9 @@ otherwise.
 from __future__ import annotations
 
 import argparse
+import concurrent.futures
+import functools
+import multiprocessing
 import difflib
 import re
 import subprocess
@@ -281,6 +287,7 @@ class UiStderr(Expectation):
 KINDS: list[Expectation] = [UiStderr()]
 
 
+@functools.lru_cache(maxsize=None)
 def show(revision: str | None, path: str) -> str | None:
     """A file at `revision`, or in the working tree for None."""
     if revision is None:
@@ -298,6 +305,13 @@ def changed(base: str, tip: str | None, prefixes: list[str]) -> list[str]:
     return sorted(entry.decode("utf-8") for entry in output.split(b"\0") if entry)
 
 
+@functools.lru_cache(maxsize=None)
+def source_shift(source: str, base: str, tip: str | None) -> SourceShift | None:
+    """How one source moved from BASE to TIP, read once per process."""
+    old, new = show(base, source), show(tip, source)
+    return None if old is None or new is None else SourceShift(old, new)
+
+
 def shifts_for(expectation: str, sources: list[str], base: str, tip: str | None) -> dict[str, SourceShift]:
     """The source shifts by the names an expectation uses: `$DIR/name.nra`
     for files beside it or in its `.files` directory, `$ROOT/path` for the
@@ -306,10 +320,9 @@ def shifts_for(expectation: str, sources: list[str], base: str, tip: str | None)
     stem = PurePosixPath(expectation).stem
     result = {}
     for source in sources:
-        old, new = show(base, source), show(tip, source)
-        if old is None or new is None:
+        shift = source_shift(source, base, tip)
+        if shift is None:
             continue
-        shift = SourceShift(old, new)
         result[f"$ROOT/{source}"] = shift
         path = PurePosixPath(source)
         for root in (directory, directory / f"{stem}.files"):
@@ -320,29 +333,44 @@ def shifts_for(expectation: str, sources: list[str], base: str, tip: str | None)
     return result
 
 
+def check_one(path: str, sources: tuple[str, ...], base: str, tip: str | None) -> tuple[int, list[str]]:
+    """(1 when `path` is a checked expectation, else 0; its problems)."""
+    kind = next((kind for kind in KINDS if kind.covers(path)), None)
+    if kind is None:
+        return 0, []
+    old, new = show(base, path), show(tip, path)
+    if old is None or new is None:
+        return 0, [f"{path}: added or removed"]
+    return 1, kind.check(path, old, new, shifts_for(path, list(sources), base, tip))
+
+
+def run(base: str, tip: str | None, prefixes: list[str], jobs: int = 1) -> tuple[int, list[str]]:
+    """(the expectations checked, the problems in path order)."""
+    files = changed(base, tip, prefixes)
+    sources = tuple(path for path in files if path.endswith(".nra"))
+    check = functools.partial(check_one, sources=sources, base=base, tip=tip)
+    # The workers are forked, so they see this module as it is loaded; where
+    # fork is not offered (Windows) the expectations are checked here.
+    if jobs > 1 and "fork" in multiprocessing.get_all_start_methods():
+        with concurrent.futures.ProcessPoolExecutor(max_workers=jobs,
+                                                    mp_context=multiprocessing.get_context("fork")) as pool:
+            results = list(pool.map(check, files, chunksize=1))
+    else:
+        results = [check(path) for path in files]
+    return sum(count for count, _ in results), [problem for _, found in results for problem in found]
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("base")
     parser.add_argument("tip", nargs="?")
     parser.add_argument("--worktree", action="store_true")
     parser.add_argument("--paths", nargs="*", default=[])
+    parser.add_argument("--jobs", type=int, default=1)
     options = parser.parse_args()
     if (options.tip is None) != options.worktree:
         parser.error("give TIP or --worktree")
-    files = changed(options.base, options.tip, options.paths)
-    sources = [path for path in files if path.endswith(".nra")]
-    problems = []
-    checked = 0
-    for path in files:
-        kind = next((kind for kind in KINDS if kind.covers(path)), None)
-        if kind is None:
-            continue
-        old, new = show(options.base, path), show(options.tip, path)
-        if old is None or new is None:
-            problems.append(f"{path}: added or removed")
-            continue
-        checked += 1
-        problems += kind.check(path, old, new, shifts_for(path, sources, options.base, options.tip))
+    checked, problems = run(options.base, options.tip, options.paths, options.jobs)
     for problem in problems:
         print(problem)
     print(f"Checked {checked} changed expectations; {len(problems)} problems.")

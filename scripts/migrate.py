@@ -889,7 +889,8 @@ def main() -> int:
                     fixed.unlink()
         if areas:
             shift = subprocess.run([sys.executable, str(ROOT / "scripts" / "check-expectation-shift.py"), "HEAD",
-                                    "--worktree", "--paths", *areas], cwd=ROOT, capture_output=True, text=True)
+                                    "--worktree", "--jobs", str(options.jobs), "--paths", *areas],
+                                   cwd=ROOT, capture_output=True, text=True)
             if shift.returncode != 0:
                 report.hands.append("re-blessed expectations not explained by the source edits:\n" + shift.stdout)
         if category.printed:

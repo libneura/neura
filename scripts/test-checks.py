@@ -882,6 +882,44 @@ def expectation_shift() -> None:
     wide = module.SourceShift("let é = not x;\n", "let é = !x;\n")
     same("expectation shift: columns in bytes", str(wide.position(1, 14)), "(1, 11)")
 
+    # --jobs checks the expectations in several processes and reports what
+    # one process reports: the same count and the same problems in the same
+    # order. Two commits of a scratch repository: one expectation moved
+    # with its source, one with a changed message, one removed.
+    with tempfile.TemporaryDirectory(prefix="neura-shift-") as directory:
+        root = Path(directory)
+        git = ["git", "-c", "user.name=t", "-c", "user.email=t@localhost", "-c", "commit.gpgsign=false"]
+        subprocess.run([*git, "init", "-q"], cwd=root, check=True)
+        area = root / "tests" / "ui" / "a"
+        area.mkdir(parents=True)
+        for name in ("t", "u", "v"):
+            (area / f"{name}.nra").write_text(SHIFT_OLD_SOURCE, encoding="utf-8")
+            (area / f"{name}.stderr").write_text(SHIFT_OLD.replace("t.nra", f"{name}.nra"), encoding="utf-8")
+        subprocess.run([*git, "add", "-A"], cwd=root, check=True)
+        subprocess.run([*git, "commit", "-q", "-m", "old"], cwd=root, check=True)
+        for name in ("t", "u"):
+            (area / f"{name}.nra").write_text(SHIFT_NEW_SOURCE, encoding="utf-8")
+        (area / "t.stderr").write_text(SHIFT_NEW, encoding="utf-8")
+        (area / "u.stderr").write_text(SHIFT_NEW.replace("t.nra", "u.nra").replace("unknown name", "unknown"),
+                                       encoding="utf-8")
+        (area / "v.stderr").unlink()
+        subprocess.run([*git, "add", "-A"], cwd=root, check=True)
+        subprocess.run([*git, "commit", "-q", "-m", "new"], cwd=root, check=True)
+        saved = module.ROOT
+        module.ROOT = root
+        try:
+            alone = module.run("HEAD~1", "HEAD", ["tests/ui"], 1)
+            module.show.cache_clear()
+            module.source_shift.cache_clear()
+            parallel = module.run("HEAD~1", "HEAD", ["tests/ui"], 3)
+        finally:
+            module.ROOT = saved
+            module.show.cache_clear()
+            module.source_shift.cache_clear()
+        same("expectation shift: one process", f"{alone[0]} checked, {len(alone[1])} problems",
+             "2 checked, 2 problems")
+        same("expectation shift: --jobs reports what one process reports", str(parallel), str(alone))
+
 
 def migration_images() -> None:
     """The image comparison reads the section directory and the source map."""

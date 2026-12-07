@@ -54,7 +54,14 @@ def check(condition: bool, message: str) -> bool:
     return condition
 
 
-def run(arguments: list, env: dict | None = None, cwd: Path | None = None, timeout: int = 300) -> subprocess.CompletedProcess:
+# The limit of one command follows NEURA_TEST_TIMEOUT_SCALE, which comes from
+# CMake (docs/ContinuousIntegration.md): under the sanitizers one build runs
+# many times longer.
+TIMEOUT_SCALE = int(os.environ.get('NEURA_TEST_TIMEOUT_SCALE', '1'))
+
+
+def run(arguments: list, env: dict | None = None, cwd: Path | None = None,
+        timeout: int = 300 * TIMEOUT_SCALE) -> subprocess.CompletedProcess:
     return subprocess.run([str(a) for a in arguments], env=env, cwd=cwd, stdin=subprocess.DEVNULL,
                           capture_output=True, text=True, timeout=timeout)
 

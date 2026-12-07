@@ -2111,7 +2111,7 @@ if(BUILD_TESTING AND NEURA_SDK)
     set_tests_properties(app-html-styles PROPERTIES TIMEOUT 180)
     add_test(NAME app-ui-reconcile COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/apps/ui-ops/reconcile.py" "$<TARGET_FILE:neura>")
-    set_tests_properties(app-ui-reconcile PROPERTIES TIMEOUT 900)
+    set_tests_properties(app-ui-reconcile PROPERTIES TIMEOUT 1500)
     add_test(NAME app-ui-trace COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/apps/ui-ops/trace.py" "$<TARGET_FILE:neura>")
     set_tests_properties(app-ui-trace PROPERTIES TIMEOUT 180)

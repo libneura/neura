@@ -408,8 +408,8 @@ let t=[b'\t',b'\\',b'\'',b'\x41',b'\xff'];let n=b'a'..b'z';let y=t[0]+b'B';let s
         formatted = self.formatted(source)
         self.assertIn("""let q = b'"'; // a comment with " quote""", formatted)
         self.assertIn(r"""let t = [b'\t', b'\\', b'\'', b'\x41', b'\xff'];""", formatted)
-        self.assertIn("let n = 'a' .. 'z';", formatted)
-        self.assertIn("let y = t[0] + 'B';", formatted)
+        self.assertIn("let n = b'a' .. b'z';", formatted)
+        self.assertIn("let y = t[0] + b'B';", formatted)
         self.assertIn("""let s = $"{b'}'}";""", formatted)
 
     def test_if_initializer_uses_inline_semicolon(self):

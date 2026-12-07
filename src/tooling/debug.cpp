@@ -1295,9 +1295,9 @@ InspectedValue Adapter::expression(std::string_view text, const FrameRef& select
                 space();
                 const bool byte = position + 1 < input.size() && input[position] == 'b' && input[position + 1] == '\'';
                 if (position < input.size() && (input[position] == '\'' || byte)) {
-                    // A character literal, or a byte literal b'A', is the
-                    // integer of its byte (docs/lang/CoreLanguage.md); the
-                    // lexer checks it. Through the closing quote; an
+                    // A byte literal b'A' is the integer of its byte
+                    // (docs/lang/CoreLanguage.md); the lexer checks it, and
+                    // a character literal is reported. Through the closing quote; an
                     // escape's next byte never closes it, so '\'' ends at
                     // its third quote.
                     auto close = position + (byte ? 2 : 1);
@@ -1312,6 +1312,12 @@ InspectedValue Adapter::expression(std::string_view text, const FrameRef& select
                     }
                     if (tokens.size() != 2 || !(is_character_literal(tokens.front()) || is_byte_literal(tokens.front())))
                         throw std::runtime_error("invalid character literal");
+                    // A character literal is retired (E0290): the
+                    // evaluator has no expected type, so it names the
+                    // byte literal and evaluates nothing.
+                    if (!byte)
+                        throw std::runtime_error("a character literal is retired; write the byte literal " +
+                                                 byte_literal_spelling(literal));
                     position += width;
                     const auto value = decode_character_literal(literal);
                     result = {{type(nvr::TypeKind::Unsigned, 64), value, true, std::to_string(value), 0}};

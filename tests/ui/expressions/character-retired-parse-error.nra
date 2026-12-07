@@ -1,0 +1,5 @@
+// After a parse error lowering does not run: every character literal is
+// E0290 without a fix, in order with the parse error.
+let before = 'A';
+let broken = ;
+let after = '\u{41}';

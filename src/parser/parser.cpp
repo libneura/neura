@@ -10,12 +10,38 @@
 #include <array>
 #include <charconv>
 #include <functional>
+#include <map>
 #include <cstddef>
 #include <string_view>
 #include <utility>
 
 namespace neura {
 namespace {
+
+// The character literals of the file being parsed (E0290), by offset, with
+// their text; installed by Parser::file. A speculative parse may note a
+// literal again.
+thread_local std::map<std::size_t, std::pair<Span, std::string>>* character_sites = nullptr;
+
+void note_character_tokens(const std::vector<Token>& tokens) {
+    for (const auto& token : tokens) {
+        if (is_character_literal(token)) character_sites->try_emplace(token.span.offset, token.span, token.text);
+        if (!token.parts) continue;
+        for (const auto& part : *token.parts) {
+            note_character_tokens(part.tokens);
+            for (const auto& nested : part.specification) note_character_tokens(nested.tokens);
+        }
+    }
+}
+
+// E0290 without a fix: lowering, which knows the literal's type, did not
+// run. `--syntax-only` names the typed fix it cannot make.
+Diagnostic untyped_character_literal(const Span& span, std::string_view text) {
+    return retired_character_literal(span, text, nullptr,
+                                     "the fix comes from lowering, which knows the literal's type; it did not run "
+                                     "on this file")
+        .arg("fix", "typed");
+}
 
 class Parser {
 public:
@@ -72,6 +98,13 @@ public:
     ParsedFile file(std::vector<Diagnostic>* diagnostics = nullptr) {
         ParsedFile result;
         result.file = current().span.file;
+        std::map<std::size_t, std::pair<Span, std::string>> sites;
+        const auto outer_sites = std::exchange(character_sites, &sites);
+        struct Restore {
+            decltype(character_sites) previous;
+            ~Restore() { character_sites = previous; }
+        } restore{outer_sites};
+        note_character_tokens(tokens_);
         while (!at_end()) {
             const auto start = cursor_;
             try {
@@ -87,11 +120,28 @@ public:
                 break;
             }
         }
-        if (!errors_.empty()) {
-            if (diagnostics) diagnostics->insert(diagnostics->end(), errors_.begin(), errors_.end());
-            else {
-                auto first = errors_.front();
-                for (std::size_t i = 1; i < errors_.size(); ++i) first.also(errors_[i]);
+        // Every character literal is E0290 (docs/diagnostics/E0290.md).
+        // Lowering reports it, with the fix its type gives; when the parse
+        // fails, or for a caller that does not lower, it is reported here
+        // without a fix, beside the file's other errors and in source order.
+        for (const auto& [offset, site] : sites) result.character_literals.push_back(site.first);
+        if (!errors_.empty() || diagnostics) {
+            // The file's errors keep their order; each literal goes before
+            // the first of them that lies after it.
+            std::vector<Diagnostic> found;
+            auto site = sites.begin();
+            for (const auto& error : errors_) {
+                for (; site != sites.end() && site->first < error.span.offset; ++site)
+                    found.push_back(untyped_character_literal(site->second.first, site->second.second));
+                found.push_back(error);
+            }
+            for (; site != sites.end(); ++site)
+                found.push_back(untyped_character_literal(site->second.first, site->second.second));
+            if (diagnostics) {
+                diagnostics->insert(diagnostics->end(), found.begin(), found.end());
+            } else {
+                auto first = found.front();
+                for (std::size_t i = 1; i < found.size(); ++i) first.also(found[i]);
                 throw first;
             }
         }
@@ -3818,6 +3868,7 @@ private:
             const nesting::Level level(current().span);
             const auto op = advance().text;
             auto operand = unary(branch_keyword);
+            if (operand.character) operand.character_wrapped = true;
             if (const auto* access = optional_access(operand))
                 throw Diagnostic(*access->operator_span, "malformed optional access: '?.' takes no '" + op + "'")
                     .with_code("E0233").label("an optional access gives a value, not a place");
@@ -3833,6 +3884,7 @@ private:
             const auto operator_span = token.span;
             if (word) retired_not(operator_span);
             auto operand = unary(branch_keyword);
+            if (operand.character) operand.character_wrapped = true;
             auto result = make_expression(Expr::Kind::Unary, span_from(start), word ? std::string("!") : token.text);
             if (word) {
                 result.spelled_not = true;
@@ -3925,7 +3977,11 @@ private:
     Expr postfix(std::string_view branch_keyword) {
         const nesting::Window window;
         const auto start = cursor_;
-        return propagation(start, postfix_tail(start, primary(branch_keyword)));
+        auto operand = primary(branch_keyword);
+        // `b'A' as T` binds looser than what follows the literal here.
+        if (operand.character && (at(".") || at("?.") || at("[") || at("(") || at("?") || at("++") || at("--")))
+            operand.character_wrapped = true;
+        return propagation(start, postfix_tail(start, std::move(operand)));
     }
 
     // A postfix `?` (docs/design/Matching030.md) is decided by the next
@@ -4628,6 +4684,19 @@ Parsing::Parsing() : outermost_(state.parsers == 0) {
 Parsing::~Parsing() { --state.parsers; }
 
 } // namespace nesting
+
+void note_character_literals(const std::vector<Token>& tokens) {
+    if (character_sites) note_character_tokens(tokens);
+}
+
+void attach_character_literals(Diagnostic& error, const std::vector<ParsedFile>& files) {
+    for (const auto& file : files) {
+        for (const auto& site : file.character_literals) {
+            const auto text = source_text(site);
+            error.also(untyped_character_literal(site, text.value_or("'?'")));
+        }
+    }
+}
 
 ParsedFile parse(const std::vector<Token>& tokens, std::vector<std::size_t>* tag_sigils) {
     if (tokens.empty() || tokens.back().kind != TokenKind::End) {

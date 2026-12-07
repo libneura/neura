@@ -3455,6 +3455,37 @@ IrNode Lowering::allocate(const Expr& expr, Context& context, const IrType* targ
     return finish_call(std::move(result));
 }
 
+// A retired character literal that lowering typed (E0290): the text that
+// replaces it, `b'A'` for a `byte` and `b'A' as T` for another integer type,
+// in parentheses where an operator or a postfix binds the literal. It is a
+// note in the sink, so a path that lowering abandons drops it; lower()
+// gathers the notes into one fix per literal.
+void note_character_typing(const Expr& expr, const IrType& type) {
+    auto* sink = DiagnosticSink::current();
+    const auto text = source_text(expr.span);
+    if (!sink || !text) return;
+    auto fix = byte_literal_spelling(*text);
+    if (type.name != uint8_type.name) {
+        fix += " as " + type.name;
+        if (expr.character_wrapped) fix = "(" + fix + ")";
+    }
+    auto typing = Diagnostic(expr.span, "the character literal is written " + fix).with_code("E0290");
+    typing.arg("fix", fix);
+    typing.edit().severity = Severity::Note;
+    sink->report(std::move(typing));
+}
+
+// A retired character literal whose typed fix would not compile where it
+// stands (E0290): lower() reports it without a fix, with `reason`.
+void decline_character_fix(const Expr& expr, const std::string& reason) {
+    auto* sink = DiagnosticSink::current();
+    if (!sink) return;
+    auto declined = Diagnostic(expr.span, "the character literal has no fix here").with_code("E0290");
+    declined.arg("declined", reason);
+    declined.edit().severity = Severity::Note;
+    sink->report(std::move(declined));
+}
+
 IrNode Lowering::number(const Expr& expr, const IrType* expected, const Span* signed_span) {
     const bool floating = expr.kind == ExprKind::Float;
     auto kind = floating ? TypeKind::Float : TypeKind::Integer;
@@ -3508,6 +3539,7 @@ IrNode Lowering::number(const Expr& expr, const IrType* expected, const Span* si
         throw error;
     }
     if (negative && !signed_integer) result.text = expr.text;
+    if (expr.character) note_character_typing(expr, result.type);
     return result;
 }
 
@@ -7192,21 +7224,78 @@ IrProgram lower(const std::vector<ParsedFile>& files) {
     return lower(files, {});
 }
 
+// Every retired character literal of `files` (E0290), with the fix that the
+// typings lowering noted at or after `mark` give it: one text per literal.
+// A literal that lowering did not reach (a generic body that is never
+// instantiated, code after an error that stopped lowering), or that it
+// typed in ways that give different texts, has no fix.
+std::vector<Diagnostic> retired_character_literals(const std::vector<ParsedFile>& files, DiagnosticSink* sink,
+                                                   std::size_t mark) {
+    std::map<std::pair<std::string, std::size_t>, std::set<std::string>> typed;
+    std::map<std::pair<std::string, std::size_t>, std::string> declined;
+    if (sink)
+        for (const auto& note : sink->take_notes(mark, "E0290")) {
+            if (const auto* fix = note.argument("fix")) typed[{note.span.file, note.span.offset}].insert(*fix);
+            if (const auto* reason = note.argument("declined")) declined[{note.span.file, note.span.offset}] = *reason;
+        }
+    std::vector<Diagnostic> result;
+    for (const auto& file : files) {
+        for (const auto& site : file.character_literals) {
+            const auto text = source_text(site).value_or("'?'");
+            const auto found = typed.find({site.file, site.offset});
+            if (const auto reason = declined.find({site.file, site.offset}); reason != declined.end()) {
+                result.push_back(retired_character_literal(site, text, nullptr, reason->second));
+            } else if (found == typed.end()) {
+                result.push_back(retired_character_literal(
+                    site, text, nullptr, "lowering did not reach this literal, so the type that its fix depends on is "
+                                         "not known"));
+            } else if (found->second.size() == 1) {
+                result.push_back(retired_character_literal(site, text, &*found->second.begin()));
+            } else {
+                std::string texts;
+                for (const auto& fix : found->second) texts += (texts.empty() ? "" : " and ") + fix;
+                result.push_back(retired_character_literal(
+                    site, text, nullptr, "lowering gives this literal more than one type, so no one text replaces "
+                                         "it: " + texts));
+            }
+        }
+    }
+    return result;
+}
+
 IrProgram lower(const std::vector<ParsedFile>& files, LinkedImports linked, std::size_t proof_fuel) {
     auto* sink = DiagnosticSink::current();
     const auto mark = sink ? sink->size() : 0;
+    // The retired character literals are gathered once, at the end of
+    // lowering or at the error that stops it.
+    bool characters_taken = false;
+    const auto characters = [&] {
+        characters_taken = true;
+        return retired_character_literals(files, sink, mark);
+    };
     // An error that stops lowering carries the retired forms reported
     // before it, each once and in source order after it, so that they
     // are not lost and not printed again from the sink.
     const auto with_retired_forms = [&](Diagnostic& error) {
-        if (!sink) return;
-        sink->deduplicate(mark);
-        auto deferred = sink->take_deferred(mark);
-        sort_by_source(deferred);
-        for (auto& retired : deferred) error.also(std::move(retired));
+        auto retired = characters_taken ? std::vector<Diagnostic>{} : characters();
+        if (sink) {
+            sink->deduplicate(mark);
+            auto deferred = sink->take_deferred(mark);
+            retired.insert(retired.end(), std::make_move_iterator(deferred.begin()),
+                           std::make_move_iterator(deferred.end()));
+        }
+        sort_by_source(retired);
+        for (auto& form : retired) error.also(std::move(form));
     };
     try {
         auto program = Lowering{}.run(files, std::move(linked), proof_fuel);
+        // A program with a retired character literal is never returned.
+        if (auto retired = characters(); !retired.empty()) {
+            sort_by_source(retired);
+            auto error = std::move(retired.front());
+            for (std::size_t index = 1; index < retired.size(); ++index) error.also(std::move(retired[index]));
+            throw error;
+        }
         insert_polls(program);
         return program;
     } catch (const MissingPrimitiveWrapper&) {

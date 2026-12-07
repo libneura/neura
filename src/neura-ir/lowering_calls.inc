@@ -335,6 +335,15 @@ void Lowering::record_defaults(SymbolId function, const Declaration& decl, Conte
         };
         if (!default_shape(written)) throw not_constant();
         auto lowered = value(written, context, &type);
+        // A retired character literal as the default of a parameter that
+        // is not a `byte`: its fix `b'A' as T` is not a constant (E0485),
+        // so it gets none (E0290).
+        const Expr* character = written.character ? &written
+                              : written.kind == ExprKind::Unary && written.operands.front().character
+                                  ? &written.operands.front() : nullptr;
+        if (character && type.name != uint8_type.name)
+            decline_character_fix(*character, "a default is a constant, and 'b'A' as T' is not one; write the "
+                                              "integer that the literal stands for");
         auto& target = symbol(params[i]);
         std::uint64_t kind = 0;
         IrAttributeValue literal;

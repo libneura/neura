@@ -1,0 +1,4 @@
+// A character literal after an error that stops lowering is still E0290,
+// without a fix, with the byte literal as help.
+let wrong: string = 3;
+let after = 'B';

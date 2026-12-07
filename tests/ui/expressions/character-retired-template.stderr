@@ -1,0 +1,45 @@
+error[E0290]: a character literal is retired; write a byte literal
+ --> $DIR/character-retired-template.nra:5:15
+  |
+5 |     <p title={'}'.to_string()}>{'"'.to_string()}</p>
+  |               ^^^ write b'}'
+  |
+help: write the byte literal
+  |
+5 |     <p title={b'}'.to_string()}>{'"'.to_string()}</p>
+  |               ~~~~
+
+error[E0290]: a character literal is retired; write a byte literal
+ --> $DIR/character-retired-template.nra:5:33
+  |
+5 |     <p title={'}'.to_string()}>{'"'.to_string()}</p>
+  |                                 ^^^ write b'"'
+  |
+help: write the byte literal
+  |
+5 |     <p title={'}'.to_string()}>{b'"'.to_string()}</p>
+  |                                 ~~~~
+
+error[E0290]: a character literal is retired; write a byte literal
+ --> $DIR/character-retired-template.nra:6:10
+  |
+6 |     @if ('{' == 123 // a comment
+  |          ^^^ write b'{'
+  |
+help: write the byte literal
+  |
+6 |     @if (b'{' == 123 // a comment
+  |          ~~~~
+
+error[E0290]: a character literal is retired; write a byte literal
+ --> $DIR/character-retired-template.nra:8:13
+  |
+8 |         <p>{'}' // a comment
+  |             ^^^ write b'}'
+  |
+help: write the byte literal
+  |
+8 |         <p>{b'}' // a comment
+  |             ~~~~
+
+For more information about this error, try `neura explain E0290`.

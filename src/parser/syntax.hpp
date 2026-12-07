@@ -179,6 +179,10 @@ struct Expr {
     // literal, b'A', whose text is its value in decimal and whose
     // literal_type is `byte`, whatever the context.
     bool byte_literal{};
+    // A character literal that a prefix operator applies to, or that a
+    // member access, index, call, `?` or postfix update follows: its typed
+    // fix `b'A' as T` is written in parentheses (E0290).
+    bool character_wrapped{};
     // docs/design/Expressions030.md, Ranges with `..=` and String chains. A
     // Range holds two or more bounds and then, when `step_colon` is set, the
     // step written after that colon. `range_operators` are the `..` and `..=`
@@ -615,7 +619,21 @@ struct ParsedFile {
     std::vector<ResolvedImport> imports;
     std::string library_path{};
     std::optional<Span> untyped_variadic{};
+    // The retired character literals of the file (E0290), in source order:
+    // every character-literal token, those of interpolated strings' and
+    // templates' holes included. Lowering reports each one, with a fix
+    // where it typed the literal.
+    std::vector<Span> character_literals{};
 };
+
+// Records the character literals among `tokens` (their holes' tokens
+// included) for the file that the parser is reading, if any: the template
+// parser calls it for the tokens of each hole and head.
+void note_character_literals(const std::vector<Token>& tokens);
+// E0290 without a fix for each character literal of `files`, each attached
+// to `error` (an error that stops the load before lowering, which would
+// have reported them).
+void attach_character_literals(Diagnostic& error, const std::vector<ParsedFile>& files);
 
 // When requested, records the byte offsets of tag sigils for source tools.
 // A speculative parse may record an offset more than once.

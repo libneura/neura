@@ -469,7 +469,7 @@ private:
         if (text == "\xE2\x80\x9C" || text == "\xE2\x80\x9D") // U+201C, U+201D
             error.suggest("use an ASCII double quote", invalid, "\"", Applicability::MaybeIncorrect);
         else if (text == "\xE2\x80\x98" || text == "\xE2\x80\x99") // U+2018, U+2019
-            error.note("a character literal uses the ASCII quote ', as in 'a', and a string uses '\"'");
+            error.note("a byte literal uses the ASCII quote ', as in b'a', and a string uses '\"'");
         else if (text == "\xE2\x88\x92" || text == "\xE2\x80\x93") // U+2212, U+2013
             error.suggest("use an ASCII minus sign", invalid, "-", Applicability::MaybeIncorrect);
         else if (text == "\xC2\xA0") // U+00A0
@@ -1151,6 +1151,37 @@ std::uint8_t decode_character_literal(std::string_view literal) {
     // The lexer accepted the literal, so its escape is valid and, for a
     // Unicode escape, at most U+00FF.
     return static_cast<std::uint8_t>(read_escape(text).value);
+}
+
+std::string byte_literal_spelling(std::string_view literal) {
+    std::string result = "b";
+    for (std::size_t i = 0; i < literal.size(); ++i) {
+        if (literal[i] == '\\' && i + 1 < literal.size() && literal[i + 1] == 'u') {
+            const auto read = read_escape(literal.substr(i));
+            result += "\\x" + hex_digits(read.value, 2);
+            i += read.width - 1;
+            continue;
+        }
+        if (literal[i] == '\\' && i + 1 < literal.size()) result += literal[i++];
+        result += literal[i];
+    }
+    return result;
+}
+
+Diagnostic retired_character_literal(const Span& span, std::string_view literal, const std::string* fix,
+                                     const std::string& reason) {
+    const auto spelling = byte_literal_spelling(literal);
+    auto error = Diagnostic(span, "a character literal is retired; write a byte literal").with_code("E0290");
+    if (fix) {
+        error.label("write " + *fix)
+            .suggest("write the byte literal", span, *fix, Applicability::MachineApplicable);
+        return error;
+    }
+    error.label("write " + spelling + ", with 'as' where the literal stands for another integer type")
+        .help("write " + spelling + " where the literal is a 'byte', and " + spelling +
+              " as T where it stands for another integer type T, as in " + spelling + " as int32");
+    if (!reason.empty()) error.note(reason);
+    return error;
 }
 
 std::string numeric_literal_text(const Token& token) {

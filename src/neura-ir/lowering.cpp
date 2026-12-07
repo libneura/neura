@@ -1810,6 +1810,17 @@ void note_reference_mark(const Expr& source, bool bound) {
     sink->report(std::move(typing));
 }
 
+// A place bound as a reference without '&' in an argument, an initializer,
+// a returned value or an arrow body (E0286): a note in the sink, so a path
+// that lowering abandons drops it; lower() reports each position once.
+void note_missing_reference_mark(const Expr& source) {
+    auto* sink = DiagnosticSink::current();
+    if (!sink) return;
+    auto typing = Diagnostic(source.span, "the place is bound as a reference").with_code("E0286");
+    typing.edit().severity = Severity::Note;
+    sink->report(std::move(typing));
+}
+
 // A '&' before what is not a place (E0293), which has no fix.
 Diagnostic reference_mark_not_place(const Expr& source) {
     return Diagnostic(source.span, "'&' stands before something that is not a place").with_code("E0293")
@@ -1820,7 +1831,14 @@ Diagnostic reference_mark_not_place(const Expr& source) {
 // argument, a '&T' initializer or a returned value. A '&' before what is
 // not a place is E0293.
 IrNode Lowering::bind_written_reference(const Expr& source, IrNode place, const IrType& type) {
-    if (!source.reference_mark) return bind_reference(std::move(place), type);
+    if (!source.reference_mark) {
+        // A call returns a reference that no place holds; any other value
+        // bound here is a place, which '&' marks (E0286).
+        const bool place_bound = place.type != type || place.op == IrOp::Load || place.op == IrOp::Field;
+        auto result = bind_reference(std::move(place), type);
+        if (source.reference_position && place_bound) note_missing_reference_mark(source);
+        return result;
+    }
     note_reference_mark(source, true);
     // A reference already: a variable or a field holds it, while a call
     // returns one that no place holds.
@@ -7559,6 +7577,26 @@ std::vector<Diagnostic> retired_character_literals(const std::vector<ParsedFile>
     return result;
 }
 
+// Every place that lowering bound as a reference without '&' at or after
+// `mark` (E0286), once per position, with the fix that writes '&'.
+std::vector<Diagnostic> missing_reference_marks(DiagnosticSink* sink, std::size_t mark) {
+    std::map<std::pair<std::string, std::size_t>, Span> found;
+    if (sink)
+        for (const auto& note : sink->take_notes(mark, "E0286"))
+            found.emplace(std::pair{note.span.file, note.span.offset}, note.span);
+    std::vector<Diagnostic> result;
+    for (const auto& [position, span] : found) {
+        auto error = Diagnostic(span, "a place bound as a reference is written with '&'").with_code("E0286")
+                         .label("bound as a reference here");
+        if (const auto at = source_span(span.file, span.offset, 0))
+            error.suggest("write '&' before it", {{*at, "&"}}, Applicability::MachineApplicable);
+        else
+            error.help("write '&' before it");
+        result.push_back(std::move(error));
+    }
+    return result;
+}
+
 // Every '&' that lowering reached at or after `mark` and never bound as a
 // reference (E0293), once per position. Its fix removes the '&' and the
 // spaces after it.
@@ -7743,6 +7781,8 @@ IrProgram lower(const std::vector<ParsedFile>& files, LinkedImports linked, std:
         auto retired = retired_character_literals(files, sink, mark);
         auto tuples = retired_bracket_tuples(sink, mark);
         auto marks = unbound_reference_marks(sink, mark);
+        auto missing = missing_reference_marks(sink, mark);
+        marks.insert(marks.end(), std::make_move_iterator(missing.begin()), std::make_move_iterator(missing.end()));
         tuples.insert(tuples.end(), std::make_move_iterator(marks.begin()), std::make_move_iterator(marks.end()));
         auto chains = retired_comparison_chains(files, sink, mark);
         tuples.insert(tuples.end(), std::make_move_iterator(chains.begin()), std::make_move_iterator(chains.end()));

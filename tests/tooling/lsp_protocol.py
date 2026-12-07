@@ -1302,6 +1302,40 @@ class LanguageServerTests(unittest.TestCase):
         self.assertEqual([edit['newText'] for edit in fix(3, 12)],
                          ['const chain_subject = next();\n    ', 'chain_subject', '&& chain_subject !='])
 
+    def test_missing_reference_mark_is_published_with_its_fix(self):
+        # A place bound as a reference without '&' is E0286, one diagnostic
+        # for each position; its quick fix writes '&' before the place, and
+        # a '&' before a by-value argument is E0293, whose fix removes it.
+        path = self.root / 'references.nra'
+        source = ("let increment = func(value: &int) {\n"
+                  "    ++value;\n"
+                  "};\n"
+                  "let shown = func(value: int) -> string => value.to_string();\n"
+                  "let run = func {\n"
+                  "    let count = 1;\n"
+                  "    increment(count);\n"
+                  "    let text = shown(&count);\n"
+                  "};\n")
+        self.client.open(path, source)
+        self.client.request('textDocument/documentSymbol', params(path))
+        diagnostics = [n['params']['diagnostics'] for n in self.client.notifications
+                       if n.get('method') == 'textDocument/publishDiagnostics'
+                       and n['params']['uri'] == path.as_uri()][-1]
+        self.assertEqual([(d['code'], d['range']['start']) for d in diagnostics],
+                         [('E0286', {'line': 6, 'character': 14}), ('E0293', {'line': 7, 'character': 21})])
+
+        def fix(line, character):
+            position = {'line': line, 'character': character}
+            actions = self.client.request('textDocument/codeAction', {
+                **params(path), 'range': {'start': position, 'end': position},
+                'context': {'diagnostics': diagnostics}})
+            return [(edit['range']['start'], edit['newText'])
+                    for action in actions if action['kind'] == 'quickfix' and 'edit' in action
+                    for change in action['edit']['documentChanges'] for edit in change['edits']]
+
+        self.assertEqual(fix(6, 15), [({'line': 6, 'character': 14}, '&')])
+        self.assertEqual(fix(7, 21), [({'line': 7, 'character': 21}, '')])
+
 
     def test_tuples_in_parentheses_in_the_editor(self):
         # docs/lang/Types.md, Tuples: a destructured name has its definition,

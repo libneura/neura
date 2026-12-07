@@ -1,0 +1,38 @@
+// E0286: a place bound as a reference is written with '&', in each position:
+// an argument (with a label, after a comment, and a reference already held),
+// a '&T' initializer and field, a value returned from a '&T' function in a
+// 'return' and an arrow body, and in an interpolated and a template hole. A
+// plain argument that a by-value overload takes, and a reference that a call
+// returns, are not places bound here and need none.
+import Std.Ui as ui;
+let total: int = 3;
+let increment = func(value: &int) {
+    ++value;
+};
+let shown = func(value: &int) -> string => value.to_string();
+let choose = func(value: int) -> string => "value"
+    or func(value: &int) -> string => "reference";
+let kept = func -> &int => total;
+let again = func -> &int {
+    return total;
+};
+let Holder = class (
+    let backing: int = 5;
+    export let alias: &int = backing;
+);
+let run = func {
+    let count = 1;
+    increment(count);
+    increment(value: count);
+    increment( // a comment
+        count);
+    let alias: &int = count;
+    increment(alias);
+    let text = $"{shown(count)}";
+    let by_value = choose(count);
+    let held = choose(alias);
+    let returned: &int = kept();
+};
+let view = html(count: int) {
+    <p>{shown(count)}</p>
+};

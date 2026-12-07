@@ -861,8 +861,8 @@ export let Wire = module (
             // - . _ ~ ! $ & ' ( ) * + , ; = % : [ ]
             if (!alnum && !(b == 45 || b == 46 || b == 95 || b == 126 || b == 33 || b == 36 || b == 38 || b == 39 || b == 40 || b == 41 || b == 42 || b == 43 || b == 44 || b == 59
                 || b == 61 || b == 37 || b == 58 || b == 91 || b == 93)) {
-                    return false;
-                }
+                return false;
+            }
         }
         return true;
     };

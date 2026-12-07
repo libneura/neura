@@ -109,8 +109,8 @@ export let Commands = module (
             }
             generation_count += 1;
             last generation = generation_count;
-            const [results, outcomes, _] = channels.open<Finished<O>>(1);
-            const [_, stop, stopping] = channels.open<int>(0);
+            const (results, outcomes, _) = channels.open<Finished<O>>(1);
+            const (_, stop, stopping) = channels.open<int>(0);
             last job = work;
             last self = instance;
             last ticket = root.launch(
@@ -209,7 +209,7 @@ export let Commands = module (
             trap_with_message("Std.Ui.Commands.run is already running for this root");
         }
         scope (tasks) {
-            const [done, completions, _] = channels.open<uint64>(1024);
+            const (done, completions, _) = channels.open<uint64>(1024);
             while (true) {
                 let next = root.next_launch();
                 while (next != nil) {

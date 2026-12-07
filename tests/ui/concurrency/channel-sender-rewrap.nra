@@ -2,6 +2,6 @@
 // element type (E0407): only `open` makes an end.
 import Std.Concurrent.Channel as channels;
 let run = func() {
-    let [out, incoming, closer] = channels.open<uint32>(4);
+    let (out, incoming, closer) = channels.open<uint32>(4);
     let texts = new channels.Sender<string>(out.select_handle());
 };

@@ -27,7 +27,7 @@ let collatz = func(start: int) -> int {
     return steps;
 };
 
-let describe = func(shape: Shape) -> [string, int] => match (shape) {
+let describe = func(shape: Shape) -> (string, int) => match (shape) {
     Shape.Dot => ["dot", 0],
     Shape.Circle(radius) => ["circle", scale * radius * radius],
     Shape.Box { width, height } => ["box", width * height],
@@ -56,7 +56,7 @@ export let Main = module : program.Entry (
         console.print_line(line);
 
         let shapes: Shape[] = [Shape.Dot, Shape.Circle(2), Shape.Box { width: 3, height: 4 }];
-        for (let pair: [string, int] in parallel.map<Shape, [string, int]>(shapes, describe, parallel.limits(100000, 100000))) {
+        for (let pair: (string, int) in parallel.map<Shape, (string, int)>(shapes, describe, parallel.limits(100000, 100000))) {
             console.print_line(pair[0] + " " + pair[1].to_string());
         }
         for (let shape: Shape in parallel.map<Shape, Shape>(shapes, grow, parallel.limits(100000, 100000))) {

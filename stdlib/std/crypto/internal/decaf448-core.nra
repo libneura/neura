@@ -43,7 +43,7 @@ export let Decaf448Core = module (
 
         // RFC 9496 §5.2 gives an absolute square root of u/v or, when nonsquare, of -u/v.
 
-        let sqrt_ratio = func(u, v: uint32[list]) -> [uint32, uint32[list]] {
+        let sqrt_ratio = func(u, v: uint32[list]) -> (uint32, uint32[list]) {
             last root = field.mul(u, field.pow(field.mul(u, v), exponent));
             last check = field.mul(v, field.sqr(root));
             return [mp.equal(check, u), absolute(root)];
@@ -83,7 +83,7 @@ export let Decaf448Core = module (
             last d_ss = f.mul(d, ss);
             last twice_d_ss = f.add(d_ss, d_ss);
             last u2 = f.sub(u1_squared, f.add(twice_d_ss, twice_d_ss));
-            let [square, inverse] = sqrt_ratio(f.one, f.mul(u2, u1_squared));
+            let (square, inverse) = sqrt_ratio(f.one, f.mul(u2, u1_squared));
             if (square != 1) {
                 return Optional<edwards.Point>.None;
             }
@@ -100,7 +100,7 @@ export let Decaf448Core = module (
             last z = f.sqr(point.z);
             last t = f.mul(point.x, point.y);
             last u1 = f.mul(f.add(x, t), f.sub(x, t));
-            let [_, inverse] = sqrt_ratio(f.one, f.mul(f.mul(u1, one_minus_d), f.sqr(x)));
+            let (_, inverse) = sqrt_ratio(f.one, f.mul(f.mul(u1, one_minus_d), f.sqr(x)));
             last ratio = absolute(f.mul(f.mul(inverse, u1), sqrt_minus_d));
             last u2 = f.sub(f.mul(f.mul(invsqrt_minus_d, ratio), z), t);
             last s = absolute(f.mul(f.mul(f.mul(one_minus_d, inverse), x), u2));
@@ -115,7 +115,7 @@ export let Decaf448Core = module (
             last r_plus_one = f.add(r, f.one);
             last u0 = f.mul(d, r_minus_one);
             last u1 = f.mul(f.add(u0, f.one), f.sub(u0, r));
-            let [square, root] = sqrt_ratio(one_minus_two_d, f.mul(r_plus_one, u1));
+            let (square, root) = sqrt_ratio(one_minus_two_d, f.mul(r_plus_one, u1));
             last v = mp.select(square, root, f.mul(input, root));
             last sign = mp.select(square, f.one, f.neg(f.one));
             last s = f.mul(v, r_plus_one);

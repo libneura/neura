@@ -113,9 +113,9 @@ export let Abi = module (
         export last target: Target;
         export last size: int;
         export last alignment: int;
-        export last offsets: [string, int][list];
+        export last offsets: (string, int)[list];
 
-        export let init = func(on: Target, bytes: int, align: int, at: [string, int][list]) {
+        export let init = func(on: Target, bytes: int, align: int, at: (string, int)[list]) {
             target = on;
             size = bytes;
             alignment = align;
@@ -226,7 +226,7 @@ export let Abi = module (
         }
         let offset = 0;
         let alignment = 1;
-        last offsets: [string, int][list] = new;
+        last offsets: (string, int)[list] = new;
         for (let member in shape.members) {
             last size = member_size(member, on);
             last align = member_align(member, on);
@@ -244,7 +244,7 @@ export let Abi = module (
     export let classify = func(shape: CStruct, on: Target) -> ArgumentClass[list] {
         last result: ArgumentClass[list] = new;
         last described = layout(shape, on);
-        last scalars: [CType, int][list] = new;
+        last scalars: (CType, int)[list] = new;
         flatten(shape, on, 0, scalars);
         if (on.convention == CallingConvention.SystemV64) {
             if (described.size > 16 || !naturally_aligned(scalars, on)) {
@@ -294,7 +294,7 @@ export let Abi = module (
         (if (member.nested == nil) size_of(member.scalar, on) else layout(member.nested, on).size) * member.count;
 
     // Every scalar of a struct with its byte offset, nested structs and arrays expanded.
-    let flatten = func(shape: CStruct, on: Target, base: int, into: [CType, int][list]) {
+    let flatten = func(shape: CStruct, on: Target, base: int, into: (CType, int)[list]) {
         last described = layout(shape, on);
         for (let i in 0 .. shape.members.length) {
             last member = shape.members[i];
@@ -309,7 +309,7 @@ export let Abi = module (
         }
     };
 
-    let naturally_aligned = func(scalars: [CType, int][list], on: Target) -> bool {
+    let naturally_aligned = func(scalars: (CType, int)[list], on: Target) -> bool {
         for (let entry in scalars) {
             if (entry[1] % align_of(entry[0], on) != 0) {
                 return false;
@@ -318,7 +318,7 @@ export let Abi = module (
         return true;
     };
 
-    let homogeneous_float = func(scalars: [CType, int][list]) -> bool {
+    let homogeneous_float = func(scalars: (CType, int)[list]) -> bool {
         if (scalars.length == 0 || !is_float(scalars[0][0])) {
             return false;
         }

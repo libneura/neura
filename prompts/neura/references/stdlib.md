@@ -384,7 +384,7 @@ let App = module:program.Entry (
                 return program.ExitCode.Failure;
             },
         }
-        let members: [string, json.JsonValue][list] = new;
+        let members: (string, json.JsonValue)[list] = new;
         members.append(["ok", json.JsonValue.Boolean(true)]);
         members.append(["count", json.number_of_int64(3)]);
         console.print_line(json.write(json.JsonValue.Object(members)));

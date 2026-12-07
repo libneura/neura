@@ -4,6 +4,6 @@ let Shape = class ( export let sides: int = 0; );
 import Std.Concurrent.Channel as channels;
 let make = func() {
     scope {
-        let [out, input, closer] = channels.open<any>(4);
+        let (out, input, closer) = channels.open<any>(4);
     }
 };

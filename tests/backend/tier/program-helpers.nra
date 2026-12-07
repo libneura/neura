@@ -104,7 +104,7 @@ let ProgramHelpers = module:program.Entry (
             if (i % 2 == 1) {
                 bytes.append(255);
             }
-            let [valid, text] = string.from_utf8(bytes);
+            let (valid, text) = string.from_utf8(bytes);
             if (valid) {
                 total = total + (text.byte_length as int64);
             } else {

@@ -384,7 +384,7 @@ let has = text.contains("world");
 let trimmed = "  x ".trim();
 let number = 42.to_string();
 let joined = "n=" + number;
-let [ok, decoded] = string.from_utf8([104 as uint8, 105 as uint8]);
+let (ok, decoded) = string.from_utf8([104 as uint8, 105 as uint8]);
 ```
 
 - `string` has a few built-in members (`byte_length`, `byte_at`, `slice`) and many more through the `Std.Core.String` companion (`substring`, `split`, `contains`, `starts_with`, `trim`, `replace`, `to_upper_case`, `lines`, `matches`, `formatted`, ...). See [Primitive companions](#primitive-companions).
@@ -395,16 +395,16 @@ let [ok, decoded] = string.from_utf8([104 as uint8, 105 as uint8]);
 
 <!-- example: check -->
 ```neura
-let measure = func -> [int, float64] {
+let measure = func -> (int, float64) {
     return [42, 0.5];
 };
 
-let [count, weight] = measure();
-const [label, _] = ["answer", count];   // `_` skips an element
-let pair: [string, float64] = [label, weight];
+let (count, weight) = measure();
+const (label, _) = ["answer", count];   // `_` skips an element
+let pair: (string, float64) = [label, weight];
 let description = pair[0];              // index with an integer literal
-let [width, height] = 640, 480;         // one value per name
-let [name, scale]: [string, float64] = "zoom", 2.0;   // each value gets its element type
+let (width, height) = 640, 480;         // one value per name
+let (name, scale): (string, float64) = "zoom", 2.0;   // each value gets its element type
 ```
 
 With two or more values after `=`, there is one per name (`E0436` otherwise), evaluated left to right before any name is bound. Tuple elements are immutable. A bracket literal is a tuple when the expected type is a tuple or it is on the right of a destructuring declaration; otherwise it is an array.
@@ -534,7 +534,7 @@ let bump = func -> int {
     return gauge.readings;                    // calls the getter
 };
 
-let [low, high]: [Gauge, int] = new, 10;      // typed, listed destructuring
+let (low, high): (Gauge, int) = new, 10;      // typed, listed destructuring
 let point: class (
     export let x: int = 0;
     export let y: int = 0;

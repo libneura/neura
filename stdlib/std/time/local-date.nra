@@ -138,7 +138,7 @@ export let LocalDate = module (
         if (epoch_day < calendar.MinEpochDay || epoch_day > calendar.MaxEpochDay) {
             trap_with_message("invalid argument: date out of range");
         }
-        let [year, month, day] = calendar.civil_of(epoch_day);
+        let (year, month, day) = calendar.civil_of(epoch_day);
         return new(year as int, month, day);
     };
 
@@ -149,7 +149,7 @@ export let LocalDate = module (
     .[NoDiscard, Pure, ThreadSafe]
     export let parse = func(text: string) -> result.Result<LocalDate> {
         last scan = new calendar.Scanner(text);
-        let [year, month, day] = calendar.read_date(scan);
+        let (year, month, day) = calendar.read_date(scan);
         scan.finish();
         return unless (scan.ok()) result.Result<LocalDate>.Err(scan.failure());
         return result.Result<LocalDate>.Ok(new LocalDate(year as int, month, day));

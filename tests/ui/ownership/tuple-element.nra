@@ -13,6 +13,6 @@ let make = func -> UniquePointer<Point> {
 };
 
 let run = func -> int64 {
-    let pair: [UniquePointer<Point>, int64] = [make(), 1];
+    let pair: (UniquePointer<Point>, int64) = [make(), 1];
     return 0;
 };

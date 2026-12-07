@@ -34,7 +34,7 @@ let table_owner = func(incoming: channels.Receiver<Lookup>) {
 };
 
 let request = func(index: int, owner: channels.Sender<Lookup>, results: channels.Sender<int>) {
-    let [reply, answer, closer] = channels.open<int>(1);
+    let (reply, answer, closer) = channels.open<int>(1);
     owner.send(Lookup.Get { key: index % 256, reply: reply });
     let value = match (answer.receive()) {
         channels.Received.Value(found) => found,
@@ -50,7 +50,7 @@ let request = func(index: int, owner: channels.Sender<Lookup>, results: channels
 // for the collector.
 let serve_all = func(owner: channels.Sender<Lookup>) -> int64 {
     let total: int64 = 0;
-    let [results, collected, results_closer] = channels.open<int>(requests);
+    let (results, collected, results_closer) = channels.open<int>(requests);
     scope {
         for (let index: int = 0; index < requests; index++) {
             spawn request(index, owner, results);
@@ -69,7 +69,7 @@ let serve_all = func(owner: channels.Sender<Lookup>) -> int64 {
 
 export let Main = module : program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
-        let [owner, incoming, owner_closer] = channels.open<Lookup>(64);
+        let (owner, incoming, owner_closer) = channels.open<Lookup>(64);
         scope {
             spawn table_owner(incoming);
             console.print_line(serve_all(owner).to_string());

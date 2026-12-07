@@ -7,13 +7,13 @@ let mixed = func(a: int, b, c: string) -> string {
 };
 let nested = func(
     // a comment before the first group
-    first, second: [int, string][],
+    first, second: (int, string)[],
     .Note("callbacks") f, g: func(int, int) -> int, // after a group
     rest: ...string
 ) -> int {
     return f(1, 2);
 };
-let tupled = func(p, q: [int, [string, float64]]) {};
+let tupled = func(p, q: (int, (string, float64))) {};
 let generic = func<T>(a, b: T) -> T {
     return a;
 };

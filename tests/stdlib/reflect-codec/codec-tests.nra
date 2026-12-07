@@ -16,7 +16,7 @@ import Std.Reflect.Dynamic.Variant as variants;
 import Std.Test as test;
 
 let Address = record (city: string, zip: int32);
-let User = record (id: int64, name: string, score: float64, active: bool, span: [int32, int32], home: Address,
+let User = record (id: int64, name: string, score: float64, active: bool, span: (int32, int32), home: Address,
                    nickname: Optional<string>);
 let Shape = enum (Dot, Circle { radius: float64 }, Rect(int32, int32));
 

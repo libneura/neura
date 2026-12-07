@@ -163,7 +163,7 @@ let CoreTests = module (
         test.assert_equal_string("Leaf(0: int32)", tree.variants[0].to_string());
         test.assert_equal_string("Node(value: int32, weight: float64)", tree.variants[1].to_string());
         test.assert(tree.layout.form == layouts.Form.Enum);
-        last pair = types.of<[int32, string]>();
+        last pair = types.of<(int32, string)>();
         test.assert(pair.kind == kinds.TypeKind.Tuple);
         test.assert_equal_string("[int32, string]", pair.name);
         test.assert_equal_int32(2, pair.elements.length);

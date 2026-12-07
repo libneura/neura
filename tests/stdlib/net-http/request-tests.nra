@@ -141,7 +141,7 @@ let RequestTests = module (
     );
 
     let encode_part = func(part: Part) -> result.Result<string> {
-        last members: [string, json.JsonValue][list] = new;
+        last members: (string, json.JsonValue)[list] = new;
         members.append(["id", json.number_of_int64(part.id as int64)]);
         members.append(["name", json.JsonValue.Text(part.name)]);
         return result.Result<string>.Ok(json.write(json.JsonValue.Object(members)));

@@ -97,13 +97,13 @@ arguments, and collection element types.
 
 <!-- example: check -->
 ```neura
-let measure = func() -> [int, float] {
+let measure = func() -> (int, float) {
     return [42, 0.5];
 };
 
-let [count, weight] = measure();
-const [label, _] = ["answer", count];
-let pair: [string, float] = [label, weight];
+let (count, weight) = measure();
+const (label, _) = ["answer", count];
+let pair: (string, float) = [label, weight];
 let description = pair[0];
 ```
 
@@ -159,9 +159,9 @@ let Point = class (
     };
 );
 
-let [width, height] = 640, 480;
-const [origin, corner]: [Point, Point] = new, new(width);
-let [label, scale]: [string, float64] = "zoom", 2.0;
+let (width, height) = 640, 480;
+const (origin, corner): (Point, Point) = new, new(width);
+let (label, scale): (string, float64) = "zoom", 2.0;
 ```
 
 ## Type overlays
@@ -754,8 +754,8 @@ let leftmost = func(tree: Tree) -> int => match (tree) {
 };
 
 let pair = func(a: Light, b: Light) -> int => match ([a, b]) {
-    [Light.Red, _] => 1,
-    [_, Light.Red] => 2,
+    (Light.Red, _) => 1,
+    (_, Light.Red) => 2,
     _ => 3,
 };
 ```

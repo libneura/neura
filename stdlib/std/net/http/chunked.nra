@@ -227,7 +227,7 @@ export let Chunked = module (
             for (let k = 0; k < trailer_line; k++) {
                 section.append(trailer[k]);
             }
-            let [valid, text] = string.from_utf8(section);
+            let (valid, text) = string.from_utf8(section);
             return unless (valid) note(400, "trailer section is not UTF-8");
             match (wire.parse_field_section(text, limits, false)) {
                 Result.Ok(parsed) => {

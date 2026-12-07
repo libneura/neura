@@ -107,8 +107,8 @@ let SortingKernelOracle = module (
 
     export let test_edge_corpus = func {
         for (let length in lengths) {
-            let [ascending, descending]: [int64[list], int64[list]] = new, new;
-            let [repeated, unsigned]: [int64[list], uint64[list]] = new, new;
+            let (ascending, descending): (int64[list], int64[list]) = new, new;
+            let (repeated, unsigned): (int64[list], uint64[list]) = new, new;
             for (let i = 0; i < length; i++) {
                 ascending.append(i as int64);
                 descending.append((length - i) as int64);
@@ -137,8 +137,8 @@ let SortingKernelOracle = module (
             let length = source.next_int_below(300);
             // A small range gives long runs of duplicates; the full range gives few.
             let narrow = round % 2 == 0;
-            let [signed, unsigned]: [int64[list], uint64[list]] = new, new;
-            let [floats, small]: [float64[list], int32[list]] = new, new;
+            let (signed, unsigned): (int64[list], uint64[list]) = new, new;
+            let (floats, small): (float64[list], int32[list]) = new, new;
             let small_unsigned: uint32[list] = new;
             for (let i = 0; i < length; i++) {
                 let word = source.next_uint64();

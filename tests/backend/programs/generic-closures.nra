@@ -56,8 +56,8 @@ let GenericClosures = module:program.Entry (
         export let read = func(value: T) -> T {
             return transform(value);
         };
-        export let bind = func<U>(suffix: U) -> func(T) -> [T, U] {
-            return new func(value: T) -> [T, U] {
+        export let bind = func<U>(suffix: U) -> func(T) -> (T, U) {
+            return new func(value: T) -> (T, U) {
                 return [transform(value), suffix];
             };
         };
@@ -106,7 +106,7 @@ let GenericClosures = module:program.Entry (
         }
         let callback = wrap<int>(identity);
         report(bound_read<int>(callback)(17) == 17);
-        let [value, suffix] = callback.bind<string>("method capture")(12);
+        let (value, suffix) = callback.bind<string>("method capture")(12);
         report(value == 12);
         console.print_line(suffix);
         let holder = hold_callback<int>(identity);

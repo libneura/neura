@@ -83,7 +83,7 @@ let produce = func(out: channels.Sender<int>, closer: channels.Closer<int>, coun
 
 let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
-        let [sender, receiver, closer] = channels.open<int>(2);   // capacity 2; 0 = rendezvous
+        let (sender, receiver, closer) = channels.open<int>(2);   // capacity 2; 0 = rendezvous
         let total = 0;
         scope {
             spawn produce(sender, closer, 5);

@@ -17,7 +17,7 @@ import * from Std.Core.Unit;
 .Since("0.1.0")
 export let SystemClock = module (
     /// @brief Carries the provider's UTC epoch seconds and nanosecond fraction or an error code.
-    let WallOutcome = enum (Ok([int64, int]), Error(uint32));
+    let WallOutcome = enum (Ok((int64, int)), Error(uint32));
     /// @brief Carries a monotonic nanosecond reading or a provider error code.
     let NanosOutcome = enum (Ok(int64), Error(uint32));
     /// @brief Represents host success without a value or an unsigned host error code.

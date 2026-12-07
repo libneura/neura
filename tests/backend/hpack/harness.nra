@@ -71,7 +71,7 @@ export let HpackHarness = module (
                         out ..= "ok" .. field_text(list) .. " | " .. decoder.table_octets().to_string() .. "/"
                             .. decoder.table_limit().to_string();
                         for (let i = 1; i <= decoder.entries(); i++) {
-                            let [name, value] = decoder.entry(i);
+                            let (name, value) = decoder.entry(i);
                             out ..= " " .. hex_of(name) .. ":" .. hex_of(value);
                         }
                         out ..= "\n";
@@ -125,10 +125,10 @@ export let HpackHarness = module (
     };
 
     /// @brief " NAME:VALUE" in hex for each field.
-    let field_text = func(list: [string, string][list]) -> string {
+    let field_text = func(list: (string, string)[list]) -> string {
         let out = "";
         for (let field in list) {
-            let [name, value] = field;
+            let (name, value) = field;
             out ..= " " .. hex_of(name) .. ":" .. hex_of(value);
         }
         return out;
@@ -138,13 +138,13 @@ export let HpackHarness = module (
     let hex_of = func(text: string) -> string => hex.encode(strings.to_bytes(text));
 
     /// @brief The name and value pairs of a field list frame.
-    let pairs_of = func(list: uint8[list]) -> Result<[string, string][list]> {
+    let pairs_of = func(list: uint8[list]) -> Result<(string, string)[list]> {
         last parts = frames(list);
-        last pairs: [string, string][list] = new;
+        last pairs: (string, string)[list] = new;
         for (let i = 0; i + 1 < parts.length; i += 2) {
             pairs.append([strings.from_bytes(parts[i])?, strings.from_bytes(parts[i + 1])?]);
         }
-        return Result<[string, string][list]>.Ok(pairs);
+        return Result<(string, string)[list]>.Ok(pairs);
     };
 
     /// @brief The Custom error's code, "unsupported" for an Unsupported I/O error, or the error's text.

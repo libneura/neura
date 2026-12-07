@@ -2,6 +2,6 @@
 import * from Std.Core.Optional;
 let Shape = class ( export let sides: int = 0; );
 let read = func(v: any) -> int => match.is (v) {
-    [int, int] => 1,
+    (int, int) => 1,
     _ => 0,
 };

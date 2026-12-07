@@ -13,7 +13,7 @@ export let JsonBenchmark = module:program.Entry (
         let n = result.value_or<int32>(int32s.parse(args[0]), 0);
         let records: json.JsonValue[list] = new;
         for (let i = 0; i < n; i = i + 1) {
-            let members: [string, json.JsonValue][list] = new;
+            let members: (string, json.JsonValue)[list] = new;
             members.append(["id", json.number_of_int64(i as int64)]);
             members.append(["name", json.JsonValue.Text("record \"" + i.to_string() + "\"")]);
             members.append(["active", json.JsonValue.Boolean(i % 2 == 0)]);

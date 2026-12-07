@@ -36,7 +36,7 @@ let describe = func(failure: errors.Error) -> string => match (failure) {
 };
 
 let text_of = func(data: uint8[list]) -> string {
-    let [valid, text] = string.from_utf8(data);
+    let (valid, text) = string.from_utf8(data);
     return if (valid) text else "<invalid>";
 };
 

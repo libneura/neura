@@ -63,7 +63,7 @@ let PartsSql = module:program.Entry (
 
         /// @brief The part as a JSON object.
         export let to_json = func -> json.JsonValue {
-            last members: [string, json.JsonValue][list] = new;
+            last members: (string, json.JsonValue)[list] = new;
             members.append(["id", json.number_of_int64(id)]);
             members.append(["code", json.JsonValue.Text(code)]);
             members.append(["quantity", json.number_of_int64(quantity)]);
@@ -265,23 +265,23 @@ let PartsSql = module:program.Entry (
     };
 
     /// @brief The fields of a request body: code, quantity, and an optional note.
-    let body_of = func(request: app.Request) -> Optional<[string, int64, Optional<string>]> {
+    let body_of = func(request: app.Request) -> Optional<(string, int64, Optional<string>)> {
         last text = match (request.body_text()) {
             Result.Ok(found) => found,
             Result.Err(_) => "",
         };
         return match (json.parse(text)) {
-            Result.Err(_) => Optional<[string, int64, Optional<string>]>.None,
+            Result.Err(_) => Optional<(string, int64, Optional<string>)>.None,
             Result.Ok(document) => match (document) {
                 json.JsonValue.Object(members) => fields_of(members),
-                _ => Optional<[string, int64, Optional<string>]>.None,
+                _ => Optional<(string, int64, Optional<string>)>.None,
             },
         };
     };
 
     /// @brief The fields of a JSON object: a "code" text, a non-negative integer "quantity", and an optional
     /// "note" text.
-    let fields_of = func(members: [string, json.JsonValue][list]) -> Optional<[string, int64, Optional<string>]> {
+    let fields_of = func(members: (string, json.JsonValue)[list]) -> Optional<(string, int64, Optional<string>)> {
         last code = text_member(members, "code");
         last note = text_member(members, "note");
         last quantity = match (json.member(members, "quantity")) {
@@ -292,14 +292,14 @@ let PartsSql = module:program.Entry (
             Optional.None => Optional<int64>.None,
         };
         return match (quantity) {
-            Optional.Some(count) => Optional<[string, int64, Optional<string>]>.Some([optional.value_or<string>(code, ""),
+            Optional.Some(count) => Optional<(string, int64, Optional<string>)>.Some([optional.value_or<string>(code, ""),
                 count, note]),
-            Optional.None => Optional<[string, int64, Optional<string>]>.None,
+            Optional.None => Optional<(string, int64, Optional<string>)>.None,
         };
     };
 
     /// @brief The text of a member, or None when it is absent or not text.
-    let text_member = func(members: [string, json.JsonValue][list], name: string) -> Optional<string> {
+    let text_member = func(members: (string, json.JsonValue)[list], name: string) -> Optional<string> {
         return match (json.member(members, name)) {
             Optional.Some(value) => match (value) {
                 json.JsonValue.Text(text) => Optional<string>.Some(text),

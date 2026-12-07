@@ -8,7 +8,7 @@ import Std.Core.UInt64 as uint64s;
 /// expected outcome. Loading a library is the exception; its caller reports a missing library as a Result.
 export let Native = module (
     /// @brief The provider's target triple and layout bytes, or an error code.
-    let AbiOutcome = enum (Ok([string, uint8[list]]), Error(uint32));
+    let AbiOutcome = enum (Ok((string, uint8[list])), Error(uint32));
     /// @brief A host identifier, address, or length, or an error code.
     let IdOutcome = enum (Ok(int64), Error(uint32));
     /// @brief Bytes from the host, or an error code.

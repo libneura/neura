@@ -67,7 +67,7 @@ let H2OverlapClient = module:program.Entry (
     let cancel_operation = func(scenario: string, authority: string, ca_file: string) -> result.Result<unit.Unit> {
         scope (request) {
             request.cancel_after(duration.of_seconds(10))?;
-            const [ready, started, closer] = channels.open<int>(1);
+            const (ready, started, closer) = channels.open<int>(1);
             last blocked = spawn exercise(scenario, authority, ca_file, ready);
             let _ = started.receive();
             last clock = system_clock.create();

@@ -131,8 +131,8 @@ export let UnixStream = module (
     };
 
     /// @brief A Unix address from the host's [path, port] pair; `@name` is abstract.
-    let unix_address = func(reported: [string, int]) -> Result<UnixAddr> {
-        let [text, port] = reported;
+    let unix_address = func(reported: (string, int)) -> Result<UnixAddr> {
+        let (text, port) = reported;
         return unix_addrs.parse(text);
     };
 );

@@ -404,7 +404,7 @@ export let Jwk = module (
         export override let to_string = func -> string => "Ed448Key";
     );
 
-    let metadata = func(members: [string, json.JsonValue][list], kind: string, alg: string, required: string = "verify") -> Result<Unit> {
+    let metadata = func(members: (string, json.JsonValue)[list], kind: string, alg: string, required: string = "verify") -> Result<Unit> {
         if ((jose.required_text(members, "kty", InvalidKey)?) != kind) {
             return jose.fail<Unit>(InvalidKey, "the key type does not match this algorithm");
         }

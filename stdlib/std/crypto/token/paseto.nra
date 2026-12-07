@@ -131,7 +131,7 @@ export let Paseto = module (
         /// @see [Std.Crypto.Token.Paseto](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Paseto)
         .[NoDiscard, Since("0.3.0")]
         export let decrypt = func(token: string, implicit_assertion: uint8[list]) -> Result<OpenedToken> {
-            const [body, footer] = decode(token, "local")?;
+            const (body, footer) = decode(token, "local")?;
             if (body.length < 64) {
                 return jose.fail<OpenedToken>("crypto.token", "PASETO v4.local body is too short");
             }
@@ -237,7 +237,7 @@ export let Paseto = module (
         /// @see [Std.Crypto.Token.Paseto](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Paseto)
         .[NoDiscard, Since("0.3.0")]
         export let open = func(token: string, implicit_assertion: uint8[list]) -> Result<OpenedToken> {
-            const [body, footer] = decode(token, "public")?;
+            const (body, footer) = decode(token, "public")?;
             if (body.length < 64) {
                 return jose.fail<OpenedToken>("crypto.token", "PASETO v4.public body is too short");
             }
@@ -297,17 +297,17 @@ export let Paseto = module (
         return if (footer.length == 0) token else (token .. "." .. jose.encode(footer));
     };
 
-    let decode = func(token: string, purpose: string) -> Result<[uint8[list], uint8[list]]> {
+    let decode = func(token: string, purpose: string) -> Result<(uint8[list], uint8[list])> {
         last parts = jose.split_dots(token);
         if ((parts.length != 3 && parts.length != 4) || parts[0] != "v4" || parts[1] != purpose
             || parts[2] == "" || (parts.length == 4 && parts[3] == "")) {
-            return jose.fail<[uint8[list], uint8[list]]>("crypto.token", "invalid PASETO version, purpose, or framing");
+            return jose.fail<(uint8[list], uint8[list])>("crypto.token", "invalid PASETO version, purpose, or framing");
         }
         last body = jose.decode(parts[2], "crypto.token", "invalid PASETO body encoding")?;
         let footer: uint8[list] = new;
         if (parts.length == 4) {
             footer = jose.decode(parts[3], "crypto.token", "invalid PASETO footer encoding")?;
         }
-        return Result<[uint8[list], uint8[list]]>.Ok([body, footer]);
+        return Result<(uint8[list], uint8[list])>.Ok([body, footer]);
     };
 );

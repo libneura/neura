@@ -281,7 +281,7 @@ export let Int16 = module implements Additive<int16>, Multiplicative<int16>, Ord
     /// against the type's range.
     .[NoDiscard, Pure, ThreadSafe]
     export let parse_radix = func(text: string, radix: int) -> Result<int16> {
-        let [status, offset, value] = integer_kernels.parse_i64(text, radix as int64);
+        let (status, offset, value) = integer_kernels.parse_i64(text, radix as int64);
         if (status != kernel_status.Ok) {
             return Result<int16>.Err(kernel_status.parse_error(status, offset, "int16"));
         }

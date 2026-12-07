@@ -85,7 +85,7 @@ let HexTests = module (
         for (let b = 0; b < 256; b = b + 1) {
             let digit = (b >= 48 && b <= 57) || (b >= 65 && b <= 70) || (b >= 97 && b <= 102);
             if (!digit && b < 128) {
-                let [_, text] = string.from_utf8([b as uint8, 48]);
+                let (_, text) = string.from_utf8([b as uint8, 48]);
                 check_error(text, 0, "invalid hex digit");
             }
         }

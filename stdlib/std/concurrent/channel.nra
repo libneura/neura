@@ -133,7 +133,7 @@ export let Channel = module (
     /// @brief Opens a channel that buffers `capacity` values of the transferable type T. Capacity 0 is a
     /// rendezvous: each send waits for its receive. A negative capacity traps.
     .NoDiscard
-    export let open = func<T>(capacity: int) -> [Sender<T>, Receiver<T>, Closer<T>] {
+    export let open = func<T>(capacity: int) -> (Sender<T>, Receiver<T>, Closer<T>) {
         if (capacity < 0) {
             trap_with_message("invalid argument: capacity");
         }

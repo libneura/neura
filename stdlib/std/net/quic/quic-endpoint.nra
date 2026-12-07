@@ -88,7 +88,7 @@ export let QuicEndpoint = module (
 
         /// @brief The connection an accept answered, as `accept` returns it; for `Std.Net.Quic.QuicPending`.
         .Hidden
-        export let accepted = func(answer: [int64, string, bool, string, int]) -> Result<QuicConnection> =>
+        export let accepted = func(answer: (int64, string, bool, string, int)) -> Result<QuicConnection> =>
             connection_of(host.Seal.Library, answer, bound.to_string(), false, read_nanos, "");
 
         /// @brief The error of a failed accept, as `accept` returns it; for `Std.Net.Quic.QuicPending`.
@@ -116,8 +116,8 @@ export let QuicEndpoint = module (
     };
 
     /// @brief An endpoint from the host's [ID, port].
-    let endpoint_of = func(opened: [int64, int], address: SocketAddr, nanos: int64, read_nanos: int64) -> QuicEndpoint {
-        let [id, port] = opened;
+    let endpoint_of = func(opened: (int64, int), address: SocketAddr, nanos: int64, read_nanos: int64) -> QuicEndpoint {
+        let (id, port) = opened;
         return new QuicEndpoint(host.Seal.Library, id, new SocketAddr(address.ip, port), nanos, read_nanos);
     };
 );

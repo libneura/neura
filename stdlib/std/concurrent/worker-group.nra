@@ -90,8 +90,8 @@ export let WorkerGroup = module (
         if (capacity < 0) {
             trap_with_message("invalid argument: capacity");
         }
-        let [jobs, next_job, closer] = channels.open<T>(capacity);
-        let [stops, stopped, stops_closer] = channels.open<int>(workers);
+        let (jobs, next_job, closer) = channels.open<T>(capacity);
+        let (stops, stopped, stops_closer) = channels.open<int>(workers);
         scope {
             for (let index: int = 0; index < workers; index++) {
                 spawn run_worker<T>(work, next_job, stops, index);

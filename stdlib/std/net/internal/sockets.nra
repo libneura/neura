@@ -16,7 +16,7 @@ export let Sockets = module (
     export let DoneOutcome = enum (Ok, Error(uint32));
     /// @brief A datagram: its bytes, the sender's address (a numeric IP address, or a Unix path with `@` for
     /// the Linux abstract namespace) and port (0 for Unix), or an unsigned host error code.
-    export let DatagramOutcome = enum (Ok([uint8[list], string, int]), Error(uint32));
+    export let DatagramOutcome = enum (Ok((uint8[list], string, int)), Error(uint32));
     /// @brief Numeric address texts, or an unsigned host error code.
     export let AddressesOutcome = enum (Ok(string[list]), Error(uint32));
 
@@ -84,7 +84,7 @@ export let Sockets = module (
     export let resolve = func(host: string, family: int) -> AddressesOutcome host("neura.net.resolve", 1);
     /// @brief A TLS stream ID and the ALPN protocol the handshake selected (empty when none), or an unsigned
     /// host error code.
-    export let TlsOutcome = enum (Ok([int64, string]), Error(uint32));
+    export let TlsOutcome = enum (Ok((int64, string)), Error(uint32));
 
     /// @brief A TLS 1.2 or 1.3 client stream to `host` and `port`, waiting at most `timeout_nanos` (0 without
     /// limit). The peer is always verified, against `ca_file` or, when it is empty, the system trust store, and

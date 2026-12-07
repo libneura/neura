@@ -52,8 +52,8 @@ export let UnixListener = module (
         };
 
         /// @brief The stream of an accepted connection, with the peer's bound address when it has one.
-        let accepted_stream = func(accepted: [int64, string, int]) -> UnixStream {
-            let [accepted_id, path, _] = accepted;
+        let accepted_stream = func(accepted: (int64, string, int)) -> UnixStream {
+            let (accepted_id, path, _) = accepted;
             last peer = match (unix_addrs.parse(path)) {
                 Result.Ok(named) => Optional<UnixAddr>.Some(named),
                 Result.Err(_) => Optional<UnixAddr>.None,

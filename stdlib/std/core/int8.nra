@@ -278,7 +278,7 @@ export let Int8 = module implements Additive<int8>, Multiplicative<int8>, Ordere
     /// against the type's range.
     .[NoDiscard, Pure, ThreadSafe]
     export let parse_radix = func(text: string, radix: int) -> Result<int8> {
-        let [status, offset, value] = integer_kernels.parse_i64(text, radix as int64);
+        let (status, offset, value) = integer_kernels.parse_i64(text, radix as int64);
         if (status != kernel_status.Ok) {
             return Result<int8>.Err(kernel_status.parse_error(status, offset, "int8"));
         }

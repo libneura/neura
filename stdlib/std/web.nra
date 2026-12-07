@@ -286,7 +286,7 @@ export let Web = module (
                 }
             }
             // No command completes here: a channel that nothing sends on stands in for the completions.
-            const [_, nothing, _] = channels.open<uint64>(1);
+            const (_, nothing, _) = channels.open<uint64>(1);
             while (true) {
                 last seen = race(root, mounted, nothing);
                 if (seen.posted) {
@@ -330,7 +330,7 @@ export let Web = module (
             last listen = !history_off && root.listens_for_navigation();
             last provider = mounted.provider;
             // Nothing is sent on the gate: the race's cancellation ends a navigation wait that does not listen.
-            const [_, gate, _] = channels.open<int>(0);
+            const (_, gate, _) = channels.open<int>(0);
             let events_taken = false;
             let path_taken = false;
             scope (waits) {

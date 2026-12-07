@@ -73,7 +73,7 @@ export let UdpDnsTransport = module (
             while (true) {
                 match (host.udp_receive_from(socket, MaxDatagram, timeout.to_nanos())) {
                     host.DatagramOutcome.Ok(datagram) => {
-                        const [data, sender, port] = datagram;
+                        const (data, sender, port) = datagram;
                         if (accepts(sender, port, data, id)) {
                             return messages.decode(data);
                         }

@@ -246,7 +246,7 @@ export let UnicodeCharacter = module (
     /// @brief The one-character string of a scalar value. Traps as check_scalar.
     .[Pure, ThreadSafe]
     export let text = func(code_point: uint32) -> string {
-        let [valid, result] = string.from_utf8(utf8(code_point));
+        let (valid, result) = string.from_utf8(utf8(code_point));
         return result;
     };
 

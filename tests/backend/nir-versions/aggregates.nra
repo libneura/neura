@@ -2,7 +2,7 @@
 export let Aggregates = module (
     export let Shape = enum (Point, Circle(int32));
 
-    export let area = func(shape: Shape) -> [int32, bool] {
+    export let area = func(shape: Shape) -> (int32, bool) {
         return match (shape) {
             Shape.Point => [0, false],
             Shape.Circle(radius) => [3 * radius * radius, true],

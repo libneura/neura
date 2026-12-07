@@ -204,13 +204,13 @@ export let QuicConnection = module (
             };
         };
 
-        let accepted_stream = func(accepted: [int64, bool]) -> QuicStream {
-            let [stream, bidirectional] = accepted;
+        let accepted_stream = func(accepted: (int64, bool)) -> QuicStream {
+            let (stream, bidirectional) = accepted;
             return new QuicStream(host.Seal.Library, id, stream, false, timeout_nanos, label);
         };
 
-        let ticket_of = func(held: [bool, uint8[list], int64, int64, string]) -> Result<Optional<SessionTicket>> {
-            let [present, serialized, lifetime, issued, protocol] = held;
+        let ticket_of = func(held: (bool, uint8[list], int64, int64, string)) -> Result<Optional<SessionTicket>> {
+            let (present, serialized, lifetime, issued, protocol) = held;
             if (!present) {
                 return Result<Optional<SessionTicket>>.Ok(Optional<SessionTicket>.None);
             }
@@ -232,7 +232,7 @@ export let QuicConnection = module (
 
         /// @brief The stream an accept answered, as `accept` returns it; for `Std.Net.Quic.QuicPending`.
         .Hidden
-        export let stream_accepted = func(answer: [int64, bool]) -> Result<QuicStream> =>
+        export let stream_accepted = func(answer: (int64, bool)) -> Result<QuicStream> =>
             Result<QuicStream>.Ok(accepted_stream(answer));
 
         /// @brief The error of a failed stream accept, as `accept` returns it; for `Std.Net.Quic.QuicPending`.
@@ -393,9 +393,9 @@ export let QuicConnection = module (
     /// `QuicEndpoint.accept` builds its connections with it. `label` names the connection in errors, and
     /// `server_name` is the name a client verified (empty for a server).
     .Since("0.3.1")
-    export let connection_of = func(seal: host.Seal, opened: [int64, string, bool, string, int], label: string,
+    export let connection_of = func(seal: host.Seal, opened: (int64, string, bool, string, int), label: string,
         is_client: bool, nanos: int64, server_name: string) -> Result<QuicConnection> {
-        let [id, protocol, resumed, peer_host, peer_port] = opened;
+        let (id, protocol, resumed, peer_host, peer_port) = opened;
         match (ips.parse(peer_host)) {
             Result.Ok(ip) => {
                 return Result<QuicConnection>.Ok(new QuicConnection(seal, id, label, is_client, protocol, nanos,

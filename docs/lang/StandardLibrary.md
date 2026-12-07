@@ -154,7 +154,7 @@ Format strings are checked at runtime and may come from any string expression. I
 ```neura
 import Std.Concurrent.Channel as channels;
 
-let [jobs, next_job, jobs_closer] = channels.open<int>(64);
+let (jobs, next_job, jobs_closer) = channels.open<int>(64);
 ```
 
 | Module | Contract |

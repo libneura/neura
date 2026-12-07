@@ -163,11 +163,11 @@ export let TreeMap = module (
         };
 
         /// @brief Copies the `[key, value]` tuples to a new built-in list in ascending key order.
-        export let entries = func -> [K, V][list] {
-            last result: [K, V][list] = new;
+        export let entries = func -> (K, V)[list] {
+            last result: (K, V)[list] = new;
             let node = leftmost(root);
             while (node != nil) {
-                last item: [K, V] = [node.key, node.value];
+                last item: (K, V) = [node.key, node.value];
                 result.append(item);
                 node = successor(node);
             }
@@ -175,7 +175,7 @@ export let TreeMap = module (
         };
 
         /// @brief Returns a fail-fast iterator over `[key, value]` tuples in ascending key order.
-        export let iterator = func -> iterators.Iterator<[K, V]> =>
+        export let iterator = func -> iterators.Iterator<(K, V)> =>
             new TreeMapIterator<K, V>(changes, leftmost(root));
 
         /// @brief Returns a fail-fast iterator over keys in ascending order.
@@ -188,7 +188,7 @@ export let TreeMap = module (
             last total = items.length;
             let i = 0;
             while (i < total) {
-                let [key, value] = items[i];
+                let (key, value) = items[i];
                 set(key, value);
                 i += 1;
             }
@@ -315,60 +315,60 @@ export let TreeMap = module (
         };
 
         /// @brief Returns the entry with the least key. Traps with `no such element` when empty.
-        export let first = func -> [K, V] {
+        export let first = func -> (K, V) {
             last start = root;
             if (start == nil) {
                 trap_with_message("no such element");
             }
             last node = leftmost_present<K, V>(start);
-            last item: [K, V] = [node.key, node.value];
+            last item: (K, V) = [node.key, node.value];
             return item;
         };
 
         /// @brief Returns the entry with the greatest key. Traps with `no such element` when empty.
-        export let last = func -> [K, V] {
+        export let last = func -> (K, V) {
             last start = root;
             if (start == nil) {
                 trap_with_message("no such element");
             }
             last node = rightmost_present(start);
-            last item: [K, V] = [node.key, node.value];
+            last item: (K, V) = [node.key, node.value];
             return item;
         };
 
         /// @brief Removes and returns the entry with the least key. Traps with "no
         /// such element" when empty.
-        export let remove_first = func -> [K, V] {
+        export let remove_first = func -> (K, V) {
             last start = root;
             if (start == nil) {
                 trap_with_message("no such element");
             }
             last node = leftmost_present<K, V>(start);
-            last item: [K, V] = [node.key, node.value];
+            last item: (K, V) = [node.key, node.value];
             unlink(node);
             return item;
         };
 
         /// @brief Removes and returns the entry with the greatest key. Traps with "no
         /// such element" when empty.
-        export let remove_last = func -> [K, V] {
+        export let remove_last = func -> (K, V) {
             last start = root;
             if (start == nil) {
                 trap_with_message("no such element");
             }
             last node = rightmost_present(start);
-            last item: [K, V] = [node.key, node.value];
+            last item: (K, V) = [node.key, node.value];
             unlink(node);
             return item;
         };
 
         /// @brief Returns a new list of entries in ascending key order from `from` inclusive to `to` exclusive.
         /// Returns an empty list when `to` is at or below `from`.
-        export let range = func(from: K, to: K) -> [K, V][list] {
-            last result: [K, V][list] = new;
+        export let range = func(from: K, to: K) -> (K, V)[list] {
+            last result: (K, V)[list] = new;
             let node = ceiling_node(from, true);
             while (node != nil && compare(to, node.key) == ordering.Ordering.Greater) {
-                last item: [K, V] = [node.key, node.value];
+                last item: (K, V) = [node.key, node.value];
                 result.append(item);
                 node = successor(node);
             }
@@ -387,11 +387,11 @@ export let TreeMap = module (
         };
 
         /// @brief Copies entries into a new list in descending key order.
-        export let descending = func -> [K, V][list] {
-            last result: [K, V][list] = new;
+        export let descending = func -> (K, V)[list] {
+            last result: (K, V)[list] = new;
             let node = rightmost(root);
             while (node != nil) {
-                last item: [K, V] = [node.key, node.value];
+                last item: (K, V) = [node.key, node.value];
                 result.append(item);
                 node = predecessor(node);
             }
@@ -427,20 +427,20 @@ export let TreeMap = module (
 
         /// @brief Returns the entry with the greatest key at most `key`, or `None` when absent.
         .NoDiscard
-        export let floor_entry = func(key: K) -> optional.Optional<[K, V]> => entry_of(floor_node(key, true));
+        export let floor_entry = func(key: K) -> optional.Optional<(K, V)> => entry_of(floor_node(key, true));
 
         /// @brief Returns the entry with the least key at least `key`, or `None` when absent.
         .NoDiscard
-        export let ceiling_entry = func(key: K) -> optional.Optional<[K, V]> =>
+        export let ceiling_entry = func(key: K) -> optional.Optional<(K, V)> =>
             entry_of(ceiling_node(key, true));
 
         /// @brief Returns the entry with the greatest key strictly below `key`, or `None` when absent.
         .NoDiscard
-        export let lower_entry = func(key: K) -> optional.Optional<[K, V]> => entry_of(floor_node(key, false));
+        export let lower_entry = func(key: K) -> optional.Optional<(K, V)> => entry_of(floor_node(key, false));
 
         /// @brief Returns the entry with the least key strictly above `key`, or `None` when absent.
         .NoDiscard
-        export let higher_entry = func(key: K) -> optional.Optional<[K, V]> =>
+        export let higher_entry = func(key: K) -> optional.Optional<(K, V)> =>
             entry_of(ceiling_node(key, false));
 
         /// @brief Traps with "invalid state: tree ..." on a broken invariant: AVL
@@ -504,7 +504,7 @@ export let TreeMap = module (
             last total = items.length;
             let i = 0;
             while (i < total) {
-                let [key, value] = items[i];
+                let (key, value) = items[i];
                 last node = find_node(key);
                 if (node == nil || !node.value.equals(value)) {
                     return false;
@@ -761,12 +761,12 @@ export let TreeMap = module (
         };
 
         /// @brief Returns the node's entry as `Some`, or `None` for `nil`.
-        let entry_of = func(node: Node<K, V> = nil) -> optional.Optional<[K, V]> {
+        let entry_of = func(node: Node<K, V> = nil) -> optional.Optional<(K, V)> {
             if (node == nil) {
-                return optional.Optional<[K, V]>.None;
+                return optional.Optional<(K, V)>.None;
             }
-            last item: [K, V] = [node.key, node.value];
-            return optional.Optional<[K, V]>.Some(item);
+            last item: (K, V) = [node.key, node.value];
+            return optional.Optional<(K, V)>.Some(item);
         };
 
         /// @brief Returns the cached subtree height, or zero for `nil`.
@@ -816,7 +816,7 @@ export let TreeMap = module (
     );
 
     /// @brief Compares the modification count before every step.
-    let TreeMapIterator = class<K, V> implements iterators.Iterator<[K, V]> (
+    let TreeMapIterator = class<K, V> implements iterators.Iterator<(K, V)> (
         /// @brief The next node to visit, or `nil` at exhaustion.
         let upcoming: Node<K, V>;
         /// @brief The live modification counter shared with the tree.
@@ -840,13 +840,13 @@ export let TreeMap = module (
         };
 
         /// @brief Returns the next `[key, value]` tuple in ascending order and advances. Traps with `collection modified during iteration` after a structural change. Traps with `no such element` at exhaustion.
-        export let next = func -> [K, V] {
+        export let next = func -> (K, V) {
             if (!has_next()) {
                 trap_with_message("no such element");
             }
             last node = upcoming;
             upcoming = successor_node<K, V>(node);
-            last item: [K, V] = [node.key, node.value];
+            last item: (K, V) = [node.key, node.value];
             return item;
         };
 

@@ -708,11 +708,11 @@ export let Http = module (
     /// `application/json` response.
     .NoDiscard
     export let envelope = func(status: int, code: string, message: string, request_id: string) -> Response {
-        last inner: [string, json_text.JsonValue][list] = new;
+        last inner: (string, json_text.JsonValue)[list] = new;
         inner.append(["code", json_text.JsonValue.Text(code)]);
         inner.append(["message", json_text.JsonValue.Text(message)]);
         inner.append(["request_id", json_text.JsonValue.Text(request_id)]);
-        last outer: [string, json_text.JsonValue][list] = new;
+        last outer: (string, json_text.JsonValue)[list] = new;
         outer.append(["error", json_text.JsonValue.Object(inner)]);
         return json_value(status, json_text.JsonValue.Object(outer));
     };
@@ -1192,7 +1192,7 @@ export let Http = module (
             if (problems.length > 0) {
                 return envelope(500, "startup_check_failed", strings.join(problems, "; "), "");
             }
-            last members: [string, json_text.JsonValue][list] = new;
+            last members: (string, json_text.JsonValue)[list] = new;
             members.append(["status", json_text.JsonValue.Text("ok")]);
             members.append(["routes", json_text.number_of_int64(size() as int64)]);
             return json_value(200, json_text.JsonValue.Object(members));
@@ -1804,7 +1804,7 @@ export let Http = module (
 
     /// @brief Runs a client exchange through the shared Fetch binding and converts its response.
     let host_fetch = func(request: ClientRequest) -> Result<Response> {
-        last pairs: [string, string][list] = new;
+        last pairs: (string, string)[list] = new;
         for (let i = 0; i < request.headers.size(); i++) {
             pairs.append([request.headers.name_at(i), request.headers.value_at(i)]);
         }
@@ -1889,7 +1889,7 @@ export let Http = module (
                 i++;
             }
         }
-        const [valid, decoded] = string.from_utf8(out);
+        const (valid, decoded) = string.from_utf8(out);
         return if (valid) decoded else text;
     };
 

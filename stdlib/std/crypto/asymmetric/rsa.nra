@@ -205,8 +205,8 @@ export let Rsa = module (
         last d = mp.from_bytes_be(rsa_core.strip(private_exponent), n.length);
         last p_minus_1 = mp.plain_sub(p, mp.small(1, half_limbs));
         last q_minus_1 = mp.plain_sub(q, mp.small(1, half_limbs));
-        let [_, d_p] = mp.divmod(d, p_minus_1);
-        let [_, d_q] = mp.divmod(d, q_minus_1);
+        let (_, d_p) = mp.divmod(d, p_minus_1);
+        let (_, d_q) = mp.divmod(d, q_minus_1);
         return new([p, q, d_p, d_q, inverse_mod_prime(q, p)]);
     };
 
@@ -488,7 +488,7 @@ export let Rsa = module (
         last q1 = mp.plain_sub(q, one);
         // p = q = 3 mod 4, so (p - 1) / 2 and (q - 1) / 2 are odd and lcm = (p - 1)(q - 1) / (2 g).
         last g = odd_gcd(mp.shift_right_small(p1, 1), mp.shift_right_small(q1, 1));
-        let [lambda, _] = mp.divmod(mp.mul_full(p1, q1), mp.plain_add(g, g));
+        let (lambda, _) = mp.divmod(mp.mul_full(p1, q1), mp.plain_add(g, g));
         // d = (1 + k lambda) / e with k = -lambda^-1 mod e.
         last e: uint32 = 65537;
         last r = mp.rem_small(lambda, e) as uint64;
@@ -503,7 +503,7 @@ export let Rsa = module (
         last k = (65537 - inverse) % 65537;
         let numerator = mp.mul_full(lambda, mp.small(k as uint32, 1));
         let _ = mp.add_into(numerator, numerator, mp.small(1, numerator.length));
-        let [d, rest] = mp.divmod_small(numerator, e);
+        let (d, rest) = mp.divmod_small(numerator, e);
         if (rest != 0 || mp.bit_length(d) <= nlen / 2) {
             return new;
         }

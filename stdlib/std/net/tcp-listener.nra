@@ -38,7 +38,7 @@ export let TcpListener = module (
     /// @brief Queries the provider for the actual bound port.
     let socket_port = func(socket: int64) -> PortOutcome host("neura.net.local_port", 1);
     /// @brief Carries an accepted stream's ID and its peer's numeric address and port, or a provider error code.
-    let PeerOutcome = enum (Ok([int64, string, int]), Error(uint32));
+    let PeerOutcome = enum (Ok((int64, string, int)), Error(uint32));
     /// @brief Waits for the provider to accept a connection, with the peer it reported. Overlapping and
     /// cancellable (version 3).
     let accept_socket = func(listener: int64) -> PeerOutcome host("neura.net.accept", 3);
@@ -135,7 +135,7 @@ export let TcpListener = module (
 
         /// @brief The stream an accept answered, as `accept` returns it; for `Std.Net.TcpPending`.
         .Hidden
-        export let accept_answered = func(accepted: [int64, string, int]) -> Result<TcpStream> =>
+        export let accept_answered = func(accepted: (int64, string, int)) -> Result<TcpStream> =>
             Result<TcpStream>.Ok(new TcpStream(peer_handle(accepted)));
 
         /// @brief The error of a failed accept, as `accept` returns it; for `Std.Net.TcpPending`. Code 1 is the
@@ -169,8 +169,8 @@ export let TcpListener = module (
     };
 
     /// @brief The handle of an accepted stream, labelled with its peer.
-    let peer_handle = func(accepted: [int64, string, int]) -> socket.Handle {
-        let [id, address, port] = accepted;
+    let peer_handle = func(accepted: (int64, string, int)) -> socket.Handle {
+        let (id, address, port) = accepted;
         return new socket.Handle(id, socket.peer_label(address, port));
     };
 

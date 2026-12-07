@@ -106,7 +106,7 @@ let App = module:program.Entry (
         let board: Board = new;
         board.limit = 2;
 
-        let [write, review]: [Task, Task] = new("write the parser", 1), new("review the tests", 2);
+        let (write, review): (Task, Task) = new("write the parser", 1), new("review the tests", 2);
         last added = board.add(write) && board.add(review);
         let _ = board.add(new("deploy", 3));            // dropped on purpose: the board is full
         write.finish();

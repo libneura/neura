@@ -420,7 +420,7 @@ let JsonTests = module (
             _ => "not text",
         });
         // Member names are escaped the same way.
-        let members: [string, json.JsonValue][list] = new([["a\"b\n", json.JsonValue.Null]]);
+        let members: (string, json.JsonValue)[list] = new([["a\"b\n", json.JsonValue.Null]]);
         test.assert_equal_string("{\"a\\\"b\\n\":null}", json.write(json.JsonValue.Object(members)));
     };
 
@@ -434,7 +434,7 @@ let JsonTests = module (
         test.assert_equal_string("[]", json.write_pretty(parsed("[]"), 4));
         test.assert_equal_string("\"s\"", json.write_pretty(parsed("\"s\""), 4));
         // Every member is written, including repeated names.
-        let members: [string, json.JsonValue][list] = new([["k", json.number_of_int64(1)], ["k", json.number_of_int64(2)]]);
+        let members: (string, json.JsonValue)[list] = new([["k", json.number_of_int64(1)], ["k", json.number_of_int64(2)]]);
         test.assert_equal_string("{\"k\":1,\"k\":2}", json.write(json.JsonValue.Object(members)));
         test.assert_equal_string("{\n \"k\": 1,\n \"k\": 2\n}", json.write_pretty(json.JsonValue.Object(members), 1));
     };
@@ -454,7 +454,7 @@ let JsonTests = module (
     };
 
     export let test_member = func() -> void {
-        let members: [string, json.JsonValue][list] = new([
+        let members: (string, json.JsonValue)[list] = new([
             ["a", json.number_of_int64(1)], ["b", json.JsonValue.Null], ["a", json.number_of_int64(2)]
         ]);
         test.assert(json.equals(json.number_of_int64(1), test.assert_some<json.JsonValue>(json.member(members, "a"))));
@@ -577,16 +577,16 @@ let JsonTests = module (
     export let test_repeated_names_equality = func() -> void {
         let one = json.number_of_int64(1);
         let two = json.number_of_int64(2);
-        let a: [string, json.JsonValue][list] = new([["x", one], ["x", two]]);
-        let b: [string, json.JsonValue][list] = new([["x", two], ["x", one]]);
+        let a: (string, json.JsonValue)[list] = new([["x", one], ["x", two]]);
+        let b: (string, json.JsonValue)[list] = new([["x", two], ["x", one]]);
         same(json.JsonValue.Object(a), json.JsonValue.Object(b));
-        let c: [string, json.JsonValue][list] = new([["x", one], ["x", one], ["x", two]]);
-        let d: [string, json.JsonValue][list] = new([["x", one], ["x", two], ["x", two]]);
+        let c: (string, json.JsonValue)[list] = new([["x", one], ["x", one], ["x", two]]);
+        let d: (string, json.JsonValue)[list] = new([["x", one], ["x", two], ["x", two]]);
         same(json.JsonValue.Object(c), json.JsonValue.Object(d));
-        let e: [string, json.JsonValue][list] = new([["x", one], ["x", json.number_of_int64(3)]]);
+        let e: (string, json.JsonValue)[list] = new([["x", one], ["x", json.number_of_int64(3)]]);
         different(json.JsonValue.Object(a), json.JsonValue.Object(e));
-        let f: [string, json.JsonValue][list] = new([["x", one], ["x", one]]);
-        let g: [string, json.JsonValue][list] = new([["x", one], ["y", one]]);
+        let f: (string, json.JsonValue)[list] = new([["x", one], ["x", one]]);
+        let g: (string, json.JsonValue)[list] = new([["x", one], ["y", one]]);
         different(json.JsonValue.Object(f), json.JsonValue.Object(g));
         different(json.JsonValue.Object(f), json.JsonValue.Object(a));
         same(json.JsonValue.Object(f), json.JsonValue.Object(f));
@@ -611,7 +611,7 @@ let JsonTests = module (
     };
 
     export let test_index = func() -> void {
-        let members: [string, json.JsonValue][list] = new([
+        let members: (string, json.JsonValue)[list] = new([
             ["a", json.number_of_int64(1)], ["b", json.JsonValue.Null], ["a", json.number_of_int64(2)]
         ]);
         let map = json.index(members);

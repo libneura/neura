@@ -552,7 +552,7 @@ export let H2 = module (
                 return Result<H2Connection>.Err(host_error.io(code, "HTTP/2 TLS connect failed", authority));
             },
             host.TlsOutcome.Ok(connection) => {
-                let [id, selected] = connection;
+                let (id, selected) = connection;
                 if (selected != "h2") {
                     match (clock.monotonic()) {
                         Result.Ok(now) => {
@@ -587,7 +587,7 @@ export let H2 = module (
     /// Unlike the former stub, encoding returns a Result. See `hpack_encode_fields` for limits and state.
     .[Since("0.3.1"), NoDiscard]
     export let hpack_encode = func(fields: header_map.Headers) -> Result<uint8[list]> {
-        last pairs: [string, string][list] = new;
+        last pairs: (string, string)[list] = new;
         for (let i in 0 .. fields.size()) {
             pairs.append([strings.to_ascii_lower(fields.name_at(i)), fields.value_at(i)]);
         }
@@ -601,7 +601,7 @@ export let H2 = module (
         last fields = hpack_decode_fields(block)?;
         last headers: header_map.Headers = new;
         for (let field in fields) {
-            let [name, value] = field;
+            let (name, value) = field;
             if (!header_map.is_token(name) || !header_map.is_valid_value(value)) {
                 return Result<header_map.Headers>.Err(error.custom("PROTOCOL_ERROR", "field cannot be represented by Headers"));
             }
@@ -615,12 +615,12 @@ export let H2 = module (
     /// bytes or encoded bytes; a conservative encoder allocation bound also applies. Invalid field text is
     /// PROTOCOL_ERROR, limits are hpack.limit, and an HTTP/2-disabled provider returns typed Unsupported.
     .[Since("0.3.1"), NoDiscard]
-    export let hpack_encode_fields = func(fields: [string, string][list]) -> Result<uint8[list]> {
+    export let hpack_encode_fields = func(fields: (string, string)[list]) -> Result<uint8[list]> {
         // Host collections carry scalar text elements. Keep tuple conversion
         // in the library so the public API retains its name/value pairs.
         last flat: string[list] = new;
         for (let field in fields) {
-            let [name, value] = field;
+            let (name, value) = field;
             flat.append(name);
             flat.append(value);
         }
@@ -634,21 +634,21 @@ export let H2 = module (
     /// 7541 Huffman strings and table references created within this block. No table state survives a call.
     /// Bounds are those of `hpack_encode_fields`; malformed text/encoding is COMPRESSION_ERROR.
     .[Since("0.3.1"), NoDiscard]
-    export let hpack_decode_fields = func(block: uint8[list]) -> Result<[string, string][list]> {
+    export let hpack_decode_fields = func(block: uint8[list]) -> Result<(string, string)[list]> {
         match (decode_fields(block)) {
             FieldsOutcome.Ok(fields) => {
                 if (fields.length % 2 != 0) {
-                    return Result<[string, string][list]>.Err(
+                    return Result<(string, string)[list]>.Err(
                         error.custom("COMPRESSION_ERROR", "HPACK host returned an incomplete name/value pair"));
                 }
-                last pairs: [string, string][list] = new;
+                last pairs: (string, string)[list] = new;
                 for (let i = 0; i < fields.length; i += 2) {
                     pairs.append([fields[i], fields[i + 1]]);
                 }
-                return Result<[string, string][list]>.Ok(pairs);
+                return Result<(string, string)[list]>.Ok(pairs);
             },
             FieldsOutcome.Error(code) => {
-                return Result<[string, string][list]>.Err(codec_error(code, "COMPRESSION_ERROR"));
+                return Result<(string, string)[list]>.Err(codec_error(code, "COMPRESSION_ERROR"));
             },
         }
     };
@@ -856,7 +856,7 @@ export let H2 = module (
     /// end.
     .Since("0.3.1")
     export let StreamEvent = enum (
-        Fields([string, string][list]), Data(uint8[list]), Trailers([string, string][list]),
+        Fields((string, string)[list]), Data(uint8[list]), Trailers((string, string)[list]),
         End
     );
 
@@ -1086,14 +1086,14 @@ export let H2 = module (
         /// @brief Opens a stream with `fields`, pseudo-fields first, all lowercase; it ends the request when
         /// `end_stream`. The response body is limited to `max_body` octets.
         .NoDiscard
-        export let open_stream = func(fields: [string, string][list], end_stream: bool, max_body: int)
+        export let open_stream = func(fields: (string, string)[list], end_stream: bool, max_body: int)
             -> Result<H2Stream> {
             last opened = connection.open(fields, end_stream, max_body)?;
             return Result<H2Stream>.Ok(new H2Stream(Seal.Value, connection, opened));
         }
         /// @brief As the other form, with the stream's deadline `budget` from now (`H2Stream.set_deadline`), which
         /// also bounds the write of the header fields over TLS.
-        or func(fields: [string, string][list], end_stream: bool, max_body: int, budget: duration.Duration)
+        or func(fields: (string, string)[list], end_stream: bool, max_body: int, budget: duration.Duration)
             -> Result<H2Stream> {
             last until = deadline_after(budget);
             last opened = open_until(fields, end_stream, max_body, until)?;
@@ -1104,14 +1104,14 @@ export let H2 = module (
         /// limit, and its window comes back only as `H2Stream.next` takes its data, so at most one stream window of
         /// it is buffered. Otherwise as `open_stream`.
         .[NoDiscard, Since("0.3.1")]
-        export let open_streaming = func(fields: [string, string][list], end_stream: bool) -> Result<H2Stream> {
+        export let open_streaming = func(fields: (string, string)[list], end_stream: bool) -> Result<H2Stream> {
             last opened = connection.open(fields, end_stream, 0)?;
             opened.incremental = true;
             return Result<H2Stream>.Ok(new H2Stream(Seal.Value, connection, opened));
         }
         /// @brief As the other form, with the stream's deadline `budget` from now (`H2Stream.set_deadline`), which
         /// also bounds the write of the header fields over TLS.
-        or func(fields: [string, string][list], end_stream: bool, budget: duration.Duration) -> Result<H2Stream> {
+        or func(fields: (string, string)[list], end_stream: bool, budget: duration.Duration) -> Result<H2Stream> {
             last until = deadline_after(budget);
             last opened = open_until(fields, end_stream, 0, until)?;
             opened.incremental = true;
@@ -1119,7 +1119,7 @@ export let H2 = module (
         };
 
         /// @brief Opens a stream within `until`, when it is set.
-        let open_until = func(fields: [string, string][list], end_stream: bool, max_body: int,
+        let open_until = func(fields: (string, string)[list], end_stream: bool, max_body: int,
             until: Optional<duration.Duration>) -> Result<session.Stream> {
             return unless (!is_past(until)) Result<session.Stream>.Err(deadline_passed());
             last previous = bound_wait(connection, Optional<duration.Duration>.None, until);
@@ -1146,7 +1146,7 @@ export let H2 = module (
         .NoDiscard
         export let exchange = func(request: messages.HttpRequest<uint8[list]>, max_body: int)
             -> Result<messages.HttpResponse<uint8[list]>> {
-            last fields: [string, string][list] = new;
+            last fields: (string, string)[list] = new;
             last host = request.headers.get("host");
             fields.append([":method", request.method_name()]);
             fields.append([":scheme", scheme]);
@@ -1189,7 +1189,7 @@ export let H2 = module (
             while (true) {
                 match (stream.next()?) {
                     StreamEvent.Fields(list) => {
-                        let [_, code] = list[0];
+                        let (_, code) = list[0];
                         status = int_of(code);
                         fill(headers, list, 1)?;
                     },
@@ -1388,7 +1388,7 @@ export let H2 = module (
                 return Result<H2Client>.Err(host_error.io(code, "HTTP/2 TLS connect failed", authority));
             },
             host.TlsOutcome.Ok(connection) => {
-                let [id, selected] = connection;
+                let (id, selected) = connection;
                 last stream = new tls_stream.TlsStream(new socket.Handle(id, authority), Optional<SocketAddr>.None,
                     selected, true);
                 if (selected != "h2") {
@@ -1775,7 +1775,7 @@ export let H2 = module (
         let path = "";
         let authority = "";
         for (let field in stream.fields) {
-            let [name, value] = field;
+            let (name, value) = field;
             if (name == ":method") {
                 method = value;
             } else if (name == ":path") {
@@ -1808,10 +1808,10 @@ export let H2 = module (
     /// stream.
     let answer = func(connection: session.Session, stream: session.Stream,
         response: messages.HttpResponse<uint8[list]>) -> Result<Unit> {
-        last fields: [string, string][list] = new;
+        last fields: (string, string)[list] = new;
         fields.append([":status", response.status.to_string()]);
         append_regular(fields, response.headers);
-        last trailer_fields: [string, string][list] = new;
+        last trailer_fields: (string, string)[list] = new;
         append_regular(trailer_fields, response.trailers);
         last only_headers = response.body.length == 0 && trailer_fields.length == 0;
         if (stream.reset_by_peer) {
@@ -1846,8 +1846,8 @@ export let H2 = module (
         }
     };
 
-    let send_response = func(connection: session.Session, stream: session.Stream, fields: [string, string][list],
-        body: uint8[list], trailer_fields: [string, string][list], only_headers: bool) -> Result<Unit> {
+    let send_response = func(connection: session.Session, stream: session.Stream, fields: (string, string)[list],
+        body: uint8[list], trailer_fields: (string, string)[list], only_headers: bool) -> Result<Unit> {
         connection.send_fields(stream, fields, only_headers)?;
         if (only_headers) {
             return bytes.ok();
@@ -1878,7 +1878,7 @@ export let H2 = module (
         export let id = func -> int => state.id;
 
         /// @brief The request's header fields as received, pseudo-fields first, names lowercase.
-        export let fields = func -> [string, string][list] => state.fields;
+        export let fields = func -> (string, string)[list] => state.fields;
 
         /// @brief As `H2Stream.set_read_timeout`, for the reads that `receive` and the sends do.
         export let set_read_timeout = func(timeout: duration.Duration) {
@@ -1940,7 +1940,7 @@ export let H2 = module (
         /// @brief Sends the response's header fields, `:status` first, names lowercase; ends the stream when
         /// `end_stream`.
         .NoDiscard
-        export let send_headers = func(fields: [string, string][list], end_stream: bool) -> Result<Unit> {
+        export let send_headers = func(fields: (string, string)[list], end_stream: bool) -> Result<Unit> {
             if (state.reset_by_peer) {
                 return Result<Unit>.Err(error.custom(session.ResetCode, "the peer reset the stream"));
             }
@@ -1963,7 +1963,7 @@ export let H2 = module (
 
         /// @brief Sends the trailer fields, which end the stream.
         .NoDiscard
-        export let send_trailers = func(fields: [string, string][list]) -> Result<Unit> => send_headers(fields, true);
+        export let send_trailers = func(fields: (string, string)[list]) -> Result<Unit> => send_headers(fields, true);
 
         /// @brief Resets the stream with CANCEL; the client's late frames on it are discarded.
         export let cancel = func {
@@ -2190,11 +2190,11 @@ export let H2 = module (
     /// @brief Makes the connection's reads also wait at most `wait`, and its reads and writes (TCP or TLS) end by
     /// `deadline`, when they are set; returns the stream wait and deadline to restore.
     let bound_wait = func(connection: session.Session, wait: Optional<duration.Duration>,
-        deadline: Optional<duration.Duration>) -> [Optional<duration.Duration>, Optional<duration.Duration>] {
+        deadline: Optional<duration.Duration>) -> (Optional<duration.Duration>, Optional<duration.Duration>) {
         match (connection.guard) {
             Optional.Some(asked) => {
                 if (asked is guard: WaitGuard) {
-                    last previous: [Optional<duration.Duration>, Optional<duration.Duration>] =
+                    last previous: (Optional<duration.Duration>, Optional<duration.Duration>) =
                         [guard.stream_wait, guard.stream_deadline];
                     if (optional.is_some<duration.Duration>(wait)) {
                         guard.stream_wait = wait;
@@ -2207,18 +2207,18 @@ export let H2 = module (
             },
             Optional.None => {},
         }
-        last none: [Optional<duration.Duration>, Optional<duration.Duration>] =
+        last none: (Optional<duration.Duration>, Optional<duration.Duration>) =
             [Optional<duration.Duration>.None, Optional<duration.Duration>.None];
         return none;
     };
 
     /// @brief Puts back the stream wait and deadline that `bound_wait` replaced.
     let restore_wait = func(connection: session.Session,
-        previous: [Optional<duration.Duration>, Optional<duration.Duration>]) {
+        previous: (Optional<duration.Duration>, Optional<duration.Duration>)) {
         match (connection.guard) {
             Optional.Some(asked) => {
                 if (asked is guard: WaitGuard) {
-                    let [wait, deadline] = previous;
+                    let (wait, deadline) = previous;
                     guard.stream_wait = wait;
                     guard.set_deadline(deadline);
                 }
@@ -2237,7 +2237,7 @@ export let H2 = module (
     };
 
     /// @brief Appends the fields of `headers` an HTTP/2 message can carry, names lowercased.
-    let append_regular = func(fields: [string, string][list], headers: header_map.Headers) {
+    let append_regular = func(fields: (string, string)[list], headers: header_map.Headers) {
         for (let i = 0; i < headers.size(); i++) {
             last name = strings.to_ascii_lower(headers.name_at(i));
             last value = headers.value_at(i);
@@ -2251,9 +2251,9 @@ export let H2 = module (
 
     /// @brief Adds the regular fields of `list` from position `from` to `headers`; PROTOCOL_ERROR for one that
     /// `Headers` cannot hold.
-    let fill = func(headers: header_map.Headers, list: [string, string][list], from: int) -> Result<Unit> {
+    let fill = func(headers: header_map.Headers, list: (string, string)[list], from: int) -> Result<Unit> {
         for (let i = from; i < list.length; i++) {
-            let [name, value] = list[i];
+            let (name, value) = list[i];
             if (name.byte_length > 0 && name.byte_at(0) == b':') {
                 continue;
             }

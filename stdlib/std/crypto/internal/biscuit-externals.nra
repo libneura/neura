@@ -24,7 +24,7 @@ export let BiscuitExternals = module (
     .Since("0.3.0")
     export let ExternalValue = enum (
         Integer(int64), Date(uint64), Boolean(bool), Text(string), Bytes(uint8[list]), Null,
-        Set(ExternalValue[list]), Array(ExternalValue[list]), Map([ExternalMapKey, ExternalValue][list])
+        Set(ExternalValue[list]), Array(ExternalValue[list]), Map((ExternalMapKey, ExternalValue)[list])
     );
 
     /// @brief An application function available by name during an authorization call.

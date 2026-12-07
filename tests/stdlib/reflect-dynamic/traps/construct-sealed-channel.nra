@@ -13,7 +13,7 @@ import Std.Reflect.Dynamic.Variant as variants;
 export let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line(if (registry.find_name("Channel.Seal") == nil) "no Channel.Seal" else "Channel.Seal");
-        let [out, incoming, closer] = channels.open<uint32>(2);
+        let (out, incoming, closer) = channels.open<uint32>(2);
         out.send(5 as uint32);
         last parts: variants.Variant[list] = new([variants.of(incoming.select_handle())]);
         last described = types.of<channels.Receiver<uint32>>();

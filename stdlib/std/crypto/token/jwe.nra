@@ -803,7 +803,7 @@ export let Jwe = module (
     let validate_header = func(bytes: uint8[list], expected_alg: string, expected_enc: ContentEncryption)
         -> Result<Unit> => validate_header_members(jose.parse_object_bytes(bytes, InvalidJwe)?, expected_alg, expected_enc);
 
-    let validate_header_members = func(members: [string, json.JsonValue][list], expected_alg: string,
+    let validate_header_members = func(members: (string, json.JsonValue)[list], expected_alg: string,
         expected_enc: ContentEncryption) -> Result<Unit> {
         last alg = jose.required_text(members, "alg", InvalidJwe)?;
         last enc = jose.required_text(members, "enc", InvalidJwe)?;
@@ -839,14 +839,14 @@ export let Jwe = module (
 
     let OpenFields = class (
         export last protected_bytes: uint8[list];
-        export last members: [string, json.JsonValue][list];
+        export last members: (string, json.JsonValue)[list];
         export last aad: uint8[list];
         export last wrapped: uint8[list];
         export last iv: uint8[list];
         export last ciphertext: uint8[list];
         export last tag: uint8[list];
 
-        export let init = func(protected: uint8[list], header_members: [string, json.JsonValue][list],
+        export let init = func(protected: uint8[list], header_members: (string, json.JsonValue)[list],
             content_aad, encrypted_key, nonce, body, authentication_tag: uint8[list]) {
             protected_bytes = protected;
             members = header_members;
@@ -899,7 +899,7 @@ export let Jwe = module (
             envelope.tag, expected_enc, wrapped_length);
     };
 
-    let decode_fields = func(protected: uint8[list], members: [string, json.JsonValue][list], aad: uint8[list],
+    let decode_fields = func(protected: uint8[list], members: (string, json.JsonValue)[list], aad: uint8[list],
         key_segment, iv_segment, body_segment, tag_segment: string, expected_enc: ContentEncryption, wrapped_length: int)
         -> Result<OpenFields> {
         last wrapped = decode_encrypted_key(key_segment, wrapped_length)?;
@@ -922,13 +922,13 @@ export let Jwe = module (
         }
     };
 
-    let gcm_parameters = func(members: [string, json.JsonValue][list]) -> Result<[uint8[list], uint8[list]]> {
+    let gcm_parameters = func(members: (string, json.JsonValue)[list]) -> Result<(uint8[list], uint8[list])> {
         last iv = jose.required_bytes(members, "iv", InvalidJwe)?;
         last tag = jose.required_bytes(members, "tag", InvalidJwe)?;
         if (iv.length != 12 || tag.length != 16) {
-            return jose.fail<[uint8[list], uint8[list]]>(InvalidJwe, "incorrect JWE AES-GCM wrapping IV or tag length");
+            return jose.fail<(uint8[list], uint8[list])>(InvalidJwe, "incorrect JWE AES-GCM wrapping IV or tag length");
         }
-        return Result<[uint8[list], uint8[list]]>.Ok([iv, tag]);
+        return Result<(uint8[list], uint8[list])>.Ok([iv, tag]);
     };
 
     let check_gcm_material = func(enc: ContentEncryption, cek, content_iv, wrapping_iv: uint8[list]) {
@@ -938,7 +938,7 @@ export let Jwe = module (
         }
     };
 
-    let wrap_gcm = func(key: GcmWrappingKey, cek, wrapping_iv: uint8[list]) -> [uint8[list], uint8[list]] {
+    let wrap_gcm = func(key: GcmWrappingKey, cek, wrapping_iv: uint8[list]) -> (uint8[list], uint8[list]) {
         let kek = key.expose();
         if (constant_time.ct_eq(cek, kek)) {
             words.wipe(kek);
@@ -951,7 +951,7 @@ export let Jwe = module (
 
     let seal_gcm = func(key: GcmWrappingKey, plaintext, cek, content_iv, wrapping_iv: uint8[list]) -> Result<string> {
         check_gcm_material(key.encryption, cek, content_iv, wrapping_iv);
-        let [encrypted_key, tag] = wrap_gcm(key, cek, wrapping_iv);
+        let (encrypted_key, tag) = wrap_gcm(key, cek, wrapping_iv);
         last protected = words.utf8("{\"alg\":" .. jose.quote(gcm_wrap_name(key.algorithm))
             .. ",\"enc\":" .. jose.quote(content_name(key.encryption)) .. ",\"iv\":" .. jose.quote(jose.encode(wrapping_iv))
             .. ",\"tag\":" .. jose.quote(jose.encode(tag)) .. "}");
@@ -963,11 +963,11 @@ export let Jwe = module (
         check_gcm_material(key.encryption, cek, content_iv, wrapping_iv);
         last protected = words.utf8(header_text);
         validate_header(protected, gcm_wrap_name(key.algorithm), key.encryption)?;
-        let [header_iv, header_tag] = gcm_parameters(jose.parse_object_bytes(protected, InvalidJwe)?)?;
+        let (header_iv, header_tag) = gcm_parameters(jose.parse_object_bytes(protected, InvalidJwe)?)?;
         if (!constant_time.ct_eq(wrapping_iv, header_iv)) {
             return jose.fail<string>(InvalidJwe, "protected JWE AES-GCM wrapping IV differs from the supplied IV");
         }
-        let [encrypted_key, tag] = wrap_gcm(key, cek, wrapping_iv);
+        let (encrypted_key, tag) = wrap_gcm(key, cek, wrapping_iv);
         if (!constant_time.ct_eq(tag, header_tag)) {
             return jose.fail<string>(InvalidJwe, "protected JWE AES-GCM wrapping tag differs from the generated tag");
         }
@@ -986,7 +986,7 @@ export let Jwe = module (
     };
 
     let open_gcm = func(key: GcmWrappingKey, fields: OpenFields) -> Result<uint8[list]> {
-        let [wrapping_iv, wrapping_tag] = gcm_parameters(fields.members)?;
+        let (wrapping_iv, wrapping_tag) = gcm_parameters(fields.members)?;
         let kek = key.expose();
         defer words.wipe(kek);
         last unwrapped = new aes_gcm.AesGcm(kek).open(wrapping_iv, words.concat(fields.wrapped, wrapping_tag), new);
@@ -1001,7 +1001,7 @@ export let Jwe = module (
         }
     };
 
-    let pbes2_iterations = func(members: [string, json.JsonValue][list], limit: int) -> Result<int> {
+    let pbes2_iterations = func(members: (string, json.JsonValue)[list], limit: int) -> Result<int> {
         match (json.member(members, "p2c")) {
             Optional.Some(json.JsonValue.Number(text)) => {
                 match (json.number_to_int64(text)) {
@@ -1019,13 +1019,13 @@ export let Jwe = module (
         return jose.fail<int>(InvalidJwe, "JWE PBES2 p2c must be a positive JSON integer");
     };
 
-    let pbes2_parameters = func(members: [string, json.JsonValue][list], limit: int) -> Result<[uint8[list], int]> {
+    let pbes2_parameters = func(members: (string, json.JsonValue)[list], limit: int) -> Result<(uint8[list], int)> {
         last iterations = pbes2_iterations(members, limit)?;
         last salt = jose.required_bytes(members, "p2s", InvalidJwe)?;
         if (salt.length < 8) {
-            return jose.fail<[uint8[list], int]>(InvalidJwe, "JWE PBES2 salt input must be at least 8 bytes");
+            return jose.fail<(uint8[list], int)>(InvalidJwe, "JWE PBES2 salt input must be at least 8 bytes");
         }
-        return Result<[uint8[list], int]>.Ok([salt, iterations]);
+        return Result<(uint8[list], int)>.Ok([salt, iterations]);
     };
 
     let derive_pbes2 = func(key: Pbes2Key, salt_input: uint8[list], iterations: int) -> uint8[list] {
@@ -1056,7 +1056,7 @@ export let Jwe = module (
         }
         last protected = words.utf8(header_text);
         validate_header(protected, pbes2_name(key.algorithm), key.encryption)?;
-        let [header_salt, header_count] = pbes2_parameters(jose.parse_object_bytes(protected, InvalidJwe)?, key.iteration_limit)?;
+        let (header_salt, header_count) = pbes2_parameters(jose.parse_object_bytes(protected, InvalidJwe)?, key.iteration_limit)?;
         if (iterations != header_count || !constant_time.ct_eq(salt, header_salt)) {
             return jose.fail<string>(InvalidJwe, "protected JWE PBES2 parameters differ from the supplied parameters");
         }
@@ -1087,7 +1087,7 @@ export let Jwe = module (
     };
 
     let open_pbes2 = func(key: Pbes2Key, fields: OpenFields) -> Result<uint8[list]> {
-        let [salt, iterations] = pbes2_parameters(fields.members, key.iteration_limit)?;
+        let (salt, iterations) = pbes2_parameters(fields.members, key.iteration_limit)?;
         let kek = derive_pbes2(key, salt, iterations);
         defer words.wipe(kek);
         let cek = unwrap(new aes_block.AesBlock(kek), fields.wrapped)?;

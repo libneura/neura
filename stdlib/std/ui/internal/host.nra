@@ -15,7 +15,7 @@ export let Host = module (
     /// @brief An encoded event batch, or a host error code.
     export let BytesOutcome = enum (Ok(uint8[list]), Error(uint32));
     /// @brief Managed nodes, listeners, template handles and queued events of a root, or a host error code.
-    export let StatsOutcome = enum (Ok([int64, int64, int64, int64]), Error(uint32));
+    export let StatsOutcome = enum (Ok((int64, int64, int64, int64)), Error(uint32));
     /// @brief A path, or a host error code.
     export let PathOutcome = enum (Ok(string), Error(uint32));
 

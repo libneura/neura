@@ -169,7 +169,7 @@ export let Grpc = module (
                         let _ = stream.send_headers(fields, true);
                         return;
                     }
-                    last fields: [string, string][list] = new;
+                    last fields: (string, string)[list] = new;
                     for (let pair in status_pairs) {
                         fields.append(pair);
                     }
@@ -272,8 +272,8 @@ export let Grpc = module (
         };
 
         /// @brief `:status 200` and the content type.
-        let response_fields = func -> [string, string][list] {
-            last fields: [string, string][list] = new;
+        let response_fields = func -> (string, string)[list] {
+            last fields: (string, string)[list] = new;
             fields.append([":status", "200"]);
             fields.append(["content-type", calls.GrpcContentType .. "+" .. subtype]);
             return fields;
@@ -420,7 +420,7 @@ export let Grpc = module (
             last head = new calls.WireRequest(fields, new);
             last content_type = optional.value_or<string>(head.header("content-type"), "");
             if (!calls.is_grpc_content_type(content_type)) {
-                last refused: [string, string][list] = new;
+                last refused: (string, string)[list] = new;
                 refused.append([":status", "415"]);
                 let _ = stream.send_headers(refused, true);
                 return Result<Unit>.Ok(Unit.Value);
@@ -503,7 +503,7 @@ export let Grpc = module (
 
         /// @brief Answers a call Trailers-Only before reading it.
         let answer_early = func(stream: h2.H2ServerStream, subtype: string, status: statuses.RpcStatus) {
-            last fields: [string, string][list] = new;
+            last fields: (string, string)[list] = new;
             fields.append([":status", "200"]);
             fields.append(["content-type", calls.GrpcContentType .. "+" .. subtype]);
             for (let pair in statuses.to_trailers(status).entries()) {
@@ -807,8 +807,8 @@ export let Grpc = module (
         let sending: bool = true;
         let grpc_body: bool = true;
         let http_status: int = 0;
-        let response_headers: [string, string][list] = new;
-        let response_trailers: [string, string][list] = new;
+        let response_headers: (string, string)[list] = new;
+        let response_trailers: (string, string)[list] = new;
         let header_metadata: meta.Metadata = meta.empty();
         let trailer_metadata: meta.Metadata = meta.empty();
         let outcome: optional.Optional<statuses.RpcStatus> = optional.Optional<statuses.RpcStatus>.None;
@@ -1053,9 +1053,9 @@ export let Grpc = module (
         };
 
         /// @brief Reads the response's header fields: the HTTP status, and the encoding of its messages.
-        let on_headers = func(list: [string, string][list]) {
+        let on_headers = func(list: (string, string)[list]) {
             for (let field in list) {
-                let [name, value] = field;
+                let (name, value) = field;
                 if (name == ":status") {
                     http_status = digits(value);
                 } else {
@@ -1346,14 +1346,14 @@ export let Grpc = module (
                 }
             }
             let status = 0;
-            let response_headers: [string, string][list] = new;
+            let response_headers: (string, string)[list] = new;
             last body: uint8[list] = new;
-            let trailers: [string, string][list] = new;
+            let trailers: (string, string)[list] = new;
             while (true) {
                 match (stream.next()?) {
                     h2.StreamEvent.Fields(list) => {
                         for (let field in list) {
-                            let [name, value] = field;
+                            let (name, value) = field;
                             if (name == ":status") {
                                 status = digits(value);
                             } else {
@@ -1481,7 +1481,7 @@ export let Grpc = module (
     /// @brief A gRPC-Web response: headers without status, body frames then the trailer frame, base64 for text.
     let web_response = func(response: calls.RpcResponse, prefix: string, subtype: string, text: bool)
         -> calls.WireResponse {
-        last headers: [string, string][list] = new;
+        last headers: (string, string)[list] = new;
         headers.append(["content-type", prefix .. "+" .. subtype]);
         for (let pair in response.headers.entries()) {
             headers.append(pair);

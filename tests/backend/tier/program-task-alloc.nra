@@ -44,7 +44,7 @@ let consume = func(incoming: channels.Receiver<int>, count: int) -> int {
 
 export let Main = module : program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
-        let [out, incoming, closer] = channels.open<int>(0);
+        let (out, incoming, closer) = channels.open<int>(0);
         let sent = 0;
         let taken = 0;
         scope {

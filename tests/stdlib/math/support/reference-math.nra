@@ -959,7 +959,7 @@ export let ReferenceMath = module (
             return x - x;
         }
         // argument reduction needed
-        let [n, y0, y1] = trig.rem_pio2(x);
+        let (n, y0, y1) = trig.rem_pio2(x);
         let quadrant = n & 3;
         if (quadrant == 0) {
             return trig.sin_kernel(y0, y1, 1);
@@ -983,7 +983,7 @@ export let ReferenceMath = module (
             return x - x;
         }
         // argument reduction needed
-        let [n, y0, y1] = trig.rem_pio2(x);
+        let (n, y0, y1) = trig.rem_pio2(x);
         let quadrant = n & 3;
         if (quadrant == 0) {
             return trig.cos_kernel(y0, y1);
@@ -1007,7 +1007,7 @@ export let ReferenceMath = module (
             return x - x;
         }
         // argument reduction needed
-        let [n, y0, y1] = trig.rem_pio2(x);
+        let (n, y0, y1) = trig.rem_pio2(x);
         return trig.tan_kernel(y0, y1, 1 - ((n & 1) << 1)); // 1 -- n even, -1 -- n odd
     };
 

@@ -32,9 +32,9 @@ let User = class (
     export last id: int64;
     export last name: string;
     export last score: float64;
-    export last pair: [int, bool];
+    export last pair: (int, bool);
     export last owner: Node;
-    export let init = func(id: int64, name: string, score: float64, pair: [int, bool], owner: Node) => set;
+    export let init = func(id: int64, name: string, score: float64, pair: (int, bool), owner: Node) => set;
     export override let equals = func(other: class) -> bool {
         if (!(other is User)) {
             return false;

@@ -44,7 +44,7 @@ export let ChannelWorkers = module:program.Entry (
         if (count < 0) {
             return program.ExitCode.Failure;
         }
-        let [outgoing, incoming, closer] = channels.open<int>(Capacity);
+        let (outgoing, incoming, closer) = channels.open<int>(Capacity);
         let total: int64 = 0;
         scope {
             let collector = spawn collect(incoming, count);

@@ -252,7 +252,7 @@ export let Spiffe = module (
         return Result<SpiffeId>.Ok(id);
     };
 
-    let has_audience = func(claims: [string, json.JsonValue][list], audience: string) -> bool {
+    let has_audience = func(claims: (string, json.JsonValue)[list], audience: string) -> bool {
         match (json.member(claims, "aud")) {
             Optional.Some(value) => {
                 match (value) {
@@ -305,7 +305,7 @@ export let Spiffe = module (
                                     if (matching.length >= 16) {
                                         return jose.fail<string[list]>("spiffe.bundle", "a key ID is required for this bundle");
                                     }
-                                    last translated: [string, json.JsonValue][list] = new;
+                                    last translated: (string, json.JsonValue)[list] = new;
                                     for (let field in fields) {
                                         // Convert the SPIFFE usage after selection for the RFC 7517 verifier.
                                         translated.append(if (field[0] == "use") ["use", json.JsonValue.Text("sig")] else field);

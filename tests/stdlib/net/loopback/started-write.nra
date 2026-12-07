@@ -172,7 +172,7 @@ let reset_by_peer = func(listener: tcp_listener.TcpListener, mode: string) {
 };
 
 // A connected pair with a 1 ns write timeout: the client, and the accepted peer, which never reads.
-let shortest = func(listener: tcp_listener.TcpListener) -> [tcp_stream.TcpStream, tcp_stream.TcpStream] {
+let shortest = func(listener: tcp_listener.TcpListener) -> (tcp_stream.TcpStream, tcp_stream.TcpStream) {
     last client = result.expect<tcp_stream.TcpStream>(tcp_stream.connect("127.0.0.1", listener.local_port,
         duration.of_seconds(5)), "connect");
     last peer = result.expect<tcp_stream.TcpStream>(listener.accept(), "accept");
@@ -182,18 +182,18 @@ let shortest = func(listener: tcp_listener.TcpListener) -> [tcp_stream.TcpStream
 
 // The first part of each form with a 1 ns write timeout.
 let first_part = func(listener: tcp_listener.TcpListener) {
-    const [small, small_peer] = shortest(listener);
+    const (small, small_peer) = shortest(listener);
     console.print_line("four bytes with a 1 ns write timeout: " .. describe(small.write(strings.to_bytes("ping"))));
     console.print_line("four bytes started with a 1 ns write timeout: "
         .. describe(tcp_pending.start_write(small, strings.to_bytes("pong")).wait()));
     let _ = small.close();
     let _ = small_peer.close();
     last payload = data();
-    const [written, written_peer] = shortest(listener);
+    const (written, written_peer) = shortest(listener);
     console.print_line(timed_out_line("write", written.write(payload)));
     let _ = written.close();
     let _ = written_peer.close();
-    const [started_client, started_peer] = shortest(listener);
+    const (started_client, started_peer) = shortest(listener);
     console.print_line(timed_out_line("started write", tcp_pending.start_write(started_client, payload).wait()));
     let _ = started_client.close();
     let _ = started_peer.close();
@@ -334,7 +334,7 @@ let prefix_then_tail = func(received: Received) -> bool {
 };
 
 let with_slow_peer = func(listener: tcp_listener.TcpListener, chunk: int, pause: int64, mode: string) {
-    const [done, received, closer] = channels.open<int>(1);
+    const (done, received, closer) = channels.open<int>(1);
     scope {
         spawn drain(listener.local_port, chunk, pause, done);
         let sender = result.expect<tcp_stream.TcpStream>(listener.accept(), "accept");

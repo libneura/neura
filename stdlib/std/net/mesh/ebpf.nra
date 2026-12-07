@@ -357,7 +357,7 @@ export let Ebpf = module (
 
     /// @brief The verifier's outcome (0 loaded, 1 rejected), the program's ID when loaded, and the verifier log
     /// when rejected, or an unsigned host error code.
-    let LoadOutcome = enum (Ok([int, int64, string]), Error(uint32));
+    let LoadOutcome = enum (Ok((int, int64, string)), Error(uint32));
     /// @brief A host ID, or an unsigned host error code.
     let IdOutcome = enum (Ok(int64), Error(uint32));
     /// @brief Success without a value, or an unsigned host error code.
@@ -390,8 +390,8 @@ export let Ebpf = module (
     };
 
     /// @brief A loaded program, or the verifier's rejection with its log.
-    let loaded_program = func(loaded: [int, int64, string], program: EbpfProgram) -> Result<LoadedProgram> {
-        let [status, id, log] = loaded;
+    let loaded_program = func(loaded: (int, int64, string), program: EbpfProgram) -> Result<LoadedProgram> {
+        let (status, id, log) = loaded;
         return if (status == 0) Result<LoadedProgram>.Ok(new LoadedProgram(id, program.attach_point))
             else Result<LoadedProgram>.Err(errors.Error.Io { kind: errors.IoErrorKind.InvalidInput,
                 message: "ebpf: the verifier rejected " .. program.name .. ":\n" .. log, path: "" });

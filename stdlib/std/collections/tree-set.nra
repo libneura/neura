@@ -102,26 +102,26 @@ export let TreeSet = module (
 
         /// @brief Returns the least element. Traps with `no such element` when empty.
         export let first = func -> T {
-            let [value, _] = map.first();
+            let (value, _) = map.first();
             return value;
         };
 
         /// @brief Returns the greatest element. Traps with `no such element` when empty.
         export let last = func -> T {
-            let [value, _] = map.last();
+            let (value, _) = map.last();
             return value;
         };
 
         /// @brief Removes and returns the least element. Traps with "no such
         /// element" when empty.
         export let remove_first = func -> T {
-            let [value, _] = map.remove_first();
+            let (value, _) = map.remove_first();
             return value;
         };
 
         /// @brief Removes and returns the greatest element. Traps with `no such element` when empty.
         export let remove_last = func -> T {
-            let [value, _] = map.remove_last();
+            let (value, _) = map.remove_last();
             return value;
         };
 

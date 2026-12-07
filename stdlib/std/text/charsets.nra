@@ -143,7 +143,7 @@ export let Charsets = module (
             }
         }
         while (offset < bytes.length) {
-            let [scalar, consumed] = read_scalar(bytes, offset, charset, width, little_endian);
+            let (scalar, consumed) = read_scalar(bytes, offset, charset, width, little_endian);
             if (scalar == InvalidScalar && strict) {
                 return result.Result<string>.Err(error.Error.Encoding {
                     offset: offset, message: "malformed byte sequence",
@@ -158,7 +158,7 @@ export let Charsets = module (
     /// @brief Reads one scalar and reports the number of bytes consumed, using a sentinel for malformed
     /// sequences.
     let read_scalar = func(bytes: uint8[list], offset: int, charset: Charset, width: int, little_endian: bool)
-        -> [uint32, int] {
+        -> (uint32, int) {
         if (bytes.length - offset < width) {
             return [InvalidScalar, bytes.length - offset];
         }

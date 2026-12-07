@@ -9,7 +9,7 @@ import Std.Reflect.Codec.JsonBridge as bridge;
 import Std.Reflect.Codec.SchemaBuilder as schemas;
 
 let Address = record (city: string, zip: int32);
-let User = record (id: int64, name: string, score: float64, active: bool, span: [int32, int32],
+let User = record (id: int64, name: string, score: float64, active: bool, span: (int32, int32),
                    home: Address, nickname: Optional<string>);
 let Shape = enum (Dot, Circle { radius: float64 }, Rect(int32, int32));
 let Account = class (
@@ -50,7 +50,7 @@ let App = module:program.Entry (
         let shape = Shape.Circle { radius: 1.5 };
         let sv = variants.of(shape);
         console.print_line(sv.descriptor().name + " v=" + sv.variant_index().to_string() + " n=" + sv.length().to_string() + " p0=" + sv.element(0).to_string());
-        let pair: [int32, string] = [1, "x"];
+        let pair: (int32, string) = [1, "x"];
         let pv = variants.of(pair);
         console.print_line(pv.descriptor().name + " " + pv.element(1).to_string());
         let box = new Box<int32>(5);

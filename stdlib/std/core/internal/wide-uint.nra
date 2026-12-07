@@ -343,7 +343,7 @@ export let WideUint = module (
             for (let i = groups.length - 2; i >= 0; i--) {
                 append_group(bytes, groups[i], true);
             }
-            let [valid, text] = string.from_utf8(bytes);
+            let (valid, text) = string.from_utf8(bytes);
             return text;
         };
 

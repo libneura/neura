@@ -387,7 +387,7 @@ export let Desktop = module (
         .Hidden
         export let request = func(service: string, args: uint8[list]) -> Result<uint8[list]> {
             last id = (ids.add(1) % 4294967295 + 1) as uint32;
-            const [reply, answers, closer] = channels.open<Answer>(1);
+            const (reply, answers, closer) = channels.open<Answer>(1);
             match (waiters.send(Waiter.Waiting(id, reply))) {
                 channels.SendOutcome.Sent => {},
                 channels.SendOutcome.Cancelled => {
@@ -849,7 +849,7 @@ export let Desktop = module (
 
         /// @brief Runs `call` on the calling task: the status and reply bytes, 0 and the reply, or an error code
         /// and the UTF-8 message. `Context.run` runs each call as a task instead.
-        export let dispatch = func(call: Call) -> [uint32, uint8[list]] {
+        export let dispatch = func(call: Call) -> (uint32, uint8[list]) {
             last index = find(call.operation);
             if (index < 0) {
                 return [13 as uint32, strings.to_bytes("unsupported: operation " .. call.operation)];
@@ -921,14 +921,14 @@ export let Desktop = module (
         /// @brief Use `run_application`.
         export let init = func(served: Registry) {
             registry = served;
-            const [waiter_out, waiter_in, waiter_end] = channels.open<Waiter>(ChannelCapacity);
+            const (waiter_out, waiter_in, waiter_end) = channels.open<Waiter>(ChannelCapacity);
             waiter_sender = waiter_out;
             waiter_receiver = waiter_in;
             waiter_closer = waiter_end;
-            const [inbound_out, inbound_in, inbound_end] = channels.open<Inbound>(ChannelCapacity);
+            const (inbound_out, inbound_in, inbound_end) = channels.open<Inbound>(ChannelCapacity);
             inbound_sender = inbound_out;
             inbound = inbound_in;
-            const [finished_out, finished_in, finished_end] = channels.open<uint32>(ChannelCapacity);
+            const (finished_out, finished_in, finished_end) = channels.open<uint32>(ChannelCapacity);
             finished_sender = finished_out;
             finished = finished_in;
             services = new Host(writer, atomics.create(0), waiter_out, atomics.create(-1), atomics.create(0));
@@ -1045,7 +1045,7 @@ export let Desktop = module (
                             reap();
                             match (dispatcher.handler(operation)) {
                                 Optional.Some(handler) => {
-                                    const [stop, stopped, stop_closer] = channels.open<bool>(1);
+                                    const (stop, stopped, stop_closer) = channels.open<bool>(1);
                                     running.append(new Running(id, stop));
                                     last call = new Call(id, services.window(handle), operation, unpack(packed), nanos);
                                     spawn serve(handler, call, stopped, finished_sender, writer);
@@ -1427,7 +1427,7 @@ export let Desktop = module (
             last task = spawn handler(call);
             select {
                 let result = task.join() => {
-                    let [status, reply] = outcome(result);
+                    let (status, reply) = outcome(result);
                     answer(writer, call.id, status, reply);
                 },
                 let _ = stop.receive() => {
@@ -1441,7 +1441,7 @@ export let Desktop = module (
 
     /// @brief The status and reply bytes of an implementation's result: 0 and the reply, or 100 and the error's
     /// message.
-    let outcome = func(result: Result<uint8[list]>) -> [uint32, uint8[list]] {
+    let outcome = func(result: Result<uint8[list]>) -> (uint32, uint8[list]) {
         return match (result) {
             Result.Ok(reply) => [0 as uint32, reply],
             Result.Err(problem) => [100 as uint32, strings.to_bytes(errors.message(problem))],
@@ -1463,7 +1463,7 @@ export let Desktop = module (
 
     /// @brief Bytes as transferable text: "t" and the text when they are UTF-8, else "x" and their hex digits.
     let pack = func(data: uint8[list]) -> string {
-        let [valid, text] = string.from_utf8(data);
+        let (valid, text) = string.from_utf8(data);
         if (valid) {
             return "t" .. text;
         }

@@ -187,7 +187,7 @@ export let FloatText = module (
         loop {
             // Twice the value times 10^(digits - k), rounded down, and
             // whether that division was exact.
-            let [doubled, exact] = scale_doubled(significand, exponent, digits - k);
+            let (doubled, exact) = scale_doubled(significand, exponent, digits - k);
             let floor_value = doubled.copy();
             floor_value.shift_right(1);
             if (floor_value.compare(lower) < 0) {
@@ -530,7 +530,7 @@ export let FloatText = module (
     };
 
     /// @brief floor(2 * significand * 2^exponent * 10^power) and whether it is exact.
-    let scale_doubled = func(significand: uint64, exponent: int, power: int) -> [WideUint, bool] {
+    let scale_doubled = func(significand: uint64, exponent: int, power: int) -> (WideUint, bool) {
         last value = wide.of(significand);
         value.shift_left(1);
         if (exponent > 0) {

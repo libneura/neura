@@ -394,7 +394,7 @@ export let AltSvc = module (
     let ascii = func(b: uint8) -> string {
         last bytes: uint8[list] = new;
         bytes.append(b);
-        let [_, text] = string.from_utf8(bytes);
+        let (_, text) = string.from_utf8(bytes);
         return text;
     };
 

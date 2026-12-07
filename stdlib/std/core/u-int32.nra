@@ -307,7 +307,7 @@ export let UInt32 = module implements Additive<uint32>, Multiplicative<uint32>, 
     /// against the type's range.
     .[NoDiscard, Pure, ThreadSafe]
     export let parse_radix = func(text: string, radix: int) -> Result<uint32> {
-        let [status, offset, value] = integer_kernels.parse_u64(text, radix as int64);
+        let (status, offset, value) = integer_kernels.parse_u64(text, radix as int64);
         if (status != kernel_status.Ok) {
             return Result<uint32>.Err(kernel_status.parse_error(status, offset, "uint32"));
         }

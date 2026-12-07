@@ -468,7 +468,7 @@ export let BiscuitExpr = module (
         return invalid<Term>("invalid Biscuit binary operands");
     };
 
-    let resolve = func(term: Term, bindings: [string, Term][list], step: func() -> Result<Unit>) -> Result<Term> {
+    let resolve = func(term: Term, bindings: (string, Term)[list], step: func() -> Result<Unit>) -> Result<Term> {
         if (term.kind != Kind.Variable) {
             return Result<Term>.Ok(term);
         }
@@ -517,7 +517,7 @@ export let BiscuitExpr = module (
                 return Result<externals.ExternalValue>.Ok(externals.ExternalValue.Null);
             },
             Kind.Map => {
-                let out: [externals.ExternalMapKey, externals.ExternalValue][list] = new;
+                let out: (externals.ExternalMapKey, externals.ExternalValue)[list] = new;
                 for (let i = 0; i < term.items.length; i++) {
                     last key = term.keys[i];
                     if (key.text.byte_length > MaxTextBytes) {
@@ -663,7 +663,7 @@ export let BiscuitExpr = module (
         return invalid<Term>("Biscuit application function failed");
     };
 
-    let quantify = func(code: int, left: Term, closure: Operation, bindings: [string, Term][list],
+    let quantify = func(code: int, left: Term, closure: Operation, bindings: (string, Term)[list],
         step: func() -> Result<Unit>, registry: externals.Registry) -> Result<Term> {
         if (left.kind != Kind.Set && left.kind != Kind.Array && left.kind != Kind.Map) {
             return invalid<Term>("Biscuit quantifier requires a collection");
@@ -682,7 +682,7 @@ export let BiscuitExpr = module (
         return Result<Term>.Ok(bool_term(unanimous));
     };
 
-    let with_closure = func(code: int, left: Operation, right: Operation, bindings: [string, Term][list],
+    let with_closure = func(code: int, left: Operation, right: Operation, bindings: (string, Term)[list],
         step: func() -> Result<Unit>, registry: externals.Registry) -> Result<Term> {
         if (code == 29) {
             match (evaluate(left.body, bindings, step, registry)) {
@@ -712,7 +712,7 @@ export let BiscuitExpr = module (
     };
 
     /// @brief Evaluates previously validated stack code under a shared work budget.
-    export let evaluate = func(operations: Operation[list], bindings: [string, Term][list],
+    export let evaluate = func(operations: Operation[list], bindings: (string, Term)[list],
         step: func() -> Result<Unit>, registry: externals.Registry) -> Result<Term> {
         let stack: Operation[list] = new;
         for (let op in operations) {

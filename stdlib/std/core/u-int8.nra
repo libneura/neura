@@ -289,7 +289,7 @@ export let UInt8 = module implements Additive<uint8>, Multiplicative<uint8>, Ord
     /// against the type's range.
     .[NoDiscard, Pure, ThreadSafe]
     export let parse_radix = func(text: string, radix: int) -> Result<uint8> {
-        let [status, offset, value] = integer_kernels.parse_u64(text, radix as int64);
+        let (status, offset, value) = integer_kernels.parse_u64(text, radix as int64);
         if (status != kernel_status.Ok) {
             return Result<uint8>.Err(kernel_status.parse_error(status, offset, "uint8"));
         }

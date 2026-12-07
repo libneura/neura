@@ -43,7 +43,7 @@ export let IntegerText = module (
         for (let i = reversed.length - 1; i >= 0; i--) {
             bytes.append(reversed[i]);
         }
-        let [valid, text] = string.from_utf8(bytes);
+        let (valid, text) = string.from_utf8(bytes);
         return text;
     };
 

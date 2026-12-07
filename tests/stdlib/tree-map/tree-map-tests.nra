@@ -21,7 +21,7 @@ let TreeMapTests = module (
         return optional.to_string<int>(key);
     };
 
-    let entry_text = func(entry: optional.Optional<[int, string]>) -> string {
+    let entry_text = func(entry: optional.Optional<(int, string)>) -> string {
         return match (entry) {
             optional.Optional.None => "None",
             optional.Optional.Some(item) => item.to_string(),
@@ -35,7 +35,7 @@ let TreeMapTests = module (
         test.assert_equal_string("{}", map.to_string());
         test.assert_none<int>(map.get(1));
         test.assert_none<int>(map.floor(1));
-        test.assert(optional.is_none<[int, int]>(map.ceiling_entry(1)));
+        test.assert(optional.is_none<(int, int)>(map.ceiling_entry(1)));
         test.assert_equal_int32(0, map.range(0, 10).length);
         test.assert_equal_int32(0, map.descending().length);
         test.assert(!map.iterator().has_next());

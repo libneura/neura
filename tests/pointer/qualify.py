@@ -1408,7 +1408,7 @@ let reject = func {
 ''', "spawn consume"),
             ("channel", "a channel's element type", '''
 let reject = func {
-    let [out, incoming, closer] = channels.open<ConstPointer<int64>>(1);
+    let (out, incoming, closer) = channels.open<ConstPointer<int64>>(1);
 };
 ''', "channels.open"),
             ("item", "given to a parallel item", '''

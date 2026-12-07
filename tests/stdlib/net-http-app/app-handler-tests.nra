@@ -36,7 +36,7 @@ let AppHandlerTests = module (
     };
 
     let host_request = func(method: string, target: string, body: string) -> app.Request {
-        last fields: [string, string][list] = new;
+        last fields: (string, string)[list] = new;
         fields.append(["host", "shop.example"]);
         fields.append(["x-user", "alice"]);
         return new app.Request(method, target, fields, strings.to_bytes(body), "192.0.2.7", "https", "r-9");

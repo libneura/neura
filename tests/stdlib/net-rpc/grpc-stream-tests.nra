@@ -345,7 +345,7 @@ let GrpcStreamTests = module (
     // A received grpc-timeout bounds the server's waits for the client: the call ends with DEADLINE_EXCEEDED.
     export let test_server_deadline = func() -> void {
         with_server(func(channel: grpc.GrpcChannel, client: h2.H2Client) {
-            last fields: [string, string][list] = new;
+            last fields: (string, string)[list] = new;
             fields.append([":method", "POST"]);
             fields.append([":scheme", "http"]);
             fields.append([":path", "/test.v1.Stream/Patient"]);
@@ -409,7 +409,7 @@ let GrpcStreamTests = module (
     // of its own, so the server's deadline is what ends the call.
     export let test_server_whole_call_deadline = func() -> void {
         with_server(func(channel: grpc.GrpcChannel, client: h2.H2Client) {
-            last fields: [string, string][list] = new;
+            last fields: (string, string)[list] = new;
             fields.append([":method", "POST"]);
             fields.append([":scheme", "http"]);
             fields.append([":path", "/test.v1.Stream/Drip"]);
@@ -456,7 +456,7 @@ let GrpcStreamTests = module (
     // The request's grpc-encoding applies per message: a gzip message and an uncompressed one on one stream.
     export let test_request_encoding_per_message = func() -> void {
         with_server(func(channel: grpc.GrpcChannel, client: h2.H2Client) {
-            last fields: [string, string][list] = new;
+            last fields: (string, string)[list] = new;
             fields.append([":method", "POST"]);
             fields.append([":scheme", "http"]);
             fields.append([":path", "/test.v1.Stream/Sum"]);
@@ -600,7 +600,7 @@ let GrpcStreamTests = module (
             test.assert_ok<unit.Unit>(live.send(filled(1000, 1)));
             last queued: h2.H2Stream[list] = new;
             for (let i = 0; i < 3; i++) {
-                last fields: [string, string][list] = new;
+                last fields: (string, string)[list] = new;
                 fields.append([":method", "POST"]);
                 fields.append([":scheme", "http"]);
                 fields.append([":path", "/test.v1.Stream/Sum"]);
@@ -720,7 +720,7 @@ let GrpcStreamTests = module (
                 test.assert_ok<optional.Optional<uint8[list]>>(call.receive()), "far")));
             test.assert(test.assert_ok<statuses.RpcStatus>(call.finish()).is_ok());
             // The largest value the header can hold, 99,999,999 hours, past the int64 range.
-            last fields: [string, string][list] = new;
+            last fields: (string, string)[list] = new;
             fields.append([":method", "POST"]);
             fields.append([":scheme", "http"]);
             fields.append([":path", "/test.v1.Stream/Sum"]);
@@ -764,7 +764,7 @@ let GrpcStreamTests = module (
         }
         if (target == "/raw/Late") {
             // One message, then CANCEL after 700 ms: after the client's 500 ms deadline.
-            last fields: [string, string][list] = new;
+            last fields: (string, string)[list] = new;
             fields.append([":status", "200"]);
             fields.append(["content-type", "application/grpc"]);
             stream.send_headers(fields, false)?;
@@ -773,7 +773,7 @@ let GrpcStreamTests = module (
             stream.cancel();
             return result.Result<unit.Unit>.Ok(unit.Unit.Value);
         }
-        last head: [string, string][list] = new;
+        last head: (string, string)[list] = new;
         head.append([":status", "200"]);
         head.append(["content-type", "application/grpc"]);
         head.append(["grpc-encoding", "gzip"]);
@@ -781,7 +781,7 @@ let GrpcStreamTests = module (
         stream.send((framing.encode_with(framing.Compression.Gzip, strings.to_bytes(strings.repeat("zip", 300))))?,
             false)?;
         stream.send(framing.encode_message(strings.to_bytes("plain"), false), false)?;
-        last trailers: [string, string][list] = new;
+        last trailers: (string, string)[list] = new;
         trailers.append(["grpc-status", "0"]);
         return stream.send_trailers(trailers);
     };

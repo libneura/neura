@@ -37,8 +37,8 @@ let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         let left = new Left();
         let right = new Right();
-        let [to_right, from_left, left_closer] = channels.open<int64>(1);
-        let [to_left, from_right, right_closer] = channels.open<int64>(1);
+        let (to_right, from_left, left_closer) = channels.open<int64>(1);
+        let (to_left, from_right, right_closer) = channels.open<int64>(1);
         console.print_line("crossing");
         scope {
             let one = spawn go_left(left, right, to_right, from_right);

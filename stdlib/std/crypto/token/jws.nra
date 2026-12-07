@@ -32,7 +32,7 @@ export let Jws = module (
         return require_algorithm(members, expected);
     };
 
-    let require_algorithm = func(members: [string, json.JsonValue][list], expected: string) -> Result<Unit> {
+    let require_algorithm = func(members: (string, json.JsonValue)[list], expected: string) -> Result<Unit> {
         if (jose.has(members, "crit") || jose.has(members, "b64")) {
             return jose.fail<Unit>(InvalidHeader, "critical extensions and the b64 option are unsupported");
         }
@@ -66,12 +66,12 @@ export let Jws = module (
     const MaximumSerializationBytes = 1048576;
     const MaximumSignatures = 32;
 
-    let protected_fields = func(encoded: string) -> Result<[string, json.JsonValue][list]> {
+    let protected_fields = func(encoded: string) -> Result<(string, json.JsonValue)[list]> {
         last bytes = jose.decode(encoded, InvalidHeader, "the protected header must be base64url")?;
         return jose.parse_object_bytes(bytes, InvalidHeader, true);
     };
 
-    let payload_uses_base64 = func(members: [string, json.JsonValue][list]) -> Result<bool> {
+    let payload_uses_base64 = func(members: (string, json.JsonValue)[list]) -> Result<bool> {
         match (json.member(members, "b64")) {
             Optional.None => {
                 if (jose.has(members, "crit")) {
@@ -141,8 +141,8 @@ export let Jws = module (
         return authenticate(identified, detached_payload_bytes(encoded, payload), key);
     };
 
-    let validate_unprotected = func(fields: [string, json.JsonValue][list],
-        protected_fields: [string, json.JsonValue][list]) -> Result<Unit> {
+    let validate_unprotected = func(fields: (string, json.JsonValue)[list],
+        protected_fields: (string, json.JsonValue)[list]) -> Result<Unit> {
         match (json.member(fields, "header")) {
             Optional.None => {},
             Optional.Some(json.JsonValue.Object(unprotected)) => {
@@ -161,7 +161,7 @@ export let Jws = module (
         return Result<Unit>.Ok(Unit.Value);
     };
 
-    let read_signature = func(fields: [string, json.JsonValue][list]) -> Result<JsonSignature> {
+    let read_signature = func(fields: (string, json.JsonValue)[list]) -> Result<JsonSignature> {
         last encoded = jose.required_text(fields, "protected", InvalidHeader)?;
         last tag = jose.required_text(fields, "signature", InvalidFormat)?;
         last _ = jose.decode(tag, InvalidFormat, "the signature must be base64url")?;
@@ -175,7 +175,7 @@ export let Jws = module (
         return Result<JsonSignature>.Ok(new JsonSignature(encoded, tag, algorithm, base64_payload));
     };
 
-    let select_json_signature = func(fields: [string, json.JsonValue][list], index: int) -> Result<JsonSignature> {
+    let select_json_signature = func(fields: (string, json.JsonValue)[list], index: int) -> Result<JsonSignature> {
         match (json.member(fields, "signatures")) {
             Optional.None => {
                 if (index != 0) {

@@ -48,7 +48,7 @@ export let ImmutableMap = module (
         export let values = func -> V[list] => associations.values();
 
         /// @brief Copies the `[key, value]` tuples to a new built-in list in construction order.
-        export let entries = func -> [K, V][list] => associations.entries();
+        export let entries = func -> (K, V)[list] => associations.entries();
 
         /// @brief Tests whether `value.equals(held_value)` is true for any entry.
         export let contains_value = func(value: V) -> bool => associations.contains_value(value);
@@ -59,7 +59,7 @@ export let ImmutableMap = module (
         };
 
         /// @brief Returns an iterator over `[key, value]` tuples in construction order.
-        export let iterator = func -> Iterator<[K, V]> => associations.iterator();
+        export let iterator = func -> Iterator<(K, V)> => associations.iterator();
 
         /// @brief Another ImmutableMap of the same size in which, for each of its
         /// entries, this map holds an equal value for the key.
@@ -74,7 +74,7 @@ export let ImmutableMap = module (
             last count = items.length;
             let i = 0;
             while (i < count) {
-                let [key, value] = items[i];
+                let (key, value) = items[i];
                 match (associations.get(key)) {
                     optional.Optional.Some(held) => {
                         if (!(held === value)) {
@@ -101,12 +101,12 @@ export let ImmutableMap = module (
 
     /// @brief Copies `entries`. Traps with "invalid argument: duplicate key" when two
     /// entries have equal keys.
-    export let of = func<K, V>(entries: [K, V][list]) -> ImmutableMap<K, V> {
+    export let of = func<K, V>(entries: (K, V)[list]) -> ImmutableMap<K, V> {
         last contents = hash_map.with_capacity<K, V>(entries.length);
         last count = entries.length;
         let i = 0;
         while (i < count) {
-            let [key, value] = entries[i];
+            let (key, value) = entries[i];
             if (contents.contains_key(key)) {
                 trap_with_message("invalid argument: duplicate key");
             }

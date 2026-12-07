@@ -326,7 +326,7 @@ export let UInt64 = module implements Additive<uint64>, Multiplicative<uint64>, 
     /// The neura.integer.parse_u64 kernel parses the text.
     .[NoDiscard, Pure, ThreadSafe]
     export let parse_radix = func(text: string, radix: int) -> Result<uint64> {
-        let [status, offset, value] = integer_kernels.parse_u64(text, radix as int64);
+        let (status, offset, value) = integer_kernels.parse_u64(text, radix as int64);
         if (status != kernel_status.Ok) {
             return Result<uint64>.Err(kernel_status.parse_error(status, offset, "uint64"));
         }

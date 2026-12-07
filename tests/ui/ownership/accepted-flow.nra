@@ -33,7 +33,7 @@ let work = func -> int64 => 2;
 
 let flow = func(flag: bool, kind: Kind, items: int64[]) -> Result<Unit> {
     let owner = make();
-    let [out, incoming, closer] = channels.open<int>(1);
+    let (out, incoming, closer) = channels.open<int>(1);
     out.send(1);
     select {
         let message = incoming.receive() => {

@@ -22,7 +22,7 @@ import Std.Time.SystemClock as system_clock;
 .Since("0.3.0")
 export let Handshake = module (
     let IdOutcome = enum (Ok(int64), Error(uint32));
-    let StepOutcome = enum (Ok([int, uint8[list], uint8[list], uint32]), Error(uint32));
+    let StepOutcome = enum (Ok((int, uint8[list], uint8[list], uint32)), Error(uint32));
     let DoneOutcome = enum (Ok, Error(uint32));
     let ChainOutcome = enum (Ok(uint8[list][list]), Error(uint32));
     let engine_open = func(server: bool, name: string, alpn: string[list], ca: string, certificate: string,
@@ -32,7 +32,7 @@ export let Handshake = module (
         -> StepOutcome host("neura.net.tls.engine.exchange", 1);
 
     let engine_release = func(engine: int64) -> DoneOutcome host("neura.net.tls.engine.release", 1);
-    let DatagramStepOutcome = enum (Ok([int, uint8[list][list], uint8[list], int64, uint32]), Error(uint32));
+    let DatagramStepOutcome = enum (Ok((int, uint8[list][list], uint8[list], int64, uint32)), Error(uint32));
     let datagram_open = func(server: bool, name: string, alpn: string[list], ca: string, certificate: string,
         key: string, local_host: string, local_port: int, peer_host: string, peer_port: int, timeout: int64)
         -> IdOutcome host("neura.net.dtls.engine.open", 1);
@@ -134,7 +134,7 @@ export let Handshake = module (
                         return Result<Optional<uint8[list]>>.Err(host_error.io(code, "TLS record processing failed", ""));
                     },
                     StepOutcome.Ok(exchange) => {
-                        let [status, outgoing, received, failure] = exchange;
+                        let (status, outgoing, received, failure) = exchange;
                         if (failure != 0) {
                             if (outgoing.length != 0) {
                                 let _ = wire.write(outgoing);
@@ -302,7 +302,7 @@ export let Handshake = module (
                         return Result<Optional<uint8[list]>>.Err(host_error.io(code, "DTLS processing failed", peer.to_string()));
                     },
                     DatagramStepOutcome.Ok(exchange) => {
-                        let [status, outgoing, received, wait_nanos, failure] = exchange;
+                        let (status, outgoing, received, wait_nanos, failure) = exchange;
                         for (let packet in outgoing) {
                             // One host packet remains one UDP datagram, including handshake flights.
                             last sent = wire.send_to(packet, peer)?;

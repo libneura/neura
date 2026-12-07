@@ -136,8 +136,8 @@ export let UnixSeqPacketSocket = module (
         };
 
         /// @brief A received record: `None` for an empty, whole one (the end), and `truncated` recorded.
-        let record_of = func(received: [uint8[list], bool]) -> Result<Optional<uint8[list]>> {
-            let [data, cut] = received;
+        let record_of = func(received: (uint8[list], bool)) -> Result<Optional<uint8[list]>> {
+            let (data, cut) = received;
             truncated = cut;
             return if (data.length == 0 && !cut) Result<Optional<uint8[list]>>.Ok(Optional<uint8[list]>.None)
                 else Result<Optional<uint8[list]>>.Ok(Optional<uint8[list]>.Some(data));
@@ -157,8 +157,8 @@ export let UnixSeqPacketSocket = module (
     };
 
     /// @brief A Unix address from the host's [path, port] pair; `@name` is abstract.
-    let reported_address = func(reported: [string, int]) -> Result<UnixAddr> {
-        let [text, port] = reported;
+    let reported_address = func(reported: (string, int)) -> Result<UnixAddr> {
+        let (text, port) = reported;
         return unix_addrs.parse(text);
     };
 );

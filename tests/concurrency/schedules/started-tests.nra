@@ -29,7 +29,7 @@ let StartedTests = module (
     };
 
     export let test_one_arm_commits_and_nothing_is_lost = func() -> void {
-        const [sender, receiver, _] = channels.open<int>(1);
+        const (sender, receiver, _) = channels.open<int>(1);
         let request_first = 0;
         let channel_first = 0;
         let total = 0;

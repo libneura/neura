@@ -122,8 +122,8 @@ export let RawSocket = module (
     };
 
     /// @brief An IP address from the host's [address, port] pair.
-    let ip_of = func(reported: [string, int]) -> Result<ips.IpAddr> {
-        let [text, port] = reported;
+    let ip_of = func(reported: (string, int)) -> Result<ips.IpAddr> {
+        let (text, port) = reported;
         return match (ips.parse(text)) {
             Result.Ok(ip) => Result<ips.IpAddr>.Ok(ip),
             Result.Err(_) => Result<ips.IpAddr>.Err(bytes.io(errors.IoErrorKind.InvalidData,
@@ -132,8 +132,8 @@ export let RawSocket = module (
     };
 
     /// @brief A datagram from the host's [bytes, address, port].
-    let datagram_of = func(received: [uint8[list], string, int]) -> Result<Datagram<ips.IpAddr>> {
-        let [data, text, port] = received;
+    let datagram_of = func(received: (uint8[list], string, int)) -> Result<Datagram<ips.IpAddr>> {
+        let (data, text, port) = received;
         last sender = ip_of([text, port])?;
         return Result<Datagram<ips.IpAddr>>.Ok(new Datagram<ips.IpAddr>(data, Optional<ips.IpAddr>.Some(sender)));
     };

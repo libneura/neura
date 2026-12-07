@@ -138,8 +138,8 @@ let H2SessionTests = module (
 
     export let test_streams_read_out_of_order = func() -> void {
         last outcome = with_server(func(client: h2.H2Client) -> void {
-            last fields = func(path: string) -> [string, string][list] {
-                last list: [string, string][list] = new;
+            last fields = func(path: string) -> (string, string)[list] {
+                last list: (string, string)[list] = new;
                 list.append([":method", "GET"]);
                 list.append([":scheme", "http"]);
                 list.append([":authority", client.authority]);
@@ -318,7 +318,7 @@ let H2SessionTests = module (
     };
 
     // Runs connect_http2 against a fake server; [client outcome, server report].
-    let against = func(settings: uint8[list], wait_for: int, answer: uint8[list], close_after: bool) -> [string, string] {
+    let against = func(settings: uint8[list], wait_for: int, answer: uint8[list], close_after: bool) -> (string, string) {
         last listener = test.assert_ok<listeners.TcpListener>(listeners.bind("127.0.0.1", 0));
         let client_outcome = "";
         let server_outcome = "";
@@ -333,13 +333,13 @@ let H2SessionTests = module (
 
     export let test_connect_http2_closes_its_connection = func() -> void {
         // No SETTINGS_ENABLE_CONNECT_PROTOCOL: refused, and the connection is closed.
-        let [refused, refused_server] = against(new, 0, new, false);
+        let (refused, refused_server) = against(new, 0, new, false);
         test.assert_equal_string("ws.handshake", refused);
         test.assert_equal_string("eof", refused_server);
         // A 400 answer: refused by validate_response, and closed.
         last enabled: uint8[list] = new([0, 8, 0, 0, 0, 1]);
         last bad = frame_bytes(1, 5, 1, new([8, 3, b'4', b'0', b'0']));
-        let [rejected, rejected_server] = against(enabled, 1, bad, false);
+        let (rejected, rejected_server) = against(enabled, 1, bad, false);
         test.assert_equal_string("ws.handshake", rejected);
         test.assert_equal_string("eof", rejected_server);
         // A 200: the WebSocket opens; closing it closes the connection. The fake server ends the stream when
@@ -348,7 +348,7 @@ let H2SessionTests = module (
         for (let b in frame_bytes(0, 1, 1, new)) {
             ok_then_end.append(b);
         }
-        let [opened, opened_server] = against(enabled, 1, ok_then_end, true);
+        let (opened, opened_server) = against(enabled, 1, ok_then_end, true);
         test.assert_equal_string("open", opened);
         test.assert_equal_string("eof", opened_server);
     };

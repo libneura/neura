@@ -228,7 +228,7 @@ return Result<int>.Ok(x+y);
 };
 let area=func(shape:Shape)->int=>match(shape){
 Shape.Line(n)  if  n>0=>n,
-Shape.Box{size:[w,h],label}=>w*h,
+Shape.Box{size:(w,h),label}=>w*h,
 _=>0,
 };
 let kind=func(v:class)->int=>match . is(v){
@@ -244,7 +244,7 @@ let run = func(text: string) -> Result<int> {
 };
 let area = func(shape: Shape) -> int => match (shape) {
     Shape.Line(n) if n > 0 => n,
-    Shape.Box { size: [w, h], label } => w * h,
+    Shape.Box { size: (w, h), label } => w * h,
     _ => 0,
 };
 let kind = func(v: class) -> int => match.is (v) {
@@ -686,13 +686,13 @@ let Named = interface (
         # are written like any generic's, and its mappings one per line.
         source = '''let A=derive json.Codec < User >;
 let B=derive json.Codec<Variant<int>>{};
-let C=derive json.Codec<Variant<[int,bool]> > {field User.name:"display_name";variant Mode.Fast : "fast";};
+let C=derive json.Codec<Variant<(int,bool)> > {field User.name:"display_name";variant Mode.Fast : "fast";};
 let derive=1;
 let after=derive<2;
 '''
         self.assertEqual(self.formatted(source), '''let A = derive json.Codec<User>;
 let B = derive json.Codec<Variant<int>> {};
-let C = derive json.Codec<Variant<[int, bool]>> {
+let C = derive json.Codec<Variant<(int, bool)>> {
     field User.name: "display_name";
     variant Mode.Fast: "fast";
 };
@@ -793,7 +793,7 @@ export let g=func(a:int)->int=>a;
         source = '''let run = func(arena: Arena) {
     do { step(); } while (more());
     while (more()) { step(); }
-    let [left, right]: [Point, Point] = make("a"), new;
+    let (left, right): (Point, Point) = make("a"), new;
     last indices = {0 .. 10};
     last s = arena.scope();
     scope(handle) { step(); }
@@ -807,7 +807,7 @@ export let g=func(a:int)->int=>a;
     while (more()) {
         step();
     }
-    let [left, right]: [Point, Point] = make("a"), new;
+    let (left, right): (Point, Point) = make("a"), new;
     last indices = {0 .. 10};
     last s = arena.scope();
     scope (handle) {

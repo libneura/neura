@@ -36,7 +36,7 @@ export let Support = module (
     .NoDiscard
     export let apply = func(id: int64, options: SocketOptions, address: string) -> Result<Unit> {
         for (let pair in options.settings()) {
-            let [number, value] = pair;
+            let (number, value) = pair;
             match (host.set_option(id, number, value)) {
                 host.DoneOutcome.Ok => {},
                 host.DoneOutcome.Error(code) => {
@@ -59,7 +59,7 @@ export let Support = module (
     export let numbers = func(options: SocketOptions) -> int[list] {
         let out: int[list] = new;
         for (let pair in options.settings()) {
-            let [number, value] = pair;
+            let (number, value) = pair;
             out.append(number);
         }
         return out;
@@ -70,7 +70,7 @@ export let Support = module (
     export let values = func(options: SocketOptions) -> int64[list] {
         let out: int64[list] = new;
         for (let pair in options.settings()) {
-            let [number, value] = pair;
+            let (number, value) = pair;
             out.append(value);
         }
         return out;
@@ -78,8 +78,8 @@ export let Support = module (
 
     /// @brief A socket address from a host's [address text, port] pair.
     .NoDiscard
-    export let reported_address = func(reported: [string, int]) -> Result<SocketAddr> {
-        let [text, port] = reported;
+    export let reported_address = func(reported: (string, int)) -> Result<SocketAddr> {
+        let (text, port) = reported;
         return socket_address(text, port);
     };
 

@@ -66,8 +66,8 @@ export let UnixSeqPacketListener = module (
         export override let to_string = func -> string => "UnixSeqPacketListener(" .. bound.to_string() .. ")";
 
         /// @brief The socket of an accepted connection, with the peer's bound address when it has one.
-        let accepted_socket = func(accepted: [int64, string, int]) -> UnixSeqPacketSocket {
-            let [accepted_id, path, _] = accepted;
+        let accepted_socket = func(accepted: (int64, string, int)) -> UnixSeqPacketSocket {
+            let (accepted_id, path, _) = accepted;
             last peer = match (unix_addrs.parse(path)) {
                 Result.Ok(named) => Optional<UnixAddr>.Some(named),
                 Result.Err(_) => Optional<UnixAddr>.None,

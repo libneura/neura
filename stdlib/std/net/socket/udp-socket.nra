@@ -176,15 +176,15 @@ export let UdpSocket = module (
     };
 
     /// @brief A datagram from the host's [bytes, address, port].
-    let datagram_of = func(received: [uint8[list], string, int]) -> Result<Datagram<SocketAddr>> {
-        let [data, text, port] = received;
+    let datagram_of = func(received: (uint8[list], string, int)) -> Result<Datagram<SocketAddr>> {
+        let (data, text, port) = received;
         last sender = support.socket_address(text, port)?;
         return Result<Datagram<SocketAddr>>.Ok(new Datagram<SocketAddr>(data, Optional<SocketAddr>.Some(sender)));
     };
 
     /// @brief The datagrams of a coalesced receive.
-    let split_coalesced = func(received: [uint8[list], string, int, int]) -> uint8[list][list] {
-        let [data, text, port, segment_size] = received;
+    let split_coalesced = func(received: (uint8[list], string, int, int)) -> uint8[list][list] {
+        let (data, text, port, segment_size) = received;
         if (data.length == 0) {
             let datagrams: uint8[list][list] = new;
             datagrams.append(data);

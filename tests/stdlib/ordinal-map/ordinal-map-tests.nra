@@ -112,7 +112,7 @@ let OrdinalMapTests = module (
         test.assert_none<int>(absent);
         items.set(4, 40);
         items.set(5, 50);
-        let seen: [int, int][list] = new;
+        let seen: (int, int)[list] = new;
         items.for_each(func(key: int, value: int) -> void {
             seen.append([key, value]);
         });

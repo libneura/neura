@@ -10,17 +10,17 @@ import Std.Concurrent.Internal.Started as started;
 export let StartCalls = module (
     /// @brief Starts `HostCalls.accept`.
     export let start_accept = func(endpoint: int64, timeout_nanos: int64)
-        -> started.Started<[int64, string, bool, string, int]> host("neura.net.quic.accept", 1);
+        -> started.Started<(int64, string, bool, string, int)> host("neura.net.quic.accept", 1);
 
     /// @brief Starts `HostCalls.accept_stream`.
-    export let start_accept_stream = func(connection: int64, timeout_nanos: int64) -> started.Started<[int64, bool]>
+    export let start_accept_stream = func(connection: int64, timeout_nanos: int64) -> started.Started<(int64, bool)>
         host("neura.net.quic.accept_stream", 1);
 
     /// @brief Starts `HostCalls.stream_read`.
     export let start_stream_read = func(connection: int64, stream: int64, maximum: int, timeout_nanos: int64)
-        -> started.Started<[uint8[list], int, int64]> host("neura.net.quic.stream_read", 1);
+        -> started.Started<(uint8[list], int, int64)> host("neura.net.quic.stream_read", 1);
 
     /// @brief Starts `HostCalls.stream_write`.
     export let start_stream_write = func(connection: int64, stream: int64, data: uint8[list], fin: bool,
-        timeout_nanos: int64) -> started.Started<[int, int, int64, bool]> host("neura.net.quic.stream_write", 1);
+        timeout_nanos: int64) -> started.Started<(int, int, int64, bool)> host("neura.net.quic.stream_write", 1);
 );

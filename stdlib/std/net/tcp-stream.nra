@@ -42,7 +42,7 @@ export let TcpStream = module (
     let read_socket = func(socket: int64, max: int, timeout_nanos: int64) -> BytesOutcome host("neura.net.read", 2);
     /// @brief Represents the count and code of a whole write (`neura.net.write` version 4), or an unsigned host error
     /// code.
-    let WriteOutcome = enum (Ok([int, uint32]), Error(uint32));
+    let WriteOutcome = enum (Ok((int, uint32)), Error(uint32));
     /// @brief Requests a write of every byte within `timeout_nanos` (0: no limit), answering the count the socket
     /// took and a code: 0 when it took every byte, 12 at the timeout, 15 for a cancel after some bytes, or the error
     /// of a send that failed after some bytes. Overlapping and cancellable (version 4); a cancel or a failure with
@@ -194,7 +194,7 @@ export let TcpStream = module (
         /// @brief The result of the started write whose request answered `[count, code]` for `length` bytes, as
         /// `write` returns it; the write is no longer unsettled. For `Std.Net.TcpPending`.
         .[Hidden, Internal]
-        export let started_write_collected = func(answer: [int, uint32], length: int) -> Result<Unit> {
+        export let started_write_collected = func(answer: (int, uint32), length: int) -> Result<Unit> {
             started_unsettled = false;
             return write_answered(answer, length);
         };
@@ -243,8 +243,8 @@ export let TcpStream = module (
         /// (any other code). A timeout and an error end the writing side; a cancel does not, since the program
         /// learns the count and the connection is sound. An answer that cannot be, such as a count above the length
         /// or a short count with code 0, is an error (`Other`), never trusted, and ends the writing side too.
-        let write_answered = func(answer: [int, uint32], length: int) -> Result<Unit> {
-            const [count, code] = answer;
+        let write_answered = func(answer: (int, uint32), length: int) -> Result<Unit> {
+            const (count, code) = answer;
             if (count < 0 || count > length || (code == 0 && count != length)) {
                 return ended(write_overcount(count, length));
             }

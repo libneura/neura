@@ -33,14 +33,14 @@ export let H2Client = module:program.Entry (
 
     let exercise = func(args: string[]) -> result.Result<unit.Unit> {
         if (args[0] == "hpack") {
-            last fields: [string, string][list] = new;
+            last fields: (string, string)[list] = new;
             fields.append([":method", "GET"]);
             fields.append(["x-trace", "roundtrip"]);
             last decoded = h2.hpack_decode_fields(h2.hpack_encode_fields(fields)?)?;
             if (decoded.length != 2) {
                 return result.Result<unit.Unit>.Err(errors.custom("test.hpack.trace", "wrong field count"));
             }
-            let [name, value] = decoded[1];
+            let (name, value) = decoded[1];
             if (name != "x-trace" || value != "roundtrip") {
                 return result.Result<unit.Unit>.Err(errors.custom("test.hpack.trace", "wrong field value"));
             }

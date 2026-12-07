@@ -31,8 +31,8 @@ let running = func(ready: channels.Sender<int>) -> int {
 export let Main = module : program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         let spin = args.length > 0 && args[0] == "running";
-        let [ready, started, ready_closer] = channels.open<int>(64);
-        let [unused, never, never_closer] = channels.open<int>(1);
+        let (ready, started, ready_closer) = channels.open<int>(64);
+        let (unused, never, never_closer) = channels.open<int>(1);
         let stopped = 0;
         scope (group) {
             for (let index: int = 0; index < tasks; index++) {

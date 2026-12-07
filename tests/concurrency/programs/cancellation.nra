@@ -110,10 +110,10 @@ let level = func(depth: int, never: channels.Receiver<int>) -> void {
 export let Main = module : program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line("== cancelling parked operations");
-        let [full_out, full_in, full_closer] = channels.open<int>(1);
+        let (full_out, full_in, full_closer) = channels.open<int>(1);
         full_out.send(1);
-        let [empty_out, empty_in, empty_closer] = channels.open<int>(0);
-        let [other_out, other_in, other_closer] = channels.open<int>(0);
+        let (empty_out, empty_in, empty_closer) = channels.open<int>(0);
+        let (other_out, other_in, other_closer) = channels.open<int>(0);
         scope (group) {
             spawn parked_send(full_out);
             spawn parked_receive(empty_in);
@@ -133,12 +133,12 @@ export let Main = module : program.Entry (
         }
 
         console.print_line("== an operation by a task cancelled before it ran");
-        let [ready_out, ready_in, ready_closer] = channels.open<int>(2);
+        let (ready_out, ready_in, ready_closer) = channels.open<int>(2);
         ready_out.send(41);
         ready_out.send(42);
-        let [room_out, room_in, room_closer] = channels.open<int>(1);
-        let [none_out, none_in, none_closer] = channels.open<int>(0);
-        let [stuffed_out, stuffed_in, stuffed_closer] = channels.open<int>(1);
+        let (room_out, room_in, room_closer) = channels.open<int>(1);
+        let (none_out, none_in, none_closer) = channels.open<int>(0);
+        let (stuffed_out, stuffed_in, stuffed_closer) = channels.open<int>(1);
         stuffed_out.send(0);
         scope (group) {
             spawn already_cancelled(ready_in, room_out, none_in, stuffed_out);
@@ -148,7 +148,7 @@ export let Main = module : program.Entry (
         console.print_line("room now holds " + tried(room_in.try_receive()));
 
         console.print_line("== nested shutdown");
-        let [never_out, never_in, never_closer] = channels.open<int>(0);
+        let (never_out, never_in, never_closer) = channels.open<int>(0);
         scope (group) {
             spawn level(3, never_in);
             let_others_run();

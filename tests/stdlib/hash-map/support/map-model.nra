@@ -128,7 +128,7 @@ export let MapModel = module (
                 while (i < ids.length) {
                     test.assert(keys[i].equals(key_of(ids[i])));
                     test.assert_equal_int32(values[i], listed[i]);
-                    let [entry_key, entry_value] = entries[i];
+                    let (entry_key, entry_value) = entries[i];
                     test.assert(entry_key.equals(key_of(ids[i])));
                     test.assert_equal_int32(values[i], entry_value);
                     i = i + 1;
@@ -187,7 +187,7 @@ export let MapModel = module (
         let items = map.iterator();
         let i = 0;
         while (items.has_next()) {
-            let [key, value] = items.next();
+            let (key, value) = items.next();
             test.assert(i < ids.length);
             test.assert(key.equals(key_of(ids[i])));
             test.assert_equal_int32(values[i], value);

@@ -153,14 +153,14 @@ export let StringMap = module (
         };
 
         /// @brief Copies the `[key, value]` tuples to a new built-in list in insertion order.
-        export let entries = func -> [string, V][list] {
-            last result: [string, V][list] = new;
+        export let entries = func -> (string, V)[list] {
+            last result: (string, V)[list] = new;
             last live = core.live;
             last length = live.length;
             let entry = 0;
             while (entry < length) {
                 if (live[entry]) {
-                    last item: [string, V] = [stored_keys[entry], stored_values[entry]];
+                    last item: (string, V) = [stored_keys[entry], stored_values[entry]];
                     result.append(item);
                 }
                 entry += 1;
@@ -169,7 +169,7 @@ export let StringMap = module (
         };
 
         /// @brief Returns a fail-fast iterator over `[key, value]` tuples in insertion order.
-        export let iterator = func -> Iterator<[string, V]> =>
+        export let iterator = func -> Iterator<(string, V)> =>
             new StringMapIterator<V>(core, stored_keys, stored_values);
 
         /// @brief Sets each entry of `other` in its iteration order.
@@ -178,7 +178,7 @@ export let StringMap = module (
             last count = items.length;
             let i = 0;
             while (i < count) {
-                let [key, value] = items[i];
+                let (key, value) = items[i];
                 set(key, value);
                 i += 1;
             }
@@ -350,7 +350,7 @@ export let StringMap = module (
             last count = items.length;
             let i = 0;
             while (i < count) {
-                let [key, value] = items[i];
+                let (key, value) = items[i];
                 last slot = find(key, spread(key.hash_code()));
                 if (slot < 0 || !(stored_values[core.index[slot]] === value)) {
                     return false;
@@ -466,7 +466,7 @@ export let StringMap = module (
     );
 
     /// @brief A fail-fast traversal over live table entries in insertion order.
-    let StringMapIterator = class<V> implements Iterator<[string, V]> (
+    let StringMapIterator = class<V> implements Iterator<(string, V)> (
         /// @brief The live table metadata, including its modification count.
         last core: hash_core.HashCore;
         /// @brief The key storage captured when the iterator was created.
@@ -499,11 +499,11 @@ export let StringMap = module (
         };
 
         /// @brief Returns the next live `[key, value]` tuple and advances. Traps with `collection modified during iteration` after a structural change. Traps with `no such element` at exhaustion.
-        export let next = func -> [string, V] {
+        export let next = func -> (string, V) {
             if (!has_next()) {
                 trap_with_message("no such element");
             }
-            last item: [string, V] = [source_keys[position], source_values[position]];
+            last item: (string, V) = [source_keys[position], source_values[position]];
             position += 1;
             return item;
         };

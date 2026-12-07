@@ -65,7 +65,7 @@ let Rows = module (
         return items[0];
     };
 
-    export let project = func(pair: [Session, int32]) -> Session {
+    export let project = func(pair: (Session, int32)) -> Session {
         return pair[0];
     };
 
@@ -120,7 +120,7 @@ let Rows = module (
         return new Holder(s);
     };
 
-    export let tuple = func(s: Session) -> [Session, int32] {
+    export let tuple = func(s: Session) -> (Session, int32) {
         return [s, 1];
     };
 

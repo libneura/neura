@@ -61,7 +61,7 @@ export let WeierstrassHashToCurve = module (
         last denominator3 = field.mul(denominator2, denominator);
         last gx_numerator = field.add(field.mul(field.add(field.sqr(x1), curve.mul_a(denominator2)), x1),
             field.mul(b, denominator3));
-        const [first_is_square, y1] = sqrt_ratio(field, gx_numerator, denominator3, exponent, root);
+        const (first_is_square, y1) = sqrt_ratio(field, gx_numerator, denominator3, exponent, root);
         last x = mp.select(first_is_square, x1, field.mul(zu2, x1));
         last y = mp.select(first_is_square, y1, field.mul(field.mul(zu2, u), y1));
         last sign_difference = (input[0] ^ field.from_mont(y)[0]) & 1;
@@ -71,7 +71,7 @@ export let WeierstrassHashToCurve = module (
 
     /// @brief Appendix F.2.1.2 for q = 3 mod 4. Returns the residue flag and the appropriate square root.
     let sqrt_ratio = func(field: mp.Modulus, numerator: uint32[list], denominator: uint32[list],
-        exponent: uint32[list], root_negative_z: uint32[list]) -> [uint32, uint32[list]] {
+        exponent: uint32[list], root_negative_z: uint32[list]) -> (uint32, uint32[list]) {
         last uv = field.mul(numerator, denominator);
         last uv3 = field.mul(field.sqr(denominator), uv);
         last y1 = field.mul(field.pow(uv3, exponent), uv);

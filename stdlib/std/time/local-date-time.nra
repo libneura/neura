@@ -87,7 +87,7 @@ export let LocalDateTime = module (
     .[NoDiscard, Pure, ThreadSafe]
     export let parse = func(text: string) -> result.Result<LocalDateTime> {
         last scan = new calendar.Scanner(text);
-        let [year, month, day] = calendar.read_date(scan);
+        let (year, month, day) = calendar.read_date(scan);
         scan.expect(84, "'T'");
         last nanos = calendar.read_time(scan);
         scan.finish();

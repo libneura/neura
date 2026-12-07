@@ -60,7 +60,7 @@ export let Fs = module (
     );
 
     /// @brief Carries the provider's entry kind, byte size and timestamp fields, or an error code.
-    let StatOutcome = enum (Ok([int, int64, int64, int]), Error(uint32));
+    let StatOutcome = enum (Ok((int, int64, int64, int)), Error(uint32));
     /// @brief Carries the provider's directory entry names or an error code.
     let NamesOutcome = enum (Ok(string[list]), Error(uint32));
     /// @brief Represents host success without a value or an unsigned host error code.
@@ -97,7 +97,7 @@ export let Fs = module (
     export let read_text = func(path: Path) -> result.Result<string> {
         match (read_bytes(path)) {
             result.Result.Ok(data) => {
-                let [valid, text] = string.from_utf8(data);
+                let (valid, text) = string.from_utf8(data);
                 return unless (valid) result.Result<string>.Err(bytes.invalid_utf8(path.to_string()));
                 return result.Result<string>.Ok(text);
             },
@@ -353,7 +353,7 @@ export let Fs = module (
     };
 
     /// @brief Converts the provider's metadata tuple into library values.
-    let metadata_of = func(status: [int, int64, int64, int]) -> FileMetadata {
+    let metadata_of = func(status: (int, int64, int64, int)) -> FileMetadata {
         last kind: FileKind;
         if (status[0] == 0) {
             kind = FileKind.File;

@@ -56,7 +56,7 @@ export let GrpcWeb = module (
             return Result<metadata.Metadata>.Err(errors.Error.Encoding { offset: 0,
                 message: "trailer block is not UTF-8" });
         }
-        last pairs: [string, string][list] = new;
+        last pairs: (string, string)[list] = new;
         let at = 0;
         for (let line in strings.split(decoded[1], "\r\n")) {
             if (line.byte_length > 0) {

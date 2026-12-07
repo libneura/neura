@@ -3,7 +3,7 @@ import Std.Io.Console as console;
 import Std.Program as program;
 import * from Std.Core.Optional;
 
-let Shape = enum (Dot, Line(int), Box { size: [int, int], label: Optional<string> });
+let Shape = enum (Dot, Line(int), Box { size: (int, int), label: Optional<string> });
 let Link = class (
     export last item: Tree;
     export let init = func(item: Tree) => set;
@@ -17,8 +17,8 @@ let area = func(shape: Shape) -> int {
         Shape.Dot => 0,
         Shape.Line(length) if length < 0 => 0,
         Shape.Line(length) => length,
-        Shape.Box { size: [width, height], label: Optional.Some(_) } => width * height,
-        Shape.Box { size: [width, _], label: Optional.None } => width,
+        Shape.Box { size: (width, height), label: Optional.Some(_) } => width * height,
+        Shape.Box { size: (width, _), label: Optional.None } => width,
     };
 };
 
@@ -36,8 +36,8 @@ let leftmost = func(tree: Tree) -> int {
 };
 
 let pair = func(a: Light, b: Light) -> int => match ([a, b]) {
-    [Light.Red, _] => 1,
-    [_, Light.Red] => 2,
+    (Light.Red, _) => 1,
+    (_, Light.Red) => 2,
     _ => 3,
 };
 

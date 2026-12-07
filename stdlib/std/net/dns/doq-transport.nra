@@ -103,7 +103,7 @@ export let DoqTransport = module (
             match (quic.connect(server.host_text(), server.port, HandshakeNanos, server_name, new([Alpn]), ca_file,
                 IdleNanos, MaxPayload, "", "", new)) {
                 quic.ConnectionOutcome.Ok(opened) => {
-                    let [connection, protocol, resumed, peer_host, peer_port] = opened;
+                    let (connection, protocol, resumed, peer_host, peer_port) = opened;
                     id = connection;
                     if (protocol != Alpn) {
                         let _ = quic.close(id, 0, "", 1);
@@ -115,14 +115,14 @@ export let DoqTransport = module (
                         else if (code == 2) "the CA bundle, or the server's certificate or name, was refused" else "connecting");
                 },
             }
-            let [outcome, close_code] = exchange_on(id, payload);
+            let (outcome, close_code) = exchange_on(id, payload);
             // One nanosecond: CONNECTION_CLOSE is sent, and nothing is awaited.
             let _ = quic.close(id, close_code, "", 1);
             return outcome;
         };
 
         /// @brief The exchange's outcome on `connection`, and the code to close the connection with.
-        let exchange_on = func(connection: int64, payload: uint8[list]) -> [Result<uint8[list]>, int64] {
+        let exchange_on = func(connection: int64, payload: uint8[list]) -> (Result<uint8[list]>, int64) {
             let stream: int64 = 0;
             match (quic.open_stream(connection, true)) {
                 quic.StreamOutcome.Ok(opened) => {
@@ -134,7 +134,7 @@ export let DoqTransport = module (
             }
             match (quic.stream_write(connection, stream, payload, true, QueryNanos)) {
                 quic.WriteOutcome.Ok(written) => {
-                    let [count, ending, code, acknowledged] = written;
+                    let (count, ending, code, acknowledged) = written;
                     if (ending != 0) {
                         return [ended(ending, code), NoError];
                     }
@@ -164,8 +164,8 @@ export let DoqTransport = module (
         /// @brief The reply without its length, or the failure, from the bytes read and how the read ended, which
         /// is when the reply is judged; and the code to close the connection with, DOQ_PROTOCOL_ERROR for a reply
         /// that breaks the protocol.
-        let judge = func(read: [uint8[list], int, int64]) -> [Result<uint8[list]>, int64] {
-            let [bytes, ending, code] = read;
+        let judge = func(read: (uint8[list], int, int64)) -> (Result<uint8[list]>, int64) {
+            let (bytes, ending, code) = read;
             if (bytes.length >= 2) {
                 last length = (bytes[0] as int) * 256 + (bytes[1] as int);
                 if (length < messages.HeaderLength) {

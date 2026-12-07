@@ -242,7 +242,7 @@ export let UnicodeNameLookup = module (
                 bytes.append(names.Dictionary.byte_at(i));
             }
         }
-        let [valid, text] = string.from_utf8(bytes);
+        let (valid, text) = string.from_utf8(bytes);
         return text;
     };
 
@@ -418,7 +418,7 @@ export let UnicodeNameLookup = module (
                 bytes.append(mapped.byte_at(j));
             }
         }
-        let [valid, result] = string.from_utf8(bytes);
+        let (valid, result) = string.from_utf8(bytes);
         return result;
     };
 
@@ -437,7 +437,7 @@ export let UnicodeNameLookup = module (
         for (let shift = (count - 1) << 2; shift >= 0; shift -= 4) {
             bytes.append(digits.byte_at((value >> shift) & 15));
         }
-        let [valid, text] = string.from_utf8(bytes);
+        let (valid, text) = string.from_utf8(bytes);
         return text;
     };
 

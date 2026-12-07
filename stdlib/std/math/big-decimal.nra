@@ -130,7 +130,7 @@ export let BigDecimal = module (
             let new_scale = scale as int64;
             last billion = big_integer.of_int64(1000000000);
             loop {
-                let [quotient, rest] = value.divide_and_remainder(billion);
+                let (quotient, rest) = value.divide_and_remainder(billion);
                 if (!rest.is_zero()) {
                     break;
                 }
@@ -138,7 +138,7 @@ export let BigDecimal = module (
                 new_scale -= 9;
             }
             loop {
-                let [quotient, rest] = value.divide_and_remainder(big_integer.of_int64(10));
+                let (quotient, rest) = value.divide_and_remainder(big_integer.of_int64(10));
                 if (!rest.is_zero()) {
                     break;
                 }
@@ -190,7 +190,7 @@ export let BigDecimal = module (
             } else {
                 denominator = d.shift_left(-shift);
             }
-            let [quotient, rest] = numerator.divide_and_remainder(denominator);
+            let (quotient, rest) = numerator.divide_and_remainder(denominator);
             last top = optional.expect<int64>(quotient.to_int64(), "quotient below 2^63") as uint64;
             return rounding.compose(negative, top, -shift, !rest.is_zero());
         };
@@ -427,7 +427,7 @@ export let BigDecimal = module (
 
     /// @brief numerator / denominator rounded with mode; the denominator is nonzero.
     let divide_rounded = func(numerator: BigInteger, denominator: BigInteger, mode: RoundingMode) -> BigInteger {
-        let [quotient, rest] = numerator.divide_and_remainder(denominator);
+        let (quotient, rest) = numerator.divide_and_remainder(denominator);
         if (rest.is_zero()) {
             return quotient;
         }

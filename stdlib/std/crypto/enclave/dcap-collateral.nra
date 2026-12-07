@@ -165,40 +165,40 @@ export let DcapCollateral = module (
         return json.parse_ordered_members(info.body);
     };
 
-    let object = func(value: json.JsonValue) -> Result<[string, json.JsonValue][list]> {
+    let object = func(value: json.JsonValue) -> Result<(string, json.JsonValue)[list]> {
         match (value) {
             json.JsonValue.Object(members) => {
                 if (members.length > 32) {
-                    return failure<[string, json.JsonValue][list]>("too many Intel collateral object members");
+                    return failure<(string, json.JsonValue)[list]>("too many Intel collateral object members");
                 }
                 for (let i = 0; i < members.length; i++) {
                     for (let j = 0; j < i; j++) {
                         if (members[i][0] == members[j][0]) {
-                            return failure<[string, json.JsonValue][list]>("duplicate Intel collateral JSON member");
+                            return failure<(string, json.JsonValue)[list]>("duplicate Intel collateral JSON member");
                         }
                     }
                 }
-                return Result<[string, json.JsonValue][list]>.Ok(members);
+                return Result<(string, json.JsonValue)[list]>.Ok(members);
             },
             _ => {
-                return failure<[string, json.JsonValue][list]>("expected an Intel collateral JSON object");
+                return failure<(string, json.JsonValue)[list]>("expected an Intel collateral JSON object");
             },
         }
     };
 
-    let field = func(members: [string, json.JsonValue][list], name: string) -> Result<json.JsonValue> =>
+    let field = func(members: (string, json.JsonValue)[list], name: string) -> Result<json.JsonValue> =>
         match (json.member(members, name)) {
             Optional.Some(value) => Result<json.JsonValue>.Ok(value),
             Optional.None => failure<json.JsonValue>("missing Intel collateral field " .. name),
         };
 
-    let text = func(members: [string, json.JsonValue][list], name: string) -> Result<string> =>
+    let text = func(members: (string, json.JsonValue)[list], name: string) -> Result<string> =>
         match (field(members, name)?) {
             json.JsonValue.Text(value) => Result<string>.Ok(value),
             _ => failure<string>("invalid Intel collateral text field " .. name),
         };
 
-    let integer = func(members: [string, json.JsonValue][list], name: string, maximum: int64) -> Result<int> {
+    let integer = func(members: (string, json.JsonValue)[list], name: string, maximum: int64) -> Result<int> {
         match (field(members, name)?) {
             json.JsonValue.Number(number) => {
                 match (json.number_to_int64(number)) {
@@ -213,7 +213,7 @@ export let DcapCollateral = module (
         return failure<int>("invalid Intel collateral integer field " .. name);
     };
 
-    let hex_value = func(members: [string, json.JsonValue][list], name: string, size: int) -> Result<uint8[list]> {
+    let hex_value = func(members: (string, json.JsonValue)[list], name: string, size: int) -> Result<uint8[list]> {
         last value = text(members, name)?;
         if (value.byte_length != 2 * size) {
             return failure<uint8[list]>("invalid Intel collateral hex field width " .. name);
@@ -221,7 +221,7 @@ export let DcapCollateral = module (
         return hex.decode(value);
     };
 
-    let array = func(members: [string, json.JsonValue][list], name: string, maximum: int)
+    let array = func(members: (string, json.JsonValue)[list], name: string, maximum: int)
         -> Result<json.JsonValue[list]> {
         match (field(members, name)?) {
             json.JsonValue.Array(values) if values.length > 0 && values.length <= maximum => {
@@ -233,7 +233,7 @@ export let DcapCollateral = module (
         }
     };
 
-    let date = func(members: [string, json.JsonValue][list], name: string) -> Result<instant.Instant> {
+    let date = func(members: (string, json.JsonValue)[list], name: string) -> Result<instant.Instant> {
         last value = text(members, name)?;
         if (value.byte_length != 20 || value.byte_at(19) != 90) {
             return failure<instant.Instant>("invalid Intel collateral timestamp " .. name);
@@ -241,7 +241,7 @@ export let DcapCollateral = module (
         return instant.parse(value);
     };
 
-    let check_json_window = func(members: [string, json.JsonValue][list], at: instant.Instant) -> Result<Unit> {
+    let check_json_window = func(members: (string, json.JsonValue)[list], at: instant.Instant) -> Result<Unit> {
         last issued = date(members, "issueDate")?;
         last next = date(members, "nextUpdate")?;
         if (!valid_window(at, issued, next) || integer(members, "tcbEvaluationDataNumber", 2147483647)? == 0) {
@@ -272,9 +272,9 @@ export let DcapCollateral = module (
             Optional.None => failure<uint8[list]>("missing Intel PCK extension"),
         };
 
-    let read_tcb = func(value: der.Element) -> Result<[uint8[list], int]> {
+    let read_tcb = func(value: der.Element) -> Result<(uint8[list], int)> {
         if (!value.is_universal(der.TagSequence)) {
-            return failure<[uint8[list], int]>("invalid Intel PCK TCB");
+            return failure<(uint8[list], int)>("invalid Intel PCK TCB");
         }
         let reader = value.reader();
         let svns = words.zeros(16);
@@ -284,7 +284,7 @@ export let DcapCollateral = module (
         last prefix = IntelSgxExtension .. ".2.";
         for (let i = 0; reader.has_more(); i++) {
             if (i >= 18) {
-                return failure<[uint8[list], int]>("too many Intel PCK TCB fields");
+                return failure<(uint8[list], int)>("too many Intel PCK TCB fields");
             }
             let entry = (reader.next_universal(der.TagSequence, "PCK TCB field")?).reader();
             last oid = (entry.next_universal(der.TagOid, "PCK TCB OID")?).oid()?;
@@ -296,7 +296,7 @@ export let DcapCollateral = module (
                 }
             }
             if (number == 0 || (seen & ((1 as uint32) << number)) != 0) {
-                return failure<[uint8[list], int]>("unknown or repeated Intel PCK TCB field");
+                return failure<(uint8[list], int)>("unknown or repeated Intel PCK TCB field");
             }
             seen = seen | ((1 as uint32) << number);
             last item = entry.next()?;
@@ -310,9 +310,9 @@ export let DcapCollateral = module (
             }
         }
         if (seen != 524286 || !constant_time.ct_eq(cpu_svn, svns)) {
-            return failure<[uint8[list], int]>("incomplete or inconsistent Intel PCK TCB");
+            return failure<(uint8[list], int)>("incomplete or inconsistent Intel PCK TCB");
         }
-        return Result<[uint8[list], int]>.Ok([svns, pce_svn]);
+        return Result<(uint8[list], int)>.Ok([svns, pce_svn]);
     };
 
     let check_platform_configuration = func(value: der.Element) -> Result<Unit> {
@@ -503,7 +503,7 @@ export let DcapCollateral = module (
         return different == 0;
     };
 
-    let component_tcb = func(fields: [string, json.JsonValue][list], svn: int, at: instant.Instant) -> Result<string> {
+    let component_tcb = func(fields: (string, json.JsonValue)[list], svn: int, at: instant.Instant) -> Result<string> {
         let highest = 65536;
         let status = "";
         for (let level in array(fields, "tcbLevels", 64)?) {
@@ -554,26 +554,26 @@ export let DcapCollateral = module (
         return Result<string>.Ok(status);
     };
 
-    let tdx_module = func(fields: [string, json.JsonValue][list], version: uint8) -> Result<[string, json.JsonValue][list]> {
+    let tdx_module = func(fields: (string, json.JsonValue)[list], version: uint8) -> Result<(string, json.JsonValue)[list]> {
         last base = object(field(fields, "tdxModule")?)?;
         if (version == 0) {
-            return Result<[string, json.JsonValue][list]>.Ok(base);
+            return Result<(string, json.JsonValue)[list]>.Ok(base);
         }
-        let selected: [string, json.JsonValue][list] = new;
+        let selected: (string, json.JsonValue)[list] = new;
         last wanted = "TDX_" .. strings.to_ascii_upper(hex.encode(new([version])));
         for (let item in array(fields, "tdxModuleIdentities", 64)?) {
             last identity = object(item)?;
             if (strings.to_ascii_upper(text(identity, "id")?) == wanted) {
                 if (selected.length != 0) {
-                    return failure<[string, json.JsonValue][list]>("duplicate Intel TDX module identity");
+                    return failure<(string, json.JsonValue)[list]>("duplicate Intel TDX module identity");
                 }
                 selected = identity;
             }
         }
         if (selected.length == 0) {
-            return failure<[string, json.JsonValue][list]>("no matching Intel TDX module identity");
+            return failure<(string, json.JsonValue)[list]>("no matching Intel TDX module identity");
         }
-        return Result<[string, json.JsonValue][list]>.Ok(selected);
+        return Result<(string, json.JsonValue)[list]>.Ok(selected);
     };
 
     let tdx_module_tcb = func(tcb_info: json.JsonValue, report: uint8[list], at: instant.Instant) -> Result<string> {

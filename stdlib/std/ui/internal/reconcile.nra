@@ -46,7 +46,7 @@ export let Reconcile = module (
 
         /// @brief The operation as the JSON object of the operation corpus (tests/apps/ui-ops/batches.json).
         export override let to_string = func -> string {
-            last fields: [string, json.JsonValue][list] = new();
+            last fields: (string, json.JsonValue)[list] = new();
             last integer = func(v: uint64) -> json.JsonValue => json.JsonValue.Number(v.to_string());
             last anchor = func(v: uint32) -> json.JsonValue =>
                 if (v == 0) json.JsonValue.Null else integer(v as uint64);
@@ -89,7 +89,7 @@ export let Reconcile = module (
                 OpKind.Variable => {
                     fields.append(["name", json.JsonValue.Text(name)]);
                     if (present) {
-                        last parts: [string, json.JsonValue][list] = new();
+                        last parts: (string, json.JsonValue)[list] = new();
                         parts.append(["number", json.number_of_float64(number)]);
                         parts.append(["unit", json.JsonValue.Text(unit)]);
                         fields.append(["value", json.JsonValue.Object(parts)]);
@@ -123,7 +123,7 @@ export let Reconcile = module (
         export let svg: bool = false;
         export let slot: uint32 = 0;
         // Static attributes have slot -1; dynamic ones name their slot.
-        export let attributes: [string, string, int64][list] = new();
+        export let attributes: (string, string, int64)[list] = new();
         export let children: TNode[list] = new();
 
         /// @brief Names the template node.
@@ -210,7 +210,7 @@ export let Reconcile = module (
         return new();
     };
 
-    let members_of = func(value: json.JsonValue) -> [string, json.JsonValue][list] {
+    let members_of = func(value: json.JsonValue) -> (string, json.JsonValue)[list] {
         match (value) {
             json.JsonValue.Object(members) => {
                 return members;
@@ -221,10 +221,10 @@ export let Reconcile = module (
         return new();
     };
 
-    let member = func(members: [string, json.JsonValue][list], name: string) -> Optional<json.JsonValue> =>
+    let member = func(members: (string, json.JsonValue)[list], name: string) -> Optional<json.JsonValue> =>
         json.member(members, name);
 
-    let required = func(members: [string, json.JsonValue][list], name: string) -> json.JsonValue =>
+    let required = func(members: (string, json.JsonValue)[list], name: string) -> json.JsonValue =>
         optional.expect<json.JsonValue>(json.member(members, name), "invalid UI descriptor: missing " .. name);
 
     let parse_node = func(value: json.JsonValue) -> TNode {
@@ -353,8 +353,8 @@ export let Reconcile = module (
         // Unique among siblings: the template path, with branch and item keys.
         export last key: string;
         export let text: string = "";
-        export let attributes: [string, string][list] = new();
-        export let variables: [string, ui.CssValue][list] = new();
+        export let attributes: (string, string)[list] = new();
+        export let variables: (string, ui.CssValue)[list] = new();
         export let properties: Property[list] = new();
         export let listeners: Listener[list] = new();
         export let children: VNode[list] = new();

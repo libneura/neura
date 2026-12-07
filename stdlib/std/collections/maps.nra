@@ -15,7 +15,7 @@ export let Maps = module (
         }
         last items = b.iterator();
         while (items.has_next()) {
-            let [key, value] = items.next();
+            let (key, value) = items.next();
             match (a.get(key)) {
                 optional.Optional.Some(held) => {
                     if (!(held === value)) {

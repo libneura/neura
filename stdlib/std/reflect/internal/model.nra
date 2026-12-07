@@ -17,9 +17,9 @@ export let Model = module (
     .Since("0.3.0")
     export let Attribute = class (
         export last name: string;
-        export last arguments: [string, string][list];
+        export last arguments: (string, string)[list];
 
-        export let init = func(tag: string, values: [string, string][list]) {
+        export let init = func(tag: string, values: (string, string)[list]) {
             name = tag;
             arguments = values;
         };
@@ -308,7 +308,7 @@ export let Model = module (
                 last parts = split(line, 9);
                 last tag = parts[0];
                 if (tag == "@") {
-                    last values: [string, string][list] = new;
+                    last values: (string, string)[list] = new;
                     for (let j in 2 .. parts.length) {
                         last argument = parts[j];
                         last equal = index_of_byte(argument, 61);

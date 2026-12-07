@@ -42,7 +42,7 @@ let NetTests = module (
     };
 
     let text_of = func(data: uint8[list]) -> string {
-        let [valid, text] = string.from_utf8(data);
+        let (valid, text) = string.from_utf8(data);
         test.assert(valid);
         return text;
     };

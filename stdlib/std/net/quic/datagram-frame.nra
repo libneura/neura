@@ -49,19 +49,19 @@ export let DatagramFrame = module (
     /// and the offset after the frame. A Parse error when the type is not 0x30 or 0x31 (Syntax) or the bytes
     /// end early (UnexpectedEnd).
     .NoDiscard
-    export let decode = func(bytes: uint8[list], offset: int) -> Result<[uint8[list], int]> {
-        let [kind, type_size] = varint.decode(bytes, offset)?;
+    export let decode = func(bytes: uint8[list], offset: int) -> Result<(uint8[list], int)> {
+        let (kind, type_size) = varint.decode(bytes, offset)?;
         if (kind != TypeWithoutLength && kind != TypeWithLength) {
-            return Result<[uint8[list], int]>.Err(Error.Parse { kind: ParseErrorKind.Syntax, offset: offset,
+            return Result<(uint8[list], int)>.Err(Error.Parse { kind: ParseErrorKind.Syntax, offset: offset,
                 message: "not a DATAGRAM frame type" });
         }
         let start = offset + type_size;
         let end = bytes.length;
         if (kind == TypeWithLength) {
-            let [length, length_size] = varint.decode(bytes, start)?;
+            let (length, length_size) = varint.decode(bytes, start)?;
             start = start + length_size;
             if (length > ((bytes.length - start) as uint64)) {
-                return Result<[uint8[list], int]>.Err(Error.Parse { kind: ParseErrorKind.UnexpectedEnd,
+                return Result<(uint8[list], int)>.Err(Error.Parse { kind: ParseErrorKind.UnexpectedEnd,
                     offset: start, message: "the DATAGRAM data is shorter than its Length field" });
             }
             end = start + (length as int);
@@ -72,6 +72,6 @@ export let DatagramFrame = module (
             data.append(bytes[i]);
             i++;
         }
-        return Result<[uint8[list], int]>.Ok([data, end]);
+        return Result<(uint8[list], int)>.Ok([data, end]);
     };
 );

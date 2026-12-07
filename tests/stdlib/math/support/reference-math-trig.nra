@@ -150,7 +150,7 @@ export let ReferenceMathTrig = module (
 
     /// @brief __ieee754_rem_pio2: returns [n, y0, y1] with x - n*pi/2 = y0 + y1 and |y0 + y1| <= pi/4 (n mod 8
     /// for huge arguments, which suffices).
-    export let rem_pio2 = func(x: float64) -> [int, float64, float64] {
+    export let rem_pio2 = func(x: float64) -> (int, float64, float64) {
         let half = 0.5;
         let two24 = float64.from_bits(4715268809856909312); // 0x4170000000000000 1.67772160000000000000e+07
         let invpio2 = float64.from_bits(4603909380684499075); // 0x3FE45F306DC9C883 6.36619772367581382433e-01
@@ -240,7 +240,7 @@ export let ReferenceMathTrig = module (
         while (tx[nx - 1] == 0.0) { // skip zero term
             nx--;
         }
-        let [n, y0, y1] = rem_pio2_kernel(tx, e0, nx);
+        let (n, y0, y1) = rem_pio2_kernel(tx, e0, nx);
         if (hx < 0) {
             return [-n, -y0, -y1];
         }
@@ -298,7 +298,7 @@ export let ReferenceMathTrig = module (
 
     /// @brief __kernel_rem_pio2 with prec 2 (53-bit result in y0 + y1) and the two_over_pi table. x holds nx
     /// 24-bit chunks of |input| scaled by 2^-e0; returns [n mod 8, y0, y1].
-    let rem_pio2_kernel = func(x: float64[list], e0: int, nx: int) -> [int, float64, float64] {
+    let rem_pio2_kernel = func(x: float64[list], e0: int, nx: int) -> (int, float64, float64) {
         let two24 = float64.from_bits(4715268809856909312); // 0x4170000000000000 1.67772160000000000000e+07
         let twon24 = float64.from_bits(4499096027743125504); // 0x3E70000000000000 5.96046447753906250000e-08
         let ipio2 = two_over_pi();

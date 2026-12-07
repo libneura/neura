@@ -67,8 +67,8 @@ export let TcpServer = module (
         };
 
         /// @brief The socket of an accepted stream, with the peer the host reported.
-        let accepted_socket = func(accepted: [int64, string, int]) -> TcpSocket {
-            let [accepted_id, address, port] = accepted;
+        let accepted_socket = func(accepted: (int64, string, int)) -> TcpSocket {
+            let (accepted_id, address, port) = accepted;
             last peer = match (support.socket_address(address, port)) {
                 Result.Ok(reported) => Optional<SocketAddr>.Some(reported),
                 Result.Err(_) => Optional<SocketAddr>.None,

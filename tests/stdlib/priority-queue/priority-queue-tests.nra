@@ -17,11 +17,11 @@ let PriorityQueueTests = module (
     };
 
     // [key, id] pairs ordered by key only.
-    let by_key = func(a: [int, int], b: [int, int]) -> ordering.Ordering {
+    let by_key = func(a: (int, int), b: (int, int)) -> ordering.Ordering {
         return compare(a[0], b[0]);
     };
 
-    let ids = func(pairs: [int, int][list]) -> string {
+    let ids = func(pairs: (int, int)[list]) -> string {
         let result: int[list] = new;
         for (let pair in pairs) {
             result.append(pair[1]);
@@ -29,8 +29,8 @@ let PriorityQueueTests = module (
         return result.to_string();
     };
 
-    let tagged = func() -> [int, int][list] {
-        let items: [int, int][list] = new;
+    let tagged = func() -> (int, int)[list] {
+        let items: (int, int)[list] = new;
         let i = 0;
         while (i < 24) {
             items.append([(i * 7) % 4, i]);
@@ -69,7 +69,7 @@ let PriorityQueueTests = module (
     // expected orders come from an independent implementation of the rules
     // of Stdlib.md section 9.8.
     export let test_tie_order_from_list = func() -> void {
-        let items = priority_queue.from_list<[int, int]>(tagged(), by_key);
+        let items = priority_queue.from_list<(int, int)>(tagged(), by_key);
         items.validate();
         test.assert_equal_string("[0, 16, 12, 8, 4, 11, 6, 3, 18, 20, 10, 23, 5, 13, 14, 15, 7, 17, 1, 19, 9, 21, 22, 2]",
                                  ids(items.to_list()));
@@ -78,13 +78,13 @@ let PriorityQueueTests = module (
     };
 
     export let test_tie_order_enqueue = func() -> void {
-        let items = priority_queue.create<[int, int]>(by_key);
+        let items = priority_queue.create<(int, int)>(by_key);
         for (let pair in tagged()) {
             items.enqueue(pair);
         }
         test.assert_equal_string("[0, 4, 12, 8, 20, 11, 6, 16, 7, 3, 10, 23, 2, 13, 14, 1, 15, 17, 18, 9, 19, 21, 22, 5]",
                                  ids(items.to_list()));
-        let first: [int, int][list] = new;
+        let first: (int, int)[list] = new;
         let i = 0;
         while (i < 5) {
             first.append(items.dequeue());

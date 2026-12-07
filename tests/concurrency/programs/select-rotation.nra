@@ -16,8 +16,8 @@ let received = func(r: channels.Received<int>) -> string => match (r) {
 // Two arms that are ready in every round: a closed channel, which reports Closed at once, and a buffer that holds
 // exactly one value per two rounds. The select starts at arm `count mod 2`, so neither arm starves the other.
 let two_ready_arms = func -> void {
-    let [out, data, closer] = channels.open<int>(Rounds);
-    let [never_out, always, always_closer] = channels.open<int>(0);
+    let (out, data, closer) = channels.open<int>(Rounds);
+    let (never_out, always, always_closer) = channels.open<int>(0);
     always_closer.close();
     for (let i: int = 0; i < Rounds / 2; i++) {
         out.send(i);
@@ -36,9 +36,9 @@ let two_ready_arms = func -> void {
 
 // Three ready arms commit in turn, in source order from the arm the count selects.
 let three_ready_arms = func -> void {
-    let [out_a, a, closer_a] = channels.open<int>(Rounds);
-    let [out_b, b, closer_b] = channels.open<int>(Rounds);
-    let [out_c, c, closer_c] = channels.open<int>(Rounds);
+    let (out_a, a, closer_a) = channels.open<int>(Rounds);
+    let (out_b, b, closer_b) = channels.open<int>(Rounds);
+    let (out_c, c, closer_c) = channels.open<int>(Rounds);
     for (let i: int = 0; i < 10; i++) {
         out_a.send(i);
         out_b.send(i);
@@ -75,9 +75,9 @@ let open_gate = func(gate_out: channels.Sender<int>) -> void {
 // The root parks in a select over a receive, a send into a full channel, and a join; a task started after it
 // wakes it through the arm named by `kind`.
 let parked_select = func(kind: int) -> void {
-    let [r_out, r_in, r_closer] = channels.open<int>(0);
-    let [s_out, s_in, s_closer] = channels.open<int>(1);
-    let [gate_out, gate_in, gate_closer] = channels.open<int>(0);
+    let (r_out, r_in, r_closer) = channels.open<int>(0);
+    let (s_out, s_in, s_closer) = channels.open<int>(1);
+    let (gate_out, gate_in, gate_closer) = channels.open<int>(0);
     // A plain send, so that the full channel is a buffered value of 0.
     s_out.send(0);
     scope {

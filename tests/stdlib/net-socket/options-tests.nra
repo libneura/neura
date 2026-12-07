@@ -46,7 +46,7 @@ let OptionsTests = module (
         test.assert_equal<int>(8, pairs.length);
         let i = 0;
         while (i < pairs.length) {
-            let [number, value] = pairs[i];
+            let (number, value) = pairs[i];
             test.assert_equal<int>(expected_numbers[i], number);
             test.assert_equal_int64(expected_values[i], value);
             i++;

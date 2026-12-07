@@ -150,7 +150,7 @@ export let PercentEncoding = module (
                 i++;
             }
         }
-        let [valid, result] = string.from_utf8(output);
+        let (valid, result) = string.from_utf8(output);
         if (!valid) {
             trap_with_message("invalid state: percent-encoding normalization broke UTF-8");
         }
@@ -221,7 +221,7 @@ export let PercentEncoding = module (
         if (bad >= 0) {
             return Result<string>.Err(bad_triplet(bad));
         }
-        let [valid, result] = string.from_utf8(output);
+        let (valid, result) = string.from_utf8(output);
         if (valid) {
             return Result<string>.Ok(result);
         }
@@ -297,7 +297,7 @@ export let PercentEncoding = module (
 
     /// @brief The text of bytes known to be ASCII.
     let ascii_text = func(bytes: uint8[list]) -> string {
-        let [valid, result] = string.from_utf8(bytes);
+        let (valid, result) = string.from_utf8(bytes);
         if (!valid) {
             trap_with_message("invalid state: percent-encoded output is not ASCII");
         }

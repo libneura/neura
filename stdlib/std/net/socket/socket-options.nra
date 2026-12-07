@@ -58,10 +58,10 @@ export let SocketOptions = module (
         /// @brief True when the socket is created with Multipath TCP (`IPPROTO_MPTCP`).
         export last multipath: bool;
         /// @brief The pairs of option number and value.
-        last pairs: [int, int64][list];
+        last pairs: (int, int64)[list];
 
         /// @brief Use `SocketOptionsBuilder.build` or `none`.
-        export let init = func(for_kind: SocketKind, settings: [int, int64][list], uses_multipath: bool) {
+        export let init = func(for_kind: SocketKind, settings: (int, int64)[list], uses_multipath: bool) {
             kind = for_kind;
             pairs = settings;
             multipath = uses_multipath;
@@ -71,8 +71,8 @@ export let SocketOptions = module (
         /// `neura.net.option.set`: 1 `SO_REUSEADDR` through 12 `SO_BROADCAST`; booleans are 0 or 1, the user
         /// timeout is in milliseconds and the keepalive timers in seconds). A copy.
         .NoDiscard
-        export let settings = func -> [int, int64][list] {
-            let copy: [int, int64][list] = new;
+        export let settings = func -> (int, int64)[list] {
+            let copy: (int, int64)[list] = new;
             for (let pair in pairs) {
                 copy.append(pair);
             }
@@ -87,7 +87,7 @@ export let SocketOptions = module (
         .Pure
         export let value_of = func(option: int) -> int64 {
             for (let pair in pairs) {
-                let [number, value] = pair;
+                let (number, value) = pair;
                 if (number == option) {
                     return value;
                 }
@@ -105,8 +105,8 @@ export let SocketOptions = module (
             }
             let i = 0;
             while (i < pairs.length) {
-                let [a, x] = pairs[i];
-                let [b, y] = that.pairs[i];
+                let (a, x) = pairs[i];
+                let (b, y) = that.pairs[i];
                 if (a != b || x != y) {
                     return false;
                 }
@@ -119,7 +119,7 @@ export let SocketOptions = module (
         export override let hash_code = func -> uint32 {
             let h = hashing.combine(hashing.of_bool(multipath), kind.to_string().hash_code());
             for (let pair in pairs) {
-                let [number, value] = pair;
+                let (number, value) = pair;
                 h = hashing.combine(h, number.hash_code());
                 h = hashing.combine(h, value.hash_code());
             }
@@ -131,7 +131,7 @@ export let SocketOptions = module (
             let text = "SocketOptions(" .. kind.to_string() .. ":";
             let first = true;
             for (let pair in pairs) {
-                let [number, value] = pair;
+                let (number, value) = pair;
                 text ..= (if (first) " " else ", ") .. name_of(number) .. "=" .. value.to_string();
                 first = false;
             }
@@ -240,7 +240,7 @@ export let SocketOptions = module (
                 }
                 option++;
             }
-            let pairs: [int, int64][list] = new;
+            let pairs: (int, int64)[list] = new;
             for (let number in [1, 2, 3]) {
                 add(pairs, number);
             }
@@ -299,7 +299,7 @@ export let SocketOptions = module (
         };
 
         /// @brief Appends a set value that needs no conversion.
-        let add = func(pairs: [int, int64][list], number: int) {
+        let add = func(pairs: (int, int64)[list], number: int) {
             if (present[number]) {
                 pairs.append([number, values[number]]);
             }

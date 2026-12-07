@@ -55,7 +55,7 @@ export let Semaphore = module (
         if (permits < 0) {
             trap_with_message("invalid argument: permits");
         }
-        let [giving, taking, closer] = channels.open<bool>(permits);
+        let (giving, taking, closer) = channels.open<bool>(permits);
         for (let i: int = 0; i < permits; i++) {
             giving.try_send(true);
         }

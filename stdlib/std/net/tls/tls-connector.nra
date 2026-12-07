@@ -71,8 +71,8 @@ export let TlsConnector = module (
     export let version_code = func(version: TlsVersion) -> int => if (version == TlsVersion.Tls12) 12 else 13;
 
     /// @brief A stream from the host's [ID, ALPN].
-    let stream_of = func(opened: [int64, string], target: SocketAddr) -> TlsStream {
-        let [id, alpn] = opened;
+    let stream_of = func(opened: (int64, string), target: SocketAddr) -> TlsStream {
+        let (id, alpn) = opened;
         return new TlsStream(new socket.Handle(id, target.to_string()), Optional<SocketAddr>.Some(target), alpn);
     };
 );

@@ -440,7 +440,7 @@ export let Transparency = module (
         return fail<SignedTreeHead>(0, "STH must be a JSON object");
     };
 
-    let number_member = func(members: [string, json.JsonValue][list], name: string) -> Result<int64> {
+    let number_member = func(members: (string, json.JsonValue)[list], name: string) -> Result<int64> {
         match (json.member(members, name)) {
             Optional.Some(v) => {
                 match (v) {
@@ -459,7 +459,7 @@ export let Transparency = module (
         return fail<int64>(0, "STH needs the number " .. name);
     };
 
-    let base64_member = func(members: [string, json.JsonValue][list], name: string) -> Result<uint8[list]> {
+    let base64_member = func(members: (string, json.JsonValue)[list], name: string) -> Result<uint8[list]> {
         match (json.member(members, name)) {
             Optional.Some(v) => {
                 match (v) {

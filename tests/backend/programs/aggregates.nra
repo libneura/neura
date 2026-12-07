@@ -2,7 +2,7 @@ import Std.Io.Console as console;
 import Std.Program as program;
 import Std.Test as test;
 
-let [default_code, default_weight] = [4, 1.5 as float];
+let (default_code, default_weight) = [4, 1.5 as float];
 
 let Aggregates = module:program.Entry (
     // A Tree may hold its subtrees directly (they are boxed); this class keeps the explicit link form covered.
@@ -22,7 +22,7 @@ let Aggregates = module:program.Entry (
 
     let calls: int = 0;
 
-    let sample = func() -> [int, float, string] {
+    let sample = func() -> (int, float, string) {
         calls = calls + 1;
         return [default_code, default_weight, "neura"];
     };
@@ -45,15 +45,15 @@ let Aggregates = module:program.Entry (
     let identity = func<T>(value: T) -> T { return value; };
 
     export override let main = func(args: string[]) -> program.ExitCode {
-        let [code, weight, _] = identity<[int, float, string]>(sample());
+        let (code, weight, _) = identity<(int, float, string)>(sample());
         test.assert_equal_int32(1, calls);
         test.assert_equal_int32(4, code);
         test.assert(weight == 1.5);
         code = code + 1;
-        let pair: [int, bool] = [code, true];
+        let pair: (int, bool) = [code, true];
         test.assert_equal_int32(5, pair[0]);
         test.assert(pair[1]);
-        const [x, y] = [5, false];
+        const (x, y) = [5, false];
         test.assert(x == 5 && !y);
 
         calls = 0;

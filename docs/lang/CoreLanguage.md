@@ -43,7 +43,7 @@ let Counter = class (
 );
 
 let first: Counter = new;
-let [low, high]: [Counter, int] = new, 10;
+let (low, high): (Counter, int) = new, 10;
 let point: class (
     export let x: int = 0;
     export let y: int = 0;
@@ -245,7 +245,7 @@ let clamp = func(
 let same = func(a, b: class (export let count: int;)) {
     a.count = b.count;
 };
-let apply = func(f, g: func(int, int) -> int, pair: [int, string][]) -> int => f(1, 2) + g(3, 4);
+let apply = func(f, g: func(int, int) -> int, pair: (int, string)[]) -> int => f(1, 2) + g(3, 4);
 ```
 
 | Rule | Detail |
@@ -342,12 +342,12 @@ An `if` condition may open with one `let` declaration and a `;` before the condi
 
 <!-- example: check -->
 ```neura
-let lookup = func(key: int32) -> [bool, int32] {
+let lookup = func(key: int32) -> (bool, int32) {
     return [key > 0, key * 2];
 };
 
 let describe = func(key: int32) -> int32 {
-    if (let [found, value] = lookup(key); found) {
+    if (let (found, value) = lookup(key); found) {
         return value;
     } else {
         return -1;
@@ -665,8 +665,8 @@ let drain = func(inbox: channels.Receiver<int>, spare: channels.Receiver<int>) {
 
 let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
-        let [inbox_sender, inbox, inbox_closer] = channels.open<int>(1);
-        let [spare_sender, spare, spare_closer] = channels.open<int>(1);
+        let (inbox_sender, inbox, inbox_closer) = channels.open<int>(1);
+        let (spare_sender, spare, spare_closer) = channels.open<int>(1);
         inbox_sender.send(1);
         spare_sender.send(2);
         drain(inbox, spare);

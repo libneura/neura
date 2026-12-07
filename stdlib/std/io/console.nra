@@ -233,7 +233,7 @@ export let Console = module (
         if (line.length > 0 && line[line.length - 1] == 13) {
             line.remove_at(line.length - 1);
         }
-        let [valid, text] = string.from_utf8(line);
+        let (valid, text) = string.from_utf8(line);
         return unless (valid) result.Result<Optional<string>>.Err(bytes.invalid_utf8(""));
         return result.Result<Optional<string>>.Ok(Optional<string>.Some(text));
     };

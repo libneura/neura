@@ -41,10 +41,10 @@ let DesktopTests = module (
             Result<uint8[list]>.Ok(call.request()));
         last context = new desktop.Context(registry);
         last window = context.window(3);
-        let [status, reply] = dispatcher.dispatch(new desktop.Call(1, window, "fixture.echo", strings.to_bytes("hi"), 5));
+        let (status, reply) = dispatcher.dispatch(new desktop.Call(1, window, "fixture.echo", strings.to_bytes("hi"), 5));
         test.assert_equal_uint64(0, status as uint64);
         test.assert_equal_string("6869", hex.encode(reply));
-        let [missing, message] = dispatcher.dispatch(new desktop.Call(2, window, "fixture.fail", new([]), 5));
+        let (missing, message) = dispatcher.dispatch(new desktop.Call(2, window, "fixture.fail", new([]), 5));
         test.assert_equal_uint64(13, missing as uint64);
         test.assert_equal_string("756e737570706f727465643a206f7065726174696f6e20666978747572652e6661696c", hex.encode(message));
     };

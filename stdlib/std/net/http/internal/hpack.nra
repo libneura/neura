@@ -179,7 +179,7 @@ export let Hpack = module (
 
         /// @brief The name and value of dynamic entry `position`, 1 being the newest. A position outside the
         /// table traps with "invalid argument: position".
-        export let entry = func(position: int) -> [string, string] {
+        export let entry = func(position: int) -> (string, string) {
             if (position < 1 || position > entries()) {
                 trap_with_message("invalid argument: position");
             }
@@ -189,8 +189,8 @@ export let Hpack = module (
         /// @brief The fields of one complete header block, in order. `list_limit` bounds the decoded list as
         /// SETTINGS_MAX_HEADER_LIST_SIZE does. The module documentation lists the errors.
         .NoDiscard
-        export let decode = func(block: uint8[list], list_limit: int) -> Result<[string, string][list]> {
-            last fields: [string, string][list] = new;
+        export let decode = func(block: uint8[list], list_limit: int) -> Result<(string, string)[list]> {
+            last fields: (string, string)[list] = new;
             // A string longer than this cannot be part of an accepted list, and its entry would empty any table
             // this decoder allows.
             last string_limit = if (list_limit > advertised) list_limit else advertised;
@@ -204,16 +204,16 @@ export let Hpack = module (
                 if ((first & 224) == 32) {
                     // A dynamic table size update (section 6.3).
                     if (started) {
-                        return Result<[string, string][list]>.Err(
+                        return Result<(string, string)[list]>.Err(
                             malformed("dynamic table size update after the first field of a block"));
                     }
                     match (read_integer(block, at, 5)) {
                         IntegerRead.Malformed(reason) => {
-                            return Result<[string, string][list]>.Err(malformed(reason));
+                            return Result<(string, string)[list]>.Err(malformed(reason));
                         },
                         IntegerRead.Value(size, next) => {
                             if (size > advertised) {
-                                return Result<[string, string][list]>.Err(malformed("dynamic table size update to "
+                                return Result<(string, string)[list]>.Err(malformed("dynamic table size update to "
                                     .. size.to_string() .. " above the advertised " .. advertised.to_string()));
                             }
                             limit = size;
@@ -236,14 +236,14 @@ export let Hpack = module (
                     // An indexed field (section 6.1).
                     match (read_integer(block, at, 7)) {
                         IntegerRead.Malformed(reason) => {
-                            return Result<[string, string][list]>.Err(malformed(reason));
+                            return Result<(string, string)[list]>.Err(malformed(reason));
                         },
                         IntegerRead.Value(index, next) => {
                             if (index == 0) {
-                                return Result<[string, string][list]>.Err(malformed("index 0"));
+                                return Result<(string, string)[list]>.Err(malformed("index 0"));
                             }
                             if (index > StaticLength + entries()) {
-                                return Result<[string, string][list]>.Err(
+                                return Result<(string, string)[list]>.Err(
                                     malformed("index " .. index.to_string() .. " past the tables"));
                             }
                             if (index <= StaticLength) {
@@ -269,18 +269,18 @@ export let Hpack = module (
                     indexing = (first & 64) != 0;
                     match (read_integer(block, at, if (indexing) 6 else 4)) {
                         IntegerRead.Malformed(reason) => {
-                            return Result<[string, string][list]>.Err(malformed(reason));
+                            return Result<(string, string)[list]>.Err(malformed(reason));
                         },
                         IntegerRead.Value(index, next) => {
                             at = next;
                             if (index > StaticLength + entries()) {
-                                return Result<[string, string][list]>.Err(
+                                return Result<(string, string)[list]>.Err(
                                     malformed("name index " .. index.to_string() .. " past the tables"));
                             }
                             if (index == 0) {
                                 match (read_string(block, at, string_limit)) {
                                     StringRead.Malformed(reason) => {
-                                        return Result<[string, string][list]>.Err(malformed(reason));
+                                        return Result<(string, string)[list]>.Err(malformed(reason));
                                     },
                                     StringRead.Oversized(after) => {
                                         kept = false;
@@ -307,7 +307,7 @@ export let Hpack = module (
                     }
                     match (read_string(block, at, string_limit)) {
                         StringRead.Malformed(reason) => {
-                            return Result<[string, string][list]>.Err(malformed(reason));
+                            return Result<(string, string)[list]>.Err(malformed(reason));
                         },
                         StringRead.Oversized(after) => {
                             kept = false;
@@ -337,14 +337,14 @@ export let Hpack = module (
                 }
             }
             if (over) {
-                return Result<[string, string][list]>.Err(custom(ListLimitCode,
+                return Result<(string, string)[list]>.Err(custom(ListLimitCode,
                     "the header list is larger than " .. list_limit.to_string() .. " octets"));
             }
             if (invalid) {
-                return Result<[string, string][list]>.Err(
+                return Result<(string, string)[list]>.Err(
                     custom(InvalidFieldCode, "a field name or value is not UTF-8"));
             }
-            return Result<[string, string][list]>.Ok(fields);
+            return Result<(string, string)[list]>.Ok(fields);
         };
 
         /// @brief The string literal at `at` (section 5.2).
@@ -380,7 +380,7 @@ export let Hpack = module (
                             octets.append(block[i]);
                         }
                     }
-                    let [good, text] = string.from_utf8(octets);
+                    let (good, text) = string.from_utf8(octets);
                     return StringRead.Text(text, octets.length, good, end);
                 },
             }
@@ -482,14 +482,14 @@ export let Hpack = module (
         /// @brief The header block of `fields`, in order. Names are sent as given: the caller lowercases and
         /// checks them.
         .NoDiscard
-        export let encode = func(fields: [string, string][list]) -> uint8[list] {
+        export let encode = func(fields: (string, string)[list]) -> uint8[list] {
             last out: uint8[list] = new;
             if (!started) {
                 started = true;
                 write_integer(out, 32, 5, 0);
             }
             for (let field in fields) {
-                let [name, value] = field;
+                let (name, value) = field;
                 let name_index = 0;
                 let full_index = 0;
                 for (let i = 0; i < StaticLength; i++) {

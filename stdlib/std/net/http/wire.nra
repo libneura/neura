@@ -680,7 +680,7 @@ export let Wire = module (
         if (bytes.length > limits.max_head_bytes) {
             return too_large<string[list]>(limits.max_head_bytes);
         }
-        let [valid, text] = string.from_utf8(bytes);
+        let (valid, text) = string.from_utf8(bytes);
         return unless (valid) fail<string[list]>(400, "head is not UTF-8");
         last lines = split_lines(text, limits.allow_bare_lf)?;
         last start = first_line(lines);

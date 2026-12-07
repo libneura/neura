@@ -49,14 +49,14 @@ export let Sql = module (
     let NumberOutcome = enum (Ok(int64), Error(uint32));
     /// @brief A page: column names, the four value lists, and whether more rows exist.
     let PageOutcome = enum (
-        Ok([string[list], uint8[list], uint64[list], string[list], uint8[list][list], bool]),
+        Ok((string[list], uint8[list], uint64[list], string[list], uint8[list][list], bool)),
         Error(uint32)
     );
 
     /// @brief An open cursor's handle and column names.
-    let CursorOutcome = enum (Ok([int64, string[list]]), Error(uint32));
+    let CursorOutcome = enum (Ok((int64, string[list])), Error(uint32));
     /// @brief Fetched rows as the four value lists, and whether more rows exist.
-    let RowsOutcome = enum (Ok([uint8[list], uint64[list], string[list], uint8[list][list], bool]), Error(uint32));
+    let RowsOutcome = enum (Ok((uint8[list], uint64[list], string[list], uint8[list][list], bool)), Error(uint32));
     /// @brief The detail text of the last failed SQL call.
     let TextOutcome = enum (Ok(string), Error(uint32));
 

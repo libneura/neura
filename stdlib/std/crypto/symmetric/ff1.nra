@@ -204,7 +204,7 @@ export let Ff1 = module (
             let reversed: int[list] = new;
             let rest = x;
             for (let k = 0; k < m; k++) {
-                const [quotient, remainder] = rest.divide_and_remainder(base);
+                const (quotient, remainder) = rest.divide_and_remainder(base);
                 reversed.append(small(remainder));
                 rest = quotient;
             }

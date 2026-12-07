@@ -44,7 +44,7 @@ let BitSetModelTests = module (
     };
 
     // A random set with its model.
-    let random_pair = func(random: model_random.Generator) -> [bit_set.BitSet, bool[list]] {
+    let random_pair = func(random: model_random.Generator) -> (bit_set.BitSet, bool[list]) {
         let model = empty_model();
         let result = bit_set.create();
         let count = random.below(25);
@@ -119,7 +119,7 @@ let BitSetModelTests = module (
                 }
                 test.assert_equal_int32(expected, removed);
             } else if (choice < 86) {
-                let [other, other_model] = random_pair(random);
+                let (other, other_model) = random_pair(random);
                 let subset = true;
                 let disjoint = true;
                 let i = 0;

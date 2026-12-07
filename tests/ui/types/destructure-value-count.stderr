@@ -1,7 +1,7 @@
 error[E0436]: 3 values for 2 names
  --> $DIR/destructure-value-count.nra:2:23
   |
-2 | let [width, height] = 640, 480, 3;
+2 | let (width, height) = 640, 480, 3;
   |                       ^^^^^^^^^^^ 3 values
   |      ------------- 2 names
   |

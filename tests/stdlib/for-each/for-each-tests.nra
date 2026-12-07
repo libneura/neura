@@ -32,7 +32,7 @@ let ForEachTests = module (
     };
 
     // The sum of the keys and the sum of the values of a map's entries.
-    let entry_sums = func<C: iterables.Iterable<[int, int]>>(entries: C) -> [int, int] {
+    let entry_sums = func<C: iterables.Iterable<(int, int)>>(entries: C) -> (int, int) {
         let keys = 0;
         let values = 0;
         for (let entry in entries) {

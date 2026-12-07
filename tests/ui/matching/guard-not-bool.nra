@@ -1,6 +1,6 @@
 // Edge case 36: a guard that is not bool.
 import * from Std.Core.Optional;
-let Shape = enum (Dot, Line(int), Box { size: [int, int], label: Optional<string> });
+let Shape = enum (Dot, Line(int), Box { size: (int, int), label: Optional<string> });
 let Tree = enum (Leaf(int), Node(Tree, Tree));
 let Light = enum (Red, Yellow, Green);
 let length = func(shape: Shape) -> int => match (shape) {

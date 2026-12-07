@@ -20,13 +20,13 @@ let HpackTests = module (
 
     export let test_rfc7541_huffman_pseudo_headers = func {
         // RFC 7541 C.4.1, decoded independently of any prior connection block.
-        last fields = test.assert_ok<[string, string][list]>(h2.hpack_decode_fields(
+        last fields = test.assert_ok<(string, string)[list]>(h2.hpack_decode_fields(
             bytes([130, 134, 132, 65, 140, 241, 227, 194, 229, 242, 58, 107, 160, 171, 144, 244, 255])));
         test.assert_equal<int>(4, fields.length);
-        let [method_name, method_value] = fields[0];
+        let (method_name, method_value) = fields[0];
         test.assert_equal_string(":method", method_name);
         test.assert_equal_string("GET", method_value);
-        let [authority_name, authority_value] = fields[3];
+        let (authority_name, authority_value) = fields[3];
         test.assert_equal_string(":authority", authority_name);
         test.assert_equal_string("www.example.com", authority_value);
         last first = test.assert_ok<uint8[list]>(h2.hpack_encode_fields(fields));
@@ -35,11 +35,11 @@ let HpackTests = module (
         for (let i in 0 .. first.length) {
             test.assert_equal<uint8>(first[i], second[i]);
         }
-        last decoded = test.assert_ok<[string, string][list]>(h2.hpack_decode_fields(first));
+        last decoded = test.assert_ok<(string, string)[list]>(h2.hpack_decode_fields(first));
         test.assert_equal<int>(fields.length, decoded.length);
         for (let i in 0 .. fields.length) {
-            let [name, value] = fields[i];
-            let [back_name, back_value] = decoded[i];
+            let (name, value) = fields[i];
+            let (back_name, back_value) = decoded[i];
             test.assert_equal_string(name, back_name);
             test.assert_equal_string(value, back_value);
         }
@@ -62,15 +62,15 @@ let HpackTests = module (
 
     export let test_malformed_and_independent_table = func {
         for (let block in new uint8[list][list]([bytes([128]), bytes([255]), bytes([0, 1, 120, 129, 255])])) {
-            test.assert_equal_string("COMPRESSION_ERROR", code(test.assert_err<[string, string][list]>(
+            test.assert_equal_string("COMPRESSION_ERROR", code(test.assert_err<(string, string)[list]>(
                 h2.hpack_decode_fields(block))));
         }
-        last repeated = test.assert_ok<[string, string][list]>(
+        last repeated = test.assert_ok<(string, string)[list]>(
             h2.hpack_decode_fields(bytes([64, 1, 120, 1, 121, 190])));
         test.assert_equal<int>(2, repeated.length);
-        test.assert_equal_string("COMPRESSION_ERROR", code(test.assert_err<[string, string][list]>(
+        test.assert_equal_string("COMPRESSION_ERROR", code(test.assert_err<(string, string)[list]>(
             h2.hpack_decode_fields(bytes([190])))));
-        last invalid: [string, string][list] = new;
+        last invalid: (string, string)[list] = new;
         invalid.append(["Upper", "value"]);
         test.assert_equal_string("PROTOCOL_ERROR", code(test.assert_err<uint8[list]>(h2.hpack_encode_fields(invalid))));
     };
@@ -80,11 +80,11 @@ let HpackTests = module (
         for (let i in 0 .. 257) {
             many.append(130);
         }
-        test.assert_equal_string("hpack.limit", code(test.assert_err<[string, string][list]>(
+        test.assert_equal_string("hpack.limit", code(test.assert_err<(string, string)[list]>(
             h2.hpack_decode_fields(many))));
-        test.assert_equal_string("hpack.limit", code(test.assert_err<[string, string][list]>(
+        test.assert_equal_string("hpack.limit", code(test.assert_err<(string, string)[list]>(
             h2.hpack_decode_fields(strings.to_bytes(strings.repeat("x", 65537))))));
-        last fields: [string, string][list] = new;
+        last fields: (string, string)[list] = new;
         fields.append(["x", strings.repeat("v", 65536)]);
         test.assert_equal_string("hpack.limit", code(test.assert_err<uint8[list]>(h2.hpack_encode_fields(fields))));
     };

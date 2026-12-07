@@ -875,7 +875,7 @@ export let Uri = module (
                 i++;
             }
         }
-        let [valid, result] = string.from_utf8(output);
+        let (valid, result) = string.from_utf8(output);
         if (!valid) {
             trap_with_message("invalid state: lowercasing broke UTF-8");
         }

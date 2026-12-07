@@ -45,8 +45,8 @@ export let Main = module : program.Entry (
                 total = total + (work(i) as int64);
             }
         } else {
-            let [jobs, incoming, jobs_closer] = channels.open<int>(64);
-            let [results, outgoing, results_closer] = channels.open<int>(64);
+            let (jobs, incoming, jobs_closer) = channels.open<int>(64);
+            let (results, outgoing, results_closer) = channels.open<int>(64);
             scope {
                 spawn produce(jobs, jobs_closer);
                 for (let worker: int = 0; worker < 4; worker++) {

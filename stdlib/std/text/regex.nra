@@ -284,7 +284,7 @@ export let Regex = module (
             for (let found in matches) {
                 append_bytes(bytes, input, start, found.start);
                 for (let segment in segments) {
-                    let [literal, index] = segment;
+                    let (literal, index) = segment;
                     append_bytes(bytes, literal, 0, literal.byte_length);
                     if (index >= 0) {
                         match (found.group(index)) {
@@ -298,7 +298,7 @@ export let Regex = module (
                 start = found.end;
             }
             append_bytes(bytes, input, start, input.byte_length);
-            let [valid, text] = string.from_utf8(bytes);
+            let (valid, text) = string.from_utf8(bytes);
             return text;
         };
     );
@@ -341,8 +341,8 @@ export let Regex = module (
     };
 
     /// @brief The replacement as segments: literal text, then a group index or -1.
-    let parse_replacement = func(replacement: string, names: string[list]) -> [string, int][list] {
-        last segments: [string, int][list] = new;
+    let parse_replacement = func(replacement: string, names: string[list]) -> (string, int)[list] {
+        last segments: (string, int)[list] = new;
         last length = replacement.byte_length;
         let literal: uint8[list] = new;
         let i = 0;
@@ -453,7 +453,7 @@ export let Regex = module (
 
     /// @brief Converts the accumulated UTF-8 bytes into a string.
     let text_of = func(bytes: uint8[list]) -> string {
-        let [valid, text] = string.from_utf8(bytes);
+        let (valid, text) = string.from_utf8(bytes);
         return text;
     };
 );

@@ -80,8 +80,8 @@ let H2ProtocolTests = module (
     };
 
     // [type, flags, stream, first four payload octets as an integer] of each frame sent.
-    let frames_of = func(data: uint8[list]) -> [int, int, int, int][list] {
-        last out: [int, int, int, int][list] = new;
+    let frames_of = func(data: uint8[list]) -> (int, int, int, int)[list] {
+        last out: (int, int, int, int)[list] = new;
         let at = 0;
         // A server's first bytes are frames; a client's start with the preface.
         if (data.length >= 24 && data[0] == b'P' && data[1] == b'R' && data[2] == b'I') {
@@ -106,7 +106,7 @@ let H2ProtocolTests = module (
     // The error code of the GOAWAY sent, or -1.
     let goaway_code = func(data: uint8[list]) -> int {
         for (let f in frames_of(data)) {
-            let [kind, _, _, code] = f;
+            let (kind, _, _, code) = f;
             if (kind == 7) {
                 return code;
             }
@@ -117,7 +117,7 @@ let H2ProtocolTests = module (
     // The error code of the RST_STREAM sent on `stream`, or -1.
     let reset_code = func(data: uint8[list], stream: int) -> int {
         for (let f in frames_of(data)) {
-            let [kind, _, id, code] = f;
+            let (kind, _, id, code) = f;
             if (kind == 3 && id == stream) {
                 return code;
             }
@@ -129,7 +129,7 @@ let H2ProtocolTests = module (
     let headers_sent = func(data: uint8[list], stream: int) -> int {
         let count = 0;
         for (let f in frames_of(data)) {
-            let [kind, _, id, _] = f;
+            let (kind, _, id, _) = f;
             if (kind == 1 && id == stream) {
                 count++;
             }
@@ -231,7 +231,7 @@ let H2ProtocolTests = module (
         test.assert_equal_string("ok", serve(peer));
         let acked = false;
         for (let f in frames_of(peer.sent)) {
-            let [kind, flags, _, word] = f;
+            let (kind, flags, _, word) = f;
             acked = acked || (kind == 6 && flags == 1 && word == 151521030);
         }
         test.assert(acked);

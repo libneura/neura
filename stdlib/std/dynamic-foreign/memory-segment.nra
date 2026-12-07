@@ -138,7 +138,7 @@ export let MemorySegment = module (
             if (count >= limit) {
                 trap_with_message("invalid argument: unterminated string");
             }
-            let [valid, text] = string.from_utf8(native.read(base + offset, count));
+            let (valid, text) = string.from_utf8(native.read(base + offset, count));
             if (!valid) {
                 trap_with_message("invalid argument: text is not valid UTF-8");
             }

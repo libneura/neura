@@ -182,7 +182,7 @@ export let Duration = module (
         let has_days = false;
         if (scan.peek_digit()) {
             last start = scan.position();
-            let [days, _] = scan.digits();
+            let (days, _) = scan.digits();
             scan.expect(68, "'D'");
             state.add(scan, start, days, 86400000000000, 0);
             has_days = true;
@@ -193,7 +193,7 @@ export let Duration = module (
             let more = true;
             while (more && scan.ok()) {
                 last start = scan.position();
-                let [value, _] = scan.digits();
+                let (value, _) = scan.digits();
                 let nanos = 0;
                 if (scan.accept(46)) {
                     nanos = scan.fraction();

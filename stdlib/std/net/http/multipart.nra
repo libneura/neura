@@ -283,7 +283,7 @@ export let Multipart = module (
                         return fail(413, $"more than {limits.max_parts} parts");
                     }
                     // The section without its final empty line.
-                    let [valid, text] = string.from_utf8(copy_range(buffer, pos, end - 2));
+                    let (valid, text) = string.from_utf8(copy_range(buffer, pos, end - 2));
                     return unless (valid) fail(400, "part header section is not UTF-8");
                     match (wire.parse_field_section(text, field_limits, false)) {
                         Result.Ok(fields) => {

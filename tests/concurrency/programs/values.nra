@@ -15,7 +15,7 @@ let area = func(shape: Shape) -> int => match (shape) {
     Shape.Box { width, height } => width * height,
 };
 
-let describe = func(pair: [string, int]) -> string => pair[0] + "=" + pair[1].to_string();
+let describe = func(pair: (string, int)) -> string => pair[0] + "=" + pair[1].to_string();
 
 let build = func(count: int) -> lists.ArrayList<int> {
     let items = lists.create<int>();

@@ -7,7 +7,7 @@ import Std.Core.Optional as optional;
 .Since("0.1.0")
 export let Map = module (
     /// @brief Read-only associations that iterate as `[key, value]` tuples.
-    export let Map = interface<K, V>:Iterable<[K, V]> (
+    export let Map = interface<K, V>:Iterable<(K, V)> (
         /// @brief Returns the number of entries.
         let size = func -> int;
         /// @brief Reports whether an entry exists for `key`.
@@ -24,7 +24,7 @@ export let Map = module (
         /// @brief Copies the values to a new built-in list in iteration order.
         let values = func -> V[list];
         /// @brief Copies the `[key, value]` tuples to a new built-in list in iteration order.
-        let entries = func -> [K, V][list];
+        let entries = func -> (K, V)[list];
         /// @brief Tests whether `value.equals(held_value)` is true for any entry.
         let contains_value = func(value: V) -> bool;
         /// @brief Calls `action` with the key and value of each entry in iteration order.

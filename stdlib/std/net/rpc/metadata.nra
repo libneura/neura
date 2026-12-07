@@ -190,8 +190,8 @@ export let Metadata = module (
 
         /// @brief The entries as `[name, value]` pairs in order (a copy).
         .NoDiscard
-        export let entries = func -> [string, string][list] {
-            last out: [string, string][list] = new;
+        export let entries = func -> (string, string)[list] {
+            last out: (string, string)[list] = new;
             for (let i = 0; i < names.length; i++) {
                 out.append([names[i], values[i]]);
             }
@@ -252,7 +252,7 @@ export let Metadata = module (
     /// and ASCII entries with invalid values are dropped; binary values are kept as received and decoded by
     /// `get_binary`.
     .NoDiscard
-    export let from_entries = func(pairs: [string, string][list]) -> Metadata {
+    export let from_entries = func(pairs: (string, string)[list]) -> Metadata {
         last out: Metadata = new;
         for (let pair in pairs) {
             last lower = strings.to_ascii_lower(pair[0]);

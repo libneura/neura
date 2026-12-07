@@ -103,7 +103,7 @@ export let Wire = module (
                 offset = body.length;
                 return "";
             }
-            let [valid, value] = string.from_utf8(bytes.copy_range(body, offset, offset + count));
+            let (valid, value) = string.from_utf8(bytes.copy_range(body, offset, offset + count));
             offset = offset + count;
             if (!valid) {
                 failed = true;

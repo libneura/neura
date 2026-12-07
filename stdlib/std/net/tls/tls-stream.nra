@@ -281,7 +281,7 @@ export let TlsStream = module (
             connection.highest_version, connection.client_ca_file, connection.kernel_offload);
         match (outcome) {
             host.TlsOutcome.Ok(opened) => {
-                let [stream, selected] = opened;
+                let (stream, selected) = opened;
                 // The label is the peer that TlsAcceptor.accept_handle's accept reported, or "" when none.
                 last peer = match (socket_addrs.parse(connection.label)) {
                     Result.Ok(reported) => Optional<SocketAddr>.Some(reported),

@@ -15,6 +15,6 @@ export let TypeInfo = module (
     /// the qualified name. Programs call `typeof` instead.
     .[Pure, ThreadSafe]
     .Since("0.3.0")
-    export let from_parts = func(parts: [int, string, string]) -> TypeInfo =>
+    export let from_parts = func(parts: (int, string, string)) -> TypeInfo =>
         new TypeInfo(kinds.of_ordinal(parts[0]), parts[1], parts[2]);
 );

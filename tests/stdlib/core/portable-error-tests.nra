@@ -115,7 +115,7 @@ let PortableErrorTests = module (
     // A PortableError really crosses a channel between two tasks: the producer sends one of every variant (capacity
     // 2, so it parks and the tasks interleave) and the consumer rebuilds the errors and compares messages.
     export let test_portable_errors_cross_a_channel_between_two_tasks = func() -> void {
-        let [out, incoming, closer] = channels.open<error.PortableError>(2);
+        let (out, incoming, closer) = channels.open<error.PortableError>(2);
         let received: error.Error[list] = new;
         let produced = 0;
         scope {
@@ -139,7 +139,7 @@ let PortableErrorTests = module (
 
     // A Result<PortableError-flattened> failure sent by a worker and rebuilt by the receiver.
     export let test_a_failed_result_can_be_reported_through_a_channel = func() -> void {
-        let [out, incoming, closer] = channels.open<error.PortableError>(1);
+        let (out, incoming, closer) = channels.open<error.PortableError>(1);
         let outcome: result.Result<int> = result.Result<int>.Ok(0);
         scope {
             spawn report_failure(out);

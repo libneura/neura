@@ -20,7 +20,7 @@ let Counter = class (
         | set: tracked = value * 10;
     export let owner: Point = nil;
     export let names: string[list] = new;
-    export let pair: [int32, string] = [1, "one"];
+    export let pair: (int32, string) = [1, "one"];
     export let maybe: Optional<int64> = Optional<int64>.None;
     export let init = func { };
     export let add = func(by: int32) -> int32 {
@@ -87,7 +87,7 @@ let DynamicTests = module (
         value.set_field_named("maybe", variants.of(Optional<int64>.Some(8)));
         test.assert_equal_int32(1, value.field_named("maybe").variant_index());
         test.assert(value.field_named("maybe").element(0).get<int64>() == 8);
-        last copied: [int32, string] = pair.get<[int32, string]>();
+        last copied: (int32, string) = pair.get<(int32, string)>();
         test.assert_equal_string("one", copied[1]);
     };
 
@@ -126,7 +126,7 @@ let DynamicTests = module (
         last parts: variants.Variant[list] = new;
         parts.append(variants.of(9 as int32));
         parts.append(variants.of("nine"));
-        last tuple = variants.construct(types.of<[int32, string]>(), 0, parts).get<[int32, string]>();
+        last tuple = variants.construct(types.of<(int32, string)>(), 0, parts).get<(int32, string)>();
         test.assert_equal_int32(9, tuple[0]);
     };
 

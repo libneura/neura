@@ -22,8 +22,8 @@ export let Main = module:program.Entry (
         last left = box.copy_of_list<Row>(mine);
         last right = box.copy_of_list<shelf.Row>(theirs);
         console.print_line(box.first<Row>(left).key + box.first<shelf.Row>(right).key + shelf.first_key(right));
-        const [row, other] = left.paired<shelf.Row>(right.get(0));
-        const [same, again] = left.paired<Row>(left.get(0));
+        const (row, other) = left.paired<shelf.Row>(right.get(0));
+        const (same, again) = left.paired<Row>(left.get(0));
         console.print_line(row.count.to_string() + other.key + same.key + again.count.to_string());
         return program.ExitCode.Ok;
     };

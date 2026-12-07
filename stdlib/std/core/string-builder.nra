@@ -153,7 +153,7 @@ export let StringBuilder = module (
         /// @brief The accumulated text. The builder stays usable.
         .Pure
         export override let to_string = func -> string {
-            let [valid, text] = string.from_utf8(bytes);
+            let (valid, text) = string.from_utf8(bytes);
             if (!valid) {
                 trap_with_message("invalid state: string builder holds invalid UTF-8");
             }

@@ -76,7 +76,7 @@ export let Program = module (
         export let Lookup = enum (Found(string), Missing, Failed(Error));
 
         /// @brief The environment provider's presence flag and value, or an error code.
-        let GetOutcome = enum (Ok([bool, string]), Error(uint32));
+        let GetOutcome = enum (Ok((bool, string)), Error(uint32));
         /// @brief Requests a named environment variable from the provider.
         let get_variable = func(name: string) -> GetOutcome host("neura.env.get", 1);
 
@@ -89,7 +89,7 @@ export let Program = module (
         };
 
         /// @brief Converts the presence flag to Found or Missing, preserving an empty value.
-        let lookup_of = func(found: [bool, string]) -> Lookup =>
+        let lookup_of = func(found: (bool, string)) -> Lookup =>
             if (found[0]) Lookup.Found(found[1]) else Lookup.Missing;
     );
 

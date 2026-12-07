@@ -31,7 +31,7 @@ export let Json = module (
         Number(string),
         Text(string),
         Array(JsonValue[list]),
-        Object([string, JsonValue][list])
+        Object((string, JsonValue)[list])
     );
 
     /// @brief The deepest nesting of arrays and objects that parse accepts.
@@ -55,7 +55,7 @@ export let Json = module (
 
     /// @brief The value of the first member with the name.
     .[NoDiscard, Pure, ThreadSafe]
-    export let member = func(members: [string, JsonValue][list], name: string) -> Optional<JsonValue> {
+    export let member = func(members: (string, JsonValue)[list], name: string) -> Optional<JsonValue> {
         for (let entry in members) {
             if (entry[0] == name) {
                 return Optional<JsonValue>.Some(entry[1]);
@@ -247,7 +247,7 @@ export let Json = module (
     /// @brief A StringMap from each member name to its value, in member order. For a repeated name the last
     /// value wins and the name keeps its first position, as in parse.
     .ThreadSafe
-    export let index = func(members: [string, JsonValue][list]) -> StringMap<JsonValue> {
+    export let index = func(members: (string, JsonValue)[list]) -> StringMap<JsonValue> {
         last map = string_maps.create<JsonValue>();
         for (let entry in members) {
             map.set(entry[0], entry[1]);
@@ -444,7 +444,7 @@ export let Json = module (
             if (depth > MaxDepth) {
                 return fail(ParseErrorKind.OutOfRange, start, "nesting deeper than 512");
             }
-            last members: [string, JsonValue][list] = new;
+            last members: (string, JsonValue)[list] = new;
             // The member names, read without unpacking the tuples, and the
             // member positions by name once the object is large enough
             // that scanning for a repeated name would cost more.
@@ -851,7 +851,7 @@ export let Json = module (
                         out.append(44);
                     }
                     new_line(out, indent, level + 1);
-                    let [name, member_value] = members[i];
+                    let (name, member_value) = members[i];
                     append_string(out, name);
                     out.append(58);
                     if (indent >= 0) {
@@ -954,7 +954,7 @@ export let Json = module (
 
     /// @brief Text from bytes this module built from whole characters.
     let text_of = func(bytes: uint8[list]) -> string {
-        let [valid, text] = string.from_utf8(bytes);
+        let (valid, text) = string.from_utf8(bytes);
         if (!valid) {
             trap_with_message("invalid state: built text is not UTF-8");
         }
@@ -985,7 +985,7 @@ export let Json = module (
     };
 
     /// @brief Compares object members without regard to order, with a fast path for matching order.
-    let objects_equal = func(a: [string, JsonValue][list], b: [string, JsonValue][list]) -> bool {
+    let objects_equal = func(a: (string, JsonValue)[list], b: (string, JsonValue)[list]) -> bool {
         last count = a.length;
         if (count != b.length) {
             return false;
@@ -999,7 +999,7 @@ export let Json = module (
     };
 
     /// @brief Whether each member of `a` has a member of `b` with the same name and an equal value.
-    let each_matched = func(a: [string, JsonValue][list], b: [string, JsonValue][list]) -> bool {
+    let each_matched = func(a: (string, JsonValue)[list], b: (string, JsonValue)[list]) -> bool {
         for (let entry in a) {
             let found = false;
             for (let other in b) {
@@ -1023,7 +1023,7 @@ export let Json = module (
     };
 
     /// @brief Combines distinct member-pair hashes without regard to member order.
-    let object_hash = func(members: [string, JsonValue][list]) -> uint32 {
+    let object_hash = func(members: (string, JsonValue)[list]) -> uint32 {
         last pairs: uint32[list] = new;
         for (let entry in members) {
             pairs.append(hashing.combine(entry[0].hash_code(), hash(entry[1])));
@@ -1112,7 +1112,7 @@ export let Json = module (
         if (negative) {
             prefix = "-";
         }
-        let [_, significand] = string.from_utf8(digits);
+        let (_, significand) = string.from_utf8(digits);
         return prefix .. significand .. "e" .. exponent_sum(exponent, exponent_negative, adjustment);
     };
 
@@ -1170,7 +1170,7 @@ export let Json = module (
         for (let m = first; m < length; m++) {
             kept.append(bytes[m]);
         }
-        let [_, sum] = string.from_utf8(kept);
+        let (_, sum) = string.from_utf8(kept);
         return sum;
     };
 
@@ -1313,7 +1313,7 @@ export let Json = module (
             if (depth > MaxDepth) {
                 return -1;
             }
-            last members: [string, JsonValue][list] = new;
+            last members: (string, JsonValue)[list] = new;
             let p = skip_whitespace(text, count, start + 1);
             if (p < count && text.byte_at(p) == 125) {
                 value = JsonValue.Object(members);

@@ -1,7 +1,7 @@
 error[E0437]: a destructuring annotation must be a tuple type
  --> $DIR/destructure-annotation.nra:2:18
   |
-2 | let [low, high]: int = 1, 9;
+2 | let (low, high): int = 1, 9;
   |                  ^^^ expected a tuple type with 2 elements
   |
   = help: write one type per name in parentheses, as in 'let (a, b): (int, string) = ...'

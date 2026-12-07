@@ -126,7 +126,7 @@ let NativeFetch = module:program.Entry (
             body.append(110);
             body.append(103);
         }
-        last fields: [string, string][list] = new;
+        last fields: (string, string)[list] = new;
         if (strings.starts_with(mode, "header:")) {
             fields.append([strings.slice_from(mode, 7), "test"]);
         }

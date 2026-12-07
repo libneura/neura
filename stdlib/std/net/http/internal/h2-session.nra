@@ -197,11 +197,11 @@ export let H2Session = module (
         /// @brief What the peer may still send on the stream.
         export let receive_window: int64 = 0;
         /// @brief The final header fields once received, pseudo-fields first.
-        export let fields: [string, string][list] = new;
+        export let fields: (string, string)[list] = new;
         /// @brief Whether the final header fields arrived.
         export let has_fields: bool = false;
         /// @brief The trailer fields, empty when none arrived.
-        export let trailers: [string, string][list] = new;
+        export let trailers: (string, string)[list] = new;
         /// @brief The body received and not yet taken.
         export let data: uint8[list] = new;
         /// @brief The whole body received so far, taken or not.
@@ -428,7 +428,7 @@ export let H2Session = module (
 
         /// @brief Opens a stream with a request's header fields (a client), with `max_body` as its response limit.
         .NoDiscard
-        export let open = func(fields: [string, string][list], end_stream: bool, max_body: int) -> Result<Stream> {
+        export let open = func(fields: (string, string)[list], end_stream: bool, max_body: int) -> Result<Stream> {
             return unless (!closed) Result<Stream>.Err(custom(ClosedCode, "the HTTP/2 connection is closed"));
             if (goaway_last >= 0) {
                 return Result<Stream>.Err(custom(NotProcessedCode, "the server sent GOAWAY"));
@@ -444,7 +444,7 @@ export let H2Session = module (
             stream.granted_before_ack = granted_window() != (limits.stream_window as int64);
             next_local += 2;
             for (let field in fields) {
-                let [name, value] = field;
+                let (name, value) = field;
                 if (name == ":method") {
                     stream.method = value;
                 }
@@ -465,10 +465,10 @@ export let H2Session = module (
 
         /// @brief Sends a header block (HEADERS and CONTINUATION) on `stream`, ending it when `end_stream`.
         .NoDiscard
-        export let send_fields = func(stream: Stream, fields: [string, string][list], end_stream: bool) -> Result<Unit> {
+        export let send_fields = func(stream: Stream, fields: (string, string)[list], end_stream: bool) -> Result<Unit> {
             let size: int64 = 0;
             for (let field in fields) {
-                let [name, value] = field;
+                let (name, value) = field;
                 size += (name.byte_length + value.byte_length + 32) as int64;
             }
             if (size > peer_list_limit) {
@@ -1087,7 +1087,7 @@ export let H2Session = module (
         let on_block = func(id: int) -> Result<Unit> {
             last decoded = decoder.decode(block, limits.header_list_limit);
             block = new;
-            let fields: [string, string][list] = new;
+            let fields: (string, string)[list] = new;
             let problem = "";
             match (decoded) {
                 Result.Ok(list) => {
@@ -1174,7 +1174,7 @@ export let H2Session = module (
         };
 
         /// @brief A header block on an open stream: a response's (a client), or trailers.
-        let on_more_fields = func(stream: Stream, fields: [string, string][list]) -> Result<Unit> {
+        let on_more_fields = func(stream: Stream, fields: (string, string)[list]) -> Result<Unit> {
             if (stream.ended || stream.state == StreamState.HalfClosedRemote) {
                 return stream_error(stream.id, StreamClosed, "HEADERS after END_STREAM");
             }
@@ -1194,7 +1194,7 @@ export let H2Session = module (
                 return stream_error(stream.id, ProtocolError, reason);
             }
             last status = fields[0];
-            let [_, code] = status;
+            let (_, code) = status;
             if (code.byte_at(0) == b'1') {
                 // An informational response (section 8.1): skipped; the final one follows.
                 if (block_end_stream || code == "101") {
@@ -1490,7 +1490,7 @@ export let H2Session = module (
     /// @brief Why `fields` is a malformed request, response or trailer section (RFC 9113 section 8.2 and 8.3), or "".
     /// A response's first field is `:status`.
     .NoDiscard
-    export let check_fields = func(fields: [string, string][list], request: bool, trailers: bool) -> string {
+    export let check_fields = func(fields: (string, string)[list], request: bool, trailers: bool) -> string {
         let regular = false;
         let method = "";
         let method_seen = false;
@@ -1499,7 +1499,7 @@ export let H2Session = module (
         let authority = false;
         let status = false;
         for (let field in fields) {
-            let [name, value] = field;
+            let (name, value) = field;
             if (name.byte_length == 0) {
                 return "an empty field name";
             }
@@ -1594,10 +1594,10 @@ export let H2Session = module (
     /// @brief The content-length of `fields` (section 8.1.1): -1 when there is none, -2 when it is invalid. Repeated
     /// values must be equal.
     .NoDiscard
-    export let content_length = func(fields: [string, string][list]) -> int64 {
+    export let content_length = func(fields: (string, string)[list]) -> int64 {
         let found: int64 = -1;
         for (let field in fields) {
-            let [name, value] = field;
+            let (name, value) = field;
             if (name != "content-length") {
                 continue;
             }

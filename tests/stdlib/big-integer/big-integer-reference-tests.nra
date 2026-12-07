@@ -121,7 +121,7 @@ let BigIntegerReferenceTests = module (
             let quotient = reader.next();
             let rest = reader.next();
             let modulo = reader.next();
-            let [q, r] = a.divide_and_remainder(b);
+            let (q, r) = a.divide_and_remainder(b);
             same("quotient", quotient, q);
             same("remainder", rest, r);
             same("divide", quotient, a.divide(b));

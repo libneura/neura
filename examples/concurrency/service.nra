@@ -39,7 +39,7 @@ let price_owner = func(requests: channels.Receiver<Request>) {
 };
 
 let price_of = func(requests: channels.Sender<Request>, item: string) -> int {
-    const [reply, answer, closer] = channels.open<int>(1);
+    const (reply, answer, closer) = channels.open<int>(1);
     requests.send(Request.Get { item: item, reply: reply });
     return match (answer.receive()) {
         channels.Received.Value(price) => price,
@@ -64,7 +64,7 @@ let search = func(name: string, steps: int, found: channels.Sender<string>) -> i
 // Asks three backends and keeps the first answer. The scope cancels the
 // others and still waits for them, so nothing they hold outlives the call.
 let first_answer = func -> string {
-    const [found, winner, closer] = channels.open<string>(3);
+    const (found, winner, closer) = channels.open<string>(3);
     scope (group) {
         last fast = spawn search("fast", 200, found);
         last slow = spawn search("slow", 200000, found);
@@ -93,7 +93,7 @@ let count_visit = func(visits: guards.Guarded<maps.HashMap<string, int>>, page: 
 export let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         // State owned by a task.
-        const [requests, incoming, requests_closer] = channels.open<Request>(8);
+        const (requests, incoming, requests_closer) = channels.open<Request>(8);
         scope {
             spawn price_owner(incoming);
             requests.send(Request.Put { item: "tea", price: 3 });

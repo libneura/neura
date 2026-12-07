@@ -125,7 +125,7 @@ export let Acme = module (
                     return Result<http.Response>.Err(host_error.io(code, "HTTPS connection failed", name));
                 },
                 tls.TlsOutcome.Ok(opened) => {
-                    let [id, alpn] = opened;
+                    let (id, alpn) = opened;
                     last stream = new tls_stream.TlsStream(new socket.Handle(id, name), Optional<addresses.SocketAddr>.None, alpn);
                     last response = send_request(stream, request, parsed, content);
                     let _ = stream.close();
@@ -416,7 +416,7 @@ export let Acme = module (
                 checked_url(directory_url, account_url)?;
             }
             for (let attempt in 0 .. 2) {
-                last protected_fields: [string, json.JsonValue][list] = new([
+                last protected_fields: (string, json.JsonValue)[list] = new([
                     ["alg", json.JsonValue.Text(signer.algorithm)], ["nonce", json.JsonValue.Text(take_nonce()?)],
                     ["url", json.JsonValue.Text(url)]
                 ]);
@@ -488,10 +488,10 @@ export let Acme = module (
         return values;
     };
 
-    let public_fields = func(signer: AccountSigner, thumbprint: string) -> Result<[string, json.JsonValue][list]> {
+    let public_fields = func(signer: AccountSigner, thumbprint: string) -> Result<(string, json.JsonValue)[list]> {
         last fields = jose.parse_object(signer.public_jwk, "acme.key")?;
         last kind = jose.required_text(fields, "kty", "acme.key")?;
-        let result_fields: [string, json.JsonValue][list] = new([["kty", json.JsonValue.Text(kind)]]);
+        let result_fields: (string, json.JsonValue)[list] = new([["kty", json.JsonValue.Text(kind)]]);
         let actual = "";
         if (kind == "RSA" && (signer.algorithm == "RS256" || signer.algorithm == "RS384" || signer.algorithm == "RS512")) {
             last n = key_part(fields, "n")?;
@@ -503,7 +503,7 @@ export let Acme = module (
             last curve = jose.required_text(fields, "crv", "acme.key")?;
             if (!((curve == "P-256" && signer.algorithm == "ES256") || (curve == "P-384" && signer.algorithm == "ES384")
                 || (curve == "P-521" && signer.algorithm == "ES512"))) {
-                return fail<[string, json.JsonValue][list]>("acme.key", "the account algorithm must match the public key curve");
+                return fail<(string, json.JsonValue)[list]>("acme.key", "the account algorithm must match the public key curve");
             }
             last x = key_part(fields, "x")?;
             last y = key_part(fields, "y")?;
@@ -512,15 +512,15 @@ export let Acme = module (
             result_fields.append(["y", json.JsonValue.Text(y)]);
             actual = ec_thumbprint(curve, x, y);
         } else {
-            return fail<[string, json.JsonValue][list]>("acme.key", "an RSA or EC account signing key is required");
+            return fail<(string, json.JsonValue)[list]>("acme.key", "an RSA or EC account signing key is required");
         }
         if (actual != thumbprint) {
-            return fail<[string, json.JsonValue][list]>("acme.key", "the supplied account thumbprint does not match the signer");
+            return fail<(string, json.JsonValue)[list]>("acme.key", "the supplied account thumbprint does not match the signer");
         }
-        return Result<[string, json.JsonValue][list]>.Ok(result_fields);
+        return Result<(string, json.JsonValue)[list]>.Ok(result_fields);
     };
 
-    let key_part = func(fields: [string, json.JsonValue][list], name: string) -> Result<string> {
+    let key_part = func(fields: (string, json.JsonValue)[list], name: string) -> Result<string> {
         last value = jose.required_text(fields, name, "acme.key")?;
         if (value.byte_length == 0) {
             return fail<string>("acme.key", "empty public key parameter " .. name);

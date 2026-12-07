@@ -477,8 +477,8 @@ let Option = enum (None, Some(int));
 let result = Option.Some(true);
 ]=] "3:[1-9][0-9]*" "expected int32, got bool")
 check_rejection(wrong-tuple-arity [=[
-let f = func() -> [int, bool] { return [1, true]; };
-let [value] = f();
+let f = func() -> (int, bool) { return [1, true]; };
+let (value,) = f();
 ]=] "3:1" "destructuring requires a tuple with one element per binding")
 
 check_rejection(chain-with-comparison [=[
@@ -953,13 +953,13 @@ check_rejection(multi-binding-element-type "let [a, b]: [int, string] = 1, 2;" "
 check_rejection(multi-binding-tuple-type "let [a, b]: [int, string] = [1, 2];" "2:33" "E0403.*expected string, got int32")
 check_rejection(multi-binding-names-not-in-scope [=[
 let f = func() -> int {
-    let [a, b] = 1, a;
+    let (a, b) = 1, a;
     return b;
 };
 ]=] "3:21" "E0304.*unknown name 'a'")
 check_rejection(multi-binding-duplicate [=[
 let f = func() -> int {
-    let [a, a] = 1, 2;
+    let (a, a) = 1, 2;
     return a;
 };
 ]=] "3:13" "E0301.*duplicate local binding 'a'")
@@ -1243,7 +1243,7 @@ let Lib = module (
 let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         let plain = Lib.text<int32>(3);
-        let pair = Lib.text<[int32, string]>([1, "a"]);
+        let pair = Lib.text<(int32, string)>([1, "a"]);
         return program.ExitCode.Ok;
     };
 );

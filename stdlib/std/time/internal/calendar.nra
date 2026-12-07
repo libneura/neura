@@ -78,7 +78,7 @@ export let Calendar = module (
 
     /// @brief The inverse of epoch_day_of: [year, month, day].
     .Pure
-    export let civil_of = func(epoch_day: int64) -> [int64, int, int] {
+    export let civil_of = func(epoch_day: int64) -> (int64, int, int) {
         last shifted_day = epoch_day + 719468;
         last cycle = floor_div(shifted_day, 146097);
         // Within the cycle: day 0 through 146,096, year 0 through 399.
@@ -273,7 +273,7 @@ export let Calendar = module (
 
         /// @brief One or more digits as [value, digit count]. A value of 10^18 or more stops growing (it stays
         /// at least 10^18), so callers can report OutOfRange without overflow.
-        export let digits = func -> [uint64, int] {
+        export let digits = func -> (uint64, int) {
             let value: uint64 = 0;
             let count = 0;
             while (peek_digit()) {
@@ -338,7 +338,7 @@ export let Calendar = module (
             negative = true;
         }
         return unless (signed) scan.fixed_digits(4);
-        let [value, count] = scan.digits();
+        let (value, count) = scan.digits();
         return unless (scan.ok()) 0;
         if (count < 4) {
             scan.unexpected("digit");
@@ -362,7 +362,7 @@ export let Calendar = module (
     };
 
     /// @brief YYYY-MM-DD as [year, month, day].
-    export let read_date = func(scan: Scanner) -> [int64, int, int] {
+    export let read_date = func(scan: Scanner) -> (int64, int, int) {
         last year = read_year(scan);
         scan.expect(45, "'-'");
         last month = read_field(scan, 1, 12, "month");

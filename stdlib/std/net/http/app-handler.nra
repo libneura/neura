@@ -79,7 +79,7 @@ export let AppHandler = module (
     export let to_app_response = func(response: http.Response) -> Result<app.Response> {
         last sink = new http.MemorySink();
         response.write_to(sink)?;
-        last fields: [string, string][list] = new;
+        last fields: (string, string)[list] = new;
         for (let i = 0; i < response.headers.size(); i++) {
             last name = response.headers.name_at(i);
             if (!is_host_owned(name)) {

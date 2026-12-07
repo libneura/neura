@@ -98,7 +98,7 @@ export let RegexParser = module (
 
         /// @brief Parses a complete pattern and stores its tree and size estimate or the first failure.
         export let parse = func {
-            let [node, node_size] = parse_alternation();
+            let (node, node_size) = parse_alternation();
             if (failed) {
                 return;
             }
@@ -144,9 +144,9 @@ export let RegexParser = module (
         };
 
         /// @brief Parses alternatives in priority order and estimates split and jump instructions.
-        let parse_alternation = func -> [Node, int] {
+        let parse_alternation = func -> (Node, int) {
             last start = position;
-            let [first, first_size] = parse_concat();
+            let (first, first_size) = parse_concat();
             if (failed) {
                 return [Node.Empty, 0];
             }
@@ -157,7 +157,7 @@ export let RegexParser = module (
             let total = first_size;
             while (!at_end() && peek() == 124) {
                 position += 1;
-                let [branch, branch_size] = parse_concat();
+                let (branch, branch_size) = parse_concat();
                 if (failed) {
                     return [Node.Empty, 0];
                 }
@@ -172,7 +172,7 @@ export let RegexParser = module (
         };
 
         /// @brief Parses successive atoms and quantifiers up to an alternative, closing group, or end.
-        let parse_concat = func -> [Node, int] {
+        let parse_concat = func -> (Node, int) {
             last items: Node[list] = new;
             let total = 0;
             while (!at_end()) {
@@ -181,11 +181,11 @@ export let RegexParser = module (
                     break;
                 }
                 last item_start = position;
-                let [atom, atom_size] = parse_atom();
+                let (atom, atom_size) = parse_atom();
                 if (failed) {
                     return [Node.Empty, 0];
                 }
-                let [item, item_size] = parse_quantifiers(atom, atom_size, item_start);
+                let (item, item_size) = parse_quantifiers(atom, atom_size, item_start);
                 if (failed) {
                     return [Node.Empty, 0];
                 }
@@ -203,7 +203,7 @@ export let RegexParser = module (
         };
 
         /// @brief Parses one literal, group, class, wildcard, anchor, or escape.
-        let parse_atom = func -> [Node, int] {
+        let parse_atom = func -> (Node, int) {
             last_was_assertion = false;
             last b = peek();
             if (b == 40) {
@@ -240,7 +240,7 @@ export let RegexParser = module (
 
         /// @brief A quantifier after an atom, with its lazy form. A second quantifier, a possessive +, or a
         /// quantified assertion fails.
-        let parse_quantifiers = func(atom: Node, atom_size: int, atom_start: int) -> [Node, int] {
+        let parse_quantifiers = func(atom: Node, atom_size: int, atom_start: int) -> (Node, int) {
             if (at_end()) {
                 return [atom, atom_size];
             }
@@ -257,7 +257,7 @@ export let RegexParser = module (
                 max = 1;
                 position += 1;
             } else if (b == 123) {
-                let [low, high] = parse_counts();
+                let (low, high) = parse_counts();
                 if (failed) {
                     return [Node.Empty, 0];
                 }
@@ -295,7 +295,7 @@ export let RegexParser = module (
         };
 
         /// @brief {n}, {n,}, or {n,m} at the current position.
-        let parse_counts = func -> [int, int] {
+        let parse_counts = func -> (int, int) {
             last open = position++;
             last low = parse_count();
             if (failed) {
@@ -366,7 +366,7 @@ export let RegexParser = module (
         };
 
         /// @brief Parses capturing, noncapturing, and named groups and assigns capture indices.
-        let parse_group = func -> [Node, int] {
+        let parse_group = func -> (Node, int) {
             last open = position;
             position += 1;
             depth += 1;
@@ -423,7 +423,7 @@ export let RegexParser = module (
                 index = ++groups;
                 names.append(name);
             }
-            let [inner, inner_size] = parse_alternation();
+            let (inner, inner_size) = parse_alternation();
             if (failed) {
                 return [Node.Empty, 0];
             }
@@ -473,7 +473,7 @@ export let RegexParser = module (
         };
 
         /// @brief Parses a possibly negated character class and collects its scalar ranges.
-        let parse_class = func -> [Node, int] {
+        let parse_class = func -> (Node, int) {
             position += 1;
             let negated = false;
             if (!at_end() && peek() == 94) {
@@ -552,7 +552,7 @@ export let RegexParser = module (
         };
 
         /// @brief Parses an escape outside a character class into an assertion, class, or literal.
-        let parse_escape = func -> [Node, int] {
+        let parse_escape = func -> (Node, int) {
             last escape_start = position;
             position += 1;
             if (at_end()) {

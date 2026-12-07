@@ -21,7 +21,7 @@ export let Hex = module (
     /// number of digits fails at the text's length ("odd number of hex digits").
     .[NoDiscard, Pure, ThreadSafe]
     export let decode = func(text: string) -> Result<uint8[list]> {
-        let [status, offset, bytes] = kernels.hex_decode(text);
+        let (status, offset, bytes) = kernels.hex_decode(text);
         if (status != kernel_status.Ok) {
             return Result<uint8[list]>.Err(kernel_status.encoding_error(status, offset));
         }

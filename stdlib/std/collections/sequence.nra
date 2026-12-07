@@ -201,13 +201,13 @@ export let Sequence = module (
         };
 
         /// @brief Each element with its position from 0.
-        export let enumerate = func -> Sequence<[int, T]> {
+        export let enumerate = func -> Sequence<(int, T)> {
             begin();
             last pull = next;
             last position = cell.of<int>(0);
-            return new Sequence<[int, T]>(has_next, new func(request: Pull) -> [int, T] {
+            return new Sequence<(int, T)>(has_next, new func(request: Pull) -> (int, T) {
                 last value = pull(Pull.Next);
-                last item: [int, T] = [position.value, value];
+                last item: (int, T) = [position.value, value];
                 position.value = position.value + 1;
                 return item;
             }, Pull.Next);
@@ -215,17 +215,17 @@ export let Sequence = module (
 
         /// @brief Returns pairs of corresponding elements until either sequence ends.
         /// Uses `other` up as well.
-        export let zip = func<U>(other: Sequence<U>) -> Sequence<[T, U]> {
+        export let zip = func<U>(other: Sequence<U>) -> Sequence<(T, U)> {
             begin();
             last more = has_next;
             last pull = next;
             last other_more = other.take_has_next();
             last other_pull = other.take_next();
-            return new Sequence<[T, U]>(new func(request: Pull) -> bool {
+            return new Sequence<(T, U)>(new func(request: Pull) -> bool {
                 return more(Pull.Next) && other_more(Pull.Next);
-            }, new func(request: Pull) -> [T, U] {
+            }, new func(request: Pull) -> (T, U) {
                 last first = pull(Pull.Next);
-                last item: [T, U] = [first, other_pull(Pull.Next)];
+                last item: (T, U) = [first, other_pull(Pull.Next)];
                 return item;
             }, Pull.Next);
         };
@@ -393,7 +393,7 @@ export let Sequence = module (
         export let to_array_list = func -> array_list.ArrayList<T> => array_list.wrap<T>(to_list());
 
         /// @brief Consumes the sequence into two ArrayLists in input order. The first holds matches and the second holds nonmatches.
-        export let partition = func(test: func(T) -> bool) -> [array_list.ArrayList<T>, array_list.ArrayList<T>] {
+        export let partition = func(test: func(T) -> bool) -> (array_list.ArrayList<T>, array_list.ArrayList<T>) {
             begin();
             last passed: T[list] = new;
             last failed: T[list] = new;
@@ -405,7 +405,7 @@ export let Sequence = module (
                     failed.append(value);
                 }
             }
-            last result: [array_list.ArrayList<T>, array_list.ArrayList<T>] = [array_list.wrap<T>(passed), array_list.wrap<T>(failed)];
+            last result: (array_list.ArrayList<T>, array_list.ArrayList<T>) = [array_list.wrap<T>(passed), array_list.wrap<T>(failed)];
             return result;
         };
 

@@ -149,8 +149,8 @@ let H2ReviewTests = module (
     };
 
     // [type, flags, stream, length, first four payload octets] of each frame sent.
-    let frames_of = func(data: uint8[list]) -> [int, int, int, int, int][list] {
-        last out: [int, int, int, int, int][list] = new;
+    let frames_of = func(data: uint8[list]) -> (int, int, int, int, int)[list] {
+        last out: (int, int, int, int, int)[list] = new;
         let at = 0;
         if (data.length >= 24 && data[0] == b'P' && data[1] == b'R' && data[2] == b'I') {
             at = 24;
@@ -174,7 +174,7 @@ let H2ReviewTests = module (
     let count = func(data: uint8[list], kind: int, stream: int) -> int {
         let n = 0;
         for (let f in frames_of(data)) {
-            let [k, _, id, _, _] = f;
+            let (k, _, id, _, _) = f;
             if (k == kind && id == stream) {
                 n++;
             }
@@ -185,7 +185,7 @@ let H2ReviewTests = module (
     // The code of the first frame of `kind` on `stream` (GOAWAY: stream 0), or -1.
     let code = func(data: uint8[list], kind: int, stream: int) -> int {
         for (let f in frames_of(data)) {
-            let [k, _, id, _, word] = f;
+            let (k, _, id, _, word) = f;
             if (k == kind && id == stream) {
                 return word;
             }
@@ -217,8 +217,8 @@ let H2ReviewTests = module (
     let get = func(target: string) -> messages.HttpRequest<uint8[list]> => new messages.HttpRequest<uint8[list]>(
         methods.HttpMethod.Get, target, new headers.Headers(), new, messages.Version.Http2);
 
-    let request_fields = func(method: string) -> [string, string][list] {
-        last list: [string, string][list] = new;
+    let request_fields = func(method: string) -> (string, string)[list] {
+        last list: (string, string)[list] = new;
         list.append([":method", method]);
         list.append([":scheme", "https"]);
         list.append([":authority", "example.org"]);
@@ -358,7 +358,7 @@ let H2ReviewTests = module (
         test.assert_ok<Unit>(stream.send(new, true));
         let ended = false;
         for (let f in frames_of(peer.sent)) {
-            let [kind, flags, id, length, _] = f;
+            let (kind, flags, id, length, _) = f;
             ended = ended || (kind == 0 && id == 1 && length == 0 && flags == 1);
         }
         test.assert(ended);
@@ -678,7 +678,7 @@ let H2ReviewTests = module (
         test.assert_equal_string("ok", outcome);
         let sent = 0;
         for (let f in frames_of(peer.sent)) {
-            let [kind, _, id, length, _] = f;
+            let (kind, _, id, length, _) = f;
             if (kind == 0 && id == 1) {
                 sent += length;
             }

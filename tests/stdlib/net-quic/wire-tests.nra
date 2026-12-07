@@ -24,25 +24,25 @@ let WireTests = module (
         }
     };
 
-    let decoded = func(bytes: int[list]) -> [uint64, int] =>
-        test.assert_ok<[uint64, int]>(varint.decode(list_of(bytes), 0));
+    let decoded = func(bytes: int[list]) -> (uint64, int) =>
+        test.assert_ok<(uint64, int)>(varint.decode(list_of(bytes), 0));
 
     // RFC 9000 section A.1: 0xc2197c5eff14e88c is 151,288,809,941,952,652; 0x9d7f3e7d is 494,878,333; 0x7bbd is
     // 15,293; 0x25 and 0x4025 are 37 (bytes written in decimal).
     export let test_rfc9000_a1_examples = func {
-        let [eight, eight_size] = decoded(new([194, 25, 124, 94, 255, 20, 232, 140]));
+        let (eight, eight_size) = decoded(new([194, 25, 124, 94, 255, 20, 232, 140]));
         test.assert_equal_uint64(151288809941952652, eight);
         test.assert_equal<int>(8, eight_size);
-        let [four, four_size] = decoded(new([157, 127, 62, 125]));
+        let (four, four_size) = decoded(new([157, 127, 62, 125]));
         test.assert_equal_uint64(494878333, four);
         test.assert_equal<int>(4, four_size);
-        let [two, two_size] = decoded(new([123, 189]));
+        let (two, two_size) = decoded(new([123, 189]));
         test.assert_equal_uint64(15293, two);
         test.assert_equal<int>(2, two_size);
-        let [one, one_size] = decoded(new([37]));
+        let (one, one_size) = decoded(new([37]));
         test.assert_equal_uint64(37, one);
         test.assert_equal<int>(1, one_size);
-        let [long_one, long_size] = decoded(new([64, 37]));
+        let (long_one, long_size) = decoded(new([64, 37]));
         test.assert_equal_uint64(37, long_one);
         test.assert_equal<int>(2, long_size);
     };
@@ -67,16 +67,16 @@ let WireTests = module (
         test.assert_equal<int>(8, varint.encoded_length(4611686018427387903));
         assert_bytes(new([255, 255, 255, 255, 255, 255, 255, 255]), varint.encode(4611686018427387903));
         assert_bytes(new([128, 0, 64, 0]), varint.encode(16384));
-        let [max, size] = decoded(new([255, 255, 255, 255, 255, 255, 255, 255]));
+        let (max, size) = decoded(new([255, 255, 255, 255, 255, 255, 255, 255]));
         test.assert_equal_uint64(4611686018427387903, max);
     };
 
     export let test_decode_at_an_offset_and_truncation = func {
         last bytes = list_of(new([0, 123, 189, 37]));
-        let [value, size] = test.assert_ok<[uint64, int]>(varint.decode(bytes, 1));
+        let (value, size) = test.assert_ok<(uint64, int)>(varint.decode(bytes, 1));
         test.assert_equal_uint64(15293, value);
         test.assert_equal<int>(2, size);
-        last failure = test.assert_err<[uint64, int]>(varint.decode(list_of(new([157, 127, 62])), 0));
+        last failure = test.assert_err<(uint64, int)>(varint.decode(list_of(new([157, 127, 62])), 0));
         match (failure) {
             error.Error.Parse { kind, offset, message } => {
                 test.assert(kind == error.ParseErrorKind.UnexpectedEnd);
@@ -86,7 +86,7 @@ let WireTests = module (
                 test.fail("expected a parse error");
             },
         }
-        test.assert_err<[uint64, int]>(varint.decode(bytes, 4));
+        test.assert_err<(uint64, int)>(varint.decode(bytes, 4));
     };
 
     // RFC 9000 section 2.1 and Table 1.
@@ -168,14 +168,14 @@ let WireTests = module (
         assert_bytes(new([49, 3, 1, 2, 3]), datagram.encode(payload, true));
         assert_bytes(new([48, 1, 2, 3]), datagram.encode(payload, false));
         assert_bytes(new([49, 0]), datagram.encode(list_of(new()), true));
-        let [data, end] = test.assert_ok<[uint8[list], int]>(datagram.decode(list_of(new([9, 49, 2, 7, 8, 5])), 1));
+        let (data, end) = test.assert_ok<(uint8[list], int)>(datagram.decode(list_of(new([9, 49, 2, 7, 8, 5])), 1));
         assert_bytes(new([7, 8]), data);
         test.assert_equal<int>(5, end);
-        let [rest, rest_end] = test.assert_ok<[uint8[list], int]>(datagram.decode(list_of(new([48, 7, 8, 5])), 0));
+        let (rest, rest_end) = test.assert_ok<(uint8[list], int)>(datagram.decode(list_of(new([48, 7, 8, 5])), 0));
         assert_bytes(new([7, 8, 5]), rest);
         test.assert_equal<int>(4, rest_end);
-        test.assert_err<[uint8[list], int]>(datagram.decode(list_of(new([49, 4, 1])), 0));
-        test.assert_err<[uint8[list], int]>(datagram.decode(list_of(new([50, 1])), 0));
+        test.assert_err<(uint8[list], int)>(datagram.decode(list_of(new([49, 4, 1])), 0));
+        test.assert_err<(uint8[list], int)>(datagram.decode(list_of(new([50, 1])), 0));
         test.assert_equal<int>(103, datagram.encoded_size(100, true));
         test.assert_equal<int>(1 + 2 + 1000, datagram.encoded_size(1000, true));
         test.assert(datagram.fits(1000, true, 1003));

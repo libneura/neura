@@ -15,7 +15,7 @@ let BulletproofsWideTests = module (
         last bits = test.assert_ok(uint64s.parse(rows[at])) as int;
         last value = test.assert_ok(uint64s.parse(rows[at + 1]));
         let transcript: merlin.Transcript = new(decode(rows[at + 3]));
-        let [commitment, proof] = test.assert_ok(bulletproofs.prove_with(transcript, bits, value,
+        let (commitment, proof) = test.assert_ok(bulletproofs.prove_with(transcript, bits, value,
             decode(rows[at + 2]), decode(rows[at + 4])));
         test.assert_equal_string(rows[at + 5], hex.encode(commitment));
         test.assert_equal_string(rows[at + 6], hex.encode(proof));

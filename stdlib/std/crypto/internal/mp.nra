@@ -305,7 +305,7 @@ export let Mp = module (
     };
 
     /// @brief [a / d, a mod d] for a nonzero divisor below 2^32, the quotient with a's length.
-    export let divmod_small = func(a: uint32[list], divisor: uint32) -> [uint32[list], uint32] {
+    export let divmod_small = func(a: uint32[list], divisor: uint32) -> (uint32[list], uint32) {
         last d = divisor as uint64;
         let quotient = zeros(a.length);
         let rest: uint64 = 0;
@@ -319,7 +319,7 @@ export let Mp = module (
 
     /// @brief [a / m, a mod m] by restoring binary division over every bit of `a`: the quotient has a's length
     /// and the remainder m's. Branch-free in source, for any nonzero m, including even ones (RSA's p - 1).
-    export let divmod = func(a: uint32[list], m: uint32[list]) -> [uint32[list], uint32[list]] {
+    export let divmod = func(a: uint32[list], m: uint32[list]) -> (uint32[list], uint32[list]) {
         last n = m.length;
         let quotient = zeros(a.length);
         let rest = zeros(n + 1);

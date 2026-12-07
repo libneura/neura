@@ -94,7 +94,7 @@ export let Punycode = module (
             delta++;
             n++;
         }
-        let [valid, text] = string.from_utf8(output);
+        let (valid, text) = string.from_utf8(output);
         if (!valid) {
             trap_with_message("invalid state: punycode output is not ASCII");
         }

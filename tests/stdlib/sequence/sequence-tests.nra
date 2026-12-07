@@ -115,8 +115,8 @@ let SequenceTests = module (
     export let test_sorted_reversed_distinct = func() -> void {
         test.assert_equal_string("[1, 2, 3, 5]", list(new([3, 5, 1, 2])).sorted(int32.compare).to_list().to_string());
         // Stable: equal keys keep their order.
-        let pairs = sequence.from_list<[int, string]>(new([[2, "a"], [1, "b"], [2, "c"], [1, "d"]])).sorted(
-            func(x: [int, string], y: [int, string]) -> ordering.Ordering {
+        let pairs = sequence.from_list<(int, string)>(new([[2, "a"], [1, "b"], [2, "c"], [1, "d"]])).sorted(
+            func(x: (int, string), y: (int, string)) -> ordering.Ordering {
                 return int32.compare(x[0], y[0]);
             }).to_list();
         test.assert_equal_string("[[1, b], [1, d], [2, a], [2, c]]", pairs.to_string());
@@ -210,12 +210,12 @@ let SequenceTests = module (
         test.assert_equal_string("Some(4)", text(list(new([3, 1, 4, 1])).max(int32.compare)));
         test.assert_equal_string("None", text(sequence.empty<int>().max(int32.compare)));
         // The first of several equal extremes.
-        let by_first = func(x: [int, string], y: [int, string]) -> ordering.Ordering {
+        let by_first = func(x: (int, string), y: (int, string)) -> ordering.Ordering {
             return int32.compare(x[0], y[0]);
         };
-        let items: [int, string][list] = new([[2, "a"], [1, "b"], [2, "c"], [1, "d"]]);
-        let low = test.assert_some<[int, string]>(sequence.from_list<[int, string]>(items).min(by_first));
-        let high = test.assert_some<[int, string]>(sequence.from_list<[int, string]>(items).max(by_first));
+        let items: (int, string)[list] = new([[2, "a"], [1, "b"], [2, "c"], [1, "d"]]);
+        let low = test.assert_some<(int, string)>(sequence.from_list<(int, string)>(items).min(by_first));
+        let high = test.assert_some<(int, string)>(sequence.from_list<(int, string)>(items).max(by_first));
         test.assert_equal_string("[1, b]", low.to_string());
         test.assert_equal_string("[2, a]", high.to_string());
     };

@@ -4446,7 +4446,7 @@ export let Main = module : program.Entry (
         lib.write_random(random.seeded(1), box);
         console.print_line(lib.read_secret(new secret.SecretBytes(new([1 as uint8, 2, 3])), box).to_string());
         console.print_line(lib.call_peek(random.seeded(1), box));
-        console.print_line(box.text .. " " .. box.word.to_string());
+        console.print_line(box.text + " " + box.word.to_string());
         return program.ExitCode.Ok;
     };
 );
@@ -4702,9 +4702,9 @@ import LIB as lib;
 export let Main = module : program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         last d = lib.make(9);
-        console.print_line("tag " .. d.tag.to_string());
+        console.print_line("tag " + d.tag.to_string());
         d.start();
-        console.print_line("running " .. d.is_running.to_string());
+        console.print_line("running " + d.is_running.to_string());
         return program.ExitCode.Ok;
     };
 );
@@ -4948,7 +4948,7 @@ export let Main = module : program.Entry (
         console.print_line(lib.describe(view));
         let state = new ui.State<int32>(0);
         let top = ui.component<int32>(state, new func(value: int32) -> ui.View => labelled("n"));
-        console.print_line((top.current_view() == nil).to_string() .. " " .. lib.current(top).to_string());
+        console.print_line((top.current_view() == nil).to_string() + " " + lib.current(top).to_string());
         return program.ExitCode.Ok;
     };
 );
@@ -5504,9 +5504,9 @@ import LIB as lib;
 export let Main = module : program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         last d = lib.make(8);
-        console.print_line("total " .. d.total.to_string());
+        console.print_line("total " + d.total.to_string());
         d.start();
-        console.print_line("running " .. d.is_running.to_string());
+        console.print_line("running " + d.is_running.to_string());
         return program.ExitCode.Ok;
     };
 );

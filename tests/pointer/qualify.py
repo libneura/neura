@@ -1114,7 +1114,7 @@ let Pad = class (
         let first = measure(0);
         let text = "abcdefgh";
         for (let round: int = 0; round < 7; round++) {
-            text = text .. text;
+            text = text + text;
         }
         let second = measure(0);
         console.println("{} {} {}", first + second, text == "", cache.is_available());

@@ -764,7 +764,7 @@ NEURA_TEST(vm, string_chains_allocate_once) {
         return path;
     };
     // B = 4 + 4 + 24 bytes over the three chains.
-    const auto chains = program("text-chains", "..");
+    const auto chains = program("text-chains", "+");
     const auto plus = program("text-plus", "+");
     for (const bool optimize : {true, false}) {
         const auto mode = std::string(optimize ? " (optimized)" : " (unoptimized)");

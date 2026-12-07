@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """A string join tree is one join (docs/lang/CoreLanguage.md, String chains):
-any nesting of string `+` and string `..`, with or without parentheses,
+any nesting of string `+`, with or without parentheses,
 evaluates every operand once, left to right, and then builds its result with
-one allocation; `place += text` appends as `place ..= text` does.
+one allocation; `place += text` appends in place.
 
 Checked in tiers 0, 1 and 2 and with the native JIT where it exists:
   * the order of every operand's effects, including getters, setters,
@@ -11,7 +11,7 @@ Checked in tiers 0, 1 and 2 and with the native JIT where it exists:
     limit, and an operand's effect runs before a heap trap;
   * the steps of a join do not grow with the length of its operands;
   * the IR: one `concat text`, folded adjacent constants, no `binary +`;
-  * static constants joined with `+` or `..` fold, and a join with a
+  * static constants joined with `+` fold, and a join with a
     non-constant operand stays an initializer;
   * a non-string operand keeps its diagnostic.
 
@@ -76,12 +76,12 @@ let position = func() -> int {
 """ + MAIN.replace('BODY', """        console.print_line(note("a") + note("b") + note("c"));
         console.print_line(note("a") + (note("b") + note("c")));
         console.print_line((note("a") + note("b")) + (note("c") + note("d")));
-        console.print_line(note("a") + (note("b") .. note("c")) + note("d"));
-        console.print_line((note("a") .. note("b")) .. note("c"));
+        console.print_line(note("a") + (note("b") + note("c")) + note("d"));
+        console.print_line((note("a") + note("b")) + note("c"));
         console.print_line(note("a") + box.text + note("b"));
         let line = "l";
         line += note("p") + note("q");
-        line += (note("r") .. note("s"));
+        line += (note("r") + note("s"));
         console.print_line(line);
         pick().text += note("u") + box.text;
         console.print_line(box.text);

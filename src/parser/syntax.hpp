@@ -634,6 +634,8 @@ void note_character_literals(const std::vector<Token>& tokens);
 // to `error` (an error that stops the load before lowering, which would
 // have reported them).
 void attach_character_literals(Diagnostic& error, const std::vector<ParsedFile>& files);
+// The same for the character literals at `sites`.
+void attach_character_literals(Diagnostic& error, const std::vector<Span>& sites);
 
 // When requested, records the byte offsets of tag sigils for source tools.
 // A speculative parse may record an offset more than once.

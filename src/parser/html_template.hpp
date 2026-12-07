@@ -85,6 +85,9 @@ struct TemplateSyntax {
 struct ResolvedTemplate {
     TemplateSyntax body;
     std::string sha256;
+    // The template file's character literals (E0290), in its own
+    // coordinates; the loader adds them to the file that reads it.
+    std::vector<Span> character_literals{};
 };
 
 struct HtmlFactorySyntax {
@@ -121,6 +124,11 @@ struct StylesheetSyntax {
 
 TemplateSyntax parse_template(std::string_view body, Span origin,
                               std::vector<std::size_t>* tag_sigils = nullptr);
+// A standalone template file, parsed as parse_template does, with the
+// character literals of its holes and heads (E0290) in `character_literals`
+// in source order. An error that stops the parse carries each of them
+// without a fix, as a source file's parse error does.
+TemplateSyntax parse_template_file(std::string_view body, Span origin, std::vector<Span>& character_literals);
 // A hole or a control head that holds a retired form (E0277 to E0283,
 // E0291) parses; its errors, each with its own code and fix in file
 // coordinates, are added to `retired` instead of being thrown, when

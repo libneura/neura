@@ -4690,11 +4690,31 @@ void note_character_literals(const std::vector<Token>& tokens) {
 }
 
 void attach_character_literals(Diagnostic& error, const std::vector<ParsedFile>& files) {
-    for (const auto& file : files) {
-        for (const auto& site : file.character_literals) {
-            const auto text = source_text(site);
-            error.also(untyped_character_literal(site, text.value_or("'?'")));
-        }
+    for (const auto& file : files) attach_character_literals(error, file.character_literals);
+}
+
+void attach_character_literals(Diagnostic& error, const std::vector<Span>& sites) {
+    for (const auto& site : sites) {
+        const auto text = source_text(site);
+        error.also(untyped_character_literal(site, text.value_or("'?'")));
+    }
+}
+
+TemplateSyntax parse_template_file(std::string_view body, Span origin, std::vector<Span>& character_literals) {
+    std::map<std::size_t, std::pair<Span, std::string>> sites;
+    const auto outer_sites = std::exchange(character_sites, &sites);
+    struct Restore {
+        decltype(character_sites) previous;
+        ~Restore() { character_sites = previous; }
+    } restore{outer_sites};
+    try {
+        auto result = parse_template(body, std::move(origin));
+        for (const auto& [offset, site] : sites) character_literals.push_back(site.first);
+        return result;
+    } catch (Diagnostic& error) {
+        for (const auto& [offset, site] : sites)
+            error.also(untyped_character_literal(site.first, site.second));
+        throw;
     }
 }
 

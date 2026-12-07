@@ -128,6 +128,9 @@ struct SourceDependencies {
     // stylesheet files being resolved, to report a cycle.
     std::map<fs::path, std::pair<BundleFileSyntax, std::vector<BundleFileSyntax>>> imported_styles{};
     std::vector<fs::path> active_styles{};
+    // The character literals of the template files read (E0290), added to
+    // those of the file being loaded.
+    std::vector<Span>* character_literals{};
 };
 
 void collect_imports(const Declaration& declaration, SourceDependencies& dependencies);
@@ -173,8 +176,10 @@ ResolvedTemplate read_template(const Token& path, const fs::path& root) {
     if (!nvr::valid_utf8(source)) template_file_error(path, root, "the template must contain valid UTF-8");
     const auto bom = source.starts_with("\xEF\xBB\xBF") ? 3u : 0u;
     SourceMap::global().add(name, source, SourceKind::User);
-    return {parse_template(std::string_view(source).substr(bom), {name, 1, 1, bom, source.size() - bom}),
-            util::sha256_hex(source)};
+    std::vector<Span> characters;
+    auto body = parse_template_file(std::string_view(source).substr(bom), {name, 1, 1, bom, source.size() - bom},
+                                    characters);
+    return {std::move(body), util::sha256_hex(source), std::move(characters)};
 }
 
 // The bytes of a file the build reads, from an overlay or the disk, or
@@ -485,6 +490,10 @@ void collect_imports(const Expr& expression, SourceDependencies& dependencies) {
                 template_file_error(path, dependencies.root, "this template is already being loaded");
             collect_template_imports(factory.external->body.nodes, dependencies);
             dependencies.active_templates.erase(actual);
+            const auto& characters = factory.external->character_literals;
+            if (dependencies.character_literals)
+                dependencies.character_literals->insert(dependencies.character_literals->end(), characters.begin(),
+                                                        characters.end());
         }
         for (const auto& alternative : factory.overloads) collect_imports(alternative, dependencies);
     }
@@ -741,7 +750,9 @@ std::vector<ParsedFile> read_sources_impl(const std::vector<fs::path>& files, co
     std::vector<ParsedFile> parsed;
     // An error that stops the load before lowering carries the character
     // literals (E0290) of the files read so far, which lowering would
-    // have reported.
+    // have reported: those of the file being loaded and of the template
+    // files it reads are in `loading`.
+    std::vector<Span> loading;
     try {
         for (std::size_t i = 0; i < pending.size(); ++i) {
             const auto file = pending[i];
@@ -775,10 +786,19 @@ std::vector<ParsedFile> read_sources_impl(const std::vector<fs::path>& files, co
             }
             auto syntax = parse(lex(source, name));
             syntax.library_path = library_path(file, trusted);
+            loading = syntax.character_literals;
             SourceDependencies dependencies{pending.front().parent_path(), {}, {}};
+            dependencies.character_literals = &loading;
             for (const auto& statement : syntax.statements) {
                 collect_imports(statement, dependencies);
             }
+            // A template file read twice notes its literals twice.
+            std::ranges::sort(loading, {}, [](const Span& site) { return std::pair(site.file, site.offset); });
+            const auto repeated = std::ranges::unique(loading, {}, [](const Span& site) {
+                return std::pair(site.file, site.offset);
+            });
+            loading.erase(repeated.begin(), repeated.end());
+            syntax.character_literals = loading;
             std::set<std::pair<std::string, std::string>> seen_imports;
             if (syntax.untyped_variadic) {
                 const Expr dependency{Expr::Kind::Import, *syntax.untyped_variadic,
@@ -903,9 +923,11 @@ std::vector<ParsedFile> read_sources_impl(const std::vector<fs::path>& files, co
                 }
             }
             parsed.push_back(std::move(syntax));
+            loading.clear();
         }
     } catch (Diagnostic& error) {
         attach_character_literals(error, parsed);
+        attach_character_literals(error, loading);
         throw;
     }
     std::map<std::string_view, const ParsedFile*, std::less<>> by_path;

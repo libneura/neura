@@ -196,6 +196,16 @@ let h=func(x:bool)->bool=>!(x)&&!![x][0];"""
         self.assertEqual(self.formatted(source), expected)
         self.assertEqual(self.formatted(expected), expected)
 
+    def test_tuple_in_a_class_head(self):
+        # The '(' of a tuple type inside a class head's angle brackets is not
+        # the class body's (stdlib/std/collections/hash-map.nra).
+        source = ("let It=class<K,V> implements Iterator<(K,V)>(\n"
+                  "export let next=func->(K,V)=>(key,value);\n);\n")
+        expected = ("let It = class<K, V> implements Iterator<(K, V)> (\n"
+                    "    export let next = func -> (K, V) => (key, value);\n);\n")
+        self.assertEqual(self.formatted(source), expected)
+        self.assertEqual(self.formatted(expected), expected)
+
     def test_returned_if_expression_layout(self):
         # A returned 'if' expression's 'else' that begins a line at the column
         # of its 'return' stays at the statement's indent, also after a '}'
@@ -500,8 +510,8 @@ let handle=func(value:Shape){match(value){Shape.Point{x,y}=>{if(x>y){return;}},S
         self.assertIn('\n\texport let value', self.formatted(source, '--use-tabs'))
 
     def test_destructuring_and_array_types(self):
-        formatted = self.formatted('let [left,right]:[int,int]=1,2;let values:int[]=[1,2];')
-        self.assertIn('let [left, right]: [int, int] = 1, 2;', formatted)
+        formatted = self.formatted('let (left,right):(int,int)=1,2;let values:int[]=[1,2];')
+        self.assertIn('let (left, right): (int, int) = 1, 2;', formatted)
         self.assertIn('let values: int[] = [1, 2];', formatted)
 
     def test_invalid_syntax_refuses_output(self):

@@ -448,6 +448,9 @@ private:
                                value.kind == Declaration::Kind::Interface || value.kind == Declaration::Kind::Enum;
         bool head = false;
         bool found_body = false;
+        // A '(' inside the head's angle brackets, as in
+        // `implements Iterator<(K, V)>`, is a tuple type, not the body.
+        int angle_depth = 0;
         const Token* previous_token = nullptr;
         const bool single_line = source_.substr(value.span.offset, value.span.length).find_first_of("\r\n") ==
                                  std::string_view::npos;
@@ -458,11 +461,13 @@ private:
                           (value.generator && token.text == "iterator"))) head = true;
             else if (head && !found_body) {
                 if (token.text == "<" || token.text == ">") hints_.angles.insert(token.span.offset);
+                if (token.text == "<") ++angle_depth;
+                if (token.text == ">" && angle_depth > 0) --angle_depth;
                 // `class:Base (`, `module:Base (` and `interface<T>:Base<T> (`.
                 if (container && token.text == ":" && previous_token &&
                     (previous_token->kind == TokenKind::Keyword || previous_token->text == ">"))
                     hints_.base_colons.insert(token.span.offset);
-                if (token.text == "(") {
+                if (token.text == "(" && angle_depth == 0) {
                     found_body = true;
                     if (container) hints_.container_opens.insert(token.span.offset);
                     // An enum or a record written on one line stays on one line.

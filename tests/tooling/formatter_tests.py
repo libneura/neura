@@ -181,16 +181,16 @@ let h=func(x:bool)->bool=>!(x)&&!![x][0];"""
 
     def test_tuples_in_parentheses(self):
         # docs/lang/Types.md, Tuples: a one-tuple keeps its trailing comma, a
-        # wrapped tuple keeps its layout and its comment, the bracket spelling
-        # is formatted as before, and the result formats to itself.
-        source = ("let one:(int32,)=(1,);\nlet pair:(int32,string)=(1,\"a\");\nlet old:[int32,string]=[1,\"a\"];\n"
-                  "let f=func(p:(int32,string))->(string,int32){\n  let (a,b)=p;\n  const [c,d]=p;\n"
+        # wrapped tuple keeps its layout and its comment, brackets stay an
+        # array's, and the result formats to itself.
+        source = ("let one:(int32,)=(1,);\nlet pair:(int32,string)=(1,\"a\");\nlet old:int32[]=[1,2];\n"
+                  "let f=func(p:(int32,string))->(string,int32){\n  let (a,b)=p;\n  const (c,d)=p;\n"
                   "  return (b,a);\n};\nlet m=func(p:(int32,))->int32=>match(p){(x,)=>x,};\n"
                   "let w=(\n  1, // first\n  2,\n);\nlet g=(1);\n")
         expected = ("let one: (int32,) = (1,);\nlet pair: (int32, string) = (1, \"a\");\n"
-                    "let old: [int32, string] = [1, \"a\"];\n"
+                    "let old: int32[] = [1, 2];\n"
                     "let f = func(p: (int32, string)) -> (string, int32) {\n    let (a, b) = p;\n"
-                    "    const [c, d] = p;\n    return (b, a);\n};\n"
+                    "    const (c, d) = p;\n    return (b, a);\n};\n"
                     "let m = func(p: (int32,)) -> int32 => match (p) {\n    (x,) => x,\n};\n"
                     "let w = (\n    1, // first\n    2,\n);\nlet g = (1);\n")
         self.assertEqual(self.formatted(source), expected)

@@ -203,7 +203,7 @@ def main():
             source = work / 'width.nra'
             annotation = ', '.join(['Session'] * width)
             source.write_text('import Std.Program as program; let Session = class(| get: instance;); '
-                              f'let use = func(value: [{annotation}]) {{}};\n' + ENTRY.replace('BODY', ''),
+                              f'let use = func(value: ({annotation})) {{}};\n' + ENTRY.replace('BODY', ''),
                               encoding='utf-8', newline='\n')
             args = ['build', source, '-o', work / 'width.nvr']
             if width == 32:

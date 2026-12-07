@@ -217,6 +217,33 @@ def retired_forms(root):
         raise AssertionError("the fixes changed the file that reads the template")
 
 
+
+def retired_tuples(root):
+    # A tuple in square brackets in a standalone template file: the type (E0276) stops the parse, and after its
+    # fix lowering reports the literal it makes a tuple (E0288); `check --fix` writes parentheses for each.
+    source = root / "tuples.nra"
+    reader = ('let id = func<T>(value: T) -> T => value;\n'
+              'let take = func(p: (int32, string)) -> int32 => p[0];\n'
+              'let view = html(count: int32) from "./tuples.html";\n')
+    source.write_text(reader, encoding="utf-8")
+    template = root / "tuples.html"
+    template.write_text('<p>{take([count, "a"])} {id<[int32, string]>((count, "b"))[0]}</p>\n', encoding="utf-8")
+    message = neura(root, "check", "--error-format=short", source.name, error="E0276")
+    if "tuples.html:1:29: error[E0276]" not in message:
+        raise AssertionError(f"expected E0276 in the template\n{message}")
+    neura(root, "check", "--fix", "--fix-only=E0276", source.name, error="E0288")
+    if template.read_text(encoding="utf-8") != '<p>{take([count, "a"])} {id<(int32, string)>((count, "b"))[0]}</p>\n':
+        raise AssertionError(f"E0276's fix in the template\n{template.read_text(encoding='utf-8')}")
+    message = neura(root, "check", "--error-format=short", source.name, error="E0288")
+    if "tuples.html:1:10: error[E0288]" not in message:
+        raise AssertionError(f"expected E0288 in the template\n{message}")
+    neura(root, "check", "--fix", source.name)
+    if template.read_text(encoding="utf-8") != '<p>{take((count, "a"))} {id<(int32, string)>((count, "b"))[0]}</p>\n':
+        raise AssertionError(f"E0288's fix in the template\n{template.read_text(encoding='utf-8')}")
+    neura(root, "check", source.name)
+    if source.read_text(encoding="utf-8") != reader:
+        raise AssertionError("the fixes changed the file that reads the template")
+
 def nesting(root):
     # A hole continues the count of the element that holds it, and reports the limit as E0809 at the construct
     # that passes it. An external template counts from its own first element; an inline one is three levels
@@ -297,6 +324,7 @@ def main():
         compare_views(root)
         file_boundaries(root)
         retired_forms(root)
+        retired_tuples(root)
         nesting(root)
         library_values(root)
         descriptor_limits(root)

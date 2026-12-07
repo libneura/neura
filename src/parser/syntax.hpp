@@ -275,7 +275,7 @@ struct Statement {
     // narrowing, `if (x is not y: T)`, in `alternative` instead (and after
     // the `if` when `body` cannot complete normally).
     bool negated_narrowing{};
-    // A destructuring declaration's tuple annotation, `let [a, b]: [A, B]`.
+    // A destructuring declaration's tuple annotation, `let (a, b): (A, B)`.
     // Its `expressions` hold one initializer, or one per name.
     std::optional<TypeSyntax> binding_type{};
     // A Block written `static scope { ... }` (Modules.md, Startup blocks).

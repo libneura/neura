@@ -159,7 +159,7 @@ private:
     // template hole or control head that holds one still parses, and the
     // template reports it with its own code and fix.
     static bool retired_form(const Diagnostic& error) {
-        constexpr std::string_view codes[] = {"E0277", "E0278", "E0279", "E0280",
+        constexpr std::string_view codes[] = {"E0276", "E0277", "E0278", "E0279", "E0280",
                                               "E0281", "E0282", "E0283", "E0291"};
         return std::ranges::find(codes, error.code()) != std::end(codes);
     }
@@ -487,6 +487,28 @@ private:
         return name;
     }
 
+    // The retired square brackets of a tuple (E0276): a tuple type, the
+    // names of a destructuring or a tuple pattern, from the token `open`
+    // to the ']' just read, with `elements` elements. The fix writes
+    // parentheses, with a ',' before ')' for one element (`[A]` is
+    // `(A,)`); nothing between the brackets changes, so a comment stays.
+    // An empty pattern `[]` has no tuple to write, so no fix.
+    void retired_brackets(std::size_t open, std::size_t elements, std::string_view what, std::string_view form) {
+        const auto& close = tokens_[cursor_ - 1].span;
+        const bool trailing = tokens_[cursor_ - 2].kind == TokenKind::Symbol && tokens_[cursor_ - 2].text == ",";
+        auto error = Diagnostic(span_from(open), std::string(what) + " in square brackets is retired; write " +
+                                                     std::string(form)).with_code("E0276")
+            .label("a tuple is written in parentheses");
+        if (elements == 0) {
+            error.help("a tuple has at least one element");
+        } else {
+            error.suggest("write parentheses", {{tokens_[open].span, "("},
+                                                {close, elements == 1 && !trailing ? ",)" : ")"}},
+                          Applicability::MachineApplicable);
+        }
+        record(error);
+    }
+
     // `()` at the token `open`: neither a type nor a value (Types.md,
     // Tuples), with the parser's current token its ')'.
     Diagnostic empty_parentheses(std::size_t open, std::string_view what) const {
@@ -518,12 +540,16 @@ private:
         const auto start = cursor_;
         const bool reference = match("&");
         TypeSyntax result{};
-        if (match("[")) {
+        if (at("[")) {
+            // The retired `[A, B]` (E0276), read as `(A, B)`.
+            const auto open = cursor_;
+            advance();
             result.name = "[tuple]";
             do {
                 result.arguments.push_back(type());
             } while (match(",") && !at("]"));
             expect("]");
+            retired_brackets(open, result.arguments.size(), "a tuple type", "'(A, B)'");
         } else if (match("(")) {
             // `(T)` groups a type; `(A, B)` and `(A,)` are tuple types
             // (Types.md, Tuples).
@@ -2691,13 +2717,18 @@ private:
             result.documentation = current().documentation;
             result.constant_bindings = match("const");
             if (!result.constant_bindings) expect("let");
-            // `let (a, b) = ...` (Types.md, Tuples), and the retired `let [a, b]`.
+            // `let (a, b) = ...` (Types.md, Tuples), and the retired `let [a, b]`
+            // (E0276).
             const auto close = at("(") ? ")" : "]";
+            const auto open = cursor_;
             advance();
             do {
                 result.bindings.push_back(declared_name());
             } while (match(",") && !at(close));
             expect(close);
+            if (std::string_view(close) == "]")
+                retired_brackets(open, result.bindings.size(), "a destructuring",
+                                 result.constant_bindings ? "'const (a, b)'" : "'let (a, b)'");
             destructure_tail(result);
         } else if (at_last_destructuring()) {
             throw last_destructuring();
@@ -3063,6 +3094,7 @@ private:
         return result;
     }
 
+    // The retired `[p, q]` (E0276), read as `(p, q)`.
     PatternSyntax tuple_pattern(bool proof) {
         const auto start = cursor_;
         expect("[");
@@ -3074,6 +3106,7 @@ private:
         }
         expect("]");
         result.span = span_from(start);
+        retired_brackets(start, result.elements.size(), "a tuple pattern", "'(p, q)'");
         return result;
     }
 

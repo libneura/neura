@@ -3493,6 +3493,22 @@ void decline_character_fix(const Expr& expr, const std::string& reason) {
     sink->report(std::move(declined));
 }
 
+// A literal in square brackets that lowering makes a tuple or an array
+// (E0288): a note in the sink, so a path that lowering abandons drops it;
+// lower() gathers the notes into one report per literal that is ever a
+// tuple, with a fix where it is never an array. A literal in parentheses is
+// always a tuple and needs none.
+void note_bracket_literal(const Expr& expr, bool tuple) {
+    auto* sink = DiagnosticSink::current();
+    if (!sink || expr.parenthesized_tuple || expr.operands.empty()) return;
+    auto typing = Diagnostic(expr.span, tuple ? "the bracket literal is a tuple" : "the bracket literal is an array")
+                      .with_code("E0288");
+    typing.arg("tuple", tuple ? "yes" : "no");
+    typing.arg("elements", std::to_string(expr.operands.size()));
+    typing.edit().severity = Severity::Note;
+    sink->report(std::move(typing));
+}
+
 IrNode Lowering::number(const Expr& expr, const IrType* expected, const Span* signed_span) {
     const bool floating = expr.kind == ExprKind::Float;
     auto kind = floating ? TypeKind::Float : TypeKind::Integer;
@@ -4472,7 +4488,9 @@ IrNode Lowering::expression_node(const Expr& expr, Context& context, const IrTyp
         // in brackets is a tuple only where a tuple is expected.
         if (expr.parenthesized_tuple)
             return tuple(expr, context, expected && expected->kind == TypeKind::Tuple ? expected : nullptr);
-        if (expected && expected->kind == TypeKind::Tuple) return tuple(expr, context, expected);
+        const bool tuple_expected = expected && expected->kind == TypeKind::Tuple;
+        note_bracket_literal(expr, tuple_expected);
+        if (tuple_expected) return tuple(expr, context, expected);
         require_new_for_list(expr, expected);
         auto result = node(IrOp::Collection, expr.span);
         if (expected && collection(*expected)) {
@@ -7164,6 +7182,7 @@ IrNode Lowering::destructure_source(const Statement& stmt, Context& context) {
     }
     if (stmt.expressions.size() == 1) {
         const auto& initializer = stmt.expressions.front();
+        if (initializer.kind == ExprKind::Collection) note_bracket_literal(initializer, true);
         if (!annotation) {
             return initializer.kind == ExprKind::Collection
                 ? tuple(initializer, context, nullptr) : value(initializer, context);
@@ -7280,6 +7299,48 @@ std::vector<Diagnostic> retired_character_literals(const std::vector<ParsedFile>
     return result;
 }
 
+// Every literal in square brackets that lowering made a tuple at or after
+// `mark` (E0288), once per source position. Its fix writes parentheses (a
+// ',' before ')' for one element) where every typing of the position made
+// it a tuple; where one made it an array, it has no fix.
+std::vector<Diagnostic> retired_bracket_tuples(DiagnosticSink* sink, std::size_t mark) {
+    struct Typings {
+        Span span;
+        bool tuple{};
+        bool array{};
+        std::size_t elements{};
+    };
+    std::map<std::pair<std::string, std::size_t>, Typings> found;
+    if (sink)
+        for (const auto& note : sink->take_notes(mark, "E0288")) {
+            auto& typings = found[{note.span.file, note.span.offset}];
+            typings.span = note.span;
+            if (const auto* tuple = note.argument("tuple")) (*tuple == "yes" ? typings.tuple : typings.array) = true;
+            if (const auto* elements = note.argument("elements")) typings.elements = std::stoul(*elements);
+        }
+    std::vector<Diagnostic> result;
+    for (const auto& [position, typings] : found) {
+        if (!typings.tuple) continue;
+        const auto& span = typings.span;
+        auto error = Diagnostic(span, "a tuple literal in square brackets is retired; write parentheses")
+                         .with_code("E0288").label("this literal is a tuple");
+        const auto text = source_text(span);
+        const auto open = source_span(span.file, span.offset, 1);
+        const auto close = span.length ? source_span(span.file, span.offset + span.length - 1, 1) : std::nullopt;
+        if (typings.array) {
+            error.help("write it in parentheses where it is a tuple, as in '(a, b)'")
+                .note("lowering also makes this literal an array, so no one text replaces it");
+        } else if (text && text->starts_with('[') && text->ends_with(']') && open && close) {
+            error.suggest("write parentheses", {{*open, "("}, {*close, typings.elements == 1 ? ",)" : ")"}},
+                          Applicability::MachineApplicable);
+        } else {
+            error.help("write it in parentheses, as in '(a, b)', or '(a,)' for one element");
+        }
+        result.push_back(std::move(error));
+    }
+    return result;
+}
+
 IrProgram lower(const std::vector<ParsedFile>& files, LinkedImports linked, std::size_t proof_fuel) {
     auto* sink = DiagnosticSink::current();
     const auto mark = sink ? sink->size() : 0;
@@ -7288,7 +7349,10 @@ IrProgram lower(const std::vector<ParsedFile>& files, LinkedImports linked, std:
     bool characters_taken = false;
     const auto characters = [&] {
         characters_taken = true;
-        return retired_character_literals(files, sink, mark);
+        auto retired = retired_character_literals(files, sink, mark);
+        auto tuples = retired_bracket_tuples(sink, mark);
+        retired.insert(retired.end(), std::make_move_iterator(tuples.begin()), std::make_move_iterator(tuples.end()));
+        return retired;
     };
     // An error that stops lowering carries the retired forms reported
     // before it, each once and in source order after it, so that they
@@ -7306,7 +7370,8 @@ IrProgram lower(const std::vector<ParsedFile>& files, LinkedImports linked, std:
     };
     try {
         auto program = Lowering{}.run(files, std::move(linked), proof_fuel);
-        // A program with a retired character literal is never returned.
+        // A program with a retired character literal or bracket tuple literal
+        // is never returned.
         if (auto retired = characters(); !retired.empty()) {
             sort_by_source(retired);
             auto error = std::move(retired.front());

@@ -96,6 +96,7 @@ Errors about declarations, scopes, and name resolution.
 | [E0273](E0273.md) | retired dot modifier |
 | [E0274](E0274.md) | modifier written twice or in a combination that does not apply |
 | [E0275](E0275.md) | retired import expression |
+| [E0276](E0276.md) | retired tuple in square brackets |
 | [E0277](E0277.md) | retired 'not' operator |
 | [E0278](E0278.md) | retired conditional operator |
 | [E0279](E0279.md) | retired 'return if' arrows |
@@ -104,6 +105,7 @@ Errors about declarations, scopes, and name resolution.
 | [E0282](E0282.md) | retired 'using' binding without 'const' |
 | [E0283](E0283.md) | retired 'new with' |
 | [E0284](E0284.md) | reserved word used as a name |
+| [E0288](E0288.md) | retired tuple literal in square brackets |
 | [E0289](E0289.md) | block arm of an if expression |
 | [E0290](E0290.md) | retired character literal |
 | [E0291](E0291.md) | retired 'is not' |

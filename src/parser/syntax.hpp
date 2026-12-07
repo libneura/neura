@@ -134,6 +134,17 @@ struct Expr {
     std::optional<TypeSyntax> type;
     // True for an 'and' comparison chain and false for an 'or' chain.
     bool chain_conjunction{};
+    // A retired comparison chain (E0292): its connectors, and whether its
+    // fix, the comparisons joined by '||' or '&&', needs no parentheses
+    // where it stands (directly inside brackets, after '=' or 'return',
+    // between ',' and ',', or beside its own connector).
+    std::vector<Span> chain_connectors{};
+    bool chain_bare{};
+    // The chain's own tokens, which a group around it does not widen.
+    Span chain_span{};
+    // Whether its comparisons written out stay within the syntax's nesting
+    // limit (E0809); a longer chain has no fix.
+    bool chain_fits{true};
     std::shared_ptr<Declaration> lambda{};
     std::vector<std::string> field_names{};
     // The span of each name in `field_names`, for a NamedVariant
@@ -281,6 +292,9 @@ struct Statement {
     // A Block written `static scope { ... }` (Modules.md, Startup blocks).
     // `keyword` spans the two words `static scope`.
     bool startup{};
+    // A statement directly in a block's braces, before which another
+    // statement may be written (E0292's temporary).
+    bool in_block{};
 };
 
 // The pattern of a match arm (docs/design/Matching030.md). In a `match`,
@@ -627,6 +641,10 @@ struct ParsedFile {
     // templates' holes included. Lowering reports each one, with a fix
     // where it typed the literal.
     std::vector<Span> character_literals{};
+    // The retired comparison chains of the file (E0292), in source order,
+    // those of templates' holes included. Lowering reports each one, with a
+    // fix where it typed the chain.
+    std::vector<Span> comparison_chains{};
 };
 
 // Records the character literals among `tokens` (their holes' tokens
@@ -639,6 +657,15 @@ void note_character_literals(const std::vector<Token>& tokens);
 void attach_character_literals(Diagnostic& error, const std::vector<ParsedFile>& files);
 // The same for the character literals at `sites`, each once.
 void attach_character_literals(Diagnostic& error, const std::vector<Span>& sites);
+// E0292 without a fix for each comparison chain at `sites`, each once,
+// attached to `error`.
+void attach_comparison_chains(Diagnostic& error, const std::vector<Span>& sites);
+// The retired comparison chain at `span` (E0292). With `edits`, the fix that
+// writes each comparison, as a machine-applicable suggestion; without them,
+// `reason` as a note and a help: `binding`, the subject kept in a 'const'
+// and the comparisons over it, when the subject is read once, or the form.
+Diagnostic retired_comparison_chain(const Span& span, const std::vector<DiagnosticEdit>* edits,
+                                    const std::string& reason, const std::string& binding = {});
 
 // When requested, records the byte offsets of tag sigils for source tools.
 // A speculative parse may record an offset more than once.

@@ -109,6 +109,7 @@ Errors about declarations, scopes, and name resolution.
 | [E0289](E0289.md) | block arm of an if expression |
 | [E0290](E0290.md) | retired character literal |
 | [E0291](E0291.md) | retired 'is not' |
+| [E0292](E0292.md) | retired comparison chain |
 | [E0294](E0294.md) | retired modifier tag |
 | [E0301](E0301.md) | duplicate local binding |
 | [E0302](E0302.md) | duplicate declaration |

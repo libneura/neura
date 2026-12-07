@@ -485,12 +485,12 @@ check_rejection(chain-with-comparison [=[
 let wrong = func(x: int, y: int) -> bool {
     return x == 0 and y == 1;
 };
-]=] "3:25" "a comparison chain expects another value")
+]=] "3:12" "error\\[E0292\\]: a comparison chain is retired")
 check_rejection(mixed-chain-connectors [=[
 let wrong = func(x: int) -> bool {
     return x == 1 or 2 and 3;
 };
-]=] "3:24" "a comparison chain must use only")
+]=] "3:12" "error\\[E0292\\]: a comparison chain is retired")
 check_rejection(noninteger-shift-count [=[
 let wrong = func(x: int) -> int {
     return x << true;

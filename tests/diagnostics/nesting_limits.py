@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -141,7 +142,13 @@ def wide_match(n):
 
 
 def comparison_chain(n):
+    # Retired (E0292): the parser still reads it, to report it.
     return "let a: int = 1;\nlet v = a < a" + " and a" * n + ";\n"
+
+
+def or_chain(n):
+    # The written-out form of a long comparison chain: each '||' is a level.
+    return "let x: int = 1;\nlet v = x == 0" + "".join(f" || x == {i}" for i in range(1, n + 1)) + ";\n"
 
 
 def optional_chain(n):
@@ -215,7 +222,9 @@ SHAPES = {
     "test-module": (deep_tests, "E0809", None, 40960),
     "deep-types": (deep_types, "E0810", None, 40),
     "wide-match": (wide_match, "E0810", None, 90000),
-    "comparison-chain": (comparison_chain, "E0810", None, 90000),
+    "comparison-chain": (comparison_chain, "E0810", None, 200000),
+    "or-chain": (or_chain, "E0809", None, 6140),
+    "or-chain-far": (or_chain, "E0809", None, 200000),
     "optional-chain": (optional_chain, "E0809", None, 40960),
     "for-loops": (for_loops, "E0809", None, 40960),
     "for-each-loops": (for_each_loops, "E0809", None, 40960),
@@ -249,7 +258,6 @@ BOUNDARIES = {
     "test-module": (4090, (5, 4108)),
     "deep-types": (3, (6, 160)),
     "wide-match": (6141, (4, 102205)),
-    "comparison-chain": (6140, (2, 9)),
     "optional-chain": (3070, "E0810", (6, 43)),
     "for-loops": (3069, "E0810", (5, 140974)),
     "for-each-loops": (3070, "E0810", (5, 72634)),
@@ -275,7 +283,7 @@ GUARANTEED = {
     "alias-chain": 3000, "enum-chain": 3000, "enum-cycle": 3000,
     "members": 2000, "matches": 2000,
     "lambdas": 1000,
-    "wide-match": 6000, "comparison-chain": 6000,
+    "wide-match": 6000,
 }
 # Shapes with a boundary but no guarantee of their own: each combines constructs whose levels add up.
 COMPOSED = {"deep-types"}
@@ -406,6 +414,22 @@ def location(stderr: bytes, name: str):
     return None
 
 
+def check_retired_chain(neura, directory, problems):
+    """A retired comparison chain (E0292) of 6,140 links, the largest that lowering accepted before the retire, is
+    E0292 alone: lowering reaches it, and its fix is declined, since written out it would pass the syntax limit.
+    Far past it, the shape in SHAPES is E0810 beside E0292."""
+    path = directory / "comparison-chain-retired.nra"
+    path.write_text(comparison_chain(6140))
+    status, _, stderr, seconds = run([neura, "check", "--color=never", path.name], directory)
+    text = stderr.decode("utf-8", "replace")
+    print(f"comparison-chain at 6140: status {status}, {seconds:.1f} s, {first_error(stderr)[:100]}")
+    codes = sorted(set(re.findall(r"error\[(E\d{4})\]", text)))
+    if status != 1 or codes != ["E0292"] or "nest deeper than the syntax allows" not in text:
+        problems.append(f"comparison-chain at 6140: expected E0292 alone, without a fix, got status {status}, "
+                        f"{codes}: {first_error(stderr)[:200]}")
+    path.unlink()
+
+
 def check_rejected(neura, directory, name, source, code, tools, problems, label):
     path = directory / f"{name}.nra"
     path.write_text(source)
@@ -489,6 +513,8 @@ def main():
                     problems.append(f"{name}: {at_limit} at {at}, expected {(line, column)}")
                 path.unlink()
             check_rejected(neura, directory, name, generate(far), code, tools, problems, f"{name} at {far}")
+        if not only or "comparison-chain" in only:
+            check_retired_chain(neura, directory, problems)
         if not only or "nir" in only:
             check_nir_boundary(neura, directory, problems)
         if tools and (not only or "images" in only):

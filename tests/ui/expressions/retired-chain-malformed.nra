@@ -1,0 +1,9 @@
+// E0292 without a fix: a chain that goes on with another comparison, or
+// joins its values with both 'and' and 'or' (formerly E0210).
+let further = func(x: int, y: int) -> bool {
+    return x == 0 and y == 1;
+};
+
+let mixed = func(x: int) -> bool {
+    return x == 0 or 1 and 2;
+};

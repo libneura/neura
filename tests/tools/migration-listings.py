@@ -49,10 +49,10 @@ import Std.Io.Console as console;
 import Std.Program as program;
 
 let pick = func<T>(x: T, y: T, c: int) -> T {
-    if (c == 0 or 1) { return x; }
+    if (c == 0 || c == 1) { return x; }
     return y;
 };
-let unused = func(c: int) -> bool => c == 0 or 1;
+let unused = func(c: int) -> bool { for (let d in [0, 1]) { if (c == d) { return true; } } return false; };
 
 let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
@@ -198,9 +198,10 @@ def main() -> int:
         stdlib = commit(repository, None, {}, "library")
 
         # Uncalled code: the same images, different listings.
-        # The chain `c == 0 or 1` lowers with a local of its own, so the edit
-        # also removes a symbol, and numbers after it shift.
-        changed = UNCALLED.replace("(c == 0 or 1)", "(c == 7)").replace("=> c == 0 or 1", "=> c == 9")
+        # A for-each lowers with locals of its own ($items, $index), so the
+        # edit of `unused` also removes symbols, and numbers after them shift.
+        changed = UNCALLED.replace("(c == 0 || c == 1)", "(c == 7)") \
+            .replace("{ for (let d in [0, 1]) { if (c == d) { return true; } } return false; }", "=> c == 9")
         generic, uncalled = line_of(changed, "c == 7"), line_of(changed, "c == 9")
         base = commit(repository, stdlib, {"tests/program.nra": UNCALLED}, "uncalled")
         tip = commit(repository, base, {"tests/program.nra": changed}, "uncalled, changed")

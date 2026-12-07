@@ -59,6 +59,9 @@ private:
 // `at`.
 void wrap(const Span& at);
 
+// The height of the deepest node parsed since the enclosing Window opened.
+std::size_t height();
+
 // Counts the parsers running on this thread; the outermost one reports
 // NestingExceeded.
 class Parsing {

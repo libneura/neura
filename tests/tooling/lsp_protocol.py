@@ -1272,6 +1272,36 @@ class LanguageServerTests(unittest.TestCase):
                                                 'end': {'line': 0, 'character': 22}}, 'newText': "b'A'"})
         self.assertEqual(fix(1, 19)['newText'], "b'B' as int32")
 
+    def test_comparison_chain_is_published_with_its_fix(self):
+        # A retired comparison chain is E0292, one diagnostic for the chain;
+        # its quick fix writes each comparison: the subject again for a
+        # parameter, and a temporary before the statement for a call.
+        path = self.root / 'chains.nra'
+        source = ("let next = func() -> int => 2;\n"
+                  "let small = func(x: int) -> bool => x == 1 or 2 or 3;\n"
+                  "let read = func() -> bool {\n"
+                  "    return next() != 4 and 5;\n"
+                  "};\n")
+        self.client.open(path, source)
+        self.client.request('textDocument/documentSymbol', params(path))
+        diagnostics = [n['params']['diagnostics'] for n in self.client.notifications
+                       if n.get('method') == 'textDocument/publishDiagnostics'
+                       and n['params']['uri'] == path.as_uri()][-1]
+        self.assertEqual([(d['code'], d['range']['start']) for d in diagnostics],
+                         [('E0292', {'line': 1, 'character': 36}), ('E0292', {'line': 3, 'character': 11})])
+
+        def fix(line, character):
+            position = {'line': line, 'character': character}
+            actions = self.client.request('textDocument/codeAction', {
+                **params(path), 'range': {'start': position, 'end': position},
+                'context': {'diagnostics': diagnostics}})
+            return [edit for action in actions if action['kind'] == 'quickfix' and 'edit' in action
+                    for change in action['edit']['documentChanges'] for edit in change['edits']]
+
+        self.assertEqual([edit['newText'] for edit in fix(1, 37)], ['|| x ==', '|| x =='])
+        self.assertEqual([edit['newText'] for edit in fix(3, 12)],
+                         ['const chain_subject = next();\n    ', 'chain_subject', '&& chain_subject !='])
+
 
     def test_tuples_in_parentheses_in_the_editor(self):
         # docs/lang/Types.md, Tuples: a destructured name has its definition,

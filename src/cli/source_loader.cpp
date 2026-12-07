@@ -131,6 +131,8 @@ struct SourceDependencies {
     // The character literals of the template files read (E0290), added to
     // those of the file being loaded.
     std::vector<Span>* character_literals{};
+    // Their comparison chains (E0292), likewise.
+    std::vector<Span>* comparison_chains{};
 };
 
 void collect_imports(const Declaration& declaration, SourceDependencies& dependencies);
@@ -177,9 +179,10 @@ ResolvedTemplate read_template(const Token& path, const fs::path& root) {
     const auto bom = source.starts_with("\xEF\xBB\xBF") ? 3u : 0u;
     SourceMap::global().add(name, source, SourceKind::User);
     std::vector<Span> characters;
+    std::vector<Span> chains;
     auto body = parse_template_file(std::string_view(source).substr(bom), {name, 1, 1, bom, source.size() - bom},
-                                    characters);
-    return {std::move(body), util::sha256_hex(source), std::move(characters)};
+                                    characters, chains);
+    return {std::move(body), util::sha256_hex(source), std::move(characters), std::move(chains)};
 }
 
 // The bytes of a file the build reads, from an overlay or the disk, or
@@ -494,6 +497,10 @@ void collect_imports(const Expr& expression, SourceDependencies& dependencies) {
             if (dependencies.character_literals)
                 dependencies.character_literals->insert(dependencies.character_literals->end(), characters.begin(),
                                                         characters.end());
+            const auto& chains = factory.external->comparison_chains;
+            if (dependencies.comparison_chains)
+                dependencies.comparison_chains->insert(dependencies.comparison_chains->end(), chains.begin(),
+                                                       chains.end());
         }
         for (const auto& alternative : factory.overloads) collect_imports(alternative, dependencies);
     }
@@ -753,6 +760,7 @@ std::vector<ParsedFile> read_sources_impl(const std::vector<fs::path>& files, co
     // have reported: those of the file being loaded and of the template
     // files it reads are in `loading`.
     std::vector<Span> loading;
+    std::vector<Span> loading_chains;
     try {
         for (std::size_t i = 0; i < pending.size(); ++i) {
             const auto file = pending[i];
@@ -787,8 +795,10 @@ std::vector<ParsedFile> read_sources_impl(const std::vector<fs::path>& files, co
             auto syntax = parse(lex(source, name));
             syntax.library_path = library_path(file, trusted);
             loading = syntax.character_literals;
+            loading_chains = syntax.comparison_chains;
             SourceDependencies dependencies{pending.front().parent_path(), {}, {}};
             dependencies.character_literals = &loading;
+            dependencies.comparison_chains = &loading_chains;
             for (const auto& statement : syntax.statements) {
                 collect_imports(statement, dependencies);
             }
@@ -799,6 +809,12 @@ std::vector<ParsedFile> read_sources_impl(const std::vector<fs::path>& files, co
             });
             loading.erase(repeated.begin(), repeated.end());
             syntax.character_literals = loading;
+            std::ranges::sort(loading_chains, {}, [](const Span& site) { return std::pair(site.file, site.offset); });
+            const auto repeated_chains = std::ranges::unique(loading_chains, {}, [](const Span& site) {
+                return std::pair(site.file, site.offset);
+            });
+            loading_chains.erase(repeated_chains.begin(), repeated_chains.end());
+            syntax.comparison_chains = loading_chains;
             std::set<std::pair<std::string, std::string>> seen_imports;
             if (syntax.untyped_variadic) {
                 const Expr dependency{Expr::Kind::Import, *syntax.untyped_variadic,
@@ -924,12 +940,17 @@ std::vector<ParsedFile> read_sources_impl(const std::vector<fs::path>& files, co
             }
             parsed.push_back(std::move(syntax));
             loading.clear();
+            loading_chains.clear();
         }
     } catch (Diagnostic& error) {
         std::vector<Span> sites = std::move(loading);
         for (const auto& file : parsed)
             sites.insert(sites.end(), file.character_literals.begin(), file.character_literals.end());
         attach_character_literals(error, sites);
+        std::vector<Span> chains = std::move(loading_chains);
+        for (const auto& file : parsed)
+            chains.insert(chains.end(), file.comparison_chains.begin(), file.comparison_chains.end());
+        attach_comparison_chains(error, chains);
         throw;
     }
     std::map<std::string_view, const ParsedFile*, std::less<>> by_path;

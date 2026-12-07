@@ -528,6 +528,16 @@ private:
     void check_base_constructor(SymbolId constructor, const Span& span, SymbolId scope) const;
     IrNode binary(const Expr& expr, Context& context, const IrType* expected);
     IrNode comparison_chain(const Expr& expr, Context& context);
+    void note_chain_fix(const Expr& expr, const IrNode& subject, const std::vector<IrNode>& alternatives,
+                        const Context& context) const;
+    // The statements being lowered, innermost last, each directly in a
+    // block: where a retired comparison chain's fix may declare its
+    // temporary (E0292).
+    struct ChainStatement {
+        const Statement* statement;
+        Span block;
+    };
+    std::vector<ChainStatement> chain_statements_;
     IrNode conditional(const Expr& expr, Context& context, const IrType* expected, bool call_argument, ValueUse use);
     IrNode update(const Expr& expr, Context& context);
     IrNode number(const Expr& expr, const IrType* expected, const Span* signed_span = nullptr);
@@ -3936,6 +3946,192 @@ IrNode Lowering::conditional(const Expr& expr, Context& context, const IrType* e
     return result;
 }
 
+// A retired comparison chain (E0292, docs/diagnostics/E0292.md): the fix
+// writes each alternative as its own comparison, `x == a || x == b`. The
+// subject is written again in each when reading it twice cannot be told from
+// reading it once; otherwise it is read once into a temporary declared
+// before the statement, where that keeps when and how often it is read; and
+// otherwise the chain has no fix.
+
+// A subject that may be read more than once: a local, a parameter or a
+// constant, or a chain of plain field reads from one (an accessor is a call,
+// and `?.` is not a field read). A class or interface reference is not one:
+// reading it may run a class hook.
+bool rereadable_place(const IrProgram& program, const IrNode& node) {
+    if (node.op == IrOp::Receiver) return true;
+    if (node.op == IrOp::Load && node.symbol < program.symbols.size()) {
+        const auto& item = program.symbols[node.symbol];
+        return item.kind == SymbolKind::Local || item.kind == SymbolKind::Parameter ||
+               (item.kind == SymbolKind::Global && item.constant);
+    }
+    return node.op == IrOp::Field && node.operands.size() == 1 && rereadable_place(program, node.operands.front());
+}
+
+bool rereadable_subject(const IrProgram& program, const IrNode& node) {
+    return node.op != IrOp::Receiver && rereadable_place(program, node);
+}
+
+// An alternative evaluated between two reads of the subject: one with no
+// call, assignment or update cannot change it.
+bool effect_free(const IrNode& node) {
+    switch (node.op) {
+    case IrOp::Load: case IrOp::Receiver: case IrOp::Field: case IrOp::Index: case IrOp::Integer:
+    case IrOp::Float: case IrOp::String: case IrOp::Boolean: case IrOp::Unary: case IrOp::Binary:
+    case IrOp::Convert: case IrOp::Tuple: case IrOp::Project: case IrOp::EnumConstruct: case IrOp::EnumTag:
+    case IrOp::Nil: case IrOp::TextEqual: case IrOp::TextLength: case IrOp::Length:
+        break;
+    default:
+        return false;
+    }
+    const auto all = [](const std::vector<IrNode>& nodes) { return std::ranges::all_of(nodes, effect_free); };
+    return all(node.operands) && all(node.body) && all(node.alternative);
+}
+
+// The fix's edits, as one text for the sink's note: each edit is its offset,
+// its length and its text, and the name of a temporary is the byte \x01,
+// which lower() replaces with the name it gives the temporary.
+std::string encode_chain_edits(const std::vector<std::tuple<std::size_t, std::size_t, std::string>>& edits) {
+    std::string encoded;
+    for (const auto& [offset, length, text] : edits)
+        encoded += std::to_string(offset) + "," + std::to_string(length) + "," + text + "\x1e";
+    return encoded;
+}
+
+void Lowering::note_chain_fix(const Expr& expr, const IrNode& subject, const std::vector<IrNode>& alternatives,
+                              const Context& context) const {
+    auto* sink = DiagnosticSink::current();
+    if (!sink) return;
+    // The chain's own tokens: a group around it widens expr.span to its
+    // parentheses, while the parser records the site without them.
+    const Span chain = expr.chain_span.length ? expr.chain_span : expr.span;
+    const auto& written = expr.operands.front();
+    const auto connector = std::string(expr.chain_conjunction ? "&&" : "||");
+    std::string binding;
+    const auto report = [&](std::string fix, std::string kind, std::string reason, std::optional<Span> block) {
+        auto typing = Diagnostic(chain, "the comparison chain is written out").with_code("E0292");
+        if (!binding.empty()) typing.arg("binding", binding);
+        if (!fix.empty()) typing.arg("fix", fix);
+        if (!reason.empty()) typing.arg("declined", reason);
+        typing.arg("kind", kind);
+        if (block) typing.arg("block", block->file + ":" + std::to_string(block->offset));
+        typing.edit().severity = Severity::Note;
+        sink->report(std::move(typing));
+    };
+    if (expr.chain_connectors.size() + 2 != expr.operands.size()) return;
+    const auto subject_text = source_text(written.span);
+    const auto chain_text = source_text(chain);
+    if (!subject_text || !chain_text) return;
+    if (!expr.chain_fits) {
+        report({}, "none",
+               "written out, its comparisons would nest deeper than the syntax allows (E0809); give parts of it names "
+               "with 'let' first",
+               std::nullopt);
+        return;
+    }
+    const auto parenthesized = [&](std::vector<std::tuple<std::size_t, std::size_t, std::string>> edits) {
+        if (!expr.chain_bare) {
+            edits.emplace_back(chain.offset, 0, "(");
+            edits.emplace_back(chain.offset + chain.length, 0, ")");
+        }
+        return edits;
+    };
+    const auto expanded = [&](const std::string& subject_spelling) {
+        std::vector<std::tuple<std::size_t, std::size_t, std::string>> edits;
+        for (const auto& at : expr.chain_connectors)
+            edits.emplace_back(at.offset, at.length, connector + " " + subject_spelling + " " + expr.text);
+        return edits;
+    };
+    // The subject written again in each comparison.
+    if (rereadable_subject(program_, subject) && std::ranges::all_of(alternatives, effect_free)) {
+        if (subject_text->find("//") != std::string::npos || subject_text->find('\n') != std::string::npos) {
+            report({}, "none", "the subject holds a comment or a line break, which writing it again would repeat",
+                   std::nullopt);
+            return;
+        }
+        report(encode_chain_edits(parenthesized(expanded(*subject_text))), "duplicate", {}, std::nullopt);
+        return;
+    }
+    // A temporary declared before the statement, which reads the subject
+    // first: a declaration, a `return`, an expression statement, or an `if`
+    // that is not an `else if`, directly in a block.
+    const auto* current = chain_statements_.empty() ? nullptr : &chain_statements_.back();
+    // A subject read once that has no fix: the help shows the binding to
+    // write and the comparisons over it.
+    const auto decline = [&](const std::string& reason) {
+        // The first two comparisons; the help does not grow with the chain.
+        std::string compared;
+        for (std::size_t i = 1; i < expr.operands.size() && i <= 2; ++i) {
+            const auto alternative = source_text(expr.operands[i].span);
+            if (!alternative) return report({}, "none", reason, std::nullopt);
+            compared += (i == 1 ? "" : " " + connector + " ") + "value " + expr.text + " " + *alternative;
+        }
+        if (expr.operands.size() > 3) compared += " " + connector + " ...";
+        binding = "const value = " + *subject_text + ";' and then '" + compared;
+        report({}, "none", reason, std::nullopt);
+    };
+    const auto inside = [&](const Span& outer) {
+        return outer.file == chain.file && outer.offset <= chain.offset &&
+               chain.offset + chain.length <= outer.offset + outer.length;
+    };
+    if (!current || !inside(current->statement->span) || !current->statement->in_block) {
+        decline("the subject is read once, and the chain is not in a statement before which its value could be "
+                "kept; write the subject's value in a 'const' first");
+        return;
+    }
+    const auto& statement = *current->statement;
+    const Expr* first = nullptr;
+    switch (statement.kind) {
+    case StmtKind::Binding:
+        if (statement.declaration && statement.declaration->initializer) first = &*statement.declaration->initializer;
+        break;
+    case StmtKind::Return: case StmtKind::Expression:
+        if (!statement.expressions.empty()) first = &statement.expressions.front();
+        break;
+    case StmtKind::If:
+        if (statement.initializer.empty() && !statement.expressions.empty()) first = &statement.expressions.front();
+        break;
+    case StmtKind::While: case StmtKind::For: case StmtKind::Do:
+        decline("a loop's condition is evaluated each time round the loop, so its subject cannot be read once "
+                "before it; write the subject's value in a 'const' inside the loop");
+        return;
+    default:
+        break;
+    }
+    const bool within = first && first->span.file == chain.file && first->span.offset <= chain.offset &&
+                        chain.offset + chain.length <= first->span.offset + first->span.length;
+    const auto before = within ? source_span(written.span.file, first->span.offset,
+                                             written.span.offset - first->span.offset)
+                               : std::nullopt;
+    const auto lead = before ? source_text(*before) : std::nullopt;
+    const bool reads_first = lead && std::ranges::all_of(*lead, [](char c) {
+        return c == '(' || c == '!' || c == ' ' || c == '\t' || c == '\n' || c == '\r';
+    });
+    if (!first || !reads_first) {
+        decline("the subject is read once, and is not the first thing its statement evaluates, so keeping it in a "
+                "'const' before the statement would change when it is read");
+        return;
+    }
+    // The temporary's line, indented as the statement is, or on the
+    // statement's line when another statement precedes it there.
+    const auto line_start = source_span(statement.span.file, statement.span.offset - (statement.span.column - 1),
+                                        statement.span.column - 1);
+    const auto indentation = line_start ? source_text(*line_start) : std::nullopt;
+    const bool own_line = indentation && std::ranges::all_of(*indentation, [](char c) { return c == ' ' || c == '\t'; });
+    std::vector<std::tuple<std::size_t, std::size_t, std::string>> edits;
+    edits.emplace_back(statement.span.offset, 0,
+                       "const \x01 = " + *subject_text + ";" + (own_line ? "\n" + *indentation : std::string(" ")));
+    edits.emplace_back(written.span.offset, written.span.length, "\x01");
+    for (auto& edit : expanded("\x01")) edits.push_back(std::move(edit));
+    // Names the temporary may not take: those visible here.
+    std::string taken;
+    for (const auto& scope : context.scopes)
+        for (const auto& [name, id] : scope)
+            if (name.starts_with("chain_subject")) taken += name + " ";
+    auto encoded = encode_chain_edits(parenthesized(std::move(edits)));
+    if (!taken.empty()) encoded = "taken:" + taken + "\x1d" + encoded;
+    report(encoded, "temporary", {}, current->block);
+}
+
 IrNode Lowering::comparison_chain(const Expr& expr, Context& context) {
     const auto& subject_expr = expr.operands.front();
     const auto& first_expr = expr.operands[1];
@@ -3975,13 +4171,16 @@ IrNode Lowering::comparison_chain(const Expr& expr, Context& context) {
     };
 
     auto comparisons = compare(1);
+    std::vector<IrNode> alternatives{comparisons.operands.back()};
     for (std::size_t i = 2; i < expr.operands.size(); ++i) {
         auto combined = node(IrOp::ShortCircuit, expr.span, bool_type);
         combined.text = expr.chain_conjunction ? "&&" : "||";
         combined.operands.push_back(std::move(comparisons));
         combined.body.push_back(compare(i));
+        alternatives.push_back(combined.body.back().operands.back());
         comparisons = std::move(combined);
     }
+    note_chain_fix(expr, init.operands.front(), alternatives, context);
     auto result = node(IrOp::ComparisonChain, expr.span, bool_type);
     result.body.push_back(std::move(init));
     result.body.push_back(std::move(comparisons));
@@ -6116,6 +6315,11 @@ std::vector<IrNode> Lowering::body(const std::vector<Statement>& stmts, Context&
     std::vector<IrNode> instructions;
     instructions.reserve(stmts.size());
     for (const auto& stmt : stmts) {
+        chain_statements_.push_back({&stmt, stmts.front().span});
+        struct Pop {
+            std::vector<ChainStatement>& statements;
+            ~Pop() { statements.pop_back(); }
+        } pop{chain_statements_};
         append_statement(instructions, stmt, context);
     }
     context.scopes.pop_back();
@@ -7341,6 +7545,101 @@ std::vector<Diagnostic> retired_bracket_tuples(DiagnosticSink* sink, std::size_t
     return result;
 }
 
+// Every retired comparison chain of `files` (E0292), with the fix that the
+// typings lowering noted at or after `mark` give it: one text per chain. A
+// chain that lowering did not reach, that it typed in ways that give
+// different texts, or whose fix it declined, has none. A temporary is named
+// `chain_subject`, with a number after it where a name visible there or an
+// earlier temporary of the same block has that name.
+std::vector<Diagnostic> retired_comparison_chains(const std::vector<ParsedFile>& files, DiagnosticSink* sink,
+                                                  std::size_t mark) {
+    struct Typings {
+        std::set<std::string> fixes;
+        std::string declined;
+        std::string block;
+        std::string binding;
+    };
+    std::map<std::pair<std::string, std::size_t>, Typings> found;
+    if (sink)
+        for (const auto& note : sink->take_notes(mark, "E0292")) {
+            auto& typings = found[{note.span.file, note.span.offset}];
+            if (const auto* fix = note.argument("fix")) typings.fixes.insert(*fix);
+            if (const auto* reason = note.argument("declined")) typings.declined = *reason;
+            if (const auto* block = note.argument("block")) typings.block = *block;
+            if (const auto* binding = note.argument("binding")) typings.binding = *binding;
+        }
+    // The temporaries' names, by block, in source order.
+    std::map<std::pair<std::string, std::size_t>, std::string> names;
+    std::map<std::string, std::set<std::string>> used;
+    std::vector<std::pair<std::pair<std::string, std::size_t>, const Typings*>> temporaries;
+    for (const auto& [position, typings] : found)
+        if (typings.declined.empty() && typings.fixes.size() == 1 && !typings.block.empty())
+            temporaries.emplace_back(position, &typings);
+    for (const auto& [position, typings] : temporaries) {
+        auto fix = *typings->fixes.begin();
+        std::set<std::string> taken = used[typings->block];
+        if (fix.starts_with("taken:")) {
+            const auto end = fix.find('\x1d');
+            std::string word;
+            for (const char c : fix.substr(6, end - 6)) {
+                if (c == ' ') {
+                    if (!word.empty()) taken.insert(word);
+                    word.clear();
+                } else {
+                    word += c;
+                }
+            }
+        }
+        std::string name = "chain_subject";
+        for (int number = 2; taken.contains(name); ++number) name = "chain_subject" + std::to_string(number);
+        used[typings->block].insert(name);
+        names[position] = name;
+    }
+    std::vector<Diagnostic> result;
+    std::set<std::pair<std::string, std::size_t>> seen;
+    for (const auto& file : files) {
+        for (const auto& site : file.comparison_chains) {
+            if (!seen.emplace(site.file, site.offset).second) continue;
+            const auto typed = found.find({site.file, site.offset});
+            std::string reason;
+            std::string binding;
+            if (typed == found.end()) {
+                reason = "lowering did not reach this chain, so the types that its fix depends on are not known";
+            } else if (!typed->second.declined.empty()) {
+                reason = typed->second.declined;
+                binding = typed->second.binding;
+            } else if (typed->second.fixes.size() != 1) {
+                reason = "lowering reads this chain more than once, in ways that give different fixes";
+            }
+            if (!reason.empty()) {
+                result.push_back(retired_comparison_chain(site, nullptr, reason, binding));
+                continue;
+            }
+            auto encoded = *typed->second.fixes.begin();
+            if (encoded.starts_with("taken:")) encoded = encoded.substr(encoded.find('\x1d') + 1);
+            const auto name = names.contains({site.file, site.offset}) ? names[{site.file, site.offset}] : "";
+            std::vector<DiagnosticEdit> edits;
+            bool complete = true;
+            for (std::size_t at = 0; at < encoded.size();) {
+                const auto end = encoded.find('\x1e', at);
+                const auto edit = encoded.substr(at, end - at);
+                at = end + 1;
+                const auto first = edit.find(',');
+                const auto second = edit.find(',', first + 1);
+                auto text = edit.substr(second + 1);
+                for (std::size_t place; (place = text.find('\x01')) != std::string::npos;) text.replace(place, 1, name);
+                const auto span = source_span(site.file, std::stoul(edit.substr(0, first)),
+                                              std::stoul(edit.substr(first + 1, second - first - 1)));
+                if (!span) complete = false;
+                else edits.push_back({*span, std::move(text)});
+            }
+            result.push_back(retired_comparison_chain(site, complete ? &edits : nullptr,
+                                                      complete ? std::string{} : "the chain's file is not known here"));
+        }
+    }
+    return result;
+}
+
 IrProgram lower(const std::vector<ParsedFile>& files, LinkedImports linked, std::size_t proof_fuel) {
     auto* sink = DiagnosticSink::current();
     const auto mark = sink ? sink->size() : 0;
@@ -7351,6 +7650,8 @@ IrProgram lower(const std::vector<ParsedFile>& files, LinkedImports linked, std:
         characters_taken = true;
         auto retired = retired_character_literals(files, sink, mark);
         auto tuples = retired_bracket_tuples(sink, mark);
+        auto chains = retired_comparison_chains(files, sink, mark);
+        tuples.insert(tuples.end(), std::make_move_iterator(chains.begin()), std::make_move_iterator(chains.end()));
         retired.insert(retired.end(), std::make_move_iterator(tuples.begin()), std::make_move_iterator(tuples.end()));
         return retired;
     };

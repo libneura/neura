@@ -1,0 +1,11 @@
+// A comparison chain in a template hole or an @if head is E0292 with its
+// fix, in file coordinates, with a comment after it.
+import Std.Ui as ui;
+let shown = func(value: bool) -> string => value.to_string();
+let view = html(count: int) {
+    <p>{shown(count == 1 || count == 2) // a comment
+    }</p>
+    @if (count == 3 || count == 4) {
+        <p>three or four</p>
+    }
+};

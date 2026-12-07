@@ -35,6 +35,19 @@ void note_character_tokens(const std::vector<Token>& tokens) {
     }
 }
 
+// The comparison chains of the file being parsed (E0292), by offset;
+// installed by Parser::file. A speculative parse may note a chain again.
+thread_local std::map<std::size_t, Span>* chain_sites = nullptr;
+
+// E0292 without a fix: lowering, which knows whether the subject may be read
+// twice, did not run.
+Diagnostic untyped_comparison_chain(const Span& span) {
+    return retired_comparison_chain(span, nullptr,
+                                    "the fix comes from lowering, which knows whether the subject may be read "
+                                    "twice; it did not run on this file")
+        .arg("fix", "typed");
+}
+
 // E0290 without a fix: lowering, which knows the literal's type, did not
 // run. `--syntax-only` names the typed fix it cannot make.
 Diagnostic untyped_character_literal(const Span& span, std::string_view text) {
@@ -105,6 +118,12 @@ public:
             decltype(character_sites) previous;
             ~Restore() { character_sites = previous; }
         } restore{outer_sites};
+        std::map<std::size_t, Span> chains;
+        const auto outer_chains = std::exchange(chain_sites, &chains);
+        struct RestoreChains {
+            decltype(chain_sites) previous;
+            ~RestoreChains() { chain_sites = previous; }
+        } restore_chains{outer_chains};
         note_character_tokens(tokens_);
         while (!at_end()) {
             const auto start = cursor_;
@@ -125,19 +144,23 @@ public:
         // Lowering reports it, with the fix its type gives; when the parse
         // fails, or for a caller that does not lower, it is reported here
         // without a fix, beside the file's other errors and in source order.
+        // So is every comparison chain (E0292).
         for (const auto& [offset, site] : sites) result.character_literals.push_back(site.first);
+        for (const auto& [offset, site] : chains) result.comparison_chains.push_back(site);
         if (!errors_.empty() || diagnostics) {
-            // The file's errors keep their order; each literal goes before
-            // the first of them that lies after it.
+            std::multimap<std::size_t, Diagnostic> untyped;
+            for (const auto& [offset, site] : sites)
+                untyped.emplace(offset, untyped_character_literal(site.first, site.second));
+            for (const auto& [offset, site] : chains) untyped.emplace(offset, untyped_comparison_chain(site));
+            // The file's errors keep their order; each literal or chain goes
+            // before the first of them that lies after it.
             std::vector<Diagnostic> found;
-            auto site = sites.begin();
+            auto site = untyped.begin();
             for (const auto& error : errors_) {
-                for (; site != sites.end() && site->first < error.span.offset; ++site)
-                    found.push_back(untyped_character_literal(site->second.first, site->second.second));
+                for (; site != untyped.end() && site->first < error.span.offset; ++site) found.push_back(site->second);
                 found.push_back(error);
             }
-            for (; site != sites.end(); ++site)
-                found.push_back(untyped_character_literal(site->second.first, site->second.second));
+            for (; site != untyped.end(); ++site) found.push_back(site->second);
             if (diagnostics) {
                 diagnostics->insert(diagnostics->end(), found.begin(), found.end());
             } else {
@@ -2572,6 +2595,7 @@ private:
             const auto start = cursor_;
             try {
                 result.push_back(statement());
+                result.back().in_block = true;
             } catch (const Diagnostic& error) {
                 recover(error, start);
             }
@@ -3845,22 +3869,45 @@ private:
                           std::string_view branch_keyword) {
         const auto connector = current().text;
         nesting::wrap(current().span);
+        // The height of the first comparison: written out, each further
+        // connector puts one more level over it.
+        const auto height = nesting::height();
         auto result = make_expression(Expr::Kind::ComparisonChain, left.span, std::move(op));
         result.chain_conjunction = connector == "and";
         result.operands.push_back(std::move(left));
         result.operands.push_back(std::move(first));
         do {
+            result.chain_connectors.push_back(current().span);
             advance();
             result.operands.push_back(expression(ordering_precedence + 1, true, branch_keyword));
             if (precedence() == equality_precedence || precedence() == ordering_precedence) {
-                throw Diagnostic(current().span, "a comparison chain expects another value; use '&&' or '||' between comparisons")
-                    .with_code("E0210");
+                throw retired_comparison_chain(span_from(start), nullptr,
+                                               "it goes on with another comparison, so it is not one subject compared "
+                                               "with several values");
             }
         } while (at(connector) && at_comparison_connector(branch_keyword));
         if (at_comparison_connector(branch_keyword)) {
-            throw Diagnostic(current().span, "a comparison chain must use only 'and' or only 'or'").with_code("E0210");
+            throw retired_comparison_chain(span_from(start), nullptr, "it joins its values with both 'and' and 'or'");
         }
         result.span = span_from(start);
+        result.chain_fits = height + result.chain_connectors.size() <= limits::syntax_nesting;
+        // Its fix, the comparisons joined by '||' or '&&', needs no
+        // parentheses between these tokens (E0292).
+        const auto joined = result.chain_conjunction ? "&&" : "||";
+        const auto opens = [&](const Token& token) {
+            static constexpr std::string_view words[]{"(", "[", ",", "=", "return", "=>", ":", ";", "{"};
+            return token.text == joined || std::ranges::find(words, token.text) != std::end(words);
+        };
+        const auto& after = current();
+        // A template's hole or `@if` head is parsed alone: the chain that is
+        // all of it is the whole condition or value.
+        const bool alone = template_neura_ && start == 0 && after.kind == TokenKind::End;
+        result.chain_bare = alone || (start > 0 && opens(tokens_[start - 1]) &&
+                                      (after.text == joined || after.text == ")" || after.text == "]" ||
+                                       after.text == "," || after.text == ";" ||
+                                       (after.text == "}" && tokens_[start - 1].text == "=>")));
+        result.chain_span = result.span;
+        if (chain_sites) chain_sites->try_emplace(result.span.offset, result.span);
         return result;
     }
 
@@ -4849,6 +4896,8 @@ Window::~Window() {
     if (outer_ > state.peak) state.peak = outer_;
 }
 
+std::size_t height() { return state.peak; }
+
 void wrap(const Span& at) {
     if (state.peak >= limits::syntax_nesting) {
         deep_stack::prepare_unwind();
@@ -4872,9 +4921,34 @@ void note_character_literals(const std::vector<Token>& tokens) {
 
 void attach_character_literals(Diagnostic& error, const std::vector<ParsedFile>& files) {
     std::vector<Span> sites;
-    for (const auto& file : files)
+    std::vector<Span> chains;
+    for (const auto& file : files) {
         sites.insert(sites.end(), file.character_literals.begin(), file.character_literals.end());
+        chains.insert(chains.end(), file.comparison_chains.begin(), file.comparison_chains.end());
+    }
     attach_character_literals(error, sites);
+    attach_comparison_chains(error, chains);
+}
+
+void attach_comparison_chains(Diagnostic& error, const std::vector<Span>& sites) {
+    std::set<std::pair<std::string, std::size_t>> seen;
+    for (const auto& site : sites)
+        if (seen.emplace(site.file, site.offset).second) error.also(untyped_comparison_chain(site));
+}
+
+Diagnostic retired_comparison_chain(const Span& span, const std::vector<DiagnosticEdit>* edits,
+                                    const std::string& reason, const std::string& binding) {
+    auto error = Diagnostic(span, "a comparison chain is retired; write each comparison").with_code("E0292");
+    if (edits) {
+        error.label("write each comparison, joined by '||' or '&&'")
+            .suggest("write each comparison", *edits, Applicability::MachineApplicable);
+        return error;
+    }
+    error.label("write each comparison, joined by '||' or '&&'");
+    if (!reason.empty()) error.note(reason).arg("no-fix", reason);
+    if (!binding.empty()) error.help("read the subject once: write '" + binding + "'");
+    else error.help("write 'x == a || x == b' for 'x == a or b', and 'x != a && x != b' for 'x != a and b'");
+    return error;
 }
 
 void attach_character_literals(Diagnostic& error, const std::vector<Span>& sites) {
@@ -4887,20 +4961,29 @@ void attach_character_literals(Diagnostic& error, const std::vector<Span>& sites
     }
 }
 
-TemplateSyntax parse_template_file(std::string_view body, Span origin, std::vector<Span>& character_literals) {
+TemplateSyntax parse_template_file(std::string_view body, Span origin, std::vector<Span>& character_literals,
+                                   std::vector<Span>& comparison_chains) {
     std::map<std::size_t, std::pair<Span, std::string>> sites;
     const auto outer_sites = std::exchange(character_sites, &sites);
     struct Restore {
         decltype(character_sites) previous;
         ~Restore() { character_sites = previous; }
     } restore{outer_sites};
+    std::map<std::size_t, Span> chains;
+    const auto outer_chains = std::exchange(chain_sites, &chains);
+    struct RestoreChains {
+        decltype(chain_sites) previous;
+        ~RestoreChains() { chain_sites = previous; }
+    } restore_chains{outer_chains};
     try {
         auto result = parse_template(body, std::move(origin));
         for (const auto& [offset, site] : sites) character_literals.push_back(site.first);
+        for (const auto& [offset, site] : chains) comparison_chains.push_back(site);
         return result;
     } catch (Diagnostic& error) {
         for (const auto& [offset, site] : sites)
             error.also(untyped_character_literal(site.first, site.second));
+        for (const auto& [offset, site] : chains) error.also(untyped_comparison_chain(site));
         throw;
     }
 }

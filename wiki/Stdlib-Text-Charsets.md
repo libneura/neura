@@ -75,7 +75,7 @@ All of `Strings` needs T1. String operations are functions that take the string 
 | `scalar_at(s, offset) → uint32` | Decodes the character starting at `offset`. |
 | `is_boundary(s, offset) → bool` | True for 0, for the byte length, and for any offset whose byte is not a continuation byte. False out of range. |
 | `scalars(s)` | A built-in list of `uint32`: the scalar values in order. For-each works on it directly. |
-| `scalar_offsets(s)` | A built-in list of `[int, uint32]`: each starting offset with its scalar value. |
+| `scalar_offsets(s)` | A built-in list of `(int, uint32)`: each starting offset with its scalar value. |
 | `slice(s, start, end) → string`, `slice_from(s, start) → string` | Both ends on boundaries, `start` not above `end`. |
 | `equals(a, b) → bool`, `hash(s) → uint32`, `compare(a, b) → Ordering` | [Sections 5.2](Stdlib-Design#52-equality-hashing-and-text) and [5.3](Stdlib-Design#53-ordering). |
 | `starts_with(s, prefix)`, `ends_with(s, suffix)`, `contains(s, needle)` `→ bool` | The empty string is a prefix, suffix, and substring of every string. |

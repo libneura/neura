@@ -72,7 +72,7 @@ The loop form depends on the source value.
 | For-each directly over the collection | Yes | Lowers to the iterator protocol when the source implements `Iterable<T>`. Every public collection, `Sequence`, and `IntRange` implement it; `tests/stdlib/for-each` loops over each one. |
 
 - **Iteration does not allocate per element.** `has_next` and `next` stay two calls. A single `next` returning `Optional<T>` would read well with `match`, but it would allocate an enum value for every element.
-- **Map iteration yields tuples.** A map's iterator returns `[K, V]`. The tuple is an immutable snapshot of the entry, which is an immutable snapshot of one association.
+- **Map iteration yields tuples.** A map's iterator returns `(K, V)`. The tuple is an immutable snapshot of the entry, which is an immutable snapshot of one association.
 - **No removal through iterators.** Collections remove in bulk with `remove_if` and `retain_if`.
 - **Fail-fast iterator objects.** A wrapper over a single built-in list uses that list's `uint64` structural version. Other mutable collections use a `uint64` modification count and increment it after each structural change. An iterator records its version when created. `has_next` and `next` compare first and trap on a difference. Replacing an element by index or replacing the value for an existing key is not structural.
 - The iteration order of every collection is specified in section 9.
@@ -95,8 +95,8 @@ A sequence is two native function values, and each operation is a closure over t
 | --- | --- |
 | `map<U>(f)`, `filter(keep)`, `flat_map<U>(f: (T) → U[list])` | |
 | `take(n)`, `skip(n)`, `take_while(test)`, `skip_while(test)` | A negative `n` traps. `take` stops pulling after `n` elements. |
-| `enumerate() → Sequence<[int, T]>` | Each element with its position from 0. |
-| `zip<U>(other: Sequence<U>) → Sequence<[T, U]>` | Ends with the shorter input. |
+| `enumerate() → Sequence<(int, T)>` | Each element with its position from 0. |
+| `zip<U>(other: Sequence<U>) → Sequence<(T, U)>` | Ends with the shorter input. |
 | `chain(other: Sequence<T>)`, `peek(action)` | |
 | `chunked(n)`, `windowed(n)` | Sequences of built-in lists, each list new. `n` below 1 traps. |
 | `sorted(c)`, `reversed()` | Buffer the whole input when first pulled. `sorted` is stable. |
@@ -105,7 +105,7 @@ A sequence is two native function values, and each operation is a closure over t
 | Terminal | Behavior |
 | --- | --- |
 | `to_list()`, `to_array_list()` | A built-in list; an `ArrayList<T>`. |
-| `partition(test) → [ArrayList<T>, ArrayList<T>]` | Matching elements first. |
+| `partition(test) → (ArrayList<T>, ArrayList<T>)` | Matching elements first. |
 | `fold<A>(initial: A, f: (A, T) → A) → A` | Left to right. |
 | `count() → int`, `for_each(action)` | `count` traps (reason 1) beyond the `int` range. |
 | `any(test)`, `all(test)`, `none(test)` `→ bool` | Stop at the first deciding element. |

@@ -54,7 +54,7 @@ The following public declarations are taken from the module source; each links t
   Appends an entry as received, without checks: `name` must already be lower-case and a binary value must be base64 text. `from_entries` uses it.
 - **Metadata.Metadata** · [`export let add_all = func(other: Metadata)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/metadata.nra#L183)
   Appends every entry of `other`.
-- **Metadata.Metadata** · [`export let entries = func -> [string, string][list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/metadata.nra#L193)
+- **Metadata.Metadata** · [`export let entries = func -> (string, string)[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/metadata.nra#L193)
   The entries as `[name, value]` pairs in order (a copy). Tagged `.NoDiscard`.
 - **Metadata.Metadata** · [`export let header_list_size = func -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/metadata.nra#L203)
   The header list size: for each entry its name and value lengths plus 32. Tagged `.NoDiscard`.
@@ -66,7 +66,7 @@ The following public declarations are taken from the module source; each links t
   `name: value` lines joined by `, `.
 - **Metadata** · [`export let empty = func -> Metadata`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/metadata.nra#L249)
   New empty metadata. Tagged `.NoDiscard`.
-- **Metadata** · [`export let from_entries = func(pairs: [string, string][list]) -> Metadata`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/metadata.nra#L255)
+- **Metadata** · [`export let from_entries = func(pairs: (string, string)[list]) -> Metadata`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/metadata.nra#L255)
   Metadata from received header pairs. Names are lower-cased; pseudo-headers (`:`), invalid names and ASCII entries with invalid values are dropped; binary values are kept as received and decoded by `get_binary`. Tagged `.NoDiscard`.
 <!-- END SOURCE API -->
 

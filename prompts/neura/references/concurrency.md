@@ -106,7 +106,7 @@ let App = module:program.Entry (
 total 30
 ```
 
-- `channels.open<T>(capacity)` returns the tuple `[Sender<T>, Receiver<T>, Closer<T>]`. `T` must be transferable. A negative capacity traps.
+- `channels.open<T>(capacity)` returns the tuple `(Sender<T>, Receiver<T>, Closer<T>)`. `T` must be transferable. A negative capacity traps.
 - `send(v)` returns `SendOutcome` (`Sent`, `Closed`, `Cancelled`); `receive()` returns `Received<T>` (`Value(T)`, `Closed`, `Cancelled`). Non-blocking: `try_send` (`Sent`, `Full`, `Closed`) and `try_receive` (`Value(T)`, `Empty`, `Closed`).
 - `close()` is idempotent; parked senders wake with `Closed` and their values are dropped.
 - Closure and cancellation are outcomes, never errors or traps. A task that waits forever with nothing able to wake it is a deadlock: the run ends with status 134 and a wait chain.

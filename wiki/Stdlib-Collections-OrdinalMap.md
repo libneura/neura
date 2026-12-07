@@ -47,9 +47,9 @@ The following public declarations are taken from the module source; each links t
   Copies the keys to a new built-in list in ascending key order.
 - **OrdinalMap.OrdinalMap** · [`export let values = func -> V[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/ordinal-map.nra#L183)
   Copies the values to a new built-in list in ascending key order.
-- **OrdinalMap.OrdinalMap** · [`export let entries = func -> [int, V][list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/ordinal-map.nra#L198)
+- **OrdinalMap.OrdinalMap** · [`export let entries = func -> (int, V)[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/ordinal-map.nra#L198)
   Copies the `[key, value]` tuples to a new built-in list in ascending key order.
-- **OrdinalMap.OrdinalMap** · [`export let iterator = func -> iterators.Iterator<[int, V]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/ordinal-map.nra#L213)
+- **OrdinalMap.OrdinalMap** · [`export let iterator = func -> iterators.Iterator<(int, V)>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/ordinal-map.nra#L213)
   Returns a fail-fast iterator over `[key, value]` tuples in ascending key order.
 - **OrdinalMap.OrdinalMap** · [`export let put_all = func(other: OrdinalMap<V>)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/ordinal-map.nra#L217)
   Sets every entry from `other` in ascending key order. A source key at or beyond this map's construction limit causes a bounds trap.
@@ -91,7 +91,7 @@ These are the intended source-module contracts. Compiler support for the operati
 | `ArrayList`, `LinkedList` | As lists | No | Yes | `MutableList`; `LinkedList` also `Deque` |
 | `ArrayDeque`, `PriorityQueue` | Identity | No | Yes | `Deque` or `Queue` |
 | `HashSet`, `TreeSet`, `BitSet` | As sets | No | Yes | `MutableSet`; `TreeSet` also `SortedSet` |
-| `HashMap`, `TreeMap`, `OrdinalMap` | As maps | No | Yes, of `[K, V]` | `MutableMap`; `TreeMap` also `SortedMap` |
+| `HashMap`, `TreeMap`, `OrdinalMap` | As maps | No | Yes, of `(K, V)` | `MutableMap`; `TreeMap` also `SortedMap` |
 | `BigInteger`, `BigDecimal`, `Duration`, `Instant`, the calendar types, `Path`, `Uuid` | Yes, by value | `compare_to` member | No | `Comparable` |
 | `RegexFlags`, `RegexMatch`, `Regex` | By value | No | No | |
 | `StringBuilder`, `ByteBuffer` | Current byte sequence | No | No | |
@@ -144,8 +144,8 @@ The **Needs** column names the compiler facilities of [section 3](Stdlib-Design#
 | `require(key) → V` | Traps with `no such element` when the key is absent. | |
 | `set(key, value)` | Associates the value, replacing any previous one. | |
 | `delete(key) → bool` | Removes the key; returns whether it was present. | |
-| `keys()`, `values()`, `entries()` | New built-in lists of `K`, of `V`, and of `[K, V]`, in iteration order. They are copies. | |
-| `iterator()` | Yields `[K, V]`. | |
+| `keys()`, `values()`, `entries()` | New built-in lists of `K`, of `V`, and of `(K, V)`, in iteration order. They are copies. | |
+| `iterator()` | Yields `(K, V)`. | |
 | `put_all(other)` | From a map of the same class, in its iteration order. | |
 | `get(key) → Optional<V>`, `put(key, value) → Optional<V>`, `remove(key) → Optional<V>` | `put` and `remove` return the previous value. | G2 |
 | `for_each(action: (K, V) → void)`, `remove_if(drop: (K, V) → bool) → int` | | G1 |

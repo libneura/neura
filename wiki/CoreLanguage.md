@@ -35,7 +35,7 @@ let describe = func(value: int32) -> string {
 };
 ```
 
-`last x = e;` and `last x: T = e;` behave like a local `const`: assigning `x` again is error `E0401`. `last x: T;` declares `x` without a value; its type is required (`E0444`). `last` is a [reserved word](#reserved-words). It introduces a declaration where a statement or member can start and an identifier follows it, as in `last x`, `export last x`, and `static last x`; it names only a member, so `items.last()` is a call and `let last = 3;` is [E0284](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0284.md). `last` does not destructure: `last [a, b] = e;` and `last [a]: [T] = e;` are error `E0536`, because an index into a binding named `last` cannot contain `,` or be followed by `:`; destructure with `const [a, b] = e;` instead. `last [i] = e;` stays an assignment to an element of `last`.
+`last x = e;` and `last x: T = e;` behave like a local `const`: assigning `x` again is error `E0401`. `last x: T;` declares `x` without a value; its type is required (`E0444`). `last` is a [reserved word](#reserved-words). It introduces a declaration where a statement or member can start and an identifier follows it, as in `last x`, `export last x`, and `static last x`; it names only a member, so `items.last()` is a call and `let last = 3;` is [E0284](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0284.md). `last` does not destructure: `last (a, b) = e;` and `last [a]: [T] = e;` are error `E0536`, because an index into a binding named `last` cannot contain `,` or be followed by `:`; destructure with `const (a, b) = e;` instead. `last [i] = e;` stays an assignment to an element of `last`.
 
 An annotation names the type, so the value need not repeat it. `new` without a class constructs the annotated type ([target-typed `new`](ObjectLifecycle#target-typed-new)), a destructuring declaration can annotate its names with a tuple type and give each name its own value ([typed and listed destructuring](Types#typed-and-listed-destructuring)), and a class body can be written where a type is expected ([anonymous classes](Types#anonymous-classes)).
 
@@ -46,7 +46,7 @@ let Counter = class (
 );
 
 let first: Counter = new;
-let [low, high]: [Counter, int] = new, 10;
+let (low, high): (Counter, int) = new, 10;
 let point: class (
     export let x: int = 0;
     export let y: int = 0;
@@ -248,7 +248,7 @@ let clamp = func(
 let same = func(a, b: class (export let count: int;)) {
     a.count = b.count;
 };
-let apply = func(f, g: func(int, int) -> int, pair: [int, string][]) -> int => f(1, 2) + g(3, 4);
+let apply = func(f, g: func(int, int) -> int, pair: (int, string)[]) -> int => f(1, 2) + g(3, 4);
 ```
 
 | Rule | Detail |
@@ -345,12 +345,12 @@ An `if` condition may open with one `let` declaration and a `;` before the condi
 
 <!-- example: check -->
 ```neura
-let lookup = func(key: int32) -> [bool, int32] {
-    return [key > 0, key * 2];
+let lookup = func(key: int32) -> (bool, int32) {
+    return (key > 0, key * 2);
 };
 
 let describe = func(key: int32) -> int32 {
-    if (let [found, value] = lookup(key); found) {
+    if (let (found, value) = lookup(key); found) {
         return value;
     } else {
         return -1;
@@ -668,8 +668,8 @@ let drain = func(inbox: channels.Receiver<int>, spare: channels.Receiver<int>) {
 
 let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
-        let [inbox_sender, inbox, inbox_closer] = channels.open<int>(1);
-        let [spare_sender, spare, spare_closer] = channels.open<int>(1);
+        let (inbox_sender, inbox, inbox_closer) = channels.open<int>(1);
+        let (spare_sender, spare, spare_closer) = channels.open<int>(1);
         inbox_sender.send(1);
         spare_sender.send(2);
         drain(inbox, spare);
@@ -1009,7 +1009,7 @@ true
 | Rule | Detail |
 | --- | --- |
 | A class or interface reference, `class` and `any` are described dynamically. | `typeof(shape)` of a `Circle` held as `Shape` is `Circle`; an `any` describes the value it holds. A nil reference, or an `any` holding nil, is kind `Nil` with the name `nil`; `typeof` never traps. |
-| Every other value is described by its static type. | Scalars, `string`, tuples (`[int32, string]`), arrays (`int32[]`), lists (`int32[list]`), enums (`Optional<int32>`) and function values (`func(int32) -> int32`). In a generic function, `typeof(value)` and `typeof(T)` describe the type argument of each specialization. |
+| Every other value is described by its static type. | Scalars, `string`, tuples (`(int32, string)`), arrays (`int32[]`), lists (`int32[list]`), enums (`Optional<int32>`) and function values (`func(int32) -> int32`). In a generic function, `typeof(value)` and `typeof(T)` describe the type argument of each specialization. |
 | A type operand is described statically. | A built-in type name, a class, interface, record, enum or type parameter, a dotted path to one, an applied generic (`Box<int32>`), an array or a tuple type. A name that is both a type and a value is the type. |
 | `===` compares types. | `TypeInfo` is a record, so `typeof(a) === typeof(b)` compares kind and names and `==` compares identity. |
 | The description is program data. | The kind and names are constants of the image: they stay when names and source maps are stripped and are the same through `.nir`. |

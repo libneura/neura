@@ -119,7 +119,7 @@ All of `Strings` needs T1. String operations are functions that take the string 
 | `scalar_at(s, offset) → uint32` | Decodes the character starting at `offset`. |
 | `is_boundary(s, offset) → bool` | True for 0, for the byte length, and for any offset whose byte is not a continuation byte. False out of range. |
 | `scalars(s)` | A built-in list of `uint32`: the scalar values in order. For-each works on it directly. |
-| `scalar_offsets(s)` | A built-in list of `[int, uint32]`: each starting offset with its scalar value. |
+| `scalar_offsets(s)` | A built-in list of `(int, uint32)`: each starting offset with its scalar value. |
 | `slice(s, start, end) → string`, `slice_from(s, start) → string` | Both ends on boundaries, `start` not above `end`. |
 | `equals(a, b) → bool`, `hash(s) → uint32`, `compare(a, b) → Ordering` | [Sections 5.2](Stdlib-Design#52-equality-hashing-and-text) and [5.3](Stdlib-Design#53-ordering). |
 | `starts_with(s, prefix)`, `ends_with(s, suffix)`, `contains(s, needle)` `→ bool` | The empty string is a prefix, suffix, and substring of every string. |
@@ -196,8 +196,8 @@ The **Needs** column names the compiler facilities of [section 3](Stdlib-Design#
 | `require(key) → V` | Traps with `no such element` when the key is absent. | |
 | `set(key, value)` | Associates the value, replacing any previous one. | |
 | `delete(key) → bool` | Removes the key; returns whether it was present. | |
-| `keys()`, `values()`, `entries()` | New built-in lists of `K`, of `V`, and of `[K, V]`, in iteration order. They are copies. | |
-| `iterator()` | Yields `[K, V]`. | |
+| `keys()`, `values()`, `entries()` | New built-in lists of `K`, of `V`, and of `(K, V)`, in iteration order. They are copies. | |
+| `iterator()` | Yields `(K, V)`. | |
 | `put_all(other)` | From a map of the same class, in its iteration order. | |
 | `get(key) → Optional<V>`, `put(key, value) → Optional<V>`, `remove(key) → Optional<V>` | `put` and `remove` return the previous value. | G2 |
 | `for_each(action: (K, V) → void)`, `remove_if(drop: (K, V) → bool) → int` | | G1 |
@@ -244,7 +244,7 @@ An immutable arbitrary-precision integer. Its magnitude is a list of limbs, so t
 | `add`, `subtract` | Limb-wise with carry or borrow held in `uint64`; signs handled by comparing magnitudes. |
 | `multiply` | Schoolbook with `uint64` partial products, which fit by the limb row of [section 7.2](Stdlib-Design#72-arithmetic-without-wrapping-intrinsics). When both operands have at least 48 limbs, Karatsuba: split at half of the larger length and recurse. |
 | `divide`, `remainder` | Knuth's Algorithm D in base 2^32. The quotient truncates toward zero and the remainder takes the dividend's sign, matching the integer operators. A single-limb divisor uses the short division loop. A zero divisor traps (reason 1), from the division it performs. |
-| `divide_and_remainder(other) → [BigInteger, BigInteger]` | Both results from one division, as a tuple. |
+| `divide_and_remainder(other) → (BigInteger, BigInteger)` | Both results from one division, as a tuple. |
 | `floor_mod(m)` | Non-negative result for a positive modulus. |
 | `pow(exponent: int)` | Square and multiply. A negative exponent traps. |
 | `gcd(other)` | Euclid's algorithm with `remainder`; the result is non-negative. |

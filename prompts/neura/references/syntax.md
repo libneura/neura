@@ -77,7 +77,7 @@ let describe = func(value: int32) -> string {
 | `const` | once, at its declaration | named constants at module, file, or static level (`PascalCase`) |
 
 - `last x = e;` cannot be assigned again (`E0401`). `last x: T;` needs its type (`E0444`) and exactly one assignment on every path before a read: reading it where a path skipped the assignment is `E0441`, a second assignment `E0440`, an assignment in a loop to a `last` declared outside it `E0442`, a lambda created before it is assigned `E0443`. Module, file, and static bindings cannot be deferred (`E0447`).
-- `last` does not destructure (`E0536`): write `const [a, b] = pair;`.
+- `last` does not destructure (`E0536`): write `const (a, b) = pair;`.
 - A local `let` or `const` needs an initializer (`E0404` `a local binding requires an initializer`); use a deferred `last` when a branch chooses the value. Module, class, and file members may omit one (fields start uninitialized; see [Classes](#classes)).
 - Duplicate names in one scope are errors. A nested block or function body may shadow an outer name; whether shadowing stays allowed is an open decision, so avoid relying on it.
 - `const` and `last` fix the binding. An object held in one can still be mutated.
@@ -92,7 +92,7 @@ let describe = func(value: int32) -> string {
 | `float16` `bfloat16` `float32` `float64` | IEEE 754 (bfloat16 is binary32's exponent with a 7-bit fraction). `float` is `float32`. |
 | `string` | Immutable UTF-8 text. |
 | `T[]`, `T[list]` | Fixed-length array, growable list. Nest suffixes: `int[][list]` is a list of int arrays. |
-| `[T1, T2]` | Tuple. |
+| `(T1, T2)`, `(T,)` | Tuple; `[...]` is an array. |
 | `func(A, B) -> R` | Function type. Parenthesize before a suffix: `(func(int) -> int)[]`. |
 | `class` | Umbrella type for any class instance. |
 | `&T` | Non-null alias to a primitive's storage ([Primitive references](#primitive-references)). |
@@ -234,7 +234,7 @@ let walk = func(limit: int32, names: string[list]) -> int32 {
 - Conditions must be `bool`. Bodies always need braces (`if (x) return 1;` fails with `expected '{'`).
 - `loop { ... }` repeats until `break`, `return` or a trap. `do` begins only `do { ... } while (c);`: a `do` block without its `while` is `E0281`, whose fix writes `loop`.
 - Three-part `for`: the initializer may declare a binding visible in the loop only; `for (;;)` loops forever. The step cannot contain `break`, `continue`, or `return`.
-- For-each evaluates the source once. It accepts an array, a list, or any `Std.Collections.Iterable<T>` (every standard collection). The element binding cannot destructure: write `for (let entry in map) { entry[0] ... }` for a map's `[K, V]` tuples.
+- For-each evaluates the source once. It accepts an array, a list, or any `Std.Collections.Iterable<T>` (every standard collection). The element binding cannot destructure: write `for (let entry in map) { entry[0] ... }` for a map's `(K, V)` tuples.
 - Appending to or removing from a list while a for-each visits it traps (reason 5), even through another alias. Assigning elements by index is fine.
 - `return unless (guard) value;` returns `value` when `guard` is false; the guard is evaluated first, and a `void` function writes `return unless (guard);`. The old `return value unless guard;` is `E0280`, whose fix moves the guard first.
 - `if (cond) a else b` is an expression wherever an expression stands but at the start of a statement; it evaluates only the chosen arm, and `else if` nests to the right. `return if (c) a else b;` returns its value. The conditional operator `cond ? a : b` and `return if (c) -> a; else -> b;` are retired (E0278, E0279).
@@ -407,7 +407,7 @@ let (width, height) = 640, 480;         // one value per name
 let (name, scale): (string, float64) = "zoom", 2.0;   // each value gets its element type
 ```
 
-With two or more values after `=`, there is one per name (`E0436` otherwise), evaluated left to right before any name is bound. Tuple elements are immutable. A bracket literal is a tuple when the expected type is a tuple or it is on the right of a destructuring declaration; otherwise it is an array.
+With two or more values after `=`, there is one per name (`E0436` otherwise), evaluated left to right before any name is bound. Tuple elements are immutable. A tuple is always written in parentheses, `(7,)` for one element; `[a, b]` is an array, and a bracket tuple type, destructuring or pattern is `E0276`, a bracket literal where a tuple is expected `E0288` (`neura check --fix` writes parentheses).
 
 ## Enums and `match`
 

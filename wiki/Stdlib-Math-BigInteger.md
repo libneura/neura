@@ -37,7 +37,7 @@ The following public declarations are taken from the module source; each links t
   Returns the exact difference, subject to the limb limit.
 - **BigInteger.BigInteger** · [`export let multiply = func(other: BigInteger) -> BigInteger`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/math/big-integer.nra#L87)
   Schoolbook with uint64 partial products; Karatsuba when both operands have at least 48 limbs. Tagged `.Pure`.
-- **BigInteger.BigInteger** · [`export let divide_and_remainder = func(other: BigInteger) -> [BigInteger, BigInteger]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/math/big-integer.nra#L96)
+- **BigInteger.BigInteger** · [`export let divide_and_remainder = func(other: BigInteger) -> (BigInteger, BigInteger)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/math/big-integer.nra#L96)
   The quotient truncated toward zero and the remainder with the dividend's sign, from one division. A zero divisor traps (reason 1) in the division by the divisor's sign.
 - **BigInteger.BigInteger** · [`export let divide = func(other: BigInteger) -> BigInteger`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/math/big-integer.nra#L103)
   Returns the quotient truncated toward zero. A zero divisor traps.
@@ -107,7 +107,7 @@ These are the intended source-module contracts. Compiler support for the operati
 | `ArrayList`, `LinkedList` | As lists | No | Yes | `MutableList`; `LinkedList` also `Deque` |
 | `ArrayDeque`, `PriorityQueue` | Identity | No | Yes | `Deque` or `Queue` |
 | `HashSet`, `TreeSet`, `BitSet` | As sets | No | Yes | `MutableSet`; `TreeSet` also `SortedSet` |
-| `HashMap`, `TreeMap`, `OrdinalMap` | As maps | No | Yes, of `[K, V]` | `MutableMap`; `TreeMap` also `SortedMap` |
+| `HashMap`, `TreeMap`, `OrdinalMap` | As maps | No | Yes, of `(K, V)` | `MutableMap`; `TreeMap` also `SortedMap` |
 | `BigInteger`, `BigDecimal`, `Duration`, `Instant`, the calendar types, `Path`, `Uuid` | Yes, by value | `compare_to` member | No | `Comparable` |
 | `RegexFlags`, `RegexMatch`, `Regex` | By value | No | No | |
 | `StringBuilder`, `ByteBuffer` | Current byte sequence | No | No | |
@@ -123,7 +123,7 @@ These are the intended source-module contracts. Compiler support for the operati
 
 The [`Std.Core.Pointer` module](https://github.com/Kayyo321/neura/blob/main/docs/lang/Neura0.3.1.md#stdcorepointer) gives a `Cell<T>` a managed mutable view and a read-only view for deeply immutable values. `ListPointer<T>` provides bounded, mutable views over arrays and lists. The views keep their storage reachable and do not expose addresses. `SharedPointer<T>` shares a target between owner claims that end with `release` or `close`, and `WeakPointer<T>` upgrades until the target expires. `SoftPointer<T>` keeps a target available as a cache after its last owner claim ends, until it is cleared or the runtime drops it at the heap limit. `AtomicPointer<T>` replaces a shared immutable target atomically, and `LockedPointer<T>` guards state that tasks reach one at a time. `UniquePointer<T>` is the one owner of its target: the compiler checks that a moved owner is not used again, that a callback does not keep the target it is lent, and that a `with_read` callback does not change it; a borrow of an owner in a field is checked when it runs.
 
-`Pair`, `Entry`, and `Boxed` do not exist: a pair is the native tuple `[A, B]` (`partition` returns `[ArrayList<T>, ArrayList<T>]`, `divide_and_remainder` returns `[BigInteger, BigInteger]`, `enumerate` yields `[int, T]`, and `zip` yields `[T, U]`), and a map entry is the tuple `[K, V]`. No API on this page takes an `Object`.
+`Pair`, `Entry`, and `Boxed` do not exist: a pair is the native tuple `(A, B)` (`partition` returns `(ArrayList<T>, ArrayList<T>)`, `divide_and_remainder` returns `(BigInteger, BigInteger)`, `enumerate` yields `(int, T)`, and `zip` yields `(T, U)`), and a map entry is the tuple `(K, V)`. No API on this page takes an `Object`.
 
 Named types are kept where the name carries a contract a tuple cannot: `RegexMatch` (group lookup by name), `FileMetadata` (three fields of unrelated types that will grow), and the value classes of `Std.Time`.
 
@@ -162,7 +162,7 @@ An immutable arbitrary-precision integer. Its magnitude is a list of limbs, so t
 | `add`, `subtract` | Limb-wise with carry or borrow held in `uint64`; signs handled by comparing magnitudes. |
 | `multiply` | Schoolbook with `uint64` partial products, which fit by the limb row of [section 7.2](Stdlib-Design#72-arithmetic-without-wrapping-intrinsics). When both operands have at least 48 limbs, Karatsuba: split at half of the larger length and recurse. |
 | `divide`, `remainder` | Knuth's Algorithm D in base 2^32. The quotient truncates toward zero and the remainder takes the dividend's sign, matching the integer operators. A single-limb divisor uses the short division loop. A zero divisor traps (reason 1), from the division it performs. |
-| `divide_and_remainder(other) → [BigInteger, BigInteger]` | Both results from one division, as a tuple. |
+| `divide_and_remainder(other) → (BigInteger, BigInteger)` | Both results from one division, as a tuple. |
 | `floor_mod(m)` | Non-negative result for a positive modulus. |
 | `pow(exponent: int)` | Square and multiply. A negative exponent traps. |
 | `gcd(other)` | Euclid's algorithm with `remainder`; the result is non-negative. |

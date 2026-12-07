@@ -30,7 +30,7 @@ The following public declarations are taken from the module source; each links t
   Appends the shortest encoding of `value` to `out`.
 - **VarInt** · [`export let append_with_length = func(out: uint8[list], value: uint64, length: int)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/var-int.nra#L52)
   Appends the encoding of `value` in `length` bytes to `out` (see `encode_with_length`).
-- **VarInt** · [`export let decode = func(bytes: uint8[list], offset: int) -> Result<[uint64, int]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/var-int.nra#L69)
+- **VarInt** · [`export let decode = func(bytes: uint8[list], offset: int) -> Result<(uint64, int)>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/var-int.nra#L69)
   The value encoded at `offset` and the number of bytes it took (RFC 9000 section A.1). A Parse error of kind UnexpectedEnd, at `offset`, when the bytes end inside it; an offset outside the list traps. Tagged `.NoDiscard`.
 <!-- END SOURCE API -->
 

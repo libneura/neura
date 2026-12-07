@@ -47,9 +47,9 @@ The following public declarations are taken from the module source; each links t
   Copies the keys to a new built-in list in insertion order.
 - **StringMap.StringMap** · [`export let values = func -> V[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/string-map.nra#L141)
   Copies the values to a new built-in list in insertion order.
-- **StringMap.StringMap** · [`export let entries = func -> [string, V][list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/string-map.nra#L156)
+- **StringMap.StringMap** · [`export let entries = func -> (string, V)[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/string-map.nra#L156)
   Copies the `[key, value]` tuples to a new built-in list in insertion order.
-- **StringMap.StringMap** · [`export let iterator = func -> Iterator<[string, V]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/string-map.nra#L172)
+- **StringMap.StringMap** · [`export let iterator = func -> Iterator<(string, V)>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/string-map.nra#L172)
   Returns a fail-fast iterator over `[key, value]` tuples in insertion order.
 - **StringMap.StringMap** · [`export let put_all = func(other: StringMap<V>)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/string-map.nra#L176)
   Sets each entry of `other` in its iteration order.
@@ -132,8 +132,8 @@ The **Needs** column names the compiler facilities of [section 3](Stdlib-Design#
 | `require(key) → V` | Traps with `no such element` when the key is absent. | |
 | `set(key, value)` | Associates the value, replacing any previous one. | |
 | `delete(key) → bool` | Removes the key; returns whether it was present. | |
-| `keys()`, `values()`, `entries()` | New built-in lists of `K`, of `V`, and of `[K, V]`, in iteration order. They are copies. | |
-| `iterator()` | Yields `[K, V]`. | |
+| `keys()`, `values()`, `entries()` | New built-in lists of `K`, of `V`, and of `(K, V)`, in iteration order. They are copies. | |
+| `iterator()` | Yields `(K, V)`. | |
 | `put_all(other)` | From a map of the same class, in its iteration order. | |
 | `get(key) → Optional<V>`, `put(key, value) → Optional<V>`, `remove(key) → Optional<V>` | `put` and `remove` return the previous value. | G2 |
 | `for_each(action: (K, V) → void)`, `remove_if(drop: (K, V) → bool) → int` | | G1 |
@@ -232,7 +232,7 @@ Everything here needs T1 except the `Json` value type itself.
 | `Number` | `string`: the number's JSON text |
 | `Text` | `string` |
 | `Array` | A built-in list of `JsonValue` |
-| `Object` | A built-in list of `[string, JsonValue]`, in member order |
+| `Object` | A built-in list of `(string, JsonValue)`, in member order |
 
 - **Objects are member lists.** They keep insertion order in the serialized representation. Lookup is a linear scan. `Json.index(members)` builds a `StringMap<JsonValue>` when callers need repeated lookups.
 - **Numbers keep their text**, so no precision is lost in a round trip. The payload must be valid JSON number text; the writer checks it and traps with `invalid argument: number text` otherwise.

@@ -30,7 +30,7 @@ The following public declarations are taken from the module source; each links t
   The size of the encoded frame. Tagged `.Pure`.
 - **DatagramFrame** · [`export let fits = func(data_length: int, with_length: bool, max_frame_size: uint64) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/datagram-frame.nra#L45)
   True when a frame of this datagram stays within the peer's `max_datagram_frame_size` (zero means the peer does not accept DATAGRAM frames). Tagged `.Pure`.
-- **DatagramFrame** · [`export let decode = func(bytes: uint8[list], offset: int) -> Result<[uint8[list], int]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/datagram-frame.nra#L52)
+- **DatagramFrame** · [`export let decode = func(bytes: uint8[list], offset: int) -> Result<(uint8[list], int)>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/datagram-frame.nra#L52)
   Decodes the DATAGRAM frame at `offset` of a packet payload that ends at `bytes.length`: the data and the offset after the frame. A Parse error when the type is not 0x30 or 0x31 (Syntax) or the bytes end early (UnexpectedEnd). Tagged `.NoDiscard`.
 <!-- END SOURCE API -->
 

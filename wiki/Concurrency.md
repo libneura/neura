@@ -316,7 +316,7 @@ Isolation means there is nothing else to order: two tasks have no other common s
 ```neura
 import Std.Concurrent.Channel as channels;
 
-let [jobs, next_job, jobs_closer] = channels.open<Job>(64);
+let (jobs, next_job, jobs_closer) = channels.open<Job>(64);
 ```
 
 `open<T>(capacity)` returns a `Sender<T>`, a `Receiver<T>`, and a `Closer<T>`. `T` must be transferable; the compiler rejects an element type that is not (`Result<int>`, for example, because `Std.Core.Error` is not transferable; section 5.1 gives the transferable form of an error). A coordinator keeps the closer and hands out the endpoints, so a worker that only receives cannot send or close. `open` is the only way to make an end or the `State` identity the three share: their constructors take a seal internal to the channel module, so a program cannot wrap a channel again as an end of another element type, and a value received always has the type the channel was opened with. All three are transferable handles. A channel is charged to the heap budget when it is opened (section 10.3).

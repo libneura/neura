@@ -277,7 +277,7 @@ set size 1
 
 - Comparators are `func(T, T) -> Std.Core.Ordering.Ordering` (`Less`, `Equal`, `Greater`). Companion `compare` functions fit directly as function values: `int32.compare`, `int64.compare`, `Std.Text.Strings.compare`. `Std.Core.Comparators` has `reversed`, `by_key`, and `then`.
 - Keys and set elements use `===`/`equals` and `hash_code`, so primitives, strings, and classes that override both work as keys. `maps.with_keys<K, V>(hash, same)` supplies custom functions.
-- Iterating a map yields `[K, V]` tuples; read them with `entry[0]` and `entry[1]` (the loop variable cannot be destructured). `keys()`, `values()`, and `entries()` return lists.
+- Iterating a map yields `(K, V)` tuples; read them with `entry[0]` and `entry[1]` (the loop variable cannot be destructured). `keys()`, `values()`, and `entries()` return lists.
 - Modifying a collection while iterating it traps. Collect changes, then apply them, or use `remove_if`.
 - Others: `ArrayDeque`, `LinkedList`, `PriorityQueue` (`create<T>(comparator)`), `TreeSet`, `BitSet`, `IntMap`, `StringMap`, `OrdinalMap`, `ImmutableList`/`Set`/`Map` (`of(...)`), and `Sequence` for lazy `map`/`filter`/`fold` pipelines (`array_list.sequence()`).
 - Collections are not transferable between tasks.
@@ -398,7 +398,7 @@ name: "Ada"
 {"ok":true,"count":3}
 ```
 
-`JsonValue` is `Null | Boolean(bool) | Number(string) | Text(string) | Array(JsonValue[list]) | Object([string, JsonValue][list])`. Numbers keep their text; convert with `number_to_int64` (an `Optional`) or `number_to_float64`. `write_pretty(value, indent)` indents. `Std.Encoding` also has `Utf8`, `Hex`, `Base64`, and `Csv`; `Std.Digest` has `Crc32` and `Sha256`.
+`JsonValue` is `Null | Boolean(bool) | Number(string) | Text(string) | Array(JsonValue[list]) | Object((string, JsonValue)[list])`. Numbers keep their text; convert with `number_to_int64` (an `Optional`) or `number_to_float64`. `write_pretty(value, indent)` indents. `Std.Encoding` also has `Utf8`, `Hex`, `Base64`, and `Csv`; `Std.Digest` has `Crc32` and `Sha256`.
 
 ## Time
 

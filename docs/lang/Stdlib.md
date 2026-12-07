@@ -5,7 +5,7 @@ This page specifies the Neura standard library's source modules, contracts, and 
 ## 1. How to read this page
 
 - **Syntax is not specified here.** This page describes behavior, data layout, and algorithms in prose and tables. It contains no Neura source.
-- **Member notation.** Tables write a member as `name(parameter: Type, ...) → Result`. A function type is written `(A, B) → R`. A tuple type is written `[A, B]`, as in the language. This is documentation notation.
+- **Member notation.** Tables write a member as `name(parameter: Type, ...) → Result`. A function type is written `(A, B) → R`. A tuple type is written `(A, B)`, as in the language. This is documentation notation.
 - **Names.** Module, type, and member names on this page are the names in `stdlib/`. They follow the [coding style](../style/CodingStyle.md). No member is named with a keyword ([section 15](#15-names)).
 - **Dependency labels.** Labels such as G1 and T1 point to the compiler facilities of [section 3](#3-language-facilities) that an API uses. Host bindings also require registered providers.
 - **Sizes and indices** are `int` (`int32`), matching the built-in `length`. Hash codes are `uint32`.
@@ -68,7 +68,7 @@ Strings are immutable UTF-8 with byte length bounded by `int`. The language supp
 | `text.byte_length` | Byte count as `int`. |
 | `text.byte_at(index)` | One `uint8` at the checked byte index. |
 | `text.slice(start, end)` | Half-open byte range. Both endpoints must be UTF-8 boundaries; the endpoint at the end of the string is allowed. |
-| `string.from_utf8(bytes)` | Copies a `uint8[]` or `uint8[list]` and returns `[bool, string]`. Invalid UTF-8 returns `[false, ""]`; empty valid input returns `[true, ""]`. The library maps validation failure to its documented encoding error. |
+| `string.from_utf8(bytes)` | Copies a `uint8[]` or `uint8[list]` and returns `(bool, string)`. Invalid UTF-8 returns `(false, "")`; empty valid input returns `(true, "")`. The library maps validation failure to its documented encoding error. |
 | `==`, `!=` | Compare UTF-8 bytes without normalization. |
 
 These operations supply the substrate for `Std.Text`, parsing, encodings, and string-keyed collections.
@@ -315,7 +315,7 @@ The loop form depends on the source value.
 | For-each directly over the collection | Yes | Lowers to the iterator protocol when the source implements `Iterable<T>`. Every public collection, `Sequence`, and `IntRange` implement it; `tests/stdlib/for-each` loops over each one. |
 
 - **Iteration does not allocate per element.** `has_next` and `next` stay two calls. A single `next` returning `Optional<T>` would read well with `match`, but it would allocate an enum value for every element.
-- **Map iteration yields tuples.** A map's iterator returns `[K, V]`. The tuple is an immutable snapshot of the entry, which is an immutable snapshot of one association.
+- **Map iteration yields tuples.** A map's iterator returns `(K, V)`. The tuple is an immutable snapshot of the entry, which is an immutable snapshot of one association.
 - **No removal through iterators.** Collections remove in bulk with `remove_if` and `retain_if`.
 - **Fail-fast iterator objects.** A wrapper over a single built-in list uses that list's `uint64` structural version. Other mutable collections use a `uint64` modification count and increment it after each structural change. An iterator records its version when created. `has_next` and `next` compare first and trap on a difference. Replacing an element by index or replacing the value for an existing key is not structural.
 - The iteration order of every collection is specified in section 9.
@@ -359,7 +359,7 @@ These are the intended source-module contracts. Compiler support for the operati
 | `ArrayList`, `LinkedList` | As lists | No | Yes | `MutableList`; `LinkedList` also `Deque` |
 | `ArrayDeque`, `PriorityQueue` | Identity | No | Yes | `Deque` or `Queue` |
 | `HashSet`, `TreeSet`, `BitSet` | As sets | No | Yes | `MutableSet`; `TreeSet` also `SortedSet` |
-| `HashMap`, `TreeMap`, `OrdinalMap` | As maps | No | Yes, of `[K, V]` | `MutableMap`; `TreeMap` also `SortedMap` |
+| `HashMap`, `TreeMap`, `OrdinalMap` | As maps | No | Yes, of `(K, V)` | `MutableMap`; `TreeMap` also `SortedMap` |
 | `BigInteger`, `BigDecimal`, `Duration`, `Instant`, the calendar types, `Path`, `Uuid` | Yes, by value | `compare_to` member | No | `Comparable` |
 | `RegexFlags`, `RegexMatch`, `Regex` | By value | No | No | |
 | `StringBuilder`, `ByteBuffer` | Current byte sequence | No | No | |
@@ -470,7 +470,7 @@ Use `nil` for an internal absent reference when it cannot be confused with a rea
 
 The [`Std.Core.Pointer` module](Neura0.3.1.md#stdcorepointer) gives a `Cell<T>` a managed mutable view and a read-only view for deeply immutable values. `ListPointer<T>` provides bounded, mutable views over arrays and lists. The views keep their storage reachable and do not expose addresses. `SharedPointer<T>` shares a target between owner claims that end with `release` or `close`, and `WeakPointer<T>` upgrades until the target expires. `SoftPointer<T>` keeps a target available as a cache after its last owner claim ends, until it is cleared or the runtime drops it at the heap limit. `AtomicPointer<T>` replaces a shared immutable target atomically, and `LockedPointer<T>` guards state that tasks reach one at a time. `UniquePointer<T>` is the one owner of its target: the compiler checks that a moved owner is not used again, that a callback does not keep the target it is lent, and that a `with_read` callback does not change it; a borrow of an owner in a field is checked when it runs.
 
-`Pair`, `Entry`, and `Boxed` do not exist: a pair is the native tuple `[A, B]` (`partition` returns `[ArrayList<T>, ArrayList<T>]`, `divide_and_remainder` returns `[BigInteger, BigInteger]`, `enumerate` yields `[int, T]`, and `zip` yields `[T, U]`), and a map entry is the tuple `[K, V]`. No API on this page takes an `Object`.
+`Pair`, `Entry`, and `Boxed` do not exist: a pair is the native tuple `(A, B)` (`partition` returns `(ArrayList<T>, ArrayList<T>)`, `divide_and_remainder` returns `(BigInteger, BigInteger)`, `enumerate` yields `(int, T)`, and `zip` yields `(T, U)`), and a map entry is the tuple `(K, V)`. No API on this page takes an `Object`.
 
 Named types are kept where the name carries a contract a tuple cannot: `RegexMatch` (group lookup by name), `FileMetadata` (three fields of unrelated types that will grow), and the value classes of `Std.Time`.
 
@@ -616,7 +616,7 @@ All of `Strings` needs T1. String operations are functions that take the string 
 | `scalar_at(s, offset) → uint32` | Decodes the character starting at `offset`. |
 | `is_boundary(s, offset) → bool` | True for 0, for the byte length, and for any offset whose byte is not a continuation byte. False out of range. |
 | `scalars(s)` | A built-in list of `uint32`: the scalar values in order. For-each works on it directly. |
-| `scalar_offsets(s)` | A built-in list of `[int, uint32]`: each starting offset with its scalar value. |
+| `scalar_offsets(s)` | A built-in list of `(int, uint32)`: each starting offset with its scalar value. |
 | `slice(s, start, end) → string`, `slice_from(s, start) → string` | Both ends on boundaries, `start` not above `end`. |
 | `equals(a, b) → bool`, `hash(s) → uint32`, `compare(a, b) → Ordering` | [Sections 5.2](#52-equality-hashing-and-text) and [5.3](#53-ordering). |
 | `starts_with(s, prefix)`, `ends_with(s, suffix)`, `contains(s, needle)` `→ bool` | The empty string is a prefix, suffix, and substring of every string. |
@@ -814,8 +814,8 @@ The **Needs** column names the compiler facilities of [section 3](#3-language-fa
 | `require(key) → V` | Traps with `no such element` when the key is absent. | |
 | `set(key, value)` | Associates the value, replacing any previous one. | |
 | `delete(key) → bool` | Removes the key; returns whether it was present. | |
-| `keys()`, `values()`, `entries()` | New built-in lists of `K`, of `V`, and of `[K, V]`, in iteration order. They are copies. | |
-| `iterator()` | Yields `[K, V]`. | |
+| `keys()`, `values()`, `entries()` | New built-in lists of `K`, of `V`, and of `(K, V)`, in iteration order. They are copies. | |
+| `iterator()` | Yields `(K, V)`. | |
 | `put_all(other)` | From a map of the same class, in its iteration order. | |
 | `get(key) → Optional<V>`, `put(key, value) → Optional<V>`, `remove(key) → Optional<V>` | `put` and `remove` return the previous value. | G2 |
 | `for_each(action: (K, V) → void)`, `remove_if(drop: (K, V) → bool) → int` | | G1 |
@@ -1005,7 +1005,7 @@ Map<K, V> ── MutableMap<K, V>
 
 - Read-only and mutable interfaces are separate. A function that only reads takes the read-only interface, and no member simulates immutability by trapping.
 - Members that need only other members (`is_empty`, `first`, `contains_all`, `for_each`) become default methods written once in the interface.
-- `ImmutableList<T>`, `ImmutableSet<T>`, and `ImmutableMap<K, V>` are classes that copy their contents at construction and implement only the read-only interfaces. Their module functions `of` take a built-in list (for the map, a list of `[K, V]`; a duplicate key traps). They hold their contents in a list or a library collection, so they are not marked `#Immutable` and are not transferable.
+- `ImmutableList<T>`, `ImmutableSet<T>`, and `ImmutableMap<K, V>` are classes that copy their contents at construction and implement only the read-only interfaces. Their module functions `of` take a built-in list (for the map, a list of `(K, V)`; a duplicate key traps). They hold their contents in a list or a library collection, so they are not marked `#Immutable` and are not transferable.
 - Members that an interface declares, such as `size()` and `is_empty()`, stay methods in every class, because an interface cannot require an [accessor](Types.md#accessors); `ArrayList.items()` stays a method with them. The immutable classes and `Sequence` are `#Final` and `#NoDiscard`, and every query that returns an `Optional` (`get`, `first_or_none`, `peek`, `floor`, and the like) is `#NoDiscard` ([Tags](Tags.md)).
 - `Lists.same_elements`, `Sets.same_elements`, and `Maps.same_entries` compare collections of different classes through the read-only interfaces. They also need G3.
 - For-each accepts an `Iterable<T>` through G5.
@@ -1045,8 +1045,8 @@ A sequence is two native function values, and each operation is a closure over t
 | --- | --- |
 | `map<U>(f)`, `filter(keep)`, `flat_map<U>(f: (T) → U[list])` | |
 | `take(n)`, `skip(n)`, `take_while(test)`, `skip_while(test)` | A negative `n` traps. `take` stops pulling after `n` elements. |
-| `enumerate() → Sequence<[int, T]>` | Each element with its position from 0. |
-| `zip<U>(other: Sequence<U>) → Sequence<[T, U]>` | Ends with the shorter input. |
+| `enumerate() → Sequence<(int, T)>` | Each element with its position from 0. |
+| `zip<U>(other: Sequence<U>) → Sequence<(T, U)>` | Ends with the shorter input. |
 | `chain(other: Sequence<T>)`, `peek(action)` | |
 | `chunked(n)`, `windowed(n)` | Sequences of built-in lists, each list new. `n` below 1 traps. |
 | `sorted(c)`, `reversed()` | Buffer the whole input when first pulled. `sorted` is stable. |
@@ -1055,7 +1055,7 @@ A sequence is two native function values, and each operation is a closure over t
 | Terminal | Behavior |
 | --- | --- |
 | `to_list()`, `to_array_list()` | A built-in list; an `ArrayList<T>`. |
-| `partition(test) → [ArrayList<T>, ArrayList<T>]` | Matching elements first. |
+| `partition(test) → (ArrayList<T>, ArrayList<T>)` | Matching elements first. |
 | `fold<A>(initial: A, f: (A, T) → A) → A` | Left to right. |
 | `count() → int`, `for_each(action)` | `count` traps (reason 1) beyond the `int` range. |
 | `any(test)`, `all(test)`, `none(test)` `→ bool` | Stop at the first deciding element. |
@@ -1091,7 +1091,7 @@ An immutable arbitrary-precision integer. Its magnitude is a list of limbs, so t
 | `add`, `subtract` | Limb-wise with carry or borrow held in `uint64`; signs handled by comparing magnitudes. |
 | `multiply` | Schoolbook with `uint64` partial products, which fit by the limb row of [section 7.2](#72-arithmetic-without-wrapping-intrinsics). When both operands have at least 48 limbs, Karatsuba: split at half of the larger length and recurse. |
 | `divide`, `remainder` | Knuth's Algorithm D in base 2^32. The quotient truncates toward zero and the remainder takes the dividend's sign, matching the integer operators. A single-limb divisor uses the short division loop. A zero divisor traps (reason 1), from the division it performs. |
-| `divide_and_remainder(other) → [BigInteger, BigInteger]` | Both results from one division, as a tuple. |
+| `divide_and_remainder(other) → (BigInteger, BigInteger)` | Both results from one division, as a tuple. |
 | `floor_mod(m)` | Non-negative result for a positive modulus. |
 | `pow(exponent: int)` | Square and multiply. A negative exponent traps. |
 | `gcd(other)` | Euclid's algorithm with `remainder`; the result is non-negative. |
@@ -1361,7 +1361,7 @@ Everything here needs T1 except the `Json` value type itself.
 | `Number` | `string`: the number's JSON text |
 | `Text` | `string` |
 | `Array` | A built-in list of `JsonValue` |
-| `Object` | A built-in list of `[string, JsonValue]`, in member order |
+| `Object` | A built-in list of `(string, JsonValue)`, in member order |
 
 - **Objects are member lists.** They keep insertion order in the serialized representation. Lookup is a linear scan. `Json.index(members)` builds a `StringMap<JsonValue>` when callers need repeated lookups.
 - **Numbers keep their text**, so no precision is lost in a round trip. The payload must be valid JSON number text; the writer checks it and traps with `invalid argument: number text` otherwise.
@@ -1596,7 +1596,7 @@ The modules of `Std.Concurrent` are implemented. [Concurrency](Concurrency.md) s
 | --- | --- |
 | `Task` | `Task<T>` is what `spawn` returns. `join()` waits until the task has finished and returns its result; joining again returns the same value, and a join is never cancelled. `is_finished()` never waits. A handle is scope-bound: it cannot leave the `scope` block that started its task. |
 | `Scope` | The handle that `scope (name) { ... }` binds. `cancel()` requests cancellation of the scope's tasks and all their descendants; it is idempotent, cannot be undone, wakes their parked operations, and never interrupts a running task. `is_cancelled()` reports a request made by `cancel` or by the deadline. `cancel_after(duration)` and `cancel_at(instant)` set a deadline on the monotonic clock and return `Result<Unit>`, an `Err` of kind `CapabilityDenied` when the clock is denied. `deadline()` is the monotonic reading at which the tasks are cancelled, the earlier of the scope's own deadline and the one it inherited, as an `Optional<Duration>`. Scope-bound. |
-| `Channel` | `open<T>(capacity)` returns `[Sender<T>, Receiver<T>, Closer<T>]`, the three ends of one bounded FIFO channel of a transferable `T`. Capacity 0 is a rendezvous; a negative capacity traps with `invalid argument: capacity`. `send(value)` parks while the buffer is full and returns `SendOutcome`: `Sent`, `Closed`, or `Cancelled`. `receive()` parks while the channel is empty and open and returns `Received<T>`: `Value(T)`, `Closed`, or `Cancelled`. `try_send` (`Sent`, `Full`, `Closed`) and `try_receive` (`Value(T)`, `Empty`, `Closed`) never park. `close()` is idempotent: later sends report `Closed`, parked senders wake with `Closed` and their values are not delivered, and receivers see `Closed` once the buffer is empty. |
+| `Channel` | `open<T>(capacity)` returns `(Sender<T>, Receiver<T>, Closer<T>)`, the three ends of one bounded FIFO channel of a transferable `T`. Capacity 0 is a rendezvous; a negative capacity traps with `invalid argument: capacity`. `send(value)` parks while the buffer is full and returns `SendOutcome`: `Sent`, `Closed`, or `Cancelled`. `receive()` parks while the channel is empty and open and returns `Received<T>`: `Value(T)`, `Closed`, or `Cancelled`. `try_send` (`Sent`, `Full`, `Closed`) and `try_receive` (`Value(T)`, `Empty`, `Closed`) never park. `close()` is idempotent: later sends report `Closed`, parked senders wake with `Closed` and their values are not delivered, and receivers see `Closed` once the buffer is empty. |
 | `Cancellation` | What the running task can ask about itself. `requested()` is whether cancellation was requested for the scope that started the task or for any scope above it; the root task is never cancelled. `remaining()` is the time to the task's deadline as an `Optional<Duration>`, negative once it has passed, and `None` when the task has no deadline or the clock cannot be read. |
 | `Timer` | A one-shot timer on the monotonic clock. `after(duration)` and `at(instant)` return `Result<Timer>`, an `Err` when the clock is denied. `wait()` parks until the timer has fired and returns `TimerOutcome`: `Fired`, or `Cancelled` when the task's scope is cancelled first. A `wait` can be a `select` arm, which is how a select gives up on its other arms after a time. |
 | `Tasks` | Helpers that run a list of calls as tasks and combine the results; a call is a function value of no arguments. `all<T>(calls) -> T[list]` returns the results in the order of the calls. `all_ok<T>(calls) -> Result<T[list]>` returns the values in call order when every call returns `Ok`, and otherwise the first `Err` in completion order. `first_ok<T>(calls) -> Result<T>` returns the first `Ok` in completion order, or the `Err` of the call that completed last. `all_ok` and `first_ok` cancel the calls still running, and every helper waits for all of its calls before it returns. An `Err` made by a helper has the code `tasks.cancelled` (the calling task was cancelled while it waited) or `tasks.empty` (`first_ok` of no calls). The helpers take and return lists, not arrays. |

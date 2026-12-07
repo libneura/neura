@@ -160,7 +160,7 @@ let (a, b) = (1, 2);                                      // one value: the tupl
 ```
 
 - Two or more values: one per name (`E0436` otherwise), evaluated left to right before any name is bound. An annotation must be a tuple type (`E0437`).
-- Destructuring works with `let` and `const`, in blocks and at file level, not as a module or class member. `last` does not destructure (`E0536`): use `const [a, b] = ...;`.
+- Destructuring works with `let` and `const`, in blocks and at file level, not as a module or class member. `last` does not destructure (`E0536`): use `const (a, b) = ...;`.
 
 ## Anonymous classes
 

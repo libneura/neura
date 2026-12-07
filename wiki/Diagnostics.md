@@ -99,6 +99,7 @@ Errors about declarations, scopes, and name resolution.
 | [E0273](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0273.md) | retired dot modifier |
 | [E0274](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0274.md) | modifier written twice or in a combination that does not apply |
 | [E0275](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0275.md) | retired import expression |
+| [E0276](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0276.md) | retired tuple in square brackets |
 | [E0277](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0277.md) | retired 'not' operator |
 | [E0278](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0278.md) | retired conditional operator |
 | [E0279](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0279.md) | retired 'return if' arrows |
@@ -107,6 +108,7 @@ Errors about declarations, scopes, and name resolution.
 | [E0282](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0282.md) | retired 'using' binding without 'const' |
 | [E0283](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0283.md) | retired 'new with' |
 | [E0284](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0284.md) | reserved word used as a name |
+| [E0288](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0288.md) | retired tuple literal in square brackets |
 | [E0289](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0289.md) | block arm of an if expression |
 | [E0290](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0290.md) | retired character literal |
 | [E0291](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0291.md) | retired 'is not' |

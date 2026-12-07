@@ -26,9 +26,9 @@ The following public declarations are taken from the module source; each links t
   The kind the set was validated for.
 - **SocketOptions.SocketOptions** · [`export last multipath: bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/socket-options.nra#L59)
   True when the socket is created with Multipath TCP (`IPPROTO_MPTCP`).
-- **SocketOptions.SocketOptions** · [`export let init = func(for_kind: SocketKind, settings: [int, int64][list], uses_multipath: bool)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/socket-options.nra#L64)
+- **SocketOptions.SocketOptions** · [`export let init = func(for_kind: SocketKind, settings: (int, int64)[list], uses_multipath: bool)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/socket-options.nra#L64)
   Use `SocketOptionsBuilder.build` or `none`.
-- **SocketOptions.SocketOptions** · [`export let settings = func -> [int, int64][list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/socket-options.nra#L74)
+- **SocketOptions.SocketOptions** · [`export let settings = func -> (int, int64)[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/socket-options.nra#L74)
   The option numbers and values in option-number order (the numbers of `neura.net.option.set`: 1 `SO_REUSEADDR` through 12 `SO_BROADCAST`; booleans are 0 or 1, the user timeout is in milliseconds and the keepalive timers in seconds). A copy. Tagged `.NoDiscard`.
 - **SocketOptions.SocketOptions** · [`export let is_empty = func -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/socket-options.nra#L84)
   True when no option is set and multipath is off, so applying needs no host call. Tagged `.Pure`.

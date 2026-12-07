@@ -103,7 +103,7 @@ export let Call = module (
             Optional.Some(span) => timeouts.format(span),
             Optional.None => "none",
         }
-        + ")";
+            + ")";
     );
 
     /// @brief A unary request with one message.

@@ -78,7 +78,7 @@ export let TraceContext = module (
             Optional.Some(p) => p.to_header(),
             Optional.None => "no parent",
         }
-        + ", " + state.to_header() + ", " + baggage.to_string() + ")";
+            + ", " + state.to_header() + ", " + baggage.to_string() + ")";
     );
 
     /// @brief An empty context: no parent, state or baggage.

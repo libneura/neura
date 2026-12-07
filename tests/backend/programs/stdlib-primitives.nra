@@ -23,7 +23,7 @@ let Primitives = module:program.Entry (
         check(text.slice(3, 7) == "🙂");
         check(text.slice(7, 7) == "");
         check(text != "A");
-        check(text == "A" or "Aé🙂");
+        check(text == "A" || text == "Aé🙂");
         check("é" != "é");
 
         let (valid, decoded) = string.from_utf8([65, 195, 169]);

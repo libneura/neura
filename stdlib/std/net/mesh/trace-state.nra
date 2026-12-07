@@ -215,7 +215,7 @@ export let TraceState = module (
         return unless ((first >= 97 && first <= 122) || (first >= 48 && first <= 57)) false;
         for (let i = 1; i < key.byte_length; i++) {
             last b = key.byte_at(i);
-            return unless ((b >= 97 && b <= 122) || (b >= 48 && b <= 57) || b == 95 or 45 or 42 or 47 or 64) false;
+            return unless ((b >= 97 && b <= 122) || (b >= 48 && b <= 57) || b == 95 || b == 45 || b == 42 || b == 47 || b == 64) false;
         }
         return true;
     };

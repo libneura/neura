@@ -195,7 +195,7 @@ export let Urn = module (
             });
         }
         last first = component.byte_at(0);
-        if (first == 47 or 63) {
+        if (first == 47 || first == 63) {
             return Result<int>.Err(Error.Parse {
                 kind: ParseErrorKind.Syntax, offset: start, message: name .. " starts with '/' or '?'"
             });

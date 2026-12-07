@@ -30,13 +30,16 @@ let Operators = module:program.Entry (
     };
 
     export override let main = func(args: string[]) -> program.ExitCode {
-        if (subject() == change_subject() or 2 or 3 or fail() && reads == 1 && current == 2) {
+        const chain_subject = subject();
+        if ((chain_subject == change_subject() || chain_subject == 2 || chain_subject == 3 || chain_subject == fail()) && reads == 1 && current == 2) {
             console.print_line("or captures the subject and short-circuits");
         }
-        if (subject() == 1 and fail() || reads == 2) {
+        const chain_subject2 = subject();
+        if ((chain_subject2 == 1 && chain_subject2 == fail()) || reads == 2) {
             console.print_line("and stops at the first false comparison");
         }
-        if (subject() >= 0 and 1 and 2 && reads == 3) {
+        const chain_subject3 = subject();
+        if (chain_subject3 >= 0 && chain_subject3 >= 1 && chain_subject3 >= 2 && reads == 3) {
             console.print_line("and requires each comparison");
         }
         if (bit_ops(12, 5, -3) && (wide_shift(1, 63) == 9223372036854775808) &&

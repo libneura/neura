@@ -588,7 +588,7 @@ export let Uri = module (
         for (let i = 0; i < end; i++) {
             last b = text.byte_at(i);
             last alpha = (b >= 65 && b <= 90) || (b >= 97 && b <= 122);
-            if (!alpha && (i == 0 || !((b >= 48 && b <= 57) || b == 43 or 45 or 46))) {
+            if (!alpha && (i == 0 || !((b >= 48 && b <= 57) || b == 43 || b == 45 || b == 46))) {
                 return i;
             }
         }
@@ -622,7 +622,7 @@ export let Uri = module (
             return false;
         }
         last first = inside.byte_at(0);
-        if (first == 118 or 86) {
+        if (first == 118 || first == 86) {
             // IPvFuture = "v" 1*HEXDIG "." 1*( unreserved / sub-delims / ":" )
             let i = 1;
             while (i < length && percent.hex_value(inside.byte_at(i)) >= 0) {
@@ -735,7 +735,7 @@ export let Uri = module (
     let kind_of_host = func(h: string) -> HostKind {
         if (h.byte_length > 1 && h.byte_at(0) == 91) {
             last first = h.byte_at(1);
-            return if (first == 118 or 86) HostKind.IpFuture else HostKind.Ipv6;
+            return if (first == 118 || first == 86) HostKind.IpFuture else HostKind.Ipv6;
         }
         return if (is_ipv4(h)) HostKind.Ipv4 else HostKind.RegName;
     };

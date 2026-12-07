@@ -227,7 +227,7 @@ export let Pool = module (
         let decide_status = func(request: http.ClientRequest, attempt: int, response: http.Response, now: clocks.Clock)
             -> RetryDecision {
             last status = response.status;
-            if (!(status == 429 or 502 or 503 or 504) || !is_repeatable(request)) {
+            if (!(status == 429 || status == 502 || status == 503 || status == 504) || !is_repeatable(request)) {
                 return RetryDecision.Stop;
             }
             match (retry_after(response, now)) {

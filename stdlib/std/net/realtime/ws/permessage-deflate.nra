@@ -393,7 +393,7 @@ export let PermessageDeflate = module (
     /// @brief The value 8 to 15 written without leading zeros, or 0 for anything else.
     let window_bits = func(value: Optional<string>) -> int => match (value) {
         Optional.None => 0,
-        Optional.Some(text) => if (text == "8" or "9" or "10" or "11" or "12" or "13" or "14" or "15")
+        Optional.Some(text) => if (text == "8" || text == "9" || text == "10" || text == "11" || text == "12" || text == "13" || text == "14" || text == "15")
             parse_small(text) else 0,
     };
 

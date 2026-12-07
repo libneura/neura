@@ -239,7 +239,7 @@ export let Framing = module (
                 return Result<Optional<Frame>>.Ok(Optional<Frame>.None);
             }
             last flags = buffer[offset] as int;
-            last valid = flags == 0 or 1 || (web && flags == 128 or 129);
+            last valid = flags == 0 || flags == 1 || (web && (flags == 128 || flags == 129));
             return unless (valid) fail(status.Code.Internal, "invalid message flags " .. flags.to_string());
             let length: uint64 = 0;
             for (let i = 1; i < PrefixSize; i++) {

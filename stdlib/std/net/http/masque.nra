@@ -253,7 +253,7 @@ export let Masque = module (
     /// @brief Whether `b` is unreserved (RFC 3986 section 2.3).
     .[Pure, ThreadSafe]
     let is_unreserved = func(b: uint8) -> bool =>
-        (b >= 48 && b <= 57) || (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || b == 45 or 46 or 95 or 126;
+        (b >= 48 && b <= 57) || (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || b == 45 || b == 46 || b == 95 || b == 126;
 
     /// @brief A non-empty printable-ASCII host without `%`, `[`, `]`, `/` or `*`.
     .[Pure, ThreadSafe]
@@ -263,7 +263,7 @@ export let Masque = module (
         }
         for (let i = 0; i < host.byte_length; i++) {
             last b = host.byte_at(i);
-            if (b <= 32 || b >= 127 || b == 37 or 91 or 93 or 47 or 42) {
+            if (b <= 32 || b >= 127 || b == 37 || b == 91 || b == 93 || b == 47 || b == 42) {
                 return false;
             }
         }

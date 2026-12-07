@@ -186,5 +186,5 @@ export let Status = module (
     /// 301, 308, 404, 405, 410, 414, 501.
     .[Pure, ThreadSafe]
     export let is_heuristically_cacheable = func(code: int) -> bool =>
-        code == 200 or 203 or 204 or 206 or 300 or 301 or 308 or 404 or 405 or 410 or 414 or 501;
+        code == 200 || code == 203 || code == 204 || code == 206 || code == 300 || code == 301 || code == 308 || code == 404 || code == 405 || code == 410 || code == 414 || code == 501;
 );

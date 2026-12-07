@@ -312,13 +312,13 @@ One subject compared against several alternatives, evaluated once:
 <!-- example: check -->
 ```neura
 let classify = func(x: int, y: int) -> string {
-    if (x == 0 or 1 or 2) {             // x equals any of them
+    if (x == 0 || x == 1 || x == 2) {             // x equals any of them
         return "small";
     }
-    if (x != 3 and 4) {                 // x differs from both
+    if (x != 3 && x != 4) {                 // x differs from both
         return "not three or four";
     }
-    if (x == y + 1 or y - 1 && y > 0) {  // alternatives can be arithmetic
+    if ((x == y + 1 || x == y - 1) && y > 0) {  // alternatives can be arithmetic
         return "neighbor";
     }
     return "other";

@@ -78,7 +78,7 @@ export let EventLoop = module (
         if (backend == EventLoopBackend.Epoll) {
             return linux;
         }
-        return if (backend == EventLoopBackend.Kqueue) platform.system == "macos" or "freebsd" or "openbsd" or "netbsd" or "dragonfly"
+        return if (backend == EventLoopBackend.Kqueue) (platform.system == "macos" || platform.system == "freebsd" || platform.system == "openbsd" || platform.system == "netbsd" || platform.system == "dragonfly")
             else true;
     };
 

@@ -116,7 +116,7 @@ export let Status = module (
         if (http_status == 404) {
             return Code.Unimplemented;
         }
-        return if (http_status == 429 or 502 or 503 or 504) Code.Unavailable
+        return if (http_status == 429 || http_status == 502 || http_status == 503 || http_status == 504) Code.Unavailable
             else Code.Unknown;
     };
 

@@ -30,13 +30,13 @@ export let PercentEncoding = module (
     .[Pure, ThreadSafe]
     export let is_unreserved = func(b: uint8) -> bool {
         return if ((b >= 65 && b <= 90) || (b >= 97 && b <= 122) || (b >= 48 && b <= 57)) true
-            else b == 45 or 46 or 95 or 126;
+            else (b == 45 || b == 46 || b == 95 || b == 126);
     };
 
     /// @brief Tests whether a byte is one of the sub-delims `!$&'()*+,;=` (RFC 3986 section 2.2).
     .[Pure, ThreadSafe]
     export let is_sub_delim = func(b: uint8) -> bool =>
-        b == 33 or 36 or 38 or 39 or 40 or 41 or 42 or 43 or 44 or 59 or 61;
+        b == 33 || b == 36 || b == 38 || b == 39 || b == 40 || b == 41 || b == 42 || b == 43 || b == 44 || b == 59 || b == 61;
 
     /// @brief Tests whether the set keeps the byte unencoded.
     .[Pure, ThreadSafe]
@@ -47,11 +47,11 @@ export let PercentEncoding = module (
             EncodeSet.RegName => is_unreserved(b) || is_sub_delim(b),
             EncodeSet.PathSegment => is_pchar(b),
             EncodeSet.Path => is_pchar(b) || b == 47,
-            EncodeSet.Query => is_pchar(b) || b == 47 or 63,
-            EncodeSet.QueryComponent => (is_pchar(b) || b == 47 or 63) && !(b == 38 or 61 or 43),
-            EncodeSet.Fragment => is_pchar(b) || b == 47 or 63,
+            EncodeSet.Query => is_pchar(b) || b == 47 || b == 63,
+            EncodeSet.QueryComponent => (is_pchar(b) || b == 47 || b == 63) && !(b == 38 || b == 61 || b == 43),
+            EncodeSet.Fragment => is_pchar(b) || b == 47 || b == 63,
             EncodeSet.Form => (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || (b >= 48 && b <= 57)
-                || b == 42 or 45 or 46 or 95,
+                || b == 42 || b == 45 || b == 46 || b == 95,
         };
     };
 
@@ -180,7 +180,7 @@ export let PercentEncoding = module (
     // Internal helpers.
 
     /// @brief pchar without its percent-encoded form: unreserved, sub-delims, `:`, `@`.
-    let is_pchar = func(b: uint8) -> bool => is_unreserved(b) || is_sub_delim(b) || b == 58 or 64;
+    let is_pchar = func(b: uint8) -> bool => is_unreserved(b) || is_sub_delim(b) || b == 58 || b == 64;
 
     /// @brief Appends `%` and the byte's two uppercase hex digits.
     let append_triplet = func(output: uint8[list], b: uint8) {

@@ -575,7 +575,7 @@ export let Json = module (
                     continue;
                 }
                 let decoded: uint8 = 0;
-                if (e == 34 or 92 or 47) {
+                if (e == 34 || e == 92 || e == 47) {
                     decoded = e;
                 } else if (e == 98) {
                     decoded = 8;
@@ -907,7 +907,7 @@ export let Json = module (
                 out.append(b);
             } else {
                 out.append(92);
-                if (b == 34 or 92) {
+                if (b == 34 || b == 92) {
                     out.append(b);
                 } else if (b == 8) {
                     out.append(98);

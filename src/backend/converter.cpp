@@ -4362,11 +4362,11 @@ std::string describe_value_type(const IrType& type) {
         return describe_value_type(type.arguments.front()) + (type.kind == TypeKind::Array ? "[]" : "[list]");
     }
     if (type.kind == TypeKind::Tuple) {
-        std::string text = "[";
+        std::string text = "(";
         for (std::size_t i = 0; i < type.arguments.size(); ++i) {
             text += (i == 0 ? "" : ", ") + describe_value_type(type.arguments[i]);
         }
-        return text + "]";
+        return text + (type.arguments.size() == 1 ? ",)" : ")");
     }
     return type.name;
 }

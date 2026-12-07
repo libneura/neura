@@ -153,7 +153,7 @@ Every message and code below was produced by `neura check --error-format=short` 
 | `E0202` `expected '{'` | Every `if`/`while`/`for` body needs braces. |
 | `E0202` `expected ':'` | Lambda parameters need types: `func(x: int) -> int => x + 1`. |
 | `E0203` `expected ']'` | `new int[5]` does not exist; use a literal, a range, or `Lists.filled<T>(n, v)`. |
-| `E0101` `invalid character '''` | No character literals; use strings or `uint32` scalars. |
+| `E0290` `a character literal is retired` | Write the byte literal `b'A'`, or `b'A' as T` for another integer type; `neura check --fix` writes it. |
 | `E0105` `unexpected character after numeric literal` | No hex (`0xFF`) or `_` separators; write decimal. |
 
 **Names and types**

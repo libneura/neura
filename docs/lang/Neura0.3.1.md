@@ -196,6 +196,10 @@ A conditional value is written `if (c) a else b` ([Conditional values](CoreLangu
 
 A return that happens only when a condition is false is written `return unless (g) v;` ([Return forms](CoreLanguage.md#return-forms)): the guard first, in parentheses, then the value, which a `void` function omits (`return unless (done);`, new in 0.3.1). The guard after the value, `return v unless g;`, is retired, as [E0280](../diagnostics/E0280.md); `neura check --fix` writes the new form, and a program builds the same image with either spelling. After `return`, `unless` begins a guard; directly before the `;` it is read as a name, so a binding called `unless` is reported where it is declared ([E0284](../diagnostics/E0284.md)).
 
+## Byte literals
+
+A byte is written `b'A'` ([Byte literals](CoreLanguage.md#byte-literals)), a `byte` wherever it stands; it does not widen, so an `int32` is written `b'A' as int32`. The escapes are `\n`, `\r`, `\t`, `\0`, `\\`, `\'`, `\"` and `\xHH`; a `\u` escape is [E0261](../diagnostics/E0261.md). The character literal `'A'` of 0.3.0 is retired: every one is [E0290](../diagnostics/E0290.md), reported with the file's other errors whether or not lowering reaches it. `neura check --fix` writes `b'A'` where the literal was a `byte` and `b'A' as T` where its context made it another integer type `T`, in parentheses under a prefix operator, and a program builds the same image with either spelling. A literal that lowering did not type, or that is the default of a parameter that is not a `byte`, has no fix.
+
 ## `using (const ...)`
 
 A `using` statement binds its resource with `const`: `using (const name = value) { ... }` ([using](CoreLanguage.md#using)), and an annotation, `using (const name: Type = value)`, which the form had not accepted, gives the value an expected type. `let` or `last` there is E0220, with a fix that writes `const`. The form without the word is retired, as [E0282](../diagnostics/E0282.md); `neura check --fix` writes `const ` before the name, and a program builds the same image with either spelling.

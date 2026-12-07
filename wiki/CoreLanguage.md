@@ -7,7 +7,7 @@ This page defines the core of the language: bindings, functions, control flow, t
 
 ## Source and bindings
 
-Source files are UTF-8; `//` introduces a comment through the end of the line. Identifiers use letters, digits and underscores and cannot start with a digit. Keywords and the [reserved words](#reserved-words) are not names. A binding is introduced by `let`, `const`, or `last`, with an optional type annotation, and ends with `;`. String and character literals have the [escapes](#escapes) below; the exact Unicode identifier rules remain open.
+Source files are UTF-8; `//` introduces a comment through the end of the line. Identifiers use letters, digits and underscores and cannot start with a digit. Keywords and the [reserved words](#reserved-words) are not names. A binding is introduced by `let`, `const`, or `last`, with an optional type annotation, and ends with `;`. String and byte literals have the [escapes](#escapes) below; the exact Unicode identifier rules remain open.
 
 | Introducer | Assigned | Where |
 | --- | --- | --- |
@@ -820,19 +820,20 @@ Hello, Ada! You have 3 messages.
 
 A string join tree is any nesting of string `+` and string `..`, with or without parentheses: `a + b + c`, `(a + b) + c`, `a + (b .. c)` and `(a .. b) .. c` are each one join. A join evaluates all its operands once each, left to right, and then builds its result once, copying each operand's bytes once, however many operands it has; parentheses group but do not add an allocation. Adjacent string constants in a join fold at compile time, so `name + "x" + "y"` joins two operands, and a static constant whose join has only constant operands is the joined constant. No user code runs as part of the join itself: a getter, a call or a conversion runs as the evaluation of its own operand, in that order. A result longer than the text length limit, or one the heap budget cannot hold, traps after every operand ran and stores nothing.
 
-### Character literals
+### Byte literals
 
-A character literal is one character between single quotes, `'A'`, and names one byte ([design](https://github.com/Kayyo321/neura/blob/main/docs/design/Expressions030.md#character-literals), implemented, proposed). It is an integer literal whose value is that byte: where an integer type is expected it takes that type, as a decimal literal does, and without an expected type it is a `byte`, not an `int32`. So `let c = 'A';` is a `byte` of 65, `let i: int32 = 'A';` is 65, `'A' + 1` is a `byte` of 66, `b == 'A'` compares any integer `b` with 65, and `'a' .. 'z'` is a `byte[]`. A value that the expected type cannot hold is the literal range error `E0424`, as in `let s: int8 = '\xFF';`. A character literal builds the same program as the decimal literal of its byte.
+A byte literal is one character between single quotes after a `b`, `b'A'`, and names one byte ([design](https://github.com/Kayyo321/neura/blob/main/docs/design/Expressions030.md#character-literals), implemented). Its type is `byte` wherever it stands: `let c = b'A';` is a `byte` of 65, `b'A' + 1` is a `byte` of 66, `b == b'A'` compares a `byte` `b` with 65, and `b'a' .. b'z'` is a `byte[]`. A `byte` does not widen to another integer type, so `let d: int32 = b'B';` is `E0403`; the integer is written `b'B' as int32`. The `b` begins the literal only where it begins a token and touches the quote: `ab'A'` is the name `ab` followed by a character literal, and so is `b 'A'`. A byte literal builds the same program as the decimal literal of its byte.
 
 | Form | Value |
 | --- | --- |
-| A printable ASCII character other than `'` and `\`, such as `'A'` or `'"'` | its code, 0x20 to 0x7E |
-| `'\n'`, `'\r'`, `'\t'`, `'\0'` | 10, 13, 9, 0 |
-| `'\\'`, `'\''`, `'\"'` | 92, 39, 34 |
-| `'\xHH'`, with exactly two hexadecimal digits | any byte, 0x00 to 0xFF |
-| `'\u{H}'`, with one to six hexadecimal digits and a value up to FF | that byte, so `'\u{E9}'` is 0xE9 |
+| A printable ASCII character other than `'` and `\`, such as `b'A'` or `b'"'` | its code, 0x20 to 0x7E |
+| `b'\n'`, `b'\r'`, `b'\t'`, `b'\0'` | 10, 13, 9, 0 |
+| `b'\\'`, `b'\''`, `b'\"'` | 92, 39, 34 |
+| `b'\xHH'`, with exactly two hexadecimal digits | any byte, 0x00 to 0xFF |
 
-A character outside ASCII, such as `'é'`, and a `\u{...}` escape above `\u{FF}` are `E0260`: use `Std.Core.Character` for a Unicode code point and a string literal for text. An empty literal, more than one character, a line or file end before the closing quote, a raw tab or control byte, and any other escape are `E0261`. A typographic quote `‘` or `’` is `E0101`.
+A character outside ASCII, such as `b'é'`, is `E0260`: use a string literal for text. A `\u{...}` escape, an empty literal, more than one character, a line or file end before the closing quote, a raw tab or control byte, and any other escape are `E0261`. A typographic quote `‘` or `’` is `E0101`.
+
+The character literal without the `b`, `'A'`, is retired in 0.3.1: every one is [E0290](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0290.md), and `neura check --fix` writes the byte literal with the type the literal had, `b'A'` for a `byte` and `b'A' as T` for another integer type `T`. Its `\u{H}` escapes become `\xHH`.
 
 <!-- example: run -->
 ```neura
@@ -851,10 +852,10 @@ let count = func(text: string, wanted: byte) -> int {
 
 export let Main = module : program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
-        let letter = 'A';
-        let code: int32 = '\n';
+        let letter = b'A';
+        let code: int32 = b'\n' as int32;
         console.print_line((letter + 1).to_string() + " " + code.to_string() + " " +
-                           count("banana", 'a').to_string() + " " + ('a' .. 'z').length.to_string());
+                           count("banana", b'a').to_string() + " " + (b'a' .. b'z').length.to_string());
         return program.ExitCode.Ok;
     };
 );
@@ -866,17 +867,17 @@ export let Main = module : program.Entry (
 
 ### Escapes
 
-A backslash in a string, interpolated string or character literal starts an escape ([proposal](https://github.com/Kayyo321/neura/blob/main/docs/design/Expressions030.md#escapes), implemented, proposed). Every escape a character literal accepts is also accepted in a string.
+A backslash in a string, interpolated string or byte literal starts an escape ([proposal](https://github.com/Kayyo321/neura/blob/main/docs/design/Expressions030.md#escapes), implemented, proposed). Every escape a byte literal accepts is also accepted in a string.
 
-| Escape | String literal | Character literal |
+| Escape | String literal | Byte literal |
 | --- | --- | --- |
 | `\n`, `\r`, `\t` | newline, carriage return, tab | 10, 13, 9 |
 | `\0` | U+0000 | 0 |
 | `\\`, `\'`, `\"` | backslash, apostrophe, quote | 92, 39, 34 |
 | `\xHH`, exactly two hexadecimal digits | the byte 0xHH | the byte 0xHH |
-| `\u{H}`, one to six hexadecimal digits in either case | the code point, encoded as UTF-8 | the byte, for a value up to FF |
+| `\u{H}`, one to six hexadecimal digits in either case | the code point, encoded as UTF-8 | none: `E0261` |
 
-A string is UTF-8 text, so the bytes that a literal's `\x` escapes and characters write must together be valid UTF-8: `"\xC3\xA9"` is `"é"`, and a lone `"\xE9"` is `E0270`, whose fix is `\u{E9}`. A `\u` escape names a Unicode scalar value: a surrogate (`\u{D800}` to `\u{DFFF}`) or a value above `\u{10FFFF}` is `E0269`, and a `\u` without braces, with no digits or more than six, or without its `}` is `E0268`. Any other escape is `E0104` in a string and `E0261` in a character literal. The formatter keeps every escape as written.
+A string is UTF-8 text, so the bytes that a literal's `\x` escapes and characters write must together be valid UTF-8: `"\xC3\xA9"` is `"é"`, and a lone `"\xE9"` is `E0270`, whose fix is `\u{E9}`. A `\u` escape names a Unicode scalar value: a surrogate (`\u{D800}` to `\u{DFFF}`) or a value above `\u{10FFFF}` is `E0269`, and a `\u` without braces, with no digits or more than six, or without its `}` is `E0268`. Any other escape is `E0104` in a string and `E0261` in a byte literal. The formatter keeps every escape as written.
 
 <!-- example: run -->
 ```neura
@@ -887,7 +888,7 @@ export let Main = module : program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         let same = "caf\u{E9}" == "café" && "\xC3\xA9" == "\u{e9}" && "\u{1F600}" == "😀";
         console.print_line(same.to_string() + " " + "it\'s".byte_length.to_string() + " " + "a\0b".byte_length.to_string());
-        let latin: byte = '\u{E9}';
+        let latin: byte = b'\xE9';
         console.print_line(latin.to_string());
         return program.ExitCode.Ok;
     };

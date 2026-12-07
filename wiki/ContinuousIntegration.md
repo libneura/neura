@@ -62,6 +62,12 @@ The Windows shards download the browser runtime job's `nvm.wasm` and `nvm.mjs` i
 
 Tier 1 builds Linux x86-64 with GCC 14 and Windows x86-64 with MSVC. [Tier 2](#tier-2-platform-and-sanitizer-runs) covers macOS, Linux arm64, clang-cl on Windows, and sanitizers when a maintainer starts it. [Tier 3](#tier-3-release-qualification) builds and qualifies release archives.
 
+### Runners
+
+Every job runs on a runner that GitHub hosts, with one exception that is off unless a maintainer turns it on for a single commit. When the repository variable `BLACKSMITH_LINUX_SHA` holds the head commit of a pull request, that commit's Build and test (Linux x86-64) job runs on a [Blacksmith](https://blacksmith.sh) runner with four processors (`blacksmith-4vcpu-ubuntu-2404`) instead of `ubuntu-24.04`. A maintainer sets the variable before pushing the commit and removes it once the job has started. With the variable unset, as it normally is, nothing runs on Blacksmith.
+
+The organization's Blacksmith minutes are limited and a larger or non-Linux runner uses them faster, so the variable is for a pull request that holds up others, not for routine pushes. The first job on a Blacksmith runner starts without the caches of GitHub's runners and rebuilds the server components. The Windows jobs, Tier 2, the release build and Pages always run on GitHub's runners.
+
 ## Tier 2: platform and sanitizer runs
 
 [`tier2.yml`](https://github.com/Kayyo321/neura/blob/main/.github/workflows/tier2.yml) has no automatic trigger. A maintainer starts it for a branch or commit with `gh workflow run tier2.yml --ref <branch>`. It has a read-only token and no secrets.

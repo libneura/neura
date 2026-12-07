@@ -60,7 +60,17 @@ jobs:
 
   build-and-test:
     name: Build and test (Linux x86-64)
-    runs-on: ubuntu-24.04
+    # GitHub's runner, except for one commit a maintainer has chosen: when the
+    # repository variable BLACKSMITH_LINUX_SHA holds the head commit of the
+    # pull request, the job runs on a Blacksmith runner with the same number
+    # of processors. Blacksmith minutes are limited, so the variable is unset
+    # between uses (docs/ContinuousIntegration.md, "Runners"). An unset
+    # variable and a push to main both compare as empty, hence the two guards.
+    runs-on: >-
+      ${{ (github.event_name == 'pull_request'
+      && vars.BLACKSMITH_LINUX_SHA != ''
+      && vars.BLACKSMITH_LINUX_SHA == github.event.pull_request.head.sha)
+      && 'blacksmith-4vcpu-ubuntu-2404' || 'ubuntu-24.04' }}
     # The 0.3.0 suite takes about 55 minutes on this runner (release trial 21's
     # x86-64 Linux leg: 3,152 s of tests) after a 6-minute build; 120 leaves
     # room for a busy runner.

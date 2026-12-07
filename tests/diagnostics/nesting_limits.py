@@ -82,7 +82,7 @@ def not_chain(n):
 
 
 def tuple_type(n):
-    return "let f = func(x: " + "[" * n + "int" + "]" * n + ") -> int => 0;\n"
+    return "let f = func(x: " + "(" * n + "int" + ",)" * n + ") -> int => 0;\n"
 
 
 def pattern(n):
@@ -119,7 +119,7 @@ def deep_types(n):
     # Each enum's payload names the next enum 2,000 tuples deep, before that enum is declared: lowering resolves it
     # there, so the n payload types nest inside one another.
     k = 2000
-    return HEAD + "".join(f"let E{i} = enum (Stop, X(" + "[" * k + f"E{i + 1}" + ", int]" * k + "));\n" for i in range(n)) + \
+    return HEAD + "".join(f"let E{i} = enum (Stop, X(" + "(" * k + f"E{i + 1}" + ", int)" * k + "));\n" for i in range(n)) + \
         f"let E{n} = enum (Stop);\n"
 
 

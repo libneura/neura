@@ -142,7 +142,7 @@ export let HpackHarness = module (
         last parts = frames(list);
         last pairs: (string, string)[list] = new;
         for (let i = 0; i + 1 < parts.length; i += 2) {
-            pairs.append([strings.from_bytes(parts[i])?, strings.from_bytes(parts[i + 1])?]);
+            pairs.append((strings.from_bytes(parts[i])?, strings.from_bytes(parts[i + 1])?));
         }
         return Result<(string, string)[list]>.Ok(pairs);
     };

@@ -34,7 +34,7 @@ The provider's binary encoding, service handles, and event queue sit outside thi
 
 ### Verification
 
-Run `python3 tests/apps/ui-ops/browser.py` using local Chromium and Firefox. The tests exercise native DOM mutation, user-facing selection state, event modifiers, listener identity, rejected batches, the attribute and URL rules, fault and reset behavior, and injected composition events. Physical IME behavior requires a manual platform run.
+Run `python3 tests/apps/ui-ops/browser.py`, which uses local Chromium and Firefox; `--browser` names other browsers, by name on `PATH` or by path, and `--require-all-browsers` fails the run, instead of leaving a browser out, when one is not found. CTest runs it as `app-ui-dom-browser` where the web checks are registered. The tests exercise native DOM mutation, user-facing selection state, event modifiers, listener identity, rejected batches, the attribute and URL rules, fault and reset behavior, and injected composition events. Physical IME behavior requires a manual platform run.
 
 ## NVM execution
 

@@ -452,15 +452,14 @@ function assets() {
 }
 
 const tests = [batches, validation, attributes, handlers, controls, hostFailure, postCommit, assets];
-const token = new URL(location.href).searchParams.get("token");
 let report;
 try {
     for (const test of tests) await test();
     report = { passed: tests.map(test => test.name), preservingMove: typeof Element.prototype.moveBefore === "function" };
 } catch (error) {
-    // The server takes at most 64 KiB; a long tree comparison is cut, not lost.
+    // A long tree comparison is cut, not lost.
     report = { error: (error.stack + (error.cause ? "\n" + error.cause.stack : "")).slice(0, 16000) };
 }
-await fetch("/result?token=" + encodeURIComponent(token), {
+await fetch("/result" + location.search, {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(report),
 });

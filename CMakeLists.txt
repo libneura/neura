@@ -2154,6 +2154,12 @@ if(BUILD_TESTING AND NEURA_SDK)
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/apps/web/backend-check.py" --neura "$<TARGET_FILE:neura>"
             --wasm "${NEURA_WEB_RUNTIME_DIR}" ${neura_web_browser_args} ${neura_web_require_browsers})
         set_tests_properties(app-web-backend PROPERTIES TIMEOUT 300 SKIP_RETURN_CODE 77)
+        # The DOM adapter (hosts/web/dom.mjs) on the operation corpus and its own tests
+        # (tests/apps/ui-ops/dom-test.mjs); it needs no runtime, but runs with the browsers of these checks.
+        add_test(NAME app-ui-dom-browser COMMAND "${Python3_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/apps/ui-ops/browser.py"
+            ${neura_web_browser_args} ${neura_web_require_browsers})
+        set_tests_properties(app-ui-dom-browser PROPERTIES TIMEOUT 300 SKIP_RETURN_CODE 77)
         # The reference project's page from `neura build --target web` and from `neura dev` of the installed
         # SDK (the stdlib-install fixture), at a deep path and with a wrong media type for nvm.wasm
         # (tests/project/browser-check.py).

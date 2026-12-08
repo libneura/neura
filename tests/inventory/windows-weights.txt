@@ -82,6 +82,7 @@ lifecycle-uninstall 177  # measured: Tier 1 Windows shards, run 46216583896 (a66
 stdlib-character 166  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 project-package 164  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 expressions-range-loop-stack 158  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
+app-ui-dom-browser 30  # estimate: unmeasured on Windows; the DOM adapter tests in two browsers, 2 s on Linux
 expressions-string-joins 25  # estimate: not yet measured on Windows (about 40 neura runs)
 expressions-returned-conditionals 20  # estimate: not yet measured on Windows (about 70 neura runs)
 expressions-nil-elision 150  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)

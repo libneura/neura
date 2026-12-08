@@ -4,12 +4,13 @@
 # Derived from the ctest-inventory.json of Tier 1 run 46180544901 at 7fd1208d, plus the nine
 # split entries of stdlib-character, -crypto-asymmetric and -crypto-advanced, and with
 # stdlib-crypto-pqc-slh-dsa-sign-shake-small replaced by its -shake-128s, -192s and -256s parts.
-# The three web checks (app-web-browser, app-web-backend, project-web-browser) run in Edge and Chrome with the
-# browser runtime of tier1.yml's browser-runtime job.
+# The four web checks (app-web-browser, app-web-backend, project-web-browser, app-ui-dom-browser) run in Edge and
+# Chrome with the browser runtime of tier1.yml's browser-runtime job.
 app-frozen-storage
 app-html-styles
 app-html-typed
 app-ui-host-rules
+app-ui-dom-browser
 app-ui-model-host-events
 app-ui-reconcile
 app-ui-retained

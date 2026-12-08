@@ -143,6 +143,31 @@ class Handler(FixedMediaTypes, Recording, SimpleHTTPRequestHandler):
         self.end_headers()
 
 
+class BrowsersMissing(Exception):
+    pass
+
+
+def add_browser_arguments(parser, default=()):
+    """The --browser and --require-all-browsers options of the browser checks. `default` names the browsers used
+    when no --browser is given."""
+    parser.add_argument('--browser', action='append', default=[],
+                        help='a browser to run, by name on PATH or by path; repeatable'
+                             + (f' (default: {", ".join(default)})' if default else ''))
+    parser.add_argument('--require-all-browsers', action='store_true',
+                        help='fail, instead of leaving it out, when a --browser is not found')
+    parser.set_defaults(default_browsers=list(default))
+
+
+def found_browsers(args):
+    """The browsers of the --browser options (or the default list) that exist, by name on PATH or by path. A
+    browser that is not found is left out, or with --require-all-browsers raises BrowsersMissing."""
+    names = args.browser or args.default_browsers
+    browsers = [browser for browser in names if shutil.which(browser)]
+    if args.require_all_browsers and len(browsers) != len(names):
+        raise BrowsersMissing(f'browsers not found: {[name for name in names if name not in browsers]}')
+    return browsers
+
+
 def browser_version(browser):
     """The browser's name and version. Chrome and Edge on Windows print nothing for --version (and may open a
     window), so there the executable's version resource is read instead."""

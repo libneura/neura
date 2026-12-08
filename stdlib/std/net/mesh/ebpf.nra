@@ -287,7 +287,8 @@ export let Ebpf = module (
 
     /// @brief Stores the socket whose host ID is `socket_handle` under `key` in a redirect map
     /// (`neura.net.ebpf.map_update`). The key must have the map's key size, and the socket must be a connected TCP
-    /// stream. `map_update_socket` takes the socket itself.
+    /// stream. `map_update_socket` takes the socket itself: it is the form a program uses, since a socket's host
+    /// ID stays inside the library.
     .NoDiscard
     export let map_update = func(map: LoadedMap, key: uint8[list], socket_handle: int64) -> Result<Unit> {
         if (key.length != map.map.key_size) {

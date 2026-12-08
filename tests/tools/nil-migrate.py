@@ -257,6 +257,18 @@ export let Holder = module (
 );
 """, path="stdlib/std/demo.nra", contains=["author rows (exported from a public library module, not rewritten): 0"])
 
+# A declaration tagged `.Internal` is not part of the library's interface,
+# so it is rewritten like a private one.
+case("internal-tag", """
+.Internal
+export let take = func(b: Box) -> int => 0;
+let f = func() -> int => take(nil);
+""", """
+.Internal
+export let take = func(b: Box?) -> int => 0;
+let f = func() -> int => take(nil);
+""", path="stdlib/std/demo.nra", contains=["author rows (exported from a public library module, not rewritten): 0"])
+
 # A program that imports the library: the library's own files lie outside
 # the root and stay as they are, whatever the program's flows say.
 with tempfile.TemporaryDirectory(prefix="nil-migrate-") as temporary:

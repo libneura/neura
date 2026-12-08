@@ -479,8 +479,9 @@ private:
     // The names of the declarations that hold `id`, outermost first, ending
     // with its own: a key that does not change when lines move.
     // Whether a declaration is reachable from outside its file: it and every
-    // declaration that encloses it, up to the file, is exported (a parameter
-    // through its function). An instance counts as its generic declaration.
+    // declaration that encloses it, up to the file, is exported and not
+    // tagged `.Internal` (a parameter through its function). An instance
+    // counts as its generic declaration.
     bool visible(SymbolId id) const {
         if (symbol(id).kind == SymbolKind::Parameter) id = symbol(id).owner;
         for (auto scope = id; valid(scope); scope = symbol(scope).owner) {
@@ -491,7 +492,7 @@ private:
                 declared = found->second->generic;
             else if (const auto function = function_instances_.find(scope); function != function_instances_.end())
                 declared = function->second->generic;
-            if (!symbol(declared).exported) return false;
+            if (!symbol(declared).exported || has_tag(symbol(declared), TagId::Internal)) return false;
         }
         return false;
     }

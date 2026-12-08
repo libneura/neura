@@ -1202,7 +1202,7 @@ def write_report(out, migration, edits, report, applied):
       f"(exported {sum(1 for t in texts if any(nodes[k].export for k in marked if k[:5] == t))})\n")
     reasons = collections.Counter(migration.marked[k][0] for k in marked)
     w("  by reason: " + ", ".join(f"{r} {c}" for r, c in sorted(reasons.items())) + "\n")
-    w(f"  exported: {sum(1 for k in marked if nodes[k].export)} "
+    w(f"  exported (a parameter counts with its exported function): {sum(1 for k in marked if nodes[k].export)} "
       f"(public library modules {sum(1 for k in marked if nodes[k].public)})\n")
     w(f"  inside a generic's instance, marked through its type argument: {len(report['through-type-argument'])}\n")
     w(f"  compiler-made declarations (no text): {len(report['synthetic'])}\n")
@@ -1270,6 +1270,20 @@ def write_report(out, migration, edits, report, applied):
         w(f"  {short(argument)} for {short(parameter)} ; {chain(key)}\n")
         for site in sites:
             w(f"    {place(site)}\n")
+    # A type argument made optional is correct under the rules, but every
+    # read of the instance's value then needs a cast: the author may prefer
+    # to restructure the code.
+    w("\ncorrect but costly (type arguments made optional, with the receiver casts each adds):\n")
+    casts = collections.Counter()
+    for site, expression, spelling, slot in report["receivers"]:
+        for step, reason, origin_site in migration.chain(slot):
+            if step is not None and step[0] == "targ":
+                casts[step] += 1
+                break
+    for parameter, argument, sites in report["type-arguments"]:
+        key = ("targ", parameter, argument)
+        w(f"  {short(argument)}? for {short(parameter)}: {casts[key]} casts; written at "
+          + ", ".join(place(site) for site in sites) + "\n")
     w("\nauthor rows (not rewritten; flows into them and marks that wait on them):\n")
     for key in report["author"]:
         node = nodes[key]
@@ -1443,6 +1457,12 @@ def main(argv=None):
     with tempfile.TemporaryDirectory(prefix="nil-migrate-") as scratch:
         if args.library:
             programs += library_program(sources.root, scratch)
+            # Instances of generic bodies that write or test nil and that no
+            # library module instantiates (the report lists any left).
+            probe = os.path.join(os.path.dirname(os.path.abspath(__file__)), os.pardir, "tests", "tools",
+                                 "nil-migrate-probe.nra")
+            if os.path.exists(probe):
+                programs.append(os.path.normpath(probe))
         if programs:
             if not args.neura:
                 parser.error("--neura is needed to analyze programs")

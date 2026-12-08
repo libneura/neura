@@ -228,7 +228,7 @@ Errors about inheritance, interfaces, construction, destruction, field accessors
 | [E0493](E0493.md) | operation is not defined for any |
 | [E0494](E0494.md) | optional access on a receiver that is never absent |
 | [E0495](E0495.md) | invalid operands of ?? |
-| [E0496](E0496.md) | ? on a value that is not a Result |
+| [E0496](E0496.md) | ? on a value that is not a Result or an optional |
 | [E0497](E0497.md) | ? outside a function that returns a Result |
 | [E0498](E0498.md) | any at a boundary that would box it |
 | [E0501](E0501.md) | invalid static member |
@@ -288,6 +288,7 @@ Errors about inheritance, interfaces, construction, destruction, field accessors
 | [E0586](E0586.md) | an empty collection literal needs an expected type |
 | [E0590](E0590.md) | unsupported JSON codec shape |
 | [E0591](E0591.md) | override on a member that replaces nothing |
+| [E0592](E0592.md) | a member read or call through an optional |
 | [E0580](E0580.md) | type is not deeply immutable |
 | [E0581](E0581.md) | frozen storage is exposed or changed |
 

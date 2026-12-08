@@ -212,6 +212,7 @@ Every message and code below was produced by `neura check --error-format=short` 
 | `E0502` `inherited member 'f' requires 'override'` | Use `override let` / `override const`. |
 | `E0502` `override does not match inherited member 'f'` | Parameter and result types must match the base exactly. |
 | `E0591` `'area' overrides nothing` (it implements an interface's requirement) | Remove `override`; it marks only the replacement of a base class's or module's member. |
+| `E0592` `a member read or call through an optional` | `box.size` with `box: Box?`: write `box?.size`, test `box != nil` first, or unwrap with `(box as Box).size`. |
 | `E0273` `the dot modifier 'let.override' is retired` | Write the word first: `override let`, `virtual get`, `invariant law`, `reverse rewrite`. `neura check --fix` rewrites it. |
 | `E0294` `the tag '.Sealed' is retired` | Write `sealed let` or `synchronized let`. `neura check --fix` rewrites it. |
 | `E0274` `the modifier 'override' is written twice` | Write each modifier once, and drop one of a pair that does not combine, such as `static override`. |

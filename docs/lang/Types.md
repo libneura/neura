@@ -375,6 +375,8 @@ A `T` is accepted where `T?` is expected, and is wrapped in exactly one layer: i
 
 `x == nil` and `x != nil` test an optional for absence, and `nil` there takes the type of the other operand, which must be optional. An equality operator, `==`, `!=`, `===` or `!==`, with an optional operand tests absence first: two absent operands are equal, one absent and one present are not, and only two present operands are compared, with the operator's meaning for their type. The other operand is lifted exactly as an initializer of the optional operand's type would be, by one layer: with `n: int??`, `n == five` with `five: int?` compares, and `n == 5` is [E0403](../diagnostics/E0403.md), as `let n: int?? = 5;` is. So `x === nil` never calls `equals`, and `a === b` with `a: C?` calls `a.equals(b)` only when both are present.
 
+A member of an optional is not read with `.` ([E0592](../diagnostics/E0592.md)): `x?.m` reads it when `x` is present and is absent otherwise, `x ?? d` unwraps one layer or gives `d`, and postfix `x?` returns `nil` from a function whose result is optional ([Optional access and coalescing](CoreLanguage.md#optional-access-and-coalescing)).
+
 <!-- example: check -->
 ```neura
 let take = func(value: int?) -> int? => value;

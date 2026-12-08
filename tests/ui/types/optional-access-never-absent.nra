@@ -1,0 +1,5 @@
+// `?.` reads a member of an optional; a `Box` is never absent (E0494).
+let Box = class (
+    export let size: int = 1;
+);
+let size_of = func(box: Box) -> int? => box?.size;

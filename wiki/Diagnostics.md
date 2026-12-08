@@ -231,7 +231,7 @@ Errors about inheritance, interfaces, construction, destruction, field accessors
 | [E0493](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0493.md) | operation is not defined for any |
 | [E0494](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0494.md) | optional access on a receiver that is never absent |
 | [E0495](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0495.md) | invalid operands of ?? |
-| [E0496](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0496.md) | ? on a value that is not a Result |
+| [E0496](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0496.md) | ? on a value that is not a Result or an optional |
 | [E0497](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0497.md) | ? outside a function that returns a Result |
 | [E0498](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0498.md) | any at a boundary that would box it |
 | [E0501](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0501.md) | invalid static member |
@@ -291,6 +291,7 @@ Errors about inheritance, interfaces, construction, destruction, field accessors
 | [E0586](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0586.md) | an empty collection literal needs an expected type |
 | [E0590](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0590.md) | unsupported JSON codec shape |
 | [E0591](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0591.md) | override on a member that replaces nothing |
+| [E0592](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0592.md) | a member read or call through an optional |
 | [E0580](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0580.md) | type is not deeply immutable |
 | [E0581](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0581.md) | frozen storage is exposed or changed |
 

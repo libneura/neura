@@ -900,16 +900,22 @@ true 4 3
 
 ### Optional access and coalescing
 
-`receiver?.member` and `receiver?.method(arguments)` evaluate the receiver once ([design](https://github.com/Kayyo321/neura/blob/main/docs/design/Matching030.md), implemented, proposed). When it is nil, the result is `Optional.None` and neither the member nor the arguments are evaluated; otherwise the result is `Optional.Some` of the member or of the call's result, or `Some(Unit.Value)` after a call that returns nothing. The type is always `Optional<M>`, so `Some(nil)` and `None` stay different. The receiver is a class or interface reference or an `Optional` of one: `None` skips, and `Some(r)` skips when `r` is nil, which is how `pet?.owner?.name` has the type `Optional<string>`. A chain needs `?.` at each step: `pet?.owner.name` applies `.name` to an `Optional` ([E0305](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0305.md)). A receiver that is never absent is [E0494](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0494.md), and `?.` is not an assignment target and takes no `++` or `--` ([E0233](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0233.md)).
+`receiver?.member` and `receiver?.method(arguments)` take a receiver of an optional type `T?` ([Optional types](Types#optional-types)) and evaluate it once. When it is absent, the result is absent and neither the member nor the arguments are evaluated; otherwise the result is the member or the call's result, in one optional layer, or `Some(Unit.Value)` after a call that returns nothing. A member whose type is already optional, as written where the expression stands, is not wrapped again: `user?.nickname` with `nickname: string?` has type `string?`, which is how `pet?.owner?.name` has the type `string?`. Reading a member of an optional with `.` is [E0592](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0592.md). A receiver that is never absent is [E0494](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0494.md), and `?.` is not an assignment target and takes no `++` or `--` ([E0233](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0233.md)).
 
-`left ?? right` evaluates `left` once. A nil reference or `None` gives `right`, which is evaluated only then; a live reference gives itself, and `Some(v)` gives `v`, so `Some(nil) ?? x` is nil. `left` is a reference or an `Optional<T>`, the expression has the reference's type or `T`, and `right` is typed with it and must be assignable to it, with no numeric conversion ([E0495](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0495.md)). The library's `Optional`, `Unit` and `Result` are found by path, so neither operator needs an import.
+`left ?? right` takes a `left` of type `T?` and evaluates it once. When it is absent the result is `right`, which is evaluated only then; otherwise it is the present value. Exactly one layer is unwrapped: with `left: T??` holding `Some(nil)`, the result is the absent `T?`, and `right` is not evaluated. The expression has type `T`, and `right` is typed with it and must be assignable to it, with no numeric conversion ([E0495](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0495.md)).
+
+In a function whose result is optional, postfix `operand?` on an optional returns `nil` from the innermost function or lambda when the operand is absent, and otherwise gives its value, as `?` propagates `Err` for a `Result` ([E0496](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0496.md)). The library's `Optional`, `Unit` and `Result` are found by path, so none of these operators needs an import.
 
 <!-- example: check -->
 ```neura
 let Owner = class ( export let name: string = ""; );
-let Pet = class ( export let owner: Owner = nil; );
+let Pet = class ( export let owner: Owner? = nil; );
 
-let owner_name = func(pet: Pet) -> string => pet?.owner?.name ?? "nobody";
+let owner_name = func(pet: Pet?) -> string => pet?.owner?.name ?? "nobody";
+let greeting = func(pet: Pet?) -> string? {
+    let name = pet?.owner?.name?;
+    return "hello, " + name;
+};
 ```
 
 ### Interpolated strings

@@ -676,6 +676,8 @@ private:
     bool library_enum_type(const IrType& type, std::string_view path, std::string_view module) const;
     IrType generic_enum(SymbolId enumeration, const IrType& argument) const;
     IrType optional_type(IrType payload, const Span& span, const Context& context);
+    Diagnostic member_through_optional(const Expr& member, const IrType& optional) const;
+    IrNode propagate_absence(const Expr& expr, const IrType& result_type, Context& context);
     const IrType* optional_payload(const IrType& type) const;
     IrNode absent_value(const IrType& optional, const Span& span);
     IrNode lift(IrNode value, const IrType& optional, const Span& span);
@@ -3015,6 +3017,10 @@ IrNode Lowering::select(const Expr& expr, Context& context, bool for_call) {
     }
     auto receiver = expression(operand, context);
     if (auto extension = extension_member(expr, receiver, context, for_call)) return std::move(*extension);
+    // `Optional<T>.None` names a variant of the type; only a value may be absent.
+    const bool names_type = receiver.op == IrOp::Reference && receiver.symbol != no_symbol &&
+        (symbol(receiver.symbol).kind == SymbolKind::Enum || symbol(receiver.symbol).kind == SymbolKind::Alias);
+    if (!names_type && optional_payload(receiver.type)) throw member_through_optional(expr, receiver.type);
     auto nominal = receiver_type(receiver.type);
     if (nominal.kind != TypeKind::Object &&
         (receiver.op != IrOp::Reference ||

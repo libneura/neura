@@ -113,6 +113,35 @@ IrNode Lowering::fit_optional(IrNode value, const IrType& expected, const Span& 
     return lift(std::move(value), expected, span);
 }
 
+// `x.m` and `x.m()` on `x: T?` (E0592): a member of an optional is read
+// through `?.`, after a test that proves it present, or after `as T`, which
+// traps when it is absent. Each is offered; none is applied by `--fix`,
+// since which one keeps the program's meaning is the author's choice.
+Diagnostic Lowering::member_through_optional(const Expr& member, const IrType& optional) const {
+    const auto& operand = member.operands.front();
+    const auto& payload = optional.arguments.front();
+    auto error = Diagnostic(member.span, "a member read or call through an optional").with_code("E0592")
+        .label(operand.span, "this has type " + describe(optional) + ", which may be absent");
+    const auto end = member.span.offset + member.span.length;
+    const auto dot = end >= member.text.size() + 1 ? end - member.text.size() - 1 : member.span.offset;
+    const auto text = source_text(member.span);
+    const bool found_dot = text && dot >= member.span.offset && dot - member.span.offset < text->size() &&
+                           (*text)[dot - member.span.offset] == '.';
+    if (found_dot) {
+        if (const auto at = source_span(member.span.file, dot, 1))
+            error.suggest("read it only when present, giving an optional", *at, "?.", Applicability::MaybeIncorrect);
+        const auto written = source_text(operand.span);
+        const auto open = source_span(member.span.file, operand.span.offset, 0);
+        const auto close = source_span(member.span.file, operand.span.offset + operand.span.length, 0);
+        if (written && open && close && operand.kind == ExprKind::Name)
+            error.suggest("unwrap it, which traps when it is absent", {{*open, "("}, {*close, " as " + describe(payload) + ")"}},
+                          Applicability::MaybeIncorrect);
+    }
+    error.help("or test it first: inside 'if (" + source_text(operand.span).value_or("x") + " != nil) { ... }' it is a " +
+               describe(payload));
+    return error;
+}
+
 // Whether an optional value is absent (or, with `absent` false, present).
 IrNode Lowering::presence_test(IrNode optional, const Span& span, bool absent) {
     const auto none = library_variant(optional.type.symbol, "None", span);
@@ -241,8 +270,7 @@ SymbolId Lowering::hidden_local(const std::string& name, const IrType& type, con
     return id;
 }
 
-// The receiver of `?.`: a class or interface reference, or an Optional of
-// one. Anything else is E0494.
+// The receiver of `?.`: an optional, `T?`. Anything else is E0494.
 IrNode Lowering::optional_receiver(const Expr& access, Context& context) {
     const auto& written = access.operands.front();
     IrNode receiver;
@@ -254,12 +282,9 @@ IrNode Lowering::optional_receiver(const Expr& access, Context& context) {
             .label("this names a module, not a value").help("use '.' to read a member of a module");
     }
     const auto& type = receiver.type;
-    if (class_reference(type)) return receiver;
-    if (library_enum_type(type, "std/core/optional.nra", "Optional") && type.arguments.size() == 1 &&
-        class_reference(type.arguments.front()))
-        return receiver;
+    if (optional_payload(type)) return receiver;
     auto error = Diagnostic(written.span, "optional access on a receiver that is never absent").with_code("E0494")
-        .label(describe(type) + " is not a reference or an Optional of one");
+        .label(describe(type) + " is not an optional type");
     if (library_enum_type(type, "std/core/result.nra", "Result"))
         error.help("to read a member of the success value, propagate the error first: '(" + source_text(written.span).value_or("r") +
                    "?)." + access.text + "'");
@@ -268,33 +293,38 @@ IrNode Lowering::optional_receiver(const Expr& access, Context& context) {
     throw error;
 }
 
-// `receiver?.member` and `receiver?.method(arguments)`: the receiver is
-// evaluated once; when it is nil, or None, or Some(nil), the result is
-// None and nothing else is evaluated; otherwise Some of the member or the
-// call's result, or Some(Unit.Value) after a call that returns nothing.
+// `receiver?.member` and `receiver?.method(arguments)` on `receiver: T?`:
+// the receiver is evaluated once; when it is absent the result is absent
+// and nothing else is evaluated; otherwise the member or the call's result,
+// lifted into one optional layer unless its type, as written where the
+// expression stands, is already optional, and Some(Unit.Value) after a call
+// that returns nothing.
 IrNode Lowering::optional_access(const Expr& access, const Expr* call, Context& context) {
     auto receiver = optional_receiver(access, context);
     const auto receiver_type = receiver.type;
-    const bool wrapped = receiver_type.kind == TypeKind::Enum;
-    const auto reference_type = wrapped ? receiver_type.arguments.front() : receiver_type;
-    const auto optional = library_enum("std/core/optional.nra", "Optional", "Optional", access.span, context);
-    const auto none = library_variant(optional, "None", access.span);
-    const auto some = library_variant(optional, "Some", access.span);
+    const auto payload_type = *optional_payload(receiver_type);
+    const auto none = library_variant(receiver_type.symbol, "None", access.span);
+    const auto some = library_variant(receiver_type.symbol, "Some", access.span);
 
     const auto saved = hidden_local("$optional", receiver_type, receiver.span, context);
-    const auto present = wrapped ? hidden_local("$present", reference_type, receiver.span, context) : saved;
-    // The member or call, on the present reference, as written.
+    const auto present = hidden_local("$present", payload_type, receiver.span, context);
+    // The member or call, on the present value, as written.
     context.scopes.emplace_back();
     context.scopes.back().emplace("$receiver", present);
     auto name = Expr{ExprKind::Name, access.operands.front().span, "$receiver", {}, {}, {}};
     auto member = Expr{ExprKind::Member, access.span, access.text, {std::move(name)}, {}, {}};
     IrNode result;
-    if (call) {
-        auto invocation = *call;
-        invocation.operands.front() = std::move(member);
-        result = expression(invocation, context);
-    } else {
-        result = value(member, context);
+    try {
+        if (call) {
+            auto invocation = *call;
+            invocation.operands.front() = std::move(member);
+            result = expression(invocation, context);
+        } else {
+            result = value(member, context);
+        }
+    } catch (...) {
+        context.scopes.pop_back();
+        throw;
     }
     context.scopes.pop_back();
     const auto span = call ? call->span : access.span;
@@ -309,37 +339,27 @@ IrNode Lowering::optional_access(const Expr& access, const Expr* call, Context& 
         then.body.push_back(std::move(unit_value));
         result = std::move(then);
     }
-    const auto type = generic_enum(optional, result.type);
+    const bool flattened = optional_payload(result.type) != nullptr;
+    const auto type = flattened ? result.type : optional_type(result.type, span, context);
     auto load = [&](SymbolId local, const IrType& local_type) {
         auto item = node(IrOp::Load, receiver.span, local_type);
         item.symbol = local;
         return item;
     };
-    auto absent = node(IrOp::Binary, access.span, bool_type);
-    absent.text = "==";
-    absent.operands.push_back(load(present, reference_type));
-    absent.operands.push_back(node(IrOp::Nil, access.span, reference_type));
+    auto project = node(IrOp::EnumProject, receiver.span, payload_type);
+    project.symbol = some;
+    project.text = "0";
+    project.operands.push_back(load(saved, receiver_type));
+    auto inner = node(IrOp::ScopedValue, span, type);
+    auto bind = node(IrOp::Initialize, receiver.span);
+    bind.symbol = present;
+    bind.operands.push_back(std::move(project));
+    inner.body.push_back(std::move(bind));
+    inner.body.push_back(flattened ? std::move(result) : lift(std::move(result), type, span));
     auto select = node(IrOp::SelectValue, span, type);
-    select.operands.push_back(std::move(absent));
-    select.body.push_back(variant_value(none, type, std::nullopt, span));
-    select.alternative.push_back(variant_value(some, type, std::move(result), span));
-    if (wrapped) {
-        auto project = node(IrOp::EnumProject, receiver.span, reference_type);
-        project.symbol = some;
-        project.text = "0";
-        project.operands.push_back(load(saved, receiver_type));
-        auto inner = node(IrOp::ScopedValue, span, type);
-        auto bind = node(IrOp::Initialize, receiver.span);
-        bind.symbol = present;
-        bind.operands.push_back(std::move(project));
-        inner.body.push_back(std::move(bind));
-        inner.body.push_back(std::move(select));
-        auto outer = node(IrOp::SelectValue, span, type);
-        outer.operands.push_back(tag_is(load(saved, receiver_type), none, access.span));
-        outer.body.push_back(variant_value(none, type, std::nullopt, span));
-        outer.alternative.push_back(std::move(inner));
-        select = std::move(outer);
-    }
+    select.operands.push_back(tag_is(load(saved, receiver_type), none, access.span));
+    select.body.push_back(absent_value(type, span));
+    select.alternative.push_back(std::move(inner));
     auto scoped = node(IrOp::ScopedValue, span, type);
     auto save = node(IrOp::Initialize, receiver.span);
     save.symbol = saved;
@@ -349,9 +369,10 @@ IrNode Lowering::optional_access(const Expr& access, const Expr* call, Context& 
     return scoped;
 }
 
-// `left ?? right`: `left` is evaluated once; a nil reference or None gives
-// `right`, evaluated only then and typed by the expression's type; a live
-// reference gives itself, and Some(v) gives v.
+// `left ?? right` on `left: T?`: `left` is evaluated once; absent gives
+// `right`, evaluated only then and typed by `T`; present gives its value.
+// Exactly one layer is unwrapped: with `left: T??` holding Some(nil) the
+// result is the absent `T?`, and `right` is not evaluated.
 IrNode Lowering::coalesce(const Expr& expr, Context& context) {
     const auto& written = expr.operands[0];
     const auto invalid = [&](const Span& at, const std::string& message, const std::string& label) {
@@ -362,15 +383,14 @@ IrNode Lowering::coalesce(const Expr& expr, Context& context) {
             .help("write the fallback alone");
     auto left = value(written, context);
     const auto left_type = left.type;
-    const bool optional = library_enum_type(left_type, "std/core/optional.nra", "Optional") &&
-                          left_type.arguments.size() == 1;
-    if (!optional && !class_reference(left_type)) {
+    const auto* payload = optional_payload(left_type);
+    if (!payload) {
         auto error = invalid(written.span, "invalid left operand of '?\?'",
-                             describe(left_type) + " is not a reference or an Optional");
-        error.note("'?\?' gives its right operand when the left one is nil or None");
+                             describe(left_type) + " is not an optional type");
+        error.note("'?\?' gives its right operand when the left one is absent");
         throw error;
     }
-    const auto type = optional ? left_type.arguments.front() : left_type;
+    const auto type = *payload;
     IrNode right;
     try {
         right = value(expr.operands[1], context, &type);
@@ -384,25 +404,14 @@ IrNode Lowering::coalesce(const Expr& expr, Context& context) {
     auto load = node(IrOp::Load, left.span, left_type);
     load.symbol = saved;
     auto select = node(IrOp::SelectValue, expr.span, type);
-    if (optional) {
-        const auto some = own_member(left_type.symbol, "Some");
-        const auto none = own_member(left_type.symbol, "None");
-        select.operands.push_back(tag_is(load, none, expr.span));
-        auto project = node(IrOp::EnumProject, left.span, type);
-        project.symbol = some;
-        project.text = "0";
-        project.operands.push_back(load);
-        select.body.push_back(std::move(right));
-        select.alternative.push_back(std::move(project));
-    } else {
-        auto absent = node(IrOp::Binary, expr.span, bool_type);
-        absent.text = "==";
-        absent.operands.push_back(load);
-        absent.operands.push_back(node(IrOp::Nil, expr.span, left_type));
-        select.operands.push_back(std::move(absent));
-        select.body.push_back(std::move(right));
-        select.alternative.push_back(load);
-    }
+    const auto some = library_variant(left_type.symbol, "Some", expr.span);
+    select.operands.push_back(presence_test(load, expr.span, true));
+    auto project = node(IrOp::EnumProject, left.span, type);
+    project.symbol = some;
+    project.text = "0";
+    project.operands.push_back(load);
+    select.body.push_back(std::move(right));
+    select.alternative.push_back(std::move(project));
     auto scoped = node(IrOp::ScopedValue, expr.span, type);
     auto save = node(IrOp::Initialize, left.span);
     save.symbol = saved;
@@ -424,6 +433,43 @@ IrNode Lowering::member_of_optional(const Expr& member, Context& context, bool f
             .with_code("E0305").label("an optional access gives an Optional")
             .help("continue the chain with '?." + member.text + "', which skips when the value is absent");
     }
+}
+
+// `operand?` with `operand: T?`, in a function whose result is optional:
+// absent returns the result's absent value from the innermost function or
+// lambda, present gives the value, as `?` propagates `Err` for a Result.
+IrNode Lowering::propagate_absence(const Expr& expr, const IrType& result_type, Context& context) {
+    const auto& at = expr.operator_span ? *expr.operator_span : expr.span;
+    auto operand = value(expr.operands.front(), context);
+    const auto operand_type = operand.type;
+    const auto* payload = optional_payload(operand_type);
+    if (!payload) {
+        auto error = Diagnostic(expr.operands.front().span, "'?' on a value that is not optional").with_code("E0496")
+            .label("this has type " + describe(operand_type));
+        error.note("in a function that returns an optional, '?' returns nil when its operand is absent");
+        throw error;
+    }
+    const auto payload_type = *payload;
+    const auto saved = hidden_local("$propagate", operand_type, operand.span, context);
+    auto load = node(IrOp::Load, operand.span, operand_type);
+    load.symbol = saved;
+    auto exit = node(IrOp::Return, at);
+    exit.operands.push_back(absent_value(result_type, at));
+    auto absent = node(IrOp::Branch, at);
+    absent.operands.push_back(presence_test(load, at, true));
+    absent.body.push_back(std::move(exit));
+    auto present = node(IrOp::EnumProject, expr.span, payload_type);
+    present.symbol = library_variant(operand_type.symbol, "Some", at);
+    present.text = "0";
+    present.operands.push_back(load);
+    auto result = node(IrOp::ScopedValue, expr.span, payload_type);
+    auto save = node(IrOp::Initialize, operand.span);
+    save.symbol = saved;
+    save.operands.push_back(std::move(operand));
+    result.body.push_back(std::move(save));
+    result.body.push_back(std::move(absent));
+    result.body.push_back(std::move(present));
+    return result;
 }
 
 // `operand?`: the operand is a Std.Core.Result<T>, evaluated once. Ok(v)
@@ -451,6 +497,7 @@ IrNode Lowering::propagate(const Expr& expr, Context& context) {
         throw error;
     }
     const auto result_type = enclosing.type;
+    if (optional_payload(result_type)) return propagate_absence(expr, result_type, context);
     if (!library_enum_type(result_type, "std/core/result.nra", "Result")) {
         auto error = outside("");
         error.label(result_type.kind == TypeKind::Void ? std::string("the enclosing function returns no result")

@@ -1,0 +1,5 @@
+// In a function that returns an optional, postfix `?` takes an optional.
+let first = func(value: int) -> int? {
+    let present = value?;
+    return present;
+};

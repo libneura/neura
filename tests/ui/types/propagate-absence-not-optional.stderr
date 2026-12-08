@@ -1,0 +1,9 @@
+error[E0496]: '?' on a value that is not optional
+ --> $DIR/propagate-absence-not-optional.nra:3:19
+  |
+3 |     let present = value?;
+  |                   ^^^^^ this has type int32
+  |
+  = note: in a function that returns an optional, '?' returns nil when its operand is absent
+
+For more information about this error, try `neura explain E0496`.

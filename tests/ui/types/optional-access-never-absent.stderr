@@ -1,0 +1,9 @@
+error[E0494]: optional access on a receiver that is never absent
+ --> $DIR/optional-access-never-absent.nra:5:41
+  |
+5 | let size_of = func(box: Box) -> int? => box?.size;
+  |                                         ^^^ Box is not an optional type
+  |
+  = help: use '.' to read the member
+
+For more information about this error, try `neura explain E0494`.

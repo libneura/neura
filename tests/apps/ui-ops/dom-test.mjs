@@ -188,7 +188,8 @@ function attributes() {
         const names = [
             [1, "onclick"], [1, "ONCLICK"], [1, "onfocus"], [1, "style"], [1, "Style"], [1, "srcdoc"], [1, "is"],
             [2, "ping"], [2, "HREF"], [2, "Href"], [1, "data-FOO"], [1, "data-"], [1, "aria-"], [1, "aria"],
-            [12, "xlink:href"], [10, "xmlns"], [11, "pathLength"], [1, "viewBox"], [1, "viewbox"], [11, "viewBox"],
+            [12, "xlink:href"], [10, "xmlns"], [1, "pathLength"], [11, "pathlength"], [11, "PathLength"],
+            [1, "viewBox"], [1, "viewbox"], [11, "viewBox"],
             [1, "href"], [1, "src"], [1, "formaction"], [4, "srcset"], [1, "fill"], [1, "id.x"], [1, "background"],
             [3, "longdesc"], [1, "dataset"], [1, " title"], [1, "title "], [1, "1d"], [1, ""], [1, 7],
         ];
@@ -211,7 +212,8 @@ function attributes() {
                              "MAILTO:a@b.c", "tel:+15550100", "/relative", "relative/javascript:x", "?q=1", "#part",
                              "", "\u00e9t\u00e9.png"];
         for (const [id, name] of urls) {
-            for (const value of refusedUrls) refuse([attr(id, name, value)], "refuse " + name + "=" + JSON.stringify(value));
+            for (const value of refusedUrls)
+                refuse([attr(id, name, value)], "refuse " + name + "=" + JSON.stringify(value));
             for (const value of allowedUrls) {
                 adapter.apply([attr(id, name, value)]);
                 observer.takeRecords();
@@ -247,14 +249,16 @@ function attributes() {
         adapter.apply([
             attr(1, "data-a.b", "x"), attr(1, "aria-c.d", "y"), attr(1, "data-on", "z"), attr(1, "aria-label", "l"),
             attr(1, "hidden", ""), attr(6, "accept-charset", "utf-8"), attr(10, "viewBox", "0 0 1 1"),
-            attr(14, "viewBox", "0 0 2 2"), attr(11, "d", "M0 0"), attr(11, "stroke-width", "2"),
+            attr(14, "viewBox", "0 0 2 2"), attr(11, "d", "M0 0"), attr(11, "pathLength", "3"),
+            attr(11, "stroke-width", "2"),
             attr(13, "fill", "red"), attr(13, "data-k", "1"), attr(10, "class", "icon"), attr(15, "type", "file"),
             attr(15, "accept", "image/*"),
         ]);
         observer.takeRecords();
         equal([div.getAttribute("data-a.b"), div.getAttribute("aria-c.d"), div.getAttribute("data-on"),
-               node(10).getAttribute("viewBox"), node(14).getAttribute("viewBox"), node(13).getAttribute("fill")],
-              ["x", "y", "z", "0 0 1 1", "0 0 2 2", "red"], "accept the names a template sets");
+               node(10).getAttribute("viewBox"), node(14).getAttribute("viewBox"), node(13).getAttribute("fill"),
+               node(11).getAttribute("pathLength")],
+              ["x", "y", "z", "0 0 1 1", "0 0 2 2", "red", "3"], "accept the names a template sets");
         adapter.apply([attr(1, "data-a.b", null), attr(10, "viewBox", null)]);
         observer.takeRecords();
         assert(!div.hasAttribute("data-a.b") && !node(10).hasAttribute("viewBox"),

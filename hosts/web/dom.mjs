@@ -63,8 +63,8 @@ const SVG_ATTRIBUTES = new Map([
 ].map(([tag, names]) => [tag, words(names)]));
 // Any name longer than one of these prefixes; such a name may also hold dots.
 const ATTRIBUTE_PREFIXES = ["aria-", "data-"];
-// The only name with a capital letter, on an SVG element. Every other name is lowercase.
-const SVG_CASED_ATTRIBUTES = words("viewBox");
+// The names with a capital letter, on an SVG element. Every other name is lowercase.
+const SVG_CASED_ATTRIBUTES = words("viewBox pathLength");
 const URL_ATTRIBUTES = words("href src poster cite action formaction");
 const URL_SCHEMES = words("http https mailto tel");
 // Schemes a srcset candidate may not use, of those URL_SCHEMES allows.

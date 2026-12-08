@@ -87,7 +87,7 @@ for_block    := "@for" "(" ("let" | "const") identifier [":" type] "in" expressi
 
 | Rule | Status |
 | --- | --- |
-| Tag and attribute names are written in lowercase, except the SVG names that the table spells with capitals (`viewBox`, `linearGradient`). | proposed |
+| Tag and attribute names are written in lowercase, except the SVG names that the table spells with capitals (`viewBox`, `pathLength`, `linearGradient`). | proposed |
 | A void element (`br`, `col`, `hr`, `img`, `input`, `source`, `track`, `wbr`) has no end tag; a trailing `/` is allowed and ignored. Any other HTML element needs its end tag: `<div/>` is an error, because a browser ignores the slash. An SVG element may be self-closing. | proposed |
 | Every optional end tag of HTML is required here: `<li>`, `<p>`, `<td>`, `<option>` and the rest are closed explicitly. | proposed |
 | An element may appear only where the browser's tree builder would keep it without moving, closing or inserting anything: no block content in `<p>`, no interactive content in `<a>` or `<button>`, `<tr>` only in `<thead>`, `<tbody>` or `<tfoot>` (never directly in `<table>`), `<li>` only in `<ol>`, `<ul>` or `<menu>`, and so on by the content-model table in `src/parser/html_tables.inc`. A control block is transparent to this check: its body is checked against the enclosing element. A top-level element has no enclosing element in its template and is placed by the caller (decision 23). | implemented |

@@ -6,8 +6,8 @@ their own copy of the rules; this check reads both and fails when they differ, o
 longer be found on either side. The rules written as code (the URL test, the srcset split, the name and value
 checks) cannot be compared this way; the check keeps a digest of each piece and fails when one changes, so that
 the change is made on both sides. The checker's rules are in src/neura-ir/html_bindings.inc, the srcset and prefix
-rules of src/neura-ir/lowering_ui.inc, the attribute spelling rules of src/parser/html_template.cpp, and the
-scheme list of ui.url in stdlib/std/ui.nra.
+rules of src/neura-ir/lowering_ui.inc, the attribute spelling rules of src/parser/html_template.cpp and
+src/parser/html_tables.inc, and the scheme list of ui.url in stdlib/std/ui.nra.
 """
 
 import argparse
@@ -127,6 +127,7 @@ def checker_rules(root):
     bindings = (root / bindings_path).read_text(encoding="utf-8")
     lowering = (root / "src/neura-ir/lowering_ui.inc").read_text(encoding="utf-8")
     parser = (root / "src/parser/html_template.cpp").read_text(encoding="utf-8")
+    tables = (root / "src/parser/html_tables.inc").read_text(encoding="utf-8")
     library = (root / "stdlib/std/ui.nra").read_text(encoding="utf-8")
     view = r"constexpr std::string_view {} ="
     rules = {name: words(bindings, view.format(name), bindings_path)
@@ -144,9 +145,11 @@ def checker_rules(root):
     rules["srcset_refused_schemes"] = found(r'scheme == "([^"]+)"', srcset, "lowering_ui.inc")
     require = section(lowering, "void require_attribute(", "wrong_name(attribute", "lowering_ui.inc")
     rules["attribute_prefixes"] = found(r'starts_with_name\(name, "([^"]+)"\)', require, "lowering_ui.inc")
-    attribute = section(parser, "TemplateAttribute attribute(bool svg)", "const auto next = offset_;",
-                        "html_template.cpp")
-    rules["svg_cased_attributes"] = found(r'svg && spelling == "([^"]+)"', attribute, "html_template.cpp")
+    cased = section(tables, "bool svg_cased_attribute(", "\n}\n", "html_tables.inc")
+    rules["svg_cased_attributes"] = found(r'"([^"]+)"', cased, "html_tables.inc")
+    # The parser's list is exactly the names with a capital in the SVG attribute tables.
+    rules["svg_cased_in_tables"] = {name for names in rules["svg_attributes"].values() for name in names
+                                    if name != name.lower()}
     url = section(library, "export let url = func(", "return new Url(text);", "stdlib/std/ui.nra")
     rules["ui_url_schemes"] = found(r'scheme != "([^"]+)"', url, "stdlib/std/ui.nra")
     # The spelling of an attribute name: a letter, then letters, digits, '_', '-' and, kept by the name, '.'.
@@ -165,7 +168,7 @@ CODE = [
     ("src/neura-ir/html_bindings.inc", "bool allowed_url(", None, "85f1fb92f7f7e8b5", "allowedUrl in dom.mjs"),
     ("src/parser/html_template.cpp", "std::vector<std::pair<std::size_t, std::size_t>> srcset_urls(", None,
      "4c2541f7503755c4", "srcsetUrls in dom.mjs"),
-    ("src/parser/html_template.cpp", "TemplateAttribute attribute(bool svg)", None, "59040d331fb9a9cb",
+    ("src/parser/html_template.cpp", "TemplateAttribute attribute(bool svg)", None, "8cefcf0af3ad093f",
      "allowedAttribute in dom.mjs"),
     ("src/neura-ir/lowering_ui.inc", "void require_attribute(", None, "1ec61e3b5e5b5a3a",
      "allowedAttribute in dom.mjs"),
@@ -243,8 +246,10 @@ def host_rules(root):
     rules["html_attributes"] = dict(map(split_names, entries(host, const.format("HTML_ATTRIBUTES"), path)))
     rules["svg_attributes"] = dict(map(split_names, entries(host, const.format("SVG_ATTRIBUTES"), path)))
     rules["events"] = {entry[0]: (entry[1], entry[2]) for entry in entries(host, const.format("EVENTS"), path)}
-    rules["event_elements"] = {entry[0]: set(entry[1:]) for entry in entries(host, const.format("EVENT_ELEMENTS"), path)}
-    rules["properties"] = {entry[0]: (entry[1], set(entry[2:])) for entry in entries(host, const.format("PROPERTIES"), path)}
+    rules["event_elements"] = {entry[0]: set(entry[1:])
+                               for entry in entries(host, const.format("EVENT_ELEMENTS"), path)}
+    rules["properties"] = {entry[0]: (entry[1], set(entry[2:]))
+                           for entry in entries(host, const.format("PROPERTIES"), path)}
     if "/^[A-Za-z][A-Za-z0-9_.-]*$/u.test(name)" not in host:
         raise Missing(f"{path}: the attribute name rule changed")
     return rules
@@ -258,11 +263,15 @@ def show(value):
     return repr(value)
 
 
+# Checker rules compared with a host table of another name.
+ALIASES = {"ui_url_schemes": "url_schemes", "svg_cased_in_tables": "svg_cased_attributes"}
+
+
 def compare(checker, host):
     problems = []
     for name, expected in checker.items():
-        if name == "ui_url_schemes":
-            name, observed = "url_schemes (ui.url)", host["url_schemes"]
+        if name in ALIASES:
+            name, observed = f"{ALIASES[name]} ({name})", host[ALIASES[name]]
         else:
             observed = host[name]
         if observed == expected:

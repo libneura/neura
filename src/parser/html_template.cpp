@@ -292,7 +292,7 @@ private:
                 forbidden(name_span, "use 'on:event={handler}' for event handlers");
             if (spelling == "style")
                 forbidden(name_span, "use a stylesheet class or 'var:--name={value}'");
-            if (std::ranges::any_of(spelling, upper) && !(svg && spelling == "viewBox"))
+            if (std::ranges::any_of(spelling, upper) && !(svg && svg_cased_attribute(spelling)))
                 throw Diagnostic(name_span, "malformed attribute").with_code("E0245")
                     .label("write attribute names in lowercase");
         }

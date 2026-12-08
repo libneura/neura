@@ -2,6 +2,12 @@ bool svg_cased_name(std::string_view name) {
     return one_of(name, {"linearGradient", "radialGradient", "clipPath", "viewBox"});
 }
 
+// The attribute names with a capital in the SVG attribute tables (html_bindings.inc); tests/apps/ui-ops/host-rules.py
+// fails when this list and those tables differ.
+bool svg_cased_attribute(std::string_view name) {
+    return one_of(name, {"viewBox", "pathLength"});
+}
+
 bool closes_paragraph(std::string_view name) {
     return one_of(name, {"address", "article", "aside", "blockquote", "details", "dialog", "div",
                          "dl", "fieldset", "figcaption", "figure", "footer", "form", "h1", "h2",

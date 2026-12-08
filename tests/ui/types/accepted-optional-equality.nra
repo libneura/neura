@@ -1,0 +1,12 @@
+// An optional operand of `==`, `!=`, `===` or `!==`: the other operand is
+// lifted to the same optional type, and `nil` takes the optional type of
+// the other operand (Types.md, Optional types).
+let Box = class (
+    export let size: int = 1;
+);
+let absent = func(box: Box?) -> bool => box == nil;
+let present = func(box: Box?) -> bool => nil != box;
+let identical = func(box: Box?) -> bool => box === nil;
+let same = func(a: Box?, b: Box) -> bool => a == b && b == a;
+let equal = func(a: int?, b: int) -> bool => a == b && a != 3;
+let layered = func(a: int??, b: int?) -> bool => a == b;

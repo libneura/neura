@@ -373,12 +373,15 @@ A `T` is accepted where `T?` is expected, and is wrapped in exactly one layer: i
 
 `nil` has no type of its own. In the same places, where an optional type is expected, it is that type's absent value; anywhere else it is [E0425](../diagnostics/E0425.md).
 
+`x == nil` and `x != nil` test an optional for absence, and `nil` there takes the type of the other operand, which must be optional. An equality operator, `==`, `!=`, `===` or `!==`, with an optional operand tests absence first: two absent operands are equal, one absent and one present are not, and only two present operands are compared, with the operator's meaning for their type. The other operand is lifted to the same optional type. So `x === nil` never calls `equals`, and `a === b` with `a: C?` calls `a.equals(b)` only when both are present.
+
 <!-- example: check -->
 ```neura
 let take = func(value: int?) -> int? => value;
 let given = take(7);
 let missing: string? = nil;
 let items: int?[] = [1, nil, 3];
+let unset = missing == nil;
 ```
 
 ### Object casts

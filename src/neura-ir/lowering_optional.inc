@@ -124,6 +124,88 @@ IrNode Lowering::presence_test(IrNode optional, const Span& span, bool absent) {
     return negated;
 }
 
+// An equality operator with an optional operand tests absence first: two
+// absent operands are equal, one absent and one present are not, and two
+// present operands are compared with the operator itself, so `x === nil`
+// never calls `equals` (docs/lang/Types.md, Optional types).
+IrNode Lowering::optional_equality(const Expr& expr, IrNode left, IrNode right, Context& context) {
+    const auto& op = expr.text;
+    const bool negated = op == "!=" || op == "!==";
+    // Both operands are optional of one type after fitting the other side.
+    if (!optional_payload(left.type)) left = fit_optional(std::move(left), right.type, expr.operands[0].span, context);
+    if (!optional_payload(right.type)) right = fit_optional(std::move(right), left.type, expr.operands[1].span, context);
+    const auto* left_payload = optional_payload(left.type);
+    const auto* right_payload = optional_payload(right.type);
+    if (!left_payload || !right_payload)
+        throw Diagnostic(expr.span, "operator '" + op + "' compares " + describe(left.type) + " with " +
+                                    describe(right.type)).with_code("E0403")
+            .label("an optional is compared with an optional of a related type, or with nil");
+    const auto left_type = left.type;
+    const auto right_type = right.type;
+    const auto saved_left = hidden_local("$left", left_type, expr.operands[0].span, context);
+    const auto saved_right = hidden_local("$right", right_type, expr.operands[1].span, context);
+    const auto load = [&](SymbolId local, const IrType& type) {
+        auto item = node(IrOp::Load, expr.span, type);
+        item.symbol = local;
+        return item;
+    };
+    // The present values, compared by the operator as written.
+    const auto present_left = hidden_local("$present_left", *left_payload, expr.operands[0].span, context);
+    const auto present_right = hidden_local("$present_right", *right_payload, expr.operands[1].span, context);
+    context.scopes.emplace_back();
+    context.scopes.back().emplace("$present_left", present_left);
+    context.scopes.back().emplace("$present_right", present_right);
+    Expr compared{ExprKind::Binary, expr.span, op, {}, {}, {}};
+    compared.operands.push_back(Expr{ExprKind::Name, expr.operands[0].span, "$present_left", {}, {}, {}});
+    compared.operands.push_back(Expr{ExprKind::Name, expr.operands[1].span, "$present_right", {}, {}, {}});
+    IrNode both;
+    try {
+        both = binary(compared, context, nullptr);
+    } catch (...) {
+        context.scopes.pop_back();
+        throw;
+    }
+    context.scopes.pop_back();
+    const auto project = [&](SymbolId local, const IrType& type, const IrType& payload, SymbolId into) {
+        auto item = node(IrOp::EnumProject, expr.span, payload);
+        item.symbol = library_variant(type.symbol, "Some", expr.span);
+        item.text = "0";
+        item.operands.push_back(load(local, type));
+        auto bind = node(IrOp::Initialize, expr.span);
+        bind.symbol = into;
+        bind.operands.push_back(std::move(item));
+        return bind;
+    };
+    auto present = node(IrOp::ScopedValue, expr.span, bool_type);
+    present.body.push_back(project(saved_left, left_type, *left_payload, present_left));
+    present.body.push_back(project(saved_right, right_type, *right_payload, present_right));
+    present.body.push_back(std::move(both));
+    const auto constant = [&](bool value) {
+        auto item = node(IrOp::Boolean, expr.span, bool_type);
+        item.text = value ? "true" : "false";
+        return item;
+    };
+    // Right absent: equal only when the left is absent too.
+    auto right_absent = node(IrOp::SelectValue, expr.span, bool_type);
+    right_absent.operands.push_back(presence_test(load(saved_right, right_type), expr.span, true));
+    right_absent.body.push_back(constant(negated));
+    right_absent.alternative.push_back(std::move(present));
+    auto left_absent = node(IrOp::SelectValue, expr.span, bool_type);
+    left_absent.operands.push_back(presence_test(load(saved_left, left_type), expr.span, true));
+    auto both_absent = presence_test(load(saved_right, right_type), expr.span, !negated);
+    left_absent.body.push_back(std::move(both_absent));
+    left_absent.alternative.push_back(std::move(right_absent));
+    auto scoped = node(IrOp::ScopedValue, expr.span, bool_type);
+    for (auto [local, value] : {std::pair{saved_left, &left}, std::pair{saved_right, &right}}) {
+        auto save = node(IrOp::Initialize, expr.span);
+        save.symbol = local;
+        save.operands.push_back(std::move(*value));
+        scoped.body.push_back(std::move(save));
+    }
+    scoped.body.push_back(std::move(left_absent));
+    return scoped;
+}
+
 IrNode Lowering::variant_value(SymbolId variant, const IrType& type, std::optional<IrNode> payload, const Span& span) {
     auto result = node(IrOp::EnumConstruct, span, type);
     result.symbol = variant;

@@ -681,6 +681,7 @@ private:
     IrNode lift(IrNode value, const IrType& optional, const Span& span);
     IrNode fit_optional(IrNode value, const IrType& expected, const Span& span, Context& context);
     IrNode presence_test(IrNode optional, const Span& span, bool absent);
+    IrNode optional_equality(const Expr& expr, IrNode left, IrNode right, Context& context);
     IrNode variant_value(SymbolId variant, const IrType& type, std::optional<IrNode> payload, const Span& span);
     IrNode tag_is(const IrNode& value, SymbolId variant, const Span& span);
     SymbolId hidden_local(const std::string& name, const IrType& type, const Span& span, const Context& context);
@@ -4054,13 +4055,44 @@ IrNode arithmetic(std::string op, const Span& span, IrNode left, IrNode right) {
 
 IrNode Lowering::binary(const Expr& expr, Context& context, const IrType* expected) {
     const auto& op = expr.text;
+    // `a !== b` arrives here as `!(a === b)`.
+    if (op == "===" && (expr.operands[0].kind == ExprKind::Nil || expr.operands[1].kind == ExprKind::Nil)) {
+        // `x === nil` is a presence test, as `x == nil` is: no `equals` call.
+        auto equal = expr;
+        equal.text = "==";
+        return binary(equal, context, expected);
+    }
     if (op == "===") {
-        // Use the same lookup, dispatch, and argument checks as an explicit call.
-        Expr member{ExprKind::Member, expr.span, "equals", {expr.operands[0]}, {}, {}};
+        // An optional operand tests absence first (optional_equality).
+        // Otherwise `a.equals(b)`, with the lookup, dispatch and argument
+        // checks of an explicit call, on the operand already evaluated.
+        auto left = value(expr.operands[0], context);
+        if (optional_payload(left.type)) {
+            auto right = value(expr.operands[1], context, &left.type);
+            return optional_equality(expr, std::move(left), std::move(right), context);
+        }
+        const auto saved = hidden_local("$operand", left.type, expr.operands[0].span, context);
+        context.scopes.emplace_back();
+        context.scopes.back().emplace("$operand", saved);
+        Expr receiver{ExprKind::Name, expr.operands[0].span, "$operand", {}, {}, {}};
+        Expr member{ExprKind::Member, expr.span, "equals", {std::move(receiver)}, {}, {}};
         Expr invocation{ExprKind::Call, expr.span, {}, {std::move(member), expr.operands[1]}, {}, {}};
-        auto result = call(invocation, context);
+        IrNode result;
+        try {
+            result = call(invocation, context);
+        } catch (...) {
+            context.scopes.pop_back();
+            throw;
+        }
+        context.scopes.pop_back();
         require_type(result.type, bool_type, expr.span);
-        return result;
+        auto scoped = node(IrOp::ScopedValue, expr.span, bool_type);
+        auto save = node(IrOp::Initialize, expr.operands[0].span);
+        save.symbol = saved;
+        save.operands.push_back(std::move(left));
+        scoped.body.push_back(std::move(save));
+        scoped.body.push_back(std::move(result));
+        return scoped;
     }
     if (op == "&&" || op == "||") {
         auto result = node(IrOp::ShortCircuit, expr.span, bool_type);
@@ -4081,20 +4113,41 @@ IrNode Lowering::binary(const Expr& expr, Context& context, const IrType* expect
     } else if (contextual_number(lhs) && !contextual_number(rhs)) {
         right = value(rhs, context, comparison ? nullptr : expected);
         left = value(lhs, context, &right.type);
+    } else if (equality && (lhs.kind == ExprKind::Nil || rhs.kind == ExprKind::Nil)) {
+        // `x == nil`: a presence test of an optional, which never calls
+        // `equals`; `nil` takes the other operand's type.
+        const auto& other = lhs.kind == ExprKind::Nil ? rhs : lhs;
+        const auto& written_nil = lhs.kind == ExprKind::Nil ? lhs : rhs;
+        if (other.kind == ExprKind::Nil)
+            throw Diagnostic(written_nil.span, "nil requires an optional type").with_code("E0425")
+                .label("no optional type is expected here");
+        auto tested = value(other, context);
+        if (!optional_payload(tested.type))
+            throw Diagnostic(written_nil.span, "nil requires an optional type").with_code("E0425")
+                .label("compared with " + describe(tested.type) + ", which is never absent");
+        return presence_test(std::move(tested), expr.span, op == "==");
     } else {
         left = value(lhs, context, comparison ? nullptr : expected);
+        if (equality && optional_payload(left.type)) {
+            right = value(rhs, context, &left.type);
+            return optional_equality(expr, std::move(left), std::move(right), context);
+        }
         if (equality && class_reference(left.type)) {
             if (rhs.kind == ExprKind::Nil) return nil_test(std::move(left), expr.span, op == "==");
             // An owner is compared as itself, not converted to `class`
             // (E0466): comparing does not copy it.
+            // An optional right operand is compared as one (optional_equality).
             const auto root = symbol(root_class()).type;
-            right = value(rhs, context, unique_owner(left.type) ? nullptr : &root);
+            right = value(rhs, context);
+            if (optional_payload(right.type)) return optional_equality(expr, std::move(left), std::move(right), context);
+            if (!unique_owner(left.type)) require_type(right.type, root, rhs.span);
             if (unique_owner(left.type) && !class_reference(right.type))
                 throw Diagnostic(rhs.span, "expected a class or interface reference, got " + describe(right.type))
                     .with_code("E0403").label("compared with a " + describe(left.type));
         } else {
             right = value(rhs, context, &left.type);
         }
+        if (equality && optional_payload(right.type)) return optional_equality(expr, std::move(left), std::move(right), context);
     }
     if (!comparison) {
         // Checked as a binary operation, then a string `+` joins as one

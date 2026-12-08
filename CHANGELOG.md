@@ -20,6 +20,7 @@ A pull request that changes observable behavior adds a line to **Unreleased** un
 ### Added
 
 - The optional type `T?`, the library's `Optional<T>`, wherever a type is written, with layers that compose (`T??`). A `T` flows into `T?` without `Some` in an initializer, an assignment, an argument, a return, a collection element, a construction and an arm of an `if` or `match` expression, wrapped in exactly one layer, and `nil` there is the absent value ([Types](docs/lang/Types.md#optional-types)).
+- An equality operator with an optional operand tests absence first: two absent operands are equal, one absent and one present are not, and only two present operands are compared with the operator. `x == nil` and `x != nil` test an optional for absence, and `x === nil` no longer calls `equals`. A comparison of `nil` with a type that is never absent is E0425.
 - The negated type test `x !is T`, and `if (x !is name: T)` with the narrowing of `is not`; `!is` is one operator, and `x ! is T` is E0201 with a fix that removes the space.
 - The `if` expression `if (c) a else b`, wherever an expression stands but at the start of a statement; an arm extends as far right as it can, `else if` nests to the right, and `return if (c) a else b;` returns its value. An arm that begins with `{` is E0289.
 - Byte literals `b'A'`, `b'\n'`, `b'\xFF'`: a `byte` wherever they stand, with the escapes of a string but `\u`; `let d: int32 = b'B';` is E0403 with a help that writes `b'B' as int32`. A non-ASCII character is E0260, and a `\u` escape E0261.

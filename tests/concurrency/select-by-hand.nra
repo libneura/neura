@@ -1,0 +1,110 @@
+// The members a `select` calls (select_handle and <member>_selected) are exported for the select statement and
+// left out of the documentation; a program that calls one itself gets what the member's own operation gives or a
+// trap, never a value it did not send. Chosen by the first argument:
+// `typed`: the finishers that turn an outcome code into a result, with codes 0, 1 and the largest uint32, on an
+// open and a closed channel, a timer, and a started request that has not completed (status 0);
+// `join-unfinished`, `join-finished`, `join-cancelled`: Task.join_selected on a task still running, after a join,
+// and in a cancelled scope (132, nothing to take);
+// `receive-empty`, `receive-after`, `receive-closed`: Receiver.receive_selected(0) with nothing sent, after a
+// real receive took the only value, and on a closed channel (132, nothing to take).
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Concurrent.Channel as channels;
+import Std.Concurrent.Pending as pending;
+import Std.Concurrent.Timer as timers;
+import Std.Core.Result as result;
+import Std.Time.Duration as durations;
+
+const Largest: uint32 = 4294967295;
+
+let received = func(r: channels.Received<int>) -> string => match (r) {
+    channels.Received.Value(value) => "value " + value.to_string(),
+    channels.Received.Closed => "closed",
+    channels.Received.Cancelled => "cancelled",
+};
+
+let wait_for = func(gate: channels.Receiver<int>) -> int {
+    gate.receive();
+    return 7;
+};
+
+let seven = func -> int => 7;
+
+let typed = func -> void {
+    let (out, incoming, closer) = channels.open<int>(4);
+    for (let code: uint32 in [0 as uint32, 1, Largest]) {
+        console.print_line("send_selected(" + code.to_string() + "): " + out.send_selected(code).to_string());
+    }
+    for (let code: uint32 in [1 as uint32, 2, Largest]) {
+        console.print_line("receive_selected(" + code.to_string() + "): " + received(incoming.receive_selected(code)));
+    }
+    console.print_line("nothing was delivered: " + received(match (incoming.try_receive()) {
+        channels.TryReceived.Value(value) => channels.Received<int>.Value(value),
+        _ => channels.Received<int>.Closed,
+    }));
+    closer.close();
+    console.print_line("closed, receive_selected(1): " + received(incoming.receive_selected(1)));
+    console.print_line("closed, send_selected(0): " + out.send_selected(0).to_string());
+    console.print_line("closed, send: " + out.send(3).to_string());
+    match (timers.after(durations.of_millis(5))) {
+        result.Result.Ok(timer) => {
+            for (let code: uint32 in [0 as uint32, 1, Largest]) {
+                console.print_line("timer wait_selected(" + code.to_string() + "): " +
+                    timer.wait_selected(code).to_string());
+            }
+        },
+        result.Result.Err(_) => {
+            console.print_line("no clock");
+        },
+    }
+    last request = pending.start_sleep(durations.of_millis(5));
+    for (let code: uint32 in [0 as uint32, Largest]) {
+        last outcome = match (request.wait_selected(code)) {
+            result.Result.Ok(_) => "ok",
+            result.Result.Err(_) => "error",
+        };
+        console.print_line("pending wait_selected(" + code.to_string() + "): " + outcome);
+    }
+};
+
+export let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        last mode = if (args.length > 0) args[0] else "typed";
+        if (mode == "join-unfinished") {
+            let (gate_out, gate, gate_closer) = channels.open<int>(0);
+            scope {
+                last task = spawn wait_for(gate);
+                console.print_line(task.join_selected(0).to_string());
+                gate_closer.close();
+            }
+        } else if (mode == "join-finished") {
+            scope {
+                last task = spawn seven();
+                console.print_line(task.join().to_string());
+                console.print_line(task.join_selected(0).to_string());
+            }
+        } else if (mode == "join-cancelled") {
+            let (gate_out, gate, gate_closer) = channels.open<int>(0);
+            scope (group) {
+                last task = spawn wait_for(gate);
+                group.cancel();
+                console.print_line(task.join_selected(1).to_string());
+            }
+        } else if (mode == "receive-empty") {
+            let (out, incoming, closer) = channels.open<int>(1);
+            console.print_line(received(incoming.receive_selected(0)));
+        } else if (mode == "receive-after") {
+            let (out, incoming, closer) = channels.open<int>(1);
+            out.send(5);
+            console.print_line(received(incoming.receive()));
+            console.print_line(received(incoming.receive_selected(0)));
+        } else if (mode == "receive-closed") {
+            let (out, incoming, closer) = channels.open<int>(1);
+            closer.close();
+            console.print_line(received(incoming.receive_selected(0)));
+        } else {
+            typed();
+        }
+        return program.ExitCode.Ok;
+    };
+);

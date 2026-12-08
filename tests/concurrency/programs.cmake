@@ -829,6 +829,44 @@ foreach(tier IN LISTS timer_tiers)
     endforeach()
 endforeach()
 
+# The members a select calls, called by hand (select-by-hand.nra): each
+# finisher gives its operation's typed result for a code, and one that would
+# take a value nothing delivered traps (132); the same in every tier.
+must("select-by-hand" build "${SOURCE_DIR}/tests/concurrency/select-by-hand.nra" -o select-by-hand.nvr)
+set(by_hand_typed "send_selected(0): Sent
+send_selected(1): Closed
+send_selected(4294967295): Cancelled
+receive_selected(1): closed
+receive_selected(2): cancelled
+receive_selected(4294967295): cancelled
+nothing was delivered: closed
+closed, receive_selected(1): closed
+closed, send_selected(0): Sent
+closed, send: Closed
+timer wait_selected(0): Fired
+timer wait_selected(1): Cancelled
+timer wait_selected(4294967295): Cancelled
+pending wait_selected(0): ok
+pending wait_selected(4294967295): ok
+")
+set(by_hand_take "invalid task operation: no received value of the slot's type to take")
+set(by_hand_join-finished_stdout "7\n")
+set(by_hand_receive-after_stdout "value 5\n")
+foreach(tier IN LISTS timer_tiers)
+    string(REPLACE "|" ";" tier_options "${tier}")
+    neura(by_hand run --allow-clock --virtual-time ${tier_options} select-by-hand.nvr -- typed)
+    if(NOT by_hand_status STREQUAL "0" OR NOT by_hand_stdout STREQUAL "${by_hand_typed}" OR NOT by_hand_stderr STREQUAL "")
+        message(FATAL_ERROR "select-by-hand typed ${tier}: status ${by_hand_status}\n${by_hand_stdout}\n${by_hand_stderr}")
+    endif()
+    foreach(mode IN ITEMS join-unfinished join-finished join-cancelled receive-empty receive-after receive-closed)
+        neura(by_hand run --allow-clock --virtual-time ${tier_options} select-by-hand.nvr -- ${mode})
+        if(NOT by_hand_status STREQUAL "132" OR NOT by_hand_stdout STREQUAL "${by_hand_${mode}_stdout}" OR
+           NOT by_hand_stderr MATCHES "${by_hand_take}")
+            message(FATAL_ERROR "select-by-hand ${mode} ${tier}: status ${by_hand_status}\n${by_hand_stdout}\n${by_hand_stderr}")
+        endif()
+    endforeach()
+endforeach()
+
 # A Pending program builds to the same image from source and through its .nir
 # (the verifier's started-request rules accept honest lowered NeuraIR).
 must("started-requests nir" emit-ir "${programs}/started-requests.nra" -o started-requests.nir)
